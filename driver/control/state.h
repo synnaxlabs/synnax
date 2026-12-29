@@ -248,16 +248,20 @@ class States {
     /// @brief applies an increase of a writer open on the Core ahead of the Core's
     /// transfer, since the Core gives a channel to a writer with more authority than
     /// its holder. Requires mu.
-    void predict(const Gate &g, const synnax::channel::Key channel) {
+    /// @returns true when g ties with another holder, so the increase does not apply.
+    bool predict(const Gate &g, const synnax::channel::Key channel) {
         const auto auth = g.authorities.find(channel);
-        if (auth == g.authorities.end()) return;
+        if (auth == g.authorities.end()) return false;
         const auto it = this->core.find(channel);
-        if (it != this->core.end() && it->second.authority >= auth->second) return;
+        if (it != this->core.end() && it->second.authority >= auth->second)
+            return it->second.authority == auth->second &&
+                   it->second.subject.key != g.subject.key;
         this->core[channel] = State{
             .subject = g.subject,
             .resource = channel,
             .authority = auth->second,
         };
+        return false;
     }
 
     /// @brief gives channel by the Core's rule to the Core's holder or a local gate
@@ -392,19 +396,6 @@ class States {
             this->recompute(channel);
     }
 
-    /// @brief true when a raise of g to authority ties with the holder of channel, so
-    /// that only the Core knows who holds it next. Requires mu.
-    [[nodiscard]] bool ties_locked(
-        const Gate &g,
-        const synnax::channel::Key channel,
-        const x::control::Authority authority
-    ) const {
-        if (this->on_core.at(g.writer).contains(channel)) return false;
-        const auto it = this->core.find(channel);
-        return it != this->core.end() && it->second.authority == authority &&
-               it->second.subject.key != g.subject.key;
-    }
-
     /// @brief sets the authority of the gate of subject on each channel: authorities[0]
     /// on all when it holds one, else the one at the same index. A change ends the wait
     /// of its channel, and a raise to a tie starts one. Requires hold_mu, mu, and the
@@ -417,6 +408,7 @@ class States {
     ) {
         auto &g = this->gates.at(subject.key);
         const bool by_core = this->decided_by_core(subject.key);
+        const bool waits = this->ties.contains(subject.key);
         Tied out;
         std::unordered_set<synnax::channel::Key> moved;
         for (size_t i = 0; i < channels.size(); i++) {
@@ -427,14 +419,14 @@ class States {
                 auth = authorities[i];
             const auto [it, added] = g.authorities.try_emplace(channels[i], auth);
             const auto before = std::exchange(it->second, auth);
-            if (before != auth) moved.insert(channels[i]);
-            // A writer that opens at a tie opened after the holder, so it loses.
-            if (by_core && !added && before < auth &&
-                this->ties_locked(g, channels[i], auth)) {
+            if (waits && before != auth) moved.insert(channels[i]);
+            // A writer that opens at a tie opened after the holder, so it loses. On a
+            // shared channel it writes beside the holder.
+            if (by_core && this->predict(g, channels[i]) && !added && before < auth &&
+                !this->on_core.at(g.writer).contains(channels[i])) {
                 out.channels.push_back(channels[i]);
                 out.authorities.push_back(auth);
             }
-            if (by_core) this->predict(g, channels[i]);
             this->recompute(channels[i]);
         }
         this->end_waits_locked(
@@ -601,41 +593,64 @@ class States {
         this->held.clear();
     }
 
-    /// @brief true when subject writes beside holder on the channel of holder. Requires
-    /// mu.
-    [[nodiscard]] bool
-    beside_locked(const State &holder, const x::control::Subject &subject) const {
-        if (!this->connected) return false;
-        const auto g = this->gates.find(subject.key);
-        if (g == this->gates.end()) return false;
-        const auto shared = this->on_core.find(g->second.writer);
-        const auto own = g->second.authorities.find(holder.resource);
-        return shared != this->on_core.end() && own != g->second.authorities.end() &&
-               writes_beside(
-                   shared->second.contains(holder.resource),
-                   holder.authority,
-                   own->second
-               );
-    }
+    /// @brief answers which channels one subject may write. It looks up the gate of the
+    /// subject once, at the first channel that another subject holds, so ask one Access
+    /// about every channel of a frame. Valid while mu is held.
+    class Access {
+        const States &states;
+        const x::control::Subject &subject;
+        bool resolved = false;
+        /// @brief the gate of the subject and its channels that share control, or null
+        /// when it writes beside no holder.
+        const Gate *gate = nullptr;
+        const std::unordered_set<synnax::channel::Key> *shared = nullptr;
 
-    /// @brief true when subject holds channel, no subject does, or subject writes
-    /// beside the holder. Requires mu.
-    [[nodiscard]] bool may_write_locked(
-        const synnax::channel::Key channel,
-        const x::control::Subject &subject
-    ) const {
-        const auto it = this->states.find(channel);
-        return it == this->states.end() || it->second.subject.key == subject.key ||
-               this->beside_locked(it->second, subject);
-    }
+        void resolve() {
+            this->resolved = true;
+            if (!this->states.connected) return;
+            const auto g = this->states.gates.find(this->subject.key);
+            if (g == this->states.gates.end()) return;
+            const auto it = this->states.on_core.find(g->second.writer);
+            if (it == this->states.on_core.end() || it->second.empty()) return;
+            this->gate = &g->second;
+            this->shared = &it->second;
+        }
+
+        /// @returns true when the subject writes beside holder.
+        [[nodiscard]] bool beside(const State &holder) {
+            if (!this->resolved) this->resolve();
+            if (this->gate == nullptr) return false;
+            const auto own = this->gate->authorities.find(holder.resource);
+            return own != this->gate->authorities.end() &&
+                   writes_beside(
+                       this->shared->contains(holder.resource),
+                       holder.authority,
+                       own->second
+                   );
+        }
+
+    public:
+        Access(const States &states, const x::control::Subject &subject):
+            states(states), subject(subject) {}
+
+        /// @returns true when the subject holds channel, no subject does, or the
+        /// subject writes beside the holder.
+        [[nodiscard]] bool may_write(const synnax::channel::Key channel) {
+            const auto it = this->states.states.find(channel);
+            return it == this->states.states.end() ||
+                   it->second.subject.key == this->subject.key ||
+                   this->beside(it->second);
+        }
+    };
 
     /// @brief returns true when subject may write every channel of frame. Requires mu.
     [[nodiscard]] bool all_authorized_locked(
         const x::telem::Frame &frame,
         const x::control::Subject &subject
     ) const {
+        Access access(*this, subject);
         for (auto [key, _]: frame)
-            if (!this->may_write_locked(key, subject)) return false;
+            if (!access.may_write(key)) return false;
         return true;
     }
 
@@ -644,8 +659,9 @@ class States {
         const x::telem::Frame &frame,
         const x::control::Subject &subject
     ) const {
-        return frame.keep([this, &subject](const synnax::channel::Key key) {
-            return this->may_write_locked(key, subject);
+        Access access(*this, subject);
+        return frame.keep([&access](const synnax::channel::Key key) {
+            return access.may_write(key);
         });
     }
 
@@ -1195,9 +1211,10 @@ public:
         const std::vector<synnax::channel::Key> &keys
     ) const {
         std::shared_lock lock(this->mu);
+        Access access(*this, subject);
         std::vector<synnax::channel::Key> out;
         for (const auto key: keys)
-            if (this->may_write_locked(key, subject)) out.push_back(key);
+            if (access.may_write(key)) out.push_back(key);
         return out;
     }
 
@@ -1224,7 +1241,7 @@ public:
     bool
     is_authorized(synnax::channel::Key key, const x::control::Subject &subject) const {
         std::shared_lock lock(this->mu);
-        return this->may_write_locked(key, subject);
+        return Access(*this, subject).may_write(key);
     }
 };
 }
