@@ -81,7 +81,12 @@ export const ActivityTable = ({
             <Text.Text level="p" color={10} overflow="fade">
               {license}
             </Text.Text>
-            <Text.Text level="p" color={11} overflow="fade">
+            <Text.Text
+              level="p"
+              color={11}
+              overflow="fade"
+              className="portal-list__self-evident"
+            >
               {describeEvent(e, { machines, actors })}
             </Text.Text>
           </Row>

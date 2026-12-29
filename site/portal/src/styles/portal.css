@@ -266,6 +266,36 @@ section.portal {
     min-width: 0;
 }
 
+/* The header row names the columns, except on a phone, which hides it. */
+.portal-list__cell {
+    display: contents;
+}
+
+.portal-list__label {
+    display: none;
+}
+
+@media (width <= 800px) {
+    .portal-list__cell {
+        display: grid;
+        grid-template-columns: 20rem minmax(0, 1fr);
+        align-items: baseline;
+        gap: 1.5rem;
+
+        &:has(> :empty) {
+            display: none;
+        }
+    }
+
+    .portal-list__cell:not(:has(.portal-list__self-evident)) > .portal-list__label {
+        display: inline;
+    }
+
+    .portal-list__cell:has(.portal-list__self-evident) {
+        display: contents;
+    }
+}
+
 .portal-search {
     max-width: 40rem;
 }

@@ -51,7 +51,11 @@ const reached = (e: Entry, stage: Stage): boolean =>
   STAGES.indexOf(e.stage) >= STAGES.indexOf(stage);
 
 const StageTag = ({ stage }: { stage: Stage }): ReactElement => (
-  <Tag.Tag icon={<Status.Indicator variant={STAGE_VARIANTS[stage]} />} size="small">
+  <Tag.Tag
+    icon={<Status.Indicator variant={STAGE_VARIANTS[stage]} />}
+    size="small"
+    className="portal-list__self-evident"
+  >
     {STAGE_LABELS[stage]}
   </Tag.Tag>
 );
