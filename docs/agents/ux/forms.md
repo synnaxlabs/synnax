@@ -117,8 +117,9 @@ channels keeps the select.
 - A value in a dialog field, such as a thumbprint, sits on one line with its actions as
   icon buttons at the end. Each icon button has a tooltip that names it.
 - A field in a row, or beside another field, has no help text. Its control shows the
-  error, and the message shows on hover. A control with a border gets a red border. A
-  control with no border, such as a text select or a button group, gets red text.
+  error, and the message shows on hover. A control with a border gets a red border, and
+  the value typed in an input with a border keeps its normal color. A control with no
+  border, such as a text select or a button group, gets red text.
 - A line under a pair of fields can explain the pair as a whole, such as "The task sends
   (value − offset) ÷ scale." under the Scale and Offset of a commanded write field. It
   starts at the first control.
@@ -178,7 +179,8 @@ bound, a log precision, or the line plot X channel.
 - Enter moves down, Shift+Enter moves up, and Tab moves right.
 - Esc puts back the value the cell held when it took focus. A second Esc leaves the
   cell. Esc never commits typed text.
-- A cell with an error has a red frame, and its message shows on hover.
+- A cell with an error has a red frame, and its message shows on hover. Its typed value
+  keeps its normal color.
 - In a column whose values must differ, a value that another item has stays in its cell,
   marked and not sent. It saves when the user's own edit frees it. When another user
   frees it, the cell shows the stored value again. A pasted item with such a value saves
