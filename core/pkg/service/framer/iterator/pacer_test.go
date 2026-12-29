@@ -2050,10 +2050,11 @@ var _ = Describe("Pacer", Ordered, func() {
 						for n < len(rest) && rest[n].number.DomainIndex() == d {
 							n++
 						}
-						Expect(sizes[d]).To(BeNumerically(">", 4))
+						Expect(sizes).To(HaveKey(d))
 						points = append(points, extremesOf(rest[:n], sizes[d])...)
 						rest = rest[n:]
 					}
+					Expect(len(points)).To(BeNumerically("<", len(want[ch.Key()])/2))
 					Expect(pointsOf(ch, fr)).To(Equal(points), ch.Name)
 				}
 				Expect(full.Close()).To(Succeed())
