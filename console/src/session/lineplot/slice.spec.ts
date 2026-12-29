@@ -57,6 +57,15 @@ describe("LinePlot Slice", () => {
     expect(documentIn(slice, KEY)?.toolbar.activeTab).toBe("data");
   });
 
+  it("should keep the times of a view in the window that shows them", () => {
+    store.dispatch(
+      LinePlot.storeViewport({ key: KEY, windowKey: AUX_WINDOW, ...TIMES }),
+    );
+    const slice = store.getState()[LinePlot.SLICE_NAME];
+    expect(documentIn(slice, KEY, AUX_WINDOW)?.viewport.x).toEqual(TIMES.x);
+    expect(documentIn(slice, KEY)?.viewport).toEqual(LinePlot.ZERO_STATE.viewport);
+  });
+
   describe("setActiveToolbarTab", () => {
     it("should set the active toolbar tab", () => {
       act(() => {

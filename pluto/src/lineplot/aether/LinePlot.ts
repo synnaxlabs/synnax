@@ -9,7 +9,7 @@
 
 // Declarations of the exports below name the color schema types of the client.
 import type { color as _color } from "@synnaxlabs/client";
-import { type bounds, box, deep, type destructor, xy } from "@synnaxlabs/x";
+import { bounds, box, deep, type destructor, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -313,7 +313,8 @@ export class LinePlot
         variant: "position",
         ...box.xBounds(viewport),
       },
-      y: box.yBounds(viewport),
+      // A box drawn from its top has its y bounds the other way around.
+      y: bounds.construct(box.yBounds(viewport)),
     };
   }
 

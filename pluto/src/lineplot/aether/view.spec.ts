@@ -556,6 +556,13 @@ describe("the view of a live plot", () => {
       expect(persisted.y).toEqual(y);
     });
 
+    it("should give ordered y bounds for a box drawn from its top", () => {
+      const p = mount({ x1: [rolling(100)] });
+      const drawn = view(0.2, 0.4, { lower: y.upper, upper: y.lower });
+      p.set({ viewport: drawn });
+      expect(p.plot.getPersistedView(drawn).y).toEqual(y);
+    });
+
     it("should give the position of a view that follows", () => {
       const p = mount({ x1: [growing(100)] });
       const follows = view(0.8, 1, y);
