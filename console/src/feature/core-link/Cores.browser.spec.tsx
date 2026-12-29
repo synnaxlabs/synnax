@@ -8,8 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import {
+  access,
   connection,
   core,
+  framer,
   link,
   secret,
   status,
@@ -17,7 +19,10 @@ import {
   type task,
   user,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -516,14 +521,26 @@ describe("CoreLink.Cores", () => {
 
     it("should keep a user that the person may not see", async () => {
       const l = await createAnswer();
-      const as = await createTestClientWithGrants(client, {
-        retrieve: [
-          link.TYPE_RESOURCE_ID,
-          secret.TYPE_RESOURCE_ID,
-          status.TYPE_RESOURCE_ID,
-        ],
-        delete: [link.TYPE_RESOURCE_ID, secret.TYPE_RESOURCE_ID],
-      });
+      // The grants of the Console specs always hold a retrieve of users.
+      const as = await createTestClientWithPolicy(client, [
+        {
+          name: "see",
+          objects: [
+            access.role.TYPE_RESOURCE_ID,
+            access.policy.TYPE_RESOURCE_ID,
+            framer.TYPE_RESOURCE_ID,
+            link.TYPE_RESOURCE_ID,
+            secret.TYPE_RESOURCE_ID,
+            status.TYPE_RESOURCE_ID,
+          ],
+          actions: ["retrieve"],
+        },
+        {
+          name: "delete",
+          objects: [link.TYPE_RESOURCE_ID, secret.TYPE_RESOURCE_ID],
+          actions: ["delete"],
+        },
+      ]);
       const { dialog } = await openDelete(l.name, as);
       within(dialog).getByText(/can still log in to this Core\. An Owner can delete/);
       expect(within(dialog).queryByRole("checkbox")).toBeNull();
@@ -541,6 +558,8 @@ describe("CoreLink.Cores", () => {
       ];
       const as = await createTestClientWithGrants(client, {
         retrieve: everything,
+        // The delete of a user also takes it out of its role.
+        update: [access.role.TYPE_RESOURCE_ID],
         delete: [link.TYPE_RESOURCE_ID, user.TYPE_RESOURCE_ID],
       });
       const { dialog } = await openDelete(l.name, as);
