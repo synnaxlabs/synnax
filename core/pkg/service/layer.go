@@ -1930,6 +1930,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Configs: taskConfigs,
 		Names:   l.Resource.Names,
 		Named:   l.Resource.Named,
+		Status:  l.Status,
 	}); !ok(err, nil) {
 		return nil, err
 	}

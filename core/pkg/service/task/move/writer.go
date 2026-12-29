@@ -957,6 +957,9 @@ func (m *mover) result(ctx context.Context, entries []*entry) (Result, error) {
 			res.Emptied = append(res.Emptied, key)
 		}
 	}
+	if err := m.redeploy(ctx, &res); err != nil {
+		return Result{}, err
+	}
 	return res, nil
 }
 
@@ -969,4 +972,56 @@ func (r *Result) need(channels channel.Keys, address string) {
 	if !slices.Contains(r.Needs, n) {
 		r.Needs = append(r.Needs, n)
 	}
+}
+
+// redeploy sets what res stops and deploys.
+func (m *mover) redeploy(ctx context.Context, res *Result) error {
+	// A task gives an entry to another, or a port that the other then takes.
+	type gift struct{ from, to task.Key }
+	var (
+		gives, takes, stays []task.Key
+		gifts               []gift
+		held                = make(map[Spot][]task.Key, len(res.Moved))
+	)
+	for _, e := range res.Moved {
+		held[e.From.Spot] = append(held[e.From.Spot], e.From.Task)
+		if e.From.Task == e.To.Task {
+			stays = append(stays, e.To.Task)
+			continue
+		}
+		gives = append(gives, e.From.Task)
+		takes = append(takes, e.To.Task)
+		gifts = append(gifts, gift{from: e.From.Task, to: e.To.Task})
+	}
+	for _, e := range res.Moved {
+		for _, from := range held[e.To.Spot] {
+			gifts = append(gifts, gift{from: from, to: e.To.Task})
+		}
+	}
+	changed := lo.Uniq(slices.Concat(gives, takes, stays))
+	keys, err := task.Running(ctx, m.tx, m.svc.cfg.Status, changed)
+	if err != nil {
+		return err
+	}
+	running, deployed := set.New(keys...), set.New(keys...)
+	for _, e := range res.Moved {
+		if running.Contains(e.From.Task) {
+			deployed.Add(e.To.Task)
+		}
+	}
+	for i, key := range changed {
+		emptied := slices.Contains(res.Emptied, key)
+		if deployed.Contains(key) && !emptied {
+			res.Deploy = append(res.Deploy, key)
+		}
+		// The Driver refuses an output that another task still holds.
+		late := slices.ContainsFunc(gifts, func(g gift) bool {
+			return g.from == key && deployed.Contains(g.to) &&
+				slices.Contains(changed[:i], g.to)
+		})
+		if running.Contains(key) && (emptied || late) {
+			res.Stop = append(res.Stop, key)
+		}
+	}
+	return nil
 }

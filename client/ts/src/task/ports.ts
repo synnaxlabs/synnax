@@ -46,6 +46,11 @@ export interface ChangePortOptions {
   swap?: boolean;
   /** Whether to return what would change, and change nothing. */
   dryRun?: boolean;
+  /**
+   * Whether to restart the running tasks that changed, so that the change takes effect.
+   * Without it, they keep their old ports until their next start.
+   */
+  deploy?: boolean;
 }
 
 /** Zod schema for {@link Port}. */
@@ -84,8 +89,13 @@ export const portChangesZ = z.object({
   created: keyZ.array(),
   emptied: keyZ.array(),
   needs: portNeedZ.array(),
+  stop: keyZ.array(),
+  deploy: keyZ.array(),
 });
-/** What a change of ports did. */
+/**
+ * What a change of ports did. The running tasks take it once each task of `stop` stops,
+ * and then each task of `deploy` starts, in order.
+ */
 export interface PortChanges extends z.infer<typeof portChangesZ> {}
 
 const spotZ = z.object({ device: resource.idZ.optional(), address: z.string() });

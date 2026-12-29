@@ -141,6 +141,9 @@ const FINAL_STATUS_TIMEOUT = TimeSpan.minutes(2);
  */
 export const TARE_TIMEOUT = TimeSpan.seconds(150);
 
+/** How long a Driver has to acknowledge the start or the stop of a changed task. */
+const DEPLOY_TIMEOUT = TimeSpan.seconds(5);
+
 /** A command awaiting the Driver's reply. */
 interface PendingCommand {
   cmd: Command;
@@ -770,9 +773,33 @@ export class Client extends query.Retriever<
       changePortReqZ,
       portChangesZ,
     );
-    if (options.dryRun !== true)
-      await this.store.retrieve(changedTasks(res), { refresh: true });
+    if (options.dryRun === true) return res;
+    await this.store.retrieve(changedTasks(res), { refresh: true });
+    if (options.deploy === true) await this.redeploy(res);
     return res;
+  }
+
+  /**
+   * Restarts the running tasks that a change of ports touches, so that it takes effect.
+   * @throws if a Driver refuses a stop or a start, or does not answer in time.
+   */
+  async redeploy({
+    stop,
+    deploy,
+  }: Pick<PortChanges, "stop" | "deploy">): Promise<void> {
+    // One after the other: a task lets go of a channel before the next one takes it.
+    const commands = [
+      ...stop.map((task) => ({ task, type: "stop" })),
+      ...deploy.map((task) => ({ task, type: "start" })),
+    ];
+    for (const command of commands)
+      throwIfFailed(
+        await this.executeCommandSync({
+          ...command,
+          timeout: DEPLOY_TIMEOUT,
+          statusDataZ: z.unknown(),
+        }),
+      );
   }
 
   /** Sends a provision, then reads the stored task into the cache. */

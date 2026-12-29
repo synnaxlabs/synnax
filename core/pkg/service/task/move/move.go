@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
@@ -51,6 +52,10 @@ type ServiceConfig struct {
 		resource.Type,
 		string,
 	) ([]resource.ID, error)
+	// Status tells which tasks run.
+	//
+	// [REQUIRED]
+	Status *status.Service
 }
 
 var _ xconfig.Config[ServiceConfig] = ServiceConfig{}
@@ -64,6 +69,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	}
 	c.Names = override.Nil(c.Names, other.Names)
 	c.Named = override.Nil(c.Named, other.Named)
+	c.Status = override.Nil(c.Status, other.Status)
 	return c
 }
 
@@ -75,6 +81,7 @@ func (c ServiceConfig) Validate() error {
 	v.Ternary("configs", c.Configs.IsZero(), "must be set")
 	v.NotNil("names", c.Names)
 	v.NotNil("named", c.Named)
+	v.NotNil("status", c.Status)
 	return v.Error()
 }
 
@@ -176,4 +183,12 @@ type Result struct {
 	Emptied []task.Key `json:"emptied"`
 	// Needs holds the channels to check.
 	Needs []Need `json:"needs"`
+	// Stop holds the running tasks that lost their last entry, and those that give an
+	// entry or a port to a task before them in Deploy. The change takes effect once
+	// each
+	// one stops, and then each task of Deploy starts.
+	Stop []task.Key `json:"stop"`
+	// Deploy holds the changed tasks that run, and those that took an entry from one
+	// that runs.
+	Deploy []task.Key `json:"deploy"`
 }

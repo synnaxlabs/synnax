@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType } from "@synnaxlabs/x";
+import { DataType, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -15,7 +15,7 @@ import type { channel } from "@/channel";
 import { NotFoundError, PathError } from "@/index";
 import { labjack } from "@/labjack";
 import type { rack } from "@/rack";
-import type { task } from "@/task";
+import { task } from "@/task";
 import { createTestClient } from "@/testutil";
 
 const client = createTestClient();
@@ -85,6 +85,8 @@ describe("changePort", () => {
       created: [],
       emptied: [],
       needs: [],
+      stop: [],
+      deploy: [],
     });
     expect(await ports(key)).toEqual(["AIN9", "AIN1"]);
   });
@@ -167,6 +169,51 @@ describe("changePort", () => {
     await expect(client.tasks.changePort(change)).rejects.toThrow("at several ports");
     await client.tasks.changePort({ ...change, from: { port: "DIO4" } });
     expect(await ports(key)).toEqual(["DIO7"]);
+  });
+
+  it("should stop a running task with no channels left, then start the other", async () => {
+    const [a, b] = await createChannels(2);
+    const old = await createRead((await createDevice()).key, [a]);
+    const other = await createDevice();
+    const next = await createRead(other.key, [b]);
+    const setRunning = async (key: task.Key, running: boolean, cmd?: string) =>
+      await client.statuses.set({
+        owner: task.resourceID(key),
+        name: "Task status",
+        variant: "success",
+        message: running ? "Running" : "Stopped",
+        time: TimeStamp.now(),
+        details: { running, cmd, data: {} },
+      });
+    await setRunning(old.key, true);
+    const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+    const sent: [task.Key, string][] = [];
+    const drive = async (): Promise<void> => {
+      while (sent.length < 2)
+        for (const raw of (await streamer.read())
+          .get(task.COMMAND_CHANNEL_NAME)
+          .toStrings()) {
+          const cmd = task.commandZ.parse(JSON.parse(raw));
+          if (cmd.task !== old.key && cmd.task !== next.key) continue;
+          sent.push([cmd.task, cmd.type]);
+          await setRunning(cmd.task, cmd.type === "start", cmd.key);
+        }
+    };
+    try {
+      await Promise.all([
+        drive(),
+        client.tasks.changePort(
+          { channel: a.key, port: 4, device: other.name },
+          { deploy: true },
+        ),
+      ]);
+    } finally {
+      streamer.close();
+    }
+    expect(sent).toEqual([
+      [old.key, "stop"],
+      [next.key, "start"],
+    ]);
   });
 
   it("should fail for a channel that does not exist", async () => {

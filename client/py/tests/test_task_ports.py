@@ -82,7 +82,6 @@ class TestChangePort:
         assert res.moved[0].from_.address == "AIN0"
         assert res.moved[0].to.address == "AIN9"
         assert res.moved[0].to.task_name == task.name
-        assert res.tasks() == [task.key]
         assert rig.ports(task.key) == {rig.a.key: "AIN9", rig.b.key: "AIN1"}
 
     def test_dry_run(self, client: sy.Synnax, rig: Rig) -> None:
@@ -107,7 +106,7 @@ class TestChangePort:
         other = rig.device()
         res = client.tasks.change_port(rig.a, 4, device=getattr(other, by))
         assert res.emptied == []
-        assert res.tasks() == [task.key, *res.created]
+        assert res.deploy == []
         [created] = res.created
         assert client.tasks.retrieve(created).name == other.name
         assert rig.ports(created) == {rig.a.key: "AIN4"}
@@ -125,8 +124,8 @@ class TestChangePort:
         assert rig.ports(task.key) == {rig.a.key: "AIN1", rig.b.key: "AIN0"}
 
     def test_deploy(self, client: sy.Synnax, rig: Rig) -> None:
-        """Should stop the task with no channels left, then start the one that takes
-        its channel."""
+        """Should stop a running task with no channels left, then start the one that
+        takes its channel."""
         old = rig.read(AIN0=rig.a)
         other = rig.device()
         new = sy.labjack.ReadTask(
@@ -137,6 +136,14 @@ class TestChangePort:
             channels=[sy.labjack.AnalogReadChannel(port="AIN0", channel=rig.b.key)],
         )
         client.tasks.configure(new)
+        client.statuses.set(
+            sy.task.Status(
+                variant=sy.status.VARIANT_SUCCESS,
+                message="Running",
+                details=sy.task.StatusDetails(running=True),
+                owner=sy.task.resource_id(old.key),
+            )
+        )
         commands: list[tuple[UUID, str]] = []
 
         def driver(ready: threading.Event) -> None:

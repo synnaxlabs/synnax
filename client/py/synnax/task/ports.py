@@ -92,19 +92,19 @@ class PortChanges(BaseModel):
         created: The keys of the tasks that the Core made for a device that had none.
         emptied: The keys of the tasks that have no channels left.
         needs: The thermocouples whose cold junction to check.
+        stop: The keys of the running tasks to stop first: the ones that have no
+            channels left, and the ones that hold what another task takes.
+        deploy: The keys of the tasks to start after that, in order, so that the change
+            takes effect: the ones that ran, and the ones that took a channel from one
+            that ran.
     """
 
     moved: list[PortMove] = []
     created: list[Key] = []
     emptied: list[Key] = []
     needs: list[PortNeed] = []
-
-    def tasks(self) -> list[Key]:
-        """Returns the keys of the tasks that changed and still have channels: first
-        the tasks that gave channels up, then the ones that took them.
-        """
-        ends = [m.from_.task for m in self.moved] + [m.to.task for m in self.moved]
-        return [k for k in dict.fromkeys(ends) if k not in self.emptied]
+    stop: list[Key] = []
+    deploy: list[Key] = []
 
 
 class _Spot(BaseModel):

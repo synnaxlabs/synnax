@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	ni "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -200,7 +201,7 @@ var _ = Describe("Writer", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			dev, _ = createLabJack(ctx)
-			keys = createChannels(ctx, 4)
+			keys = createChannels(ctx, 5)
 		})
 		spot := func(address string) move.Spot {
 			return move.Spot{Device: dev, Address: address}
@@ -553,6 +554,124 @@ var _ = Describe("Writer", func() {
 				Expect(at(ctx, from, keys[1])).To(Equal([]move.Spot{spot("AIN0")}))
 			})
 
+			Describe("Deploy", func() {
+				var from, into task.Key
+				BeforeEach(func(ctx SpecContext) {
+					from = readOn(ctx, dev,
+						input("a", "AIN0", keys[0]), input("b", "AIN2", keys[2]),
+					)
+					into = readOn(ctx, other, input("b", "AIN1", keys[1]))
+				})
+
+				run := func(ctx SpecContext, keys ...task.Key) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						w := statuses.NewWriter(tx)
+						for _, key := range keys {
+							if err := w.Set(ctx, &task.Status{
+								Owner:   new(task.ResourceID(key)),
+								Variant: status.VariantSuccess,
+								Message: "Running",
+								Time:    telem.Now(),
+								Details: task.StatusDetails{Running: true},
+							}); err != nil {
+								return err
+							}
+						}
+						return nil
+					})).To(Succeed())
+				}
+
+				It("Should deploy no task when none runs", func(ctx SpecContext) {
+					res := MustSucceed(apply(ctx, false, to(keys[0], other, "AIN0")))
+					Expect(res.Stop).To(BeEmpty())
+					Expect(res.Deploy).To(BeEmpty())
+				})
+
+				It("Should deploy the task that a channel leaves first", func(
+					ctx SpecContext,
+				) {
+					run(ctx, into, from)
+					res := MustSucceed(apply(ctx, false, to(keys[0], other, "AIN0")))
+					Expect(res.Stop).To(BeEmpty())
+					Expect(res.Deploy).To(Equal([]task.Key{from, into}))
+				})
+
+				It(
+					"Should deploy the task that takes a channel from a running one",
+					func(
+						ctx SpecContext,
+					) {
+						run(ctx, from)
+						res := MustSucceed(
+							apply(ctx, false, to(keys[0], other, "AIN0")),
+						)
+						Expect(res.Deploy).To(Equal([]task.Key{from, into}))
+					},
+				)
+
+				It("Should leave a stopped task that gives a channel stopped", func(
+					ctx SpecContext,
+				) {
+					run(ctx, into)
+					res := MustSucceed(apply(ctx, false, to(keys[0], other, "AIN0")))
+					Expect(res.Deploy).To(Equal([]task.Key{into}))
+				})
+
+				It("Should stop a running task with no channels left", func(
+					ctx SpecContext,
+				) {
+					run(ctx, from)
+					res := MustSucceed(apply(ctx, false,
+						to(keys[0], other, "AIN0"), to(keys[2], other, "AIN2"),
+					))
+					Expect(res.Stop).To(Equal([]task.Key{from}))
+					Expect(res.Deploy).To(Equal([]task.Key{into}))
+				})
+
+				It("Should stop one of two tasks that swap channels", func(
+					ctx SpecContext,
+				) {
+					run(ctx, from, into)
+					res := MustSucceed(apply(ctx, true, to(keys[0], other, "AIN1")))
+					Expect(res.Deploy).To(Equal([]task.Key{from, into}))
+					Expect(res.Stop).To(Equal([]task.Key{into}))
+				})
+
+				It("Should stop one of two tasks that swap ports", func(
+					ctx SpecContext,
+				) {
+					a := writeOn(ctx, dev, output("a", "DAC0", keys[3], 0))
+					b := writeOn(ctx, dev, output("a", "DAC1", keys[4], 0))
+					run(ctx, a, b)
+					res := MustSucceed(apply(ctx, false,
+						to(keys[3], dev, "DAC1"), to(keys[4], dev, "DAC0"),
+					))
+					Expect(res.Moved).To(HaveEach(Satisfy(func(m move.Moved) bool {
+						return m.From.Task == m.To.Task
+					})))
+					Expect(res.Deploy).To(Equal([]task.Key{a, b}))
+					Expect(res.Stop).To(Equal([]task.Key{b}))
+				})
+
+				It("Should stop no task for a port that a stopped task gives up", func(
+					ctx SpecContext,
+				) {
+					run(ctx, into)
+					res := MustSucceed(apply(ctx, true, to(keys[1], dev, "AIN0")))
+					Expect(res.Deploy).To(Equal([]task.Key{into, from}))
+					Expect(res.Stop).To(BeEmpty())
+				})
+
+				It("Should deploy a task whose channel changes its port", func(
+					ctx SpecContext,
+				) {
+					run(ctx, from)
+					res := MustSucceed(apply(ctx, false, to(keys[0], dev, "AIN5")))
+					Expect(res.Deploy).To(Equal([]task.Key{from}))
+				})
+			})
+
 			It("Should ask which of several tasks it joins", func(ctx SpecContext) {
 				readOn(ctx, dev, input("a", "AIN0", keys[0]))
 				one := readOn(ctx, other, input("b", "AIN1", keys[1]))
@@ -806,6 +925,7 @@ var _ = Describe("ServiceConfig", func() {
 			MatchError(ContainSubstring("configs")),
 			MatchError(ContainSubstring("names")),
 			MatchError(ContainSubstring("named")),
+			MatchError(ContainSubstring("status")),
 		))
 	})
 	It("Should keep each value that a later config does not set", func() {
@@ -815,6 +935,7 @@ var _ = Describe("ServiceConfig", func() {
 			Configs: configs,
 			Names:   resources.Names,
 			Named:   resources.Named,
+			Status:  statuses,
 		}
 		Expect(move.ServiceConfig{}.Override(later).Validate()).To(Succeed())
 		Expect(later.Override(move.ServiceConfig{}).Validate()).To(Succeed())

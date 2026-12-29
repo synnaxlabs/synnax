@@ -795,8 +795,9 @@ class Client:
         :param swap: Whether a channel that holds the port gets the port that this one
             leaves. Without it, a taken port is an error.
         :param dry_run: Whether to return what would change, and change nothing.
-        :param deploy: Whether to start the tasks that changed. Without it, a running
-            task keeps its old ports until its next start.
+        :param deploy: Whether to restart the running tasks that changed, so that the
+            change takes effect. Without it, they keep their old ports until their next
+            start.
         :returns: The entries that moved, and the tasks that the Core made or emptied.
         :raises NotFoundError: If no channel has the key or the path.
         :raises ValidationError: If a port is taken or does not fit the channel, or if
@@ -828,11 +829,11 @@ class Client:
         return res
 
     def _deploy(self, changes: PortChanges) -> None:
-        """Stops the tasks that changes emptied, then starts the others in order, so a
-        task lets go of a channel before the next one takes it.
+        """Stops and starts the tasks one after the other, so a task lets go of a
+        channel before the next one takes it.
         """
-        commands = [NewCommand(task=k, type="stop") for k in changes.emptied]
-        commands += [NewCommand(task=k, type="start") for k in changes.tasks()]
+        commands = [NewCommand(task=k, type="stop") for k in changes.stop]
+        commands += [NewCommand(task=k, type="start") for k in changes.deploy]
         for command in commands:
             _raise_if_failed(self.execute_commands_sync([command])[0])
 

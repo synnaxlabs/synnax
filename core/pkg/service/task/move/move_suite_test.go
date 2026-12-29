@@ -41,6 +41,7 @@ var (
 	labjackSvc *labjack.Service
 	niSvc      *ni.Service
 	tasks      *task.Service
+	statuses   *status.Service
 	configs    config.Registry
 	resources  *resource.Service
 	svc        *move.Service
@@ -50,7 +51,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+	statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 	racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 		DB:         db,
@@ -94,6 +95,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Configs: configs,
 		Names:   resources.Names,
 		Named:   resources.Named,
+		Status:  statuses,
 	}))
 })
 
