@@ -43,7 +43,7 @@ interface LineProps {
 }
 
 const Line = ({ cause, onPoint, onOpen }: LineProps): ReactElement => {
-  const { kind, source, message, symbols } = cause;
+  const { kind, source, message } = cause;
   const Glyph = Schematic.Problem.ICONS[kind];
   // A click that opens the list moves the focus into it, which points at nothing.
   const handleFocus = ({ currentTarget }: FocusEvent): void => {
@@ -78,7 +78,7 @@ const Line = ({ cause, onPoint, onOpen }: LineProps): ReactElement => {
         color={9}
         className={CSS.BE("schematic-problems", "count")}
       >
-        {symbols.length}
+        {Schematic.Problem.countSymbols(cause)}
       </Text.Text>
     </Button.Button>
   );

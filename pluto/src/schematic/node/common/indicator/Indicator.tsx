@@ -129,7 +129,7 @@ export const useMissing = (silent: channel.Key[]): channel.Key[] => {
   return set.filter((ch) => store == null || late.includes(ch));
 };
 
-/** Reports what is wrong with a symbol, by the key of its node. Null for nothing. */
+/** Reports what is wrong with a symbol or a line, by its key. Null for nothing. */
 export const useReport = (key: string, report: Report | null): void => {
   const store = use(Context);
   // A layout effect, so a symbol with no name never repeats a badge for a frame.
@@ -145,7 +145,7 @@ const READ_PERIOD = TimeSpan.milliseconds(250);
 const NO_REPORTS: ReadonlyMap<string, Report> = new Map();
 
 /**
- * @returns what is wrong with each symbol of the schematic, by the key of its node. It
+ * @returns what is wrong with each symbol and line of the schematic, by its key. It
  * keeps its last answer while a first sample can still arrive, and while the schematic
  * does not show.
  */
@@ -167,7 +167,8 @@ export const useReports = (): ReadonlyMap<string, Report> => {
   return reports;
 };
 
-const badgesOf = ({
+/** @returns the badges that show the problems. */
+export const badgesOf = ({
   stale,
   missing,
   unmatched,

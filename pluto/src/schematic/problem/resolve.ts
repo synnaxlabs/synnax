@@ -23,13 +23,15 @@ import type { Node } from "@/schematic/node";
 /** Kind is what sort of problem a cause is, which picks its icon. */
 export type Kind = "stale" | "missing" | "failed" | "setup";
 
-/** Symbol is a symbol that a cause touches. */
+/** Symbol is a symbol, or a line of a pipe, that a cause touches. */
 export interface Symbol {
   key: string;
   /** The name that the schematic draws for it, or else the name of its channel. */
   name: string;
   /** How its channel leads to the cause, when another channel is in between. */
   via?: string;
+  /** The pipe that a line is part of. The lines of one pipe share it. */
+  pipe?: string;
 }
 
 /** Cause is one reason why symbols have no good data. */
@@ -45,6 +47,10 @@ export interface Cause {
   opens?: resource.ID;
   symbols: Symbol[];
 }
+
+/** @returns how many symbols the cause touches. The lines of one pipe count as one. */
+export const countSymbols = ({ symbols }: Pick<Cause, "symbols">): number =>
+  new Set(symbols.map(({ key, pipe }) => pipe ?? key)).size;
 
 type Task = Pick<task.Task, "key" | "name" | "rack" | "configHash" | "status">;
 type Calculation = Pick<calculation.Calculation, "key" | "output" | "reads" | "status">;
@@ -73,14 +79,14 @@ const DELETED: Found = {
   key: "deleted",
   kind: "setup",
   message: "Deleted channel",
-  description: "Pick another channel in the properties of the symbol.",
+  description: "Pick another channel in its properties.",
 };
 
 const UNMATCHED: Found = {
   key: "unmatched",
   kind: "setup",
   message: "Unknown value",
-  description: "The live value names no state of the symbol.",
+  description: "The live value names no state.",
 };
 
 const UNREADABLE: Found = {
@@ -274,11 +280,16 @@ export const resolve = (
       );
     });
 
-  for (const [key, report] of reports) {
-    const { name, stale, missing, unmatched, unreadable, deleted } = report;
+  // A pipe has only the name of its channel, so the symbols come first.
+  const ordered = [...reports].sort(
+    compare.by(([, { pipe }]) => (pipe == null ? 0 : 1), compare.numbers),
+  );
+  for (const [key, report] of ordered) {
+    const { name, stale, missing, unmatched, unreadable, deleted, pipe } = report;
     const symbolOf = (ch: channel.Key): Symbol => ({
       key,
       name: name || (channels.get(ch)?.name ?? ""),
+      pipe,
     });
     const lost = [...stale, ...missing, ...unmatched, ...unreadable];
     if (lost.length === 0 && !deleted) continue;
@@ -304,7 +315,7 @@ export const resolve = (
   return [...causes.values()].sort(
     compare.chain<Cause>(
       compare.by((c) => (c.key === UNKNOWN_KEY ? 1 : 0), compare.numbers),
-      compare.by((c) => -c.symbols.length, compare.numbers),
+      compare.by((c) => -countSymbols(c), compare.numbers),
       compare.by((c) => c.source ?? c.message),
       compare.by((c) => c.key),
     ),
