@@ -572,15 +572,6 @@ var _ = Describe("Copy", func() {
 			DeferCleanup(func() { stop() })
 			here.arrive(ctx, to, keys, 1)
 		}
-		warn := func(ctx context.Context, message string) {
-			GinkgoHelper()
-			Eventually(here.statusOf).WithArguments(ctx, t).
-				WithTimeout(20 * time.Second).
-				Should(SatisfyAll(
-					HaveField("Variant", status.VariantWarning),
-					HaveField("Message", message),
-				))
-		}
 		// cleared waits until the samples arrive on to, and the warning goes.
 		cleared := func(ctx context.Context, to testutil.Core, values ...int64) {
 			GinkgoHelper()
@@ -603,31 +594,32 @@ var _ = Describe("Copy", func() {
 				},
 			))
 			stop = here.start(ctx, t)
-			here.store(ctx, keys, 2)
-			warn(ctx, "Another writer controls copies on Core C")
+			values := []int64{1}
+			// A sample from before the task streams goes there as a late one, which the
+			// operator does not keep out.
+			Eventually(func() (string, error) {
+				next := values[len(values)-1] + 1
+				here.store(ctx, keys, next)
+				values = append(values, next)
+				stat, err := here.statusOf(ctx, t)
+				return stat.Message, err
+			}).WithTimeout(20 * time.Second).WithPolling(200 * time.Millisecond).
+				Should(Equal("Another writer controls copies on Core C"))
 			Expect(operator.Close()).To(Succeed())
-			cleared(ctx, other, 1, 2)
+			cleared(ctx, other, values...)
 		})
 
 		It("Should give no length for samples from before every copy", func(
 			ctx SpecContext,
 		) {
-			copyFirst(ctx, other)
-			stop()
-			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return here.Status.NewWriter(tx).Delete(ctx, progressKey(other))
-			})).To(Succeed())
-			here.store(ctx, keys, 2)
-			held := MustSucceed(here.copyOf(ctx, other, keys[0]))
-			MustOpen(other.Framer.OpenWriter(
-				context.WithoutCancel(ctx),
-				framer.WriterConfig{
-					Keys:           channel.Keys{held.Key()},
-					ControlSubject: control.Subject{Name: "Operator"},
-				},
-			))
-			stop = here.start(ctx, t)
-			Eventually(here.progressTo).WithArguments(ctx, other).
+			target, setFull := testutil.ServeOnDisk(ctx, "Core C")
+			setFull(true)
+			keys = here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1)
+			toC := here.LinkTo(ctx, target, "Core C")
+			t = here.newTask(ctx, "Copy", here.everything(toC))
+			DeferCleanup(here.start(ctx, t))
+			Eventually(here.progressTo).WithArguments(ctx, target).
 				WithTimeout(10 * time.Second).
 				Should(HaveField("Description", "The other Core has a copy of 1 "+
 					"channel. Older samples of 1 channel still wait."))
@@ -638,7 +630,12 @@ var _ = Describe("Copy", func() {
 			copyFirst(ctx, target)
 			setFull(true)
 			here.store(ctx, keys, 2)
-			warn(ctx, "The disk of Core C is full")
+			Eventually(here.statusOf).WithArguments(ctx, t).
+				WithTimeout(20 * time.Second).
+				Should(SatisfyAll(
+					HaveField("Variant", status.VariantWarning),
+					HaveField("Message", "The disk of Core C is full"),
+				))
 			setFull(false)
 			cleared(ctx, target, 1, 2)
 		})

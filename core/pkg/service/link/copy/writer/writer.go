@@ -18,14 +18,19 @@ import (
 	"slices"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/http"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // maxOpen is the most requests of a Writer that wait for an answer, and the room for
@@ -74,10 +79,6 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Mode framer.WriterMode
-	// Errors decodes the errors of the other Core.
-	//
-	// [REQUIRED]
-	Errors *errors.Codec
 	// OnSkip gets the spans that can hold samples that the Writer left out: the time
 	// before a sample that does not follow the last one here, and the samples that are
 	// older than one that the Writer has handled.
@@ -100,6 +101,8 @@ type Config struct {
 // domain there can never be filled. A Writer is not safe for concurrent use.
 type Writer struct {
 	cfg Config
+	// errors decodes the errors of the other Core.
+	errors *errors.Codec
 	// from holds, for each channel here, the time before which the Writer wrote every
 	// sample or gave its span to OnSkip.
 	from map[channel.Key]telem.TimeStamp
@@ -138,6 +141,7 @@ func Open(
 ) (*Writer, error) {
 	w := &Writer{
 		cfg:     cfg,
+		errors:  newErrorCodec(),
 		from:    maps.Clone(from),
 		next:    make(map[uint32]telem.Alignment),
 		types:   make(map[channel.Key]telem.DataType, len(cfg.Copies)),
@@ -150,6 +154,19 @@ func Open(
 		return nil, err
 	}
 	return w, nil
+}
+
+// newErrorCodec returns the codec of the errors of the write route.
+func newErrorCodec() *errors.Codec {
+	return errors.NewCodec(
+		freighter.ErrorProvider(),
+		query.ErrorProvider(),
+		// An overlap is also a validation error, and must decode as an overlap.
+		cesium.ErrorProvider(),
+		storage.ErrorProvider(),
+		validate.ErrorProvider(),
+		auth.ErrorProvider(),
+	)
 }
 
 // splitByEvery splits each of groups into those whose copies keep the same samples.
@@ -215,7 +232,7 @@ func (w *Writer) receive(
 ) (Response, error) {
 	res, err := stream.Receive()
 	if err == nil {
-		err = w.cfg.Errors.Decode(res.Err)
+		err = w.errors.Decode(res.Err)
 	}
 	return res, err
 }

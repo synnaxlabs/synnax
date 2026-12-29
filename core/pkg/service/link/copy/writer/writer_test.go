@@ -68,7 +68,6 @@ var _ = Describe("Writer", func() {
 			Groups:  []channel.Keys{here},
 			Name:    "Copy of Core A",
 			Mode:    framer.WriterModePersistStream,
-			Errors:  other.Errors,
 			OnSkip:  func(fills []late.Fill) { skipped = append(skipped, fills...) },
 			OnStore: func(fills []late.Fill) { storedF = append(storedF, fills...) },
 			OnRefuse: func(res writer.Response, fills []late.Fill) {
@@ -187,7 +186,6 @@ var _ = Describe("Writer", func() {
 		))
 		DeferCleanup(session.Close)
 		cfg.Stream = session.Stream[writer.Request, writer.Response]
-		cfg.Errors = coreB.Errors
 		copies = coreB.CreateChannels(ctx, clocks)
 		cfg.Copies, cfg.Groups = make(map[channel.Key]writer.Copy), nil
 		from := make(map[channel.Key]telem.TimeStamp)

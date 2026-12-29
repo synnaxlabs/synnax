@@ -145,7 +145,6 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		Remote:          there,
 		Framer:          t.factoryCfg.Framer,
 		Channel:         t.factoryCfg.Channel,
-		Errors:          newErrorCodec(),
 		Fills:           to.progress.fills,
 		Deletes:         to.progress.deletes,
 		Positions:       to.progress.start(),

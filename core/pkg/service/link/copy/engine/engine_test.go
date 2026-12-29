@@ -146,7 +146,6 @@ var _ = Describe("Engine", func() {
 			Remote:  line,
 			Framer:  from.Framer,
 			Channel: from.Channel,
-			Errors:  to.Errors,
 			Fills:   fills,
 			Deletes: deletes,
 			Copies: func(ctx context.Context) (map[channel.Key]writer.Copy, error) {

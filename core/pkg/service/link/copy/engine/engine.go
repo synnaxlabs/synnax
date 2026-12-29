@@ -72,10 +72,6 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
-	// Errors decodes the errors of the other Core.
-	//
-	// [REQUIRED]
-	Errors *errors.Codec
 	// Fills holds the late spans that the other Core does not have yet. It must be
 	// started and track the channels of Copies. The Engine keeps the spans of every
 	// other channel.
@@ -142,7 +138,6 @@ func (c Config) Override(other Config) Config {
 	c.Remote = override.Nil(c.Remote, other.Remote)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Channel = override.Nil(c.Channel, other.Channel)
-	c.Errors = override.Nil(c.Errors, other.Errors)
 	c.Fills = override.Nil(c.Fills, other.Fills)
 	c.Deletes = override.Nil(c.Deletes, other.Deletes)
 	c.Copies = override.Nil(c.Copies, other.Copies)
@@ -161,7 +156,6 @@ func (c Config) Validate() error {
 	v.NotNil("remote", c.Remote)
 	v.NotNil("framer", c.Framer)
 	v.NotNil("channel", c.Channel)
-	v.NotNil("errors", c.Errors)
 	v.NotNil("fills", c.Fills)
 	v.NotNil("deletes", c.Deletes)
 	v.NotNil("copies", c.Copies)
@@ -300,7 +294,6 @@ func (e *Engine) writerConfig(
 		Groups:   groups,
 		Name:     e.cfg.Name,
 		Mode:     mode,
-		Errors:   e.cfg.Errors,
 		OnRefuse: e.onRefuse,
 	}
 }

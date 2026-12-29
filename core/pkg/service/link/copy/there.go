@@ -16,7 +16,6 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -25,14 +24,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/http"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 const (
@@ -365,17 +361,4 @@ func (t *there) update(
 
 func setAction(field string, value any) channel.Action {
 	return channel.NewSetAction(channel.SetPayload{Path: []string{field}, Value: value})
-}
-
-// newErrorCodec returns the codec of the errors that the stream routes of the other
-// Core return.
-func newErrorCodec() *errors.Codec {
-	return errors.NewCodec(
-		freighter.ErrorProvider(),
-		query.ErrorProvider(),
-		validate.ErrorProvider(),
-		auth.ErrorProvider(),
-		cesium.ErrorProvider(),
-		storage.ErrorProvider(),
-	)
 }
