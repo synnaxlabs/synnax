@@ -15,6 +15,7 @@ import (
 	"io"
 	"math"
 	"math/rand/v2"
+	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -427,6 +428,22 @@ var _ = Describe("Packed", func() {
 				// One read of the table and one of the block.
 				Expect(c.reads).To(Equal(2))
 			})
+
+			DescribeTable("Should allocate nothing to unpack a block that it holds",
+				func(block int64) {
+					h, s := mustPack(makeFS(), telem.Int64T, mixed(8, 9))
+					got, off := make([]byte, 80), block*segment.BlockSize
+					Expect(rd.Unpack(h, s, got, off)).To(Succeed())
+					var err error
+					Expect(testing.AllocsPerRun(10, func() {
+						err = errors.Join(err, rd.Unpack(h, s, got, off))
+					})).To(BeZero())
+					Expect(err).ToNot(HaveOccurred())
+				},
+				Entry("of runs", int64(0)),
+				Entry("of a list", int64(2)),
+				Entry("of steps", int64(3)),
+			)
 
 			DescribeTable("Should refuse a stored byte that fails its check",
 				func(at func(s segment.Committed) int64) {
