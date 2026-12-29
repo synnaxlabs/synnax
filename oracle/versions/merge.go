@@ -745,6 +745,10 @@ func (x *liveExtractor) definition(def parser.IDefinitionContext) {
 			}
 			x.liveOwnedAll(body.AllDomain(), name, addType)
 		}
+	case def.ConstDef() != nil:
+		if body := def.ConstDef().AliasBody(); body != nil {
+			x.liveOwnedAll(body.AllDomain(), name, addType)
+		}
 	}
 }
 
@@ -851,6 +855,8 @@ func definitionName(def parser.IDefinitionContext) (string, bool) {
 		return def.UnionDef().AllIDENT()[0].GetText(), true
 	case def.FilterDef() != nil:
 		return def.FilterDef().AllIDENT()[0].GetText(), true
+	case def.ConstDef() != nil:
+		return def.ConstDef().AllIDENT()[0].GetText(), true
 	}
 	return "", false
 }
