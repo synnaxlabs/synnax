@@ -542,6 +542,27 @@ var _ = Describe("Cutover", func() {
 				},
 			),
 			Entry(
+				"a disabled analog input",
+				labjackv2.ReadConfig{Channels: []labjackv2.ReadChannel{{
+					Variant: labjackv2.AnalogReadChannel{
+						BaseReadChannel: labjackv2.BaseReadChannel{
+							Key: "a", Port: "AIN0", Disabled: true,
+						},
+						Range:   10,
+						NegChan: 199,
+						Scale:   taskv2.Scale{Variant: taskv2.NoneScale{}},
+					},
+				}}},
+				labjack.ReadConfig{Channels: []labjack.ReadChannel{{
+					Variant: labjack.AnalogReadChannel{
+						BaseReadChannel: labjack.BaseReadChannel{
+							Key: "a", Port: "AIN0", Disabled: true,
+						},
+						Range: 10,
+					},
+				}}},
+			),
+			Entry(
 				"a differential analog input",
 				labjackv2.ReadConfig{
 					Channels: []labjackv2.ReadChannel{analog("a", "AIN0", 1)},
@@ -623,6 +644,40 @@ var _ = Describe("Cutover", func() {
 				labjack.ReadConfig{Channels: []labjack.ReadChannel{}},
 			),
 		)
+
+		It("Should move the config of a snapshot", func(ctx SpecContext) {
+			createLegacy(ctx, legacy.Device{Key: serial})
+			old := labjackv2.ReadConfig{
+				Key:      uuid.New(),
+				Device:   serial,
+				Channels: []labjackv2.ReadChannel{analog("a", "AIN0", 199)},
+			}
+			inTx(ctx, func(tx gorp.Tx) error {
+				if err := gorp.NewCreate[taskv2.Key, *taskv2.Task]().
+					Entry(&taskv2.Task{
+						Key:      old.Key,
+						Name:     "Read",
+						Type:     "labjack_read",
+						Snapshot: true,
+					}).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				return gorp.NewCreate[uuid.UUID, *labjackv2.ReadConfig]().
+					Entry(&old).
+					Exec(ctx, tx)
+			})
+			openObserved(ctx)
+			var got labjack.ReadConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](old.Key)),
+				&got,
+			).Exec(ctx, node.DB)).To(Succeed())
+			Expect(got.Channels).To(Equal(
+				[]labjack.ReadChannel{lifted("a", "AIN0", nil)},
+			))
+		})
 	})
 
 	Describe("The scales of a stored read config", func() {
