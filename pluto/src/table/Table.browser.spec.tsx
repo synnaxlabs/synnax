@@ -9,8 +9,9 @@
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { aether } from "@/aether/aether";
 import { Table } from "@/table";
@@ -24,6 +25,26 @@ class TableStub extends aether.Composite<typeof table.tableStateZ> {
 }
 
 const client = createTestClient();
+
+const renderTable = async () => {
+  const project = await client.projects.create({ name: uniqueName("project") });
+  const { key } = await client.tables.create({
+    project: project.key,
+    name: uniqueName("table"),
+  });
+  const wrapper = await createAsyncSynnaxWrapper({
+    client,
+    additionalRegistry: { [TableStub.TYPE]: TableStub },
+  });
+  await renderResolved(() => Table.useEnsure({ key }), wrapper);
+  render(
+    <Table.Suspended tableKey={key}>
+      <Table.Table editable visible />
+    </Table.Suspended>,
+    { wrapper },
+  );
+  await screen.findAllByRole("textbox");
+};
 
 describe("Table", () => {
   it.each([
