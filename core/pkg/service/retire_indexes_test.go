@@ -40,6 +40,7 @@ import (
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
@@ -53,6 +54,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -604,9 +606,11 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		ctx SpecContext,
 	) {
 		dev := httpserver.Server{
-			Key:  uuid.New(),
-			Rack: rack.NewKey(1, 1),
-			Name: "daq",
+			Key:       uuid.New(),
+			Rack:      rack.NewKey(1, 1),
+			Name:      "daq",
+			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+			Auth:      auth.Auth{Variant: auth.NoneAuth{}},
 			Reads: []httpserver.Read{{
 				Key:     "time",
 				Request: httpserver.ReadRequest{Path: "/time"},
