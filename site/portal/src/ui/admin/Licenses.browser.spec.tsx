@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/styles/main.css";
+import "@/styles/portal.css";
+
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 
 import { LICENSE, NOW } from "@/server/license/testutil";
 import { Admin } from "@/ui/admin";
@@ -91,6 +95,26 @@ describe("Admin.Licenses", () => {
       );
       expect(screen.queryByText("No licenses match")).not.toBeNull();
       expect(screen.queryByText("0 licenses")).not.toBeNull();
+    });
+
+    it("should name its search field and wrap the filters below it on a phone", async () => {
+      await page.viewport(320, 844);
+      render(
+        <Admin.Licenses
+          teams={[]}
+          page={{ entries: [entry], total: 1, next: null }}
+          query={{}}
+          nextHref={null}
+          now={NOW}
+        />,
+      );
+      const search = screen.getByRole("textbox", { name: "Search licenses" });
+      const filter = screen.getByRole("button", { name: "Active" });
+      expect(filter.getBoundingClientRect().top).toBeGreaterThan(
+        search.getBoundingClientRect().bottom,
+      );
+      const { scrollWidth, clientWidth } = document.documentElement;
+      expect(scrollWidth).toBe(clientWidth);
     });
 
     describe("navigation", () => {
