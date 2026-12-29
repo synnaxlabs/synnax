@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { id } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { core } from "@/core";
-import { AccessDeniedError, ValidationError } from "@/index";
+import { AccessDeniedError, type Synnax, ValidationError } from "@/index";
 import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
 const client = createTestClient();
@@ -20,12 +20,17 @@ describe("core", () => {
   describe("rename", () => {
     it("should show the name in the connection status of a client", async () => {
       const name = `Core ${id.create()}`;
-      await client.core.rename(name);
-      await expect.poll(() => client.connection.status.details.coreName).toBe(name);
+      const nameSeenBy = (reader: Synnax) =>
+        expect.poll(async () => {
+          // link.spec.ts names the same Core, and it can do so at any time.
+          await client.core.rename(name);
+          return reader.connection.status.details.coreName;
+        });
+      await nameSeenBy(client).toBe(name);
       const other = createTestClient();
-      const status = await other.connect();
-      expect(status.details.coreName).toBe(name);
-      await other.close();
+      onTestFinished(async () => await other.close());
+      await other.connect();
+      await nameSeenBy(other).toBe(name);
     });
 
     it.each([

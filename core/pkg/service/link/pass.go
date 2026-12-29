@@ -57,10 +57,9 @@ type PassedCall struct {
 // link can. It never sees the token of the person.
 //
 // Pass returns an error only before it writes to w: a validation error for a path that
-// it refuses, ErrDown or ErrRelease when the call never left this Core, and an error
-// that wraps freighter.ErrInterrupted when the other Core may have acted on it. Pass
-// never sends a call with a body twice. The caller checks that the person may use the
-// link.
+// it refuses, ErrDown when the call never left this Core, and an error that wraps
+// freighter.ErrInterrupted when the other Core may have acted on it. Pass never sends a
+// call with a body twice. The caller checks that the person may use the link.
 func (s *Service) Pass(
 	w nethttp.ResponseWriter,
 	r *nethttp.Request,

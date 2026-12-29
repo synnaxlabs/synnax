@@ -322,28 +322,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 
 	cfg.logStart()
 
-	// Open our two file system implementations. We use VFS for acquiring the directory
-	// lock and for the key-value store. We use XFS for the time-series engine, as we
-	// need seekable file handles.
-	kvFS, tsFS := openFileSystems(cfg)
-
-	// Configure our storage directory with the correct permissions.
-	if err = configureStorageDir(cfg, kvFS, tsFS); !ok(err, nil) {
-		return nil, err
-	}
-
-	// Try to lock the storage directory. If any other synnax node is using the
-	// same directory, we return an error to the client. We'll also add it to the
-	// list of closers to release the lock when the storage layer shuts down.
-	lock, err := acquireLock(cfg.Dirname, kvFS)
+	kvFS, tsFS, lock, err := lockStorageDir(cfg)
 	if !ok(err, lock) {
 		return nil, err
 	}
 
 	// This comes before checkData, whose backup can need the space.
-	l.checkpoints = checkpoints{cfg: cfg, kvFS: kvFS, fs: tsFS}
-	l.checkpoints.clear()
-
+	l.checkpoints = openCheckpoints(cfg, kvFS, tsFS)
 	if !*cfg.InMemory {
 		backups, update, err = checkData(ctx, cfg, kvFS, tsFS)
 		if !ok(err, nil) {
@@ -444,6 +429,26 @@ func openFileSystems(cfg LayerConfig) (vfs.FS, xfs.FS) {
 	return kvFS, tsFS
 }
 
+// lockStorageDir makes the storage directory of cfg, as configureStorageDir does, and
+// locks it until the caller closes lock. It returns the file system of the key-value
+// store and that of the time-series engine, which needs seekable file handles. It
+// returns ErrLocked while another process holds the directory.
+func lockStorageDir(cfg LayerConfig) (
+	kvFS vfs.FS,
+	tsFS xfs.FS,
+	lock io.Closer,
+	err error,
+) {
+	kvFS, tsFS = openFileSystems(cfg)
+	if err = configureStorageDir(cfg, kvFS, tsFS); err != nil {
+		return nil, nil, nil, err
+	}
+	if lock, err = acquireLock(cfg.Dirname, kvFS); err != nil {
+		return nil, nil, nil, err
+	}
+	return kvFS, tsFS, lock, nil
+}
+
 // configureStorageDir makes the storage directory of cfg and checks its permissions. It
 // makes nothing, and returns an error, when cfg disables updates and the directory
 // holds no data of a Core.
@@ -533,9 +538,9 @@ Is there another Synnax node using the same directory?
 // checkData refuses data that a Restore did not finish, that a newer Core opened or
 // wrote, or that cfg.Version failed to update. It also fails while the metadata is on a
 // disk that is not mounted. It undoes an update that did not commit, or finishes that
-// undo, and starts an update of data that an older Core opened, which records a stop
-// once ctx ends. It can return that update with an error, and the caller then undoes
-// it.
+// undo, marks the data that a Rebuild made, and starts an update of data that an older
+// Core opened, which records a stop once ctx ends. It can return that update with an
+// error, and the caller then undoes it.
 func checkData(
 	ctx context.Context,
 	cfg LayerConfig,
@@ -578,6 +583,9 @@ func checkData(
 		return backups, nil, nil
 	}
 	if err = backups.checkUpdate(cfg.Version); err != nil {
+		return nil, nil, err
+	}
+	if err = backups.setRebuilt(ctx); err != nil {
 		return nil, nil, err
 	}
 	update, err := backups.checkVersion(cfg)
