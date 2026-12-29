@@ -70,7 +70,8 @@ Channel struct {
   (§3.2), so `PSI ` and `psi` are one unit. Empty text is no unit, whatever its key.
 - **Two entries with one text are one unit**, such as psi and old data that a person
   labels psi. Every compare is by unit, never by key, so a read joins them and a plot
-  draws one line.
+  draws one line. The Core keeps `unit` on the highest entry with its text, so the text
+  that a client gets names one entry.
 - **Size**: A channel that never had a unit stores one empty map.
 - **Clients**: `APIChannel` gets `unit` as text, and `units` for the channel page. Only
   `set_unit` and `label_unit` (§3.4) write the two fields, never a patch action.
@@ -108,9 +109,10 @@ A segment stores a `uint16` unit beside its data type. Cesium never reads its me
 
 `x/go/unit` (NEW) holds one table: symbol, name, kind, factor, offset, and the other
 ways people type it. `go generate` writes the same table for TypeScript, which converts
-what a screen shows, and for C++ (§3.3). CI generates them again and fails when one is
-stale: the check compares the whole repo (`scripts/check_go_generate.sh`), and a change
-to a written table starts it too. Python holds text only.
+what a screen shows, and for C++ (§3.3). CI must fail when one is stale. Today
+`scripts/check_go_generate.sh` compares only the Go module that it is given, so phase 2
+makes it compare the whole repo, and adds the written tables to the paths that start the
+job (`x_go` in `.github/filters.yaml`). Python holds text only.
 
 - **Conversion**: `to = factor * from + offset`, between two units of one kind. Every
   factor is above zero, so a minimum stays a minimum.
@@ -351,13 +353,13 @@ which adds the list that a label fix shows.
 - **Rules**: `docs/agents/domain-model.md` says that units wait for a design. Phase 2
   changes that line.
 
-| Phase | Scope                                              | Touches                                                                                                                                                                            | Depends on |
-| ----- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Store a unit number with each segment              | `cesium`, `x/go/telem`                                                                                                                                                             | -          |
-| 2     | Give a channel a unit                              | `schemas/synnax`, `x/go/unit`, `x/ts/src/unit`, `core/pkg/service/channel`, `core/pkg/distribution/framer`, `core/pkg/api`, `client`, `console/src/feature/channel`, `docs/agents` | 1          |
-| 3     | Read and stream a channel in one unit              | `core/pkg/distribution`, `core/pkg/service/framer`, `core/pkg/transport`, `client`, `pluto/src/telem`, `site/docs`                                                                 | 2          |
-| 4     | Keep units on the local bus of a Driver            | `x/cpp`, `client/cpp`, `driver`                                                                                                                                                    | 3          |
-| 5     | Show and pick the unit of a readout, cell, or axis | `schemas/synnax`, `core/pkg/service`, `client`, `pluto/src`, `console/src/feature`, `docs/agents/ux`, `site/docs`                                                                  | 3          |
-| 6     | Check units in Arc automations                     | `schemas/synnax`, `arc`, `core/pkg/service/arc`, `core/pkg/service/channel/resolver`, `core/pkg/api/impact`, `driver/arc`, `client`, `console/src`, `site/docs`                    | 4          |
-| 7     | Change a unit and keep what people wrote           | `schemas/synnax`, `core/pkg/service`, `core/pkg/api/impact`, `driver`, `client`, `console/src`, `docs/agents`, `site/docs`                                                         | 5, 6       |
-| 8     | Set the unit of a channel at a deploy              | `core/pkg/service`, `driver`, `console/src/platform/task`, `site/docs`                                                                                                             | 7          |
+| Phase | Scope                                              | Touches                                                                                                                                                                                                  | Depends on |
+| ----- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Store a unit number with each segment              | `cesium`, `x/go/telem`                                                                                                                                                                                   | -          |
+| 2     | Give a channel a unit                              | `schemas/synnax`, `x/go/unit`, `x/ts/src/unit`, `core/pkg/service/channel`, `core/pkg/distribution/framer`, `core/pkg/api`, `client`, `console/src/feature/channel`, `scripts`, `.github`, `docs/agents` | 1          |
+| 3     | Read and stream a channel in one unit              | `core/pkg/distribution`, `core/pkg/service/framer`, `core/pkg/transport`, `client`, `pluto/src/telem`, `site/docs`                                                                                       | 2          |
+| 4     | Keep units on the local bus of a Driver            | `x/cpp`, `client/cpp`, `driver`                                                                                                                                                                          | 3          |
+| 5     | Show and pick the unit of a readout, cell, or axis | `schemas/synnax`, `core/pkg/service`, `client`, `pluto/src`, `console/src/feature`, `docs/agents/ux`, `site/docs`                                                                                        | 3          |
+| 6     | Check units in Arc automations                     | `schemas/synnax`, `arc`, `core/pkg/service/arc`, `core/pkg/service/channel/resolver`, `core/pkg/api/impact`, `driver/arc`, `client`, `console/src`, `site/docs`                                          | 4          |
+| 7     | Change a unit and keep what people wrote           | `schemas/synnax`, `core/pkg/service`, `core/pkg/api/impact`, `driver`, `client`, `console/src`, `docs/agents`, `site/docs`                                                                               | 5, 6       |
+| 8     | Set the unit of a channel at a deploy              | `core/pkg/service`, `driver`, `console/src/platform/task`, `site/docs`                                                                                                                                   | 7          |
