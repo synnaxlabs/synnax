@@ -236,9 +236,11 @@ describe("Grid place drag", () => {
     const label = elementOf("label");
     expect(getComputedStyle(label).userSelect).toBe("none");
     expect(getComputedStyle(label).cursor).toBe("grab");
-    label.setAttribute("contenteditable", "true");
-    expect(getComputedStyle(label).userSelect).toBe("text");
-    expect(getComputedStyle(label).cursor).toBe("text");
+    const text = label.appendChild(document.createElement("p"));
+    expect(getComputedStyle(text).cursor).toBe("grab");
+    text.setAttribute("contenteditable", "true");
+    expect(getComputedStyle(text).userSelect).toBe("text");
+    expect(getComputedStyle(text).cursor).toBe("text");
   });
 
   it("should follow the pointer and show each free place", async () => {

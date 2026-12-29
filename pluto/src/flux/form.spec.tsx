@@ -30,6 +30,7 @@ const formSchema = z.object({
 });
 
 const path = deep.path<z.infer<typeof formSchema>>();
+const INITIAL: z.infer<typeof formSchema> = { key: "", name: "John Doe", age: 25 };
 const noted = deep.path<{ note?: string | null }>();
 
 type Params = {
@@ -65,11 +66,7 @@ describe("useForm", () => {
       const { result } = renderHook(
         () =>
           Flux.createForm<Params, typeof formSchema>({
-            initialValues: {
-              key: "",
-              name: "John Doe",
-              age: 25,
-            },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             retrieve,
@@ -77,11 +74,7 @@ describe("useForm", () => {
           })({ query: null }),
         { wrapper: Wrapper },
       );
-      expect(result.current.form.value()).toEqual({
-        key: "",
-        name: "John Doe",
-        age: 25,
-      });
+      expect(result.current.form.value()).toEqual(INITIAL);
       await waitFor(() => {
         expect(retrieve).not.toHaveBeenCalled();
         expect(update).not.toHaveBeenCalled();
@@ -448,11 +441,7 @@ describe("useForm", () => {
     const { result } = renderHook(
       () =>
         Flux.createForm<Params, typeof formSchema>({
-          initialValues: {
-            key: "",
-            name: "John Doe",
-            age: 25,
-          },
+          initialValues: INITIAL,
           schema: formSchema,
           name: "test",
           retrieve,
@@ -511,7 +500,7 @@ describe("useForm", () => {
       const { result } = renderHook(
         () => ({
           ...Flux.createForm<Params, typeof formSchema>({
-            initialValues: { key: "", name: "John Doe", age: 25 },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             update: async () => {
@@ -595,7 +584,7 @@ describe("useForm", () => {
       params: Partial<Flux.CreateFormParams<Params, typeof formSchema>> = {},
     ) =>
       Flux.createForm<Params, typeof formSchema>({
-        initialValues: { key: "", name: "John Doe", age: 25 },
+        initialValues: INITIAL,
         schema: formSchema,
         name: "test",
         update: refused,
@@ -870,11 +859,7 @@ describe("useForm", () => {
       const { result } = renderHook(
         () =>
           Flux.createForm<Params, typeof formSchema>({
-            initialValues: {
-              key: "",
-              name: "John Doe",
-              age: 25,
-            },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             retrieve: vi.fn().mockReturnValue(null),
@@ -895,11 +880,7 @@ describe("useForm", () => {
       const { result } = renderHook(
         () =>
           Flux.createForm<Params, typeof formSchema>({
-            initialValues: {
-              key: "",
-              name: "John Doe",
-              age: 25,
-            },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             retrieve: vi.fn().mockReturnValue(null),
@@ -944,11 +925,7 @@ describe("useForm", () => {
       const { result } = renderHook(
         () =>
           Flux.createForm<Params, typeof formSchema>({
-            initialValues: {
-              key: "",
-              name: "John Doe",
-              age: 25,
-            },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             retrieve,
@@ -956,11 +933,7 @@ describe("useForm", () => {
           })({ query: null }),
         { wrapper: Wrapper },
       );
-      expect(result.current.form.value()).toEqual({
-        key: "",
-        name: "John Doe",
-        age: 25,
-      });
+      expect(result.current.form.value()).toEqual(INITIAL);
 
       act(() => {
         result.current.form.set(path.name, "Jane Doe");
@@ -983,11 +956,7 @@ describe("useForm", () => {
     const { result } = renderHook(
       () =>
         Flux.createForm<Params, typeof formSchema>({
-          initialValues: {
-            key: "",
-            name: "John Doe",
-            age: 25,
-          },
+          initialValues: INITIAL,
           schema: formSchema,
           name: "test",
           retrieve,
@@ -1013,7 +982,7 @@ describe("useForm", () => {
     const { result } = renderHook(
       () =>
         Flux.createForm<Params, typeof formSchema>({
-          initialValues: { key: "", name: "John Doe", age: 25 },
+          initialValues: INITIAL,
           schema: formSchema,
           name: "test",
           update: async () => {
@@ -1045,7 +1014,7 @@ describe("useForm", () => {
     const { result } = renderHook(
       () =>
         Flux.createForm<Params, typeof formSchema>({
-          initialValues: { key: "", name: "John Doe", age: 25 },
+          initialValues: INITIAL,
           schema: formSchema,
           name: "test",
           update: async ({ get }) => {
@@ -1258,11 +1227,7 @@ describe("useForm", () => {
       const { result } = renderHook(
         () =>
           Flux.createForm<Params, typeof formSchema>({
-            initialValues: {
-              key: "",
-              name: "John Doe",
-              age: 25,
-            },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             retrieve,
@@ -1313,7 +1278,7 @@ describe("useForm", () => {
       const { result } = renderHook(
         () =>
           Flux.createForm<Params, typeof formSchema>({
-            initialValues: { key: "", name: "John Doe", age: 25 },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             update: ({ get }) => update(get(path.name).value),
@@ -1337,7 +1302,7 @@ describe("useForm", () => {
       const rendered = renderHook(
         () =>
           Flux.createForm<Params, typeof formSchema>({
-            initialValues: { key: "", name: "John Doe", age: 25 },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             update: ({ get }) => update(get(path.name).value),
@@ -1386,7 +1351,7 @@ describe("useForm", () => {
       const update = vi.fn();
       let abandon = (): void => {};
       const useForm = Flux.createForm<Params, typeof formSchema>({
-        initialValues: { key: "", name: "John Doe", age: 25 },
+        initialValues: INITIAL,
         schema: formSchema,
         name: "test",
         update: ({ get }) => update(get(path.name).value),

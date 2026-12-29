@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { useResize } from "@synnaxlabs/lyra/hooks";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, xy } from "@synnaxlabs/x";
-import { type ReactElement, type RefCallback, useState } from "react";
+import { type ReactElement, useState } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
@@ -29,20 +29,6 @@ import { Value } from "@/vis/value";
 // READOUT_INSET is the readout's margin, border, and padding.
 const READOUT_INSET = 10;
 
-interface UseReadbackProps {
-  nodeKey: string;
-  position?: xy.XY;
-  channel: channel.Key;
-  size: Component.Size;
-  stalenessTimeout?: number;
-}
-
-interface UseReadbackReturn {
-  stale: boolean;
-  received: boolean;
-  valueRef: RefCallback<HTMLParagraphElement>;
-}
-
 // useReadback draws the actual value on the canvas, so samples never re-render React.
 // The offset moves the canvas text inset onto the readout's padding, under the field.
 const useReadback = ({
@@ -51,7 +37,7 @@ const useReadback = ({
   channel,
   size,
   stalenessTimeout,
-}: UseReadbackProps): UseReadbackReturn => {
+}: BasePrimitive.UseReadoutProps): BasePrimitive.UseReadoutReturn => {
   const theme = Theming.use();
   const level = BasePrimitive.READOUT_LEVELS[size];
   const fontHeight = theme.typography[level].size * theme.sizes.base;

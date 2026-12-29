@@ -50,7 +50,7 @@ $listed = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall
 $listedBefore = "$(Split-Path $listed)\Synnax"
 $tool = "$program\Manager\synnax-manager.exe"
 $logins = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
-$link = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Synnax Core.lnk"
+$link = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Synnax Core Manager.lnk"
 $webview2 = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\" +
     "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
@@ -141,7 +141,7 @@ function Wait-State {
 
 # Returns the program that Windows starts at each login for the management tool.
 function Get-ToolLogin {
-    return (Get-ItemProperty $logins).PSObject.Properties["Synnax Core"].Value
+    return (Get-ItemProperty $logins).PSObject.Properties["Synnax Core Manager"].Value
 }
 
 # Waits until the management tool of a Core is in place. After an update, the new Core
@@ -294,6 +294,31 @@ function Wait-Update([int]$seconds = 180) {
     }
 }
 
+# Waits until the last move of the data ended, and checks that the data is in $to.
+function Wait-Move([string]$to, [int]$seconds = 180) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ($true) {
+        # As in Wait-Update.
+        $move = try {
+            Get-Content "$state\state\move.json" -Raw | ConvertFrom-Json
+        } catch { $null }
+        if ($move.phase -in "done", "failed") { break }
+        Assert ((Get-Date) -lt $deadline) `
+            "after $seconds seconds, the move is '$($move.phase)'"
+        Start-Sleep -Milliseconds 500
+    }
+    Assert ($move.phase -eq "done" -and $move.to -eq $to) `
+        "the last move is $($move.phase) to $($move.to), not to ${to}: $($move.error)"
+}
+
+# Runs commands of diskpart on the disk in the file $image.
+function Invoke-Disk([string]$image, [string[]]$commands) {
+    $script = "$env:TEMP\synnax-disk.txt"
+    Set-Content $script (@("select vdisk file=`"$image`"") + $commands)
+    diskpart /s $script | Out-Host
+    Assert ($LASTEXITCODE -eq 0) "diskpart exited with $LASTEXITCODE"
+}
+
 # Runs a script as a local user who is not an administrator, and returns its output.
 function Invoke-User([string]$script) {
     $user = "SynnaxUser"
@@ -385,12 +410,12 @@ Test-Check "A new Core encrypts connections, and serves only this computer" {
 
 Test-Check "A Core lets in other computers when an administrator says so" {
     $kept = Get-Hash $config
-    $on = Invoke-Core "service", "set", "other-computers", "on"
+    $on = Invoke-Core "service", "set", "networks", "all"
     Assert ($on.Code -eq 0) "the setting exited with $($on.Code)"
     $null = Wait-Core $oldVersion
     $rules = @(Get-NetFirewallRule -DisplayName "Synnax Core*")
     Assert ($rules.Count -eq 2) "the firewall has $($rules.Count) rules, not 2"
-    $off = Invoke-Core "service", "set", "other-computers", "off"
+    $off = Invoke-Core "service", "set", "networks", "none"
     Assert ($off.Code -eq 0) "the setting exited with $($off.Code)"
     $null = Wait-Core $oldVersion
     $rules = Get-NetFirewallRule -DisplayName "Synnax Core*" `
@@ -570,6 +595,61 @@ Test-Check "Windows restarts a Core that stops with an error" {
     $null = Wait-Core $newVersion
 }
 
+Test-Check "An administrator moves the data to another disk and back" {
+    $cluster = (Wait-Core $newVersion).cluster_key
+    $passwordHash = Get-Hash $password
+    # diskpart cannot detach a disk by a short path, such as the one of TEMP here.
+    $image = "$env:SystemDrive\synnax-disk.vhdx"
+    $new = "S:\Synnax Core"
+    Set-Content "$env:TEMP\synnax-new-disk.txt" `
+        "create vdisk file=`"$image`" maximum=20480 type=expandable"
+    diskpart /s "$env:TEMP\synnax-new-disk.txt" | Out-Host
+    Assert ($LASTEXITCODE -eq 0) "diskpart exited with $LASTEXITCODE"
+    Invoke-Disk $image "attach vdisk", "create partition primary",
+        "format fs=ntfs quick", "assign letter=S"
+
+    $move = Invoke-Core "service", "move", $new
+    Assert ($move.Code -eq 0) "the move exited with $($move.Code)"
+    Wait-Move $new
+    $answer = Wait-Core $newVersion
+    Assert ($answer.cluster_key -eq $cluster) "the Core started with new data"
+    $core = Wait-State
+    Assert ($core.data -eq $new) "the state names the folder $($core.data)"
+    Assert ((Get-Hash "$new\root-password") -eq $passwordHash) "the password changed"
+    Assert (Test-Path $password) "the move removed the old folder"
+    $output = Invoke-User @"
+try {
+    `$null = [IO.Directory]::GetFileSystemEntries('$new')
+    "opened"
+} catch {
+    "not opened"
+}
+"@
+    Assert ($output -match "not opened") "a user could open the new folder"
+
+    # The Core of a disk that is not there makes no new data in its place.
+    & $synnax service stop
+    Assert ((Get-Core).State -eq "Stopped") "the command did not stop the service"
+    Invoke-Disk $image "detach vdisk"
+    $start = Start-Core
+    Assert ($start.Code -ne 0) "the Core started without its disk"
+    Assert ($start.Output.Contains("$new is not there")) "the start does not say why"
+    $cause = (Get-Content "$state\state\core.json" -Raw | ConvertFrom-Json).cause.type
+    Assert ($cause -eq "data_missing") "the cause in the state is '$cause'"
+    # Windows starts the Core again until the disk is there.
+    Invoke-Disk $image "attach vdisk"
+    $answer = Wait-Core $newVersion 150
+    Assert ($answer.cluster_key -eq $cluster) "the Core started with new data"
+
+    Remove-Item $data -Recurse -Force
+    $move = Invoke-Core "service", "move", $data
+    Assert ($move.Code -eq 0) "the move back exited with $($move.Code)"
+    Wait-Move $data
+    $answer = Wait-Core $newVersion
+    Assert ($answer.cluster_key -eq $cluster) "the Core started with new data"
+    Invoke-Disk $image "detach vdisk"
+}
+
 Test-Check "A hold keeps the Core stopped until an administrator starts it" {
     & $synnax service stop --hold
     $core = Get-Core
@@ -736,7 +816,7 @@ Test-Check "The uninstaller removes a Core that Windows cannot start" {
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     $null = Wait-Core $newVersion
     Wait-Tool $newVersion
-    $on = Invoke-Core "service", "set", "other-computers", "on"
+    $on = Invoke-Core "service", "set", "networks", "all"
     Assert ($on.Code -eq 0) "the setting exited with $($on.Code)"
     $null = Invoke-Core "service", "stop"
     Edit-Core { Set-Content $synnax "no program" }

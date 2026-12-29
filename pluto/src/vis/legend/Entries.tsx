@@ -152,7 +152,6 @@ const Entry = ({
       className={CSS.cls(CSS.B("legend-entry"), Menu.CONTEXT_TARGET, className)}
       data-menu-key={key}
       gap="small"
-      key={key}
       x
       {...hover}
       {...rest}
@@ -172,7 +171,7 @@ const Entry = ({
           <span className={CSS.BE("legend-entry", "start")}>{start}</span>
         )}
         <Text.MaybeEditable
-          color={entry.visible ? shade : 7}
+          color={visible ? shade : 7}
           className={CSS.BE("legend-entry", "label")}
           level="small"
           onChange={onLabelChange == null ? undefined : (l) => onLabelChange(key, l)}

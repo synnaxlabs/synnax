@@ -1422,6 +1422,36 @@ describe("Schematic", () => {
     await utils.findByText("Stale timeout", undefined, { timeout: 3000 });
   });
 
+  it("should start the tooltip of a symbol with the reason it has no data", async () => {
+    const { key } = await client.channels.create({
+      name: `position_${id.create()}`,
+      dataType: DataType.UINT8,
+      virtual: true,
+    });
+    const { utils } = await renderSchematic(
+      [
+        {
+          key: "v1",
+          position: xy.ZERO,
+          config: {
+            variant: "symbol",
+            spec: { type: "builtin", name: "valve" },
+            states: [{ key: "active", source: { type: "channel", key } }],
+          },
+        },
+      ],
+      { editable: false, registry: symbolNode.REGISTRY },
+    );
+    await utils.findByRole("img", { name: "Unknown" }, { timeout: 3000 });
+    const node = utils.container.querySelector(".react-flow__node");
+    assertDefined(node);
+    await userEvent.hover(node);
+    // The Core of this spec is not connected, which is the reason for every symbol.
+    const tooltip = await utils.findByRole("tooltip", {}, { timeout: 3000 });
+    await waitFor(() => expect(tooltip.textContent).toMatch(/^CoreDisconnected/));
+    expect(tooltip.textContent).toContain("Stale timeout");
+  });
+
   // Hovers the valve until its tooltip shows, and clicks it to open its command menu.
   const openValveMenu = async () => {
     const { utils, button } = await renderValve();

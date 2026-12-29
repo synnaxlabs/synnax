@@ -81,15 +81,6 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 		rec := MustBeOK(deployed(ctx, key))
 		return rec
 	}
-	uses := func(ctx context.Context, ch channel.Channel) []gorp.Target {
-		GinkgoHelper()
-		held := MustSucceed(channelSvc.Uses(ctx, db, []channel.Key{ch.Key()}))
-		targets := make([]gorp.Target, len(held[0]))
-		for i, u := range held[0] {
-			targets[i] = u.Holder
-		}
-		return targets
-	}
 	newRack := func(ctx SpecContext, name string) rack.Rack {
 		GinkgoHelper()
 		r := rack.Rack{Name: name}

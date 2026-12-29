@@ -17,7 +17,8 @@ name: Agent - Bug hunt
 
 on:
   schedule:
-    - cron: "0 6 * * *" # Daily, 6am UTC
+    # Agent - Nightly needs the same runners at 07:00 UTC, and a long run takes 3 hours.
+    - cron: "7 2 * * *"
   workflow_dispatch:
 
 permissions: {}
