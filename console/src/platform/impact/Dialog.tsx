@@ -764,7 +764,7 @@ const picksOf = (picks: Picks): impact.Pick[] =>
 const blockedOf = (count: number, { noun }: ChangeSpec): string =>
   count === 1 ? `1 record blocks the ${noun}` : `${count} records block the ${noun}`;
 
-/** Returns what to do about count blockers. Only a task blocks, and it has both picks. */
+/** Returns what to do about count blockers. Each is a task, which the user can pick. */
 const blockedNextOf = (count: number): string => {
   const pick = `Select "${CHOICE_NAMES.drop}" or "${CHOICE_NAMES.delete}"`;
   return count === 1 ? `${pick}, or cancel.` : `${pick} on each one, or cancel.`;
