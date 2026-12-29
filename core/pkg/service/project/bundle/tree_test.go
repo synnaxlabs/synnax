@@ -210,7 +210,7 @@ var _ = Describe("Tree", func() {
 
 		It("Should list a link that the files leave out", func(ctx SpecContext) {
 			view := panel.Panel{Name: "Ranges", Project: &stand}
-			fill := ranger.Range{Name: "Fill 1", TimeRange: telem.TimeRangeMax}
+			fill := ranger.Range{Name: "Fill 1", TimeRange: telem.NewRangeSeconds(1, 2)}
 			Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := l.Ranger.NewWriter(tx).Create(ctx, &fill); err != nil {
 					return err
