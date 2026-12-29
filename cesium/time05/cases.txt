@@ -1,5 +1,19 @@
 [
  {
+  "id": "run-text",
+  "file": "internal/unary/fit.go",
+  "old": "\t\tcut = max(cut, first+1)\n",
+  "new": "\t\tif broken(\"run-text\") && cut <= first {\n\t\t\treturn 0, errors.New(\"the cut is inside a run\")\n\t\t}\n\t\tcut = max(cut, first+1)\n",
+  "drop": [
+   "not in a run of equal timestamps Next, auto span",
+   "not in a run of equal timestamps Next, fixed span"
+  ],
+  "keep": [
+   "Should return each sample once, and the run in one chunk, with Next of texts",
+   "Should return each sample once, and the run in one chunk, with Prev of texts, in a fixed span"
+  ]
+ },
+ {
   "id": "run-end",
   "file": "internal/index/domain.go",
   "old": "\t\treturn max(end, ref+1), true, 0, err\n",
@@ -11,6 +25,30 @@
   "keep": [
    "Should return each sample once, and the run in one chunk, with Next of numbers, in a fixed span",
    "Should return each sample once, and the run in one chunk, with Prev of numbers, in a fixed span"
+  ]
+ },
+ {
+  "id": "run-first",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\tif start, err = i.position(ctx, from); err != nil {\n\t\t\treturn 0, 0, err\n\t\t}\n",
+  "new": "\t\tif start, err = i.position(ctx, from); err != nil {\n\t\t\treturn 0, 0, err\n\t\t}\n\t\tif n, _ := i.sampleCount(ctx); broken(\"run-first\") && start+1 < n {\n\t\t\ta, _ := i.stampSample(ctx, start)\n\t\t\tif b, _ := i.stampSample(ctx, start+1); a == b {\n\t\t\t\tstart++\n\t\t\t}\n\t\t}\n",
+  "drop": [
+   "Should read every sample at a repeated timestamp"
+  ],
+  "keep": [
+   "the whole group, before and after the check pass in a read of the stamp of the group"
+  ]
+ },
+ {
+  "id": "run-last",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\tif end, err = i.endPosition(ctx, tr); err != nil {\n\t\t\treturn 0, 0, err\n\t\t}\n",
+  "new": "\t\tif end, err = i.endPosition(ctx, tr); err != nil {\n\t\t\treturn 0, 0, err\n\t\t}\n\t\tif n, _ := i.sampleCount(ctx); broken(\"run-last\") && end+1 < n {\n\t\t\ta, _ := i.stampSample(ctx, end)\n\t\t\tif b, _ := i.stampSample(ctx, end+1); a == b {\n\t\t\t\tend++\n\t\t\t}\n\t\t}\n",
+  "drop": [
+   "Should end a read before a repeated timestamp"
+  ],
+  "keep": [
+   "the whole group, before and after the check pass in a read that ends at the group"
   ]
  },
  {
