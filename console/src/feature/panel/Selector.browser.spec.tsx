@@ -123,6 +123,7 @@ const createViewer = async () =>
 const renderStrip = async (
   panels: panel.Panel[],
   projectKey: project.Key,
+  width?: number,
 ): Promise<{ store: TestStore; row: panel.Panel[] }> => {
   const { wrapper, store } = await createPanelWrapper({
     client,
@@ -141,7 +142,9 @@ const renderStrip = async (
   await act(async () => {
     render(
       <>
-        <Panel.Selector />
+        <div style={{ width }}>
+          <Panel.Selector />
+        </div>
         <Modals.Stack />
       </>,
       { wrapper },
@@ -561,6 +564,34 @@ describe("Panel.Selector", () => {
         screen.getAllByRole("tab").find((tab) => tab.textContent?.includes(name));
       expect(pill(mine.name)?.textContent).toContain("Draft");
       expect(pill(shared.name)?.textContent).not.toContain("Draft");
+    });
+
+    const renderDraft = async (width: number) => {
+      const proj = await client.projects.create({ name: uniqueName("project") });
+      const owner = (await client.users.current.retrieve()).key;
+      const draft = await createProjectPanel(proj.key, { name: "draft", owner });
+      await renderStrip([draft], proj.key, width);
+      return { name: screen.getByText(draft.name), badge: screen.getByText("Draft") };
+    };
+
+    it("should show the Draft badge after the name in a tab at its full width", async () => {
+      const { name, badge } = await renderDraft(800);
+      expect(badge.checkVisibility()).toBe(true);
+      expect(name.getBoundingClientRect().right).toBeLessThan(
+        badge.getBoundingClientRect().left,
+      );
+    });
+
+    it("should give the room of the Draft badge to the name in a narrow tab", async () => {
+      const { name, badge } = await renderDraft(140);
+      expect(badge.checkVisibility()).toBe(false);
+      const tab = screen.getByRole("tab");
+      const { paddingRight, borderRightWidth } = getComputedStyle(tab);
+      const inset = parseFloat(paddingRight) + parseFloat(borderRightWidth);
+      expect(name.getBoundingClientRect().right).toBeCloseTo(
+        tab.getBoundingClientRect().right - inset,
+        0,
+      );
     });
   });
 

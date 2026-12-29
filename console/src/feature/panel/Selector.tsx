@@ -210,6 +210,7 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
   return (
     <Tabs.Tab
       ref={handleRef}
+      className={CSS.BE("panel-selector", "tab")}
       itemKey={tabKey}
       draggable
       onDragStart={handleDragStart}
