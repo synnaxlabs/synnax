@@ -962,10 +962,11 @@ describe("cURL", () => {
   it("should refuse a cURL command whose method a write endpoint cannot send", async () => {
     const { draft, statuses } = await renderCapturing();
     await addEndpoint();
-    pasteText(
-      await screen.findByLabelText(/^Path/),
-      "curl https://api.example.com/status",
+    await waitFor(async () =>
+      expect(await retrieveSent(draft.key)).toMatchObject({ method: "POST", path: "" }),
     );
+    const path = await screen.findByLabelText(/^Path/);
+    pasteText(path, "curl 'https://api.example.com/status?id=3' -H 'X-Unit: 1'");
     await waitFor(() =>
       expect(statuses).toContainEqual(
         expect.objectContaining({
@@ -976,10 +977,16 @@ describe("cURL", () => {
         }),
       ),
     );
-    expect(await retrieveSent(draft.key)).toMatchObject({
-      method: "POST",
-      path: "",
-    });
+    // This edit saves after any edit of the paste, so its save shows them all.
+    fireEvent.change(path, { target: { value: "/later" } });
+    await waitFor(async () =>
+      expect(await retrieveSent(draft.key)).toMatchObject({
+        method: "POST",
+        path: "/later",
+        queryParams: [],
+        headers: [],
+      }),
+    );
   });
 
   it("should copy an endpoint as a cURL command", async () => {

@@ -2114,10 +2114,11 @@ describe("cURL", () => {
   it("should refuse a cURL command whose method a read endpoint cannot send", async () => {
     const { draft, statuses } = await renderCapturing();
     await addEndpoint();
-    pasteText(
-      await screen.findByLabelText(/^Path/),
-      "curl -X PUT https://api.example.com/a",
+    await waitFor(async () =>
+      expect(await retrieveSent(draft.key)).toMatchObject({ method: "GET", path: "" }),
     );
+    const path = await screen.findByLabelText(/^Path/);
+    pasteText(path, "curl -X PUT 'https://api.example.com/a?id=3' -H 'X-Unit: 1'");
     await waitFor(() =>
       expect(statuses).toContainEqual(
         expect.objectContaining({
@@ -2127,10 +2128,16 @@ describe("cURL", () => {
         }),
       ),
     );
-    expect(await retrieveSent(draft.key)).toMatchObject({
-      method: "GET",
-      path: "",
-    });
+    // This edit saves after any edit of the paste, so its save shows them all.
+    fireEvent.change(path, { target: { value: "/later" } });
+    await waitFor(async () =>
+      expect(await retrieveSent(draft.key)).toMatchObject({
+        method: "GET",
+        path: "/later",
+        queryParams: [],
+        headers: [],
+      }),
+    );
   });
 
   it("should leave out the body of a GET cURL command", async () => {
