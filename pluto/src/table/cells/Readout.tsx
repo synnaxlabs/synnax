@@ -21,10 +21,11 @@ import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Content } from "@/table/cells/Cell";
 import type { VariantProps } from "@/table/cells/Cells";
-import { StaleBadge } from "@/table/cells/StaleBadge";
+import { Problems, type ProblemsProps } from "@/table/cells/Problems";
 import { telem } from "@/telem/aether";
 import { BandStrip } from "@/vis/bandStrip";
 import { Options } from "@/vis/options";
+import { Problem } from "@/vis/problem";
 import { Readout as BaseReadout } from "@/vis/readout";
 import { staleness } from "@/vis/staleness/aether";
 import { StringValue } from "@/vis/stringValue";
@@ -34,7 +35,10 @@ import { value } from "@/vis/value/aether";
 interface KindProps
   extends
     VariantProps<table.ReadoutCellConfig>,
-    Pick<BaseReadout.UseKindReturn, "loading" | "deleted"> {}
+    Omit<BaseReadout.UseKindReturn, "kind"> {
+  /** Whether the cell fades while a person looks at others. */
+  faded: boolean;
+}
 
 const STATE = CSS.variable("table-state");
 const BAR_ROOM = CSS.variable("table-bar-room");
@@ -82,22 +86,37 @@ const Bar = ({ cell, bottomInset, children }: BarProps): ReactElement => {
   );
 };
 
-interface FrameProps extends Pick<
-  KindProps,
-  "box" | "bottomInset" | "level" | "deleted"
-> {
-  stale: boolean;
+interface FrameProps
+  extends
+    Pick<
+      KindProps,
+      | "cellKey"
+      | "channel"
+      | "box"
+      | "bottomInset"
+      | "level"
+      | "unreadable"
+      | "deleted"
+      | "faded"
+    >,
+    Pick<ProblemsProps, "stale" | "received" | "unmatched"> {
   /** What the bar under the content shows. A cell with no bar leaves it out. */
   bar?: ReactNode;
   children?: ReactNode;
 }
 
 const Frame = ({
+  cellKey,
+  channel,
   box: b,
   bottomInset = 0,
   level,
+  unreadable,
   deleted,
+  faded,
   stale,
+  received,
+  unmatched,
   bar,
   children,
 }: FrameProps): ReactElement => {
@@ -110,9 +129,17 @@ const Frame = ({
     [BAR_ROOM]: bar == null ? undefined : `${Math.max(0, room)}px`,
   };
   return (
-    <Content kind="readout" style={style}>
+    <Content kind="readout" faded={faded} style={style}>
       {deleted && <Channel.Deleted />}
-      {stale && !deleted && <StaleBadge />}
+      <Problems
+        cellKey={cellKey}
+        channel={channel}
+        stale={stale}
+        received={received}
+        unmatched={unmatched}
+        unreadable={unreadable}
+        deleted={deleted}
+      />
       {children}
       {bar != null && (
         <Bar cell={b} bottomInset={bottomInset}>
@@ -154,6 +181,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     box: b,
     stalenessTimeout,
     deleted,
+    faded,
     textColor,
     fill,
     bottomInset = 0,
@@ -166,6 +194,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
   const showUnits = units !== "" && !sparkline.visible;
   const {
     stale,
+    received,
     groupWidth,
     width: unitsLeft,
   } = Value.use({
@@ -196,11 +225,13 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     borderRadius,
     footer: hasRedline ? footerOf(bottomInset) : 0,
     placeholder: placeholderOf(deleted),
+    faded,
   });
   return (
     <Frame
       {...props}
       stale={stale}
+      received={received}
       bar={
         hasRedline ? (
           <BandStrip.BandStrip
@@ -210,6 +241,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
             scale={redline}
             stalenessTimeout={stalenessTimeout}
             borderRadius={BAR_RADIUS}
+            faded={faded}
           />
         ) : undefined
       }
@@ -230,9 +262,18 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
 };
 
 const TextReadout = (props: KindProps): ReactElement => {
-  const { cellKey, channel, level, box: b, fill, stalenessTimeout, deleted } = props;
+  const {
+    cellKey,
+    channel,
+    level,
+    box: b,
+    fill,
+    stalenessTimeout,
+    deleted,
+    faded,
+  } = props;
   const color = useTextColor(props);
-  const { stale } = StringValue.use({
+  const { stale, received } = StringValue.use({
     color,
     fill,
     aetherKey: cellKey,
@@ -245,8 +286,9 @@ const TextReadout = (props: KindProps): ReactElement => {
     level,
     stalenessTimeout,
     placeholder: placeholderOf(deleted),
+    faded,
   });
-  return <Frame {...props} stale={stale} />;
+  return <Frame {...props} stale={stale} received={received} />;
 };
 
 // Unnamed draws the number of a channel that names no entry where its name would show.
@@ -264,13 +306,14 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     box: b,
     stalenessTimeout,
     deleted,
+    faded,
     textColor,
     fill,
     bottomInset = 0,
   } = props;
   const resolve = Color.useResolve();
   const nameColor = useTextColor(props);
-  const { states, ready, entry, unnamed, stale } = BaseReadout.useEntry({
+  const { states, ready, entry, unnamed, stale, received } = BaseReadout.useEntry({
     aetherKey: `${cellKey}-state`,
     loading,
     channel,
@@ -286,6 +329,8 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     <Frame
       {...props}
       stale={stale}
+      received={received}
+      unmatched={ready && received && entry == null}
       bar={
         hasBar ? (
           <div className={CSS.BE("table", "state")} style={stateStyle} />
@@ -318,6 +363,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
           clip
           footer={hasBar ? footerOf(bottomInset) : 0}
           placeholder={placeholderOf(deleted)}
+          faded={faded}
         />
       )}
     </Frame>
@@ -332,7 +378,8 @@ const KINDS: Record<BaseReadout.Kind, FC<KindProps>> = {
 
 /** Readout is a cell that shows the latest sample of any channel. */
 export const Readout = (props: VariantProps<table.ReadoutCellConfig>): ReactElement => {
-  const { kind, loading, deleted } = BaseReadout.useKind(props);
+  const { kind, ...loaded } = BaseReadout.useKind(props);
+  const faded = Problem.useIsFaded(props.cellKey);
   const Kind = KINDS[kind];
-  return <Kind {...props} loading={loading} deleted={deleted} />;
+  return <Kind {...props} {...loaded} faded={faded} />;
 };

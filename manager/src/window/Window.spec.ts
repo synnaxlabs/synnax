@@ -387,29 +387,43 @@ describe("Window", () => {
       expect(screen.getByLabelText("New password")).toBeTruthy();
     });
 
+    it("should not send a password that the Core refuses for its length", () => {
+      const { change } = renderWindow(left);
+      expect(screen.getByText("Use 15 to 256 characters")).toBeTruthy();
+      const field = screen.getByLabelText("New password");
+      ["a".repeat(14), "a".repeat(257)].forEach((value) => {
+        fireEvent.change(field, { target: { value } });
+        fireEvent.click(button(/^Finish setup/));
+      });
+      expect(change).not.toHaveBeenCalled();
+    });
+
     it("should send the password beside the change", () => {
       const { change } = renderWindow(left);
       fireEvent.click(button(/^Finish setup/));
       expect(change).not.toHaveBeenCalled();
       fireEvent.change(screen.getByLabelText("New password"), {
-        target: { value: " a secret " },
+        target: { value: " a long secret " },
       });
       fireEvent.click(button(/^Finish setup/));
-      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "setup" }, " a secret ");
+      expect(change).toHaveBeenCalledExactlyOnceWith(
+        { type: "setup" },
+        " a long secret ",
+      );
     });
 
     it("should keep the password after a failure, and drop it once it is set", () => {
       const { setCore } = renderWindow(left);
       const field = (): HTMLElement | null => screen.queryByLabelText("New password");
       fireEvent.change(screen.getByLabelText("New password"), {
-        target: { value: "secret" },
+        target: { value: "a-long-password" },
       });
       const request = { change: { type: "setup" } } as const;
       setCore({ ...left, request });
       expect(field()).toHaveProperty("disabled", true);
       setCore({ ...left, request: { ...request, error: "raw" } });
       expect(screen.getByText("Failed to set the password")).toBeTruthy();
-      expect(field()).toHaveProperty("value", "secret");
+      expect(field()).toHaveProperty("value", "a-long-password");
       setCore(pretendSnapshot());
       expect(field()).toBeNull();
       setCore(left);
