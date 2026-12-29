@@ -425,10 +425,8 @@ func (rp *repairer) keyAndClock(
 	if key, seg, ok := rp.state.ReplaySegment(segment); ok {
 		return key, seg.Clock, true
 	}
-	for _, rec := range records {
-		if c, ok := rec.(*log.Create); ok && c.Segment == segment {
-			return c.Key, c.Clock, true
-		}
+	if c, ok := createOf(records, segment); ok {
+		return c.Key, c.Clock, true
 	}
 	return 0, 0, false
 }

@@ -20,7 +20,12 @@ import {
   createNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
-import { awaitScaleOf, clickNewScale } from "@/platform/scale/testutil";
+import {
+  awaitScaleOf,
+  clickNewScale,
+  expectRawChannel,
+  saveRawReading,
+} from "@/platform/scale/testutil";
 import {
   clickDeploy,
   createWithHook,
@@ -222,6 +227,23 @@ describe("CounterRead", () => {
     await selectFromDropdown("Frequency", "Edge count");
     await waitFor(() => expect(screen.getByText("Count direction")).toBeTruthy());
     expect(screen.queryByText("Measurement method")).toBeNull();
+  });
+
+  it("should save the raw readings of a channel beside its values", async () => {
+    const dev = await createNIDevice(client);
+    const name = uniqueName("flow");
+    const { container, draft } = await renderCounterRead(
+      createConfig([createChannel("ci_frequency", 0, { device: dev.key, name })]),
+    );
+    fireEvent.click(await findChannelListItem(name));
+    await saveRawReading();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      NI.Task.COUNTER_READ_SCHEMAS,
+    );
+    await expectRawChannel(client, config.channels[0]);
   });
 
   it("should create counter channels and update the device", async () => {

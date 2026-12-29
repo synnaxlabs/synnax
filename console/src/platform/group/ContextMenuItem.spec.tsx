@@ -7,21 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  access,
-  channel,
-  group,
-  resource,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { access, channel, group, resource, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { id } from "@synnaxlabs/x";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { Device } from "@/platform/device";
 import { Group } from "@/platform/group";
 import { createConsoleWrapper } from "@/testutil";
 
@@ -62,14 +57,14 @@ describe("Group.ContextMenuItem", () => {
   it("should dispatch the group item key through the menu when clicked", async () => {
     const onChange = vi.fn();
     await renderItems(
-      <PMenu.Menu onChange={onChange}>
+      <Menu.Menu onChange={onChange}>
         <Group.ContextMenuItem
           ids={[childID]}
           rootID={rootID}
           parentID={parentID}
           shape={shape}
         />
-      </PMenu.Menu>,
+      </Menu.Menu>,
     );
     const item = await waitFor(() => screen.getByText("Group selection"));
     fireEvent.click(item);
@@ -90,6 +85,10 @@ describe("Group.ContextMenuItem", () => {
 
   it("should hide the group item in a tree that holds no groups", async () => {
     await expectHidden({ rootID: access.role.TYPE_RESOURCE_ID });
+  });
+
+  it("should hide the group item for a type that the groups of the tree cannot hold", async () => {
+    await expectHidden({ rootID: Device.SCOPE_RESOURCE_ID });
   });
 
   it("should hide the group item when the selection is absent from the tree", async () => {
@@ -121,7 +120,7 @@ describe("Group.ContextMenuItem", () => {
 });
 
 describe("Group.ContextMenuItem permissions", () => {
-  const renderAs = async (as: Client) => {
+  const renderAs = async (as: Synnax) => {
     const { wrapper } = await createConsoleWrapper({ client: as });
     return render(
       <Group.ContextMenuItem

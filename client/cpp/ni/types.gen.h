@@ -39,14 +39,15 @@ struct ScanConfig;
 struct Scaled;
 struct DigitalReadConfig;
 struct DigitalWriteConfig;
-struct BaseAIChannel;
-struct BaseCIChannel;
 struct CommandedAOChannel;
+struct ScaledInput;
 struct CurrentExcitation;
 struct VoltageExcitation;
 struct Bridge;
 struct Resistance;
 struct ZIndex;
+struct BaseAIChannel;
+struct BaseCIChannel;
 struct AnalogWriteConfig;
 struct AnalogReadConfig;
 struct CounterReadConfig;
@@ -233,7 +234,7 @@ struct DIChannel {
     std::string name = "";
     /// @brief disabled is true when the channel is excluded from acquisition.
     bool disabled = false;
-    /// @brief channel is the Synnax channel that raw samples are written to.
+    /// @brief channel is the Synnax channel that samples are written to.
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
     /// @brief port is the physical port the channel reads from.
     std::uint16_t port = 0;
@@ -354,44 +355,6 @@ struct DigitalWriteConfig : public WriteConfig {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief BaseAIChannel carries the fields every NI analog input channel shares.
-struct BaseAIChannel : public Scaled {
-    /// @brief key uniquely identifies the channel within the task.
-    std::string key;
-    /// @brief name is the human-readable channel name.
-    std::string name = "";
-    /// @brief disabled is true when the channel is excluded from acquisition.
-    bool disabled = false;
-    /// @brief channel is the Synnax channel that raw samples are written to.
-    ::synnax::channel::Key channel = ::synnax::channel::Key(0);
-    /// @brief port is the physical port the channel reads from.
-    std::uint16_t port = 0;
-    /// @brief device is the key of the device the channel belongs to, if any.
-    std::optional<::synnax::ni::device::Key> device;
-
-    static BaseAIChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief BaseCIChannel carries the fields every NI counter input channel shares.
-struct BaseCIChannel : public Scaled {
-    /// @brief key uniquely identifies the channel within the task.
-    std::string key;
-    /// @brief name is the human-readable channel name.
-    std::string name = "";
-    /// @brief disabled is true when the channel is excluded from acquisition.
-    bool disabled = false;
-    /// @brief channel is the Synnax channel that raw samples are written to.
-    ::synnax::channel::Key channel = ::synnax::channel::Key(0);
-    /// @brief port is the physical counter the channel uses.
-    std::uint16_t port = 0;
-    /// @brief device is the key of the device the counter belongs to, if any.
-    std::optional<::synnax::ni::device::Key> device;
-
-    static BaseCIChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
 /// @brief CommandedAOChannel carries the command and state channels of a commanded
 /// analog output.
 struct CommandedAOChannel : public Scaled {
@@ -405,6 +368,15 @@ struct CommandedAOChannel : public Scaled {
     std::string state_channel_name = "";
 
     static CommandedAOChannel parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief ScaledInput holds the scale of an input and where its readings are saved.
+struct ScaledInput : public Scaled {
+    /// @brief raw says where the task saves the readings, if it does.
+    std::optional<::synnax::scale::RawReadings> raw;
+
+    static ScaledInput parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -516,6 +488,53 @@ AOChannel parse_ao_channel(x::json::Parser parser);
 [[nodiscard]] inline const BaseAOChannel &base(const AOChannel &value) {
     return std::visit([](const auto &v) -> const BaseAOChannel & { return v; }, value);
 }
+
+/// @brief BaseAIChannel carries the fields every NI analog input channel shares.
+struct BaseAIChannel : public ScaledInput {
+    /// @brief key uniquely identifies the channel within the task.
+    std::string key;
+    /// @brief name is the human-readable channel name.
+    std::string name = "";
+    /// @brief disabled is true when the channel is excluded from acquisition.
+    bool disabled = false;
+    /// @brief channel is the Synnax channel that samples are written to.
+    ::synnax::channel::Key channel = ::synnax::channel::Key(0);
+    /// @brief port is the physical port the channel reads from.
+    std::uint16_t port = 0;
+    /// @brief device is the key of the device the channel belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
+
+    static BaseAIChannel parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief BaseCIChannel carries the fields every NI counter input channel shares.
+struct BaseCIChannel : public ScaledInput {
+    /// @brief key uniquely identifies the channel within the task.
+    std::string key;
+    /// @brief name is the human-readable channel name.
+    std::string name = "";
+    /// @brief disabled is true when the channel is excluded from acquisition.
+    bool disabled = false;
+    /// @brief channel is the Synnax channel that samples are written to.
+    ::synnax::channel::Key channel = ::synnax::channel::Key(0);
+    /// @brief port is the physical counter the channel uses.
+    std::uint16_t port = 0;
+    /// @brief device is the key of the device the counter belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
+
+    static BaseCIChannel parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief AnalogWriteConfig configures an NI analog write task.
+struct AnalogWriteConfig : public WriteConfig {
+    /// @brief channels are the analog output channels the task drives.
+    std::vector<AOChannel> channels;
+
+    static AnalogWriteConfig parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
 
 /// @brief AIVoltageChannel reads a voltage.
 struct AIVoltageChannel : public BaseAIChannel, public MinMaxVal, public Terminal {
@@ -653,13 +672,15 @@ struct AITempBuiltinChannel {
     /// @brief scale is the key of the scale that turns the value of the port into the
     /// value of the channel, if any. An output uses it backwards.
     std::optional<::synnax::scale::Key> scale;
+    /// @brief raw says where the task saves the readings, if it does.
+    std::optional<::synnax::scale::RawReadings> raw;
     /// @brief key uniquely identifies the channel within the task.
     std::string key;
     /// @brief name is the human-readable channel name.
     std::string name = "";
     /// @brief disabled is true when the channel is excluded from acquisition.
     bool disabled = false;
-    /// @brief channel is the Synnax channel that raw samples are written to.
+    /// @brief channel is the Synnax channel that samples are written to.
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
     /// @brief device is the key of the device the channel belongs to, if any.
     std::optional<::synnax::ni::device::Key> device;
@@ -1088,15 +1109,6 @@ CIChannel parse_ci_channel(x::json::Parser parser);
 [[nodiscard]] inline const BaseCIChannel &base(const CIChannel &value) {
     return std::visit([](const auto &v) -> const BaseCIChannel & { return v; }, value);
 }
-
-/// @brief AnalogWriteConfig configures an NI analog write task.
-struct AnalogWriteConfig : public WriteConfig {
-    /// @brief channels are the analog output channels the task drives.
-    std::vector<AOChannel> channels;
-
-    static AnalogWriteConfig parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
 
 /// @brief AnalogReadConfig configures an NI analog read task. Each channel carries its
 /// own device.

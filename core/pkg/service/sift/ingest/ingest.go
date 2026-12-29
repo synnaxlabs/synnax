@@ -63,6 +63,9 @@ type Checkpoint struct {
 
 // Config configures an Engine.
 type Config struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// DB reads the channels in Keys.
 	//

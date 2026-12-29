@@ -13,7 +13,7 @@ from freighter import UnaryClient
 from synnax.access import policy, role
 from synnax.access.action import Action
 from synnax.access.granted import Granted, allow_request, scope_allows
-from synnax.auth.types_gen import Session
+from synnax.access.session import Session
 
 
 class Client:

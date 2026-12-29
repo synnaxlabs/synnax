@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -243,6 +244,8 @@ type ServiceConfig[T any, E entry[T]] struct {
 	DetachReferences func(ctx context.Context, snap gorp.Snapshot, e E) (bool, error)
 	// Migrations is the stored-shape migration chain for the record type. Empty for a
 	// type whose stored shape has never changed.
+	//
+	// [OPTIONAL]
 	Migrations []gorp.Migration
 	// References are the references the records hold, besides the one to their task.
 	// Opening the service drops each target that does not exist from stored entries.
@@ -257,9 +260,13 @@ type ServiceConfig[T any, E entry[T]] struct {
 	// LegacyVersion is the newest version released Cores stamped on a shape that needs
 	// Legacy. Blobs at or below it, or below Ladder's First version, decode through
 	// Legacy and enter Ladder at First.
+	//
+	// [OPTIONAL]
 	LegacyVersion imex.Version
 	// Legacy is the rewrite that converts the type's legacy config shapes. Nil
 	// applies era normalization alone.
+	//
+	// [OPTIONAL]
 	Legacy *legacy.Rewrite
 	// ResolveEntry fills fields of a decoded entry from other resources, read through
 	// snap, before the entry is validated. name is the name of the task that owns the
@@ -338,6 +345,9 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry holds no channel that belongs to a place.
 	Points func(E) []Point
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -1001,6 +1011,42 @@ func (r Registry) Points(
 		return nil, err
 	}
 	return lo.GroupBy(points, func(p Point) channel.Key { return p.Channel }), nil
+}
+
+// DeviceChannels returns the keys of the channels that tasks read or write on any of
+// devices, as snap sees the configs that db holds, once each. It counts the points that
+// a task skips.
+func (r Registry) DeviceChannels(
+	ctx context.Context,
+	db *gorp.DB,
+	snap gorp.Snapshot,
+	devices []resource.ID,
+) (channel.Keys, error) {
+	keys := make(set.Set[channel.Key])
+	for _, device := range devices {
+		holders, err := db.Uses(
+			ctx,
+			snap,
+			gorp.Target{Table: string(device.Type), Key: device.Key},
+		)
+		if err != nil {
+			return nil, err
+		}
+		for _, holder := range holders {
+			points, err := r.Points(ctx, snap, holder)
+			if err != nil {
+				return nil, err
+			}
+			for key, at := range points {
+				if key != 0 && slices.ContainsFunc(at, func(p Point) bool {
+					return p.Device == device
+				}) {
+					keys.Add(key)
+				}
+			}
+		}
+	}
+	return keys.Slice(), nil
 }
 
 // Types returns the task types the registry routes, in no particular order.

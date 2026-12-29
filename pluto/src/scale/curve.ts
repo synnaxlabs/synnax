@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { curve } from "@synnaxlabs/x";
+import { curve } from "@synnaxlabs/x";
 
 type Point = [reading: number, value: number];
 
@@ -33,12 +33,8 @@ const pointsOf = (c: curve.Curve): Point[] => {
         .map(({ preScaled, scaled }): Point => [preScaled, scaled])
         .sort(([a], [b]) => a - b);
     case "linear":
-      return IDENTITY.map(([r]) => [r, c.slope * r + c.offset]);
     case "polynomial":
-      return IDENTITY.map(([r]) => [
-        r,
-        c.coeffs.reduceRight((sum, coeff) => sum * r + coeff, 0),
-      ]);
+      return IDENTITY.map(([r]) => [r, curve.evaluate(c, r)]);
   }
 };
 

@@ -76,7 +76,8 @@ others. A file can have a heading on its first line, and its points can be in an
 5. Click <Icon.Play /> (**Deploy and start**).
 
 The Console saves the scale in the Library as you type. While the task runs, **Scaling**
-shows the newest value of the channel.
+shows the newest value of the channel. To see the reading beside it,
+[save the raw readings](#save-raw-readings).
 
   </Fragment>
   <Fragment slot="python">
@@ -143,6 +144,155 @@ unit, passes the check.
 The task calculates each value as a `float64`, then converts it to the data type of the
 channel. By default, the forms make a `float64` or `float32` channel for a new scaled
 input. An integer channel drops the fraction of each value.
+
+<Divider.Divider x />
+
+## Save raw readings
+
+An input can save each reading to a second channel, before the scale changes it. Then
+you have the volts of a sensor beside its pressure, and can
+[correct old data](#correct-old-data) when a calibration was wrong.
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. Open the read task and go to **Scaling** of the input.
+2. Select **Save raw reading**. The Console shows the name of the new channel, such as
+   `tank_pressure_raw` for `tank_pressure` or `tank_pressure_scaled`. If another channel
+   has that name, the new one gets a number, such as `tank_pressure_raw_2`.
+3. Click <Icon.Play /> (**Deploy and start**).
+
+While the task runs, **Scaling** shows the newest reading and its value, such as 2.500 V
+and 250.0 psi. When you edit the scale, it also shows the value that the channel gets
+after a redeploy.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Create a channel for the readings, then give its key to the input as `raw`:
+
+```python
+raw = client.channels.create(name="tank_pressure_raw", data_type="float64")
+
+channel = sy.labjack.AnalogReadChannel(
+    port="AIN0",
+    channel=pressure.key,
+    scale=scale.key,
+    raw=sy.scale.RawReadings(channel=raw.key),
+)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+Create a channel for the readings, then give its key to the input as `raw`:
+
+```typescript
+const raw = await client.channels.create({
+  name: "tank_pressure_raw",
+  dataType: "float64",
+});
+
+const channel = {
+  type: "analog",
+  port: "AIN0",
+  channel: pressure.key,
+  scale: scale.key,
+  raw: { channel: raw.key },
+};
+```
+
+  </Fragment>
+</Client.Tabs>
+
+The raw channel holds what the scale takes: the volts of an analog input, the number in
+a register, or the value of an ICD field. It does not hold the counts of a converter. A
+[tare](#tare-an-input) does not change it. An input with no scale can save its raw
+readings too.
+
+The Console gives the raw channel the data type of the input's channel, or `float64`
+when that type is an integer. In code, use a `float64` channel. If the channel of the
+input is virtual, its raw channel must be virtual too.
+
+### Correct old data
+
+When you find that a calibration was wrong, make a
+[calculated channel](/reference/channels/calculated) from the raw channel, with the
+correct numbers:
+
+```arc
+return (tank_pressure_raw - 0.52) * 125.0
+```
+
+It gives the correct value for past data too. The values that the task recorded stay as
+they were.
+
+<Divider.Divider x />
+
+## Tare an input
+
+A tare makes the present value of an input read as zero, such as the weight of an empty
+tank. The task subtracts it from each value after the scale. An input with no scale can
+have a tare too. The task must be running. The Console tares only `float32` and
+`float64` channels. The clients also tare an integer channel that you name, and the task
+rounds each value to an integer.
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. Open the read task and go to **Scaling** of the input.
+2. Click **Tare**. The Console shows the value that now reads as zero, and when you
+   tared.
+
+To tare several channels, select them in the channel list, right-click, and select
+**Tare**.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Call `tare` with the keys of the channels, or with no keys for every float channel of
+the task. `clear_tare` removes the tares of the channels, or with no keys every tare:
+
+```python
+task.tare([tank_weight.key])
+task.clear_tare([tank_weight.key])
+```
+
+`client.tasks.retrieve(key=task.key).tares` holds the offset and the time of each tare.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+Call `tare` with the keys of the channels, or with no keys for every float channel of
+the task. `clearTare` removes the tares of the channels, or with no keys every tare:
+
+```typescript
+await task.tare([tankWeight.key]);
+await task.clearTare([tankWeight.key]);
+```
+
+`(await client.tasks.retrieve({ key: task.key })).tares` holds the offset and the time
+of each tare.
+
+  </Fragment>
+</Client.Tabs>
+
+MQTT and Kafka read tasks have no tare.
+
+The Core saves the tare with the task, so it stays when you stop or redeploy the task,
+and when the Driver restarts. It ends when you do one of these things:
+
+- Clear the tare.
+- Tare again. The new tare replaces the old one.
+- Redeploy after you change how the task gets the value: the settings of the input, such
+  as its port or its units, the curve of its scale, the ICD field that it reads, or the
+  request that asks for it. The old tare is not correct for the new values, so the task
+  removes it, and shows the warning "Tare cleared" while it runs.
+- Redeploy after you disable or remove the input.
+
+A copy or an export of the task has no tares. If the Core refuses a tare, or the input
+sends no value for two minutes, the Console shows an error, and the old tare continues.
+If the error says that the Core did not answer, tare again.
 
 <Divider.Divider x />
 
@@ -352,6 +502,48 @@ The input has a scale, but its channel does not hold numbers.
 <Problem.Fix>
 
 Use a channel with a number type, or select **No scale** for the input.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"... saves its raw readings, but has no channel for them"}>
+<Problem.Cause>
+
+The `raw` of the input has no `channel`. The Console makes the channel when you deploy
+the task, but a script must set it.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set `channel` to the key of a `float64` channel, or leave out `raw`.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["Channel ... cannot take the raw readings of ...", "channel ... cannot take raw readings", "so its raw readings have no time"]}>
+<Problem.Cause>
+
+The task already writes to the raw channel, the raw channel does not have a data type
+for the readings, or it stores its samples while the channel of the input is virtual.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Use a `float64` channel that the task does not write to yet. If the channel of the input
+is virtual, use a virtual one.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["Channel ... saves its raw readings, but its data type is ...", "channel ... has no raw readings, because it does not hold numbers"]}>
+<Problem.Cause>
+
+The input does not read numbers, so it has no raw readings.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Clear **Save raw reading** for the input. In code, leave out `raw`.
 
 </Problem.Fix>
 </Problem.Item>

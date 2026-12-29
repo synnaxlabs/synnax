@@ -39,7 +39,12 @@ import {
   createVariableNode,
   dragNode,
 } from "@/feature/opcua/testutil";
-import { createScale, pickScale } from "@/platform/scale/testutil";
+import {
+  createScale,
+  expectRawChannel,
+  pickScale,
+  saveRawReading,
+} from "@/platform/scale/testutil";
 import type { Task } from "@/platform/task";
 import {
   answerCommand,
@@ -313,6 +318,22 @@ describe("Read", () => {
     expect(screen.getAllByRole("region", { name: /^Scaling of/ })).toHaveLength(1);
     fireEvent.click(toggle);
     expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
+  });
+
+  it("should save the raw readings of a node beside its values", async () => {
+    const dev = await createOPCServer(client);
+    const config = createReadConfig(dev.key, [createReadChannel()]);
+    const draft = await createDraft(client, config);
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await screen.findByRole("button", { name: "Scaling: No scale" }));
+    await saveRawReading();
+    const deployed = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.READ_SCHEMAS,
+    );
+    await expectRawChannel(client, deployed.config.channels[0]);
   });
 
   it("should keep the width of the server browser when a scale opens", async () => {

@@ -18,13 +18,12 @@ import (
 // readPoints returns the node that c reads each channel from.
 func readPoints(c *ReadConfig) []config.Point {
 	dev := config.DeviceID(c.Device, server.ResourceID)
-	return lo.Map(c.Channels, func(ch ReadChannel, _ int) config.Point {
-		return config.Point{
-			Channel:  ch.Channel,
+	return lo.FlatMap(c.Channels, func(ch ReadChannel, _ int) []config.Point {
+		return config.InputPoints(ch.Channel, ch.Raw, config.Point{
 			Device:   dev,
 			Address:  ch.NodeID,
 			Disabled: ch.Disabled,
-		}
+		})
 	})
 }
 

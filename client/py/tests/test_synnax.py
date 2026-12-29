@@ -9,9 +9,11 @@
 
 import json
 import os
+import pkgutil
 import subprocess
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +77,36 @@ class TestSubClients:
         )
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip() == "[]"
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 15), reason="older versions load every package with synnax"
+)
+class TestImports:
+    @pytest.mark.timeout(300)
+    def test_each_package_alone(self) -> None:
+        """Should import each package of synnax first in a new process. A cycle between
+        two packages fails only for the script that imports one of them first.
+        """
+        names = [
+            f"synnax.{m.name}"
+            for m in pkgutil.iter_modules(sy.__path__)
+            if not m.name.startswith("_")
+        ]
+        assert "synnax.user" in names
+
+        def load(name: str) -> str:
+            result = subprocess.run(
+                [sys.executable, "-c", f"import {name}"],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            return "" if result.returncode == 0 else f"{name}:\n{result.stderr}"
+
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            failures = [f for f in pool.map(load, names) if f]
+        assert not failures, "\n".join(failures)
 
 
 @pytest.fixture

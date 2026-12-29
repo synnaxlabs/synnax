@@ -31,7 +31,13 @@ import (
 
 // ServiceConfig is the configuration for creating a Service.
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
+	// DB is the database that stores the projects.
+	//
+	// [REQUIRED]
 	DB *gorp.DB
 }
 

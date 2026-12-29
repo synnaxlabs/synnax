@@ -24,10 +24,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
-	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -108,19 +108,19 @@ var _ = Describe("Service", Ordered, func() {
 	}
 	createRule := func(ctx SpecContext, g group.Group) impact.Entry {
 		GinkgoHelper()
-		r := cleanup.Rule{Target: new(g.ResourceID()), Keep: new(telem.Hour)}
+		r := retention.Rule{Target: new(g.ResourceID()), Keep: new(telem.Hour)}
 		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
 			return e.rules.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
 		return impact.Entry{
-			Record: cleanup.ResourceID(r.Key),
+			Record: retention.ResourceID(r.Key),
 			Effect: impact.EffectDelete,
 		}
 	}
 	ruleExists := func(ctx SpecContext, g group.Group) bool {
 		GinkgoHelper()
 		return MustSucceed(e.rules.NewRetrieve().
-			Where(cleanup.MatchTargets(g.ResourceID())).
+			Where(retention.MatchTargets(g.ResourceID())).
 			Exists(ctx, e.db))
 	}
 	folderExists := func(ctx SpecContext, g group.Group) bool {
@@ -138,7 +138,7 @@ var _ = Describe("Service", Ordered, func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("channel")),
 				MatchError(ContainSubstring("group")),
-				MatchError(ContainSubstring("cleanup")),
+				MatchError(ContainSubstring("retention")),
 				MatchError(ContainSubstring("record_of")),
 			))
 		})
@@ -191,7 +191,7 @@ var _ = Describe("Service", Ordered, func() {
 			svc := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 				Channel:     e.channels,
 				Group:       e.groups,
-				Cleanup:     e.rules,
+				Retention:   e.rules,
 				RecordOf:    recordOf,
 				DB:          e.db,
 				TextHolders: holders,
@@ -236,7 +236,7 @@ var _ = Describe("Service", Ordered, func() {
 			Expect(p.Token).ToNot(BeEmpty())
 		})
 
-		It("Should list the cleanup rule of each folder", func(ctx SpecContext) {
+		It("Should list the retention rule of each folder", func(ctx SpecContext) {
 			g, other := e.createFolder(ctx, nil), e.createFolder(ctx, nil)
 			dead := deleteShown(ctx, g)
 			rule := createRule(ctx, g)
@@ -473,7 +473,7 @@ var _ = Describe("Service", Ordered, func() {
 			return keys
 		}
 
-		Describe("The cleanup rule of a folder", func() {
+		Describe("The retention rule of a folder", func() {
 			It("Should be in the plan and go with the folder", func(ctx SpecContext) {
 				p := e.createFolder(ctx, nil)
 				g := e.createFolder(ctx, &p)

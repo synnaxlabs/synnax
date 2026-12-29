@@ -357,6 +357,91 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 				return nil
 			},
 		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
+			Name:     "endpoints.messages.bindings.raw.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *ReadConfig) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Endpoints {
+					for _, v2 := range v1.Messages {
+						for _, v3 := range v2.Bindings {
+							if v3.Raw != nil {
+								if v3.Raw.Channel != 0 {
+									if targets == nil {
+										targets = make([]channel.Key, 0, len(e.Endpoints))
+									}
+									targets = append(targets, v3.Raw.Channel)
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t channel.Key) []string {
+				for i10, v11 := range e.Endpoints {
+					for i12, v13 := range v11.Messages {
+						for i14, v15 := range v13.Bindings {
+							if v15.Raw != nil {
+								if v15.Raw.Channel == t {
+									return []string{"endpoints", strconv.Itoa(i10), "messages", strconv.Itoa(i12), "bindings", strconv.Itoa(i14), "raw", "channel"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t channel.Key) {
+				for i4 := range e.Endpoints {
+					for i5 := range e.Endpoints[i4].Messages {
+						for i6 := range e.Endpoints[i4].Messages[i5].Bindings {
+							if e.Endpoints[i4].Messages[i5].Bindings[i6].Raw != nil {
+								if e.Endpoints[i4].Messages[i5].Bindings[i6].Raw.Channel == t {
+									e.Endpoints[i4].Messages[i5].Bindings[i6].Raw.Channel = 0
+								}
+							}
+						}
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				for i16 := range e.Endpoints {
+					for i17 := range e.Endpoints[i16].Messages {
+						e.Endpoints[i16].Messages[i17].Bindings = slices.DeleteFunc(e.Endpoints[i16].Messages[i17].Bindings, func(v18 icd.ReadBinding) bool {
+							if v18.Raw != nil {
+								if v18.Raw.Channel == t {
+									return true
+								}
+							}
+							return false
+						})
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i7 := range e.Endpoints {
+					for i8 := range e.Endpoints[i7].Messages {
+						for i9 := range e.Endpoints[i7].Messages[i8].Bindings {
+							if e.Endpoints[i7].Messages[i8].Bindings[i9].Raw != nil {
+								if t, ok := to[e.Endpoints[i7].Messages[i8].Bindings[i9].Raw.Channel]; ok {
+									e.Endpoints[i7].Messages[i8].Bindings[i9].Raw.Channel = t
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+		}),
 	}
 }
 

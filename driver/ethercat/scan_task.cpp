@@ -509,7 +509,11 @@ x::errors::Error Scanner::scan(const common::ScannerContext &scan_ctx) {
             .interface = bus.interface,
             .network_name = bus.name,
         });
-    if (const auto err = this->masters.sync(found_masters)) return fail(err);
+    // The slaves of a refused master wait for the Core to accept it.
+    if (const auto err = this->masters.sync(found_masters)) {
+        if (!err.matches(common::REFUSED_ERROR)) return fail(err);
+        failures.insert(err.data());
+    }
 
     std::vector<std::optional<MasterResource>> bus_masters;
     std::vector<std::vector<SlaveResource>> found(buses.size());
@@ -570,7 +574,10 @@ x::errors::Error Scanner::scan(const common::ScannerContext &scan_ctx) {
     scanned_disabled.reserve(all.size());
     for (const auto &s: all)
         scanned_disabled.emplace_back(this->slave_store.match_key(s), s.disabled);
-    if (const auto err = this->slaves.sync(std::move(all), since)) return fail(err);
+    if (const auto err = this->slaves.sync(std::move(all), since)) {
+        if (!err.matches(common::REFUSED_ERROR)) return fail(err);
+        failures.insert(err.data());
+    }
     // A user can enable or disable a slave after the scan read it.
     for (const auto &[match, disabled]: scanned_disabled)
         if (const auto got = this->slaves.get(match);

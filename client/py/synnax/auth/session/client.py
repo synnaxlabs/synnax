@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import resource
-from synnax.auth.types_gen import Session, SessionKey
+from synnax.access.session import Session, SessionKey
 from synnax.util import DeleteRequest
 
 

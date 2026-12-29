@@ -17,6 +17,8 @@ import { latestSample } from "@/vis/latestSample/aether";
 /** Read on the mounting render only. Remount under a React key to change one. */
 export interface UseProps extends Aether.ComponentProps {
   channel: channel.Key;
+  /** A channel with the same times, whose value comes with each sample. */
+  paired?: channel.Key;
   /** The least sample time between two updates. Defaults to one second. */
   interval?: TimeSpan;
 }
@@ -25,13 +27,19 @@ export interface UseProps extends Aether.ComponentProps {
 export const use = ({
   aetherKey,
   channel,
+  paired,
   interval,
 }: UseProps): latestSample.Sample | null => {
   const [, { sample }] = Aether.use({
     aetherKey,
     type: latestSample.LatestSample.TYPE,
     schema: latestSample.stateZ,
-    initialState: { source: telem.streamChannelValue({ channel }), interval },
+    initialState: {
+      source: telem.streamChannelValue({ channel }),
+      paired:
+        paired == null ? undefined : telem.streamChannelValue({ channel: paired }),
+      interval,
+    },
   });
   return sample;
 };

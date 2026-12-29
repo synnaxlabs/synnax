@@ -58,3 +58,28 @@ func unsteady(fs xfs.FS, path string) xfs.FS {
 	})
 	return disk
 }
+
+// eachReadBad calls f with a view of fs whose first read that match accepts gives wrong
+// bytes, then with one whose second read does, and so on, and at last with a view whose
+// reads are all good.
+func eachReadBad(fs xfs.FS, match Match, f func(fs xfs.FS)) {
+	GinkgoHelper()
+	for bad := int64(1); ; bad++ {
+		var reads atomic.Int64
+		disk := Intercept(fs)
+		rule := disk.Add(match, func(c *Call, next func() error) error {
+			err := next()
+			if reads.Add(1) == bad {
+				for i := range c.Data {
+					c.Data[i] ^= 0xFF
+				}
+			}
+			return err
+		})
+		f(disk)
+		rule.Stop()
+		if reads.Load() < bad {
+			return
+		}
+	}
+}

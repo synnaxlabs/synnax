@@ -19,7 +19,8 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v4"
 	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
-	"github.com/synnaxlabs/x/curve"
+	live "github.com/synnaxlabs/x/curve"
+	curve "github.com/synnaxlabs/x/curve/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -231,6 +232,23 @@ var _ = Describe("Custom scales", func() {
 		}).Channels[0].Variant).To(HaveField("Units", v4.ForceUnitsNewtons))
 	})
 
+	DescribeTable("Should name the unit of a voltage with excitation",
+		func(ctx SpecContext, ratio bool, unit string) {
+			cfg := migrate(ctx, v3.AIVoltageWithExcitChannel{
+				Key: "ai", ScaledByExcitation: ratio,
+				CustomScale: v3.CustomScale{CustomScale: v3.Scale{
+					Variant: v3.LinearScale{Slope: 1, PreScaledUnits: v3.UnitsVolts},
+				}},
+			})
+			Expect(cfg.Inline.Scales).To(HaveExactElements(
+				HaveField("InputUnit", unit),
+			))
+		},
+		Entry("in volts", false, "Volts"),
+		Entry("in volts per volt once DAQmx divides it, which a scale called volts",
+			true, "VoltsPerVolt"),
+	)
+
 	It("Should turn the range of a counter input into readings, except a duty cycle",
 		func(ctx SpecContext) {
 			custom := v3.CustomScale{
@@ -358,10 +376,10 @@ var _ = Describe("Custom scales", func() {
 				By("Giving the volts of 0.62.1 for each command in the range")
 				commands := []float64{0, 1, 123.4, 250, 499, 500}
 				volts := slices.Clone(commands)
-				curve.Evaluate(curve.Curve{Variant: curve.PolynomialCurve{
+				live.Evaluate(curve.Curve{Variant: curve.PolynomialCurve{
 					Coeffs: custom.ReverseCoeffs,
 				}}, volts)
-				curve.Evaluate(c, volts)
+				live.Evaluate(c, volts)
 				for i, command := range commands {
 					Expect(volts[i]).To(BeNumerically("~", command, 1e-3))
 				}

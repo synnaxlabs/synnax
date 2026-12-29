@@ -220,6 +220,20 @@ Where::from_proto(const ::service::scale::pb::Where &pb) {
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::scale::pb::RawReadings, x::errors::Error>
+RawReadings::to_proto() const {
+    ::service::scale::pb::RawReadings pb;
+    pb.set_channel(this->channel);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<RawReadings, x::errors::Error>
+RawReadings::from_proto(const ::service::scale::pb::RawReadings &pb) {
+    RawReadings cpp;
+    cpp.channel = pb.channel();
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::api::scale::pb::Cursor, x::errors::Error> Cursor::to_proto() const {
     ::api::scale::pb::Cursor pb;
     pb.set_key(this->key.to_string());

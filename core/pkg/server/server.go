@@ -86,16 +86,27 @@ func (l Listener) bindAddress() string {
 
 // Config is the configuration for a Server.
 type Config struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Security is the security configuration.
+	//
+	// [OPTIONAL] - Defaults to a secure server.
 	Security SecurityConfig
 	// Debug is a flag to enable debugging endpoints and utilities.
+	//
+	// [OPTIONAL] - Defaults to false.
 	Debug *bool
 	// Listeners is the set of addresses the server binds to. Every Listener serves the
 	// full set of Branches.
+	//
+	// [REQUIRED]
 	Listeners []Listener
 	// Branches is a list of branches to serve. Each multiplexer tries the matchers of
 	// the Branches in this order.
+	//
+	// [OPTIONAL]
 	Branches []Branch
 	// FaultGuard checks each panic that a branch recovers from a request handler.
 	//

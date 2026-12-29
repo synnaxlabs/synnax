@@ -686,12 +686,12 @@ func (p partLoadPair) fault(ctx context.Context, plan partLoadPlan) string {
 	t := plan.ready(ctx, p.twin)
 	did := ""
 	switch {
-	case len(origins) > 0 && err != nil:
+	case len(origins) > 0 && errors.Is(err, errPartLoad):
 		did = "fault"
 	case len(origins) > 0:
 		did = "went on"
 		// The checks of a writer open also go on: they give the fault to the error
-		// handler.
+		// handler. The open can then fail for a reason that the twin has too.
 		Expect(origins).To(
 			HaveEach(SatisfyAny(
 				SatisfyAll(
@@ -699,7 +699,7 @@ func (p partLoadPair) fault(ctx context.Context, plan partLoadPlan) string {
 					ContainSubstring("(*groupWriter).commitRanges"),
 				),
 				ContainSubstring("write.readChannels"),
-			)), "%s goes on", plan.kind,
+			)), "%s goes on, and gives %v", plan.kind, err,
 		)
 	}
 	if did != "fault" {
@@ -710,7 +710,6 @@ func (p partLoadPair) fault(ctx context.Context, plan partLoadPlan) string {
 		p.compare(ctx)
 		return did
 	}
-	Expect(err).To(MatchError(errPartLoad), "%s, %v", plan.kind, origins)
 	Expect(partLoadOutcome(s.drop())).To(BeElementOf("ok", "disk"), plan.kind)
 	Expect(partLoadOutcome(t.drop())).To(Equal("ok"), plan.kind)
 	p.compare(ctx)

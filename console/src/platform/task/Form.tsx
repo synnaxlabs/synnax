@@ -21,7 +21,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Access, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
+import { Access, Synnax as PSynnax, Task } from "@synnaxlabs/pluto";
 import { caseconv, deep, narrow, primitive } from "@synnaxlabs/x";
 import { createContext, type FC, useContext, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
@@ -33,6 +33,7 @@ import { Panel } from "@/platform/panel";
 import { Section } from "@/platform/section";
 import { Controls } from "@/platform/task/controls";
 import { Rack } from "@/platform/task/Rack";
+import { bindRawChannels, type ReadInput } from "@/platform/task/rawReadings";
 import { ConfigFieldError, fieldErrorsZ, formPath } from "@/platform/task/types";
 import { useStatus } from "@/platform/task/useStatus";
 import { UtilityButtons } from "@/platform/task/UtilityButtons";
@@ -85,7 +86,7 @@ export interface getInitialValuesParams {
 export interface GetInitialValues<S extends task.Schemas = task.Schemas> {
   (
     params: getInitialValuesParams,
-  ): PTask.InitialValues<S> | Promise<PTask.InitialValues<S>>;
+  ): Task.InitialValues<S> | Promise<Task.InitialValues<S>>;
 }
 
 export interface FormTabProps {
@@ -137,6 +138,11 @@ export interface WrapFormParams<S extends task.Schemas = task.Schemas> {
   Form: FC<{}>;
   type: z.infer<S["type"]>;
   onConfigure: OnConfigure<S["config"]>;
+  /**
+   * Returns the inputs of a config, which a deploy gives channels for their raw
+   * readings after onConfigure. Undefined for a task whose inputs cannot save them.
+   */
+  inputs?: (config: z.infer<S["config"]>) => ReadInput[];
   schemas: S;
   /**
    * Checks the config from the first deploy on, as a check the form runs on every edit.
@@ -233,11 +239,12 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
   type,
   deployConfigZ,
   onConfigure,
+  inputs,
   showHeader = true,
   showControls = true,
   useRedeployTooltip = useDefaultRedeployTooltip,
 }: WrapFormParams<S>): FC<FormTabProps> => {
-  const useForm = PTask.createForm({ schemas });
+  const useForm = Task.createForm({ schemas });
   const TaskControls = (props: Omit<Controls.ControlsProps, "redeployTooltip">) => {
     const redeployTooltip = useRedeployTooltip();
     return <Controls.Controls {...props} redeployTooltip={redeployTooltip} />;
@@ -253,7 +260,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       query: { key: taskKey },
       beforeSend: async () => await Promise.all([...nested].map((f) => f())),
     });
-    const fieldErrors = useFieldErrors<PTask.FormSchema<S>>(form, schemas.config);
+    const fieldErrors = useFieldErrors<Task.FormSchema<S>>(form, schemas.config);
 
     // The form saves on every edit, so a subject who cannot write the task gets it
     // read-only rather than fields that revert once the save is refused.
@@ -324,6 +331,8 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
           taskKey,
           openProject,
         );
+        if (inputs != null)
+          await bindRawChannels(client, inputs(config), inputs(newConfig));
         // Another client can edit the task while onConfigure runs, so only the
         // values onConfigure changed are written.
         form.batch(() => {
@@ -362,7 +371,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
         empty
       >
         <Flex.Box grow>
-          <PForm.Form<PTask.FormSchema<S>>
+          <PForm.Form<Task.FormSchema<S>>
             {...form}
             mode={canEdit ? "normal" : "preview"}
           >

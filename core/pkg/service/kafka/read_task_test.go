@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -253,6 +254,30 @@ var _ = Describe("Read task", func() {
 		)
 		return records
 	}
+
+	It("Should save the raw readings of a field with a scale", func(ctx SpecContext) {
+		data, raw := createChannel(
+			ctx,
+			telem.Float64T,
+		), createChannel(
+			ctx,
+			telem.Float64T,
+		)
+		records := scaledRecords(ctx, data)
+		records[0].Messages[0].Bindings[0].Raw = &scale.RawReadings{Channel: raw.Key()}
+		dev := createCluster(ctx, clusterProperties())
+		topic := newTopic()
+		dt, t := configure(ctx, kafka.ReadConfig{
+			Device: new(dev.Key), Topics: oneTopic(topic, records),
+		})
+		start(ctx, dt, t)
+		produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 0.5})
+		produceJSON(ctx, producer, topic, "", map[string]any{"ts": 11e9, "v": 2})
+		Expect(expectStored(ctx, data.Key(), 2)).
+			To(MatchSeriesData(telem.NewSeriesV(62.5, 250.0)))
+		Expect(expectStored(ctx, raw.Key(), 2)).
+			To(MatchSeriesData(telem.NewSeriesV(0.5, 2.0)))
+	})
 
 	It("Should scale a field, and warn of what its channel does not hold", func(
 		ctx SpecContext,

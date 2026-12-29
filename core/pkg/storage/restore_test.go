@@ -631,25 +631,40 @@ var _ = Describe("Restore", func() {
 		},
 	)
 
-	It("Should not restore an archive entry outside the backup", func(ctx SpecContext) {
-		openAt(ctx, dir, "0.59.0")
-		openAt(ctx, dir, "0.60.0")
-		name := onlyBackup(dir)
-		f := MustSucceed(os.Create(archiveFile(dir, name)))
-		w := tar.NewWriter(f)
-		Expect(w.WriteHeader(&tar.Header{
-			Typeflag: tar.TypeReg,
-			Name:     "../escape",
-			Mode:     0o600,
-		})).To(Succeed())
-		Expect(w.Close()).To(Succeed())
-		Expect(f.Close()).To(Succeed())
-		Expect(newBackups(dir).Restore(name)).Error().
-			To(MatchError(ContainSubstring(`archive entry "../escape" is not a local path`)))
-		Expect(filepath.Join(dir, "backups", "escape")).ToNot(BeAnExistingFile())
-		Expect(entries(filepath.Join(dir, "backups"))).To(ConsistOf(name + ".tar"))
-		Expect(recordedVersion(dir)).To(Equal("0.60.0"))
-	})
+	DescribeTable("Should not restore an archive with a bad entry",
+		func(ctx SpecContext, entry tar.Header, problem string) {
+			openAt(ctx, dir, "0.59.0")
+			openAt(ctx, dir, "0.60.0")
+			name := onlyBackup(dir)
+			f := MustSucceed(os.Create(archiveFile(dir, name)))
+			w := tar.NewWriter(f)
+			entry.Mode = 0o600
+			Expect(w.WriteHeader(&entry)).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			Expect(f.Close()).To(Succeed())
+			Expect(newBackups(dir).Restore(name)).Error().To(MatchError(
+				ContainSubstring("archive entry %q %s", entry.Name, problem),
+			))
+			Expect(filepath.Join(dir, "backups", "escape")).ToNot(BeAnExistingFile())
+			Expect(entries(filepath.Join(dir, "backups"))).To(ConsistOf(name + ".tar"))
+			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
+		},
+		Entry(
+			"outside the backup",
+			tar.Header{Typeflag: tar.TypeReg, Name: "../escape"},
+			"is not a local path",
+		),
+		Entry(
+			"that leaves the directory of the key-value store",
+			tar.Header{Typeflag: tar.TypeReg, Name: "kv/../escape"},
+			"is not a local path",
+		),
+		Entry(
+			"that is a link the restore would skip",
+			tar.Header{Typeflag: tar.TypeSymlink, Name: "kv/escape", Linkname: "/"},
+			"is not a directory or a file",
+		),
+	)
 
 	It(
 		"Should return no backup when it cannot remove the backup that it unpacked",

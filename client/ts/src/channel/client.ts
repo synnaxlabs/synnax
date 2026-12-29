@@ -59,7 +59,7 @@ import {
   type Use,
   type Where,
 } from "@/channel/types.gen";
-import { checksUsed, createLines } from "@/channel/where";
+import { checksUses, createLines } from "@/channel/where";
 import {
   compareCursors,
   cursor,
@@ -452,7 +452,7 @@ export class Client extends query.Retriever<
     const config: query.UsesConfig<Key, Channel, RetrieveRequest> &
       selection.Predicate<RetrieveRequest> = {
       [selection.membership]: (q, changed) => {
-        if (!("where" in q) || !checksUsed(q.where)) return false;
+        if (!("where" in q) || !checksUses(q.where)) return false;
         const key = q.where?.key?.eq;
         return changed == null || key == null || changed.has(String(key));
       },
@@ -464,7 +464,7 @@ export class Client extends query.Retriever<
         const { records: payloads, seq } = await this.execRetrieve(req);
         if (req.includePath === true) await this.paths.fill(payloads);
         const records = payloads.map(sugar);
-        if (!checksUsed(req.where)) return { records, seq };
+        if (!checksUses(req.where)) return { records, seq };
         // Keep membership and visible uses from the same reply.
         const byKey = new Map(payloads.map((p) => [p.key, p.uses]));
         return {
@@ -923,7 +923,7 @@ export class Client extends query.Retriever<
     }: Pick<RetrieveRequest, "includeUses" | "includePath" | "where">,
   ): Channel {
     const payload =
-      includeUses === true && !checksUsed(where)
+      includeUses === true && !checksUses(where)
         ? { ...ch.payload, uses: this.uses.usesOf(ch.key) }
         : null;
     if (includePath !== true) return payload == null ? ch : this.sugar(payload);

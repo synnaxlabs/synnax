@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import project as project_, resource
+from synnax import channel as channel_, project as project_, resource
 from synnax.resource import ID
 from x import curve as curve_, filter, telem
 from x.filter import shorthand
@@ -27,6 +27,16 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
+
+
+class RawReadings(BaseModel):
+    """Says where a task saves the readings of an input, before the scale and the tare.
+
+    Attributes:
+        channel: Is the channel that the readings are written to. Zero until it exists.
+    """
+
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
 
 
 class Order(BaseModel):

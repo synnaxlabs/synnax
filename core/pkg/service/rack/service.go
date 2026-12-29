@@ -56,6 +56,9 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DriverRole role.Key
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// HealthCheckInterval specifies the interval at which the rack service will check
 	// that it has received a status update from a rack.
@@ -65,13 +68,13 @@ type ServiceConfig struct {
 	// Now returns the current time. It is used by the rack health monitor to decide
 	// whether a rack has gone stale.
 	//
-	// [OPTIONAL - defaults to telem.Now]
+	// [OPTIONAL] - Defaults to telem.Now.
 	Now func() telem.TimeStamp
 	// EmbeddedDriverDisabled is true when the embedded Driver does not run. The Core
 	// then creates no rack for it. A stored rack stays with no integrations, can be
 	// deleted, and passes a disabled status to its tasks and devices.
 	//
-	// [OPTIONAL - defaults to false]
+	// [OPTIONAL] - Defaults to false.
 	EmbeddedDriverDisabled bool
 }
 

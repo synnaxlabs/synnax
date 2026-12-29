@@ -437,7 +437,8 @@ public:
             this->t.task_create,
             this->t.task_retrieve,
             this->t.task_delete,
-            this->t.task_dispatch
+            this->t.task_dispatch,
+            this->t.task_tare
         ),
         telem(
             std::move(this->t.frame_stream),

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"uuid"
 
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	curve "github.com/synnaxlabs/x/curve/versions/v0"
@@ -99,4 +100,11 @@ func (in InlineList) Validate() error {
 		v.Exec(func() error { return validate.PathedError(in.Scales[i].Validate(), "scales", strconv.Itoa(i)) })
 	}
 	return v.Error()
+}
+
+// RawReadings says where a task saves the readings of an input, before the scale and
+// the tare.
+type RawReadings struct {
+	// Channel is the channel that the readings are written to. Zero until it exists.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
 }

@@ -105,10 +105,10 @@ type LayerConfig struct {
 	// [OPTIONAL] - Defaults to the executor of the engine.
 	Executor func(f func())
 	// LogFileSize is the size of each new log file of the pointer log layout, a whole
-	// number of 4 KiB blocks of at least 8 times LogDeleteReserve.
+	// number of 4 KiB blocks of at least 8 times LogDeleteReserve. When InMemory is
+	// true, it defaults to 8 MiB, or to 8 times LogDeleteReserve if that is more.
 	//
-	// [OPTIONAL] - Defaults to 64 MiB. When InMemory is true, defaults to 8 MiB, or to
-	// 8 times LogDeleteReserve if that is more.
+	// [OPTIONAL] - Defaults to 64 MiB.
 	LogFileSize telem.Size
 	// LogDeleteReserve is the space at the end of each log file of the pointer log
 	// layout that only deletes, Restarts, and take-back Seals may use, a whole number
@@ -147,10 +147,9 @@ type LayerConfig struct {
 	// DiskReserve is the free space of the disk of the time-series engine at which
 	// saving stops. It starts again at 1.25 times the reserve. Zero never stops saving
 	// and never reports a disk that fills. WriteBackup also leaves this much free on
-	// the disk of the key-value store.
+	// the disk of the key-value store. A Layer with InMemory true never stops saving.
 	//
-	// [OPTIONAL] - Defaults to the smaller of 1 GB and 5 % of the disk. A Layer with
-	// InMemory true never stops saving.
+	// [OPTIONAL] - Defaults to the smaller of 1 GB and 5 % of the disk.
 	DiskReserve *telem.Size
 	// GorpWaitWarning is the wait for a lock, a commit delivery, or the start of the
 	// index populates past which the key-value layer logs a warning. It must not be

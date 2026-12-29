@@ -54,6 +54,7 @@ import {
   retype,
   searchMessageFormats,
 } from "@/platform/icd/testutil";
+import { expectRawChannel, saveRawReading } from "@/platform/scale/testutil";
 import {
   answerCommand,
   answerCommandsUntil,
@@ -5860,6 +5861,16 @@ describe("Kafka read form", () => {
       const dataCh = await client.channels.retrieve(binding.channel);
       expect(dataCh.name).toBe(`${dev.name}_oven_temperature`);
       expect(dataCh.dataType.equals(DataType.FLOAT64)).toBe(true);
+    });
+
+    it("should save the raw readings of a field beside its values", async () => {
+      const temperature = createField("temperature", "float");
+      const { container, draft } = await renderRead({ fields: [temperature] });
+      fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
+      await saveRawReading();
+      const { config } = await deploy(container, draft.key);
+      const [binding] = config.topics[0].records[0].messages[0].bindings;
+      await expectRawChannel(client, binding);
     });
 
     it("should name and store the channels of each topic apart", async () => {

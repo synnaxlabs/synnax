@@ -24,9 +24,8 @@ import { ICD } from "@/feature/icd";
 import { Label } from "@/feature/label";
 import { Scale } from "@/feature/scale";
 import type { Page } from "@/platform/page";
+import { Scale as PlatformScale } from "@/platform/scale";
 import { Session } from "@/session";
-
-const SCALES_SECTION = "scales";
 
 const Scales = (): ReactElement => {
   const dispatch = Session.useDispatch();
@@ -35,7 +34,10 @@ const Scales = (): ReactElement => {
       selected={Session.Nav.useSelectItem("library")}
       onShowSelected={() =>
         dispatch(
-          Session.Nav.selectSection({ page: "library", section: SCALES_SECTION }),
+          Session.Nav.selectSection({
+            page: "library",
+            section: PlatformScale.LIBRARY_SECTION,
+          }),
         )
       }
     />
@@ -69,7 +71,7 @@ export const GROUPS: Page.Group[] = [
         useVisible: useEnumerationsVisible,
       },
       {
-        key: SCALES_SECTION,
+        key: PlatformScale.LIBRARY_SECTION,
         name: "Scales",
         icon: <Icon.Scale />,
         Content: Scales,

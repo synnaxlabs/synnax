@@ -12,6 +12,7 @@ import {
   DataType,
   id,
   math,
+  MultiSeries,
   TimeRange,
   TimeSpan,
   TimeStamp,
@@ -392,6 +393,19 @@ describe("range", () => {
       const time = [start, start.add(TimeSpan.seconds(1))];
       await r.write(data, new Float32Array([1, 2]), { time });
       const series = await r.read(data.key);
+      expect(Array.from(series)).toEqual([1, 2]);
+    });
+    it("should read one channel object as a MultiSeries", async () => {
+      const data = await newStoredChannel(client, DataType.FLOAT32);
+      const start = TimeStamp.now();
+      const r = await client.ranges.create({
+        name: "read-one-object",
+        timeRange: start.spanRange(TimeSpan.seconds(10)),
+      });
+      const time = [start, start.add(TimeSpan.seconds(1))];
+      await r.write(data, new Float32Array([1, 2]), { time });
+      const series = await r.read(data);
+      expect(series).toBeInstanceOf(MultiSeries);
       expect(Array.from(series)).toEqual([1, 2]);
     });
     it("should write a list of the time and channel objects", async () => {

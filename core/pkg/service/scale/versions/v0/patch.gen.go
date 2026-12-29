@@ -48,6 +48,21 @@ func (il *InlineList) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (rr *RawReadings) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "channel":
+		return patch.Value(&rr.Channel, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (rr *RawReadings) HashContent(h *content.Hash) {
+	h.Uint(uint64(rr.Channel))
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (s *Scale) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "name":

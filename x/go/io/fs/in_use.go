@@ -9,13 +9,6 @@
 
 package fs
 
-import "time"
-
-const (
-	inUseAttempts = 50
-	inUseInterval = 20 * time.Millisecond
-)
-
 // IsInUse reports whether err comes from an open of a file that another program does
 // not share. Windows shares no file or folder while a rename moves or replaces it, for
 // some milliseconds. It is always false on other systems.
@@ -25,12 +18,10 @@ func IsInUse(err error) bool { return isInUse(err) }
 // After about one second it returns the last error. So a reader waits for a program
 // that has the file only for a moment, such as one that renames it or its folder.
 func RetryInUse[T any](open func() (T, error)) (T, error) {
-	for range inUseAttempts - 1 {
-		v, err := open()
-		if !IsInUse(err) {
-			return v, err
-		}
-		time.Sleep(inUseInterval)
-	}
-	return open()
+	var v T
+	err := retryWhile(IsInUse, func() (err error) {
+		v, err = open()
+		return err
+	})
+	return v, err
 }

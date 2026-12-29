@@ -116,6 +116,9 @@ class Where(BaseModel):
             channels with no such link when false. Records the caller cannot retrieve
             count.
         projects: Matches the channels in any of the given projects.
+        devices: Matches the channels that tasks read or write on any of the given
+            devices. Tasks the caller cannot retrieve count. A device the caller cannot
+            retrieve matches no channel.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -136,8 +139,9 @@ class Where(BaseModel):
     calculated: bool | None = None
     used: filter.Bool | None = None
     projects: list[project_.Key] | None = None
+    devices: list[resource.ID] | None = None
 
-    @field_validator("groups", "within", "projects", mode="before")
+    @field_validator("groups", "within", "projects", "devices", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -164,6 +168,7 @@ WhereInput = TypedDict(
         "calculated": bool,
         "used": filter.BoolInput,
         "projects": project_.Key | list[project_.Key],
+        "devices": resource.ID | list[resource.ID],
     },
     total=False,
 )

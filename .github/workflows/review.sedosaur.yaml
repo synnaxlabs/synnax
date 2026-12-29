@@ -330,7 +330,7 @@ jobs:
             -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
           login=$(curl -fsS -H "X-aws-ec2-metadata-token: $imds_token" \
             "$imds/meta-data/tags/instance/login")
-          token=$(uvx --from awscli==1.46.2 aws secretsmanager get-secret-value \
+          token=$(uvx --from awscli==1.46.3 aws secretsmanager get-secret-value \
             --region us-east-1 --secret-id "synnax-agents/logins/$login" \
             --query SecretString --output text)
           echo "::add-mask::$token"

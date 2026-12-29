@@ -77,3 +77,10 @@ message Where {
   // name selects by name.
   optional .x.filter.pb.String name = 5;
 }
+
+// RawReadings says where a task saves the readings of an input, before the scale and
+// the tare.
+message RawReadings {
+  // channel is the channel that the readings are written to. Zero until it exists.
+  uint32 channel = 1;
+}

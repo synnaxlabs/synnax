@@ -108,6 +108,7 @@ var expectedServiceNames = []string{
 	"grpc.task.TaskDeleteService",
 	"grpc.task.TaskDispatchService",
 	"grpc.task.TaskRetrieveService",
+	"grpc.task.TaskTareService",
 	"grpc.tcp_server.TCPServerCreateService",
 	"grpc.tcp_server.TCPServerRetrieveService",
 	"grpc.udp_socket.UDPSocketCreateService",

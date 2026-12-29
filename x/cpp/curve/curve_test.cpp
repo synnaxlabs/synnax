@@ -100,9 +100,9 @@ TEST(Curve, RejectsUnknownType) {
     ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
 }
 
-/// @brief it should give the test values that the Core also gives.
+/// @brief it should give the test values that the Core and the Console also give.
 TEST(Curve, GivesSharedValues) {
-    std::ifstream file("x/go/curve/testdata/values.json");
+    std::ifstream file("x/testdata/curve/values.json");
     ASSERT_TRUE(file.good());
     const auto cases = x::json::json::parse(file);
     ASSERT_FALSE(cases.empty());

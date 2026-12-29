@@ -11,7 +11,7 @@ import { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { color, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { ClipboardEvent as ReactClipboardEvent, PropsWithChildren } from "react";
+import type { ClipboardEvent, PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Table } from "@/table";
@@ -23,7 +23,7 @@ const client = createTestClient();
 // preventDefault is captured so tests can assert handlers actually claimed the event.
 const makeClipboardEvent = (
   initialData: Record<string, string> = {},
-): ReactClipboardEvent<HTMLElement> & { _data: Record<string, string> } => {
+): ClipboardEvent<HTMLElement> & { _data: Record<string, string> } => {
   const data: Record<string, string> = { ...initialData };
   let prevented = false;
   return {
@@ -40,7 +40,7 @@ const makeClipboardEvent = (
       getData: (type: string) => data[type] ?? "",
     },
     _data: data,
-  } as unknown as ReactClipboardEvent<HTMLElement> & {
+  } as unknown as ClipboardEvent<HTMLElement> & {
     _data: Record<string, string>;
   };
 };

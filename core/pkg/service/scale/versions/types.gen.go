@@ -26,3 +26,7 @@ type Inline = v0.Inline
 
 // InlineList holds the scales of a task config from before scales were records.
 type InlineList = v0.InlineList
+
+// RawReadings says where a task saves the readings of an input, before the scale and
+// the tare.
+type RawReadings = v0.RawReadings

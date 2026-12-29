@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
@@ -55,61 +54,43 @@ func (l *Limiter) Reserve(n int64) time.Time {
 	return l.next
 }
 
-// ErrStopped is the error of a wait of a pacer whose owner closed.
-var ErrStopped = errors.New("background work stopped")
-
 // Pacer paces the work of one background owner by a limiter that the owners share.
-// Its waits stop once stop closes.
 type Pacer struct {
 	clock xtime.Clock
 	Limit *Limiter
-	stop  <-chan struct{}
 	fire  func()
 	fired chan struct{}
 }
 
-// NewPacer returns a pacer of one owner that shares limit. Its waits stop once stop
-// closes, or never when stop is nil.
-func NewPacer(clock xtime.Clock, limit *Limiter, stop <-chan struct{}) *Pacer {
-	p := &Pacer{clock: clock, Limit: limit, stop: stop, fired: make(chan struct{}, 1)}
+// NewPacer returns a pacer of one owner that shares limit.
+func NewPacer(clock xtime.Clock, limit *Limiter) *Pacer {
+	p := &Pacer{clock: clock, Limit: limit, fired: make(chan struct{}, 1)}
 	p.fire = func() { p.fired <- struct{}{} }
 	return p
 }
 
 // Pace counts n bytes of work in the limiter, and waits until the work fits its rate.
-// It returns the error of ctx, or ErrStopped once stop closes, even when the work fits
-// at once.
+// It returns the error of ctx, even when the work fits at once.
 func (p *Pacer) Pace(ctx context.Context, n int64) error {
 	return p.Wait(ctx, p.Limit.Reserve(n))
 }
 
-// Wait waits until at on the clock. It returns the error of ctx, or ErrStopped once
-// stop closes, even when at has passed.
+// Wait waits until at on the clock. It returns the error of ctx, even when at has
+// passed.
 func (p *Pacer) Wait(ctx context.Context, at time.Time) error {
 	if !at.After(p.clock.Now()) {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-p.stop:
-			return ErrStopped
-		default:
-			return nil
-		}
+		return ctx.Err()
 	}
 	t := p.clock.RunAt(at, p.fire)
-	var err error
 	select {
 	case <-p.fired:
 		return nil
 	case <-ctx.Done():
-		err = ctx.Err()
-	case <-p.stop:
-		err = ErrStopped
+		if !t.Stop() {
+			<-p.fired
+		}
+		return ctx.Err()
 	}
-	if !t.Stop() {
-		<-p.fired
-	}
-	return err
 }
 
 var _ config.Config[GCConfig] = GCConfig{}

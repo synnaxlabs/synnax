@@ -69,6 +69,7 @@ export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
 const readChannelZSchema = baseChannelZ.extend({
   channel: channel.keyZ.default(0),
   scale: zod.nullToUndefined(scale.keyZ),
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type ReadChannelZSchema = typeof readChannelZSchema;
 export interface ReadChannelZ extends ReadChannelZSchema {}

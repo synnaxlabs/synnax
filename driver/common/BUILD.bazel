@@ -34,6 +34,8 @@ cc_library(
         "//driver/errors",
         "//x/cpp/curve",
         "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/strings",
         "//x/cpp/telem",
     ],
 )
@@ -55,12 +57,14 @@ cc_library(
 
 cc_library(
     name = "common",
+    srcs = ["tare.cpp"],
     hdrs = [
         "block.h",
         "command_log.h",
         "common.h",
         "data_types.h",
         "factory.h",
+        "raw.h",
         "read_task.h",
         "sample_clock.h",
         "scaler.h",
@@ -73,6 +77,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":input",
+        "//client/cpp:synnax",
         "//client/cpp/channel",
         "//client/cpp/errors",
         "//client/cpp/framer",
@@ -99,6 +104,7 @@ cc_library(
         "//x/cpp/thread",
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/time",
+        "@openssl//:crypto",
     ],
 )
 
@@ -132,6 +138,7 @@ cc_test(
         "data_types_test.cpp",
         "input_test.cpp",
         "output_test.cpp",
+        "raw_test.cpp",
         "read_task_test.cpp",
         "sample_clock_test.cpp",
         "scaler_test.cpp",
@@ -148,6 +155,7 @@ cc_test(
         ":testutil",
         "//client/cpp/scale",
         "//client/cpp/scale/testutil",
+        "//client/cpp/task/testutil",
         "//client/cpp/testutil",
         "//driver/bypass",
         "//driver/bypass/pipeline",
@@ -175,10 +183,14 @@ cc_library(
     hdrs = ["testutil.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":common",
+        ":input",
+        "//x/cpp/json",
         "@abseil-cpp//absl/base:log_severity",
         "@abseil-cpp//absl/log:log_entry",
         "@abseil-cpp//absl/log:log_sink",
         "@abseil-cpp//absl/log:log_sink_registry",
+        "@googletest//:gtest",
     ],
 )
 
@@ -197,6 +209,24 @@ cc_test(
         "//x/cpp/defer",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "input_core_test",
+    srcs = ["input_core_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        ":input",
+        "//client/cpp/scale/testutil",
+        "//client/cpp/testutil",
+        "//driver/errors",
+        "//x/cpp/curve",
+        "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
 )

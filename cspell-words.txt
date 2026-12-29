@@ -13,6 +13,7 @@ alamostestutil
 algoliasearch
 alives
 allclose
+altssh
 analysistest
 anlg
 anypb
@@ -25,7 +26,6 @@ apibus
 apicalculation
 apicertificate
 apichannel
-apicleanup
 apicolor
 apiconnectivity
 apicontrol
@@ -56,6 +56,7 @@ apirack
 apiranger
 apiremote
 apiresource
+apiretention
 apirole
 apiscale
 apischematic
@@ -172,7 +173,6 @@ ches
 choco
 cigps
 ckpt
-cleanupruntime
 clks
 closability
 closables
@@ -181,6 +181,7 @@ cmdinst
 cmdstart
 cmux
 cnsa
+coalescer
 codesign
 codesys
 codingame
@@ -195,6 +196,7 @@ configmarker
 confluencetestutil
 controllerpb
 copyrightignore
+coredumpctl
 coverprofile
 cpath
 cppjson
@@ -204,6 +206,7 @@ cpptypes
 cpufreq
 cpuset
 cquery
+crand
 crashable
 crdt
 crio
@@ -658,6 +661,7 @@ oidx
 okalias
 okdot
 oldlayout
+oldnew
 olet
 omittable
 omitzero
@@ -758,6 +762,7 @@ rdynamic
 readback
 rebindable
 reboiler
+receivepack
 recenters
 recompiles
 reconfig
@@ -793,6 +798,7 @@ respan
 retarget
 retargeted
 retargets
+retentionruntime
 rigetti
 rngs
 rnode
@@ -853,6 +859,7 @@ shownormal
 siftenvironment
 siftenvironmentversions
 siftstack
+siftv
 siifind
 siigetbyte
 siistring
@@ -915,12 +922,12 @@ suspendable
 svcarc
 svcauth
 svcchannel
-svccleanup
 svccontroller
 svcdevice
 svcframer
 svclayer
 svcnode
+svcretention
 svcs
 svcscale
 svcserver
@@ -1001,6 +1008,7 @@ trustme
 truststore
 tsan
 tsfs
+tstill
 tstypes
 turbopump
 twmb

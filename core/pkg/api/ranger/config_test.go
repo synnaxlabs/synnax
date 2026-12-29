@@ -21,6 +21,7 @@ import (
 var _ = Describe("ServiceConfig", func() {
 	full := func() apiranger.ServiceConfig {
 		return apiranger.ServiceConfig{
+			DB:            db,
 			Ranger:        &ranger.Service{},
 			Configuration: &configuration.Service{},
 			RBAC:          &rbac.Service{},
@@ -39,6 +40,11 @@ var _ = Describe("ServiceConfig", func() {
 				unset(&cfg)
 				Expect(cfg.Validate()).To(MatchError(msg))
 			},
+			Entry(
+				"db",
+				func(c *apiranger.ServiceConfig) { c.DB = nil },
+				"db: must be non-nil",
+			),
 			Entry(
 				"ranger",
 				func(c *apiranger.ServiceConfig) { c.Ranger = nil },
@@ -61,6 +67,7 @@ var _ = Describe("ServiceConfig", func() {
 		It("Should take the other config's services when set", func() {
 			cfg := full()
 			merged := apiranger.ServiceConfig{}.Override(cfg)
+			Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
 			Expect(merged.Ranger).To(BeIdenticalTo(cfg.Ranger))
 			Expect(merged.Configuration).To(BeIdenticalTo(cfg.Configuration))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
@@ -69,6 +76,7 @@ var _ = Describe("ServiceConfig", func() {
 		It("Should keep the receiver's services when the other's are nil", func() {
 			cfg := full()
 			merged := cfg.Override(apiranger.ServiceConfig{})
+			Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
 			Expect(merged.Ranger).To(BeIdenticalTo(cfg.Ranger))
 			Expect(merged.Configuration).To(BeIdenticalTo(cfg.Configuration))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))

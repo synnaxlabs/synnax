@@ -95,6 +95,9 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to telem.Second.
 	StatusWindow telem.TimeSpan
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 

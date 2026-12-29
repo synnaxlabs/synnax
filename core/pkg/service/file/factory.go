@@ -34,6 +34,9 @@ const (
 
 // FactoryConfig is the configuration for creating a Factory.
 type FactoryConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// DB is the database that the task statuses are stored in.
 	//

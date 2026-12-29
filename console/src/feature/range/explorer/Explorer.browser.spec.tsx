@@ -13,7 +13,7 @@ import {
   NotFoundError,
   panel,
   ranger,
-  type Synnax as Client,
+  type Synnax,
   view,
 } from "@synnaxlabs/client";
 import { createTestClient, rejectRequests } from "@synnaxlabs/client/testutil";
@@ -107,7 +107,7 @@ const createLaggingClock = (lag: TimeSpan): LaggingClock => {
 
 /** Renders the explorer in a tab. */
 const renderExplorer = async (
-  as: Client = client,
+  as: Synnax = client,
   { core, shown, width, clock }: RenderOptions = {},
 ): Promise<TestStore> => {
   const { wrapper, store } = await createTabWrapper({
@@ -1155,7 +1155,7 @@ describe("range/explorer/Explorer", () => {
 
   describe("permissions", () => {
     /** @returns a client whose subject may read views but not update them. */
-    const createReader = async (): Promise<Client> =>
+    const createReader = async (): Promise<Synnax> =>
       await createTestClientWithGrants(client, {
         retrieve: [
           ranger.TYPE_RESOURCE_ID,
