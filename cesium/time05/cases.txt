@@ -114,6 +114,17 @@
   ]
  },
  {
+  "id": "f-valid",
+  "file": "iterator.go",
+  "old": "\tif i.closed {\n\t\treturn false\n\t}\n\tfor _, u := range i.internal {\n\t\tif u.Valid() {\n",
+  "new": "\tif i.closed && !broken(\"f-valid\") {\n\t\treturn false\n\t}\n\tfor _, u := range i.internal {\n\t\tif u.Valid() {\n",
+  "drop": [],
+  "keep": [
+   "Should read the same with Valid and Error between the calls in memory",
+   "Should read the same with Valid and Error between the calls on disk"
+  ]
+ },
+ {
   "id": "f-nodata",
   "file": "iterator.go",
   "old": "\ti.view.Free()\n\ti.view = nil\n\treturn err\n",
