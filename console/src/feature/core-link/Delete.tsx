@@ -28,7 +28,7 @@ import { UsedBy } from "@/platform/used-by";
 const RESOURCE_NAME = "link";
 
 const { useResult: useResultScope, useInvalidate: useInvalidateScope } =
-  Flux.createRetrieve<record.Keyed<link.Key>, Scope>({
+  Flux.createRetrieve<{ key: link.Key }, Scope>({
     name: RESOURCE_NAME,
     retrieve: async ({ client, query: { key } }) => await retrieveScope(client, key),
   });
