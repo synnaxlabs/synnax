@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { color, type status } from "@synnaxlabs/x";
+import { fireEvent } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
+import { render } from "vitest-browser-react";
 
 import { Button } from "@/button";
 import type { Component } from "@/component";
@@ -16,6 +19,7 @@ import { CSS } from "@/css";
 import { Flex } from "@/flex";
 import { Icon } from "@/icon";
 import { computed, height, renderThemed, resolve } from "@/styletest";
+import { Theming } from "@/theming";
 
 const renderButton = async (
   props: Partial<Button.ButtonProps> = {},
@@ -26,6 +30,18 @@ const renderButton = async (
 
 const background = (el: Element): string => computed(el, "background-color");
 const border = (el: Element): string => computed(el, "border-top-color");
+
+/** AA is the least contrast of normal text in WCAG level AA. */
+const AA = 4.5;
+
+/** Reads the bytes of a computed color, which can be in the form `color(srgb r g b)`. */
+const paint = (css: string): color.Color => {
+  const ctx = document.createElement("canvas").getContext("2d")!;
+  ctx.fillStyle = css;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  return color.construct([r, g, b]);
+};
 
 describe("Button", () => {
   describe("variants", () => {
@@ -43,7 +59,6 @@ describe("Button", () => {
 
     it.each([
       ["outlined", "--pluto-fill-hover", "--pluto-gray-l8"],
-      ["filled", "--pluto-primary-p1", "--pluto-primary-p1"],
       ["shadow", "--pluto-fill-hover", "--pluto-gray-l7"],
     ] as const)(
       "should paint a hovered %s button from its hover tokens",
@@ -85,9 +100,51 @@ describe("Button", () => {
       expect(computed(el, "color")).toBe(resolve("var(--pluto-text-on-primary)"));
     });
 
-    it("should fill an error button with the error color", async () => {
+    it("should label a filled warning button in black", async () => {
+      const el = await renderButton({ variant: "filled", status: "warning" });
+      expect(computed(el, "color")).toBe(resolve("var(--pluto-black)"));
+    });
+
+    it("should fill an error button with a red that its label reads on", async () => {
       const el = await renderButton({ variant: "filled", status: "error" });
-      expect(background(el)).toBe(resolve("var(--pluto-error-z)"));
+      expect(background(el)).toBe(resolve("var(--pluto-error-m1)"));
+    });
+
+    describe.each([
+      ["light", Theming.SYNNAX_LIGHT],
+      ["dark", Theming.SYNNAX_DARK],
+    ])("filled in the %s theme", (_, theme) => {
+      it.each<[string, status.Variant | undefined, string]>([
+        ["primary", undefined, "var(--pluto-white)"],
+        ["error", "error", "var(--pluto-white)"],
+        ["warning", "warning", "var(--pluto-black)"],
+      ])(
+        "should darken the %s fill on hover and on press and keep the label readable",
+        async (_, status, label) => {
+          const { getByRole } = await render(
+            <Theming.Provider theme={theme}>
+              <Button.Button variant="filled" status={status}>
+                Save
+              </Button.Button>
+            </Theming.Provider>,
+          );
+          const el = getByRole("button").element();
+          const fills = [background(el)];
+          await userEvent.hover(el);
+          fills.push(background(el));
+          expect(border(el)).toBe(background(el));
+          fireEvent.mouseDown(el);
+          await expect.poll(() => el.classList.contains(CSS.M("pressed"))).toBe(true);
+          fills.push(background(el));
+          expect(border(el)).toBe(background(el));
+          const text = paint(resolve(label));
+          const [rest, hover, press] = fills.map((f) => color.contrast(paint(f), text));
+          const darkens = status !== "warning";
+          expect(darkens ? hover > rest : hover < rest).toBe(true);
+          expect(darkens ? press > hover : press < hover).toBe(true);
+          expect(Math.min(rest, hover, press)).toBeGreaterThanOrEqual(AA);
+        },
+      );
     });
   });
 

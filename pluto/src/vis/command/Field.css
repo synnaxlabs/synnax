@@ -26,7 +26,9 @@
         border-width: 1px 1px 1px 0;
     }
 
-    &:not(.pluto--disabled) .pluto-command-field__set {
+    /* An edit not yet sent gives the Set button the emphasis: it keeps the primary fill
+       of a filled button. */
+    &:not(.pluto--disabled, .pluto--dirty) .pluto-command-field__set {
         --pluto-bg: var(--pluto-gray-l3);
         --pluto-hover-bg: var(--pluto-gray-l4);
         --pluto-active-bg: var(--pluto-gray-l5);
@@ -81,17 +83,6 @@
             --pluto-active-border-color: var(--pluto-symbol-display);
             --pluto-btn-text-color: var(--pluto-gray-l11);
         }
-    }
-
-    /* An edit not yet sent gives the Set button the emphasis. */
-    &.pluto--dirty:not(.pluto--disabled) .pluto-command-field__set {
-        --pluto-bg: var(--pluto-primary-z);
-        --pluto-hover-bg: var(--pluto-primary-p1);
-        --pluto-active-bg: var(--pluto-primary-p2);
-        --pluto-border-color: var(--pluto-primary-z);
-        --pluto-hover-border-color: var(--pluto-primary-p1);
-        --pluto-active-border-color: var(--pluto-primary-p2);
-        --pluto-btn-text-color: var(--pluto-text-on-primary);
     }
 
     /* A colored field fills the Set button with its color, like a button symbol. */

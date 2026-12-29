@@ -7,6 +7,10 @@
   menus.
 - In a resource toolbar header, each create action is outlined (`Toolbar.CreateAction`).
   The other actions in that header are text buttons.
+- A filled button darkens on hover and darkens again on press, in both themes, so its
+  label keeps a contrast of 4.5:1. The label is white on primary and error, and black on
+  warning. Error starts at `--pluto-error-m1`, because white does not read on
+  `--pluto-error-z`. A button with a custom color fades its own color instead.
 - An icon-only button has a tooltip that names the action in a word ("Close"), then
   shows its keys.
 

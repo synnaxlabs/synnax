@@ -131,11 +131,15 @@
         --pluto-keycap-bg: color-mix(in srgb, currentcolor 28%, transparent);
         --pluto-keycap-border-color: color-mix(in srgb, currentcolor 22%, transparent);
         --pluto-bg: var(--pluto-primary-z);
-        --pluto-hover-bg: var(--pluto-primary-p1);
-        --pluto-active-bg: var(--pluto-primary-m1);
+
+        /* A filled button darkens on hover and again on press, so its label keeps a
+           contrast of 4.5:1. The primary ramp has no steps for this: m1 looks the same
+           as z, and m2 is close to black. */
+        --pluto-hover-bg: color-mix(in srgb, var(--pluto-primary-z) 88%, black);
+        --pluto-active-bg: color-mix(in srgb, var(--pluto-primary-z) 76%, black);
         --pluto-border-color: var(--pluto-primary-z);
-        --pluto-hover-border-color: var(--pluto-primary-p1);
-        --pluto-active-border-color: var(--pluto-primary-m1);
+        --pluto-hover-border-color: var(--pluto-hover-bg);
+        --pluto-active-border-color: var(--pluto-active-bg);
 
         &.lyra-btn--custom-color {
             --pluto-bg: rgb(var(--pluto-btn-color), 1);
@@ -147,29 +151,35 @@
         }
 
         &.lyra--status-warning {
-            color: var(--pluto-text-on-warning);
+            /* The light theme's own text color on warning fails on the darker fills. */
+            color: var(--pluto-black);
 
             :where(.lyra-text) {
-                color: var(--pluto-text-on-warning);
+                color: var(--pluto-black);
             }
 
             --pluto-bg: var(--pluto-warning-z);
-            --pluto-hover-bg: var(--pluto-warning-p1);
+            --pluto-hover-bg: color-mix(
+                in srgb,
+                var(--pluto-warning-z),
+                var(--pluto-warning-m1)
+            );
             --pluto-active-bg: var(--pluto-warning-m1);
             --pluto-border-color: var(--pluto-warning-z);
-            --pluto-hover-border-color: var(--pluto-warning-p1);
-            --pluto-active-border-color: var(--pluto-warning-m1);
         }
 
         &.lyra--status-error {
             color: var(--pluto-text-on-primary);
 
-            --pluto-bg: var(--pluto-error-z);
-            --pluto-hover-bg: var(--pluto-error-p1);
-            --pluto-active-bg: var(--pluto-error-m1);
-            --pluto-border-color: var(--pluto-error-z);
-            --pluto-hover-border-color: var(--pluto-error-p1);
-            --pluto-active-border-color: var(--pluto-error-m1);
+            /* White does not read on z, so the fill starts one step darker. */
+            --pluto-bg: var(--pluto-error-m1);
+            --pluto-hover-bg: color-mix(
+                in srgb,
+                var(--pluto-error-m1),
+                var(--pluto-error-m2)
+            );
+            --pluto-active-bg: var(--pluto-error-m2);
+            --pluto-border-color: var(--pluto-error-m1);
         }
 
         &.lyra--disabled {
