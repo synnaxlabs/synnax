@@ -629,6 +629,8 @@ func newStatus(l Link, at telem.TimeStamp, cause error) Status {
 		st.Variant, st.Message = status.VariantDisabled, "Shut down"
 		st.Description = describe(cause, l)
 	case StateDisconnected:
+		fallthrough
+	default:
 		st.Variant, st.Message = status.VariantWarning, "Not connected"
 		st.Description = describe(cause, l)
 	}
