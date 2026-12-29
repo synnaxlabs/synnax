@@ -42,8 +42,8 @@ download_artifacts() {
     echo "Downloading artifacts from run: $run_id"
 
     # Download core artifact matching this OS
-    echo "Downloading synnax-core *-${os_suffix} artifact..."
-    .github/scripts/download_run_artifacts.sh "$run_id" "synnax-core*${os_suffix}" \
+    echo "Downloading synnax-core-${os_suffix} artifact..."
+    .github/scripts/download_run_artifacts.sh "$run_id" "synnax-core-${os_suffix}" \
         ./binaries
 
     # gh run download creates a subdirectory named after the artifact — flatten it
