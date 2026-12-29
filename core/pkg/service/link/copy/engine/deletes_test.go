@@ -42,16 +42,19 @@ var _ = Describe("Deletes", func() {
 	})
 
 	It("Should drop the deletes of a channel that it no longer tracks", func() {
-		list := []engine.Delete{
-			{Channels: channel.Keys{1, 2}, TimeRange: early},
-			{Channels: channel.Keys{2}, TimeRange: later},
-		}
-		d := engine.NewDeletes(list...)
-		Expect(d.All()).To(Equal(list))
+		d := engine.NewDeletes()
+		d.Track(channel.Keys{1, 2})
+		Expect(d.Add(1, early)).To(BeTrue())
+		Expect(d.Add(2, early)).To(BeTrue())
+		Expect(d.Add(2, later)).To(BeTrue())
+		all := d.All()
 		d.Track(channel.Keys{1})
 		Expect(d.All()).To(Equal([]engine.Delete{
 			{Channels: channel.Keys{1}, TimeRange: early},
 		}))
-		Expect(list[0].Channels).To(HaveLen(2))
+		Expect(all).To(Equal([]engine.Delete{
+			{Channels: channel.Keys{1, 2}, TimeRange: early},
+			{Channels: channel.Keys{2}, TimeRange: later},
+		}))
 	})
 })
