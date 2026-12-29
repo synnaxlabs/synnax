@@ -1109,4 +1109,47 @@ var _ = Describe("Cutover", func() {
 			),
 		)
 	})
+
+	DescribeTable("Should import the outputs that share a command", func(
+		ctx SpecContext, version imex.Version, disabled bool, told []string,
+	) {
+		chs := MustSucceed(channeltestutil.CreateVirtual(ctx, e.db, e.channels, 1))
+		decoded := MustSucceed(open(ctx).Write.Decode(ctx, version, msgpack.EncodedJSON{
+			"channels": []any{
+				map[string]any{
+					"key":         "a",
+					"node_id":     "ns=2;i=1",
+					"cmd_channel": chs[0],
+				},
+				map[string]any{
+					"key":         "b",
+					"node_id":     "ns=2;i=2",
+					"cmd_channel": chs[0],
+				},
+			},
+		}))
+		var got msgpack.EncodedJSON
+		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			got, err = decoded.Import(
+				ctx, tx, "Valves", imex.ImportOptions{Allows: allowAll},
+			)
+			return err
+		})).To(Succeed())
+		Expect(got["channels"]).To(HaveExactElements(
+			HaveKeyWithValue("disabled", disabled),
+			HaveKeyWithValue("disabled", false),
+		))
+		var all []status.Status[any]
+		Expect(
+			e.statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, e.db),
+		).To(Succeed())
+		Expect(lo.FilterMap(all, func(s status.Status[any], _ int) (string, bool) {
+			_, names, _ := strings.Cut(s.Description, "disabled: ")
+			names, _, _ = strings.Cut(names, ". ")
+			return names, s.Name == "Valves"
+		})).To(Equal(told))
+	},
+		Entry("from v0.62", v2.Version, true, []string{"ns=2;i=1"}),
+		Entry("from this version", v3.Version, false, []string{}),
+	)
 })
