@@ -124,9 +124,7 @@ var _ = Describe("Sync of a writer with many groups", func() {
 			rule.Stop()
 			image()
 			Expect(w.Close(ctx)).To(Succeed())
-			// The log syncs once more after Sync, and a call that met the rule can
-			// still
-			// take an image.
+			// The idle mark of the log can still add an image after rule.Stop.
 			mu.Lock()
 			taken := slices.Clone(images)
 			mu.Unlock()
