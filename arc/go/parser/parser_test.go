@@ -2838,6 +2838,35 @@ stage s { y := tank{limit = 300} }`)
 				Expect(parser.StructValueOf(y.Expression())).NotTo(BeNil())
 			})
 
+			It("Should find the variable that holds a struct value", func() {
+				local := mustParseProgram(`tank_a := tank{limit = 300}`).
+					TopLevelItem(0).
+					VariableDeclaration().
+					LocalVariable()
+				field := parser.StructValueOf(local.Expression()).StructFieldValue(0)
+				Expect(parser.StructVariableOf(field)).To(BeIdenticalTo(local))
+			})
+
+			It("Should find no variable for a struct value in a call", func() {
+				local := mustParseProgram(`x := level(tank{limit = 300})`).
+					TopLevelItem(0).
+					VariableDeclaration().
+					LocalVariable()
+				var field parser.IStructFieldValueContext
+				var find func(node antlr.Tree)
+				find = func(node antlr.Tree) {
+					if f, ok := node.(parser.IStructFieldValueContext); ok {
+						field = f
+					}
+					for _, child := range node.GetChildren() {
+						find(child)
+					}
+				}
+				find(local)
+				Expect(field).NotTo(BeNil())
+				Expect(parser.StructVariableOf(field)).To(BeNil())
+			})
+
 			DescribeTable(
 				"Should reject a space between a struct name and its brace",
 				func(code, position string) {
