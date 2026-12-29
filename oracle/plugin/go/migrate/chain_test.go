@@ -123,33 +123,39 @@ Channel struct {
 	})
 
 	DescribeTable(
-		"Should copy a string that becomes a named string only when Go takes it",
-		func(declaration string, matcher types.GomegaMatcher) {
-			next := declaration + `
+		"Should copy a string that gains or loses a type name when Go takes it",
+		func(declaration, old, next string, matcher types.GomegaMatcher) {
+			schema := func(typ string) string {
+				return declaration + `
 Rack struct {
 	key  uint32 @key
-	name Name
+	name ` + typ + `
 
 	@go marshal
 	@go migrate
 }
 `
-			files := generateChain("rack", `
-Rack struct {
-	key  uint32 @key
-	name string
-
-	@go marshal
-	@go migrate
-}
-`, next, next)
+			}
+			files := generateChain("rack", schema(old), schema(next), schema(next))
 			Expect(files["core/pkg/service/rack/versions/v1/migrate.gen.go"]).
 				To(SatisfyAll(ContainSubstring("old.Key"), matcher))
 		},
-		Entry("an alias", "Name = string\n", ContainSubstring("old.Name")),
-		Entry("an alias of an alias", "Text = string\n\nName = Text\n",
+		Entry("an alias", "Name = string\n", "string", "Name",
 			ContainSubstring("old.Name")),
-		Entry("a distinct type", "Name string\n",
+		Entry(
+			"an alias of an alias",
+			"Text = string\n\nName = Text\n",
+			"string",
+			"Name",
+			ContainSubstring("old.Name"),
+		),
+		Entry("an optional alias", "Name = string\n", "string?", "Name?",
+			ContainSubstring("old.Name")),
+		Entry("an alias that becomes a string", "Name = string\n", "Name", "string",
+			ContainSubstring("old.Name")),
+		Entry("an alias of a number", "Name = uint32\n", "string", "Name",
+			Not(ContainSubstring("old.Name"))),
+		Entry("a distinct type", "Name string\n", "string", "Name",
 			Not(ContainSubstring("old.Name"))),
 	)
 
