@@ -93,10 +93,11 @@ On an axis they are `label_style` and `label_color`.
 - **A setpoint and a gauge keep `level`**: There it sets the size of the control, not of
   its text. Buttons, inputs, and selects keep their size steps for the same reason.
 - **Versions**: Table 7, schematic 14, line plot 11, and log 6 have not shipped
-  (`core/v0.62.2` holds 6, 13, 10, and 5), so they change in place.
+  (`core/v0.62.2` holds 6, 13, 10, and 5), so they change in place. When a release ships
+  one of them before its phase lands, that phase adds the next version and a migration.
 - **Client API**: These fields leave the Python and TypeScript clients, so a script that
-  sets one needs an edit. The actions `SetTitleLevel` and `SetAxisLabelLevel` of a line
-  plot take a style instead, and a log gets an action for its style.
+  sets one needs an edit. The line plot actions `SetTitleLevel` and `SetAxisLabelLevel`
+  become `SetTitleStyle` and `SetAxisLabelStyle`, and a log gets `SetTextStyle`.
 
 A trial sync on `main` generates the shape in Go, TypeScript, and Python. It shows two
 gaps in Oracle, which phase 2 closes. A UUID in a union's default is a plain string in
@@ -128,13 +129,16 @@ to 400.
 - **Color**: A live state, such as a redline band, wins. Then comes the item's own
   color, then the color of its style, then the theme. Automatic text on a fill (RFC 0141
   §3.6) applies only when neither the item nor its style has a color.
-- **Sizes that follow the text**: The height of a readout's box, the size of its units,
-  and the line height each follow the size in pixels, on a curve through the five sizes
-  that the controls offer. So a converted size draws the same box as before, except a
-  readout at `h1`, `p`, or `tiny`, which only a client can store.
+- **Line height**: It follows the size in pixels, on a curve through the line heights
+  that the theme gives the eight levels. So converted text keeps its exact line height,
+  with 18 px for a text box at 13 px. A line of a log stays as high as its font.
+- **A readout's box and units**: Their sizes follow the size in pixels, on a curve
+  through the five sizes that the controls offer. So a converted readout draws the same
+  box as before, except at `h1`, `p`, or `tiny`, which only a client can store.
 - **Loading**: The provider that loads the named colors also loads the styles, at
   connect. Until they are in, and for a role that cannot read them, text on a style
-  draws at 14 px and 400, so a value is never hidden.
+  draws at 14 px and 400, so a value is never hidden. The picker and Cmd+B are off for
+  that text, so an edit never stores the stand-in size.
 
 The React side resolves a reference to a size, a weight, and a color, and passes them to
 the canvas in the state that holds the level today. Nothing changes for each sample.
@@ -170,19 +174,26 @@ who can change named colors.
 
 ### 3.4 Delete and import
 
-A delete is never refused. The Core writes the size and the weight of the style into
-each place that uses it. A place with no color of its own goes back to the theme's
-color, because the reference holds no color. When the style has one, the delete dialog
-says so.
+A style in use can still be deleted; only a built-in is refused. The Core writes the
+size and the weight of the style into each place that uses it. A place with no color of
+its own goes back to the theme's color, because the reference holds no color. When the
+style has one, the delete dialog says so.
 
 An import with a style that the Core lacks takes the default of the field, as an import
 with an unknown named color goes back to the theme. An import with a style of another
 project is refused, as for every link (RFC 0135 §4.2). A bundle leaves out the styles
 that its project holds, as it does the named colors.
 
-A paste into another project or another Core can meet a style that the document cannot
-use. The clipboard carries the size and the weight of each style, and the paste takes
-them instead.
+A client can still hold the key of a deleted style, in its undo history or on the
+clipboard, and the Core refuses a write of it. A refused undo also stays on top of the
+history and blocks the steps below it. So an undo or a redo writes the last size and
+weight of the style, which the client keeps after a delete
+(`client/ts/src/query/deleted.ts`). An edit still on its way when the style goes is
+refused and taken back, as today. Named colors take the same path, so phase 2 first
+reproduces the problem on them, and fixes both.
+
+The clipboard carries the size and the weight of each style. A paste takes them when the
+document cannot use the style: after a delete, in another project, or on another Core.
 
 ### 3.5 Migration
 
@@ -242,6 +253,6 @@ SY-8597.
 | Phase | Scope                                       | Touches                                                                                                                                                                                                                                                                                                                                                | Depends on |
 | ----- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
 | 1     | Add text styles to the Core and the Library | `schemas/synnax`, `core/pkg/service/text`, `core/pkg/service/access`, `core/pkg/service/project/bundle`, `core/pkg/service/resource`, `core/pkg/service/layer.go`, `core/pkg/api`, `core/pkg/transport`, `client`, `lyra/src/icon`, `pluto/src/text`, `console/src/feature/text`, `console/src/app/library`, `integration`, `docs/agents`, `site/docs` | -          |
-| 2     | Use text styles in line plots and logs      | `oracle`, `schemas/synnax`, `core/pkg/service/text`, `core/pkg/service/lineplot`, `core/pkg/service/log`, `client`, `lyra/src/theme`, `pluto/src/text`, `pluto/src/lineplot`, `pluto/src/log`, `console/src/feature/text`, `console/src/feature/lineplot`, `console/src/feature/log`, `docs/agents`, `site/docs`                                       | 1          |
+| 2     | Use text styles in line plots and logs      | `oracle`, `schemas/synnax`, `core/pkg/service/text`, `core/pkg/service/lineplot`, `core/pkg/service/log`, `client`, `lyra/src/theme`, `pluto/src/color`, `pluto/src/text`, `pluto/src/lineplot`, `pluto/src/log`, `console/src/feature/text`, `console/src/feature/lineplot`, `console/src/feature/log`, `docs/agents`, `site/docs`                    | 1          |
 | 3     | Use text styles in schematics               | `schemas/synnax`, `core/pkg/service/schematic`, `client`, `pluto/src/schematic`, `pluto/src/vis`, `pluto/src/table`, `console/src/feature/schematic`, `docs/agents`, `site/docs`                                                                                                                                                                       | 2          |
-| 4     | Use text styles in tables                   | `schemas/synnax`, `core/pkg/service/table`, `client`, `pluto/src/table`, `console/src/feature/table`, `docs/agents`, `site/docs`                                                                                                                                                                                                                       | 3          |
+| 4     | Use text styles in tables                   | `schemas/synnax`, `core/pkg/service/table`, `client`, `pluto/src/table`, `console/src/feature/table`, `integration`, `docs/agents`, `site/docs`                                                                                                                                                                                                        | 3          |
