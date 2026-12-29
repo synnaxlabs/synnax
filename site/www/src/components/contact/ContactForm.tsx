@@ -43,7 +43,6 @@ export const ContactForm = (): ReactElement => {
 
   const handleSubmit = (e: SubmitEvent<HTMLFormElement>): void => {
     e.preventDefault();
-    if (loading || success) return;
     const post = async (): Promise<void> => {
       if (!methods.validate()) return;
       const value = methods.value();

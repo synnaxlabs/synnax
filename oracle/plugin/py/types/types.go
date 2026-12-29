@@ -1760,12 +1760,8 @@ func pyDefaultLiteral(
 	case resolution.ValueKindArray:
 		return pyArrayLiteral(typeRef, val, table, data)
 	case resolution.ValueKindStruct:
-		if kind, _ := resolution.CollectionKind(
-			typeRef,
-			table,
-		); typeRef.Name == "record" ||
-			kind == "Map" {
-			return pyRecordLiteral(val, table, data)
+		if value, ok := dictValueType(typeRef, table); ok {
+			return pyDictLiteral(value, val, table, data)
 		}
 		return pyStructLiteral(typeRef, val, table, data)
 	default:
@@ -1800,27 +1796,44 @@ func pyArrayLiteral(
 	return "(" + strings.Join(parts, ", ") + ")"
 }
 
-// pyRecordLiteral renders a record default as a Python dict literal. Record
-// values carry no declared field types, so each entry's value is rendered from
-// its own kind.
-func pyRecordLiteral(
+// dictValueType returns the value type of the map or record that typeRef names, and
+// true when typeRef names one. A record, or a value inside one, has the empty value
+// type.
+func dictValueType(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+) (resolution.TypeRef, bool) {
+	if typeRef.Name == "" {
+		return resolution.TypeRef{}, true
+	}
+	collection, ok := resolution.Collection(typeRef, table)
+	switch {
+	case !ok:
+		return resolution.TypeRef{}, false
+	case collection.Name == "record":
+		return resolution.TypeRef{}, true
+	case collection.Name == "Map" && len(collection.TypeArgs) >= 2:
+		return collection.TypeArgs[1], true
+	}
+	return resolution.TypeRef{}, false
+}
+
+// pyDictLiteral renders a map or record default as a Python dict literal, with each
+// value rendered against value, the value type of the map.
+func pyDictLiteral(
+	value resolution.TypeRef,
 	val resolution.ExpressionValue,
 	table *resolution.Table,
 	data *templateData,
 ) string {
-	if len(val.Fields) == 0 {
-		return "{}"
-	}
+	wrapper := resolveDistinctWrapper(value, table, data)
 	parts := make([]string, 0, len(val.Fields))
 	for _, fv := range val.Fields {
-		parts = append(
-			parts,
-			fmt.Sprintf(
-				"%q: %s",
-				fv.Name,
-				pyDefaultLiteral(resolution.TypeRef{}, fv.Value, table, data),
-			),
-		)
+		part := pyDefaultLiteral(value, fv.Value, table, data)
+		if wrapper != "" && isWrappedScalar(value, fv.Value, table) {
+			part = wrapper + "(" + part + ")"
+		}
+		parts = append(parts, fmt.Sprintf("%q: %s", fv.Name, part))
 	}
 	return "{" + strings.Join(parts, ", ") + "}"
 }

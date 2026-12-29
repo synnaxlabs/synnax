@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -36,10 +35,9 @@ std::pair<Iterator, x::errors::Error> Client::open_iterator(
         canceler
     );
     if (err) return {Iterator(), err};
-    Codec codec(this->channel_client);
+    Codec codec(this->channel_client, this->versions);
     codec.update_decode_only(cfg.channels);
-    auto iter = Iterator(std::move(net_stream), std::move(codec), this->versions);
-    iter.channels = cfg.channels;
+    auto iter = Iterator(std::move(net_stream), std::move(codec));
     auto req = new_request(IteratorCommand::Open);
     req.mutable_keys()->Add(cfg.channels.begin(), cfg.channels.end());
     *req.mutable_bounds() = bounds;
@@ -50,12 +48,8 @@ std::pair<Iterator, x::errors::Error> Client::open_iterator(
     return {std::move(iter), x::errors::NIL};
 }
 
-Iterator::Iterator(
-    std::unique_ptr<IteratorStream> stream,
-    Codec codec,
-    std::shared_ptr<const connection::Versions> versions
-):
-    codec(std::move(codec)), stream(std::move(stream)), versions(std::move(versions)) {}
+Iterator::Iterator(std::unique_ptr<IteratorStream> stream, Codec codec):
+    codec(std::move(codec)), stream(std::move(stream)) {}
 
 std::pair<bool, x::errors::Error> Iterator::next(const x::telem::TimeSpan &span) {
     auto req = new_request(IteratorCommand::Next);
@@ -117,30 +111,12 @@ std::pair<bool, x::errors::Error> Iterator::exec(grpc::framer::IteratorRequest &
 }
 
 x::errors::Error Iterator::read_data(const grpc::framer::IteratorResponse &res) {
-    std::pair<x::telem::Frame, x::errors::Error> decoded;
-    if (!res.buffer().empty())
-        decoded = this->codec.decode(
-            reinterpret_cast<const std::uint8_t *>(res.buffer().data()),
-            res.buffer().size()
-        );
-    else if (res.has_frame())
-        decoded = x::telem::Frame::from_proto(res.frame());
-    else
-        return x::errors::NIL;
-    auto &[fr, err] = decoded;
-    if (err) {
-        if (this->versions == nullptr) return err;
-        return this->versions->decode_error(err);
-    }
+    auto [fr, err] = this->codec.decode_buffer(res.buffer());
+    if (err) return err;
     if (fr.channels != nullptr) {
         this->value.reserve(this->value.size() + fr.size());
-        for (std::size_t i = 0; i < fr.size(); i++) {
-            const auto key = fr.channels->at(i);
-            // The proto form carries the clocks that the read did not name among its
-            // channels, and add_index_times already holds their time.
-            if (!res.buffer().empty() || std::ranges::contains(this->channels, key))
-                this->value.emplace(key, std::move(fr.series->at(i)));
-        }
+        for (std::size_t i = 0; i < fr.size(); i++)
+            this->value.emplace(fr.channels->at(i), std::move(fr.series->at(i)));
     }
     if (fr.times == nullptr) return x::errors::NIL;
     if (this->value.times == nullptr)
