@@ -66,10 +66,12 @@ Status struct<Details?, V extends Variant = Variant> {
         @search
     }
     variant     V               {
-        @doc value """
+        @doc value    """
             indicates the severity of the status. One of success, info, warning, error,
             loading, or disabled.
         """
+        @index sorted error warning loading info success disabled
+        @index then   name
     }
     message     string          {
         @doc value """

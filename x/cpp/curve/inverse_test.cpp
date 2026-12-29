@@ -61,16 +61,8 @@ TEST(Inverse, InvertsLinear) {
 
 /// @brief it should invert a map that rises and one that falls, past its points too.
 TEST(Inverse, InvertsMap) {
-    expect_inverts(
-        MapCurve{.pre_scaled = {1, 5}, .scaled = {0, 100}},
-        {0, 10},
-        {-25, 225}
-    );
-    expect_inverts(
-        MapCurve{.pre_scaled = {1, 5}, .scaled = {100, 0}},
-        {1, 5},
-        {0, 100}
-    );
+    expect_inverts(MapCurve{.raw = {1, 5}, .scaled = {0, 100}}, {0, 10}, {-25, 225});
+    expect_inverts(MapCurve{.raw = {1, 5}, .scaled = {100, 0}}, {1, 5}, {0, 100});
 }
 
 /// @brief it should invert a table that rises and one that falls.
@@ -144,7 +136,7 @@ TEST(Inverse, RefusesValuesOutsideRange) {
     const std::vector<Curve> curves = {
         LinearCurve{.slope = 50, .offset = 0},
         LinearCurve{.slope = -50, .offset = 250},
-        MapCurve{.pre_scaled = {0, 5}, .scaled = {0, 250}},
+        MapCurve{.raw = {0, 5}, .scaled = {0, 250}},
         TableCurve{.breakpoints = {{-20, -1000}, {20, 1000}}},
         PolynomialCurve{.coeffs = {0, 50}},
     };
@@ -170,10 +162,7 @@ TEST(Inverse, AcceptsRoundingErrors) {
 /// @brief it should give the exact ends of the range for the values at the ends.
 TEST(Inverse, GivesExactEnds) {
     const auto inverse = ASSERT_NIL_P(
-        Inverse::make(
-            MapCurve{.pre_scaled = {0.1, 0.7}, .scaled = {3, 100}},
-            {0.1, 0.7}
-        )
+        Inverse::make(MapCurve{.raw = {0.1, 0.7}, .scaled = {3, 100}}, {0.1, 0.7})
     );
     EXPECT_EQ(inverse.evaluate(inverse.values().lower).value(), 0.1);
     EXPECT_EQ(inverse.evaluate(inverse.values().upper).value(), 0.7);
@@ -182,7 +171,7 @@ TEST(Inverse, GivesExactEnds) {
 /// @brief it should refuse curves that give one value for more than one reading.
 TEST(Inverse, RefusesCurvesThatTurn) {
     expect_refuses(LinearCurve{.slope = 0, .offset = 5}, {0, 10});
-    expect_refuses(MapCurve{.pre_scaled = {0, 10}, .scaled = {5, 5}}, {0, 10});
+    expect_refuses(MapCurve{.raw = {0, 10}, .scaled = {5, 5}}, {0, 10});
     expect_refuses(TableCurve{.breakpoints = {{0, 0}, {5, 100}, {10, 50}}}, {0, 10});
     expect_refuses(
         TableCurve{.breakpoints = {{0, 0}, {5, 50}, {6, 50}, {10, 100}}},

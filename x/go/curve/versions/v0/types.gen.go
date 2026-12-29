@@ -23,9 +23,9 @@ import (
 
 // Breakpoint is one point of a table curve.
 type Breakpoint struct {
-	// PreScaled is the reading at the breakpoint.
-	PreScaled float64 `json:"pre_scaled" msgpack:"pre_scaled"`
-	// Scaled is the value at the breakpoint.
+	// Raw is the raw reading at the breakpoint.
+	Raw float64 `json:"raw" msgpack:"raw"`
+	// Scaled is the scaled value at the breakpoint.
 	Scaled float64 `json:"scaled" msgpack:"scaled"`
 }
 
@@ -33,7 +33,7 @@ type Breakpoint struct {
 // schema constraints.
 func (b Breakpoint) Validate() error {
 	v := validate.New()
-	v.Finite("pre_scaled", b.PreScaled)
+	v.Finite("raw", b.Raw)
 	v.Finite("scaled", b.Scaled)
 	return v.Error()
 }
@@ -59,7 +59,7 @@ func (t Type) IsValid() bool {
 	}
 }
 
-// Coefficient is a finite factor of one power of the reading.
+// Coefficient is a finite factor of one power of the raw reading.
 type Coefficient = float64
 
 // CurveVariant is implemented by every Curve variant.
@@ -67,9 +67,9 @@ type CurveVariant interface {
 	isCurveVariant()
 }
 
-// LinearCurve turns a reading into a value with a slope and an offset.
+// LinearCurve turns a raw reading into a scaled value with a slope and an offset.
 type LinearCurve struct {
-	// Slope is the multiplier of the reading.
+	// Slope is the multiplier of the raw reading.
 	Slope float64 `json:"slope" msgpack:"slope"`
 	// Offset is the offset added to the product.
 	Offset float64 `json:"offset" msgpack:"offset"`
@@ -93,10 +93,10 @@ func (l LinearCurve) Validate() error {
 
 // MapCurve is the straight line through two points. The line goes on past both points.
 type MapCurve struct {
-	// PreScaled is the pair of readings, which must differ.
-	PreScaled spatial.ClosedBounds `json:"pre_scaled" msgpack:"pre_scaled"`
-	// Scaled is the pair of values, one for each reading. Its lower may be above its
-	// upper, for a sensor whose value falls as its reading rises.
+	// Raw is the pair of raw readings, which must differ.
+	Raw spatial.ClosedBounds `json:"raw" msgpack:"raw"`
+	// Scaled is the pair of scaled values, one for each raw reading. Its lower may be
+	// above its upper, for a sensor whose value falls as its reading rises.
 	Scaled spatial.Endpoints `json:"scaled" msgpack:"scaled"`
 }
 
@@ -104,7 +104,7 @@ func (MapCurve) isCurveVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (m *MapCurve) SetDefaults() {
-	m.PreScaled.Upper = 1
+	m.Raw.Upper = 1
 	m.Scaled.Upper = 1
 }
 
@@ -112,7 +112,7 @@ func (m *MapCurve) SetDefaults() {
 // schema constraints.
 func (m MapCurve) Validate() error {
 	v := validate.New()
-	v.Exec(func() error { return validate.PathedError(m.PreScaled.Validate(), "pre_scaled") })
+	v.Exec(func() error { return validate.PathedError(m.Raw.Validate(), "raw") })
 	v.Exec(func() error { return validate.PathedError(m.Scaled.Validate(), "scaled") })
 	return v.Error()
 }
@@ -120,7 +120,7 @@ func (m MapCurve) Validate() error {
 // TableCurve draws a straight line between each two breakpoints. A reading outside the
 // table gives the first or the last value.
 type TableCurve struct {
-	// Breakpoints are the breakpoints, in increasing order of reading.
+	// Breakpoints are the breakpoints, in increasing order of raw reading.
 	Breakpoints []Breakpoint `json:"breakpoints" msgpack:"breakpoints"`
 }
 
@@ -131,14 +131,14 @@ func (TableCurve) isCurveVariant() {}
 func (t TableCurve) Validate() error {
 	v := validate.New()
 	v.MinItems("breakpoints", t.Breakpoints, 2)
-	v.Increasing("breakpoints", "pre_scaled", len(t.Breakpoints), func(i int) bool { return t.Breakpoints[i-1].PreScaled < t.Breakpoints[i].PreScaled })
+	v.Increasing("breakpoints", "raw", len(t.Breakpoints), func(i int) bool { return t.Breakpoints[i-1].Raw < t.Breakpoints[i].Raw })
 	for i := range t.Breakpoints {
 		v.Exec(func() error { return validate.PathedError(t.Breakpoints[i].Validate(), "breakpoints", strconv.Itoa(i)) })
 	}
 	return v.Error()
 }
 
-// PolynomialCurve turns a reading into a value with a polynomial.
+// PolynomialCurve turns a raw reading into a scaled value with a polynomial.
 type PolynomialCurve struct {
 	// Coeffs are the coefficients from the constant term up, so that index i holds the
 	// coefficient of x^i.
@@ -158,7 +158,7 @@ func (p PolynomialCurve) Validate() error {
 	return v.Error()
 }
 
-// Curve turns the reading of an input into a value, such as volts into psi.
+// Curve turns a raw reading into a scaled value, such as volts into psi.
 type Curve struct {
 	Variant CurveVariant
 }

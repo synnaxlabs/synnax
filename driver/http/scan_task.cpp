@@ -74,8 +74,9 @@ validate_response(const std::optional<srv::Response> &expected, const Response &
     x::json::json body;
     try {
         body = x::json::json::parse(resp.body);
-    } catch (const x::json::json::parse_error &e) {
-        return "The response body is not valid JSON: " + std::string(e.what()) + ".";
+    } catch (const x::json::json::exception &e) {
+        return "The response body is not valid JSON: " +
+               x::json::describe_parse_error(e) + ".";
     }
     auto missing = "The response body has no value at '" + pointer + "'.";
     try {

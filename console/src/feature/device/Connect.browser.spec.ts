@@ -29,6 +29,7 @@ import {
   createTaskStatus,
   reportTaskRunning,
 } from "@/platform/task/testutil";
+import { createStatusConsoleWrapper, UNREACHABLE_STATUS } from "@/testutil";
 
 const client = createTestClient();
 
@@ -56,6 +57,21 @@ describe("Device.useConnectModal", () => {
       const reasons = await screen.findAllByText("Driver not running");
       // LabJack lists from its typed device table, outside INTEGRATIONS.
       expect(reasons).toHaveLength(Device.INTEGRATIONS.length + 1);
+    });
+
+    it("should not call the Driver stopped while the Core is out of reach", async () => {
+      const rack = await client.racks.create({
+        name: uniqueName("rack"),
+        integrations: ["opc"],
+      });
+      await renderModalOpener(Device.useConnectModal, [{ rack: rack.key }], {
+        client,
+        createWrapper: async (args) =>
+          await createStatusConsoleWrapper({ ...args, status: UNREACHABLE_STATUS }),
+      });
+      const reasons = await screen.findAllByText("Driver status unknown");
+      expect(reasons).toHaveLength(Device.INTEGRATIONS.length + 1);
+      expect(screen.queryByText("Driver not running")).toBeNull();
     });
 
     it("should name only the integrations the scoped Driver does not run", async () => {

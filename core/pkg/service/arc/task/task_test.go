@@ -40,7 +40,6 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	dcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -133,9 +132,8 @@ var (
 	taskSvc    *task.Service
 	// storageTS stores the samples of the channels in faultyFS, so a spec can drop
 	// a channel from storage alone or fail its writes.
-	storageTS  *cesium.DB
-	faultyFS   *fstestutil.FaultyFS
-	controlSvc *dcontrol.Service
+	storageTS *cesium.DB
+	faultyFS  *fstestutil.FaultyFS
 	// hookedKV stores every key of db, so a spec can fail the commit of one key.
 	hookedKV *hookkv.DB
 )
@@ -172,7 +170,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		},
 	})
 	db = node.DB
-	controlSvc = node.Control
 	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		NameRules: channeltestutil.NameRules(),
 		DB:        node.DB,
@@ -296,7 +293,6 @@ var _ = Describe("Task", func() {
 			DB:         db,
 			Channel:    channelSvc,
 			Framer:     framerSvc,
-			Control:    controlSvc,
 			Status:     statusSvc,
 			GetProgram: getModule,
 			Ranger:     rangerSvc,
@@ -596,7 +592,6 @@ var _ = Describe("Task", func() {
 					DB:      db,
 					Channel: channelSvc,
 					Framer:  framerSvc,
-					Control: controlSvc,
 					Status:  statusSvc,
 					Ranger:  rangerSvc,
 					GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
@@ -632,7 +627,6 @@ var _ = Describe("Task", func() {
 				DB:      db,
 				Channel: channelSvc,
 				Framer:  framerSvc,
-				Control: controlSvc,
 				Status:  statusSvc,
 				GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
 					return svcarc.AutomationArc{}, nil
@@ -655,7 +649,6 @@ var _ = Describe("Task", func() {
 				DB:         db,
 				Channel:    channelSvc,
 				Framer:     framerSvc,
-				Control:    controlSvc,
 				Status:     statusSvc,
 				GetProgram: moduleNotFoundGetter,
 				Ranger:     rangerSvc,
@@ -698,7 +691,6 @@ var _ = Describe("Task", func() {
 				DB:      db,
 				Channel: channelSvc,
 				Framer:  framerSvc,
-				Control: controlSvc,
 				Status:  statusSvc,
 				GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
 					return svcarc.AutomationArc{}, nil
@@ -730,7 +722,6 @@ var _ = Describe("Task", func() {
 				DB:         db,
 				Channel:    channelSvc,
 				Framer:     framerSvc,
-				Control:    controlSvc,
 				Status:     statusSvc,
 				GetProgram: moduleNotFoundGetter,
 				Ranger:     rangerSvc,
@@ -1029,7 +1020,6 @@ var _ = Describe("Task", func() {
 					DB:      db,
 					Channel: channelSvc,
 					Framer:  framerSvc,
-					Control: controlSvc,
 					Status:  statusSvc,
 					GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
 						return svcarc.AutomationArc{}, nil
@@ -1063,7 +1053,6 @@ var _ = Describe("Task", func() {
 					DB:         db,
 					Channel:    channelSvc,
 					Framer:     framerSvc,
-					Control:    controlSvc,
 					Status:     statusSvc,
 					GetProgram: moduleNotFoundGetter,
 					Ranger:     rangerSvc,
@@ -1095,7 +1084,6 @@ var _ = Describe("Task", func() {
 					DB:         db,
 					Channel:    channelSvc,
 					Framer:     framerSvc,
-					Control:    controlSvc,
 					Status:     statusSvc,
 					GetProgram: moduleNotFoundGetter,
 					Ranger:     rangerSvc,
@@ -1198,7 +1186,6 @@ var _ = Describe("Task", func() {
 				DB:      db,
 				Channel: channelSvc,
 				Framer:  framerSvc,
-				Control: controlSvc,
 				Status:  statusSvc,
 				GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
 					return svcarc.AutomationArc{}, nil
@@ -1239,11 +1226,6 @@ var _ = Describe("Task", func() {
 					"framer",
 				),
 				Entry(
-					"control",
-					func(c *arctask.FactoryConfig) { c.Control = nil },
-					"control",
-				),
-				Entry(
 					"status",
 					func(c *arctask.FactoryConfig) { c.Status = nil },
 					"status",
@@ -1277,7 +1259,6 @@ var _ = Describe("Task", func() {
 				merged := arctask.FactoryConfig{}.Override(src)
 				Expect(merged.Channel).To(BeIdenticalTo(src.Channel))
 				Expect(merged.Framer).To(BeIdenticalTo(src.Framer))
-				Expect(merged.Control).To(BeIdenticalTo(src.Control))
 				Expect(merged.Status).To(BeIdenticalTo(src.Status))
 				Expect(merged.Ranger).To(BeIdenticalTo(src.Ranger))
 				Expect(merged.GetProgram).ToNot(BeNil())
@@ -3267,13 +3248,12 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext) {
 				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
 				first, _ := startIdle(ctx, 100, "", "", ch)
-				Eventually(func(g Gomega) {
-					states, err := controlSvc.Retrieve(ctx, ch.Key())
-					g.Expect(err).ToNot(HaveOccurred())
-					g.Expect(states).To(HaveLen(1))
-					g.Expect(states[0].Subject.Source).
-						To(HaveValue(Equal(control.Reference{Type: "task", Key: first.String()})))
-				}).Should(Succeed())
+				Eventually(framerSvc.ControlStates).Should(ContainElement(SatisfyAll(
+					HaveField("Resource", ch.Key()),
+					HaveField("Subject.Source", HaveValue(Equal(
+						control.Reference{Type: "task", Key: first.String()},
+					))),
+				)))
 				second, _ := startIdle(ctx, 100, "", "", ch)
 				Eventually(matchClear(ctx, second)).Should(Succeed())
 				Consistently(matchClear(ctx, second), 200*time.Millisecond).
@@ -3653,12 +3633,13 @@ var _ = Describe("Task", func() {
 			return data, w
 		}
 
-		holders := func(ctx SpecContext, ch channel.Channel) func() []string {
+		holders := func(ch channel.Channel) func() []string {
 			return func() []string {
-				states := MustSucceed(controlSvc.Retrieve(ctx, ch.Key()))
-				names := make([]string, len(states))
-				for i, s := range states {
-					names[i] = s.Subject.Name
+				var names []string
+				for _, s := range framerSvc.ControlStates() {
+					if s.Resource == ch.Key() {
+						names = append(names, s.Subject.Name)
+					}
 				}
 				return names
 			}
@@ -3716,7 +3697,7 @@ var _ = Describe("Task", func() {
 				key, t, fail := startFailing(ctx, data)
 				Eventually(matchClear(ctx, key)).Should(Succeed())
 				fail()
-				Eventually(holders(ctx, data)).Should(Equal([]string{"Schematic 1"}))
+				Eventually(holders(data)).Should(Equal([]string{"Schematic 1"}))
 				Consistently(matchClear(ctx, key), 300*time.Millisecond).
 					Should(Succeed())
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
@@ -3738,7 +3719,7 @@ var _ = Describe("Task", func() {
 				}
 				Eventually(message).Should(Equal("Writes blocked"))
 				fail()
-				Eventually(holders(ctx, heldCh)).Should(Equal([]string{"Schematic 2"}))
+				Eventually(holders(heldCh)).Should(Equal([]string{"Schematic 2"}))
 				Expect(message()).To(Equal("Writes blocked"))
 				Expect(above.Close()).To(Succeed())
 				Expect(below.Close()).To(Succeed())

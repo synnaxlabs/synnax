@@ -11,6 +11,7 @@ import {
   access,
   arc,
   channel,
+  type connection,
   lineplot,
   NotFoundError,
   panel,
@@ -29,10 +30,18 @@ import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
-import type { Status } from "@synnaxlabs/lyra/status";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Synnax } from "@synnaxlabs/pluto";
 import { id } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import {
   afterEach,
   assert,
@@ -41,6 +50,7 @@ import {
   expect,
   it,
   onTestFinished,
+  vi,
 } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
@@ -49,8 +59,9 @@ import {
   createMaster,
   STATUS_ENTRY,
 } from "@/feature/ethercat/testutil";
+import { LabJack } from "@/feature/labjack";
 import { NI } from "@/feature/ni";
-import { createNIDevice } from "@/feature/ni/task/testutil";
+import { createHardware, createNIDevice } from "@/feature/ni/task/testutil";
 import { Task } from "@/feature/task";
 import { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
@@ -71,10 +82,13 @@ import {
   type CaptureStatusesProps,
   commitTextEdit,
   createConsoleWrapper,
+  getBySelector,
   getIconButton,
   openContextMenu,
   queryIconButton,
   resolveFocusedTab,
+  selectTestProject,
+  UNREACHABLE_STATUS,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -147,6 +161,45 @@ const createTask = async ({
   return t;
 };
 
+// A digital write task on a device with hardware, one channel per line of port 0, as
+// the form leaves it before its first deploy.
+const createDigitalWrite = async (
+  ...lines: number[]
+): Promise<task.Task<NI.Task.DigitalWriteSchemas>> => {
+  const dev = await createNIDevice(client, { hardware: createHardware() });
+  const t = await client.tasks.create(
+    {
+      name: uniqueName("task"),
+      type: NI.Task.DIGITAL_WRITE_TYPE,
+      config: {
+        ...NI.Task.DIGITAL_WRITE_SCHEMAS.config.parse({}),
+        channels: lines.map((line) => ({
+          ...NI.Task.createDOChannel(),
+          key: id.create(),
+          device: dev.key,
+          port: 0,
+          line,
+        })),
+      },
+    },
+    NI.Task.DIGITAL_WRITE_SCHEMAS,
+  );
+  createdTasks.push(t.key);
+  testTasks.push(t.key);
+  return t;
+};
+
+const createLabJackRead = async (): Promise<task.Task> => {
+  const t = await client.tasks.create({
+    name: uniqueName("task"),
+    type: LabJack.Task.READ_TYPE,
+    config: LabJack.Task.READ_SCHEMAS.config.parse({}),
+  });
+  createdTasks.push(t.key);
+  testTasks.push(t.key);
+  return t;
+};
+
 const isTaskType = ({ type, key }: resource.ID): boolean =>
   type === task.TYPE_RESOURCE_ID.type && key === task.TYPE_RESOURCE_ID.key;
 
@@ -205,19 +258,22 @@ const renderToolbar = async ({
   onTestFinished(as.panels.watch(created.panelKey).onChange(() => {}));
   await as.panels.retrieve(created.panelKey);
   // The Arc menu copies through the tree items, which the app provides at its root.
-  render(
-    <Analytics.Provider sink={analytics}>
-      <Tree.Provider items={{}}>
-        <Task.RegistryProvider registry={Task.REGISTRY}>
-          {Task.TOOLBAR.content}
-          <Modals.Stack />
-          {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
-        </Task.RegistryProvider>
-      </Tree.Provider>
-    </Analytics.Provider>,
-    { wrapper },
+  const withStatus = (current?: connection.Status) => (
+    <Synnax.TestProvider client={as} status={current}>
+      <Analytics.Provider sink={analytics}>
+        <Tree.Provider items={{}}>
+          <Task.RegistryProvider registry={Task.REGISTRY}>
+            {Task.TOOLBAR.content}
+            <Modals.Stack />
+            {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
+          </Task.RegistryProvider>
+        </Tree.Provider>
+      </Analytics.Provider>
+    </Synnax.TestProvider>
   );
-  return { created, store };
+  const { rerender } = render(withStatus(), { wrapper });
+  const setStatus = (next: connection.Status) => rerender(withStatus(next));
+  return { created, store, setStatus };
 };
 
 const awaitTab = async (created: CreatedPanel, type: string): Promise<void> =>
@@ -382,6 +438,17 @@ describe("task/Toolbar Arc rows", () => {
       expect(await screen.findByText("main › hold")).toBeTruthy();
     });
 
+    it("hides the stage path while the Core is unreachable", async () => {
+      const { arc: a, task: t } = await createBoundArc();
+      const { setStatus } = await renderToolbar();
+      await screen.findByText(a.name);
+      await setScopes(t, [["main", "hold"]]);
+      await screen.findByText("main › hold");
+      setStatus(UNREACHABLE_STATUS);
+      expect(screen.queryByText("main › hold")).toBeNull();
+      expect(screen.getByText("Arc automation task")).toBeTruthy();
+    });
+
     it("shows Idle when no scope runs", async () => {
       const { arc: a, task: t } = await createBoundArc();
       await renderToolbar();
@@ -393,6 +460,57 @@ describe("task/Toolbar Arc rows", () => {
         expect(within(row).getByText("Idle")).toBeTruthy();
       });
     });
+  });
+
+  it("grays the dot of a running task while the Core is unreachable", async () => {
+    const t = await createTask({ running: true });
+    const { setStatus } = await renderToolbar();
+    await screen.findByText(t.name);
+    const dotColor = () => {
+      const row = document.getElementById(t.key);
+      assertDefined(row, `no list item for ${t.name}`);
+      return getBySelector<SVGElement>(row, ".console-task__status-indicator").style
+        .color;
+    };
+    await waitFor(() => expect(dotColor()).toBe(Status.VARIANT_COLORS.success));
+    setStatus(UNREACHABLE_STATUS);
+    expect(dotColor()).toBe(Status.VARIANT_COLORS.disabled);
+  });
+
+  it("keeps the loading button of a task while the Core is unreachable", async () => {
+    const t = await createTask();
+    await client.statuses.set(
+      createTaskStatus({ owner: task.resourceID(t.key), variant: "loading" }),
+    );
+    const { setStatus } = await renderToolbar();
+    await screen.findByText(t.name);
+    // The dot of a loading task has a loading icon too.
+    const loadingButtons = () => {
+      const row = document.getElementById(t.key);
+      assertDefined(row, `no list item for ${t.name}`);
+      return row.querySelectorAll("button .lyra-icon--loading").length;
+    };
+    await waitFor(() => expect(loadingButtons()).toBe(1));
+    setStatus(UNREACHABLE_STATUS);
+    expect(loadingButtons()).toBe(1);
+  });
+
+  it("stops the data saving pulse while the Core is unreachable", async () => {
+    const t = await createTask({
+      config: { dataSavingDisabled: false },
+      running: true,
+    });
+    const { setStatus } = await renderToolbar();
+    await screen.findByText(t.name);
+    const button = () => {
+      const row = document.getElementById(t.key);
+      assertDefined(row, `no list item for ${t.name}`);
+      return getIconButton(row, "database");
+    };
+    const ACTIVE = "console-task__data-saving--active";
+    await waitFor(() => expect(button().classList).toContain(ACTIVE));
+    setStatus(UNREACHABLE_STATUS);
+    expect(button().classList).not.toContain(ACTIVE);
   });
 
   it("leaves out an Arc that has no task", async () => {
@@ -574,6 +692,113 @@ describe("task/Toolbar", () => {
     expect(await awaitTaskResourceTab(created)).toBe(t.key);
   });
 
+  describe("start of a task that was never deployed", () => {
+    const clickStart = async (name: string): Promise<void> => {
+      const button = await screen.findByRole("button", { name: `Start ${name}` });
+      fireEvent.click(button);
+    };
+
+    const clickMenuStart = async (name: string): Promise<void> => {
+      await openContextMenuUntil(name, "Start");
+      fireEvent.click(screen.getByText("Start"));
+    };
+
+    // Renders the toolbar, starts the task, and returns the first command it gets. A
+    // start that sends no command shows as the stop that follows the failure.
+    const startAndRead = async (
+      t: Pick<task.Task, "key" | "name">,
+      start: (name: string) => Promise<void>,
+      failure?: string,
+    ): Promise<{ cmd: task.Command; statuses: Status.NotificationSpec[] }> => {
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      let statuses: Status.NotificationSpec[] = [];
+      await renderToolbar({ onStatuses: (next) => (statuses = next) });
+      await start(t.name);
+      if (failure != null) {
+        await waitFor(() =>
+          expect(statuses).toContainEqual(
+            expect.objectContaining({
+              name: t.name,
+              message: "Failed to start task",
+              description: expect.stringContaining(failure),
+            }),
+          ),
+        );
+        await client.tasks.executeCommand({ task: t.key, type: "stop" });
+      }
+      return { cmd: await awaitCommand(streamer, t.key), statuses };
+    };
+
+    it.each([
+      { from: "button", start: clickStart },
+      { from: "context menu", start: clickMenuStart },
+    ])("deploys the task from its $from", async ({ start }) => {
+      const t = await createDigitalWrite(0, 1);
+      const { cmd } = await startAndRead(t, start);
+      expect(cmd).toMatchObject({ type: "start", pinned: true });
+      const deployed = await client.tasks.retrieve({
+        key: t.key,
+        schemas: NI.Task.DIGITAL_WRITE_SCHEMAS,
+      });
+      expect(cmd.configHash).toBe(deployed.configHash);
+      const keys = deployed.config.channels.flatMap((c) => [
+        c.cmdChannel,
+        c.stateChannel,
+      ]);
+      expect(keys).not.toContain(0);
+      expect(await client.channels.retrieve(keys)).toHaveLength(4);
+    });
+
+    it.each([
+      { from: "button", start: clickStart },
+      { from: "context menu", start: clickMenuStart },
+    ])("says that no device is selected from its $from", async ({ start }) => {
+      const t = await createLabJackRead();
+      const { cmd, statuses } = await startAndRead(t, start, "Device is required");
+      expect(cmd.type).toBe("stop");
+      expect(statuses[0].description).toContain("Open the task");
+    });
+
+    it("sends a plain start for a user who cannot edit the task", async () => {
+      const t = await createDigitalWrite(0);
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      await renderToolbar({ as: "Operator" });
+      await clickStart(t.name);
+      const cmd = await awaitCommand(streamer, t.key);
+      expect(cmd.type).toBe("start");
+      expect(cmd.pinned).not.toBe(true);
+      expect((await client.tasks.retrieve(t.key)).configHash).toBe(t.configHash);
+    });
+
+    it("deploys in the project that is open", async () => {
+      const t = await createDigitalWrite(0);
+      const form = await NI.Task.FORMS[NI.Task.DIGITAL_WRITE_TYPE].load();
+      const deploy = vi.spyOn(form, "deploy");
+      onTestFinished(() => deploy.mockRestore());
+      const { store } = await renderToolbar();
+      const openProject = await act(async () => await selectTestProject(store, client));
+      await clickStart(t.name);
+      await waitFor(() =>
+        expect(deploy).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ key: t.key, openProject }),
+        ),
+      );
+      expect(await deploy.mock.results[0].value).toBe(true);
+    });
+
+    it("runs the checks of the form against the device", async () => {
+      const t = await createDigitalWrite(3, 3);
+      const { cmd } = await startAndRead(t, clickStart, "Open the task");
+      expect(cmd.type).toBe("stop");
+      const dev = t.config.channels[0].device;
+      assertDefined(dev);
+      const [target] = await NI.Device.retrieveTargets(client, [dev], "digitalOutput");
+      expect(target.channels.channels).toEqual({});
+    });
+  });
+
   describe("data saving button", () => {
     const getRow = (name: string): HTMLElement => {
       const row = screen.getByText(name).closest<HTMLElement>(".lyra-list__item");
@@ -701,7 +926,8 @@ describe("task/Toolbar", () => {
     });
 
     it("redeploys a drifted running task from the context menu", async () => {
-      const t = await createTask({ running: true, drifted: true });
+      const t = await createDigitalWrite(0);
+      await setRunning(t, true, true);
       const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
       try {
         await renderToolbar();
@@ -712,6 +938,74 @@ describe("task/Toolbar", () => {
       } finally {
         streamer.close();
       }
+    });
+
+    it("starts only the stopped tasks of a selection", async () => {
+      const running = await createDigitalWrite(0);
+      const stopped = await createDigitalWrite(0);
+      const other = await createDigitalWrite(0);
+      await setRunning(running, true, true);
+      await setRunning(stopped, false);
+      const openStreamer = async () => {
+        const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+        onTestFinished(() => streamer.close());
+        return streamer;
+      };
+      const [streamer, runningStreamer] = [await openStreamer(), await openStreamer()];
+      await renderToolbar();
+      await selectRows(running.name, stopped.name);
+      await openContextMenuUntil(stopped.name, "Start");
+      expect(screen.getByText("Redeploy")).toBeTruthy();
+      fireEvent.click(screen.getByText("Start"));
+      await awaitCommand(streamer, stopped.key, "start");
+      // A later deploy of another task gives a wrong start the time to go out.
+      fireEvent.click(screen.getByRole("button", { name: `Start ${other.name}` }));
+      await awaitCommand(streamer, other.key, "start");
+      await client.tasks.executeCommand({ task: running.key, type: "stop" });
+      expect((await awaitCommand(runningStreamer, running.key)).type).toBe("stop");
+    });
+
+    it("says that a task still runs when its redeploy fails", async () => {
+      const t = await createLabJackRead();
+      await setRunning(t, true, true);
+      let statuses: Status.NotificationSpec[] = [];
+      await renderToolbar({ onStatuses: (next) => (statuses = next) });
+      await openContextMenuUntil(t.name, "Redeploy");
+      fireEvent.click(screen.getByText("Redeploy"));
+      await waitFor(() =>
+        expect(statuses).toContainEqual(
+          expect.objectContaining({
+            name: t.name,
+            message: "Failed to deploy changes",
+            description:
+              "The task still runs its last deployed config. Open the task to check " +
+              "its configuration, then redeploy it. Device is required",
+          }),
+        ),
+      );
+    });
+
+    it("cancels a redeploy that is under way on a stop", async () => {
+      const t = await createDigitalWrite(0);
+      const other = await createDigitalWrite(0);
+      await setRunning(t, true, true);
+      const openStreamer = async () => {
+        const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+        onTestFinished(() => streamer.close());
+        return streamer;
+      };
+      const [streamer, otherStreamer] = [await openStreamer(), await openStreamer()];
+      await renderToolbar();
+      const stop = await screen.findByRole("button", { name: `Stop ${t.name}` });
+      await openContextMenuUntil(t.name, "Redeploy");
+      fireEvent.click(screen.getByText("Redeploy"));
+      fireEvent.click(stop);
+      expect((await awaitCommand(streamer, t.key)).type).toBe("stop");
+      // A later deploy of another task gives the redeploy the time to send its start.
+      fireEvent.click(screen.getByRole("button", { name: `Start ${other.name}` }));
+      await awaitCommand(otherStreamer, other.key, "start");
+      await client.tasks.executeCommand({ task: t.key, type: "stop" });
+      expect((await awaitCommand(streamer, t.key)).type).toBe("stop");
     });
 
     it("hides Redeploy when the running instance matches the stored config", async () => {
