@@ -30,20 +30,21 @@ func (i *Iterator) autoSize() int64 {
 
 // FitAuto returns the most samples that the next chunk of AutoSpan, a Prev when prev is
 // set, can read so that its samples of variable types take at most size bytes. It
-// returns at least 1, and AutoChunkSize when the bytes do not cut the chunk. A failed
-// lookup stops the iterator with its error.
+// returns at least 1, and the size that CapAuto and AutoChunkSize set when the bytes do
+// not cut the chunk. A failed lookup stops the iterator with its error.
 func (i *Iterator) FitAuto(ctx context.Context, size telem.Size, prev bool) int64 {
 	tr, at, step := i.view.End.Range(i.bounds.End), i.view.End, i.internal.Next
 	if prev {
 		tr, at = i.bounds.Start.Range(i.view.Start), i.view.Start-1
 		step = i.internal.Prev
 	}
+	most := i.autoSize()
 	if tr.Span().IsZero() {
-		return i.AutoChunkSize
+		return most
 	}
 	i.place(ctx, at)
 	defer i.place(ctx, at)
-	left := i.AutoChunkSize
+	left := most
 	for ok := i.internal.Valid(); ok; ok = step() {
 		if !i.internal.TimeRange().OverlapsWith(tr) {
 			continue
@@ -68,14 +69,14 @@ func (i *Iterator) FitAuto(ctx context.Context, size telem.Size, prev bool) int6
 			break
 		}
 		if n < end-start {
-			return max(i.AutoChunkSize-left+n, 1)
+			return max(most-left+n, 1)
 		}
 		size -= used
 		if left -= n; left <= 0 {
 			break
 		}
 	}
-	return i.AutoChunkSize
+	return most
 }
 
 // EndWithin returns end, or the earlier end at which the range from the end of the view

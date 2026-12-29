@@ -257,7 +257,7 @@ var _ = Describe("Paths", Ordered, func() {
 			Error().To(MatchError(ContainSubstring("path")))
 	})
 
-	DescribeTable("Should match no channel through a folder that AllowFolders refuses",
+	DescribeTable("Should match no channel through a folder that Allow refuses",
 		func(
 			ctx SpecContext,
 			at func(allowed func(resource.ID) bool, f channel.Filter) channel.Retrieve,
@@ -281,12 +281,12 @@ var _ = Describe("Paths", Ordered, func() {
 		Entry("before Where", func(
 			allowed func(resource.ID) bool, f channel.Filter,
 		) channel.Retrieve {
-			return x.svc.NewRetrieve().AllowFolders(allowed).Where(f)
+			return x.svc.NewRetrieve().Allow(allowed).Where(f)
 		}),
 		Entry("after Where", func(
 			allowed func(resource.ID) bool, f channel.Filter,
 		) channel.Retrieve {
-			return x.svc.NewRetrieve().Where(f).AllowFolders(allowed)
+			return x.svc.NewRetrieve().Where(f).Allow(allowed)
 		}),
 	)
 

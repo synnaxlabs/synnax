@@ -260,9 +260,9 @@ func (db *DB) runEngine(ctx context.Context) error {
 	return db.runErr
 }
 
-// startWork starts the check pass and the compactor. The returned stop stops the check
-// pass, and waits for it and for the compactor, which drops its rewrite when ctx ends.
-func (db *DB) startWork(ctx context.Context) (stop func()) {
+// startWork starts the check pass and the compactor, which end with ctx. The returned
+// wait waits for both.
+func (db *DB) startWork(ctx context.Context) (wait func()) {
 	var work sync.WaitGroup
 	work.Go(func() { db.compact.Run(ctx) })
 	work.Go(func() {
@@ -273,10 +273,7 @@ func (db *DB) startWork(ctx context.Context) (stop func()) {
 			)
 		}
 	})
-	return func() {
-		close(db.check.Stop)
-		work.Wait()
-	}
+	return work.Wait
 }
 
 // Close closes the database. Call it only after Run returns: while Run runs, Close

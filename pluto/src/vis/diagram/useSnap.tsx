@@ -11,7 +11,7 @@ import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { direction, location, map, xy } from "@synnaxlabs/x";
 import {
-  type Node as RFNode,
+  type Node,
   type NodeChange,
   useReactFlow,
   useReactFlowStoreApi,
@@ -54,7 +54,7 @@ export interface UseSnapReturn {
   /** Snaps the position changes of a drag or of an arrow key press. */
   apply: (changes: Iterable<NodeChange>) => NodeChange[];
   /** Records the node and the point that a drag grabs. */
-  onDragStart: (e: MouseEvent | TouchEvent, node: RFNode) => void;
+  onDragStart: (e: MouseEvent | TouchEvent, node: Node) => void;
   /**
    * Marks the key press that React Flow moves the selection on. Call it in the capture
    * phase of a key down around React Flow, and {@link onKeyDown} in its bubble phase.
@@ -252,7 +252,7 @@ export const useSnap = ({
     arrowRef.current = null;
   };
 
-  const onDragStart = (e: MouseEvent | TouchEvent, node: RFNode): void => {
+  const onDragStart = (e: MouseEvent | TouchEvent, node: Node): void => {
     const client = "touches" in e ? e.touches[0] : e;
     if (client == null) {
       grabRef.current = null;

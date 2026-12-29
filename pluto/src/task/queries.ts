@@ -95,7 +95,8 @@ const createFormSchema = <S extends task.Schemas = task.Schemas>(
     type: schemas.type,
     config: schemas.config,
     configHash: z.string(),
-    // The Core writes the status, so the user cannot fix a status that fails a check.
+    // The Core writes these, so the user cannot fix one that fails a check.
+    tares: z.unknown(),
     status: z.unknown(),
   }) as unknown as FormSchema<S>;
 
@@ -106,6 +107,7 @@ export interface FormSchema<S extends task.Schemas = task.Schemas> extends z.Zod
   type: z.infer<S["type"]>;
   config: z.infer<S["config"]>;
   configHash: string;
+  tares: task.Tare[];
   status?: task.Status<S["statusData"]>;
 }> {}
 
@@ -117,7 +119,7 @@ export interface InitialValues<
   S extends task.Schemas = task.Schemas,
 > extends optional.Optional<
   task.Payload<S>,
-  "key" | "rack" | "internal" | "configHash"
+  "key" | "rack" | "internal" | "configHash" | "tares"
 > {}
 
 /** Builds the hook for a task's form. */
@@ -138,6 +140,7 @@ export const createForm = <S extends task.Schemas = task.Schemas>({
       type: payload.type as z.infer<S["type"]>,
       config: payload.config as z.infer<S["config"]>,
       configHash: payload.configHash ?? "",
+      tares: payload.tares,
       status: payload.status,
     }),
   });

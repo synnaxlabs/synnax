@@ -100,6 +100,7 @@ cc_test(
         "//client/cpp/scale",
         "//client/cpp/scale/testutil",
         "//client/cpp/testutil",
+        "//driver/common:testutil",
         "//driver/errors",
         "//driver/ni",
         "//driver/ni/daqmx:mock",

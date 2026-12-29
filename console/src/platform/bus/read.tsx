@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { bus, icd } from "@synnaxlabs/client";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { deep, type record } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import type { z } from "zod";
@@ -37,7 +37,7 @@ export type ReadSchemas<Config extends z.ZodType<ReadConfig> = z.ZodType<ReadCon
 const ENTRIES = deep.path<{ config: { entries: bus.ReadEntry[] } }>().config.entries;
 
 const useRedeployTooltip = () => {
-  const entries = PForm.useFieldValue(ENTRIES);
+  const entries = Form.useFieldValue(ENTRIES);
   return ICD.useRedeployTooltip(
     entries.map(({ icd }) => icd),
     { deploysDevice: true, scales: ICD.scalesOf(entries) },
@@ -74,6 +74,7 @@ export const createRead = <D extends FormDevice, Config extends ConfigZ<ReadConf
     Content,
     configure: async (client, { entries }, dev) =>
       await ICD.configureEntries(client, entries, dev, dev.read),
+    inputs: ({ entries }) => ICD.readInputs(entries),
     useRedeployTooltip,
   });
 };

@@ -57,8 +57,8 @@ func (r *Recovery) repairHead(err error) (*state.Snapshot, []BadFile, error) {
 	if lostErr != nil || db == 0 {
 		return nil, nil, cmp.Or(lostErr, err)
 	}
-	if db != r.Held {
-		return nil, nil, identityError(db, r.Held)
+	if db != r.held {
+		return nil, nil, identityError(db, r.held)
 	}
 	gen, first, logs, lostErr := r.oldestLog(db)
 	if lostErr != nil || gen == 0 {
@@ -85,7 +85,7 @@ func (r *Recovery) repairHead(err error) (*state.Snapshot, []BadFile, error) {
 func (r *Recovery) lostHeads() ([]BadFile, bool, error) {
 	var bad []BadFile
 	for _, g := range r.Heads {
-		_, _, err := checkpoint.Read(r.FS, g)
+		_, _, err := checkpoint.Read(r.fs, g)
 		switch {
 		case err == nil:
 			return nil, false, nil
@@ -103,13 +103,12 @@ func (r *Recovery) lostHeads() ([]BadFile, bool, error) {
 // each older log.
 func (r *Recovery) oldestLog(db uint64) (uint64, uint64, []BadFile, error) {
 	var bad []BadFile
-	b := make([]byte, log.FramesStart)
 	for _, g := range r.logs {
-		clear(b)
-		if err := r.reread(g, b, 0); err != nil {
+		h, ok, err := r.readHeader(db, g)
+		if err != nil {
 			return 0, 0, nil, err
 		}
-		if h, _, ok := r.header(b, db, g); ok {
+		if ok {
 			return g, h.Sequence, bad, nil
 		}
 		bad = append(bad, BadFile{File: log.Name(g), Reason: headerReason})
@@ -127,7 +126,7 @@ type partSegment struct {
 // partLimit returns one above the identity in the name of each part file of the root of
 // r. A crash in an earlier repair can leave a part that no head names.
 func (r *Recovery) partLimit() (uint64, error) {
-	infos, err := r.FS.List("")
+	infos, err := r.fs.List("")
 	if err != nil {
 		return 0, err
 	}
@@ -147,7 +146,7 @@ func (r *Recovery) partLimit() (uint64, error) {
 func (r *Recovery) loadParts(
 	db uint64,
 ) (map[uint64]partSegment, state.Limits, []BadFile, error) {
-	infos, err := r.FS.List("")
+	infos, err := r.fs.List("")
 	if err != nil {
 		return nil, state.Limits{}, nil, err
 	}
@@ -161,7 +160,7 @@ func (r *Recovery) loadParts(
 		if !ok || info.IsDir() {
 			continue
 		}
-		p, err := checkpoint.ReadPart(r.FS, id)
+		p, err := checkpoint.ReadPart(r.fs, id)
 		if errors.Is(err, place.ErrCorrupt) {
 			bad = append(bad, BadFile{File: info.Name(), Reason: err.Error()})
 			continue
@@ -376,10 +375,10 @@ type lostLog struct {
 	reason           string
 }
 
-// start is where a walk goes on: the bytes of a log, the offset of a frame in them, the
-// sequence of the first entry of the frame, and the crc that the frame links to.
+// start is where a walk goes on: an open log, the offset of a frame in it, the sequence
+// of the first entry of the frame, and the crc that the frame links to.
 type start struct {
-	b        []byte
+	v        *logBytes
 	at       int64
 	sequence uint64
 	prev     uint32
@@ -388,9 +387,9 @@ type start struct {
 // firstLog returns the start of the walk: the log of the head, or what passLost returns
 // when that log is lost. It returns false when no log holds an entry after the head.
 func (r *Recovery) firstLog() (start, bool, error) {
-	b, _, prev, ok, err := r.headLog()
+	v, _, prev, ok, err := r.openHead()
 	if err == nil {
-		return start{b, log.FramesStart, r.First, prev}, ok, nil
+		return start{v, log.FramesStart, r.First, prev}, ok, nil
 	}
 	if !errors.Is(err, place.ErrCorrupt) {
 		return start{}, false, err
@@ -414,59 +413,84 @@ func (r *Recovery) passLost(sequence uint64, stop error) (start, bool, error) {
 		return start{}, false, err
 	}
 	for g := first; g <= last; g++ {
-		if end, missing := r.passMissing(g, last); missing {
-			g = end
-			continue
-		}
-		b, exists, err := r.readInto(&r.Following, g)
-		if err != nil {
-			return start{}, false, err
-		}
-		h, crc, passes, err := r.verifiedHeader(b, r.DB, g)
-		if err != nil {
-			return start{}, false, err
-		}
-		if passes && g == first {
-			return start{}, false, stop
-		}
-		s, ok, unused := start{b, log.FramesStart, h.Sequence, crc}, true, false
-		if passes {
-			err = checkSize(h, b)
-		} else {
-			spare := g == last && g > live
-			s, ok, unused, err = r.lostStart(b, g, sequence, exists, spare)
-		}
-		if err != nil {
-			return start{}, false, err
-		}
-		if unused {
-			break
+		var v *logBytes
+		// A directory with the name of a log is not in r.logs.
+		ok := slices.Contains(r.logs, g)
+		if ok {
+			var err error
+			if v, ok, err = r.openLog(g); err != nil {
+				return start{}, false, err
+			}
 		}
 		if !ok {
+			g = r.passMissing(g, last)
 			continue
 		}
-		if s.sequence < sequence {
-			return start{}, false, errors.Wrapf(
-				place.ErrCorrupt,
-				"log %d starts at entry %d, before the end of the logs before it at "+
-					"entry %d",
-				g,
-				s.sequence,
-				sequence,
-			)
+		s, ok, ends, err := r.startIn(v, first, sequence, g == last && g > live)
+		if err == nil && ok {
+			if s.sequence > sequence {
+				r.gaps = append(r.gaps, gap{first, s.sequence - 1})
+			}
+			return s, true, nil
 		}
-		if s.sequence > sequence {
-			r.gaps = append(r.gaps, gap{first, s.sequence - 1})
+		if err = errors.Join(err, v.close()); err != nil {
+			return start{}, false, err
 		}
-		r.Gen, r.First, r.logHeader, r.Size = g, s.sequence, h, int64(len(b))
-		r.Buf, r.Following = r.Following, r.Buf
-		return s, true, nil
+		if ends {
+			break
+		}
 	}
 	if len(r.lost) == 0 || r.lost[len(r.lost)-1].generation < first {
 		return start{}, false, stop
 	}
 	r.gaps = append(r.gaps, gap{first, sequence - 1})
 	return start{}, false, nil
+}
+
+// startIn moves r to v, a log after the logs that r read, and returns the start of the
+// walk there. first is the generation after those logs, and sequence the entry after
+// them. spare is true when v can be a prepared log that no switch used. ends is true
+// when the walk ends before v: v is spare and holds only zeros, or its generation is
+// first and its header passes, so recovery stopped for another reason than a lost log.
+// When ok and ends are both false, v holds no valid frame, and startIn listed it as
+// lost.
+func (r *Recovery) startIn(
+	v *logBytes,
+	first, sequence uint64,
+	spare bool,
+) (s start, ok, ends bool, err error) {
+	b, err := v.bytes(0, log.FramesStart)
+	if err != nil {
+		return start{}, false, false, err
+	}
+	h, crc, passes, err := r.verifiedHeader(b, r.DB, v.gen)
+	if err != nil {
+		return start{}, false, false, err
+	}
+	if passes && v.gen == first {
+		return start{}, false, true, nil
+	}
+	if passes {
+		s, ok = start{v, log.FramesStart, h.Sequence, crc}, true
+		err = checkLength(h, v.size)
+	} else {
+		s, ok, ends, err = r.lostStart(v, sequence, spare)
+	}
+	if err != nil || !ok {
+		return start{}, false, ends, err
+	}
+	if s.sequence < sequence {
+		return start{}, false, false, errors.Wrapf(
+			place.ErrCorrupt,
+			"log %d starts at entry %d, before the end of the logs before it at "+
+				"entry %d",
+			v.gen,
+			s.sequence,
+			sequence,
+		)
+	}
+	r.Gen, r.First, r.logHeader, r.size = v.gen, s.sequence, h, v.size
+	return s, true, false, nil
 }
 
 // checkRoom returns an error that wraps place.ErrCorrupt and names the file when last,
@@ -491,72 +515,66 @@ func (r *Recovery) checkRoom(last uint64) error {
 	)
 }
 
-// passMissing lists the run of missing logs from g, up to last, as one lost log, and
-// returns the last generation of the run. It returns false when the log of g exists.
-func (r *Recovery) passMissing(g, last uint64) (uint64, bool) {
-	i, exists := slices.BinarySearch(r.logs, g)
-	if exists {
-		return 0, false
-	}
-	if i < len(r.logs) {
+// passMissing lists the missing logs from g to the next log, or up to last, as one lost
+// log, and returns the last generation of them.
+func (r *Recovery) passMissing(g, last uint64) uint64 {
+	// The listing can still name g, when its file went after it.
+	if i, _ := slices.BinarySearch(r.logs, g+1); i < len(r.logs) {
 		last = min(last, r.logs[i]-1)
 	}
 	r.lost = append(r.lost, lostLog{g, last, missingReason(g, last)})
-	return last, true
+	return last
 }
 
-// lostStart lists g as lost and returns where a walk starts in b, its log, which holds
-// no header that passes. ok is false when b holds no valid frame. When spare and b
-// holds only zeros, it lists nothing and returns unused: no switch used the log, so the
-// walk ends there. sequence is the entry after the logs before it.
+// lostStart lists v, a log with no header that passes, as lost, and returns where a
+// walk starts in it. ok is false when v holds no valid frame. When spare and v holds
+// only zeros, it lists nothing and returns unused: no switch used the log, so the walk
+// ends there. sequence is the entry after the logs before it.
 func (r *Recovery) lostStart(
-	b []byte,
-	g, sequence uint64,
-	exists, spare bool,
+	v *logBytes,
+	sequence uint64,
+	spare bool,
 ) (s start, ok, unused bool, err error) {
-	s, at, err := r.headerless(b, g, sequence)
+	s, at, err := r.headerless(v, sequence)
 	if err != nil {
 		return start{}, false, false, err
 	}
 	if at == 0 && spare {
-		if unused, err = r.zeros(b, g, log.FramesStart); err != nil || unused {
+		if unused, err = r.zerosIn(v, log.FramesStart); err != nil || unused {
 			return start{}, false, unused, err
 		}
 	}
-	r.lost = append(r.lost, lostLog{g, g, lostLogReason(exists, at)})
+	r.lost = append(r.lost, lostLog{v.gen, v.gen, lostLogReason(at)})
 	return s, at != 0, false, nil
 }
 
-// headerless returns where a walk starts in b, the log of generation g with no header
-// that passes, and the offset of its first valid frame, or 0 when it holds none.
-// sequence is the entry after the logs before it, where a bad first frame starts.
-func (r *Recovery) headerless(b []byte, g, sequence uint64) (start, int64, error) {
-	at, f, ok, err := r.findFrame(b, g, log.FramesStart)
+// headerless returns where a walk starts in v, a log with no header that passes, and
+// the offset of its first valid frame, or 0 when it holds none. sequence is the entry
+// after the logs before it, where a bad first frame starts.
+func (r *Recovery) headerless(v *logBytes, sequence uint64) (start, int64, error) {
+	at, f, ok, err := r.findIn(v, log.FramesStart)
 	if err != nil || !ok {
 		return start{}, 0, err
 	}
-	s := start{b: b, at: log.FramesStart, sequence: sequence}
+	s := start{v: v, at: log.FramesStart, sequence: sequence}
 	if at == log.FramesStart {
 		s.sequence, s.prev = f.Sequence, f.PrevCRC
 	}
 	return s, at, nil
 }
 
-// missingReason is the reason of a run of missing logs from g to last.
+// missingReason is the reason of the missing logs from g to last.
 func missingReason(g, last uint64) string {
 	if g == last {
-		return lostLogReason(false, 0)
+		return "the log is missing"
 	}
 	return "the log is missing, and so is each log after it up to " + log.Name(last)
 }
 
-// lostLogReason returns the reason of a lost log whose file exists or not, and whose
-// first valid frame is at offset at, or 0 when it holds none.
-func lostLogReason(exists bool, at int64) string {
-	switch {
-	case !exists:
-		return "the log is missing"
-	case at == 0:
+// lostLogReason returns the reason of a lost log whose first valid frame is at offset
+// at, or 0 when it holds none.
+func lostLogReason(at int64) string {
+	if at == 0 {
 		return headerReason
 	}
 	return fmt.Sprintf(
@@ -578,29 +596,25 @@ func (r *Recovery) newestLive() uint64 {
 	return g
 }
 
-// frameAfter returns the first valid frame after the last one of the log of r in b,
-// which ends at end. sequence and prev are what the next frame must hold. When b holds
-// no frame, and the next log goes on from another one, the last frame of b is bad:
-// frameAfter returns the end of b, and a frame with the sequence and link of that log.
+// frameAfter returns the first valid frame after the last one of v, the log of r, which
+// ends at end. sequence and prev are what the next frame must hold. When v holds no
+// frame, and the next log goes on from another one, the last frame of v is bad:
+// frameAfter returns the end of v, and a frame with the sequence and link of that log.
 func (r *Recovery) frameAfter(
-	b []byte,
+	v *logBytes,
 	end int64,
 	sequence uint64,
 	prev uint32,
 ) (int64, log.Frame, bool, error) {
-	at, f, found, err := r.findFrame(b, r.Gen, end)
+	at, f, found, err := r.findIn(v, end)
 	if err != nil || found || !slices.Contains(r.logs, r.Gen+1) {
 		return at, f, found, err
 	}
-	header := make([]byte, log.FramesStart)
-	if err = r.reread(r.Gen+1, header, 0); err != nil {
-		return 0, log.Frame{}, false, err
-	}
-	h, _, passes, err := r.verifiedHeader(header, r.DB, r.Gen+1)
+	h, passes, err := r.readHeader(r.DB, r.Gen+1)
 	if err != nil || !passes || h.Sequence == sequence && h.PrevCRC == prev {
 		return 0, log.Frame{}, false, err
 	}
-	return int64(len(b)), log.Frame{Sequence: h.Sequence, PrevCRC: h.PrevCRC}, true, nil
+	return v.size, log.Frame{Sequence: h.Sequence, PrevCRC: h.PrevCRC}, true, nil
 }
 
 // with returns segs with each segment of the parts that the state does not hold yet.

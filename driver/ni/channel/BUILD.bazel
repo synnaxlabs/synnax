@@ -25,6 +25,7 @@ cc_library(
         "//client/cpp/ni",
         "//client/cpp/ni/device",
         "//client/cpp/scale",
+        "//driver/common:input",
         "//driver/ni/daqmx",
         "//x/cpp/curve",
         "//x/cpp/errors",

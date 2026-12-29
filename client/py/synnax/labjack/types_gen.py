@@ -39,7 +39,7 @@ class BaseReadChannel(BaseModel):
         key: Uniquely identifies the channel within the task.
         name: Is the human-readable channel name.
         disabled: Is true when the channel is excluded from acquisition.
-        channel: Is the Synnax channel that raw samples are written to.
+        channel: Is the Synnax channel that samples are written to.
         port: Is the physical port the channel reads from (e.g. 'AIN0', 'DIO4').
     """
 
@@ -103,6 +103,7 @@ class AnalogReadChannel(BaseReadChannel):
     range: float = Field(default=10, gt=0, allow_inf_nan=False)
     neg_chan: int | None = Field(default=None, ge=0, le=127)
     scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 class DigitalReadChannel(BaseReadChannel):
@@ -124,6 +125,7 @@ class ThermocoupleReadChannel(BaseReadChannel):
     cjc_offset: float = 0
     units: TemperatureUnits = "K"
     scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 # Is a single LabJack read channel. The type field selects the input mode and the

@@ -11,6 +11,7 @@ import { context } from "@synnaxlabs/lyra/context";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 import type { PropsWithChildren, ReactElement } from "react";
 
+import { DeploysProvider } from "@/platform/task/deploys";
 import type { Integration } from "@/platform/task/integration";
 import type { PlotChannels } from "@/platform/task/plot";
 
@@ -36,5 +37,9 @@ export interface RegistryProviderProps extends PropsWithChildren {
 
 export const RegistryProvider = ({
   registry,
-  ...rest
-}: RegistryProviderProps): ReactElement => <Context value={registry} {...rest} />;
+  children,
+}: RegistryProviderProps): ReactElement => (
+  <Context value={registry}>
+    <DeploysProvider>{children}</DeploysProvider>
+  </Context>
+);

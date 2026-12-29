@@ -184,7 +184,16 @@ private:
             if (this->array() && !parsed.field.empty())
                 cp.field_err("field", "array sampling cannot read structure fields");
             channels.push_back(std::make_unique<InputChan>(parsed, cp));
-            this->inputs.push_back({.scale = parsed.scale});
+            auto entry = cp.get_json();
+            entry.erase("node_name");
+            this->inputs.push_back({
+                .scale = parsed.scale,
+                .raw = parsed.raw,
+                .settings = common::reading_settings(
+                    std::move(entry),
+                    this->device_key
+                ),
+            });
         });
         if (const auto t = parser.field<std::optional<::synnax::opcua::TimeNode>>(
                 "time"
@@ -220,7 +229,11 @@ private:
         }
         for (std::size_t i = 0; i < sy_channels.size(); i++)
             this->inputs[i].ch = std::move(sy_channels[i]);
-        if (const auto scale_err = common::bind_curves(client->scales, this->inputs))
+        if (const auto scale_err = common::bind_inputs(
+                client->channels,
+                client->scales,
+                this->inputs
+            ))
             parser.field_err("channels", scale_err.data());
     }
 

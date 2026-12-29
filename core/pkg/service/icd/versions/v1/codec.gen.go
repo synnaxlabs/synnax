@@ -1606,6 +1606,14 @@ func (rb ReadBinding) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if rb.Raw != nil {
+		w.Bool(true)
+		if err := rb.Raw.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -1649,6 +1657,19 @@ func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			rb.Scale = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv scale.RawReadings
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			rb.Raw = &hv
 		}
 	}
 	return nil

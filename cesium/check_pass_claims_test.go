@@ -67,6 +67,21 @@ var _ = Describe("Check pass cuts that a claim holds", func() {
 		Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.without(2)))
 	})
 
+	It("Should report nothing at a stop between two rounds", func(ctx SpecContext) {
+		disk := MustSucceed(fault.New(fault.Config{}))
+		old := writePassRoot(disk)
+		loseStamps(disk, 2)
+		disk.Writeback()
+		var errs errorLog
+		p := holdPass(ctx, disk, errs.handler())
+		w := MustSucceed(writerOn(ctx, p.DB, passIdx, old.stamps[0], false, lateKey))
+		p.expectHeld()
+		Expect(w.Close(ctx)).To(Succeed())
+		Eventually(p.fake.Pending).Should(Equal(p.base + 1))
+		p.close()
+		p.expectQuiet(&errs)
+	})
+
 	It("Should cut the spans of each entry after one that a claim holds, and the "+
 		"others in the next round", func(ctx SpecContext) {
 		// The second pointer of the index has 1,400 groups of three samples whose
@@ -524,6 +539,15 @@ var _ = Describe("Check pass that cuts a clock beside other changes", func() {
 		// The writer loads the records of both keys to check its commit.
 		Entry("in a part", true),
 	)
+
+	It("Should check a segment of one sample whose record lies in a part", func(
+		ctx SpecContext,
+	) {
+		p, disk := holdKeys(ctx, true, []int64{10}, [2]int{0, 1})
+		p.release()
+		p.rounds(1)
+		Expect(checkFiles(disk, 1, 2)).To(HaveEach(1))
+	})
 
 	It("Should cut a key whose records all lie in a part with the clock that falls",
 		func(ctx SpecContext) {

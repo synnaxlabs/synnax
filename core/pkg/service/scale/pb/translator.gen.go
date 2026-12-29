@@ -15,6 +15,7 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	resourcepb "github.com/synnaxlabs/synnax/pkg/service/resource/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	curvepb "github.com/synnaxlabs/x/curve/pb"
@@ -33,8 +34,8 @@ func ScaleToPB(r scale.Scale) (*Scale, error) {
 	}
 	pb := &Scale{
 		Name:         r.Name,
-		InputUnit:    r.InputUnit,
-		OutputUnit:   r.OutputUnit,
+		RawUnit:      r.RawUnit,
+		ScaledUnit:   r.ScaledUnit,
 		SerialNumber: r.SerialNumber,
 		Key:          r.Key.String(),
 		Curve:        curveVal,
@@ -79,8 +80,8 @@ func ScaleFromPB(pb *Scale) (scale.Scale, error) {
 		}
 	}
 	r.Name = pb.Name
-	r.InputUnit = pb.InputUnit
-	r.OutputUnit = pb.OutputUnit
+	r.RawUnit = pb.RawUnit
+	r.ScaledUnit = pb.ScaledUnit
 	r.SerialNumber = pb.SerialNumber
 	if pb.Calibrated != nil {
 		v := telem.TimeStamp(*pb.Calibrated)
@@ -303,6 +304,55 @@ func WheresFromPB(pbs []*Where) ([]scale.Where, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = WhereFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// RawReadingsToPB converts RawReadings to RawReadings.
+func RawReadingsToPB(r scale.RawReadings) (*RawReadings, error) {
+	pb := &RawReadings{
+		Channel: uint32(r.Channel),
+	}
+	return pb, nil
+}
+
+// RawReadingsFromPB converts RawReadings to RawReadings.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func RawReadingsFromPB(pb *RawReadings) (scale.RawReadings, error) {
+	var r scale.RawReadings
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	r.Channel = channel.Key(pb.Channel)
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// RawReadingsListToPB converts a slice of RawReadings to RawReadings.
+func RawReadingsListToPB(rs []scale.RawReadings) ([]*RawReadings, error) {
+	result := make([]*RawReadings, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = RawReadingsToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// RawReadingsListFromPB converts a slice of RawReadings to RawReadings.
+func RawReadingsListFromPB(pbs []*RawReadings) ([]scale.RawReadings, error) {
+	result := make([]scale.RawReadings, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = RawReadingsFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

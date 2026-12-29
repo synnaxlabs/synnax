@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ContactForm } from "@/components/contact/ContactForm";
 
 const ENDPOINT = "https://formspree.io/f/mgegebvq";
-const FAILURE = "Something went wrong. Please try again later.";
+const FAILURE = "Your message did not send. Try again, or email info@synnaxlabs.com.";
 
 const FIELDS = {
   name: "Gaal Dornik",
@@ -22,34 +22,32 @@ const FIELDS = {
   message: "We fire engines on a test stand.",
 };
 
-// Answers the form with the given response and records alerts and PostHog events, then
-// renders it.
+// Answers the form with the given response and records PostHog events, then renders it.
 const setup = (
   respond: (url: string, init: RequestInit) => Promise<Response> = async () =>
     new Response("{}", { status: 200 }),
 ) => {
   const fetch = vi.fn(respond);
-  const alert = vi.fn();
   const capture = vi.fn();
   vi.stubGlobal("fetch", fetch);
-  vi.stubGlobal("alert", alert);
   vi.stubGlobal("posthog", { capture });
   render(<ContactForm />);
-  return { fetch, alert, capture };
+  return { fetch, capture };
 };
 
 const fill = (values: Partial<typeof FIELDS> = FIELDS): void => {
   const inputs: Record<keyof typeof FIELDS, HTMLElement> = {
-    name: screen.getByPlaceholderText("Gaal Dornik"),
-    email: screen.getByPlaceholderText("gaal@streeling.edu"),
-    phone: screen.getByPlaceholderText("555-555-5555"),
-    message: document.querySelector("textarea")!,
+    name: screen.getByLabelText("Name"),
+    email: screen.getByLabelText("Email"),
+    phone: screen.getByLabelText("Phone"),
+    message: screen.getByLabelText("What are you building, and how can we help?"),
   };
   for (const [key, value] of Object.entries(values))
     fireEvent.change(inputs[key as keyof typeof FIELDS], { target: { value } });
 };
 
-const submit = (): HTMLButtonElement => screen.getByText("Submit →").closest("button")!;
+const submit = (): HTMLButtonElement =>
+  screen.getByText("Send message").closest("button")!;
 
 const disabled = (): boolean => submit().getAttribute("aria-disabled") === "true";
 
@@ -63,7 +61,7 @@ const container = (): Element => document.querySelector(".contact-form-container
 
 describe("ContactForm", () => {
   describe("validation", () => {
-    it("should flag every empty field and send nothing", async () => {
+    it("should flag every empty required field and send nothing", async () => {
       const { fetch } = setup();
       await send();
       for (const message of [
@@ -166,23 +164,34 @@ describe("ContactForm", () => {
   });
 
   describe("failure", () => {
-    it("should alert and allow a retry when Formspree refuses the form", async () => {
-      const { alert, capture } = setup(async () => new Response("{}", { status: 422 }));
+    it("should clear the message when the retry succeeds", async () => {
+      const responses = [500, 200];
+      setup(async () => new Response("{}", { status: responses.shift() }));
       fill();
       await send();
-      expect(alert).toHaveBeenCalledExactlyOnceWith(FAILURE);
+      expect(screen.getByRole("alert").textContent).toBe(FAILURE);
+      await send();
+      expect(screen.getByRole("alert").textContent).toBe("");
+      expect(container().classList).toContain("success");
+    });
+
+    it("should say so and allow a retry when Formspree refuses the form", async () => {
+      const { capture } = setup(async () => new Response("{}", { status: 422 }));
+      fill();
+      await send();
+      expect(screen.getByRole("alert").textContent).toBe(FAILURE);
       expect(capture).not.toHaveBeenCalled();
       expect(disabled()).toBe(false);
       expect(container().classList).not.toContain("success");
     });
 
-    it("should alert and allow a retry when the request fails", async () => {
-      const { alert } = setup(async () => {
+    it("should say so and allow a retry when the request fails", async () => {
+      setup(async () => {
         throw new TypeError("Failed to fetch");
       });
       fill();
       await send();
-      expect(alert).toHaveBeenCalledExactlyOnceWith(FAILURE);
+      expect(screen.getByRole("alert").textContent).toBe(FAILURE);
       expect(disabled()).toBe(false);
     });
   });

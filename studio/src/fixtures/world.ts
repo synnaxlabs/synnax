@@ -325,22 +325,22 @@ const hardware = async (
   const level = await client.scales.create({
     name: "Level probe",
     project: proj,
-    inputUnit: "V",
-    outputUnit: "%",
+    rawUnit: "V",
+    scaledUnit: "%",
     curve: {
       type: "map",
-      preScaled: { lower: 0, upper: 10 },
+      raw: { lower: 0, upper: 10 },
       scaled: { lower: 0, upper: 100 },
     },
   });
   const pressure = await client.scales.create({
     name: "Pressure transducer",
     project: proj,
-    inputUnit: "V",
-    outputUnit: "psi",
+    rawUnit: "V",
+    scaledUnit: "psi",
     curve: {
       type: "map",
-      preScaled: { lower: 0.5, upper: 4.5 },
+      raw: { lower: 0.5, upper: 4.5 },
       scaled: { lower: 0, upper: 1000 },
     },
   });

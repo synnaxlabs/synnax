@@ -880,7 +880,7 @@ func (rp *repairer) clockStamps(
 	com := segment.Committed{Config: c.cfg, Key: c.key, Length: c.end}
 	if src.copied != nil {
 		var ok bool
-		if start, ok = src.offset(state.Pointer{}, c.first, stampDensity); !ok {
+		if start, ok = src.offset(state.Pointer{}, c.first, segment.StampSize); !ok {
 			return 0, 0, false, errors.Newf(
 				"the copy of segment %d holds no stamp at alignment %d",
 				c.cfg.ID,
@@ -905,14 +905,14 @@ func (s span) checkStamps(
 	start, n int64,
 ) (first, last telem.TimeStamp, rising bool, err error) {
 	rd := segment.NewReader(nil)
-	buf := make([]byte, min(n*stampDensity, segment.BlockSize))
+	buf := make([]byte, min(n*segment.StampSize, segment.BlockSize))
 	prev := s.prev
 	for i := int64(0); i < n; {
-		b := buf[:min(int64(len(buf)), (n-i)*stampDensity)]
-		off := start + i*stampDensity
+		b := buf[:min(int64(len(buf)), (n-i)*segment.StampSize)]
+		off := start + i*segment.StampSize
 		switch {
 		case com.Version == segment.ProgressionVersion:
-			err = rd.Stamps(f, com, b, off/stampDensity)
+			err = rd.Stamps(f, com, b, off/segment.StampSize)
 		case off+int64(len(b)) > com.Length:
 			return 0, 0, false, errors.Wrapf(io.ErrUnexpectedEOF,
 				"read of %d bytes at %d, past %d", len(b), off, com.Length)
@@ -922,7 +922,7 @@ func (s span) checkStamps(
 		if err != nil {
 			return 0, 0, false, err
 		}
-		for ; len(b) > 0; b = b[stampDensity:] {
+		for ; len(b) > 0; b = b[segment.StampSize:] {
 			stamp := telem.TimeStamp(binary.LittleEndian.Uint64(b))
 			if stamp <= prev && (i > 0 || prev != telem.TimeStampMin) {
 				return 0, 0, false, nil
@@ -1013,14 +1013,14 @@ func (r *streamReader) at(off int64, n int) ([]byte, error) {
 // next returns the end of the variable-density sample at off, or a value past the
 // length when its length does not fit.
 func (r *streamReader) next(off int64) (int64, error) {
-	if off+4 > r.c.Length {
+	if off+segment.LengthSize > r.c.Length {
 		return r.c.Length + 1, nil
 	}
-	b, err := r.at(off, 4)
+	b, err := r.at(off, segment.LengthSize)
 	if err != nil {
 		return 0, err
 	}
-	return off + 4 + int64(binary.LittleEndian.Uint32(b)), nil
+	return off + segment.LengthSize + int64(binary.LittleEndian.Uint32(b)), nil
 }
 
 // count returns the number of whole samples from start to at most end, and their end.

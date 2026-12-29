@@ -186,7 +186,9 @@ The Core queues the upload and sends it in the background:
   span makes no run.
 - **Failures** -> when Sift is not available, the upload shows **Retrying upload to
   Sift** and tries again. It continues from the data that Sift confirmed. After a
-  restart of the Core, the upload continues in the same way.
+  restart of the Core, the upload continues in the same way. When an upload ends with an
+  error, click <Icon.Refresh /> (**Upload again**) to queue a new upload with the same
+  environment, asset, channels, and range.
 - **Cancel** -> click <Icon.Close /> on the upload. Sift keeps the data that the upload
   sent before you cancel it. The same button removes a finished upload from the list.
 

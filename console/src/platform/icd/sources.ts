@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { icd, Synnax } from "@synnaxlabs/client";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import { type record, uuid } from "@synnaxlabs/x";
 
 import {
@@ -93,7 +93,7 @@ export const addHomeMessages = async ({
   form.batch(() => {
     let after = held.at(-1)?.key;
     for (const m of messages) {
-      form.insert(PICD.formPath.messages, m, after);
+      form.insert(ICD.formPath.messages, m, after);
       after = m.key;
     }
   });
@@ -136,5 +136,5 @@ export const removeMade = ({
 export const removeMessage = (form: FormatForm, message: icd.MessageKey): void =>
   form.batch(() => {
     removeReplies(form, [message]);
-    form.remove(PICD.formPath.messages[message]);
+    form.remove(ICD.formPath.messages[message]);
   });

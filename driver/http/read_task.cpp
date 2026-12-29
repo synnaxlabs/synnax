@@ -101,7 +101,11 @@ std::pair<Endpoints, x::errors::Error> build_endpoints(
     if (retrieve_err) return {Endpoints{}, retrieve_err};
     auto [out, err] = build_endpoints(resources, endpoints);
     if (err) return {Endpoints{}, err};
-    err = common::bind_curves(client.scales, out.inputs | std::views::values);
+    err = common::bind_inputs(
+        client.channels,
+        client.scales,
+        out.inputs | std::views::values
+    );
     if (err) return {Endpoints{}, err};
     return {std::move(out), x::errors::NIL};
 }
@@ -154,6 +158,11 @@ std::pair<Endpoints, x::errors::Error> build_endpoints(
             resources.enumerations
         );
         if (req_err) return {Endpoints{}, req_err};
+        const auto request = driver::icd::settings_of(*ic, *ep.request);
+        for (const auto &rm: ep.messages)
+            for (const auto &b: rm.bindings)
+                if (const auto in = out.inputs.find(b.channel); in != out.inputs.end())
+                    in->second.settings["request"] = request;
         const auto name = req.config.name();
         if (ep.messages.empty())
             return refuse(
@@ -194,6 +203,9 @@ ReadTaskSource::ReadTaskSource(
     endpoints(std::move(endpoints)),
     sample_clock(this->cfg.rate),
     stalled_warning_delay(stalled_warning_delay) {
+    const auto device = this->cfg.device.value().to_string();
+    for (auto &input: this->endpoints.inputs | std::views::values)
+        input.settings["device"] = device;
     for (const auto &reader: this->endpoints.readers) {
         std::ranges::copy(reader.channels(), std::back_inserter(this->keys));
         std::ranges::move(reader.time_groups(), std::back_inserter(this->time_groups));

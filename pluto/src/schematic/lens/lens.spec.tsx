@@ -229,6 +229,29 @@ describe("Lens", () => {
       },
     );
 
+    it.each([
+      [false, ""],
+      [true, "a"],
+    ])(
+      "should fade a lost part outside it with fadesLost %s: %j",
+      (fadesLost, faded) => {
+        const parts = new Set(["b"]);
+        const LostFocus = (): null => {
+          Lens.useFocus(parts, { fadesLost });
+          return null;
+        };
+        const r = render(
+          <Lens.Provider lens="all">
+            <Part id="a" facts={{ lost: true }} />
+            <Part id="b" facts={{}} />
+            <Lines keys={["a", "b"]} />
+            <LostFocus />
+          </Lens.Provider>,
+        );
+        expect(fadedOf(r)).toBe(faded);
+      },
+    );
+
     it("should give the lens back when it ends", () => {
       const r = render(view("active", new Set(["b"])));
       r.rerender(view("active", null));

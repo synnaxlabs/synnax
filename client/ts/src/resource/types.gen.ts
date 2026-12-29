@@ -64,7 +64,7 @@ export const TYPES = [
   "commit",
   "scale",
   "git_remote",
-  "cleanup_rule",
+  "retention_rule",
 ] as const;
 const typeZSchema = z.enum(TYPES);
 type TypeZSchema = typeof typeZSchema;

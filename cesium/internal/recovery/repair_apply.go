@@ -505,7 +505,7 @@ func (rp *repairer) listCopies(
 					Key:       c.key,
 					Segment:   c.r.Old,
 					file:      c.old.File,
-					TimeRange: timeRangeOf(c.old.Pointers),
+					TimeRange: c.old.Pointers.TimeRange(),
 				})
 			}
 			continue

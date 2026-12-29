@@ -25,12 +25,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -179,12 +179,11 @@ var _ = Describe("Read task", func() {
 			Topics: oneTopic(newTopic(), stampedRecords(ctx, data)),
 		})
 		start(ctx, dt, t)
-		Eventually(func() ([]distcontrol.State, error) {
-			return controlSvc.Retrieve(ctx, data.Key())
-		}).Should(ConsistOf(HaveField("Subject", And(
-			HaveField("Name", t.Name),
-			HaveField("Source", framer.SubjectReference(t.ResourceID())),
-		))))
+		Eventually(framerSvc.ControlStates).Should(ContainElement(SatisfyAll(
+			HaveField("Resource", data.Key()),
+			HaveField("Subject.Name", t.Name),
+			HaveField("Subject.Source", framer.SubjectReference(t.ResourceID())),
+		)))
 	})
 
 	It("Should write the fields of a text record", func(ctx SpecContext) {
@@ -253,6 +252,30 @@ var _ = Describe("Read task", func() {
 		)
 		return records
 	}
+
+	It("Should save the raw readings of a field with a scale", func(ctx SpecContext) {
+		data, raw := createChannel(
+			ctx,
+			telem.Float64T,
+		), createChannel(
+			ctx,
+			telem.Float64T,
+		)
+		records := scaledRecords(ctx, data)
+		records[0].Messages[0].Bindings[0].Raw = &scale.RawReadings{Channel: raw.Key()}
+		dev := createCluster(ctx, clusterProperties())
+		topic := newTopic()
+		dt, t := configure(ctx, kafka.ReadConfig{
+			Device: new(dev.Key), Topics: oneTopic(topic, records),
+		})
+		start(ctx, dt, t)
+		produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 0.5})
+		produceJSON(ctx, producer, topic, "", map[string]any{"ts": 11e9, "v": 2})
+		Expect(expectStored(ctx, data.Key(), 2)).
+			To(MatchSeriesData(telem.NewSeriesV(62.5, 250.0)))
+		Expect(expectStored(ctx, raw.Key(), 2)).
+			To(MatchSeriesData(telem.NewSeriesV(0.5, 2.0)))
+	})
 
 	It("Should scale a field, and warn of what its channel does not hold", func(
 		ctx SpecContext,

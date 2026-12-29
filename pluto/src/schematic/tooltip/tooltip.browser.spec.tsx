@@ -116,7 +116,7 @@ const dividersOf = (tooltip: HTMLElement): NodeListOf<Element> =>
 const Panel = ({
   config,
   ...rest
-}: Pick<Tooltip.PanelProps, "anchor" | "config">): ReactElement => (
+}: Pick<Tooltip.PanelProps, "anchor" | "config" | "header">): ReactElement => (
   <Tooltip.Panel
     {...rest}
     config={config}
@@ -605,6 +605,33 @@ describe("Tooltip.Panel", () => {
         swap(Node.createConfig({ variant: "readout" }));
         expect(within(tooltip).queryByText(LABEL)).toBeNull();
       });
+    });
+  });
+
+  describe("header", () => {
+    const renderHeader = (config: Node.Config) =>
+      render(
+        <Panel
+          anchor={createAnchor()}
+          config={config}
+          header={<p>Lost connection</p>}
+        />,
+        { wrapper: Wrapper },
+      );
+
+    it("should show above the rows with a divider between", async () => {
+      renderHeader(Node.createConfig({ variant: "readout" }));
+      const tooltip = await findTooltip();
+      expect(tooltip.firstElementChild?.textContent).toEqual("Lost connection");
+      expect(dividersOf(tooltip)).toHaveLength(1);
+    });
+
+    it("should wait for no channel", async () => {
+      const ch = await createChannel();
+      renderHeader(Node.createConfig({ variant: "readout", channel: ch.key }));
+      const tooltip = await findTooltip();
+      expect(tooltip.textContent).toContain("Lost connection");
+      await waitFor(() => expect(tooltip.textContent).toContain(ch.name));
     });
   });
 

@@ -21,6 +21,7 @@ export * from "@/schematic/node/common/custom";
 export * from "@/schematic/node/common/form";
 export * from "@/schematic/node/common/grid";
 export * from "@/schematic/node/common/handle";
+export * from "@/schematic/node/common/indicator";
 export * from "@/schematic/node/common/label";
 export * from "@/schematic/node/common/orientation";
 export * from "@/schematic/node/common/places";

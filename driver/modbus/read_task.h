@@ -286,6 +286,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 ch.field_err("channel", "another channel in the task reads into it");
                 return;
             }
+            auto &settings = bound_input->second.settings;
+            settings = common::reading_settings(ch.get_json(), this->device_key);
+            settings["swap_bytes"] = this->props.connection.bytes_swapped;
+            settings["swap_words"] = this->props.connection.words_swapped;
             auto *bound = &bindings;
             if (const auto *c = std::get_if<
                     ::synnax::modbus::HoldingRegisterReadChannel>(&parsed)) {
@@ -293,6 +297,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 channel::InputRegister reg(*c, this->props.connection);
                 if (!fits(ch, reg)) return;
                 bound_input->second.scale = c->scale;
+                bound_input->second.raw = c->raw;
                 holding_registers.push_back(std::move(reg));
             } else if (
                 const auto *c = std::get_if<::synnax::modbus::InputRegisterReadChannel>(
@@ -303,6 +308,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 channel::InputRegister reg(*c, this->props.connection);
                 if (!fits(ch, reg)) return;
                 bound_input->second.scale = c->scale;
+                bound_input->second.raw = c->raw;
                 input_registers.push_back(std::move(reg));
             } else if (
                 const auto *c = std::get_if<
@@ -372,7 +378,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         for (auto &[ch, key]: strings)
             if (bound_inputs.at(key).ch.data_type != x::telem::STRING_T)
                 ch.field_err("channel", "a string must read into a string channel");
-        if (const auto scale_err = common::bind_curves(
+        if (const auto scale_err = common::bind_inputs(
+                client->channels,
                 client->scales,
                 bound_inputs | std::views::values
             )) {

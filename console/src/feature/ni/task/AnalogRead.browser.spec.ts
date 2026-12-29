@@ -21,7 +21,13 @@ import {
   createTypedNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
-import { awaitScaleOf, clickNewScale, createScale } from "@/platform/scale/testutil";
+import {
+  awaitScaleOf,
+  clickNewScale,
+  createScale,
+  expectRawChannel,
+  saveRawReading,
+} from "@/platform/scale/testutil";
 import {
   awaitTare,
   clickDeploy,
@@ -187,7 +193,7 @@ describe("AnalogRead", () => {
     }
   });
 
-  it("should show the range before the scale, in the units of the reading", async () => {
+  it("should show the range before the scale, in the raw unit", async () => {
     const psi = await createScale(client);
     await renderAnalogRead({
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
@@ -196,7 +202,7 @@ describe("AnalogRead", () => {
       ],
     });
     fireEvent.click(await findChannelListItem("chan_scaled"));
-    await screen.findByLabelText("Unit of the value");
+    await screen.findByLabelText("Scaled unit");
     const min = screen.getByLabelText("Minimum value");
     const picker = screen.getByRole("button", { name: /^Library scale/ });
     const position = min.compareDocumentPosition(picker);
@@ -220,9 +226,9 @@ describe("AnalogRead", () => {
     await clickNewScale();
     const s = await awaitScaleOf(client, draft.key);
     expect(s.name).toMatch(/^chan/);
-    expect(s.inputUnit).toBe(unit);
-    const preScaled = "range" in channel ? channel.range : { lower: 0, upper: 10 };
-    expect(s.curve).toMatchObject({ type: "map", preScaled });
+    expect(s.rawUnit).toBe(unit);
+    const raw = "range" in channel ? channel.range : { lower: 0, upper: 10 };
+    expect(s.curve).toMatchObject({ type: "map", raw });
   });
 
   it("should keep the scale on a swap of type and warn about its unit", async () => {
@@ -231,7 +237,7 @@ describe("AnalogRead", () => {
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
       channels: [createChannel("ai_voltage", 0, { scale: psi.key })],
     });
-    await screen.findByLabelText("Unit of the value");
+    await screen.findByLabelText("Scaled unit");
     fireEvent.click(await findDialogTriggerByText("Voltage"));
     fireEvent.click(await screen.findByText("Thermocouple"));
     expect(
@@ -300,6 +306,24 @@ describe("AnalogRead", () => {
     expect(screen.queryByText("Terminal configuration")).toBeNull();
     const port = screen.getByDisplayValue("3");
     expect(port).toBeTruthy();
+  });
+
+  it("should save the raw readings of a channel beside its values", async () => {
+    const dev = await createNIDevice(client);
+    const name = uniqueName("tank");
+    const { container, draft } = await renderAnalogRead({
+      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+      channels: [createChannel("ai_voltage", 0, { device: dev.key, name })],
+    });
+    fireEvent.click(await findChannelListItem(name));
+    await saveRawReading();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      NI.Task.ANALOG_READ_SCHEMAS,
+    );
+    await expectRawChannel(client, config.channels[0]);
   });
 
   it("should create data channels, update the device, and save the task", async () => {

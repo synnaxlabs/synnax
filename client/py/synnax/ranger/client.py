@@ -532,8 +532,9 @@ class Range(Payload, _Clients):
         configuration that the range had. Read it later from ``configuration`` on a
         range that you retrieve again.
 
-        :returns: A warning for each unit that has applied no commit and that you can
-            retrieve.
+        :returns: A warning for each unit that has applied no commit, and for each one
+            whose commit the Core could not fetch from the Git host. It leaves out the
+            units that you cannot retrieve.
         :raises ValidationError: If no unit has applied a commit.
         """
         return self._client.attach_configuration(self.key)
@@ -949,8 +950,9 @@ class Client:
         configuration that the range had.
 
         :param key: The key of the range.
-        :returns: A warning for each unit that has applied no commit and that you can
-            retrieve.
+        :returns: A warning for each unit that has applied no commit, and for each one
+            whose commit the Core could not fetch from the Git host. It leaves out the
+            units that you cannot retrieve.
         :raises NotFoundError: If no range has the given key.
         :raises ValidationError: If no unit has applied a commit.
         """

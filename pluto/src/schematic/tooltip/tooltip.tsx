@@ -17,7 +17,13 @@ import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { type destructor, type primitive, strings, TimeSpan } from "@synnaxlabs/x";
+import {
+  type destructor,
+  location,
+  type primitive,
+  strings,
+  TimeSpan,
+} from "@synnaxlabs/x";
 import {
   createContext,
   type PropsWithChildren,
@@ -83,9 +89,14 @@ export interface PanelProps {
   stateChannels: channel.Key[];
   /** commandChannels are the channels that the symbol writes commands to. */
   commandChannels: channel.Key[];
+  /** Shows first, such as why the symbol has no data. It waits for no channel. */
+  header?: ReactElement | null;
 }
 
-const LOCATION: Tooltip.FrameProps["location"] = { x: "center", y: "bottom" };
+const PREFER: Tooltip.FrameProps["prefer"] = [
+  { targetCorner: location.BOTTOM_CENTER, dialogCorner: location.TOP_CENTER },
+  { targetCorner: location.TOP_CENTER, dialogCorner: location.BOTTOM_CENTER },
+];
 const LIST_CLASS = CSS.BE("schematic-tooltip", "list");
 
 type KeysOf<C> = C extends object ? keyof C : never;
@@ -163,6 +174,7 @@ export const Panel = ({
   config,
   stateChannels,
   commandChannels,
+  header,
 }: PanelProps): ReactElement | null => {
   const { delay, isWarm, markClosed } = Tooltip.useConfig();
   const [visible, setVisible] = useState(false);
@@ -178,19 +190,19 @@ export const Panel = ({
   const values: Partial<Record<Field, primitive.Value>> = config;
   // Channels the symbol already streams come first, so the sample age row, which
   // follows the first one, adds no subscription.
-  const rows = [
+  const channelRows = [
     ...stateChannels.map((key) => ({ key, role: "state" })),
     ...commandChannels.map((key) => ({ key, role: "command" })),
   ];
-  const keys = rows.map(({ key }) => key);
+  const keys = channelRows.map(({ key }) => key);
   // The symbol reads the same answers, so the tooltip and the symbol agree.
   const deleted = Channel.useDeletedKeys(keys);
   // A null query holds the fetch until the delay passes, so mouse sweeps fire nothing.
   const { data } = Channel.useResultMultiple(
     visible && keys.length > 0 ? { where: { key: { in: keys } } } : null,
   );
-  if (!visible || (keys.length > 0 && data == null)) return null;
-  const channels = rows.flatMap(({ key, role }) => {
+  if (!visible || (keys.length > 0 && data == null && header == null)) return null;
+  const channels = channelRows.flatMap(({ key, role }) => {
     const RoleIcon = role === "command" ? Icon.Control : Icon.Channel;
     const ch = data?.find((c) => c.key === key);
     if (ch == null) {
@@ -243,16 +255,19 @@ export const Panel = ({
       : String(value);
     return <Row key={field} label={label ?? strings.toSentence(field)} value={text} />;
   });
-  if (channels.length + fields.length === 0) return null;
+  const rows = channels.length + fields.length;
+  if (rows === 0 && header == null) return null;
   const divider = (
     <Divider.Divider x className={CSS.BE("schematic-tooltip", "divider")} />
   );
   return (
     <Tooltip.Frame
       anchor={anchor}
-      location={LOCATION}
+      prefer={PREFER}
       className={CSS.B("schematic-tooltip")}
     >
+      {header}
+      {header != null && rows > 0 && divider}
       {channels.length > 0 && (
         <Description.List level="small" justify="between" className={LIST_CLASS}>
           {channels}

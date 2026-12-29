@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
-	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
@@ -510,6 +509,17 @@ func (v *LogView) misses(ch *state.Channel) bool {
 	}
 	before, err := v.Shared.E.Ckpt.Cache().Before(ch, v.bounds.End)
 	return err == nil && before
+}
+
+// Skips reports whether the read takes no sample from key i in its load, because the
+// key has none in the bounds or a read of its parts failed.
+func (v *LogView) Skips(i int) bool {
+	k := v.Chs[i]
+	if k.outside || k.fault != nil || k.ch == nil {
+		return true
+	}
+	// The load has already looked up a key that parts hold.
+	return k.ch.Oldest == 0 && v.misses(k.ch)
 }
 
 // given returns key i as the load in next gives it: with its last Channel when it is
@@ -1369,11 +1379,11 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 	at := int64(r.offset) + off
 	var err error
 	if r.seg.Version == segment.ProgressionVersion {
-		if at%store.StampSize != 0 || n%store.StampSize != 0 {
+		if at%segment.StampSize != 0 || n%segment.StampSize != 0 {
 			return 0, errors.Newf("read of %d bytes at offset %d of a version 2 "+
 				"segment holds no whole stamps", n, at)
 		}
-		err = r.reader().Stamps(r.file.ReaderAt, r.seg, p[:n], at/store.StampSize)
+		err = r.reader().Stamps(r.file.ReaderAt, r.seg, p[:n], at/segment.StampSize)
 	} else if r.lender != nil {
 		err = r.lender.rd.Read(r.file.ReaderAt, r.seg, p[:n], at)
 	} else if fileOff, ok := r.seg.BlockOffset(at, n); !ok {
@@ -1452,8 +1462,8 @@ func (r *logReader) Search(
 		r.file.ReaderAt,
 		r.seg,
 		int64(stamp),
-		int64(r.offset)/store.StampSize,
-		int64(r.size)/store.StampSize,
+		int64(r.offset)/segment.StampSize,
+		int64(r.size)/segment.StampSize,
 	)
 }
 
