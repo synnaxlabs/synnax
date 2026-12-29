@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -101,6 +102,17 @@ func openLinkedCore(ctx SpecContext, name string) linkedCore {
 func (c linkedCore) write(ctx SpecContext, f func(gorp.Tx) error) {
 	GinkgoHelper()
 	Expect(c.db.WithTx(ctx, f)).To(Succeed())
+}
+
+// taskStatus returns the status of t on c, for the message of a failed spec.
+func (c linkedCore) taskStatus(ctx SpecContext, t task.Task) string {
+	GinkgoHelper()
+	var s task.Status
+	Expect(c.Status.NewRetrieve[task.StatusDetails]().
+		Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+		Entry(&s).
+		Exec(ctx, c.db)).To(Succeed())
+	return "status of the task: " + s.Message + ": " + s.Description
 }
 
 // post sends body to path as the administrator of c.
@@ -172,17 +184,18 @@ var _ = Describe("Link backup", func() {
 		key := coreB.linkTo(ctx, coreA)
 
 		By("Making the first backup when the task starts")
+		t := task.Task{
+			Name: "Backups of Core A",
+			Type: "link_backup",
+			Config: MustSucceed(msgpack.NewEncodedJSON(backup.TaskConfig{
+				AutoStart: true,
+				Link:      key,
+				Interval:  24 * telem.Hour,
+				Keep:      2,
+			})),
+		}
 		coreB.write(ctx, func(tx gorp.Tx) error {
-			return coreB.Task.NewWriter(tx).Create(ctx, &task.Task{
-				Name: "Backups of Core A",
-				Type: "link_backup",
-				Config: MustSucceed(msgpack.NewEncodedJSON(backup.TaskConfig{
-					AutoStart: true,
-					Link:      key,
-					Interval:  24 * telem.Hour,
-					Keep:      2,
-				})),
-			})
+			return coreB.Task.NewWriter(tx).Create(ctx, &t)
 		})
 		var stored []backup.Backup
 		retrieve := func() ([]backup.Backup, error) {
@@ -193,9 +206,12 @@ var _ = Describe("Link backup", func() {
 			err := json.Unmarshal(got.Body, &res)
 			return res.Backups, err
 		}
-		Eventually(retrieve).WithTimeout(30 * time.Second).
-			WithPolling(100 * time.Millisecond).
-			Should(And(HaveLen(1), HaveEach(HaveField("Name", "Core A"))))
+		Eventually(retrieve).WithTimeout(30*time.Second).
+			WithPolling(100*time.Millisecond).
+			Should(
+				And(HaveLen(1), HaveEach(HaveField("Name", "Core A"))),
+				func() string { return coreB.taskStatus(ctx, t) },
+			)
 		stored = MustSucceed(retrieve())
 		Expect(stored[0].Link).To(Equal(key))
 

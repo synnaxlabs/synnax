@@ -175,6 +175,22 @@ var _ = Describe("Task", func() {
 		Expect(a.open.Load()).To(BeZero())
 	})
 
+	It("Should show no warning for a link that opens soon after its start",
+		func(ctx SpecContext) {
+			a.refused.Store(true)
+			begin(ctx, true)
+			settle()
+			Expect(statusOf(ctx)).To(HaveField("Message", "Started task"))
+			a.refused.Store(false)
+			clock.Advance(time.Second)
+			settle()
+			Expect(times()).To(HaveExactElements(start.Add(time.Second)))
+			Expect(statusOf(ctx)).To(haveStatus(
+				status.VariantSuccess, "Backed up Core A", "", &list()[0].Time,
+			))
+		},
+	)
+
 	It("Should make the next backup after the interval", func(ctx SpecContext) {
 		begin(ctx, true)
 		settle()
@@ -246,7 +262,7 @@ var _ = Describe("Task", func() {
 	})
 
 	Describe("A backup that fails", func() {
-		DescribeTable("Should try again each minute while it cannot log in",
+		DescribeTable("Should try again soon, then each minute, while it cannot log in",
 			func(
 				ctx SpecContext, fail func(context.Context), connected bool, reason string,
 			) {
@@ -257,15 +273,22 @@ var _ = Describe("Task", func() {
 				last := list()[0].Time
 				clock.Advance(interval)
 				begin(ctx, connected)
-				for range 3 {
+				look := func(shown OmegaMatcher, next time.Duration) {
+					GinkgoHelper()
 					settle()
-					Expect(statusOf(ctx)).To(haveStatus(
-						status.VariantWarning, "Not backed up", reason, &last,
-					))
+					Expect(statusOf(ctx)).To(shown)
 					Expect(clock.Deadlines()).To(HaveExactElements(
-						clock.Now().Add(time.Minute),
+						clock.Now().Add(next),
 					))
-					clock.Advance(time.Minute)
+					clock.Advance(next)
+				}
+				for _, next := range []time.Duration{1, 2, 4} {
+					look(HaveField("Message", "Started task"), next*time.Second)
+				}
+				for _, next := range []time.Duration{8, 16, 32, 60, 60} {
+					look(haveStatus(
+						status.VariantWarning, "Not backed up", reason, &last,
+					), next*time.Second)
 				}
 				Expect(times()).To(HaveExactElements(start))
 			},
