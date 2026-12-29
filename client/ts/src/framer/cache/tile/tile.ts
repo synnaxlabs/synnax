@@ -61,6 +61,13 @@ export interface ReaderProps {
 }
 
 /**
+ * @returns true when the read of the range saw the channel's samples reach its end, so
+ * the result misses no late sample.
+ */
+export const isSealed = ({ series }: Result, { end }: TimeRange): boolean =>
+  series.series.some((s) => s.timeRange.end.afterEq(end));
+
+/**
  * A cached tile: one channel's reduced samples. Every series of a tile is shared: the
  * tiles of one read share their clock's time, and an index tile's time is its samples.
  */
@@ -78,7 +85,7 @@ class Tile implements block.Block {
   ) {
     const { series, time } = result;
     this.shared = [...series.series, ...(time?.series ?? [])];
-    this.sealed = series.series.some((s) => s.timeRange.end.afterEq(range.end));
+    this.sealed = isSealed(result, range);
   }
 
   get held(): boolean {
@@ -163,6 +170,7 @@ export class Reader {
     const { store, reduced } = this.props;
     const { key, pointLimit, aggregation } = spec;
     const range = grid.tileRange(spec);
+    store.setTiled(key, range.end);
     for (;;) {
       let changed = false;
       const stopWatching = store.onInvalidate((ch, tr) => {

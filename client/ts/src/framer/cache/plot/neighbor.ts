@@ -111,6 +111,16 @@ export class Neighbor {
     if (this.reading?.tr.overlapsWith(tr) === true) this.reading.stale = true;
   }
 
+  /** Marks the held sample stale when late samples in tr can be nearer. */
+  outdate(tr: TimeRange): void {
+    if (this.held?.tr.overlapsWith(tr) !== true) return;
+    const stamp = this.held.sample?.stamp;
+    const nearer =
+      stamp == null ||
+      (this.props.newest ? tr.end.after(stamp) : tr.start.before(stamp));
+    if (nearer) this.held.stale = true;
+  }
+
   /** Lets a range that a definitive failure stopped read again. */
   reset(): void {
     if (this.failure === "rejected") this.failure = null;
