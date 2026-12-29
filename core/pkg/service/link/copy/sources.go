@@ -114,23 +114,23 @@ func countGone(gone []string) string {
 	return strings.Join(counts, " and ")
 }
 
-// resolve returns the channels of the Core with cluster key core that sources copy. The
-// Source nearest to a channel applies to it. A Source of one channel fails when a copy
-// of that channel is not possible, and a wider one leaves such channels out. It also
-// returns the key of each channel of the Core.
-func resolve(
+// resolve returns the channels of this Core that sources copy. The Source nearest to a
+// channel applies to it. A Source of one channel fails when a copy of that channel is
+// not possible, and a wider one leaves such channels out. It also returns the key of
+// each channel of the Core.
+func (c FactoryConfig) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	svc *channel.Service,
-	core uuid.UUID,
 	sources []Source,
 ) ([]copied, channelSet, error) {
-	byItem := make(map[resource.ID]Source, len(sources))
+	byItem := make(map[resource.ID]Source, len(sources)+1)
+	// Each Core has metrics of the same names, so they would clash on the other one.
+	byItem[group.ResourceID(c.MetricsFolder())] = Source{Excluded: true}
 	for _, s := range sources {
 		byItem[itemID(s.Item)] = s
 	}
 	var stored []channel.Channel
-	if err := svc.NewRetrieve().Entries(&stored).Exec(ctx, snap); err != nil {
+	if err := c.Channel.NewRetrieve().Entries(&stored).Exec(ctx, snap); err != nil {
 		return nil, nil, err
 	}
 	paths, err := channel.Paths(ctx, snap, stored)
@@ -153,11 +153,11 @@ func resolve(
 				refused = append(refused, ch.Name+
 					" is virtual, so it has no stored samples.")
 			}
-			if !madeHere(ch, core) {
+			if !madeHere(ch, c.ClusterKey) {
 				refused = append(refused, ch.Name+
 					" is a copy of a channel of another Core. Copy it from that Core.")
 			}
-		case ch.Virtual || svc.IsBuiltin(ch.Key()) || !madeHere(ch, core):
+		case ch.Virtual || c.Channel.IsBuiltin(ch.Key()) || !madeHere(ch, c.ClusterKey):
 			continue
 		}
 		resolved = append(

@@ -52,6 +52,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/link"
 	linkbackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
+	linkcopy "github.com/synnaxlabs/synnax/pkg/api/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
@@ -82,6 +83,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	svclinkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
@@ -1043,6 +1045,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		LinkDelete: unary[link.DeleteRequest, struct{}](
 			router,
 			"/api/v1/link/delete",
+		),
+		LinkCopyPlan: unary[linkcopy.PlanRequest, svclinkcopy.Plan](
+			router,
+			"/api/v1/link/copy/plan",
 		),
 		LinkBackupRetrieve: unary[struct{}, linkbackup.RetrieveResponse](
 			router,

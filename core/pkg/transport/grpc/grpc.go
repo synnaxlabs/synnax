@@ -46,6 +46,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/link"
 	linkbackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
+	linkcopy "github.com/synnaxlabs/synnax/pkg/api/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
@@ -72,6 +73,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	apiwebsocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	svclinkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
@@ -381,6 +383,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		linkbackup.DownloadResponse,
 	]{}
 	t.LinkBackupDelete = noop.UnaryServer[linkbackup.DeleteRequest, struct{}]{}
+	t.LinkCopyPlan = noop.UnaryServer[linkcopy.PlanRequest, svclinkcopy.Plan]{}
 	t.LinkConnect = noop.UnaryServer[struct{}, struct{}]{}
 	t.LinkPass = noop.UnaryServer[struct{}, struct{}]{}
 

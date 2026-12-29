@@ -13,10 +13,12 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
@@ -82,7 +84,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		PatchEntry:      (*Config).Patch,
 		HashEntry:       (*Config).HashContent,
 		ValidateEntry:   (*Config).Validate,
-		ResolveEntry:    s.checkSources,
+		ResolveEntry:    s.checkItems,
 	}); err != nil {
 		return nil, err
 	}
@@ -95,16 +97,28 @@ func (s *Service) Close() error { return s.Config.Close() }
 // Stores returns the config stores that the Service owns.
 func (s *Service) Stores() []config.Store { return []config.Store{s.Config} }
 
-// checkSources returns a validation error for each source with the item of an earlier
-// one, or with a folder of another type than channels. A folder that does not exist
-// passes, since a delete of it leaves its source.
-func (s *Service) checkSources(
+// checkItems returns a validation error for each source with the item of an earlier one
+// or with a folder of another type than channels, and for each second pair of one
+// project. A folder that does not exist passes, since a delete of it leaves its source.
+func (s *Service) checkItems(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	_ string,
 	_, c *Config,
 ) (func(context.Context, gorp.Tx) error, error) {
 	v := validate.New()
+	projects := make(set.Set[project.Key], len(c.Projects))
+	for i, pair := range c.Projects {
+		here := lo.FromPtr(pair.Project)
+		if projects.Contains(here) {
+			v.Exec(func() error {
+				return validate.PathedError(errors.Wrap(
+					validate.ErrValidation, "must not be in the list twice",
+				), "projects", strconv.Itoa(i), "project")
+			})
+		}
+		projects.Add(here)
+	}
 	items := make(set.Set[resource.ID], len(c.Sources))
 	for i, source := range c.Sources {
 		path := []string{"sources", strconv.Itoa(i), "item"}

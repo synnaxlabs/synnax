@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
@@ -118,6 +119,15 @@ func (r *registry) at(there uuid.UUID) *progress {
 		r.byCore[there] = p
 	}
 	return p
+}
+
+// find returns the progress of the copy to the Core with cluster key there, and false
+// when there is none.
+func (r *registry) find(there uuid.UUID) (*progress, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	p, ok := r.byCore[there]
+	return p, ok
 }
 
 // claim makes t the task of the progress of the copy to the Core with cluster key
@@ -404,9 +414,49 @@ func (p *progress) know(here []copied, stored set.Set[channel.Key]) []copied {
 			p.left.Add(key)
 		}
 	}
+	return p.unknownLocked(here)
+}
+
+// unknown returns the channels of here that the progress does not hold.
+func (p *progress) unknown(here []copied) []copied {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.unknownLocked(here)
+}
+
+// unknownLocked is unknown with p.mu held.
+func (p *progress) unknownLocked(here []copied) []copied {
 	return lo.Reject(here, func(c copied, _ int) bool {
 		_, ok := p.positions[c.Key()]
 		return ok
+	})
+}
+
+// pairs returns the project on the other Core of each project here that has one.
+func (p *progress) pairs() map[project.Key]project.Key {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return toPairs(p.status.Details.Projects)
+}
+
+// pair makes the progress hold pairs, also after a project gets another name.
+func (p *progress) pair(pairs map[project.Key]project.Key) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	held := make([]ProjectPair, 0, len(pairs))
+	for here, there := range pairs {
+		held = append(held, ProjectPair{Project: &here, There: there})
+	}
+	slices.SortFunc(held, func(a, b ProjectPair) int {
+		return cmp.Compare(a.Project.String(), b.Project.String())
+	})
+	p.status.Details.Projects = held
+}
+
+// toPairs returns pairs by the project here, with the zero key for the Global tier.
+func toPairs(pairs []ProjectPair) map[project.Key]project.Key {
+	return lo.SliceToMap(pairs, func(p ProjectPair) (project.Key, project.Key) {
+		return lo.FromPtr(p.Project), p.There
 	})
 }
 
@@ -642,7 +692,7 @@ func (p *progress) unsent(ctx context.Context, snap gorp.Snapshot) ([]Unsent, er
 		return nil, err
 	}
 	// A source that the start of the task refuses copies nothing.
-	here, _, err := resolve(ctx, snap, p.cfg.Channel, p.cfg.ClusterKey, cfg.Sources)
+	here, _, err := p.cfg.resolve(ctx, snap, cfg.Sources)
 	if err != nil {
 		return nil, errors.Skip(err, validate.ErrValidation)
 	}

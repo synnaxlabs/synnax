@@ -7,26 +7,36 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.link.copy.client import Client
 from synnax.link.copy.types_gen import (
     ChannelItem,
     Config,
     Details,
     GroupItem,
     Item,
+    Plan,
+    PlannedProject,
     Position,
     ProjectItem,
+    ProjectPair,
     Source,
     Span,
+    TakenPath,
 )
 
 __all__ = [
     "ChannelItem",
+    "Client",
     "Config",
     "Details",
     "GroupItem",
     "Item",
+    "Plan",
+    "PlannedProject",
     "Position",
     "ProjectItem",
+    "ProjectPair",
     "Source",
     "Span",
+    "TakenPath",
 ]
