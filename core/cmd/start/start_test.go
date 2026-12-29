@@ -348,7 +348,7 @@ var _ = Describe("Core", func() {
 					HaveField("Phase", installation.PhaseRunning),
 					HaveField("DiskFull", BeTrue()),
 					HaveField("Disk", HaveValue(And(
-						HaveField("Total", BeNumerically(">", 0)),
+						HaveField("Size", BeNumerically(">", 0)),
 						HaveField("Reserve", 100*telem.Terabyte),
 					))),
 				))
