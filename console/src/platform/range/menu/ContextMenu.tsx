@@ -204,6 +204,7 @@ export const ContextMenu = ({
         <Icon.DownloadData />
         Download data
       </Menu.Item>
+      {single != null && <Framer.DeleteDataMenuItem range={single.key} />}
       {extraMenuItems}
       <Menu.Divider />
       {canDelete && <Base.DeleteItem onClick={handleDelete} />}

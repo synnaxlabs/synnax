@@ -456,15 +456,7 @@ var _ = Describe("Channels", func() {
 			ctx,
 			hardware.Config{DB: db, Status: stat},
 		))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			Group:   groups,
-		}))
+		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
 		ch = MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 4))
 	})
 
@@ -472,7 +464,7 @@ var _ = Describe("Channels", func() {
 		GinkgoHelper()
 		s := socket.Socket{
 			Rack:   rackKey,
-			Name:   "Telemetry downlink",
+			Name:   "Telemetry downlink " + uuid.New().String(),
 			Local:  net.BindAddress{Port: new(uint16(5020))},
 			Remote: &net.Endpoint{Host: "10.0.0.5", Port: 6000},
 			Reads: map[string]socket.ReadChannels{

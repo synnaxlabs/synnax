@@ -39,14 +39,15 @@ describe("Kafka cluster queries", async () => {
   });
 
   it("should rename the cluster and keep its other fields", async () => {
+    const name = uniqueName("Plant");
     const cluster = await createTypedCluster(client, rack.key);
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(() => Kafka.Cluster.useRename(), { wrapper });
     await act(async () => {
-      await result.current.updateAsync({ key: cluster.key, name: "Plant" });
+      await result.current.updateAsync({ key: cluster.key, name });
     });
     const got = await client.kafka.clusters.retrieve({ key: cluster.key });
-    expect(got.name).toBe("Plant");
+    expect(got.name).toBe(name);
     expect(got.brokers).toEqual(cluster.brokers);
     expect(got.transport).toEqual(cluster.transport);
   });
@@ -64,13 +65,14 @@ describe("Kafka cluster queries", async () => {
   });
 
   it("should edit a cluster that a create stored before its response was lost", async () => {
+    const name = uniqueName("Recovered");
     const cluster = await createTypedCluster(client, rack.key);
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(
       () =>
         Kafka.Cluster.useForm({
           query: null,
-          initialValues: { ...cluster, name: "Recovered" },
+          initialValues: { ...cluster, name },
         }),
       { wrapper },
     );
@@ -78,7 +80,7 @@ describe("Kafka cluster queries", async () => {
       expect(await result.current.saveAsync()).toBe(true);
     });
     const got = await client.kafka.clusters.retrieve({ key: cluster.key });
-    expect(got.name).toBe("Recovered");
+    expect(got.name).toBe(name);
     expect(got.brokers).toEqual(cluster.brokers);
   });
 

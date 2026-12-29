@@ -7,12 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type channel,
-  DataType,
-  lineplot,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { type channel, DataType, lineplot, type Synnax } from "@synnaxlabs/client";
 import { newCalculatedChannel, RoleClients } from "@synnaxlabs/client/testutil";
 import {
   dynamicWindow,
@@ -42,7 +37,7 @@ import { captureBrowserDownloads, getIconButton, getIconButtons } from "@/testut
 
 const roles = new RoleClients(client);
 
-const renderToolbar = async (linePlot: Partial<lineplot.New> = {}, as?: Client) => {
+const renderToolbar = async (linePlot: Partial<lineplot.New> = {}, as?: Synnax) => {
   const name = linePlot.name ?? uniqueName("plot");
   return {
     name,
@@ -310,11 +305,11 @@ describe("lineplot/toolbar/Toolbar", () => {
     fireEvent.change(input, { target: { value: newName } });
     // The title commits on blur, so a keystroke alone must not reach the server.
     await act(async () => {});
-    expect((await client.lineplots.retrieve(key)).name).toBe(name);
+    expect((await client.linePlots.retrieve(key)).name).toBe(name);
     fireEvent.blur(input);
     expect(await screen.findByText(newName)).toBeDefined();
     await waitFor(async () => {
-      const remote = await client.lineplots.retrieve(key);
+      const remote = await client.linePlots.retrieve(key);
       expect(remote.name).toBe(newName);
     });
   });
@@ -327,7 +322,7 @@ describe("lineplot/toolbar/Toolbar", () => {
     expect(titleSwitch.checked).toBe(false);
     fireEvent.click(titleSwitch);
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.title.visible).toBe(true);
     });
     expect(titleSwitch.checked).toBe(true);
@@ -341,7 +336,7 @@ describe("lineplot/toolbar/Toolbar", () => {
     expect(legendSwitch.checked).toBe(true);
     fireEvent.click(legendSwitch);
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.legend.hidden).toBe(true);
     });
   });

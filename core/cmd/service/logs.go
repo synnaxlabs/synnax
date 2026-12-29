@@ -10,24 +10,12 @@
 package service
 
 import (
-	"bufio"
-	"encoding/json/v2"
-	"os"
-	"path/filepath"
+	"strings"
 	"time"
 
-	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
-	"github.com/synnaxlabs/x/errors"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 )
-
-type logEntry struct {
-	Level  string  `json:"level"`
-	TS     float64 `json:"ts"`
-	Logger string  `json:"logger"`
-	Caller string  `json:"caller"`
-	Msg    string  `json:"msg"`
-	Error  string  `json:"error"`
-}
 
 // ANSI color codes for log levels.
 const (
@@ -37,62 +25,36 @@ const (
 	colorBoldRed = "\033[1;31m"
 )
 
-type logLevelInfo struct {
-	color string
-	label string
+// importantLogLevels are the levels that a person must see, with their colors.
+var importantLogLevels = map[installation.LogLevel]string{
+	installation.LogLevelWarn:  colorYellow,
+	installation.LogLevelError: colorRed,
+	installation.LogLevelFatal: colorBoldRed,
 }
 
-var importantLogLevels = map[string]logLevelInfo{
-	"warn":   {color: colorYellow, label: "WARN"},
-	"error":  {color: colorRed, label: "ERROR"},
-	"fatal":  {color: colorBoldRed, label: "FATAL"},
-	"panic":  {color: colorBoldRed, label: "PANIC"},
-	"dpanic": {color: colorBoldRed, label: "DPANIC"},
-}
-
-// readRecentLogs reads the log file and returns formatted important log entries.
-func readRecentLogs(filePath string, maxEntries int) (_ []string, err error) {
-	f, err := os.Open(filepath.Clean(filePath))
+// readRecentLogs returns the last warnings and errors of the log at path, up to limit
+// of them, as lines for a terminal.
+func readRecentLogs(path string, limit int) ([]string, error) {
+	log, err := installation.ReadLog(path, installation.MaxLogCopy)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		err = errors.Combine(err, errors.Wrap(f.Close(), "failed to close log file"))
-	}()
-
-	var entries []logEntry
-	scanner := bufio.NewScanner(f)
-	// Increase buffer size for long log lines
-	buf := make([]byte, 0, 64*1024)
-	scanner.Buffer(buf, 1024*1024)
-
-	for scanner.Scan() {
-		line := scanner.Text()
-		var entry logEntry
-		if jsonErr := json.Unmarshal([]byte(line), &entry); jsonErr != nil {
-			continue // Skip non-JSON lines
-		}
-		if _, ok := importantLogLevels[entry.Level]; ok {
-			entries = append(entries, entry)
-			if len(entries) > maxEntries {
-				entries = entries[1:]
+	entries := lo.Filter(
+		installation.ParseLog(log),
+		func(e installation.LogEntry, _ int) bool {
+			return importantLogLevels[e.Level] != ""
+		},
+	)
+	return lo.Map(
+		entries[max(0, len(entries)-limit):],
+		func(e installation.LogEntry, _ int) string {
+			message := e.Message
+			if e.Error != nil {
+				message += ": " + *e.Error
 			}
-		}
-	}
-
-	// Format entries for display
-	var lines []string
-	for _, e := range entries {
-		ts := time.Unix(int64(e.TS), int64((e.TS-float64(int64(e.TS)))*1e9))
-		info := importantLogLevels[e.Level]
-		msg := e.Msg
-		if e.Error != "" {
-			msg += ": " + e.Error
-		}
-		line := ts.Format(
-			"2006-01-02 15:04:05",
-		) + " " + info.color + info.label + colorReset + " " + launch.Printable(msg)
-		lines = append(lines, line)
-	}
-	return lines, scanner.Err()
+			return e.Time.Time().Local().Format(time.DateTime) + " " +
+				importantLogLevels[e.Level] + strings.ToUpper(string(e.Level)) +
+				colorReset + " " + message
+		},
+	), nil
 }

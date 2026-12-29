@@ -291,9 +291,16 @@ export const Frame = ({
 
   // One resize handler serves the container and the plotting region. The container
   // resizes only when the plotting region does, so this saves an observer.
+  const reportedRef = useRef<box.Box>(box.ZERO);
   const handleResize = (next: box.Box) => {
+    reportedRef.current = next;
     if (visible) setRegion(next);
   };
+  // A resize while hidden reports no new box when the plot shows. A hidden plot with no
+  // area resizes again when it shows.
+  useEffect(() => {
+    if (visible && !box.areaIsZero(reportedRef.current)) setRegion(reportedRef.current);
+  }, [visible]);
 
   // The plot sizes the tracks inside the container: the frame less the entries that
   // main sizes, such as the title.

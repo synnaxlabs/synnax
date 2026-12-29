@@ -81,9 +81,9 @@ type NameOrder[K ~[16]byte] struct {
 	Retrieve func(ctx ginkgo.SpecContext, q OrderQuery[K]) ([]Named[K], error)
 }
 
-// DescribeNameOrder adds the specs of a retrieve route that pages by name. order runs
+// describeNameOrder adds the specs of a retrieve route that pages by name. order runs
 // in each spec, after the suite setup.
-func DescribeNameOrder[K ~[16]byte](order func() NameOrder[K]) {
+func describeNameOrder[K ~[16]byte](order func() NameOrder[K]) {
 	ginkgo.GinkgoHelper()
 	ginkgo.Describe("Order", func() {
 		var prefix string
@@ -136,7 +136,7 @@ func DescribeNameOrder[K ~[16]byte](order func() NameOrder[K]) {
 }
 
 // DescribeRetrieve adds the specs of a retrieve route that filters by name, limits,
-// and resumes after a key, and the specs of DescribeNameOrder. route runs in each
+// and resumes after a key, and the specs of describeNameOrder. route runs in each
 // spec, after the suite setup.
 func DescribeRetrieve[K ~[16]byte](route func() NameOrder[K]) {
 	ginkgo.GinkgoHelper()
@@ -197,7 +197,7 @@ func DescribeRetrieve[K ~[16]byte](route func() NameOrder[K]) {
 				To(gomega.BeEmpty())
 		},
 	)
-	DescribeNameOrder(route)
+	describeNameOrder(route)
 }
 
 // page returns the keys of the entries named with prefix, one retrieve per entry.

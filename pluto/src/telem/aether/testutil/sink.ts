@@ -9,13 +9,7 @@
 
 import { type destructor, id, observe } from "@synnaxlabs/x";
 
-import type {
-  BooleanSinkSpec,
-  NumberSinkSpec,
-  Sink,
-  StringSinkSpec,
-  Telem,
-} from "@/telem/aether/telem";
+import type { NumberSinkSpec, Sink, StringSinkSpec, Telem } from "@/telem/aether/telem";
 import { registerInstance, TEST_SINK_TYPE } from "@/telem/aether/testutil/factory";
 
 export class TestSink<V> implements Sink<V>, Telem {
@@ -43,23 +37,12 @@ export class TestSink<V> implements Sink<V>, Telem {
     this.observer.notify();
   }
 
-  clear(): void {
-    this.values = [];
-  }
-
   cleanup(): void {
     this._destructor();
   }
 }
 
 export const sink = <V>(): TestSink<V> => new TestSink<V>();
-
-export const booleanSinkSpec = (sink: TestSink<boolean>): BooleanSinkSpec => ({
-  type: TestSink.TYPE,
-  props: { testId: sink.id },
-  variant: "sink",
-  valueType: "boolean",
-});
 
 export const numberSinkSpec = (sink: TestSink<number>): NumberSinkSpec => ({
   type: TestSink.TYPE,

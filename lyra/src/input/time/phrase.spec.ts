@@ -66,6 +66,9 @@ describe("phrases", () => {
       ["last year", "2025-01-01 .. 2026-01-01"],
       ["2025", "2025-01-01 .. 2026-01-01"],
       ["june 2025", "2025-06-01 .. 2025-07-01"],
+      ["next june", "2027-06-01 .. 2027-07-01"],
+      ["next october", "2026-10-01 .. 2026-11-01"],
+      ["next august", "2027-08-01 .. 2027-09-01"],
       ["last june", "2026-06-01 .. 2026-07-01"],
       ["last december", "2025-12-01 .. 2026-01-01"],
       // Written dates
@@ -151,7 +154,6 @@ describe("phrases", () => {
       "3/5/2026",
       "yesterday at 5",
       "yesterday 1 to 2",
-      "next june",
       "within 2 hours",
       "a few days ago",
       "monday to 5pm",

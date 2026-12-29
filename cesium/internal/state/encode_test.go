@@ -65,6 +65,10 @@ func createV2(id uint64, key uint32, dataType uint8) *log.Create {
 	}
 }
 
+func noDraft(*draft) {}
+
+func noConfig(*state.Config) {}
+
 // kept returns whether the state holds segment id of the clock 5 with a Kept mark.
 func kept(s *state.State, id uint64) bool {
 	GinkgoHelper()
@@ -141,6 +145,34 @@ var _ = Describe("Candidates of encoding", func() {
 		Entry("with blocks that the live bytes fill", uint32(4), []uint64{3}),
 		Entry("with a block that pads the live bytes to the length", uint32(6),
 			[]uint64(nil)),
+	)
+})
+
+var _ = Describe("RewrittenLength", func() {
+	// Segment 2 of key 5 holds 24 bytes in blocks of 8.
+	DescribeTable("Should return the length of the file once live bytes are left",
+		func(
+			live, want int,
+			edit func(d *draft),
+			change func(c *state.Config),
+		) {
+			cfg := encoding(&appended{}, 8)
+			change(&cfg)
+			s := MustSucceed(state.Open(cfg, sample(edit)))
+			run(s)
+			seg := segments(s.Channel(5))[0]
+			Expect(seg.ID).To(Equal(uint64(2)))
+			Expect(s.RewrittenLength(&seg, int64(live))).To(Equal(int64(want)))
+		},
+		Entry("of a copy with whole blocks", 16, 16, noDraft, noConfig),
+		Entry("of a copy that pads its last block", 3, 8, noDraft, noConfig),
+		Entry("when the padded copy frees nothing", 17, 24, noDraft, noConfig),
+		Entry("when the copy frees no more than the threshold", 16, 24, noDraft,
+			func(c *state.Config) { c.Threshold = 0.5 }),
+		Entry("with no threshold", 8, 24, noDraft,
+			func(c *state.Config) { c.Threshold = 0 }),
+		Entry("of format version 2", 8, 24,
+			func(d *draft) { d.five[0].Version = 2 }, noConfig),
 	)
 })
 
@@ -342,7 +374,7 @@ var _ = Describe("Encode and Keep", func() {
 			"entry", func() {
 			id := MustSucceed(s.NewID())
 			done := make(chan error, 1)
-			go func() { done <- s.Encode(encodeTwo(id)) }()
+			go func() { done <- s.Encode(5, encodeTwo(id)) }()
 			Eventually(a.replaceEntries).Should(HaveLen(1))
 			records := a.replaceEntries()[0]
 			Expect(records).To(Equal([]log.Record{createV2(id, 5, 7), encodeTwo(id)}))
@@ -362,7 +394,7 @@ var _ = Describe("Encode and Keep", func() {
 				Expect(a.durable([]log.Record{sealThree, cutThree})).To(Succeed())
 				Expect(candidates(s)).To(Equal([]uint64{2, 3}))
 				id := MustSucceed(s.NewID())
-				Expect(s.Encode(replaceThree(func(r *log.Replace) { r.New = id }))).
+				Expect(s.Encode(6, replaceThree(func(r *log.Replace) { r.New = id }))).
 					To(SatisfyAll(
 						Not(MatchError(state.ErrStale)),
 						MatchError(ContainSubstring("replace of segment 3 by "+
@@ -426,7 +458,7 @@ var _ = Describe("Encode and Keep", func() {
 		It("Should refuse a Keep while an Encode is in flight", func() {
 			seg, id := tried(), MustSucceed(s.NewID())
 			done := make(chan error, 1)
-			go func() { done <- s.Encode(encodeTwo(id)) }()
+			go func() { done <- s.Encode(5, encodeTwo(id)) }()
 			Eventually(a.replaceEntries).Should(HaveLen(1))
 			Expect(s.Keep(seg)).To(SatisfyAll(
 				Not(MatchError(state.ErrStale)),

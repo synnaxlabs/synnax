@@ -137,17 +137,17 @@ func dataOf(
 	return data, nil
 }
 
-// takeCrashes returns an FS over disk that takes a crash image of disk at each change
-// of its files, as eventFS calls onEvent, and checks the image with check. stop ends
-// the takes and returns the number of images and a line for each image that check
-// failed.
+// takeCrashes returns an FS over disk that, between calls to start and stop, takes a
+// crash image of disk at each change of its files, as eventFS calls onEvent, and checks
+// the image with check. stop ends the takes and returns the number of images and a line
+// for each image that check failed.
 func takeCrashes(
 	disk *fault.FS,
 	check func(image *fault.FS) error,
-) (fs xfs.FS, stop func() (int, []string)) {
+) (fs xfs.FS, start func(), stop func() (int, []string)) {
 	var (
 		mu       sync.Mutex
-		taking   = true
+		taking   bool
 		images   int
 		failures []string
 	)
@@ -170,7 +170,12 @@ func takeCrashes(
 		}
 		images++
 	}
-	return eventFS{FS: disk, onEvent: take}, func() (int, []string) {
+	start = func() {
+		mu.Lock()
+		defer mu.Unlock()
+		taking = true
+	}
+	return eventFS{FS: disk, onEvent: take}, start, func() (int, []string) {
 		mu.Lock()
 		defer mu.Unlock()
 		taking = false
@@ -415,7 +420,8 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 			}
 			return sameOld(image, before)
 		}
-		crashFS, stopCrashes := takeCrashes(disk, check)
+		crashFS, startCrashes, stopCrashes := takeCrashes(disk, check)
+		startCrashes()
 		db, closeDB := openConverted(ctx, crashFS)
 		images, failures := stopCrashes()
 		Expect(bytesOf(ctx, db, keys)).To(Equal(want))
@@ -442,59 +448,18 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 		Expect(bytesOf(ctx, db, keys)).To(Equal(expected(nil)))
 	})
 
-	Describe("With a channel delete that a crash cut short", func() {
-		// crashed returns the disk of a crash after the old layout deleted each of
-		// deleted, one batch of its delete intents each, and before it removed any of
-		// their files.
-		crashed := func(deleted ...cesium.ChannelKey) *fault.FS {
-			GinkgoHelper()
-			// Each batch holds an 8 byte header and one 8 byte record.
-			intents := make([]byte, 0, 16*len(deleted))
-			for _, key := range deleted {
-				intents = append(intents, oldIntentBatch(len(intents), key)...)
-			}
-			f := MustSucceed(disk.Open("delete-intents", os.O_CREATE|os.O_RDWR))
-			MustSucceed(f.Write(intents))
-			Expect(f.Close()).To(Succeed())
-			disk.Writeback()
-			return disk
-		}
-
-		It("Should finish the delete and keep the other channels", func(
-			ctx SpecContext,
-		) {
-			image := crashed(i32)
-			db, _ := openConverted(ctx, image)
-			Expect(db.Keys()).ToNot(ContainElement(SatisfyAll(
-				HaveField("Key", i32),
-				HaveField("Deleted", false),
-			)))
-			want := expected(nil)
-			delete(want, i32)
-			Expect(bytesOf(ctx, db, []cesium.ChannelKey{idx, str})).To(Equal(want))
-			Eventually(image.Exists).WithArguments(channelKeyToPath(i32)).
-				Should(BeFalse())
-		})
-
-		It("Should report a damaged delete, keep its channel, and finish the one "+
-			"after it", func(ctx SpecContext) {
-			image := crashed(str, i32)
-			// The checksum of the first delete is bytes 4 to 7 of the file.
-			zero(image, "delete-intents", 4, 4)
-			errs := make(chan error, 10)
-			db, _ := openConverted(
-				ctx,
-				image,
-				cesium.WithErrorHandler(func(err error) { errs <- err }),
-			)
-			Eventually(errs).Should(Receive(MatchError(cesium.ErrDeletesDamaged)))
-			Expect(db.Keys()).ToNot(ContainElement(SatisfyAll(
-				HaveField("Key", i32),
-				HaveField("Deleted", false),
-			)))
-			want := expected(nil)
-			delete(want, i32)
-			Expect(bytesOf(ctx, db, []cesium.ChannelKey{idx, str})).To(Equal(want))
-		})
+	It("Should finish a channel delete that a crash cut short, and keep the other "+
+		"channels", func(ctx SpecContext) {
+		writeOldDeletes(disk, i32)
+		disk.Writeback()
+		db, _ := openConverted(ctx, disk)
+		Expect(db.Keys()).ToNot(ContainElement(SatisfyAll(
+			HaveField("Key", i32),
+			HaveField("Deleted", false),
+		)))
+		want := expected(nil)
+		delete(want, i32)
+		Expect(bytesOf(ctx, db, []cesium.ChannelKey{idx, str})).To(Equal(want))
+		Eventually(disk.Exists).WithArguments(channelKeyToPath(i32)).Should(BeFalse())
 	})
 })

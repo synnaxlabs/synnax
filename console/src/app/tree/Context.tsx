@@ -19,6 +19,7 @@ import { Kafka } from "@/feature/kafka";
 import { LabJack } from "@/feature/labjack";
 import { LinePlot } from "@/feature/lineplot";
 import { Log } from "@/feature/log";
+import { Logix } from "@/feature/logix";
 import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
@@ -52,6 +53,7 @@ const GROUP_MEMBERS: Group.Member[] = [
   Sift.GROUP_MEMBER,
   HTTP.GROUP_MEMBER,
   LabJack.GROUP_MEMBER,
+  Logix.GROUP_MEMBER,
   Modbus.GROUP_MEMBER,
   TCP.GROUP_MEMBER,
   Serial.GROUP_MEMBER,
@@ -80,6 +82,7 @@ const TREE_ITEMS: Tree.Items = {
   ...EtherCAT.Master.TREE_ITEMS,
   ...EtherCAT.Slave.TREE_ITEMS,
   ...LabJack.TREE_ITEMS,
+  ...Logix.TREE_ITEMS,
   ...Modbus.TREE_ITEMS,
   ...TCP.TREE_ITEMS,
   ...Serial.TREE_ITEMS,

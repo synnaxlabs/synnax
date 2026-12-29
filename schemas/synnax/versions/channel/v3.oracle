@@ -9,6 +9,8 @@
 
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/node/v0"
+import "schemas/synnax/versions/project/v4"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/filter/v0"
 import "schemas/x/versions/telem/v0"
 
@@ -51,6 +53,9 @@ Channel struct {
     }
     group       group.Key?     {
         @doc value "is the group the channel sits in, if any."
+    }
+    project     project.Key?   {
+        @doc value "is the project that holds the channel. Absent when global."
     }
 
     @doc value     """
@@ -107,6 +112,16 @@ Where filter Channel {
             matches channels that a record reads or writes through a stored link, or
             channels with no such link when false. Records the caller cannot retrieve
             count.
+        """
+    }
+    projects    project.Key[]        {
+        @doc value "matches the channels in any of the given projects."
+    }
+    devices     resource.ID[]        {
+        @doc value """
+            matches the channels that tasks read or write on any of the given devices.
+            Tasks the caller cannot retrieve count. A device the caller cannot retrieve
+            matches no channel.
         """
     }
 

@@ -69,15 +69,7 @@ var _ = Describe("Service", func() {
 			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
 		}))
 		rackKey = rackSvc.EmbeddedKey
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			Group:   groups,
-		}))
+		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
 		chassisSvc = MustOpen(chassis.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
@@ -92,7 +84,7 @@ var _ = Describe("Service", func() {
 	newDevice := func() device.Device {
 		return device.Device{
 			Rack:         rackKey,
-			Name:         "PXI-6255",
+			Name:         "PXI-6255 " + uuid.New().String(),
 			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
@@ -121,7 +113,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		c := chassis.Chassis{
 			Rack:         rackKey,
-			Name:         "PXIe-1071",
+			Name:         "PXIe-1071 " + uuid.New().String(),
 			ResourceName: uuid.New().String(),
 			Model:        "PXIe-1071",
 		}

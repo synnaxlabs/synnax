@@ -41,7 +41,7 @@ type entry struct {
 
 // tableAt returns the stream offset of the first entry of a version 2 segment with nRaw
 // raw stamps.
-func tableAt(nRaw uint32) int64 { return (stampSize*int64(nRaw) + 15) &^ 15 }
+func tableAt(nRaw uint32) int64 { return (StampSize*int64(nRaw) + 15) &^ 15 }
 
 // fenceCount returns the number of blocks in which one of the n entries from stream
 // offset at starts.
@@ -230,13 +230,13 @@ func (e *Encoder) Add(p []byte) error {
 	if !e.fits {
 		return nil
 	}
-	if len(p)%stampSize != 0 {
+	if len(p)%StampSize != 0 {
 		return errors.Newf(
 			"add of %d bytes, which hold no whole number of stamps",
 			len(p),
 		)
 	}
-	for i := 0; i < len(p); i += stampSize {
+	for i := 0; i < len(p); i += StampSize {
 		x := int64(binary.LittleEndian.Uint64(p[i:]))
 		if e.samples > 0 && x <= e.last {
 			if e.second {
@@ -276,7 +276,7 @@ func (e *Encoder) Rewind() (bool, error) {
 		return false, nil
 	}
 	if e.split.nRaw%2 != 0 {
-		e.buf = append(e.buf, zeroBlock[:stampSize]...)
+		e.buf = append(e.buf, zeroBlock[:StampSize]...)
 	}
 	if err := e.flush(1); err != nil {
 		return false, err

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { bus, icd } from "@synnaxlabs/client";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { deep, type record } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import type { z } from "zod";
@@ -38,7 +38,7 @@ export type WriteSchemas<
 const TARGETS = deep.path<{ config: { targets: bus.WriteTarget[] } }>().config.targets;
 
 const useRedeployTooltip = () => {
-  const targets = PForm.useFieldValue(TARGETS);
+  const targets = Form.useFieldValue(TARGETS);
   return ICD.useRedeployTooltip(
     targets.map(({ icd }) => icd),
     { deploysDevice: true },

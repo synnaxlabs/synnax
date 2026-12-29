@@ -14,24 +14,6 @@ package v0
 import "github.com/synnaxlabs/x/patch"
 
 // Patch applies the path action at c, which is not done, to the value.
-func (n *Named) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "name":
-		return patch.Value(&n.Name, c.Next())
-	case "light":
-		return patch.Value(&n.Light, c.Next())
-	case "dark":
-		return patch.OptionalValue(&n.Dark, c.Next())
-	case "group":
-		return patch.OptionalValue(&n.Group, c.Next())
-	case "position":
-		return patch.OptionalValue(&n.Position, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (r *Ref) Patch(c patch.Cursor) error {
 	switch v := r.Variant.(type) {
 	case NamedRef:

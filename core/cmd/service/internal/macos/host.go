@@ -158,12 +158,12 @@ func (h Host) Install(out io.Writer, binary string) error {
 	if err := h.link(out, binary); err != nil {
 		return err
 	}
-	return h.Update()
+	return h.Configure()
 }
 
-// Update makes the job files of the service match this version of the Core. launchd
+// Configure makes the job files of the service match this version of the Core. launchd
 // reads the one of the Core at the next start of the service.
-func (h Host) Update() error {
+func (h Host) Configure() error {
 	if _, err := h.writeJob(coreLabel, h.coreJob()); err != nil {
 		return err
 	}
@@ -215,6 +215,9 @@ func (h Host) removeCore(ctx context.Context, out io.Writer, tool manager.Tool) 
 		return err
 	}
 	if err := h.removeUpdate(); err != nil {
+		return err
+	}
+	if err := installation.RemoveMove(h.StateDir()); err != nil {
 		return err
 	}
 	if err := tool.Remove(ctx, out); err != nil {

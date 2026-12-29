@@ -34,6 +34,7 @@ import {
   createIdentifier,
   createMaster,
   createPDOs,
+  createRackSlaveFactory,
   createReachedStatus,
   createRepeatedNamePDOs,
   createSettingsDescription,
@@ -43,6 +44,12 @@ import {
   STRAIN_ENTRY,
   STRAIN_SAMPLE_ENTRY,
 } from "@/feature/ethercat/testutil";
+import {
+  createScale,
+  expectRawChannel,
+  pickScale,
+  saveRawReading,
+} from "@/platform/scale/testutil";
 import {
   awaitEditableForm,
   awaitTare,
@@ -67,20 +74,7 @@ import {
 
 const client = createTestClient();
 
-const masters = new Map<rack.Key, Promise<ethercat.master.Master>>();
-
-/** Creates a slave at the end of the bus of the one master of the rack. */
-const createRackSlave = async (
-  rackKey: rack.Key,
-  overrides: Partial<ethercat.slave.New> = {},
-): Promise<ethercat.slave.Slave> => {
-  let master = masters.get(rackKey);
-  if (master == null) {
-    master = createMaster(client, rackKey);
-    masters.set(rackKey, master);
-  }
-  return await createBusSlave(client, await master, overrides);
-};
+const createRackSlave = createRackSlaveFactory(client);
 
 await preloadForms(EtherCAT.Task.FORMS);
 
@@ -102,7 +96,10 @@ const ZERO_DRAFT: task.New<EtherCAT.Task.ReadSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<EtherCAT.Task.ReadSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, EtherCAT.Task.READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, EtherCAT.Task.READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 // The form renders read-only until the update grant lands, and a preview field renders
 // no input, so wait for it to become editable before querying fields.
@@ -158,7 +155,7 @@ const THREE_INPUTS: ethercat.slave.InputEntry[] = [
   { name: "Overrange", index: 0x6000, subIndex: 3, bitLength: 8, dataType: "uint8" },
 ].map((entry) => ({ ...entry, pdoIndex: 0x1a00 }));
 
-const LINEAR = { type: "linear", slope: 2, offset: 0 } as const;
+const SCALE = await createScale(client);
 
 const createStrainSlave = async () =>
   await createRackSlave(testRack.key, {
@@ -332,19 +329,37 @@ describe("Read", () => {
       channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY)],
     });
     fireEvent.click(await screen.findByRole("option", { name: /0x6000:01/ }));
-    expect(await screen.findByText("Scale", { selector: "label" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /None/ }));
-    fireEvent.click(await screen.findByRole("option", { name: /Linear/ }));
-    expect(await screen.findByText("Slope")).toBeTruthy();
+    await pickScale(SCALE.name);
     await waitFor(async () => {
       const saved = await client.tasks.retrieve({
         key: draft.key,
         schemas: EtherCAT.Task.READ_SCHEMAS,
       });
-      expect(saved.config.channels[0]).toMatchObject({
-        scale: { type: "linear", slope: 1, offset: 0 },
-      });
+      expect(saved.config.channels[0]).toMatchObject({ scale: SCALE.key });
     });
+  });
+
+  it("should save the raw readings of an entry beside its scaled values", async () => {
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: createPDOs(),
+    });
+    const entry = EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY);
+    const { container, draft } = await renderRead({
+      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
+      channels: [{ ...entry, scale: SCALE.key }],
+    });
+    fireEvent.click(await screen.findByRole("option", { name: /0x6000:01/ }));
+    await saveRawReading();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      EtherCAT.Task.READ_SCHEMAS,
+    );
+    const [input] = config.channels;
+    if (input.type !== "entry") throw new Error("expected an entry");
+    await expectRawChannel(client, input);
   });
 
   it("should calibrate a picked entry that the Driver calibrates", async () => {
@@ -504,7 +519,9 @@ describe("Read", () => {
     expect(
       screen.getByText("Switch it to Synnax before you use it in a task."),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Switch to Synnax" })).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Switch to Synnax" }),
+    ).toBeTruthy();
   });
 
   it("should ask to connect a slave that DewesoftX sets up before the switch", async () => {
@@ -842,7 +859,9 @@ describe("Read", () => {
       expect(
         await screen.findByText("Only DewesoftX can use this device"),
       ).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Switch to Synnax" })).toBeTruthy();
+      expect(
+        await screen.findByRole("button", { name: "Switch to Synnax" }),
+      ).toBeTruthy();
     });
 
     it("should say who sets up the slave in an empty picker", async () => {
@@ -1788,7 +1807,7 @@ describe("Read", () => {
 
     const second = await renderRead({
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [{ ...raw, scale: { type: "linear", slope: 2, offset: 0 } }],
+      channels: [{ ...raw, scale: SCALE.key }],
     });
     const scaledTask = await deployAndAwaitTask(
       client,
@@ -1814,7 +1833,10 @@ describe("Read", () => {
     ]);
   });
 
-  it("should give a calibrated scaled channel its own channel and name", async () => {
+  it.each([
+    ["a calibrated scaled channel", true, "calibrated"],
+    ["an uncalibrated scaled channel", false, "uncalibrated"],
+  ])("should give %s its own channel and name", async (_, second, suffix) => {
     const identifier = createIdentifier();
     const slave = await createRackSlave(testRack.key, {
       identifier,
@@ -1822,7 +1844,7 @@ describe("Read", () => {
     });
     const scaled = (calibrated: boolean): ethercat.EntryReadChannel => ({
       ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
-      scale: { type: "linear", slope: 2, offset: 0 },
+      scale: SCALE.key,
       calibrated,
     });
     const deploy = async (ch: ethercat.EntryReadChannel) => {
@@ -1839,21 +1861,20 @@ describe("Read", () => {
       unmount();
       return deployed.config.channels[0].channel;
     };
-    const rawKey = await deploy(scaled(false));
-    const calibratedKey = await deploy(scaled(true));
-    expect(calibratedKey).not.toBe(rawKey);
-    const [raw, calibrated] = await client.channels.retrieve([rawKey, calibratedKey]);
-    expect(raw.name).toBe(`${identifier}_Status_scaled`);
-    expect(calibrated.name).toBe(`${identifier}_Status_scaled_calibrated`);
+    const firstKey = await deploy(scaled(!second));
+    const secondKey = await deploy(scaled(second));
+    expect(secondKey).not.toBe(firstKey);
+    const channels = await client.channels.retrieve([firstKey, secondKey]);
+    expect(channels.map(({ name }) => name)).toEqual([
+      `${identifier}_Status_scaled`,
+      `${identifier}_Status_scaled_${suffix}`,
+    ]);
     const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
+    const samplesOf = (calibrated: boolean): ethercat.slave.Samples =>
+      calibrated ? "calibrated_scaled" : "scaled";
     expect(updated.readBindings).toEqual([
-      { index: 0x6000, subIndex: 1, samples: "scaled", channel: rawKey },
-      {
-        index: 0x6000,
-        subIndex: 1,
-        samples: "calibrated_scaled",
-        channel: calibratedKey,
-      },
+      { index: 0x6000, subIndex: 1, samples: samplesOf(!second), channel: firstKey },
+      { index: 0x6000, subIndex: 1, samples: samplesOf(second), channel: secondKey },
     ]);
   });
 
@@ -1896,11 +1917,11 @@ describe("Read", () => {
     };
 
     it("should reject it for a scaled channel when the raw channel holds it", async () => {
-      await expectSecondDeployRejected({}, { scale: LINEAR });
+      await expectSecondDeployRejected({}, { scale: SCALE.key });
     });
 
     it("should reject it for a raw channel when the scaled channel holds it", async () => {
-      await expectSecondDeployRejected({ scale: LINEAR }, {});
+      await expectSecondDeployRejected({ scale: SCALE.key }, {});
     });
   });
 
@@ -2007,7 +2028,7 @@ describe("Read", () => {
         {
           ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
           name,
-          scale: LINEAR,
+          scale: SCALE.key,
         },
       ],
     });
@@ -2031,7 +2052,7 @@ describe("Read", () => {
       channels: [
         {
           ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
-          scale: LINEAR,
+          scale: SCALE.key,
         },
       ],
     };
@@ -2189,7 +2210,7 @@ describe("Read", () => {
         (
           await deployRead({
             ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-            channels: [{ ...statusChannel(dataType), scale: LINEAR }],
+            channels: [{ ...statusChannel(dataType), scale: SCALE.key }],
           })
         ).config.channels[0].channel;
       const first = await deployScaled("uint16");
@@ -2205,7 +2226,7 @@ describe("Read", () => {
       const name = uniqueName("ecat_pressure");
       const deployed = await deployRead({
         ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-        channels: [{ ...statusChannel("int16", name), scale: LINEAR }],
+        channels: [{ ...statusChannel("int16", name), scale: SCALE.key }],
       });
       const key = deployed.config.channels[0].channel;
       expect((await client.channels.retrieve(key)).name).toBe(name);

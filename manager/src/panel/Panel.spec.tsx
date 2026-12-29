@@ -7,15 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Core } from "@/core";
 import { Native } from "@/native";
-import { pretend, pretendSnapshot, pretendUpdate } from "@/native/testutil";
+import {
+  pretend,
+  pretendMove,
+  pretendSnapshot,
+  pretendUpdate,
+} from "@/native/testutil";
 import { Panel } from "@/panel";
 
-const renderPanel = (snapshot: Core.Snapshot) => {
+const renderPanel = (
+  snapshot: Core.Snapshot,
+  platform: Native.Bridge["platform"] = "macos",
+) => {
   const spies = {
     change: vi.fn(),
     check: vi.fn(),
@@ -25,7 +33,7 @@ const renderPanel = (snapshot: Core.Snapshot) => {
     openWindow: vi.fn(),
   };
   render(
-    <Native.Provider bridge={pretend(snapshot, spies)}>
+    <Native.Provider bridge={pretend(snapshot, { ...spies, platform })}>
       <Panel />
     </Native.Provider>,
   );
@@ -44,34 +52,56 @@ describe("Panel", () => {
       "running",
       [
         "Open Console",
-        "Restart Core…",
-        "Stop Core…",
-        "Open Synnax Core",
-        "Hide this iconCore keeps running",
+        "Restart Core",
+        "Stop Core",
+        "Open Core Manager",
+        "Remove from Menu Bar",
       ],
     ],
-    ["starting", ["Open Synnax Core", "Hide this icon"]],
-    ["stopping", ["Open Synnax Core", "Hide this icon"]],
-    ["updating", ["Open Synnax Core", "Hide this icon"]],
-    ["held", ["Start Core", "Open Synnax Core", "Hide this icon"]],
-    ["stopped", ["Start Core", "Open Synnax Core", "Hide this icon"]],
-    ["crashed", ["Start Core", "Open Synnax Core", "Hide this icon"]],
+    ["starting", ["Open Core Manager", "Remove from Menu Bar"]],
+    ["stopping", ["Open Core Manager", "Remove from Menu Bar"]],
+    ["updating", ["Open Core Manager", "Remove from Menu Bar"]],
+    ["moving", ["Open Core Manager", "Remove from Menu Bar"]],
+    ["held", ["Start Core", "Open Core Manager", "Remove from Menu Bar"]],
+    ["stopped", ["Start Core", "Open Core Manager", "Remove from Menu Bar"]],
+    ["crashed", ["Start Core", "Open Core Manager", "Remove from Menu Bar"]],
     [
       "failed",
-      ["Try again", "See how to fix it", "Open Synnax Core", "Hide this icon"],
+      ["Try again", "See how to fix it", "Open Core Manager", "Remove from Menu Bar"],
     ],
-    ["unknown", ["Open Console", "Check again", "Open Synnax Core", "Hide this icon"]],
+    [
+      "unknown",
+      ["Open Console", "Check again", "Open Core Manager", "Remove from Menu Bar"],
+    ],
   ])("should offer what fits a Core that is %s", (condition, names) => {
     renderPanel(pretendSnapshot(condition));
     expect(itemNames()).toEqual(names);
   });
 
-  it("should show the address, what records, and for how long", () => {
-    renderPanel(pretendSnapshot());
+  it("should show the version, the address, what records, and for how long", () => {
+    renderPanel(pretendSnapshot("running", { state: { version: "0.63.2" } }));
+    expect(screen.getByText("Synnax Core 0.63.2")).toBeTruthy();
     expect(screen.getByText("test-cell-2:9090")).toBeTruthy();
     expect(screen.getByText("Tank pressures")).toBeTruthy();
     expect(screen.getByText("Valve control")).toBeTruthy();
     expect(screen.getByText("1d 3h")).toBeTruthy();
+  });
+
+  it("should say that a full disk saves nothing, and what to do", () => {
+    renderPanel(pretendSnapshot("running", { state: { diskFull: true } }));
+    expect(screen.getByText("Data is not being saved")).toBeTruthy();
+    expect(screen.queryByText("Running")).toBeNull();
+    expect(screen.getByText(/^The disk that holds/).textContent).toContain(
+      "The disk that holds /Library/Application Support/synnax-core/data is full.",
+    );
+    const items = within(screen.getByRole("list", { name: "Not being saved" }))
+      .getAllByRole("listitem")
+      .map(({ textContent }) => textContent);
+    expect(items).toEqual([
+      "Tank pressuresNot saved",
+      "Load cellsNot saved",
+      "Valve controlNot saved",
+    ]);
   });
 
   it("should say when nothing records", () => {
@@ -97,24 +127,32 @@ describe("Panel", () => {
     expect(change).not.toHaveBeenCalled();
   });
 
-  it("should mark a stop and a restart as an administrator's", () => {
-    renderPanel(pretendSnapshot());
-    const locked = screen
-      .getAllByLabelText("Needs an administrator")
-      .map((lock) => lock.closest("button")?.textContent);
-    expect(locked).toEqual(["Restart Core…", "Stop Core…"]);
+  it("should name the place of the icon as Windows does", () => {
+    const { hideIcon } = renderPanel(pretendSnapshot(), "windows");
+    fireEvent.click(item("Remove from system tray"));
+    expect(hideIcon).toHaveBeenCalledOnce();
+  });
+
+  it("should not mark an item that only opens a question", () => {
+    renderPanel(pretendSnapshot(), "windows");
+    expect(screen.queryByLabelText("Needs an administrator")).toBeNull();
   });
 
   it("should start a stopped Core at once, with no administrator", () => {
-    const { change } = renderPanel(pretendSnapshot("stopped"));
+    const { change } = renderPanel(pretendSnapshot("stopped"), "windows");
     expect(screen.queryByLabelText("Needs an administrator")).toBeNull();
     fireEvent.click(item("Start Core"));
     expect(change).toHaveBeenCalledExactlyOnceWith({ type: "start" });
   });
 
-  it("should mark the start of a Core on hold as an administrator's", () => {
+  it("should mark the start of a Core on hold on Windows only", () => {
     renderPanel(pretendSnapshot("held"));
-    expect(screen.getByLabelText("Needs an administrator")).toBeTruthy();
+    expect(screen.queryByLabelText("Needs an administrator")).toBeNull();
+    cleanup();
+    renderPanel(pretendSnapshot("held"), "windows");
+    expect(
+      within(item(/Start Core/)).getByLabelText("Needs an administrator"),
+    ).toBeTruthy();
   });
 
   it("should open the window with the fix for a Core that cannot start", () => {
@@ -133,6 +171,15 @@ describe("Panel", () => {
     fireEvent.click(item("Finish setup"));
     expect(openWindow).toHaveBeenCalledExactlyOnceWith();
     expect(closePanel).toHaveBeenCalledOnce();
+  });
+
+  it("should offer to finish the setup under a full disk", () => {
+    const state = { diskFull: true, setup: { username: "synnax" } };
+    renderPanel(pretendSnapshot("running", { state }));
+    expect(screen.getByText("Data is not being saved")).toBeTruthy();
+    expect(screen.getByText(/^The disk that holds/)).toBeTruthy();
+    expect(screen.queryByText("One step left: finish the setup")).toBeNull();
+    expect(item("Finish setup")).toBeTruthy();
   });
 
   it("should offer no second change while one waits", () => {
@@ -160,10 +207,18 @@ describe("Panel", () => {
       const { change, openWindow } = renderPanel(
         pretendSnapshot("running", { snapshot: { latest: "0.64.0" } }),
       );
-      expect(itemNames().slice(0, 2)).toEqual(["Open Console", "Update to 0.64.0…"]);
-      fireEvent.click(item("Update to 0.64.0…"));
+      expect(itemNames().slice(0, 2)).toEqual(["Open Console", "Update to 0.64.0"]);
+      fireEvent.click(item("Update to 0.64.0"));
       expect(openWindow).toHaveBeenCalledExactlyOnceWith("update");
       expect(change).not.toHaveBeenCalled();
+    });
+
+    it("should not offer a version that the Core refuses", () => {
+      const update = pretendUpdate({ phase: "failed", refused: true });
+      const snapshot = { latest: "0.64.0", refused: "0.64.0", update };
+      renderPanel(pretendSnapshot("running", { snapshot }));
+      expect(screen.getByText("Failed to update to 0.64.0")).toBeTruthy();
+      expect(screen.queryByText(/^Update to/)).toBeNull();
     });
 
     it("should cancel an update that waits, and offer no second one", () => {
@@ -171,9 +226,13 @@ describe("Panel", () => {
         pretendSnapshot("running", {
           snapshot: { latest: "0.65.0", update: pretendUpdate({ phase: "waiting" }) },
         }),
+        "windows",
       );
       expect(screen.queryByText(/Update to/)).toBeNull();
-      fireEvent.click(item(/^Cancel update to 0\.64\.0…/));
+      const cancel = item(/^Cancel update to 0\.64\.0/);
+      expect(cancel.textContent).not.toContain("…");
+      expect(within(cancel).getByLabelText("Needs an administrator")).toBeTruthy();
+      fireEvent.click(cancel);
       expect(change).toHaveBeenCalledExactlyOnceWith({ type: "cancel_update" });
     });
 
@@ -193,6 +252,36 @@ describe("Panel", () => {
     });
   });
 
+  describe("a move of the data", () => {
+    it("should show how far it is while the Core works, and allow no restart", () => {
+      renderPanel(pretendSnapshot("running", { snapshot: { move: pretendMove() } }));
+      expect(screen.getByText("Running")).toBeTruthy();
+      expect(screen.getByText(/^12 GB of 48 GB copied/)).toBeTruthy();
+      expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("25");
+      expect(item("Restart Core").getAttribute("aria-disabled")).toBe("true");
+      expect(item("Stop Core").getAttribute("aria-disabled")).not.toBe("true");
+    });
+
+    it("should offer to start a Core that stopped during the copy", () => {
+      renderPanel(pretendSnapshot("stopped", { snapshot: { move: pretendMove() } }));
+      expect(item("Start Core").getAttribute("aria-disabled")).not.toBe("true");
+      expect(screen.getByText(/^12 GB of 48 GB copied/)).toBeTruthy();
+    });
+
+    it("should say that it failed, with no detail, and nothing once it is done", () => {
+      const withMove = (phase: "failed" | "done"): Core.Snapshot =>
+        pretendSnapshot("running", {
+          snapshot: { move: pretendMove({ phase, error: "raw" }) },
+        });
+      renderPanel(withMove("failed"));
+      expect(screen.getByText("Failed to move the data")).toBeTruthy();
+      expect(screen.queryByText(/raw/i)).toBeNull();
+      cleanup();
+      renderPanel(withMove("done"));
+      expect(screen.queryByText(/data/i)).toBeNull();
+    });
+  });
+
   it("should start with no item in focus each time that it opens", () => {
     renderPanel(pretendSnapshot());
     const menu = screen.getByRole("menu");
@@ -205,11 +294,11 @@ describe("Panel", () => {
 
   it("should move through its items with the arrow keys, and close on Escape", () => {
     const { closePanel } = renderPanel(pretendSnapshot("stopped"));
-    const panel = screen.getByRole("menu", { name: "Synnax Core: Stopped" });
+    const panel = screen.getByRole("menu", { name: "Synnax Core Manager: Stopped" });
     fireEvent.keyDown(panel, { key: "ArrowDown" });
     expect(document.activeElement).toBe(item("Start Core"));
     fireEvent.keyDown(panel, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(item("Open Synnax Core"));
+    expect(document.activeElement).toBe(item("Open Core Manager"));
     fireEvent.keyDown(panel, { key: "Escape" });
     expect(closePanel).toHaveBeenCalledOnce();
   });

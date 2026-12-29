@@ -19,6 +19,7 @@ import {
   type Handlers,
 } from "@/color/actions.gen";
 import type { Named } from "@/color/types.gen";
+import { project } from "@/project";
 
 // The part of a named color that path actions edit. It checks shape, not validity: the
 // Core validates, and a form holds an invalid value unsent while the cache shows it.
@@ -30,6 +31,7 @@ const documentZ = z
     dark: color.colorZ.nullish(),
     group: zod.nullToUndefined(z.string()),
     position: zod.nullToUndefined(z.string()),
+    project: zod.nullToUndefined(project.keyZ),
   })
   .strict();
 
@@ -41,6 +43,7 @@ const applyPath = (state: Draft<Named>, action: patch.Action): HandlerResult => 
     ...(state.dark != null ? { dark: [...state.dark] } : {}),
     ...(state.group != null ? { group: state.group } : {}),
     ...(state.position != null ? { position: state.position } : {}),
+    ...(state.project != null ? { project: state.project } : {}),
   };
   const inverse = patch.apply(doc, action);
   if (inverse.length === 0) return actions.NO_OP_RESULT;
@@ -50,6 +53,7 @@ const applyPath = (state: Draft<Named>, action: patch.Action): HandlerResult => 
   else if (path[0] === "light") state.light = next.light;
   else if (path[0] === "group") state.group = next.group;
   else if (path[0] === "position") state.position = next.position;
+  else if (path[0] === "project") state.project = next.project;
   else state.dark = next.dark ?? undefined;
   return { inverse, targets: [path.join(".")] };
 };
@@ -64,7 +68,7 @@ const handlers: Handlers = {
 
 /**
  * Applies actions to a named color in order. Path actions edit only its name, light
- * value, dark value, group, and position.
+ * value, dark value, group, position, and project.
  * @throws {Error} if the named color cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

@@ -19,7 +19,7 @@ import (
 
 	device "github.com/synnaxlabs/synnax/pkg/service/labjack/device/versions/v0"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
-	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -72,8 +72,11 @@ type AnalogReadChannel struct {
 	// NegChan is the AIN port of the negative input for a differential reading on T7
 	// devices. When absent, the channel reads against ground.
 	NegChan *uint16 `json:"neg_chan,omitzero" msgpack:"neg_chan,omitempty"`
-	// Scale is the scale applied to raw samples after acquisition.
-	Scale taskv2.Scale `json:"scale" msgpack:"scale"`
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+	// Raw says where the task saves the readings, if it does.
+	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
 }
 
 func (AnalogReadChannel) isReadChannelVariant() {}
@@ -82,7 +85,6 @@ func (AnalogReadChannel) isReadChannelVariant() {}
 func (a *AnalogReadChannel) SetDefaults() {
 	a.Port = "AIN0"
 	a.Range = 10
-	a.Scale.Variant = taskv2.NoneScale{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -94,7 +96,6 @@ func (a AnalogReadChannel) Validate() error {
 	if a.NegChan != nil {
 		v.LessThanEq("neg_chan", *a.NegChan, 127)
 	}
-	v.Exec(func() error { return validate.PathedError(a.Scale.Validate(), "scale") })
 	return v.Error()
 }
 
@@ -129,8 +130,11 @@ type ThermocoupleReadChannel struct {
 	CJCOffset float64 `json:"cjc_offset" msgpack:"cjc_offset"`
 	// Units are the units of the temperature measurement.
 	Units TemperatureUnits `json:"units" msgpack:"units"`
-	// Scale is the scale applied to raw samples after acquisition.
-	Scale taskv2.Scale `json:"scale" msgpack:"scale"`
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+	// Raw says where the task saves the readings, if it does.
+	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
 }
 
 func (ThermocoupleReadChannel) isReadChannelVariant() {}
@@ -142,7 +146,6 @@ func (t *ThermocoupleReadChannel) SetDefaults() {
 	t.CJCSource = "TEMPERATURE_DEVICE_K"
 	t.CJCSlope = 1
 	t.Units = TemperatureUnitsKelvin
-	t.Scale.Variant = taskv2.NoneScale{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -154,7 +157,6 @@ func (t ThermocoupleReadChannel) Validate() error {
 	if t.NegChan != nil {
 		v.LessThanEq("neg_chan", *t.NegChan, 127)
 	}
-	v.Exec(func() error { return validate.PathedError(t.Scale.Validate(), "scale") })
 	return v.Error()
 }
 
@@ -309,34 +311,176 @@ func (u *ReadChannel) SetBase(base BaseReadChannel) {
 // BaseWriteChannel carries the fields every LabJack write channel shares.
 type BaseWriteChannel = v3.BaseWriteChannel
 
-// WriteChannel is a single LabJack write channel. The type field selects the output
-// mode.
-type WriteChannel = v3.WriteChannel
-
-// WriteChannelVariant is implemented by every WriteChannel variant.
-type WriteChannelVariant = v3.WriteChannelVariant
-
 // WriteChannelType is the "type" value that selects a variant of WriteChannel.
-type WriteChannelType = v3.WriteChannelType
+type WriteChannelType string
 
 const (
 	// AnalogWriteChannelType drives an analog output on a DAC port.
-	AnalogWriteChannelType WriteChannelType = v3.AnalogWriteChannelType
+	AnalogWriteChannelType WriteChannelType = "analog"
 	// DigitalWriteChannelType drives a digital output line on a DIO port.
-	DigitalWriteChannelType WriteChannelType = v3.DigitalWriteChannelType
+	DigitalWriteChannelType WriteChannelType = "digital"
 )
 
+// WriteChannelVariant is implemented by every WriteChannel variant.
+type WriteChannelVariant interface {
+	isWriteChannelVariant()
+}
+
 // AnalogWriteChannel drives an analog output on a DAC port.
-type AnalogWriteChannel = v3.AnalogWriteChannel
+type AnalogWriteChannel struct {
+	BaseWriteChannel
+	// Scale is the key of the scale that turns the volts of the port into the unit of
+	// the command, if any. The task uses it backwards.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+}
+
+func (AnalogWriteChannel) isWriteChannelVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (a *AnalogWriteChannel) SetDefaults() {
+	a.Port = "DAC0"
+}
 
 // DigitalWriteChannel drives a digital output line on a DIO port.
-type DigitalWriteChannel = v3.DigitalWriteChannel
+type DigitalWriteChannel struct {
+	BaseWriteChannel
+}
+
+func (DigitalWriteChannel) isWriteChannelVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (d *DigitalWriteChannel) SetDefaults() {
+	d.Port = "DIO4"
+}
+
+// WriteChannel is a single LabJack write channel. The type field selects the output
+// mode.
+type WriteChannel struct {
+	Variant WriteChannelVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u WriteChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case AnalogWriteChannel:
+		return json.MarshalEncode(enc, struct {
+			Type WriteChannelType `json:"type"`
+			AnalogWriteChannel
+		}{Type: AnalogWriteChannelType, AnalogWriteChannel: v})
+	case DigitalWriteChannel:
+		return json.MarshalEncode(enc, struct {
+			Type WriteChannelType `json:"type"`
+			DigitalWriteChannel
+		}{Type: DigitalWriteChannelType, DigitalWriteChannel: v})
+	default:
+		return errors.Newf("WriteChannel: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *WriteChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type WriteChannelType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case AnalogWriteChannelType:
+		var v struct {
+			Type WriteChannelType `json:"type"`
+			AnalogWriteChannel
+		}
+		v.AnalogWriteChannel.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.AnalogWriteChannel
+	case DigitalWriteChannelType:
+		var v struct {
+			Type WriteChannelType `json:"type"`
+			DigitalWriteChannel
+		}
+		v.DigitalWriteChannel.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.DigitalWriteChannel
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"WriteChannel: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u WriteChannel) Type() WriteChannelType {
+	switch u.Variant.(type) {
+	case AnalogWriteChannel:
+		return AnalogWriteChannelType
+	case DigitalWriteChannel:
+		return DigitalWriteChannelType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u WriteChannel) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	return v.Error()
+}
+
+// Base returns the fields every variant shares, or the zero value if Variant is nil.
+func (u WriteChannel) Base() BaseWriteChannel {
+	switch variant := u.Variant.(type) {
+	case AnalogWriteChannel:
+		return variant.BaseWriteChannel
+	case DigitalWriteChannel:
+		return variant.BaseWriteChannel
+	}
+	return BaseWriteChannel{}
+}
+
+// SetBase replaces the fields every variant shares. It panics if Variant is nil.
+func (u *WriteChannel) SetBase(base BaseWriteChannel) {
+	switch variant := u.Variant.(type) {
+	case AnalogWriteChannel:
+		variant.BaseWriteChannel = base
+		u.Variant = variant
+	case DigitalWriteChannel:
+		variant.BaseWriteChannel = base
+		u.Variant = variant
+	default:
+		panic(errors.Newf("WriteChannel: cannot set the base of variant %T", variant))
+	}
+}
 
 // ReadConfig configures a LabJack read task.
 type ReadConfig struct {
 	task.ReadConfig
 	// Device is the key of the device the task acquires from.
 	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
+	// Inline holds the scales of a config from before scales were records. A write
+	// makes a scale for each, and clears them.
+	Inline *scale.InlineList `json:"inline,omitzero" msgpack:"inline,omitempty"`
 	// Channels are the channels the task acquires.
 	Channels []ReadChannel `json:"channels" msgpack:"channels"`
 	// DeviceScanBacklogWarnOnCount is the device-side scan backlog above which the task
@@ -391,6 +535,9 @@ func (r ReadConfig) Validate() error {
 		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
 	)
 	v.Exec(r.ReadConfig.Validate)
+	if r.Inline != nil {
+		v.Exec(func() error { return validate.PathedError(r.Inline.Validate(), "inline") })
+	}
 	for i := range r.Channels {
 		v.Exec(func() error { return validate.PathedError(r.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
 	}

@@ -175,7 +175,7 @@ class Mac:
 
     @property
     def tool(self) -> str:
-        return "/Applications/Synnax Core.app"
+        return "/Applications/Synnax Core Manager.app"
 
     def install(self) -> tuple[int, list[str], str]:
         """Returns the exit code, each command, and the output of the script."""
@@ -214,7 +214,7 @@ class Mac:
         return result.returncode, log.read_text().splitlines(), output
 
 
-INSTALL = "synnax service install --config  --insecure"
+INSTALL = "synnax service install --config  --encrypt"
 START = "synnax service start"
 UPDATE = "synnax update from-package"
 PORT = "Error: the Core did not start: port 9090 is in use by synnax"

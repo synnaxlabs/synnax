@@ -11,16 +11,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import stub_env, write_stubs
+from scripts_common import LOGGED_SUDO, read_lines, stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "apt_lock_timeout.sh"
 SETTING = 'DPkg::Lock::Timeout "600";\n'
-
-# Logs the command, then runs it.
-SUDO = """#!/usr/bin/env bash
-echo "$*" >> "$SUDO_LOG"
-exec "$@"
-"""
 
 # Fails as apt-get check does while dpkg has unfinished work.
 APT_GET = """#!/usr/bin/env bash
@@ -59,7 +53,7 @@ class Harness:
 
     def __init__(self, path: Path) -> None:
         bin_dir = write_stubs(
-            path / "bin", {"sudo": SUDO, "apt-get": APT_GET, "dpkg": DPKG}
+            path / "bin", {"sudo": LOGGED_SUDO, "apt-get": APT_GET, "dpkg": DPKG}
         )
         self.updates = path / "updates"
         self.updates.mkdir()
@@ -84,9 +78,7 @@ class Harness:
         )
 
     def sudo_calls(self) -> list[str]:
-        if not self.sudo_log.exists():
-            return []
-        return self.sudo_log.read_text().splitlines()
+        return read_lines(self.sudo_log)
 
 
 @pytest.fixture

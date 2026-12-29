@@ -66,7 +66,7 @@ func NewCmd(opts start.Options) *cobra.Command {
 	addFlags(root)
 	root.AddCommand(
 		version.NewCmd(),
-		cert.NewCmd(),
+		cert.NewCmd(service.CertsDir),
 		start.NewCmd(opts),
 		update.NewCmd(release.DefaultConfig),
 		purge.NewCmd(),
@@ -93,7 +93,7 @@ func initConfig(pathPassed bool) error {
 		return nil
 	}
 	viper.SetConfigFile(cfgFile)
-	err := viper.ReadInConfig()
+	err := start.ReadConfigFile(viper.GetViper())
 	if !pathPassed && errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

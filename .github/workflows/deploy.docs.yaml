@@ -211,7 +211,7 @@ jobs:
           # The live page check reads these from the deployment that a host serves.
           commit=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)
           for attempt in 1 2 3; do
-            if npx --yes vercel@63.1.2 deploy --cwd "$GITHUB_WORKSPACE" \
+            if npx --yes vercel@69.4.0 deploy --cwd "$GITHUB_WORKSPACE" \
               --prebuilt --archive=tgz --format=json --prod --skip-domain \
               --meta "docsVersion=$DOCS_VERSION" --meta "docsCommit=$commit" \
               2>&1 > "$deployment" | tee "$log" >&2; then
@@ -219,7 +219,8 @@ jobs:
             fi
             # A build failure repeats, so only a dropped connection or a Vercel fault
             # gets a retry.
-            grep -qE "fetch failed|Unexpected error. Please try again later" "$log" &&
+            grep -q -e "fetch failed" -e "Couldn't reach" \
+              -e "Unexpected error. Please try again later" "$log" &&
               [ "$attempt" -lt 3 ] || exit 1
             echo "Deploy attempt $attempt failed with a transient error"
             sleep 10
@@ -243,7 +244,7 @@ jobs:
             *) echo "::error::Vercel returned $status for $HOST"; exit 1 ;;
           esac
 
-          npx --yes vercel@63.1.2 alias set "$url" "$HOST" --scope "$VERCEL_ORG_ID"
+          npx --yes vercel@69.4.0 alias set "$url" "$HOST" --scope "$VERCEL_ORG_ID"
 
       - name: Update the search index
         working-directory: site/docs

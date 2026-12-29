@@ -22,7 +22,6 @@ packages:
   - pluto
   - site/common
   - site/docs
-  - site/foundation
   - site/portal
   - site/www
   - studio
@@ -175,6 +174,7 @@ catalog:
   astro: ^7.5.2
   # Pinned: a compiler upgrade can change what gets memoized.
   babel-plugin-react-compiler: 1.0.0
+  cspell: ^9.8.0
   d3-scale: ^4.0.3
   d3-time: ^3.1.1
   dompurify: ^3.5.2
@@ -200,7 +200,7 @@ catalog:
   mathjs: ^15.3.0
   mdast-util-gfm: ^3.1.0
   mdast-util-to-markdown: ^2.2.6
-  playwright: ^1.66.0
+  playwright: ^1.66.1
   pluralize: ^8.0.0
   postcss: ^8.5.35
   postcss-html: ^2.0.1

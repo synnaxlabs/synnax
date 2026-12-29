@@ -28,15 +28,24 @@ const NAMES: Record<string, location.XY> = {
   "Bottom right": location.BOTTOM_RIGHT,
 };
 
-export type LocationFieldProps = Form.FieldProps<location.XY>;
+export interface LocationFieldProps extends Form.FieldProps<location.XY | undefined> {
+  /** The place that the value takes while the config holds none. */
+  fallback?: location.XY;
+}
+
+const nameOf = (place?: location.XY): string | undefined =>
+  place && Object.keys(NAMES).find((name) => location.xyEquals(NAMES[name], place));
 
 /** LocationField picks one of nine places in a box for its value. */
-export const LocationField = (props: LocationFieldProps): ReactElement => (
-  <Form.Field<location.XY> label="Position" padHelpText={false} {...props}>
+export const LocationField = ({
+  fallback,
+  ...rest
+}: LocationFieldProps): ReactElement => (
+  <Form.Field<location.XY | undefined> label="Position" padHelpText={false} {...rest}>
     {({ value, onChange }) => (
       <Select.Buttons
         className={CSS.B("value-location")}
-        value={Object.keys(NAMES).find((name) => location.xyEquals(NAMES[name], value))}
+        value={nameOf(value ?? fallback)}
         onChange={(name: string) => onChange(NAMES[name])}
       >
         {Object.keys(NAMES).map((name) => (

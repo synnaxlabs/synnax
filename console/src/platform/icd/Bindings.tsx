@@ -8,12 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import type { icd } from "@synnaxlabs/client";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import type { deep } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
@@ -30,9 +30,9 @@ export interface MessageLabelProps {
 /** Names a message that a source reads by its name in the ICD. */
 export const MessageLabel = ({ path, read }: MessageLabelProps): ReactElement => {
   const formats = useFormats();
-  const icdKey = PForm.useFieldValue(path.icd);
-  const message = PForm.useFieldValue(path.messages[read].message);
-  const name = PForm.useFieldValue(PICD.formPath.messages[message].name, {
+  const icdKey = Form.useFieldValue(path.icd);
+  const message = Form.useFieldValue(path.messages[read].message);
+  const name = Form.useFieldValue(ICD.formPath.messages[message].name, {
     optional: true,
     ctx: formats.get(icdKey),
   });
@@ -63,7 +63,7 @@ export const ReadCheckbox: FC<ReadCheckboxProps> = ({
   disabled = false,
 }) => {
   const isPreview = Task.useIsPreview();
-  const bound = PForm.useFieldValue(bindings).some(
+  const bound = Form.useFieldValue(bindings).some(
     ({ field: key }) => key === field.key,
   );
   let tooltip: string | undefined = bound ? "Disable" : "Enable";

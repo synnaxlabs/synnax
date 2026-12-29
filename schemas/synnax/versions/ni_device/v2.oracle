@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/channel/v1"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/ni_chassis/v0"
+import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v2"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/spatial/v0"
@@ -107,36 +108,27 @@ TerminalConfig enum {
 }
 
 AIChannelType enum {
-    ai_voltage                       = "ai_voltage"
-    ai_accel                         = "ai_accel"
-    ai_bridge                        = "ai_bridge"
-    ai_current                       = "ai_current"
-    ai_force_bridge_table            = "ai_force_bridge_table"
-    ai_force_bridge_two_point_lin    = "ai_force_bridge_two_point_lin"
-    ai_force_iepe                    = "ai_force_iepe"
-    ai_microphone                    = "ai_microphone"
-    ai_pressure_bridge_table         = "ai_pressure_bridge_table"
-    ai_pressure_bridge_two_point_lin = "ai_pressure_bridge_two_point_lin"
-    ai_resistance                    = "ai_resistance"
-    ai_rtd                           = "ai_rtd"
-    ai_strain_gauge                  = "ai_strain_gauge"
-    ai_temp_builtin                  = "ai_temp_builtin"
-    ai_thermocouple                  = "ai_thermocouple"
-    ai_torque_bridge_table           = "ai_torque_bridge_table"
-    ai_torque_bridge_two_point_lin   = "ai_torque_bridge_two_point_lin"
-    ai_velocity_iepe                 = "ai_velocity_iepe"
-    ai_accel_4_wire_dc_voltage       = "ai_accel_4_wire_dc_voltage"
-    ai_accel_charge                  = "ai_accel_charge"
-    ai_charge                        = "ai_charge"
-    ai_current_rms                   = "ai_current_rms"
-    ai_force_bridge_polynomial       = "ai_force_bridge_polynomial"
-    ai_freq_voltage                  = "ai_freq_voltage"
-    ai_pressure_bridge_polynomial    = "ai_pressure_bridge_polynomial"
-    ai_thermistor_iex                = "ai_thermistor_iex"
-    ai_thermistor_vex                = "ai_thermistor_vex"
-    ai_torque_bridge_polynomial      = "ai_torque_bridge_polynomial"
-    ai_voltage_rms                   = "ai_voltage_rms"
-    ai_voltage_with_excit            = "ai_voltage_with_excit"
+    ai_voltage                 = "ai_voltage"
+    ai_accel                   = "ai_accel"
+    ai_bridge                  = "ai_bridge"
+    ai_current                 = "ai_current"
+    ai_force_iepe              = "ai_force_iepe"
+    ai_microphone              = "ai_microphone"
+    ai_resistance              = "ai_resistance"
+    ai_rtd                     = "ai_rtd"
+    ai_strain_gauge            = "ai_strain_gauge"
+    ai_temp_builtin            = "ai_temp_builtin"
+    ai_thermocouple            = "ai_thermocouple"
+    ai_velocity_iepe           = "ai_velocity_iepe"
+    ai_accel_4_wire_dc_voltage = "ai_accel_4_wire_dc_voltage"
+    ai_accel_charge            = "ai_accel_charge"
+    ai_charge                  = "ai_charge"
+    ai_current_rms             = "ai_current_rms"
+    ai_freq_voltage            = "ai_freq_voltage"
+    ai_thermistor_iex          = "ai_thermistor_iex"
+    ai_thermistor_vex          = "ai_thermistor_vex"
+    ai_voltage_rms             = "ai_voltage_rms"
+    ai_voltage_with_excit      = "ai_voltage_with_excit"
 
     @doc value "is the type of an analog input channel."
 }
@@ -381,6 +373,12 @@ Device struct {
     }
     group          group.Key?                         {
         @doc value "is the group the device sits in, if any."
+    }
+    project        project.Key?                       {
+        @doc value """
+            is the project that holds the device. Absent when the device is global. A
+            device in a chassis of a project is always in that project.
+        """
     }
 
     @doc value     "is an NI module in a chassis, or a standalone USB or PCIe device."

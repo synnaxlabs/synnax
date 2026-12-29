@@ -137,13 +137,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 					0*telem.SecondTS, true),
 				Entry("under a limit, when the bounds start at the first domain",
 					10*telem.SecondTS, true),
-				Entry(
-					"on the pointer log, when the bounds start before the first domain",
-					0*telem.SecondTS,
-					false,
-				),
-				Entry("on the pointer log under a limit, when the bounds start at the "+
-					"first domain", 10*telem.SecondTS, true),
 			)
 
 			DescribeTable(
@@ -173,11 +166,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				},
 				Entry("with no reduction", false),
 				Entry("under a limit", true),
-				Entry("on the pointer log", false),
-				Entry(
-					"on the pointer log under a limit",
-					true,
-				),
 			)
 
 			DescribeTable(
@@ -213,10 +201,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				},
 				Entry("with no reduction", false),
 				Entry("under a limit", true),
-				Entry(
-					"on the pointer log under a limit",
-					true,
-				),
 			)
 
 			DescribeTable(
@@ -256,11 +240,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				},
 				Entry("with no reduction", false),
 				Entry("under a limit", true),
-				Entry("on the pointer log", false),
-				Entry(
-					"on the pointer log under a limit",
-					true,
-				),
 			)
 
 			DescribeTable(

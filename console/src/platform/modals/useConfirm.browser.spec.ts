@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Modals } from "@/platform/modals";
@@ -95,5 +96,45 @@ describe("Confirm", () => {
     // Escape dismisses the modal, and Cancel is the button that action belongs to.
     // The confirm side already advertises Ctrl+Enter, so the pair reads together.
     expect(hint?.textContent?.toLowerCase()).toContain("esc");
+  });
+});
+
+const Either: Modals.Content<ConfirmParams, string> = ({ close, ...rest }) =>
+  createElement(Modals.ConfirmLayout, {
+    ...rest,
+    alternative: { label: "Later", onClick: () => close("later") },
+    onConfirm: () => close("now"),
+    onCancel: () => close(),
+  });
+
+const useEither = Modals.createPrompt<string, ConfirmParams>(Either);
+
+describe("ConfirmLayout", () => {
+  it("should offer a second way to go on, between Cancel and Confirm", async () => {
+    const handle = await renderModalOpener(useEither, [BASE]);
+    await screen.findByRole("button", { name: "Later" });
+    const names = screen
+      .getAllByRole("button")
+      .map(({ textContent }) => textContent ?? "")
+      .filter((name) => /Cancel|Later|Confirm/.test(name));
+    expect(names).toHaveLength(3);
+    expect(names[0]).toContain("Cancel");
+    expect(names[1]).toContain("Later");
+    expect(names[2]).toContain("Confirm");
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    await expect(handle.result()).resolves.toBe("later");
+  });
+
+  it("should keep the submit key for Confirm", async () => {
+    const handle = await renderModalOpener(useEither, [BASE]);
+    await screen.findByRole("button", { name: "Later" });
+    fireEvent.keyDown(document.body, { key: "Enter", code: "Enter", ctrlKey: true });
+    await expect(handle.result()).resolves.toBe("now");
+  });
+
+  it("should show no second way to go on by default", async () => {
+    await openConfirm(BASE);
+    await screen.findByRole("button", { name: "Confirm" });
+    expect(screen.queryByRole("button", { name: "Later" })).toBeNull();
   });
 });

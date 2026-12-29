@@ -1,0 +1,109 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-channel-overview__newest {
+    height: 30rem;
+    border: var(--pluto-border);
+    border-radius: var(--pluto-border-radius-large);
+    background: var(--pluto-gray-l1);
+    overflow: hidden;
+}
+
+.console-channel-overview__folder {
+    min-width: 0;
+    padding-left: 1.5rem;
+}
+
+/* The menu of the folders takes this width. */
+.console-channel-overview__folder-select {
+    width: 48rem;
+    max-width: 100%;
+}
+
+/* The trigger is as wide as its name, so a click beside it does nothing. */
+.console-channel-overview__folder-trigger {
+    width: fit-content;
+    max-width: 100%;
+}
+
+/* The text of the input starts at its inset, so pull it to the edge of the name. */
+.console-channel-overview__description {
+    margin-left: -1.5rem;
+
+    & textarea {
+        min-height: 0;
+    }
+}
+
+.console-channel-overview__entries {
+    padding: 1rem;
+}
+
+.console-channel-overview__entry {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    width: 100%;
+    height: auto;
+    min-height: 5.5rem;
+    padding: 1rem 1.5rem;
+    border-radius: var(--pluto-border-radius);
+    font-size: var(--pluto-p-size);
+    text-align: left;
+}
+
+/* The logos differ in width, so a fixed box keeps the names in one column. */
+.console-channel-overview__entry-icon {
+    display: flex;
+    flex-shrink: 0;
+    justify-content: center;
+    width: 2.5rem;
+    color: var(--pluto-gray-l9);
+}
+
+.console-channel-overview__entry-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+}
+
+.console-channel-overview__entry-name {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    max-width: 100%;
+}
+
+/* As wide as the longest usual state, so the dots of all entries sit in one column. */
+.console-channel-overview__entry-end {
+    flex-shrink: 0;
+    min-width: 13rem;
+    max-width: 50%;
+}
+
+.console-channel-overview__plain {
+    padding-left: 2rem;
+}
+
+.console-channel-overview__uses,
+.console-channel-overview__code {
+    padding: 1.5rem;
+}
+
+.console-channel-overview__note {
+    padding: 0.5rem 2rem 1rem;
+}
+
+.console-channel-overview__confirm {
+    padding: 0.5rem 0 1rem 2rem;
+}

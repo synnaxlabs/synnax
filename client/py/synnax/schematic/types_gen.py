@@ -888,6 +888,7 @@ class ReadoutNodeConfig(LabeledConfig, vis.ReadoutConfig):
     """
 
     variant: Literal["readout"] = "readout"
+    fill_color: color_.Ref | None = None
     stroke_color: color_.Ref | None = None
     inline_size: int | None = Field(default=None, ge=1, le=65535)
     level: text_.Level = "h4"

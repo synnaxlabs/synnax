@@ -274,7 +274,10 @@ var _ = Describe("ImEx", func() {
 				var id resource.ID
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-						imex.ImportOptions{Parent: proj.ResourceID()})
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
 					return err
 				})).To(Succeed())
 				key := MustSucceed(uuid.Parse(id.Key))
@@ -284,7 +287,7 @@ var _ = Describe("ImEx", func() {
 					Where(lineplot.MatchKeys(key)).
 					Entry(&res).
 					Exec(ctx, db)).To(Succeed())
-				Expect(res.Name).To(Equal("round-trip"))
+				Expect(res.Name).To(Equal("round-trip (1)"))
 				// A required collection always serializes, so an axis left nil comes
 				// back allocated and empty rather than nil.
 				Expect(res.Channels).To(Equal(lineplot.Channels{
@@ -301,8 +304,9 @@ var _ = Describe("ImEx", func() {
 			"Should give a line whose named color is missing a series color",
 			func(ctx SpecContext) {
 				custom := color.Named{
-					Name:  "Custom",
-					Light: MustSucceed(xcolor.Parse("#123456")),
+					Name:    "Custom",
+					Project: &proj.Key,
+					Light:   MustSucceed(xcolor.Parse("#123456")),
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return colorSvc.NewWriter(tx).Create(ctx, &custom)
@@ -329,7 +333,10 @@ var _ = Describe("ImEx", func() {
 				var id resource.ID
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-						imex.ImportOptions{Parent: proj.ResourceID()})
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
 					return err
 				})).To(Succeed())
 				var res lineplot.LinePlot

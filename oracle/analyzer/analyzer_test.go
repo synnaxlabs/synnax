@@ -3166,14 +3166,12 @@ Node union on variant {
 			Expect(ok).To(BeTrue())
 			Expect(form.Fields).To(HaveLen(2))
 
-			keyField, found := form.Field("key")
-			Expect(found).To(BeTrue())
+			keyField := MustBeOK(form.Field("key"))
 			Expect(keyField.Type.Name).To(Equal("uuid"))
 			Expect(resolution.IsPrimitive(keyField.Type.Name)).To(BeTrue())
 			Expect(keyField.Domains).To(HaveKey("key"))
 
-			nameField, found := form.Field("name")
-			Expect(found).To(BeTrue())
+			nameField := MustBeOK(form.Field("name"))
 			Expect(nameField.Type.Name).To(Equal("string"))
 			Expect(resolution.IsPrimitive(nameField.Type.Name)).To(BeTrue())
 		})
@@ -3762,8 +3760,7 @@ Node union on variant {
 			userType := table.MustGet("user.User")
 			form, ok := userType.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			nameField, found := form.Field("name")
-			Expect(found).To(BeTrue())
+			nameField := MustBeOK(form.Field("name"))
 			Expect(nameField.Domains).To(HaveLen(2))
 			Expect(nameField.Domains).To(HaveKey("validate"))
 			Expect(nameField.Domains).To(HaveKey("query"))
@@ -3871,10 +3868,8 @@ Node union on variant {
 
 			// Both structs should be in the table
 			Expect(table.StructTypes()).To(HaveLen(2))
-			_, ok := table.Get("ranger.Range")
-			Expect(ok).To(BeTrue())
-			_, ok = table.Get("label.Label")
-			Expect(ok).To(BeTrue())
+			MustBeOK(table.Get("ranger.Range"))
+			MustBeOK(table.Get("label.Label"))
 		})
 
 		It("Should detect circular imports", func() {
@@ -3973,8 +3968,7 @@ Node union on variant {
 			Expect(positionField.Type.Name).To(Equal("viz.Position"))
 
 			// Verify it resolves to a struct
-			resolved, ok := positionField.Type.Resolve(table)
-			Expect(ok).To(BeTrue())
+			resolved := MustBeOK(positionField.Type.Resolve(table))
 			_, isStruct := resolved.Form.(resolution.StructForm)
 			Expect(isStruct).To(BeTrue())
 		})
@@ -4005,8 +3999,7 @@ Node union on variant {
 			Expect(labelsField.Type.TypeArgs[0].Name).To(Equal("label.Label"))
 
 			// Verify it resolves to a struct
-			resolved, ok := labelsField.Type.TypeArgs[0].Resolve(table)
-			Expect(ok).To(BeTrue())
+			resolved := MustBeOK(labelsField.Type.TypeArgs[0].Resolve(table))
 			resolvedForm, isStruct := resolved.Form.(resolution.StructForm)
 			Expect(isStruct).To(BeTrue())
 			Expect(resolvedForm.Fields).To(HaveLen(2))
@@ -4033,8 +4026,7 @@ Node union on variant {
 			Expect(stateField.Type.Name).To(Equal("task.TaskState"))
 
 			// Verify it resolves to an enum
-			resolved, ok := stateField.Type.Resolve(table)
-			Expect(ok).To(BeTrue())
+			resolved := MustBeOK(stateField.Type.Resolve(table))
 			_, isEnum := resolved.Form.(resolution.EnumForm)
 			Expect(isEnum).To(BeTrue())
 		})
@@ -4152,14 +4144,12 @@ Node union on variant {
 				Expect(pbDomain.Expressions).To(HaveLen(2))
 
 				// Both output and package expressions should be present
-				outputExpr, found := pbDomain.Expressions.Find("output")
-				Expect(found).To(BeTrue())
+				outputExpr := MustBeOK(pbDomain.Expressions.Find("output"))
 				Expect(
 					outputExpr.Values[0].StringValue,
 				).To(Equal("core/pkg/api/grpc/v1"))
 
-				packageExpr, found := pbDomain.Expressions.Find("package")
-				Expect(found).To(BeTrue())
+				packageExpr := MustBeOK(pbDomain.Expressions.Find("package"))
 				Expect(packageExpr.Values[0].StringValue).To(Equal("api.v1"))
 			},
 		)
@@ -4187,14 +4177,12 @@ Node union on variant {
 				Expect(goDomain.Expressions).To(HaveLen(2))
 
 				// Both file-level output and struct-level omit should be present
-				outputExpr, found := goDomain.Expressions.Find("output")
-				Expect(found).To(BeTrue())
+				outputExpr := MustBeOK(goDomain.Expressions.Find("output"))
 				Expect(
 					outputExpr.Values[0].StringValue,
 				).To(Equal("core/pkg/service/user"))
 
-				_, found = goDomain.Expressions.Find("hand")
-				Expect(found).To(BeTrue())
+				MustBeOK(goDomain.Expressions.Find("hand"))
 			},
 		)
 
@@ -5797,6 +5785,37 @@ Node union on variant {
 			},
 		)
 
+		It("Should resolve the default of an alias type parameter", func() {
+			source := `
+				Bar struct {
+					x int32
+				}
+				Box struct<T> {
+					value T
+				}
+				Holder<T = Bar> = Box<T>
+			`
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+			form, ok := table.MustGet("test.Holder").Form.(resolution.AliasForm)
+			Expect(ok).To(BeTrue())
+			Expect(form.TypeParams[0].Default.Name).To(Equal("test.Bar"))
+		})
+
+		It(
+			"Should reject an alias type parameter default that does not resolve",
+			func() {
+				source := `
+				Box struct<T> {
+					value T
+				}
+				Holder<T = Missing> = Box<T>
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.String()).To(ContainSubstring("unresolved type: Missing"))
+			},
+		)
+
 		It("Should reject numeric constraint without a default", func() {
 			source := `
 				Bounds struct<T extends numeric> {
@@ -5968,14 +5987,12 @@ Node union on variant {
 				Expect(form.TypeParams[0].Default.Name).To(Equal("string"))
 
 				// Verify 'name' field is NOT a type param
-				nameField, found := form.Field("name")
-				Expect(found).To(BeTrue())
+				nameField := MustBeOK(form.Field("name"))
 				Expect(nameField.Type.IsTypeParam()).To(BeFalse())
 				Expect(nameField.Type.Name).To(Equal("string"))
 
 				// Verify 'type' field IS a type param reference
-				typeField, found := form.Field("type")
-				Expect(found).To(BeTrue())
+				typeField := MustBeOK(form.Field("type"))
 				Expect(
 					typeField.Type.IsTypeParam(),
 				).To(BeTrue(), "type field should be a type param")
@@ -5987,8 +6004,7 @@ Node union on variant {
 				Expect(typeField.Type.TypeParam.Constraint.Name).To(Equal("string"))
 
 				// Verify 'config' field IS a type param reference
-				configField, found := form.Field("config")
-				Expect(found).To(BeTrue())
+				configField := MustBeOK(form.Field("config"))
 				Expect(
 					configField.Type.IsTypeParam(),
 				).To(BeTrue(), "config field should be a type param")

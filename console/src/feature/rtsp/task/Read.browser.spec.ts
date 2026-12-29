@@ -45,7 +45,7 @@ const createRead = async (
 ): Promise<task.Task<RTSP.Task.ReadSchemas>> =>
   await client.tasks.create(
     {
-      name: "RTSP read task",
+      name: uniqueName("RTSP read task"),
       type: RTSP.Task.READ_TYPE,
       config: RTSP.Task.READ_SCHEMAS.config.parse(config),
     },

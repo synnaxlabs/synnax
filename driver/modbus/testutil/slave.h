@@ -456,7 +456,7 @@ class Slave {
 public:
     /// @brief Create a new Modbus TCP or RTU slave with the given configuration
     /// @param config The slave configuration
-    explicit Slave(const SlaveConfig &config):
+    explicit Slave(const SlaveConfig &config = {}):
         running(false), host(config.host), port_number(config.port), config(config) {
         // A serial slave reads and writes the pseudo-terminal it opens at start, so the
         // device name and line settings of its context go unused.

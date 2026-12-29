@@ -13,7 +13,7 @@ import type { ReactElement } from "react";
 import { CSS } from "@/css";
 import { joints } from "@/schematic/edge/common/lines/joints";
 import { Labels } from "@/schematic/edge/common/lines/labels";
-import type { Line } from "@/schematic/edge/common/lines/layout";
+import { type Line, widthOf } from "@/schematic/edge/common/lines/layout";
 import { Strokes } from "@/schematic/edge/common/lines/strokes";
 import { Route } from "@/schematic/edge/common/route";
 import type { Glyph, Stroke } from "@/schematic/edge/spec";
@@ -214,8 +214,9 @@ export const TubeMarks = ({
   );
 };
 
-export const penWidth = (line: Line): number =>
-  line.variant === "power" ? line.width : (PEN * line.strokeWidth) / BASE;
+/** penWidth returns the width of the pen that draws a signal line. */
+export const penWidth = (stroke: Stroke, strokeWidth: number): number =>
+  stroke.heavy === true ? widthOf(stroke, strokeWidth) : (PEN * strokeWidth) / BASE;
 
 export interface SignalProps {
   line: Line;
@@ -233,7 +234,7 @@ export interface SignalProps {
  */
 export const Signal = ({ line, stroke, d, radius, ink }: SignalProps): ReactElement => {
   const scale = Math.sqrt(line.strokeWidth / BASE);
-  const pen = penWidth(line);
+  const pen = penWidth(stroke, line.strokeWidth);
   const ps = Strokes.parts(line.drawn ?? line.points, radius);
   let base: ReactElement;
   if (stroke.dashed !== true) base = <path d={d} />;

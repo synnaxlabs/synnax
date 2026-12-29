@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { group } from "@/group";
+import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { secret } from "@/secret";
@@ -125,6 +126,7 @@ export type Where = {
   rack?: filter.Set<typeof rack.keyZ>;
   groups?: group.Key[];
   grouped?: boolean;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -138,6 +140,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     groups: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the cameras in a group, or in no group when false. */
     grouped: z.boolean().optional(),
+    /** projects matches the cameras in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -194,6 +198,8 @@ const cameraZSchema = z.object({
   status: statusZ.optional(),
   /** group is the group the camera sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
+  /** project is the project that holds the camera. Absent when the camera is global. */
+  project: zod.nullToUndefined(project.keyZ),
 });
 type CameraZSchema = typeof cameraZSchema;
 export interface CameraZ extends CameraZSchema {}

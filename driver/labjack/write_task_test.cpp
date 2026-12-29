@@ -9,11 +9,15 @@
 
 #include <algorithm>
 #include <map>
+#include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
@@ -58,17 +62,24 @@ protected:
     /// @brief the serial number of the device of the parsed config.
     std::string serial;
 
-    void parse_config() {
+    /// @brief parses a config of two outputs, DAC0 and DAC1. DAC0 takes its commands
+    /// through scale, when one is given.
+    void parse_config(
+        const std::optional<synnax::scale::Scale> &scale = std::nullopt,
+        const std::string &model = synnax::labjack::device::MODEL_T_7
+    ) {
         auto client = std::make_shared<synnax::Synnax>(new_test_client());
+        if (scale.has_value())
+            client->scales = synnax::scale::testutil::client({*scale});
         auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-        const auto dev = create_task_device(*client, rack.key);
+        const auto dev = create_task_device(*client, rack.key, model);
         this->serial = std::to_string(dev.serial);
         ASSERT_NIL(client->channels.create(state_ch));
         ASSERT_NIL(client->channels.create(cmd_ch));
         ASSERT_NIL(client->channels.create(state_ch_2));
         ASSERT_NIL(client->channels.create(cmd_ch_2));
 
-        const x::json::json j{
+        x::json::json j{
             {"device", dev.key.to_string()},
             {"state_rate", 10},
             {"data_saving_disabled", false},
@@ -88,6 +99,7 @@ protected:
                    {"state_channel", state_ch_2.key}}}
              )}
         };
+        if (scale.has_value()) j["channels"][0]["scale"] = scale->key.to_string();
         auto p = x::json::Parser(j);
         this->cfg = std::make_unique<WriteTaskConfig>(client, p);
         ASSERT_NIL(p.error());
@@ -178,6 +190,70 @@ TEST_F(SinkClaimTest, testSinkWritesNoOutputOnRestart) {
     ASSERT_NIL(sink.stop());
 }
 
+/// @brief it should write the volts that give the command of an output with a scale,
+/// and echo the command.
+TEST_F(SinkClaimTest, testSinkWritesTheVoltsOfAScaledOutput) {
+    parse_config(synnax::scale::testutil::line(100));
+    const auto mock = std::make_shared<device::Mock>();
+    devs = std::make_shared<device::MockManager>(mock);
+    WriteSink sink(devs, std::move(*cfg));
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+    x::telem::Frame both(2);
+    both.emplace(this->cmd_ch.key, x::telem::Series(250.0));
+    both.emplace(this->cmd_ch_2.key, x::telem::Series(4.0));
+    ASSERT_NIL(sink.write(both));
+    ASSERT_NIL(sink.stop());
+    ASSERT_EQ(mock->name_write_calls.size(), 1);
+    EXPECT_EQ(
+        mock->name_write_calls[0],
+        (std::map<std::string, double>{{"DAC0", 2.5}, {"DAC1", 4}})
+    );
+    std::lock_guard lock(sink.chan_state_lock);
+    EXPECT_EQ(std::get<double>(sink.chan_state.at(this->state_ch.key)), 250);
+    EXPECT_EQ(std::get<double>(sink.chan_state.at(this->state_ch_2.key)), 4);
+}
+
+/// @brief it should not write a command that no voltage of its output gives, warn with
+/// the commands that the output takes, and write the other output.
+TEST_F(SinkClaimTest, testSinkSkipsAScaledCommandPastTheRange) {
+    parse_config(synnax::scale::testutil::line(100));
+    const auto mock = std::make_shared<device::Mock>();
+    devs = std::make_shared<device::MockManager>(mock);
+    WriteSink sink(devs, std::move(*cfg));
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+    x::telem::Frame both(2);
+    both.emplace(this->cmd_ch.key, x::telem::Series(600.0));
+    both.emplace(this->cmd_ch_2.key, x::telem::Series(4.0));
+    ASSERT_NIL(sink.write(both));
+    const auto warning = sink.take_warning();
+    EXPECT_EQ(warning.message, "Skipped out-of-range command");
+    EXPECT_EQ(
+        warning.description,
+        "Channel " + this->cmd_ch.name +
+            " takes 0 to 500 through its scale, and the command was 600. Send a value "
+            "inside the range, or pick another scale."
+    );
+    auto alone = command(this->cmd_ch, -1);
+    ASSERT_NIL(sink.write(alone));
+    ASSERT_NIL(sink.stop());
+    ASSERT_EQ(mock->name_write_calls.size(), 1);
+    EXPECT_EQ(mock->name_write_calls[0], (std::map<std::string, double>{{"DAC1", 4}}));
+    std::lock_guard lock(sink.chan_state_lock);
+    EXPECT_EQ(std::get<double>(sink.chan_state.at(this->state_ch.key)), 0);
+}
+
+/// @brief it should invert the scale of an output of a T8 over 0 to 10 V, the range of
+/// its outputs.
+TEST_F(SinkClaimTest, testScaleOfAT8OutputCoversTenVolts) {
+    parse_config(
+        synnax::scale::testutil::line(100),
+        synnax::labjack::device::MODEL_T_8
+    );
+    const auto &inverse = this->cfg->outputs.at(this->cmd_ch.key)->inverse;
+    EXPECT_EQ(inverse.value().values().upper, 1000);
+    EXPECT_FALSE(this->cfg->outputs.at(this->cmd_ch_2.key)->inverse.has_value());
+}
+
 /// @brief it should release the device after a temporary write error, then claim it
 /// again and write only the commanded output, with no old value of another output.
 TEST_F(SinkClaimTest, testSinkWritesOnlyCommandedOutputAfterReconnect) {
@@ -223,65 +299,117 @@ TEST(WriteTaskConfigTest, testRefusesConfigWithoutDevice) {
     ASSERT_NE(p.error().message().find("device"), std::string::npos);
 }
 
-/// @brief it should refuse two outputs that take commands from one channel, instead of
-/// dropping one of them.
-TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneCommandChannel) {
-    auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    const auto dev = create_task_device(*client, rack.key);
-    const auto output = [](const std::string &port, const int state) {
-        return x::json::json{
+/// @brief creates the config of a task of the analog outputs DAC0 and DAC1.
+/// @param field the field that holds shared in both, "cmd_channel" or "state_channel".
+x::json::json outputs_on_one_channel(
+    const synnax::Synnax &client,
+    const std::string &field,
+    const synnax::channel::Channel &shared
+) {
+    const auto rack = ASSERT_NIL_P(client.racks.create("cat"));
+    const auto dev = create_task_device(client, rack.key);
+    const auto output = [&](const std::string &port) {
+        x::json::json out{
             {"type", "analog"},
             {"key", port},
             {"port", port},
             {"disabled", false},
-            {"cmd_channel", 1},
-            {"state_channel", state}
+            {"cmd_channel", create_virtual_channel(client).key},
+            {"state_channel", create_virtual_channel(client).key}
         };
+        out[field] = shared.key;
+        return out;
     };
-    auto p = x::json::Parser(
-        x::json::json{
-            {"device", dev.key.to_string()},
-            {"state_rate", 10},
-            {"channels", x::json::json::array({output("DAC0", 2), output("DAC1", 3)})}
-        }
-    );
-    WriteTaskConfig cfg(client, p);
+    return {
+        {"device", dev.key.to_string()},
+        {"state_rate", 10},
+        {"channels", x::json::json::array({output("DAC0"), output("DAC1")})}
+    };
+}
+
+/// @brief expects a task to refuse two outputs that share the channel of field.
+void expect_refuses_shared_channel(const std::string &field) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto shared = create_virtual_channel(*client);
+    auto p = x::json::Parser(outputs_on_one_channel(*client, field, shared));
+    const WriteTaskConfig cfg(client, p);
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
     const auto errs = p.error_json()["errors"];
-    EXPECT_TRUE(std::ranges::any_of(errs, [](const auto &e) {
-        return e["path"] == "channels.1.cmd_channel";
-    })) << errs.dump();
+    ASSERT_EQ(errs.size(), 1) << errs.dump();
+    EXPECT_EQ(errs[0]["path"], "channels.1." + field);
+    EXPECT_EQ(
+        errs[0]["message"],
+        "DAC0 and DAC1 both use channel " + shared.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
+    );
+}
+
+/// @brief it should refuse two outputs that take commands from one channel, instead of
+/// dropping one of them.
+TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneCommandChannel) {
+    expect_refuses_shared_channel("cmd_channel");
 }
 
 /// @brief it should refuse two enabled outputs that share one state channel.
 TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneStateChannel) {
+    expect_refuses_shared_channel("state_channel");
+}
+
+/// @brief it should accept two outputs on one channel when one of them is disabled.
+TEST(WriteTaskConfigTest, testAcceptsADisabledEntryOnASharedChannel) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    for (const std::string field: {"cmd_channel", "state_channel"}) {
+        const auto shared = create_virtual_channel(*client);
+        auto j = outputs_on_one_channel(*client, field, shared);
+        j["channels"][1]["disabled"] = true;
+        auto p = x::json::Parser(j);
+        const WriteTaskConfig cfg(client, p);
+        ASSERT_NIL(p.error());
+        EXPECT_EQ(cfg.outputs.size(), 1);
+    }
+}
+
+/// @brief it should refuse an output whose scale does not exist, and name its channel.
+TEST(WriteTaskConfigTest, testRefusesAnOutputWithAMissingScale) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    client->scales = synnax::scale::testutil::client({});
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
     const auto dev = create_task_device(*client, rack.key);
-    const auto output = [](const std::string &port, const int cmd) {
-        return x::json::json{
-            {"type", "analog"},
-            {"key", port},
-            {"port", port},
-            {"disabled", false},
-            {"cmd_channel", cmd},
-            {"state_channel", 1}
-        };
-    };
+    const auto cmd = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("cmd"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    const auto state = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("state"),
+        x::telem::FLOAT64_T,
+        true
+    ));
     auto p = x::json::Parser(
         x::json::json{
             {"device", dev.key.to_string()},
             {"state_rate", 10},
-            {"channels", x::json::json::array({output("DAC0", 2), output("DAC1", 3)})}
+            {"channels",
+             x::json::json::array(
+                 {{{"type", "analog"},
+                   {"key", "dac0"},
+                   {"port", "DAC0"},
+                   {"cmd_channel", cmd.key},
+                   {"state_channel", state.key},
+                   {"scale", x::uuid::create().to_string()}}}
+             )}
         }
     );
     WriteTaskConfig cfg(client, p);
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
     const auto errs = p.error_json()["errors"];
-    EXPECT_TRUE(std::ranges::any_of(errs, [](const auto &e) {
-        return e["path"] == "channels.1.state_channel";
-    })) << errs.dump();
+    ASSERT_EQ(errs.size(), 1);
+    EXPECT_EQ(errs[0]["path"], "channels");
+    EXPECT_EQ(
+        errs[0]["message"],
+        "The scale of channel " + cmd.name +
+            " does not exist. Pick another scale for it."
+    );
 }
 
 /// @brief it should fail to parse a config whose device key is not a UUID.

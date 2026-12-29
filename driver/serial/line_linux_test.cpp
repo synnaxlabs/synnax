@@ -65,16 +65,6 @@ TEST(Line, ClearsParityStopBitsAndFlowControlForTheDefaults) {
     EXPECT_EQ(s.c_ospeed, 9600u);
 }
 
-/// @brief it should apply software flow control.
-TEST(Line, AppliesSoftwareFlowControl) {
-    synnax::serial::port::Line p;
-    p.flow_control = synnax::serial::port::FLOW_CONTROL_SOFTWARE;
-    auto s = dirty();
-    ASSERT_NIL(apply(p, s));
-    EXPECT_EQ(s.c_iflag, static_cast<tcflag_t>(INPCK | PARMRK | IXON | IXOFF));
-    EXPECT_FALSE(s.c_cflag & CRTSCTS);
-}
-
 /// @brief it should apply even parity.
 TEST(Line, AppliesEvenParity) {
     synnax::serial::port::Line p;

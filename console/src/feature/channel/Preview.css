@@ -9,19 +9,20 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The plot takes the room that the facts above it leave, and at least the room of a
-   number over a line. */
+/* The height follows the pane and never what the channel holds, so every channel has its
+   plot in one place. A line closes the plot off from the facts. */
 .console-channel-preview {
-    flex: 1 0 12rem;
-    max-height: 24rem;
-
-    /* The plot draws inside its box, so this lines it up with the text of the pane. */
-    margin: 0 -2.667rem;
+    flex-shrink: 0;
+    height: max(26rem, 44%);
+    border-bottom: var(--pluto-border-width) solid var(--console-palette-line-color);
 }
 
-/* The pane under the list is shorter, so the line can go beside the number there. */
+/* The pane under the list is wide and short, so the facts go beside the plot. */
 @container palette (width < 140rem) {
     .console-channel-preview {
-        flex-basis: 6rem;
+        width: 50%;
+        height: auto;
+        border-right: var(--pluto-border-width) solid var(--console-palette-line-color);
+        border-bottom: none;
     }
 }

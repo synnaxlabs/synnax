@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/port/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -77,9 +78,10 @@ var _ = Describe("Codec", func() {
 					StopBits:    v0.StopBits("1"),
 					FlowControl: v0.FlowControl("none"),
 				},
-				Reads:  map[string]v0.ReadChannels{"test_11": {Channels: map[string]channel.Key{"test_12": channel.Key(13)}}},
-				Writes: map[string]v0.WriteChannel{"test_13": {Channel: channel.Key(15)}},
-				Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+				Reads:   map[string]v0.ReadChannels{"test_11": {Channels: map[string]channel.Key{"test_12": channel.Key(13)}}},
+				Writes:  map[string]v0.WriteChannel{"test_13": {Channel: channel.Key(15)}},
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 			}),
 			Entry("zero values", v0.Port{
 				Key:  uuid.Nil(),
@@ -93,9 +95,10 @@ var _ = Describe("Codec", func() {
 					StopBits:    v0.StopBits(""),
 					FlowControl: v0.FlowControl(""),
 				},
-				Reads:  map[string]v0.ReadChannels{},
-				Writes: map[string]v0.WriteChannel{},
-				Group:  nil,
+				Reads:   map[string]v0.ReadChannels{},
+				Writes:  map[string]v0.WriteChannel{},
+				Group:   nil,
+				Project: nil,
 			}),
 			Entry("empty collections", v0.Port{
 				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -109,9 +112,10 @@ var _ = Describe("Codec", func() {
 					StopBits:    v0.StopBits("1"),
 					FlowControl: v0.FlowControl("none"),
 				},
-				Reads:  map[string]v0.ReadChannels{},
-				Writes: map[string]v0.WriteChannel{},
-				Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+				Reads:   map[string]v0.ReadChannels{},
+				Writes:  map[string]v0.WriteChannel{},
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -188,9 +192,10 @@ func BenchmarkEncodeDecodePort(b *testing.B) {
 			StopBits:    v0.StopBits("1"),
 			FlowControl: v0.FlowControl("none"),
 		},
-		Reads:  map[string]v0.ReadChannels{"test_11": {Channels: map[string]channel.Key{"test_12": channel.Key(13)}}},
-		Writes: map[string]v0.WriteChannel{"test_13": {Channel: channel.Key(15)}},
-		Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+		Reads:   map[string]v0.ReadChannels{"test_11": {Channels: map[string]channel.Key{"test_12": channel.Key(13)}}},
+		Writes:  map[string]v0.WriteChannel{"test_13": {Channel: channel.Key(15)}},
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -306,9 +311,10 @@ func FuzzDecodePort(f *testing.F) {
 				StopBits:    v0.StopBits("1"),
 				FlowControl: v0.FlowControl("none"),
 			},
-			Reads:  map[string]v0.ReadChannels{"test_11": {Channels: map[string]channel.Key{"test_12": channel.Key(13)}}},
-			Writes: map[string]v0.WriteChannel{"test_13": {Channel: channel.Key(15)}},
-			Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+			Reads:   map[string]v0.ReadChannels{"test_11": {Channels: map[string]channel.Key{"test_12": channel.Key(13)}}},
+			Writes:  map[string]v0.WriteChannel{"test_13": {Channel: channel.Key(15)}},
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -329,9 +335,10 @@ func FuzzDecodePort(f *testing.F) {
 				StopBits:    v0.StopBits(""),
 				FlowControl: v0.FlowControl(""),
 			},
-			Reads:  map[string]v0.ReadChannels{},
-			Writes: map[string]v0.WriteChannel{},
-			Group:  nil,
+			Reads:   map[string]v0.ReadChannels{},
+			Writes:  map[string]v0.WriteChannel{},
+			Group:   nil,
+			Project: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -352,9 +359,10 @@ func FuzzDecodePort(f *testing.F) {
 				StopBits:    v0.StopBits("1"),
 				FlowControl: v0.FlowControl("none"),
 			},
-			Reads:  map[string]v0.ReadChannels{},
-			Writes: map[string]v0.WriteChannel{},
-			Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+			Reads:   map[string]v0.ReadChannels{},
+			Writes:  map[string]v0.WriteChannel{},
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

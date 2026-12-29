@@ -61,6 +61,7 @@ var _ = Describe("Cutover", func() {
 			Certificate: e.certs,
 			Legacy:      e.devices,
 			Channel:     e.channels,
+			Scale:       e.scales,
 		}
 	}
 
@@ -203,6 +204,7 @@ var _ = Describe("Cutover", func() {
 		})
 		pinned, ok := secured(s).ServerTrust.Variant.(server.PinnedTrust)
 		Expect(ok).To(BeTrue())
+		Expect(pinned.Unconfirmed).To(BeFalse())
 		var c certificate.Certificate
 		Expect(e.certs.NewRetrieve().
 			Where(certificate.MatchKeys(pinned.Certificate)).

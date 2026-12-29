@@ -101,31 +101,24 @@ public:
             throw std::runtime_error(
                 "Failed to retrieve channels: " + ch_err.message()
             );
-        std::vector<state::ChannelDigest> digests;
+        std::vector<stl::channels::Digest> digests;
         for (const auto &ch: channels)
             digests.push_back({ch.key, ch.data_type, ch.is_virtual, ch.name});
 
         auto groups = stl::channels::create_groups(
             digests,
             writes,
-            state::merged_groups(this->program)
+            stl::channels::merged_groups(this->program)
         );
         this->channel_state = std::make_shared<stl::channels::State>(digests, groups);
         auto str_st = std::make_shared<stl::strings::State>();
         auto series_st = std::make_shared<stl::series::State>();
         auto var_st = std::make_shared<stl::stateful::Variables>();
-        state::Config state_cfg{
-            .ir = static_cast<const ir::IR &>(this->program),
-            .channels = digests,
-            .groups = std::move(groups),
-        };
         auto [opened_state, open_err] = state::State::open(
-            state_cfg,
-            this->channel_state,
+            this->program,
             str_st,
             series_st,
-            var_st,
-            errors::noop_handler
+            var_st
         );
         if (open_err) throw std::runtime_error(open_err.message());
         this->node_state = std::move(opened_state);
@@ -157,6 +150,7 @@ public:
                 .program = this->program,
                 .modules = stl_modules,
                 .strings = str_st,
+                .channels = this->channel_state,
             });
             if (mod_err)
                 throw std::runtime_error(
@@ -198,7 +192,7 @@ public:
         this->time_mod->set_now(cycle.now);
         const auto reserved = this->sched->next(cycle);
         this->clock.advance(reserved);
-        this->node_state->set_reserved(reserved);
+        this->channel_state->set_reserved(reserved);
     }
 
     /// @brief the stamp the last tick ran with.
@@ -209,7 +203,7 @@ public:
         this->alignment += x::telem::Alignment(data.size());
         x::telem::Frame fr(1);
         fr.emplace(channel_key, std::move(data));
-        this->node_state->ingest(fr);
+        this->channel_state->ingest(fr);
     }
 
     /// @brief ingests data on key with timestamps as the time of its clock beside the
@@ -228,15 +222,16 @@ public:
         x::telem::Frame fr(1);
         fr.emplace(key, std::move(data));
         fr.emplace_time(x::telem::NO_GROUP, std::move(timestamps));
-        this->node_state->ingest(fr);
+        this->channel_state->ingest(fr);
     }
 
     /// @brief drains the cycle's writes into the pending frame, matching what the
     /// runtime loop does after every tick.
     void drain() {
         this->clock.advance(
-            this->node_state->flush_into(this->pending, this->cycle_now)
+            this->channel_state->flush_into(this->pending, this->cycle_now)
         );
+        this->node_state->clear_transients();
     }
 
     [[nodiscard]] x::telem::Frame flush() {

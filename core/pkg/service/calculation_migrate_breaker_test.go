@@ -28,7 +28,7 @@ var _ = Describe("Calculation records upgrade breaker", func() {
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
-		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+		keys := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{
 			{Name: "windowed", RawKey: distchannel.FreeKey, Virtual: true},
 		}))
 		// v0.62 checks no reset channel on a create or a dispatch, so a client can
@@ -64,7 +64,7 @@ var _ = Describe("Calculation records upgrade breaker", func() {
 			ctx SpecContext,
 		) {
 			n := testutil.NewNode(ctx)
-			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+			keys := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{
 				{Name: "untyped", RawKey: distchannel.FreeKey, Virtual: true},
 			}))
 			// The legacy decode of channel v0 leaves the type empty when a stored

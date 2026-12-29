@@ -367,14 +367,8 @@ func (s *Service) timingReads(
 	snap gorp.Snapshot,
 	c Calculation,
 ) (channel.Keys, error) {
-	result, err := s.newAnalyzer(snap, resolver.New(s.channels, snap), nil).
-		AnalyzeExpression(
-			ctx,
-			channel.Channel{RawKey: c.Output},
-			c.Expression,
-			compiler.HasDerivative(c.Operations),
-			c.Reads...,
-		)
+	analyzer := s.newAnalyzer(snap, resolver.ByReader(s.channels, snap), nil)
+	result, err := s.analyzeStored(ctx, snap, analyzer, c)
 	_, unanalyzed := errors.AsType[*diagnostics.Diagnostics](err)
 	if err != nil && !unanalyzed {
 		return nil, err

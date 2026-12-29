@@ -10,7 +10,7 @@
 import { UnexpectedError, type view } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
-import { type Flux, View as PView } from "@synnaxlabs/pluto";
+import { type Flux, View } from "@synnaxlabs/pluto";
 import { deep, type record } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
@@ -40,6 +40,8 @@ export interface FormProps<
   type: T;
   /** Called with the filter that the chips show each time it changes. */
   onWhereChange: (where: WhereOf<T> | undefined) => void;
+  /** Whether the user can select an item. Without it, every item can be selected. */
+  isSelectable?: (key: K) => boolean;
   /** The height of each item in pixels. The list renders only the items in view. */
   itemHeight: number;
 }
@@ -61,6 +63,7 @@ export const Form = <
   more,
   search,
   onWhereChange,
+  isSelectable,
   itemHeight,
 }: FormProps<K, E, T>): ReactElement | null => {
   const { staticViews, getInitialView, resourceType, selected } =
@@ -79,7 +82,7 @@ export const Form = <
   }, [term]);
   const isStatic = staticViews.includes(selected);
   const initialView = getInitialView();
-  const { form } = PView.useForm({
+  const { form } = View.useForm({
     query: isStatic ? null : { key: selected },
     initialValues: initialView,
     // A static view is not stored.
@@ -87,7 +90,7 @@ export const Form = <
   });
   // The chips show the filter of the form, so the list reads it from the form too. The
   // two agree while a save waits, and when the Core refuses it.
-  const where = PForm.useFieldValue<view.View["where"]>(PView.formPath.where, {
+  const where = PForm.useFieldValue<view.View["where"]>(View.formPath.where, {
     ctx: form,
     optional: true,
   });
@@ -100,15 +103,22 @@ export const Form = <
     onWhereChange(next as WhereOf<T> | undefined);
   }, [where]);
   const [selectedItems, setSelectedItems] = useState<K[]>([]);
-  const contextValue = { answered };
+  const handleSelect = (keys: K[]): void =>
+    setSelectedItems(isSelectable == null ? keys : keys.filter(isSelectable));
+  // Several deletes can arrive before a render, so each reads the newest selection.
+  const deselect = (key: record.Key): void =>
+    setSelectedItems((prev) =>
+      prev.some((k) => k === key) ? prev.filter((k) => k !== key) : prev,
+    );
+  const contextValue = { answered, deselect };
   return (
-    <PForm.Form<typeof PView.formSchema> {...form}>
+    <PForm.Form<typeof View.formSchema> {...form}>
       <Select.Frame
         multiple
         data={data}
         getItem={getItem}
         subscribe={subscribe}
-        onChange={setSelectedItems}
+        onChange={handleSelect}
         value={selectedItems}
         onFetchMore={more}
         virtual
