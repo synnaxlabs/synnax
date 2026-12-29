@@ -121,8 +121,11 @@ func reservedError(
 			nil, "'%s' is a reserved word and cannot be a name", text,
 		).WithRange(start, end)
 	)
-	// A channel can have the name, and the hint is right only where a channel can
-	// stand.
+	// The hint is right only where a channel can stand. The grammar accepts a call of a
+	// channel, and the analyzer rejects it.
+	if after := word.GetStop() + 1; after < len(source) && source[after] == '(' {
+		return d
+	}
 	ok, quoted := parse(string(replaceToken(source, word, QuotePath(text))))
 	if ok || (quoted.token != nil && next.token != nil &&
 		quoted.token.GetTokenIndex() == next.token.GetTokenIndex()) {
