@@ -37,7 +37,10 @@
   Each tab is 150 px wide, whatever its name, and a few tabs leave the strip partly
   empty.
 - The tabs of a full strip shrink together to 120 px, then the strip scrolls. At 120 px,
-  a tab still shows its icon and the start of its name, also beside a "Draft" badge.
+  a tab still shows its icon and the start of its name.
+- The "Draft" badge of a panel tab shows only near the resting width. In a full strip,
+  the badge goes and the name takes its room. Rejected: a badge that stays, because at
+  120 px it cuts a name as short as "Settings".
 - A click changes no width: not of a tab, and not of a name. So the selected tab has the
   floor and the text weight of the others, and the close button lies over the icon.
   Rejected: a wider floor or a bolder name for the selected tab.
