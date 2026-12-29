@@ -48,6 +48,7 @@ type sender struct {
 	factory *linkcopy.Factory
 	// saveInterval is that of the next factory.
 	saveInterval telem.TimeSpan
+	metrics      group.Group
 	close        func()
 }
 
@@ -56,8 +57,26 @@ func serveSender(ctx context.Context, name string) *sender {
 	s := &sender{
 		Core: testutil.Serve(ctx, name), saveInterval: 50 * telem.Millisecond,
 	}
+	Expect(s.Group.NewRetrieve().
+		Where(group.MatchNames("Metrics")).
+		Entry(&s.metrics).
+		Exec(ctx, s.DB)).To(Succeed())
 	s.reopen(ctx)
 	return s
+}
+
+// everything returns a config that copies every channel that a spec makes on s.
+func (s *sender) everything(to link.Key) linkcopy.Config {
+	return linkcopy.Config{Link: to, Sources: []linkcopy.Source{
+		{Every: 1},
+		{
+			Item: &linkcopy.Item{
+				Variant: linkcopy.GroupItem{Group: s.metrics.Key},
+			},
+			Every:    1,
+			Excluded: true,
+		},
+	}}
 }
 
 // reopen closes the factory of s and opens a new one, as a restart of the Core does.
@@ -293,7 +312,7 @@ var _ = Describe("Copy", func() {
 	})
 	// everything copies every channel that here made.
 	everything := func() linkcopy.Config {
-		return linkcopy.Config{Link: line, Sources: []linkcopy.Source{{Every: 1}}}
+		return here.everything(line)
 	}
 	// restart stops the task of stop, opens the factory again, and starts t.
 	restart := func(ctx context.Context, stop func(), t task.Task) func() {
@@ -684,7 +703,8 @@ var _ = Describe("Copy", func() {
 		ctx SpecContext,
 	) {
 		keys := here.channels(ctx, nil, "p_01")
-		here.store(ctx, keys, 1, 5)
+		here.store(ctx, keys, 1)
+		here.store(ctx, keys, 5)
 		t := here.newTask(ctx, "Copy", everything())
 		stop := here.start(ctx, t)
 		here.arrive(ctx, other, keys, 1, 5)
@@ -709,7 +729,8 @@ var _ = Describe("Copy", func() {
 	DescribeTable("Should end the progress with its task",
 		func(ctx SpecContext, restarts bool) {
 			keys := here.channels(ctx, nil, "p_01")
-			here.store(ctx, keys, 1, 5)
+			here.store(ctx, keys, 1)
+			here.store(ctx, keys, 5)
 			first := here.newTask(ctx, "First", everything())
 			stop := here.start(ctx, first)
 			here.arrive(ctx, other, keys, 1, 5)
@@ -741,7 +762,8 @@ var _ = Describe("Copy", func() {
 		here.saveInterval = telem.Hour
 		here.reopen(ctx)
 		keys := here.channels(ctx, nil, "p_01")
-		here.store(ctx, keys, 1, 5)
+		here.store(ctx, keys, 1)
+		here.store(ctx, keys, 5)
 		DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
 		here.arrive(ctx, other, keys, 1, 5)
 		here.store(ctx, keys, 3)
