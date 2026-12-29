@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/program"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -77,6 +78,8 @@ type Base struct {
 	// that succeeded found them. A graph holds only the channels its functions write,
 	// since each node config holds its own.
 	Writes []channel.Key `json:"writes" msgpack:"writes"`
+	// Project is the project that holds the Arc. Absent when the Arc is global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

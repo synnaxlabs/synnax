@@ -49,6 +49,9 @@ const (
 	flagClean     uint32 = 1
 )
 
+// NextBlock returns the start of the first log block at or after off.
+func NextBlock(off int64) int64 { return (off + BlockSize - 1) &^ (BlockSize - 1) }
+
 var (
 	fileMagic  = []byte("CSPTRLOG")
 	frameBytes = binary.LittleEndian.AppendUint32(nil, frameMagic)

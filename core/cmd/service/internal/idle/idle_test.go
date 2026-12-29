@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/idle"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
@@ -78,6 +79,18 @@ var _ = Describe("Watch", func() {
 	It("Should start an update that waits", func() {
 		write(installation.UpdatePhaseWaiting)
 		Expect(look()).To(Equal(time.Minute))
+		Expect(resumes).To(Equal(1))
+	})
+
+	It("Should start it also when the Console can no longer start one", func() {
+		reporter := MustSucceed(installation.OpenReporter(installation.ReporterConfig{
+			Dir:     dir,
+			Version: "0.63.0",
+		}))
+		DeferCleanup(func() { reporter.Close(nil) })
+		reporter.ConsoleUpdates(false)
+		write(installation.UpdatePhaseWaiting)
+		look()
 		Expect(resumes).To(Equal(1))
 	})
 

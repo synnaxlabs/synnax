@@ -26,5 +26,5 @@ export * from "@/schematic/menu/HistoryItems";
 export * from "@/schematic/menu/LineItems";
 export * from "@/schematic/menu/LockItems";
 export * from "@/schematic/menu/SelectItems";
-export * from "@/schematic/menu/target";
+export * from "@/schematic/menu/useMenu";
 export * from "@/schematic/menu/ZoomItems";

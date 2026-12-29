@@ -11,13 +11,8 @@ import "@/platform/suggestions/Suggestions.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import {
-  type MouseEvent,
-  type ReactElement,
-  type ReactNode,
-  useEffect,
-  useRef,
-} from "react";
+import { preventDefault } from "@synnaxlabs/lyra/util";
+import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 
 import { CSS } from "@/platform/css";
 
@@ -46,7 +41,7 @@ export const List = ({
     role="listbox"
     aria-label={ariaLabel}
     className={CSS.cls(CSS.B("suggestions"), className)}
-    onMouseDown={(e: MouseEvent) => e.preventDefault()}
+    onMouseDown={preventDefault}
   >
     {children}
   </Flex.Box>

@@ -3601,7 +3601,7 @@ const file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc = "" 
 	"\x06device\x18\x01 \x03(\v2\".service.ethercat_slave.pb.SettingR\x06device\x12C\n" +
 	"\bchannels\x18\x02 \x03(\v2'.service.ethercat_slave.pb.CatalogInputR\bchannels\x12?\n" +
 	"\x04mode\x18\x03 \x01(\v2&.service.ethercat_slave.pb.CatalogModeH\x00R\x04mode\x88\x01\x01B\a\n" +
-	"\x05_mode\"\x94\a\n" +
+	"\x05_mode\"\x9a\a\n" +
 	"\x05Slave\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -3630,7 +3630,7 @@ const file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc = "" 
 	"\t_settingsB\n" +
 	"\n" +
 	"\b_op_modeB\t\n" +
-	"\a_status\"E\n" +
+	"\a_statusJ\x04\b\x14\x10\x15\"E\n" +
 	"\tWhereList\x128\n" +
 	"\x06values\x18\x01 \x03(\v2 .service.ethercat_slave.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -3675,7 +3675,7 @@ const file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc = "" 
 	"RackKeySet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\rH\x00R\x02eq\x88\x01\x01\x126\n" +
 	"\x02in\x18\x02 \x01(\v2&.service.ethercat_slave.pb.RackKeyListR\x02inB\x05\n" +
-	"\x03_eq\"\xd4\x05\n" +
+	"\x03_eq\"\xda\x05\n" +
 	"\x05Where\x126\n" +
 	"\x03and\x18\x01 \x01(\v2$.service.ethercat_slave.pb.WhereListR\x03and\x124\n" +
 	"\x02or\x18\x02 \x01(\v2$.service.ethercat_slave.pb.WhereListR\x02or\x127\n" +
@@ -3696,7 +3696,7 @@ const file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc = "" 
 	"_vendor_idB\x0f\n" +
 	"\r_product_codeB\t\n" +
 	"\a_masterB\a\n" +
-	"\x05_rack\"\xa6\x03\n" +
+	"\x05_rackJ\x04\b\v\x10\f\"\xa6\x03\n" +
 	"\bIdentity\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06serial\x18\x02 \x01(\x04R\x06serial\x12\x1b\n" +

@@ -18,7 +18,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	colorv0 "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v11"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
@@ -246,7 +247,7 @@ var _ = Describe("Codec", func() {
 					{Variant: ranger.KeyRef{
 						Key:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
 						T0:    new(telem.TimeStamp(26)),
-						Color: new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b")}}),
+						Color: new(colorv0.Ref{Variant: colorv0.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b")}}),
 					}},
 				},
 				Axes: v11.Axes{
@@ -736,7 +737,7 @@ func BenchmarkEncodeDecodeLinePlot(b *testing.B) {
 			{Variant: ranger.KeyRef{
 				Key:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
 				T0:    new(telem.TimeStamp(26)),
-				Color: new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b")}}),
+				Color: new(colorv0.Ref{Variant: colorv0.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b")}}),
 			}},
 		},
 		Axes: v11.Axes{
@@ -1207,7 +1208,7 @@ func FuzzDecodeLinePlot(f *testing.F) {
 				{Variant: ranger.KeyRef{
 					Key:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
 					T0:    new(telem.TimeStamp(26)),
-					Color: new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b")}}),
+					Color: new(colorv0.Ref{Variant: colorv0.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b")}}),
 				}},
 			},
 			Axes: v11.Axes{

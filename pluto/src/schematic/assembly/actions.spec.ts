@@ -11,17 +11,10 @@ import { schematic } from "@synnaxlabs/client";
 import { xy } from "@synnaxlabs/x";
 import { assert, describe, expect, it } from "vitest";
 
-import {
-  accessoriesOf,
-  attach,
-  isHost,
-  kindOf,
-  placement,
-} from "@/schematic/assembly/actions";
-import { reflow } from "@/schematic/assembly/reflow";
+import { Assembly } from "@/schematic/assembly";
 import { Group } from "@/schematic/group";
 import { Layers } from "@/schematic/layers";
-import { outlineOf, placed, pointOf } from "@/schematic/node/vessels/tank/nozzles";
+import { Node } from "@/schematic/node";
 import { Order } from "@/schematic/order";
 
 const initial = () =>
@@ -52,22 +45,27 @@ const initial = () =>
 const edit = (s: schematic.Schematic, actions: schematic.Action[]) =>
   schematic.reduceAll(
     s,
-    Group.refitBoxes(s, reflow(s, Group.fanOutMoves(s, Order.stackNew(s, actions)))),
+    Group.refitBoxes(
+      s,
+      Assembly.reflow(s, Group.fanOutMoves(s, Order.stackNew(s, actions))),
+    ),
   ).next;
-const add = (s: schematic.Schematic, kind: Parameters<typeof attach>[1]) => {
+const add = (s: schematic.Schematic, kind: Assembly.Accessory) => {
   const host = s.nodes.find((n) => n.key === "t");
-  assert(host != null && isHost(host));
-  return edit(s, attach(host, kind, s.nodes, s.edges));
+  assert(host != null && Assembly.isHost(host));
+  return edit(s, Assembly.attach(host, kind, s.nodes, s.edges));
 };
 
 describe("Tank assembly", () => {
   it("should start a mounted agitator with a whole shaft length", () => {
     const state = initial();
     const host = state.nodes.find((n) => n.key === "t");
-    assert(host != null && isHost(host));
+    assert(host != null && Assembly.isHost(host));
     host.config.dimensions.height = 201;
     const mounted = add(state, "agitator");
-    expect(mounted.nodes.find((n) => kindOf(n) === "agitator")?.config).toMatchObject({
+    expect(
+      mounted.nodes.find((n) => Assembly.kindOf(n) === "agitator")?.config,
+    ).toMatchObject({
       shaftLength: 151,
     });
   });
@@ -75,7 +73,7 @@ describe("Tank assembly", () => {
   it("should keep the original tank and the new parts in their own group, with no duplicate parts", () => {
     const s = add(add(add(initial(), "coil"), "jacket"), "agitator");
     const host = s.nodes.find((n) => n.key === "t");
-    assert(host != null && isHost(host));
+    assert(host != null && Assembly.isHost(host));
     const group = s.nodes.find((n) => n.key === host.parent);
     expect(group).toMatchObject({
       parent: "outer",
@@ -83,12 +81,12 @@ describe("Tank assembly", () => {
     });
     expect(s.nodes.find((n) => n.key === "other")?.parent).toBe("outer");
     expect(s.nodes.filter((n) => n.parent === host.parent)).toHaveLength(4);
-    expect(accessoriesOf(host, s.nodes, s.edges)).toMatchObject({
+    expect(Assembly.accessoriesOf(host, s.nodes, s.edges)).toMatchObject({
       hasJacket: true,
       hasCoil: true,
       hasAgitator: true,
     });
-    expect(attach(host, "jacket", s.nodes, s.edges)).toHaveLength(0);
+    expect(Assembly.attach(host, "jacket", s.nodes, s.edges)).toHaveLength(0);
     const moved = edit(s, [
       schematic.setNodePosition({
         key: group!.key,
@@ -102,9 +100,9 @@ describe("Tank assembly", () => {
   });
   it("should keep level channels, turns and a mounted agitator when changing tank dimensions or coverage", () => {
     const s = add(add(add(initial(), "coil"), "jacket"), "agitator");
-    const jacket = s.nodes.find((n) => kindOf(n) === "jacket")!;
-    const coil = s.nodes.find((n) => kindOf(n) === "coil")!;
-    const mixer = s.nodes.find((n) => kindOf(n) === "agitator")!;
+    const jacket = s.nodes.find((n) => Assembly.kindOf(n) === "jacket")!;
+    const coil = s.nodes.find((n) => Assembly.kindOf(n) === "coil")!;
+    const mixer = s.nodes.find((n) => Assembly.kindOf(n) === "agitator")!;
     const configured = edit(s, [
       schematic.set({ path: ["nodes", jacket.key, "config", "channel"], value: 83 }),
       schematic.set({ path: ["nodes", coil.key, "config", "turns"], value: 6 }),
@@ -148,7 +146,7 @@ describe("Tank assembly", () => {
     "should dissolve the assembly on removal of %s, keeping the other members",
     (item) => {
       const s = add(initial(), "jacket");
-      const jacket = s.nodes.find((n) => kindOf(n) === "jacket")!;
+      const jacket = s.nodes.find((n) => Assembly.kindOf(n) === "jacket")!;
       const key =
         item === "group" ? jacket.parent! : item === "jacket" ? jacket.key : "t";
       const next = edit(s, [schematic.removeNode({ key })]);
@@ -160,7 +158,7 @@ describe("Tank assembly", () => {
   );
   it("should keep the parts and coverage editable when ungrouped", () => {
     const s = add(add(initial(), "jacket"), "agitator");
-    const jacket = s.nodes.find((n) => kindOf(n) === "jacket")!;
+    const jacket = s.nodes.find((n) => Assembly.kindOf(n) === "jacket")!;
     const result = Group.ungroupActions([jacket.parent!], s.nodes);
     assert(result != null);
     const freed = edit(s, result.actions);
@@ -213,7 +211,9 @@ describe("Tank assembly", () => {
     expect(shrunk.nodes.find((n) => n.key === "t")?.config).toMatchObject({
       dimensions: { width: 35, height: 44 },
     });
-    expect(shrunk.nodes.find((n) => kindOf(n) === "coil")?.config).toMatchObject({
+    expect(
+      shrunk.nodes.find((n) => Assembly.kindOf(n) === "coil")?.config,
+    ).toMatchObject({
       scale: 0.275,
     });
   });
@@ -241,7 +241,7 @@ describe("Tank assembly", () => {
     "should dissolve an assembly when the %s moves out in Layers",
     (item) => {
       const s = add(initial(), "jacket");
-      const jacket = s.nodes.find((n) => kindOf(n) === "jacket")!;
+      const jacket = s.nodes.find((n) => Assembly.kindOf(n) === "jacket")!;
       const moving = item === "tank" ? "t" : jacket.key;
       const next = edit(
         s,
@@ -262,7 +262,7 @@ describe("Tank assembly", () => {
 
   it("should keep an assembly after one of several accessories moves to a different group", () => {
     const s = add(add(initial(), "jacket"), "coil");
-    const jacket = s.nodes.find((n) => kindOf(n) === "jacket")!;
+    const jacket = s.nodes.find((n) => Assembly.kindOf(n) === "jacket")!;
     const next = edit(
       s,
       Layers.move({
@@ -288,14 +288,14 @@ describe("Tank assembly", () => {
       }),
     ]);
     const mounted = add(busy, "agitator");
-    const drive = mounted.nodes.find((n) => kindOf(n) === "agitator")!;
+    const drive = mounted.nodes.find((n) => Assembly.kindOf(n) === "agitator")!;
     const neck = mounted.edges.find((e) => e.source.node === drive.key)!;
     expect(neck.target.param).not.toBe("1");
     const at = (s: schematic.Schematic) => {
       const { config } = s.nodes.find((n) => n.key === "t")!;
       assert(config.variant === "tank");
-      const nozzle = placed(config.nozzles)[neck.target.param];
-      return pointOf(config.dimensions, outlineOf(config), nozzle);
+      const nozzle = Node.Tank.placed(config.nozzles)[neck.target.param];
+      return Node.Tank.pointOf(config.dimensions, Node.Tank.outlineOf(config), nozzle);
     };
     const rounded = edit(mounted, [
       schematic.set({ path: ["nodes", "t", "config", "heads"], value: "round" }),
@@ -319,7 +319,12 @@ describe("Tank assembly", () => {
     ]);
     const next = edit(
       prior,
-      placement({ key: "new", name: "HX-1", config, position: { x: 60, y: 80 } }),
+      Assembly.placement({
+        key: "new",
+        name: "HX-1",
+        config,
+        position: { x: 60, y: 80 },
+      }),
     );
     expect(next.nodes.find((n) => n.key === "old")?.config).toEqual(config);
     expect(next.nodes.find((n) => n.key === "new")).toMatchObject({

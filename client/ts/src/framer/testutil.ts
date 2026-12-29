@@ -135,10 +135,6 @@ export class MockWriterStream {
     this.end(new EOF());
   }
 
-  received(): boolean {
-    return this.replies.length > 0 || this.endErr != null;
-  }
-
   async receive(): Promise<unknown> {
     while (true) {
       if (this.replies.length > 0) return this.replies.shift();

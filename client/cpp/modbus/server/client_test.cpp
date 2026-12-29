@@ -18,7 +18,7 @@ namespace {
 Server tcp_server(const rack::Key rack) {
     TCPConnection conn;
     conn.address.host = "plc.local";
-    return Server{.rack = rack, .name = "PLC", .connection = conn};
+    return Server{.rack = rack, .name = make_unique_name("PLC"), .connection = conn};
 }
 }
 
@@ -44,7 +44,7 @@ TEST(Client, CreatesServer) {
     );
     ASSERT_EQ(servers.size(), 1);
     ASSERT_EQ(servers[0].key, srv.key);
-    ASSERT_EQ(servers[0].name, "PLC");
+    ASSERT_EQ(servers[0].name, srv.name);
     const auto &conn = std::get<TCPConnection>(servers[0].connection);
     ASSERT_EQ(conn.address.host, "plc.local");
 }
@@ -54,11 +54,11 @@ TEST(Client, CreatesServerWithWrites) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "modbus_server_rack"};
     ASSERT_NIL(client.racks.create(r));
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("modbus_server_valve"),
+    const auto ch = create_virtual_channel(
+        client,
         x::telem::FLOAT64_T,
-        true
-    ));
+        "modbus_server_valve"
+    );
     auto srv = tcp_server(r.key);
     HoldingRegisterWriteLocation loc;
     loc.address = 40;

@@ -94,9 +94,7 @@ const sameHolder = (a: Holder | null, b: Holder | null): boolean => {
     a.person === b.person &&
     a.mine === b.mine &&
     a.authority === b.authority &&
-    (a.color == null || b.color == null
-      ? a.color === b.color
-      : color.equals(a.color, b.color))
+    color.equals(a.color, b.color)
   );
 };
 
@@ -189,7 +187,7 @@ export class Store {
   /** Ends the loss of parts that a person saw, or of every part. */
   acknowledge(parts: Iterable<string> = this.snapshots.keys()): void {
     let changed = false;
-    for (const key of [...parts]) {
+    for (const key of parts) {
       const snapshot = this.get(key);
       if (!snapshot.lost) continue;
       this.snapshots.set(key, { ...snapshot, lost: false });

@@ -933,7 +933,7 @@ var _ = Describe("ConnContext", func() {
 			router := MustSucceed(
 				fhttp.NewRouter(fhttp.RouterConfig{Errors: errorCodec()}),
 			)
-			secure := make(chan bool, 1)
+			secure, usesTLS := make(chan bool, 1), make(chan bool, 1)
 			server := router.NewUnaryServer[testutil.Request, testutil.Response]("/")
 			server.Use(freighter.MiddlewareFunc(func(
 				ctx freighter.Context,
@@ -955,7 +955,12 @@ var _ = Describe("ConnContext", func() {
 			mux := cmux.New(lis)
 			matched := mux.Match(cmux.Any())
 			srv := &http.Server{
-				Handler:           router,
+				Handler: http.HandlerFunc(
+					func(w http.ResponseWriter, r *http.Request) {
+						usesTLS <- fhttp.UsesTLS(r)
+						router.ServeHTTP(w, r)
+					},
+				),
 				ReadHeaderTimeout: 5 * time.Second,
 				ConnContext:       fhttp.ConnContext,
 			}
@@ -993,6 +998,7 @@ var _ = Describe("ConnContext", func() {
 			res := MustSucceed(httptestutil.Send(client.Do, req))
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
 			Eventually(secure).Should(Receive(BeTrue()))
+			Eventually(usesTLS).Should(Receive(BeTrue()))
 		},
 		Entry("as accepted", func(l net.Listener) net.Listener { return l }),
 		Entry(

@@ -123,7 +123,7 @@ struct Fixture {
             },
             std::move(reader),
             std::move(requester),
-            std::vector{this->channels.at(2)},
+            std::vector{common::Input{.ch = this->channels.at(2)}},
             false
         );
     }
@@ -629,8 +629,8 @@ TEST(Source, WritesBoundChannels) {
     const auto cfg = src->writer_config();
     ASSERT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{2}));
     ASSERT_EQ(cfg.time_groups, (std::vector<std::vector<synnax::channel::Key>>{{2}}));
-    ASSERT_EQ(src->channels().size(), 1U);
-    ASSERT_EQ(src->channels()[0].key, 2U);
+    ASSERT_EQ(src->inputs().size(), 1U);
+    ASSERT_EQ(src->inputs()[0].ch.key, 2U);
 }
 
 /// @brief it should show an interface that is down as a task status that names the

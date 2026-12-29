@@ -227,6 +227,7 @@ var _ = Describe("Paths", func() {
 
 	Context("With a variable that names a copy of a body", func() {
 		body := func(name, source string) *symbol.Symbol {
+			GinkgoHelper()
 			item := MustSucceed(parser.Parse(source)).TopLevelItem(0)
 			if stage := item.StageDeclaration(); stage != nil {
 				return &symbol.Symbol{
@@ -243,6 +244,7 @@ var _ = Describe("Paths", func() {
 		}
 		// holder returns a sequence with the variable v of fill and a parameter.
 		holder := func(ctx SpecContext) *symbol.Symbol {
+			GinkgoHelper()
 			return body("holder", "sequence holder(target stage) {\n}").AddChild(
 				&symbol.Symbol{
 					Name: "target",

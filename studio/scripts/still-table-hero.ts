@@ -119,7 +119,11 @@ type CellConfig = Cell["config"];
 /** sensorTable lays out every reading with its label, live value, and units. */
 const sensorTable = (keys: Map<string, channel.Key>): table.New => {
   let count = 0;
-  const add = (config: CellConfig): Cell => ({ key: `cell-${count++}`, config });
+  const add = (config: CellConfig, fillColor?: Cell["fillColor"]): Cell => ({
+    key: `cell-${count++}`,
+    config,
+    fillColor,
+  });
   const reading = ([label, name, kind]: Reading): Cell[] => {
     const key = keys.get(name);
     if (key == null) throw new Error(`the stand has no channel "${name}"`);
@@ -143,14 +147,16 @@ const sensorTable = (keys: Map<string, channel.Key>): table.New => {
       size: SECTION_HEIGHT,
       cells: pair.flatMap(({ name }) =>
         [name, "", ""].map((value) =>
-          add({
-            variant: "text",
-            value,
-            level: "h5",
-            weight: 600,
-            align: "start",
-            fillColor: SECTION_FILL,
-          }),
+          add(
+            {
+              variant: "text",
+              value,
+              level: "h5",
+              weight: 600,
+              align: "start",
+            },
+            SECTION_FILL,
+          ),
         ),
       ),
     },

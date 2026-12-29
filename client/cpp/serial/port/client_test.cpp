@@ -18,7 +18,7 @@ namespace {
 Port new_port(const rack::Key rack) {
     return Port{
         .rack = rack,
-        .name = "GPS receiver",
+        .name = make_unique_name("GPS receiver"),
         .path = "/dev/ttyUSB0",
         .line = Line{.baud_rate = 115200, .parity = PARITY_EVEN_},
     };
@@ -43,7 +43,7 @@ TEST(Client, CreatesPort) {
     ASSERT_NIL(client.serial.ports.create(p));
     ASSERT_FALSE(p.key.is_nil());
     const auto got = ASSERT_NIL_P(client.serial.ports.retrieve(p.key));
-    ASSERT_EQ(got.name, "GPS receiver");
+    ASSERT_EQ(got.name, p.name);
     ASSERT_EQ(got.path, "/dev/ttyUSB0");
     ASSERT_EQ(got.line.baud_rate, 115200);
     ASSERT_EQ(got.line.parity, PARITY_EVEN_);

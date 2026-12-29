@@ -259,6 +259,22 @@ describe("project/Splash", () => {
       });
     });
 
+    it("should drop the hover when the search text changes", async () => {
+      const name = uniqueName("kb_retype");
+      await client.projects.create({ name });
+      const { wrapper, store } = await createConsoleWrapper({ client });
+      render(<Project.Splash />, { wrapper });
+
+      await searchList(client, "Search projects...", name);
+      const search = screen.getByPlaceholderText("Search projects...");
+      fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.keyUp(search, { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.change(search, { target: { value: name.slice(0, -1) } });
+      screen.getByText(name);
+      fireEvent.keyDown(search, { key: "Enter", code: "Enter" });
+      expect(Session.Project.selectOptionalSelected(store.getState())).toBeUndefined();
+    });
+
     it("should not select a project while a modal is open", async () => {
       const name = uniqueName("kb_modal");
       await client.projects.create({ name });

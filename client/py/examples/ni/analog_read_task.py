@@ -101,3 +101,6 @@ with (
         frame.append(streamer.read())
 
 frame.to_df().to_csv("analog_read_result.csv")
+
+# Task names are unique, so delete the task to let the example start again.
+client.tasks.delete(task.key)

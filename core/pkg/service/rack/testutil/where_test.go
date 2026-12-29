@@ -13,6 +13,7 @@ import (
 	"context"
 
 	. "github.com/onsi/ginkgo/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -26,7 +27,7 @@ var _ = Describe("DescribeWhere", func() {
 		"name",
 		func(s server.Server) rack.Key { return s.Rack },
 		func(ctx context.Context, env *testutil.Services) func() server.Retrieve {
-			svc := MustOpen(server.OpenService(ctx, server.ServiceConfig{
+			svc := MustOpen(server.OpenService(ctx, hardware.Config{
 				DB:     env.DB,
 				Status: env.Status,
 			}))

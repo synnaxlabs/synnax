@@ -15,8 +15,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
+	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -30,10 +33,14 @@ import (
 // pickUpgrade upgrades calculations whose outputs have the index that a v0.62 Core gave
 // them, and tells the clock that a record on such an index moves to.
 type pickUpgrade struct {
+	alamos.Instrumentation
 	db       *gorp.DB
+	framer   *framer.Service
 	channels *channel.Service
 	statuses *status.Service
 	svc      *calculation.Service
+	// errorHandler is the error handler of the upgrade, or nil for its default.
+	errorHandler func(error)
 	// holders is a table of records that each hold a channel. It has the record type of
 	// another table, since the store encodes only types with a generated codec.
 	holders *gorp.Table[drift.Key, *drift.Record]
@@ -44,7 +51,7 @@ var pickHolderReference = gorp.ReferenceID{Table: "pick_holder", Name: "reads"}
 
 func openPickUpgrade(
 	ctx context.Context,
-	db *gorp.DB,
+	node disttestutil.Node,
 	channels *channel.Service,
 	statuses *status.Service,
 	svc *calculation.Service,
@@ -54,7 +61,7 @@ func openPickUpgrade(
 	holders := MustOpen(gorp.OpenTable(
 		ctx,
 		gorp.TableConfig[drift.Key, *drift.Record]{
-			DB:   db,
+			DB:   node.DB,
 			Name: pickHolderReference.Table,
 			References: []gorp.Reference[drift.Key, *drift.Record]{
 				gorp.NewKeyReference(config{
@@ -81,7 +88,12 @@ func openPickUpgrade(
 		},
 	))
 	return pickUpgrade{
-		db: db, channels: channels, statuses: statuses, svc: svc, holders: holders,
+		db:       node.DB,
+		framer:   node.Framer,
+		channels: channels,
+		statuses: statuses,
+		svc:      svc,
+		holders:  holders,
 	}
 }
 
@@ -138,17 +150,20 @@ func (u pickUpgrade) hold(ctx context.Context, out channel.Channel) drift.Key {
 // run upgrades the store.
 func (u pickUpgrade) run(ctx context.Context) error {
 	return gorp.Migrate(ctx, gorp.MigrateConfig{
-		DB:         u.db,
-		Namespace:  "pick_check",
-		Migrations: []gorp.Migration{u.migration()},
+		DB:              u.db,
+		Namespace:       "pick_check",
+		Migrations:      []gorp.Migration{u.migration()},
+		Instrumentation: u.Instrumentation,
 	})
 }
 
 // migration returns the upgrade, for which each record of holders is a view.
 func (u pickUpgrade) migration() gorp.Migration {
 	return u.svc.ClockMigration(calculation.ClockMigrationConfig{
-		Status: u.statuses,
-		Views:  set.New(pickHolderReference),
+		Status:       u.statuses,
+		Framer:       u.framer,
+		ErrorHandler: u.errorHandler,
+		Views:        set.New(pickHolderReference),
 	})
 }
 

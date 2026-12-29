@@ -13,20 +13,11 @@ package launch_test
 
 import (
 	. "github.com/onsi/ginkgo/v2"
-	. "github.com/synnaxlabs/x/testutil"
-	"golang.org/x/sys/windows"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 )
 
 // blockRemoval makes each removal of the file at path fail until the spec ends.
 func blockRemoval(path string) {
 	GinkgoHelper()
-	DeferCleanup(windows.CloseHandle, MustSucceed(windows.CreateFile(
-		MustSucceed(windows.UTF16PtrFromString(path)),
-		windows.GENERIC_READ,
-		windows.FILE_SHARE_READ,
-		nil,
-		windows.OPEN_EXISTING,
-		0,
-		0,
-	)))
+	Hold(path)
 }

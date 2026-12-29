@@ -108,6 +108,9 @@ private:
         std::vector<synnax::channel::Key> channels;
         /// @brief fields holds how a failure names the field of each codec binding.
         std::vector<std::string> fields;
+        /// @brief fillable marks each codec binding whose channel holds floats, so NaN
+        /// can stand for a value that did not decode.
+        std::vector<bool> fillable;
         /// @brief members holds the position in groups of the group whose channel each
         /// codec binding writes, or nothing for a virtual channel or no channel.
         std::vector<std::optional<std::size_t>> members;

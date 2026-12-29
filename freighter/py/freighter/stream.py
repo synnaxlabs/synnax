@@ -54,7 +54,12 @@ class StreamReceiver(Protocol[RS]):
         ...
 
     def received(self) -> bool:
-        """Returns True if the stream has received a response."""
+        """
+        Checks for a response without a wait.
+
+        :returns: True if receive would return a response or raise the end of the stream
+            without a wait. False once receive has raised the end.
+        """
         ...
 
 

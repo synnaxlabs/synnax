@@ -13,6 +13,7 @@ package scm
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/synnaxlabs/synnax/cmd/exit"
@@ -26,12 +27,19 @@ const (
 	// start of a new version migrates the data.
 	startCheckpointInterval = 5 * time.Second
 	shutdownTimeout         = 30 * time.Second
+	// restartCode is the control code that asks the Core for a restart. Windows lets
+	// each user who is logged in send a code from 128 to 255, and gives the service
+	// neither their name nor a way to answer.
+	restartCode svc.Cmd = 128
 )
+
+// stopCommands are the commands of Windows that stop the Core.
+var stopCommands = []svc.Cmd{svc.Stop, svc.Shutdown}
 
 // Handler runs the Core in this process, which Windows started as the service. Pass it
 // to svc.Run.
 type Handler struct {
-	// Session is the Core to run. The Handler sets its StopTimeout.
+	// Session is the Core to run. The Handler sets its StopTimeout and its Restarts.
 	Session session.Config
 }
 
@@ -57,6 +65,9 @@ func (h Handler) Execute(
 	ready := make(chan struct{})
 	cfg := h.Session
 	cfg.StopTimeout = shutdownTimeout
+	// One request that waits is enough.
+	restarts := make(chan struct{}, 1)
+	cfg.Restarts = restarts
 	cfg.Ready = func(ctx context.Context) error {
 		close(ready)
 		return h.Session.Ready(ctx)
@@ -77,8 +88,13 @@ func (h Handler) Execute(
 			changes <- status
 		case request := <-requests:
 			// Windows sends only the commands in Accepts, svc.Interrogate, and the
-			// control codes that a program makes up, which mean nothing to the Core.
-			if request.Cmd == svc.Stop || request.Cmd == svc.Shutdown {
+			// control codes that a program makes up.
+			if request.Cmd == restartCode {
+				select {
+				case restarts <- struct{}{}:
+				default:
+				}
+			} else if slices.Contains(stopCommands, request.Cmd) {
 				served, checkpoint = nil, nil
 				status = svc.Status{State: svc.StopPending}
 				stop()

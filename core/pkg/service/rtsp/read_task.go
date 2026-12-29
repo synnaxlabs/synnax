@@ -67,6 +67,8 @@ type reader struct {
 	timeChannel channel.Key
 	// last is the time of the last frame.
 	last telem.TimeStamp
+	// recording is true while a stored domain holds the frames of the stream.
+	recording bool
 }
 
 // Start implements driver.Reader.
@@ -106,6 +108,15 @@ func (r *reader) Read(ctx context.Context) (driver.Batch, error) {
 		return r.accept(res)
 	default:
 	}
+	if r.recording {
+		// The time until the camera is back holds no video, so it must not count as
+		// stored. The task drops a batch that comes with the error of the stream, so
+		// the next read returns that error.
+		r.recording = false
+		return driver.Batch{
+			EndDomains: channel.Keys{r.timeChannel},
+		}, r.health(time.Now())
+	}
 	err := r.stream.err
 	r.stream.close()
 	r.stream = nil
@@ -127,6 +138,7 @@ func (r *reader) accept(res result) (driver.Batch, error) {
 		r.keyframeBy = now.Add(r.keyframeTimeout)
 	}
 	r.last = res.arrived
+	r.recording = r.saves
 	series := telem.NewSeriesV(res.sample)
 	series.DataType = telem.VideoT
 	return driver.Batch{Frame: frame.NewMulti(

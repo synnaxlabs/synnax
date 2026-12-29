@@ -28,15 +28,18 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
 // readGroup holds the samples of one group of an ICD message in the records of one key.
@@ -58,12 +61,32 @@ type readGroup struct {
 	last telem.TimeStamp
 	// replaying is true until the first record past last arrives.
 	replaying bool
+	// held is the time from which on only the live writer can write. It is TimeStampMax
+	// before the first write. It is zero during that write, and from a write that was
+	// not saved until one that is.
+	held telem.TimeStamp
+}
+
+// setKeys sets the keys of a frame of g for w.
+func (g *readGroup) setKeys(w *framer.Writer) {
+	g.keys = g.Channels
+	if clock, ok := w.Clocks()[g.TimeKey()]; ok {
+		g.keys = slices.Concat(channel.Keys{clock}, g.Channels)
+	}
 }
 
 // readRecord reads the records of one Kafka key as the messages of an ICD.
 type readRecord struct {
 	source *read.Source
 	// groups[i] holds the samples of group i of source.
+	groups []*readGroup
+}
+
+// readRecords are the records that a task reads.
+type readRecords struct {
+	// records holds the record of each record key of each topic.
+	records map[string]map[string]*readRecord
+	// groups holds the groups of every record.
 	groups []*readGroup
 }
 
@@ -91,10 +114,13 @@ type readTask struct {
 	// topics are the topics the task consumes: each one with an enabled record, in
 	// config order.
 	topics []string
-	// records holds the record of each record key of each topic.
-	records map[string]map[string]*readRecord
-	// groups holds the groups of every record.
-	groups []*readGroup
+	readRecords
+	// scaler scales the fields of the task that use a scale.
+	scaler *scale.Scaler
+	// gapRecords are the same records with buffers of their own, for the filler.
+	gapRecords readRecords
+	// gaps holds the records of the current run that the Core did not save.
+	gaps *gaps
 	// writer writes every group's channels, nil once a write fails.
 	writer *framer.Writer
 	// client is the consumer of the current run.
@@ -136,7 +162,7 @@ func (f *factory) configureRead(
 		cfg:        cfg,
 	}
 	var err error
-	if rt.records, rt.groups, err = f.buildReadRecords(ctx, cfg); err != nil {
+	if err = f.buildReadRecords(ctx, rt); err != nil {
 		return nil, false, err
 	}
 	if rt.Runner, err = driver.NewRunner(driver.RunnerConfig{
@@ -157,52 +183,53 @@ func (f *factory) configureRead(
 	return rt, cfg.AutoStart, nil
 }
 
-// buildReadRecords resolves the enabled records of cfg against their ICDs and channels.
-// It returns the records by topic and record key and the groups of every record, and
-// validates that each group writes one even frame per record.
-func (f *factory) buildReadRecords(
-	ctx context.Context,
-	cfg ReadConfig,
-) (map[string]map[string]*readRecord, []*readGroup, error) {
-	enabled, err := enabledRecords(cfg)
+// buildReadRecords resolves the enabled records of the config of t against their ICDs
+// and channels, once for the live side and once for the gaps. It validates that each
+// group writes one even frame per record.
+func (f *factory) buildReadRecords(ctx context.Context, t *readTask) error {
+	enabled, err := enabledRecords(t.cfg)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
-	var (
-		records = make(map[string]map[string]*readRecord, len(cfg.Topics))
-		groups  []*readGroup
-	)
-	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		c, err := check(ctx, snap, f.reads, &cfg, nil, nil, nil)
+	return f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		c, err := check(ctx, snap, f.reads, &t.cfg, nil, nil, nil)
 		if err != nil {
 			return err
 		}
-		for _, rec := range enabled {
-			keys, ok := records[rec.topic]
-			if !ok {
-				keys = make(map[string]*readRecord)
-				records[rec.topic] = keys
-			}
-			if _, ok = keys[rec.RecordKey]; ok {
-				return errors.Wrapf(
-					validate.ErrValidation,
-					"topic %q: record key %q: claimed by more than one record",
-					rec.topic, rec.RecordKey,
-				)
-			}
-			source, err := c.Bind(rec.read)
-			if err != nil {
-				return err
-			}
-			rd := newReadRecord(rec.topic, rec.ReadRecord, source)
-			keys[rec.RecordKey] = rd
-			groups = append(groups, rd.groups...)
+		t.scaler = c.Scaler()
+		if t.readRecords, err = bindRecords(c, enabled); err != nil {
+			return err
 		}
-		return nil
-	}); err != nil {
-		return nil, nil, err
+		t.gapRecords, err = bindRecords(c, enabled)
+		return err
+	})
+}
+
+// bindRecords returns enabled with buffers of their own.
+func bindRecords(c read.Checker, enabled []topicRecord) (readRecords, error) {
+	rs := readRecords{records: make(map[string]map[string]*readRecord)}
+	for _, rec := range enabled {
+		keys, ok := rs.records[rec.topic]
+		if !ok {
+			keys = make(map[string]*readRecord)
+			rs.records[rec.topic] = keys
+		}
+		if _, ok = keys[rec.RecordKey]; ok {
+			return readRecords{}, errors.Wrapf(
+				validate.ErrValidation,
+				"topic %q: record key %q: claimed by more than one record",
+				rec.topic, rec.RecordKey,
+			)
+		}
+		source, err := c.Bind(rec.read)
+		if err != nil {
+			return readRecords{}, err
+		}
+		rd := newReadRecord(rec.topic, rec.ReadRecord, source)
+		keys[rec.RecordKey] = rd
+		rs.groups = append(rs.groups, rd.groups...)
 	}
-	return records, groups, nil
+	return rs, nil
 }
 
 // topicRecord is a record of a read task, the name of its topic, and its read.
@@ -298,6 +325,7 @@ func (t *readTask) open(
 	if err != nil {
 		return nil, err
 	}
+	t.gaps = newGaps()
 	cl, err := conn.open(t.consumerOpts()...)
 	if err != nil {
 		return nil, err
@@ -330,13 +358,30 @@ func (t *readTask) open(
 	t.skips = driver.NewSkips("record", t.factoryCfg.SkipHold.Duration())
 	t.skipped = make(set.Set[recordID])
 	t.disconnected = false
-	return func(ctx context.Context) (err error) {
-		defer func() {
-			err = errors.Combine(err, errors.Combine(t.closeClient(), t.closeWriter()))
-			cancelWriter()
-		}()
-		return t.consume(ctx)
+	t.scaler.Reset()
+	return func(ctx context.Context) error {
+		defer cancelWriter()
+		return t.consumeAndFill(ctx)
 	}, nil
+}
+
+// consumeAndFill reads new records, and fills the gaps beside that, until ctx ends or a
+// read fails. It then closes the client and the writer.
+func (t *readTask) consumeAndFill(ctx context.Context) (err error) {
+	defer func() {
+		err = errors.Combine(err, errors.Combine(t.closeClient(), t.closeWriter()))
+	}()
+	if !t.cfg.DataSavingDisabled {
+		sCtx, stop := signal.WithCancel(
+			ctx, signal.WithInstrumentation(t.factoryCfg.Instrumentation),
+		)
+		defer func() {
+			stop()
+			err = errors.Combine(err, sCtx.Wait())
+		}()
+		sCtx.Go(newFiller(t).run, signal.RecoverWithErrOnPanic())
+	}
+	return t.consume(ctx)
 }
 
 // consumerOpts returns the client options of the consumer.
@@ -353,6 +398,14 @@ func (t *readTask) consumerOpts() []kgo.Opt {
 				t.reassigned.Store(true)
 			},
 		),
+		// The commits of the client itself and at a revoke use this context.
+		kgo.WithContext(t.gaps.commitContext(context.Background())),
+		kgo.OnOffsetsFetched(
+			func(_ context.Context, _ *kgo.Client, res *kmsg.OffsetFetchResponse) error {
+				t.gaps.restore(res)
+				return nil
+			},
+		),
 	}
 }
 
@@ -362,6 +415,7 @@ func (t *readTask) resetGroups(ctx context.Context) error {
 	for _, g := range t.groups {
 		g.last = 0
 		g.replaying = false
+		g.held = telem.TimeStampMax
 		if g.Virtual {
 			continue
 		}
@@ -423,50 +477,46 @@ func (t *readTask) closeClient() (err error) {
 		context.Background(), t.factoryCfg.PingTimeout.Duration(),
 	)
 	defer cancel()
-	err = t.client.CommitMarkedOffsets(ctx)
+	err = t.client.CommitMarkedOffsets(t.gaps.commitContext(ctx))
 	t.client.Close()
 	return err
+}
+
+// writerConfig returns what the live writer and the writers of the gaps share.
+func (t *readTask) writerConfig() framer.WriterConfig {
+	return framer.WriterConfig{
+		ControlSubject: control.Subject{
+			Name:   t.task.Name,
+			Source: framer.SubjectReference(t.task.ResourceID()),
+		},
+		Sync:              new(true),
+		ErrOnUnauthorized: new(true),
+		// The offsets commit once Write returns, so the index must persist every
+		// commit before then or a crash loses samples Kafka will not replay.
+		AutoIndexPersistInterval: framer.AlwaysIndexPersistOnAutoCommit,
+	}
 }
 
 // openWriter opens one writer over the channels of every group, and sets the frame keys
 // of each group.
 func (t *readTask) openWriter(ctx context.Context) (*framer.Writer, error) {
-	var (
-		keys       channel.Keys
-		timeGroups []channel.Keys
-	)
+	cfg := t.writerConfig()
 	for _, g := range t.groups {
-		g.keys = g.Channels
-		keys = append(keys, g.keys...)
+		cfg.Keys = append(cfg.Keys, g.Channels...)
 		if !g.Virtual {
-			timeGroups = append(timeGroups, g.Channels)
+			cfg.TimeGroups = append(cfg.TimeGroups, g.Channels)
 		}
 	}
-	mode := framer.WriterModePersistStream
+	cfg.Mode = framer.WriterModePersistStream
 	if t.cfg.DataSavingDisabled {
-		mode = framer.WriterModeStreamOnly
+		cfg.Mode = framer.WriterModeStreamOnly
 	}
-	w, err := t.factoryCfg.Framer.OpenWriter(ctx, framer.WriterConfig{
-		ControlSubject: control.Subject{
-			Name:   t.task.Name,
-			Source: framer.SubjectReference(t.task.ResourceID()),
-		},
-		Keys:              keys,
-		TimeGroups:        timeGroups,
-		Sync:              new(true),
-		ErrOnUnauthorized: new(true),
-		Mode:              mode,
-		// The offsets commit once Write returns, so the index must persist every
-		// commit before then or a crash loses samples Kafka will not replay.
-		AutoIndexPersistInterval: framer.AlwaysIndexPersistOnAutoCommit,
-	})
+	w, err := t.factoryCfg.Framer.OpenWriter(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 	for _, g := range t.groups {
-		if clock, ok := w.Clocks()[g.TimeKey()]; ok {
-			g.keys = slices.Concat(channel.Keys{clock}, g.Channels)
-		}
+		g.setKeys(w)
 	}
 	return w, nil
 }
@@ -474,6 +524,7 @@ func (t *readTask) openWriter(ctx context.Context) (*framer.Writer, error) {
 // consume polls the topics until ctx ends. A connection failure sets a warning status
 // while the consumer retries. Any other fetch failure or a write failure ends the run.
 func (t *readTask) consume(ctx context.Context) error {
+	t.ShowScaling(ctx, t.scaler)
 	for {
 		fetches := t.poll(ctx)
 		select {
@@ -575,30 +626,52 @@ func (t *readTask) process(ctx context.Context, fetches kgo.Fetches) error {
 	defer func() { clear(t.heads) }()
 	fetches.EachPartition(func(p kgo.FetchTopicPartition) {
 		for _, rec := range p.Records {
-			t.convert(rec)
+			if t.convert(rec, t.skip) {
+				t.skips.Read()
+			}
 		}
 		if len(p.Records) > 0 {
 			t.heads = append(t.heads, p.Records[len(p.Records)-1])
 		}
 	})
-	var keys, size int
-	for _, g := range t.groups {
-		t.keep(g)
-		if len(g.rows) > 0 {
-			keys += len(g.keys)
-			size += g.size()
-		}
-	}
+	keys, size := t.keepGroups()
 	t.reportSkips(ctx, time.Now())
+	t.ShowScaling(ctx, t.scaler)
 	if keys > 0 {
 		if _, err := t.writer.Write(t.frame(keys, size)); err != nil {
 			// A failed write closes the writer, and err holds its close error.
 			t.writer = nil
 			return errors.Wrap(err, "writing records")
 		}
+		// The gap must be known before the offset after it can commit.
+		if t.writer.Unsaved() {
+			t.gaps.unsaved(t.groups)
+		} else {
+			t.gaps.saved(t.groups)
+		}
 	}
 	t.client.MarkCommitRecords(t.heads...)
 	return nil
+}
+
+// keepGroups keeps the rows of the current poll to write, and returns the count of
+// their series and the size of their samples. A first write holds all time of its group
+// while it is in flight.
+func (t *readTask) keepGroups() (keys, size int) {
+	t.gaps.mu.Lock()
+	defer t.gaps.mu.Unlock()
+	for _, g := range t.groups {
+		t.keep(g)
+		if len(g.rows) == 0 {
+			continue
+		}
+		keys += len(g.keys)
+		size += g.size()
+		if g.held == telem.TimeStampMax {
+			g.held = 0
+		}
+	}
+	return keys, size
 }
 
 // frame builds the frame of the current poll out of one allocation of series data. The
@@ -616,18 +689,17 @@ func (t *readTask) frame(keyCount, size int) frame.Frame {
 	return frame.NewMulti(keys, series)
 }
 
-// convert decodes rec into the samples of the groups of its message. A record that is
-// not addressed to this task leaves nothing, and a group that loses a field leaves
-// nothing in that group.
-func (t *readTask) convert(rec *kgo.Record) {
-	keys := t.records[rec.Topic]
+// convert decodes rec into the samples of the groups of its message, and returns false
+// when no record of rs has its key. It calls skip with the reason when rec does not
+// decode. A group that loses a field leaves nothing in that group.
+func (rs *readRecords) convert(rec *kgo.Record, skip func(row, string)) bool {
+	keys := rs.records[rec.Topic]
 	rd, ok := keys[string(rec.Key)]
 	if !ok {
 		if rd, ok = keys[""]; !ok {
-			return
+			return false
 		}
 	}
-	t.skips.Read()
 	r := row{
 		ts:        telem.NewTimeStamp(rec.Timestamp),
 		topic:     rec.Topic,
@@ -636,9 +708,9 @@ func (t *readTask) convert(rec *kgo.Record) {
 	}
 	samples, ok, err := rd.source.Decode(rec.Value)
 	if err != nil {
-		t.skip(r, "Record value: "+err.Error())
+		skip(r, "Record value: "+err.Error())
 	} else if !ok {
-		t.skip(r, "Record value matches no message")
+		skip(r, "Record value matches no message")
 	}
 	for _, s := range samples {
 		g := rd.groups[s.Group]
@@ -652,6 +724,7 @@ func (t *readTask) convert(rec *kgo.Record) {
 		}
 		g.rows = append(g.rows, gr)
 	}
+	return true
 }
 
 // keep sorts the group's rows by timestamp and drops the replay. A group with a time

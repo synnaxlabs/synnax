@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
@@ -485,25 +486,34 @@ type conversion struct {
 	changes []change
 }
 
+// rewritten is a text with its changes.
+type rewritten struct {
+	out   string
+	edits []text.Edit
+	// head is the import at the top of out, or "" with none.
+	head string
+}
+
 // convert returns the text of s with the changes of plans, and adds to res what it
-// changed and what stays.
+// changed and what stays. The sites it adds are places in the text of s before the
+// changes.
 func (c converter) convert(
 	ctx context.Context,
 	s *source,
 	plans map[channel.Key]plan,
 	levels authority,
 	res *Result,
-) (string, error) {
+) (rewritten, error) {
 	conv := conversion{source: s, plans: plans, levels: levels, res: res}
 	if err := conv.names(ctx, c.names); err != nil {
-		return "", err
+		return rewritten{}, err
 	}
 	conv.settleCalls()
 	conv.settleEntries()
 	conv.warnImports()
 	good, err := c.good(ctx, s, conv.changes)
 	if err != nil {
-		return "", err
+		return rewritten{}, err
 	}
 	var kept []change
 	for i, ch := range conv.changes {
@@ -524,7 +534,8 @@ func (c converter) convert(
 			conv.stop(ch.site, ch.plan, nil)
 		}
 	}
-	return s.apply(kept), nil
+	out, edits, head := s.rewrite(kept)
+	return rewritten{out: out, edits: edits, head: head}, nil
 }
 
 // names changes the uses that take another name or time.of. It leaves the levels, which
@@ -753,21 +764,75 @@ func (s *source) removal(start, end int) text.Edit {
 
 // apply returns the text of s with changes, and the import that they need.
 func (s *source) apply(changes []change) string {
-	edits := make([]text.Edit, 0, len(changes)+1)
+	out, _, _ := s.rewrite(changes)
+	return out
+}
+
+// rewrite returns the text of s with changes, the edits of changes, and the import at
+// the top of the text, or "" with none.
+func (s *source) rewrite(
+	changes []change,
+) (out string, edits []text.Edit, head string) {
+	edits = make([]text.Edit, 0, len(changes))
 	calls := false
 	for _, ch := range changes {
 		edits = append(edits, ch.edits...)
 		calls = calls || ch.reads && ch.site.role == roleRead
 	}
-	out := text.Rewrite(s.src.Text, edits)
+	out = text.Rewrite(s.src.Text, edits)
 	if s.time != "" || !calls {
-		return out
+		return out, edits, ""
 	}
-	head := "import " + timeModule + "\n"
+	head = "import " + timeModule + "\n"
 	if !strings.HasPrefix(out, "import") {
 		head += "\n"
 	}
-	return head + out
+	return head + out, edits, head
+}
+
+// move puts each site of res that is a place in the text of s at its place in r.out.
+// Call it once for each text, after all texts are converted.
+func (s *source) move(res *Result, r rewritten) {
+	starts := lineStarts(s.runes)
+	outRunes := []rune(r.out)
+	outStarts := lineStarts(outRunes)
+	at := func(site *Site) {
+		if site.Source != s.index || site.Line < 1 || site.Line > len(starts) {
+			return
+		}
+		old := starts[site.Line-1] + site.Column
+		moved := old + utf8.RuneCountInString(r.head)
+		for _, e := range r.edits {
+			if e.End <= old && e.Start < old {
+				moved += utf8.RuneCountInString(e.Text) - (e.End - e.Start)
+			}
+		}
+		line, _ := slices.BinarySearch(outStarts, moved+1)
+		site.Line, site.Column = line, moved-outStarts[line-1]
+	}
+	for i := range res.Reads {
+		at(&res.Reads[i].Site)
+	}
+	for i := range res.Stops {
+		at(&res.Stops[i].Site)
+	}
+	for i := range res.Stays {
+		at(&res.Stays[i].Site)
+	}
+	for i := range res.Limits {
+		at(&res.Limits[i].Site)
+	}
+}
+
+// lineStarts returns the offset of the first rune of each line of runes.
+func lineStarts(runes []rune) []int {
+	starts := []int{0}
+	for i, r := range runes {
+		if r == '\n' {
+			starts = append(starts, i+1)
+		}
+	}
+	return starts
 }
 
 // good reports which of changes keep the text of s free of new errors. It analyzes the

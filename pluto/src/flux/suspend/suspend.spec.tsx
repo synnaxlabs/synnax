@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DisconnectedError, query, type Synnax as Client } from "@synnaxlabs/client";
+import { DisconnectedError, query, type Synnax } from "@synnaxlabs/client";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -141,7 +141,7 @@ const READERS = ["first", "second", "third"];
 
 // details is the connection status of client, so a spec can move its epoch.
 const details = { epoch: 0 };
-const client = { connection: { status: { details } } } as unknown as Client;
+const client = { connection: { status: { details } } } as unknown as Synnax;
 const Wrapper = createSynnaxWrapper({ client });
 
 // Each reader commits on WARM before it reads QUERY. A committed reader keeps its

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -72,6 +73,7 @@ var _ = DescribeTable(
 			Status:  env.Status,
 			Legacy:  devices,
 			Channel: channels,
+			Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB})),
 		}))
 		var moved []device.Device
 		Expect(

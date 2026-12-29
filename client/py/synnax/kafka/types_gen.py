@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from synnax import icd as icd_, task
 from synnax.kafka import cluster
+from x.sensitive import SensitiveModel
 
 START_OFFSET_LATEST: Literal["latest"] = "latest"
 
@@ -29,7 +30,7 @@ START_OFFSET_NONE: Literal["none"] = "none"
 StartOffset = Literal["latest", "earliest", "none"]
 
 
-class Credentials(BaseModel):
+class Credentials(SensitiveModel):
     """Carries the username and password of a SASL mechanism.
 
     Attributes:
@@ -38,7 +39,7 @@ class Credentials(BaseModel):
     """
 
     username: str = ""
-    password: str = ""
+    password: str = Field(default="", repr=False)
 
 
 class ScanConfig(task.ScanConfig):
@@ -166,7 +167,7 @@ class WriteConfig(task.StartConfig):
         return hash(self.key)
 
 
-class Properties(BaseModel):
+class Properties(SensitiveModel):
     """Configures the connection to a Kafka cluster device.
 
     Attributes:

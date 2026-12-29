@@ -63,7 +63,7 @@ const Entry = ({
   const { holder, items } = group;
   const { disabled, takeParts, returnParts } = Control.Parts.useActions();
   const parts = items.map(({ key }) => key);
-  const { pointing: _, ...pointer } = Control.Parts.usePointing(parts, focus);
+  const pointer = Control.Parts.usePointing(parts, focus);
   const pointed = Control.Parts.useRead((s) =>
     items.some(({ key }) => s.getPointed() === key),
   );
@@ -130,8 +130,6 @@ const Entry = ({
   );
 };
 
-const NO_GROUPS: Control.Parts.Group[] = [];
-
 export interface LegendProps extends Omit<
   Base.ContainerProps,
   "value" | "onChange" | "children"
@@ -156,7 +154,7 @@ export const Legend = ({
   className,
   ...rest
 }: LegendProps): ReactElement | null => {
-  const groups = Control.Parts.useRead((s) => s.getGroups()) ?? NO_GROUPS;
+  const groups = Control.Parts.useRead((s) => s.getGroups()) ?? [];
   const [pickerVisible, setPickerVisible] = useState(false);
   if (groups.length === 0) return null;
   const handleColorChange = (key: string, picked?: color.Color): void => {

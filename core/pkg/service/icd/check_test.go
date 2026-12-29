@@ -850,8 +850,8 @@ var _ = Describe("Check", func() {
 			})
 
 		Describe("Requests", func() {
-			request := func(name string, id uint32, reply icd.Message) icd.Message {
-				m := canMessage(name, id)
+			request := func(name string, reply icd.Message) icd.Message {
+				m := canMessage(name, 0x7DF)
 				m.Replies = []icd.MessageKey{reply.Key}
 				return m
 			}
@@ -860,8 +860,8 @@ var _ = Describe("Check", func() {
 				reply := canMessage("Reply", 0x7E8)
 				ic := icd.ICD{Name: "L", Messages: []icd.Message{
 					reply,
-					request("Speed query", 0x7DF, reply),
-					request("Temperature query", 0x7DF, reply),
+					request("Speed query", reply),
+					request("Temperature query", reply),
 				}}
 				Expect(sameMatchProblems(ic)).To(BeEmpty())
 			})
@@ -872,13 +872,57 @@ var _ = Describe("Check", func() {
 				ic := icd.ICD{Name: "L", Messages: []icd.Message{
 					reply,
 					canMessage("Status", 0x7DF),
-					request("Speed query", 0x7DF, reply),
+					request("Speed query", reply),
 				}}
 				Expect(lo.Map(sameMatchProblems(ic), func(p problem, _ int) string {
 					return p.Path + ": " + strings.TrimSuffix(p.Message, why)
 				})).To(ConsistOf(
 					`messages.1.payload.identifier.id: message "Speed query" matches the same CAN ID 0x7DF`,
 					`messages.2.payload.identifier.id: message "Status" matches the same CAN ID 0x7DF`,
+				))
+			})
+
+			It("Should give a problem to a request that shares a CAN ID with a "+
+				"message that is not a request after an earlier request", func() {
+				reply := canMessage("Reply", 0x7E8)
+				ic := icd.ICD{Name: "L", Messages: []icd.Message{
+					reply,
+					request("Speed query", reply),
+					canMessage("Status", 0x7DF),
+					request("Temperature query", reply),
+				}}
+				Expect(lo.Map(sameMatchProblems(ic), func(p problem, _ int) string {
+					return p.Path + ": " + strings.TrimSuffix(p.Message, why)
+				})).To(ConsistOf(
+					`messages.1.payload.identifier.id: message "Status" matches the same CAN ID 0x7DF`,
+					`messages.2.payload.identifier.id: message "Speed query" matches the same CAN ID 0x7DF`,
+					`messages.2.payload.identifier.id: message "Temperature query" matches the same CAN ID 0x7DF`,
+					`messages.3.payload.identifier.id: message "Status" matches the same CAN ID 0x7DF`,
+				))
+			})
+
+			It("Should give a problem to a request that shares a prefix with a "+
+				"message that is not a request after an earlier request", func() {
+				text := func(name, prefix string) icd.Message {
+					return icd.Message{
+						Key:  uuid.New(),
+						Name: name,
+						Payload: icd.Payload{
+							Variant: icd.TextPayload{Prefix: prefix},
+						},
+					}
+				}
+				reply := text("Reply", "R")
+				first, second := text("First", "Q"), text("Second", "Q")
+				first.Replies = []icd.MessageKey{reply.Key}
+				second.Replies = []icd.MessageKey{reply.Key}
+				ic := icd.ICD{Name: "L", Messages: []icd.Message{
+					reply, first, text("Status", "Q"), second,
+				}}
+				Expect(lo.Map(sameMatchProblems(ic), func(p problem, _ int) string {
+					return p.Path + ": " + strings.TrimSuffix(p.Message, why)
+				})).To(ContainElement(
+					`messages.3.payload.prefix: message "Status" has the same prefix "Q"`,
 				))
 			})
 		})
@@ -919,6 +963,22 @@ var _ = Describe("Check", func() {
 							`value at "/pressure"` + why,
 					},
 				))
+			})
+
+			It("Should give no problem to two requests that share a JSON rule", func() {
+				reply := matching("Reply", text("/reply"))
+				status := matching("Status", icd.JSONMatch{Variant: icd.StringJSONMatch{
+					JSONBaseMatch: icd.JSONBaseMatch{Pointer: "/type"},
+					Value:         "status",
+				}})
+				first := matching("Speed query", text("/type"))
+				second := matching("Temperature query", text("/type"))
+				first.Replies = []icd.MessageKey{reply.Key}
+				second.Replies = []icd.MessageKey{reply.Key}
+				ic := icd.ICD{Name: "L", Messages: []icd.Message{
+					reply, status, first, second,
+				}}
+				Expect(sameMatchProblems(ic)).To(BeEmpty())
 			})
 
 			DescribeTable("Should not pair JSON rules that meet different payloads",

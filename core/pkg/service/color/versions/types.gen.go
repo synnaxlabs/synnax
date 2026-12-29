@@ -11,33 +11,33 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+import "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 
 // Key is the key of a named color.
-type Key = v0.Key
+type Key = v1.Key
 
 // Named is a color with a name. A record that uses it holds its key, so an edit to the
 // color changes each user.
-type Named = v0.Named
+type Named = v1.Named
 
 // Ref is the color that a record shows: a named color or a fixed color.
-type Ref = v0.Ref
+type Ref = v1.Ref
 
 // RefVariant is implemented by every Ref variant.
-type RefVariant = v0.RefVariant
+type RefVariant = v1.RefVariant
 
 // RefType is the "type" value that selects a variant of Ref.
-type RefType = v0.RefType
+type RefType = v1.RefType
 
 const (
 	// NamedRefType is a reference to a named color.
-	NamedRefType RefType = v0.NamedRefType
+	NamedRefType RefType = v1.NamedRefType
 	// FixedRefType is a color with no name.
-	FixedRefType RefType = v0.FixedRefType
+	FixedRefType RefType = v1.FixedRefType
 )
 
 // NamedRef is a reference to a named color.
-type NamedRef = v0.NamedRef
+type NamedRef = v1.NamedRef
 
 // FixedRef is a color with no name.
-type FixedRef = v0.FixedRef
+type FixedRef = v1.FixedRef

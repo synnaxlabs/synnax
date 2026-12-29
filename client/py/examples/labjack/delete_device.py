@@ -29,9 +29,8 @@ Configuration:
     Modify the constants below to match your LabJack device name.
 """
 
-import sys
-
 import synnax as sy
+from examples.common import registration
 
 # Configuration
 DEVICE_NAME = "My LabJack T7"
@@ -39,70 +38,30 @@ DEVICE_NAME = "My LabJack T7"
 # Connect to Synnax
 client = sy.Synnax()
 
-print("=" * 70)
-print("LabJack Device Deletion Script")
-print("=" * 70)
-print(f"Target Device Name: {DEVICE_NAME}")
-print()
 
-# Check if device exists
-found = client.labjack.devices.retrieve(name=[DEVICE_NAME])
+def describe(device: sy.labjack.device.Device) -> list[str]:
+    return [
+        f"- Name: {device.name}",
+        f"- Model: {device.model}",
+        f"- Serial: {device.serial}",
+        f"- Connection: {device.connection}",
+        "",
+        "⚠ Synnax refuses to delete a device that a task uses. Delete its tasks first.",
+    ]
 
-if not found:
-    print("✓ Device not found - nothing to delete.")
-    print()
-    print("The device is already disconnected from Synnax.")
-    print("=" * 70)
-    sys.exit(0)
 
-existing_device = found[0]
-
-# Device found - show info and prompt for confirmation
-print("Device found:")
-print(f"- Name: {existing_device.name}")
-print(f"- Model: {existing_device.model}")
-print(f"- Serial: {existing_device.serial}")
-print(f"- Connection: {existing_device.connection}")
-print()
-print("⚠ Synnax refuses to delete a device that a task uses. Delete its tasks first.")
-print()
-print("Are you sure you want to delete this device? [Y/N]: ", end="", flush=True)
-
-try:
-    response = input().strip().lower()
-except (KeyboardInterrupt, EOFError):
-    print("\n")
-    response = "n"
-
-if response in ("y", "yes"):
-    # Delete the device
-    print()
-    print("Deleting device...")
-
-    try:
-        client.labjack.devices.delete(existing_device.key)
-
-        print("✓ Device deleted successfully!")
-        print()
-        print("The LabJack device has been disconnected from Synnax.")
-        print()
-        print("To reconnect, run: uv run python examples/labjack/connect_device.py")
-        print("=" * 70)
-        sys.exit(0)
-
-    except Exception as e:
-        print(f"✗ Failed to delete device: {e}")
-        print()
-        print("Please try deleting manually in the Synnax Console:")
-        print("1. Open Synnax Console")
-        print("2. Go to Resources → Devices")
-        print(f"3. Find '{DEVICE_NAME}' and delete it")
-        print("=" * 70)
-        sys.exit(1)
-
-else:
-    # User cancelled
-    print()
-    print("Deletion cancelled - device preserved.")
-    print("=" * 70)
-    sys.exit(0)
+registration.delete(
+    title="LabJack Device Deletion Script",
+    noun="device",
+    name=DEVICE_NAME,
+    details=[f"Target Device Name: {DEVICE_NAME}"],
+    find=lambda: next(iter(client.labjack.devices.retrieve(name=[DEVICE_NAME])), None),
+    describe=describe,
+    remove=lambda device: client.labjack.devices.delete(device.key),
+    deleted=[
+        "",
+        "The LabJack device has been disconnected from Synnax.",
+        "",
+        "To reconnect, run: uv run python examples/labjack/connect_device.py",
+    ],
+)

@@ -15,6 +15,7 @@ import { type Action, rename, type Stored } from "@/channel/actions";
 import { type Key, type Payload, payloadZ } from "@/channel/types.gen";
 import { group } from "@/group";
 import type { node } from "@/node";
+import { project } from "@/project";
 
 // The leaseholder of a free channel, which its key holds above 20 bits. Those bits of
 // any other key name no node.
@@ -57,13 +58,14 @@ const documentZ = z.object({
   dataType: payloadZ.shape.dataType,
   calculated: z.boolean(),
   calculation: zod.nullToUndefined(z.uuid()),
+  project: zod.nullToUndefined(project.keyZ),
   group: zod.nullToUndefined(group.keyZ),
   description: z.string(),
 });
 
 /**
  * Applies actions to a channel in order. Path actions edit only the channel's data
- * type, calculated flag, calculation, group, and description.
+ * type, calculated flag, calculation, project, group, and description.
  * @throws {Error} if the channel cannot hold an action, such as a set of its key.
  */
 export const reduceAll = actions.createReduceAll<Payload, Action>((state, action) => {

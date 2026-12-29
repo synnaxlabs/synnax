@@ -32,6 +32,7 @@ import {
   retrieveNames,
   searchMessageFormats,
 } from "@/platform/icd/testutil";
+import { expectRawChannel, saveRawReading } from "@/platform/scale/testutil";
 import {
   answerNextCommand,
   awaitEditableForm,
@@ -84,7 +85,11 @@ const ZERO_DRAFT: task.New<HTTP.Task.ReadSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<HTTP.Task.ReadSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, HTTP.Task.READ_SCHEMAS);
+) =>
+  await client.tasks.create(
+    { ...ZERO_DRAFT, name: uniqueName("http_read"), config },
+    HTTP.Task.READ_SCHEMAS,
+  );
 
 await preloadForms(HTTP.Task.FORMS);
 
@@ -424,7 +429,7 @@ describe("Read", () => {
     const icdKey = ep.icd;
     assertDefined(icdKey, "the endpoint reads no ICD");
     const format = await client.icds.retrieve(icdKey);
-    expect(format.name).toBe("HTTP read task");
+    expect(format.name).toBe(draft.name);
     expect(format.messages.map(({ name }) => name)).toEqual(["GET", "GET response"]);
     const [request, response] = format.messages;
     expect(request.http).toEqual({
@@ -569,7 +574,7 @@ describe("Read", () => {
     const icdKey = ep.icd;
     assertDefined(icdKey, "the endpoint reads no ICD");
     const format = await client.icds.retrieve(icdKey);
-    expect(format.name).toBe("HTTP read task");
+    expect(format.name).toBe(draft.name);
     expect(format.messages.map(({ name }) => name)).toEqual(["GET", "GET response"]);
     expect(ep.request?.message).toBe(format.messages[0].key);
     expect(ep.messages).toEqual([{ message: format.messages[1].key, bindings: [] }]);
@@ -1062,6 +1067,19 @@ describe("Read", () => {
     const ch = await client.channels.retrieve(binding.channel);
     expect(ch.name).toBe(`${channel.escapeInvalidName(httpServer.name)}_data_v`);
     expect(await retrieveReads(httpServer.key)).toEqual([storedRead(ch, "/v")]);
+  });
+
+  it("should save the raw readings of a field beside its values", async () => {
+    const ep = await createEndpoint({
+      key: "ep1",
+      path: "/data",
+      fields: [createField("level")],
+    });
+    const { container, draft } = await renderWithServer([ep]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
+    await saveRawReading();
+    const { config } = await deploy(container, draft.key);
+    await expectRawChannel(client, config.endpoints[0].messages[0].bindings[0]);
   });
 
   it("should give the old time field a data channel when it reads again", async () => {

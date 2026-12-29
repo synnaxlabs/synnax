@@ -53,13 +53,9 @@ export interface ReduceAllResult<S, A> {
 export const snapshotDraft = <T>(v: T): T => (isDraft(v) ? current(v as Draft<T>) : v);
 
 // The slot that holds one part of a path in a node: a field of an object, or the index
-// of the list entry with that key. A string entry is its own key.
+// of the list entry with that key.
 const slotOf = (node: record.Unknown, part: string): string | number =>
-  Array.isArray(node)
-    ? node.findIndex(
-        (e: unknown) => e === part || (narrow.isObject(e) && e.key === part),
-      )
-    : part;
+  Array.isArray(node) ? record.indexOfKey(node, part) : part;
 
 // Parses value through schema. On a failure, each field of an object or list parses on
 // its own, and a field that fails stays as it is: a form holds an invalid value in the
@@ -211,13 +207,42 @@ export const replace = <S extends record.Keyed<record.Key>>(
 
 const PATH_TYPES: ReadonlySet<string> = new Set(["set", "remove", "insert", "move"]);
 
+/** @returns whether the action sets, removes, inserts, or moves a value at a path. */
+export const isPathAction = (action: unknown): action is patch.Action =>
+  narrow.isObject(action) && PATH_TYPES.has(String(action.type));
+
+/**
+ * Drops each action that the next one on the same part of the doc replaces, so the list
+ * does the same to a doc with fewer actions.
+ * @param partOf - Names the part of the doc that an action changes. An action with no
+ * part stays.
+ * @param replaces - Whether next leaves nothing of what action does to their part.
+ */
+export const compact = <A>(
+  actions: A[],
+  partOf: (action: A) => string | undefined,
+  replaces: (next: A, action: A) => boolean,
+): A[] => {
+  const nextOn = new Map<string, A>();
+  const kept: A[] = [];
+  for (const action of actions.toReversed()) {
+    const part = partOf(action);
+    if (part != null) {
+      const next = nextOn.get(part);
+      if (next != null && replaces(next, action)) continue;
+      nextOn.set(part, action);
+    }
+    kept.push(action);
+  }
+  return kept.reverse();
+};
+
 /**
  * @returns whether the action is a path action that changes one of the top-level
  * fields, named by wire name.
  */
 export const changesField = (action: { type: string }, fields: readonly string[]) =>
-  PATH_TYPES.has(action.type) &&
-  fields.includes(patch.pathOf(action as patch.Action)[0]);
+  isPathAction(action) && fields.includes(patch.pathOf(action)[0]);
 
 /**
  * Lists a set of each field that differs between base and next. Each set holds the
@@ -274,7 +299,7 @@ const copyPlain = <T>(value: T): T => {
 export const createReduceAll =
   <S, A>(reduceOne: (draft: Draft<S>, action: A) => HandlerResult<A>) =>
   (state: S, actions: A[]): ReduceAllResult<S, A> => {
-    const inverse: A[] = [];
+    const inverses: A[][] = [];
     const targetsSet = new Set<string>();
     const touchesSet = new Set<string>();
     const next = produce(state, (draft) => {
@@ -283,14 +308,14 @@ export const createReduceAll =
         // action in the batch edits it in place. The copy keeps that edit off the
         // caller's action, which an earlier reduce can have frozen.
         const result = reduceOne(draft, copyPlain(action));
-        if (result.inverse.length > 0) inverse.unshift(...result.inverse);
+        inverses.push(result.inverse);
         for (const t of result.targets) targetsSet.add(t);
         for (const t of result.touches ?? []) touchesSet.add(t);
       }
     });
     return {
       next,
-      inverse,
+      inverse: inverses.reverse().flat(),
       targets: Array.from(targetsSet),
       touches: Array.from(touchesSet),
     };

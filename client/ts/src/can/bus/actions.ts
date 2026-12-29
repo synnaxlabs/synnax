@@ -30,6 +30,7 @@ const documentZ = z.object({
   listenOnly: busZ.shape.listenOnly,
   reads: busZ.shape.reads,
   writes: busZ.shape.writes,
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Bus>, action: patch.Action): HandlerResult =>

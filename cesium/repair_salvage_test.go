@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
@@ -34,16 +35,13 @@ const (
 )
 
 var _ = Describe("Repair of a bad part", func() {
-	const (
-		// channels is the count of data channels. Their records fill four chunks of the
-		// part, and the records of their index come first.
-		channels = 3000
-		idx      = cesium.ChannelKey(1)
-	)
+	const idx = cesium.ChannelKey(1)
 	var (
 		fs    xfs.FS
 		clock *timetestutil.Clock
-		keys  []cesium.ChannelKey
+		// keys are the data channels. The records of their index come first in the
+		// part.
+		keys []cesium.ChannelKey
 		// segs and ptrs are the offsets of the segment and pointer records of the part,
 		// and length the length of its file.
 		segs, ptrs, length uint64
@@ -57,7 +55,10 @@ var _ = Describe("Repair of a bad part", func() {
 			cesium.WithPartSize(telem.Byte),
 		}
 	}
-	BeforeEach(func(ctx SpecContext) {
+	// create makes a root whose one part holds the records of channels data channels in
+	// chunks chunks.
+	create := func(ctx context.Context, channels, chunks int) {
+		GinkgoHelper()
 		fs = xfs.NewMem()
 		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 		watch, taken := watchHeads()
@@ -95,10 +96,11 @@ var _ = Describe("Repair of a bad part", func() {
 		Expect(
 			binary.LittleEndian.Uint64(b[table+48+16:]),
 		).To(Equal(uint64(channels + 1)))
-		chunks := binary.LittleEndian.Uint64(b[88:])
-		Expect((chunks - bodyStart + chunkSize - 1) / chunkSize).To(Equal(uint64(4)))
+		end := int(binary.LittleEndian.Uint64(b[88:]))
+		Expect((end - bodyStart + chunkSize - 1) / chunkSize).To(Equal(chunks))
 		length = uint64(len(b))
-	})
+	}
+	BeforeEach(func(ctx SpecContext) { create(ctx, 3000, 4) })
 
 	damage := func(fn func(b []byte)) {
 		GinkgoHelper()
@@ -127,7 +129,7 @@ var _ = Describe("Repair of a bad part", func() {
 			return false
 		}
 		end := segs + 32*(j+1)
-		if j < channels {
+		if j < uint64(len(keys)) {
 			end += 32
 		}
 		return !touches(segs+32*j, end) && !touches(ptrs+36*j, ptrs+36*(j+1))
@@ -195,6 +197,17 @@ var _ = Describe("Repair of a bad part", func() {
 		return out
 	}
 
+	// remove deletes the samples of keys from 10 s to end in a new session.
+	remove := func(ctx context.Context, end telem.TimeStamp, keys []cesium.ChannelKey) {
+		GinkgoHelper()
+		db := MustSucceed(cesium.Open(ctx, "", opts()...))
+		stop := StartRun(db.Run)
+		tr := (10 * telem.SecondTS).Range(end * telem.SecondTS)
+		Expect(db.DeleteTimeRange(ctx, keys, nil, tr)).To(Succeed())
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+	}
+
 	DescribeTable("Should read each record outside the damage and set aside the rest",
 		func(ctx SpecContext, fn func(b []byte), bad ...uint64) {
 			damage(fn)
@@ -216,6 +229,49 @@ var _ = Describe("Repair of a bad part", func() {
 		}, uint64(3)),
 	)
 
+	Context("When a chunk fails after a scan of the part gave records", func() {
+		// The part has nine chunks. A scan reads 4,096 records at a time, and the last
+		// chunk holds the tables.
+		const late = 7
+		BeforeEach(func(ctx SpecContext) {
+			create(ctx, 7000, 9)
+			Expect(ptrs + 36*4096).To(BeNumerically("<", bodyStart+late*chunkSize))
+			damage(func(b []byte) { b[bodyStart+late*chunkSize+100] ^= 0xFF })
+		})
+
+		It("Should salvage the part", func(ctx SpecContext) {
+			rep := repair(ctx)
+			kept, lost := expected(late)
+			Expect(lost).ToNot(BeEmpty())
+			Expect(stored(ctx)).To(Equal(kept))
+			Expect(fileKeys(rep.Unrecovered)).To(ConsistOf(lost))
+			Expect(rep.Unread).To(Equal(unread(rep, 1, lost...)))
+		})
+
+		It("Should keep every segment file at a start", func(ctx SpecContext) {
+			files := func() (names []string) {
+				GinkgoHelper()
+				for _, key := range append([]cesium.ChannelKey{idx}, keys...) {
+					dir := strconv.Itoa(int(key))
+					for _, info := range MustSucceed(fs.List(dir)) {
+						names = append(names, dir+"/"+info.Name())
+					}
+				}
+				return names
+			}
+			before := files()
+			var errs errorLog
+			db := MustSucceed(cesium.Open(ctx, "", append(opts(), errs.handler())...))
+			stop := StartRun(db.Run)
+			Eventually(errs.sent).Should(ContainElement(
+				MatchError(cesium.ErrPartReadFailed),
+			))
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			Expect(files()).To(Equal(before))
+		})
+	})
+
 	It(
 		"Should read no sample that a delete after the repair covers",
 		func(ctx SpecContext) {
@@ -223,16 +279,7 @@ var _ = Describe("Repair of a bad part", func() {
 			repair(ctx)
 			kept, _ := expected(2)
 			Expect(kept).ToNot(BeEmpty())
-			db := MustSucceed(cesium.Open(ctx, "", opts()...))
-			stop := StartRun(db.Run)
-			Expect(db.DeleteTimeRange(
-				ctx,
-				append([]cesium.ChannelKey{idx}, keys...),
-				nil,
-				(10 * telem.SecondTS).Range(13*telem.SecondTS),
-			)).To(Succeed())
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
+			remove(ctx, 13, append([]cesium.ChannelKey{idx}, keys...))
 			Expect(stored(ctx)).To(BeEmpty())
 		},
 	)
@@ -241,20 +288,32 @@ var _ = Describe("Repair of a bad part", func() {
 		func(ctx SpecContext) {
 			_, lost := expected(2)
 			Expect(lost).ToNot(BeEmpty())
-			db := MustSucceed(cesium.Open(ctx, "", opts()...))
-			stop := StartRun(db.Run)
-			Expect(db.DeleteTimeRange(
-				ctx,
-				lost,
-				nil,
-				(10 * telem.SecondTS).Range(11*telem.SecondTS),
-			)).To(Succeed())
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
+			remove(ctx, 11, lost)
 			damage(func(b []byte) { b[bodyStart+2*chunkSize+100] ^= 0xFF })
 			rep := repair(ctx)
 			Expect(rep.Unread).To(Equal(unread(rep, 1, lost...)))
 		})
+
+	It("Should bring back no sample that a delete before the damage covers, and list "+
+		"no record of one", func(ctx SpecContext) {
+		// Every second channel goes, on both sides of the damage.
+		var deleted, live []cesium.ChannelKey
+		for i, key := range keys {
+			if i%2 == 0 {
+				deleted = append(deleted, key)
+			} else {
+				live = append(live, key)
+			}
+		}
+		remove(ctx, 13, deleted)
+		damage(func(b []byte) { b[bodyStart+2*chunkSize+100] ^= 0xFF })
+		rep := repair(ctx)
+		kept, lost := expected(2)
+		Expect(lost).To(ContainElement(BeElementOf(deleted)))
+		Expect(lost).To(ContainElement(BeElementOf(live)))
+		Expect(stored(ctx)).To(Equal(lo.Intersect(live, kept)))
+		Expect(rep.Unread).To(Equal(unread(rep, 1, lo.Intersect(live, lost)...)))
+	})
 
 	It("Should read the part that an earlier repair set aside before its commit",
 		func(ctx SpecContext) {
@@ -299,7 +358,7 @@ var _ = Describe("Repair of a bad part", func() {
 
 	It("Should lose a record whose channel record is lost when two channel "+
 		"directories hold its file", func(ctx SpecContext) {
-		last, other := keys[channels-1], keys[channels-2]
+		last, other := keys[len(keys)-1], keys[len(keys)-2]
 		dir := strconv.Itoa(int(last))
 		var name string
 		for _, info := range MustSucceed(fs.List(dir)) {

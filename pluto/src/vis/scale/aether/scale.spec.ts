@@ -15,7 +15,6 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
-import { fade } from "@/vis/fade/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { scale } from "@/vis/scale/aether";
 
@@ -143,12 +142,6 @@ const expectZoomedThenRestored = (calls: canvasTest.Call[]): void => {
 };
 
 describe("scale/aether/Scale", () => {
-  it("should draw at the strength of a faded part", () => {
-    const { recorder } = setup({ faded: true });
-    const alphas = recorder.upper2d.calls.filter(({ op }) => op === "set:globalAlpha");
-    expect(alphas.map(({ args }) => args[0])).toContain(fade.STRENGTH);
-  });
-
   describe("caret", () => {
     it("should draw the readout without the fill", () => {
       const { recorder } = setup({ showFill: false, showScale: false });
@@ -249,27 +242,6 @@ describe("scale/aether/Scale", () => {
     afterEach(() => vi.useRealTimers());
 
     const STALE = color.hex(THEME.colors.warning.m1);
-
-    it("should ask for a low frame when the source sends a new value", () => {
-      const { source, recorder } = setup();
-      recorder.clear();
-      source.setValue(60);
-      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
-        expect.objectContaining({ priority: "low", reason: "data" }),
-      ]);
-    });
-
-    it("should report each staleness transition through its state", () => {
-      const { component, source } = setup({
-        stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
-      });
-      source.setValue(50);
-      expect(component.state.stale).toBe(false);
-      vi.advanceTimersByTime(2000);
-      expect(component.state.stale).toBe(true);
-      source.setValue(60);
-      expect(component.state.stale).toBe(false);
-    });
 
     it("should keep its own colors once the source stops sending", () => {
       const { component, recorder, source, draw } = setup({

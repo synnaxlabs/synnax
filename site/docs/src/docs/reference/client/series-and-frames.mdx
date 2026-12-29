@@ -201,8 +201,8 @@ series of two channels:
 
 These calls return a frame:
 
-- `client.read` with more than one channel. With one channel name or key, it returns a
-  `MultiSeries`.
+- `client.read` with a list of channels, even a list of one. With one channel, key, or
+  name that is not in a list, it returns a `MultiSeries`.
 - `read` on a streamer.
 - `value` on an iterator.
 
@@ -375,8 +375,9 @@ const numbers: Series<number> = series.as("number");
 const first: number = numbers.at(0, true);
 ```
 
-`as` takes `"number"`, `"bigint"`, `"string"`, or `"boolean"`. For `"number"`,
-`"bigint"`, and `"boolean"`, it throws when the data type does not match:
+`as` takes `"number"`, `"bigint"`, `"string"`, or `"boolean"`. For `"string"`, it throws
+on a `bytes` or `video` series. For `"number"`, `"bigint"`, and `"boolean"`, it throws
+when the data type does not match:
 
 ```
 cannot convert series of type string to number

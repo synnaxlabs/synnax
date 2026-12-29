@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import stub_env, write_stubs
+from scripts_common import read_lines, stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "runner_core_source.sh"
 
@@ -51,7 +51,7 @@ def source(
         capture_output=True,
         text=True,
     )
-    calls = log.read_text().splitlines() if log.exists() else []
+    calls = read_lines(log)
     return result, calls
 
 

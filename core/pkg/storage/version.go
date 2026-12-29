@@ -233,8 +233,6 @@ func (b *Backups) checkCommitted(current string) error {
 			"An update of the data did not finish. Start the Core on the data to undo "+
 				"it, then try again.",
 		), ErrRefused)
-	case recorded != UnknownVersion && version.Compare(current, recorded) < 0:
-		return newerCoreError(recorded)
 	case recorded == UnknownVersion:
 		return errors.Mark(errors.Newf(
 			"Core %s has not opened the data. Start Core %s on the data, stop it, and "+
@@ -242,6 +240,8 @@ func (b *Backups) checkCommitted(current string) error {
 			current,
 			current,
 		), ErrRefused)
+	case version.Compare(current, recorded) < 0:
+		return newerCoreError(recorded)
 	}
 	return errors.Mark(errors.Newf(
 		"Core %s has not updated the data from Core %s. Start Core %s on the data, "+
