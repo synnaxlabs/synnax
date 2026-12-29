@@ -16,7 +16,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import Blog from "@/layouts/Blog.astro";
 import { createContainer } from "@/testutil/container";
-import { elements, text } from "@/testutil/hast";
+import { elements, text, withClass } from "@/testutil/hast";
 import { fromPage } from "@/util/markdown";
 import { type Release, Releases } from "@/util/releases";
 
@@ -111,6 +111,12 @@ describe("Blog", () => {
     ]);
   });
 
+  it("should put the date in the row of the breadcrumb, so it covers no text", async () => {
+    const html = await renderHtml("/blog/a-post");
+    const [row] = withClass(fromHtml(html, { fragment: true }), "article-top");
+    expect(elements(row).map(({ tagName }) => tagName)).toContain("time");
+  });
+
   it("should link to an engineer before, beside, and after the post", async () => {
     const links = (await renderPost("/blog/a-post")).filter(
       ({ properties }) => properties.dataEvent === "contact_clicked",
@@ -129,7 +135,7 @@ describe("Blog", () => {
     const url = new URL(path, "https://docs.synnaxlabs.com");
     const markdown = fromPage(await renderHtml(path), url);
     expect(markdown).not.toContain("Do you test or operate hardware?");
-    expect(markdown).toContain("Larger system?");
+    expect(markdown).toContain("Need more than 50 channels?");
   });
 
   it("should give link previews the image of the post", async () => {

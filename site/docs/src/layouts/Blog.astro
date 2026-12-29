@@ -105,7 +105,7 @@ const posting = {
                         </Text.Text>
                         <DownloadButton location="blog" />
                         <p class="blog-download__contact">
-                            Larger system?{" "}
+                            Need more than 50 channels?{" "}
                             <a
                                 href="https://www.synnaxlabs.com/#contact"
                                 data-event="contact_clicked"
@@ -160,13 +160,7 @@ const posting = {
     .blog-post--cover {
         &
             > article
-            > :is(
-                .article-top,
-                .blog-meta,
-                .article-title,
-                .article-description,
-                .blog-author
-            ) {
+            > :is(.article-top, .article-title, .article-description, .blog-author) {
             display: none;
         }
 
@@ -178,16 +172,6 @@ const posting = {
         & > nav.on-this-page {
             margin-top: 11rem;
         }
-    }
-
-    .blog-meta {
-        position: absolute;
-        top: 5rem;
-        right: 8rem;
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 1.15rem;
     }
 
     .blog-human-note {
@@ -327,7 +311,10 @@ const posting = {
         color: var(--pluto-gray-l10);
     }
 
+    /* Beside the breadcrumb, or under it on a narrow screen. */
     .blog-published {
+        margin-left: auto;
+        line-height: normal;
         color: var(--site-muted-color);
         font-family: var(--pluto-font-family);
         font-size: var(--pluto-small-size);
@@ -336,5 +323,9 @@ const posting = {
         border: var(--pluto-border);
         border-radius: 1rem;
         padding: 0.5rem 1.5rem;
+
+        @media (width <= 800px) {
+            margin-left: 0;
+        }
     }
 </style>
