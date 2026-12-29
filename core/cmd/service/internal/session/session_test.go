@@ -101,6 +101,7 @@ var _ = Describe("Run", func() {
 			if other.Restart != nil {
 				cfg.Restart = other.Restart
 			}
+			cfg.Restarts = cmp.Or(other.Restarts, cfg.Restarts)
 			if other.Updater != nil {
 				cfg.Updater = other.Updater
 			}
@@ -147,6 +148,77 @@ var _ = Describe("Run", func() {
 		Expect(path).To(BeAnExistingFile())
 		// Windows deletes no file that is open.
 		Expect(os.Remove(path)).To(Succeed())
+	}, SpecTimeout(2*time.Minute))
+
+	It("Should copy the log and the config file for each user", func(ctx SpecContext) {
+		// The Core has no log file here, and the copy does not need one.
+		write(valid)
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		errs := run(runCtx)
+		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+		copies := MustSucceed(installation.FindCopies(state))
+		Expect(os.ReadFile(copies.Config)).To(And(
+			ContainSubstring("listen: 127.0.0.1:0"),
+			ContainSubstring("password: <removed>"),
+		))
+		log := func() []installation.LogEntry {
+			GinkgoHelper()
+			return installation.ParseLog(MustSucceed(os.ReadFile(copies.Log)))
+		}
+		Expect(log()).ToNot(BeEmpty())
+		stop()
+		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+		// Windows deletes no file that is open.
+		Expect(os.Remove(copies.Log)).To(Succeed())
+	}, SpecTimeout(2*time.Minute))
+
+	It("Should copy the last crash log for each user", func(ctx SpecContext) {
+		dir := GinkgoT().TempDir()
+		DeferCleanup(debug.SetCrashOutput, (*os.File)(nil), debug.CrashOptions{})
+		write(valid + "log-file-path: '" + filepath.Join(dir, "synnax.log") + "'\n")
+		Expect(os.WriteFile(
+			filepath.Join(dir, installation.CrashLogFile),
+			[]byte("panic: test-password\n"),
+			0o600,
+		)).To(Succeed())
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		errs := run(runCtx)
+		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+		copies := MustSucceed(installation.FindCopies(state))
+		Expect(os.ReadFile(copies.CrashLog)).To(BeEquivalentTo("panic: <removed>\n"))
+		stop()
+		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+	}, SpecTimeout(2*time.Minute))
+
+	It("Should restart for a user of the computer, and log a refusal", func(
+		ctx SpecContext,
+	) {
+		write(valid)
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		requests, restarts := make(chan struct{}), make(chan struct{}, 2)
+		errs := run(runCtx, session.Config{
+			Restarts: requests,
+			Restart: func() error {
+				restarts <- struct{}{}
+				return errors.New("an update is in progress")
+			},
+		})
+		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+		copies := MustSucceed(installation.FindCopies(state))
+		for range 2 {
+			Eventually(requests).WithContext(ctx).Should(BeSent(struct{}{}))
+			Eventually(restarts).WithContext(ctx).Should(Receive())
+		}
+		Eventually(os.ReadFile).WithContext(ctx).WithArguments(copies.Log).Should(And(
+			ContainSubstring("a user of this computer asks for a restart"),
+			ContainSubstring("an update is in progress"),
+		))
+		Expect(errs).ToNot(Receive())
+		stop()
+		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
 	}, SpecTimeout(2*time.Minute))
 
 	Describe("Requests of an administrator", func() {
@@ -292,8 +364,13 @@ var _ = Describe("Run", func() {
 			))
 			stop()
 			Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
-			Expect(os.ReadFile(filepath.Clean(filepath.Join(state, "core.json")))).
-				ToNot(ContainSubstring(secret))
+			files := MustSucceed(os.ReadDir(state))
+			Expect(files).ToNot(BeEmpty())
+			for _, file := range files {
+				path := filepath.Clean(filepath.Join(state, file.Name()))
+				Expect(os.ReadFile(path)).
+					ToNot(ContainSubstring(secret), file.Name())
+			}
 			log, err := os.ReadFile(filepath.Clean(path))
 			// The Core has no log yet when it cannot read the config file.
 			Expect(errors.Skip(err, os.ErrNotExist)).To(Succeed())

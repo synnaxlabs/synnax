@@ -177,9 +177,10 @@ func newRestartCmd() *cobra.Command {
 		Use:   "restart",
 		Short: "Restart the Core service",
 		Long: "Stops the Core service, starts it again, and waits until the Core is " +
-			"ready. The command does nothing while a stop with --hold is on. When the " +
-			"Core does not start again, the command returns the cause as an error, " +
-			"and any user can try `synnax service start`.",
+			"ready. Every user can run the command. It does nothing during an update " +
+			"or while a stop with --hold is on. When the Core does not start again, " +
+			"the command returns the cause as an error, and any user can try " +
+			"`synnax service start`.",
 		Args: cobra.NoArgs,
 		RunE: runRestart,
 	}
@@ -275,9 +276,9 @@ func newStatusCmd() *cobra.Command {
 		Use:   "status",
 		Short: "Show the status of the Core service",
 		Long: "Shows whether the service is installed and running, why the Core " +
-			"stopped, its addresses, and the tasks and clients that save data now. An " +
-			"administrator also sees its configuration and its last warnings and " +
-			"errors.",
+			"stopped, its last warnings and errors, its configuration, its " +
+			"addresses, and the tasks and clients that save data now. Every user can " +
+			"run the command.",
 		Args: cobra.NoArgs,
 		RunE: runStatus,
 	}

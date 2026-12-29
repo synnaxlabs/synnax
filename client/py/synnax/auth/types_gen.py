@@ -13,7 +13,9 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from x.sensitive import SensitiveModel
 
 METHOD_PASSWORD: Literal["password"] = "password"
 
@@ -25,7 +27,7 @@ METHOD_OIDC: Literal["oidc"] = "oidc"
 Method = Literal["password", "api_key", "oidc"]
 
 
-class Credentials(BaseModel):
+class Credentials(SensitiveModel):
     """Is a plaintext username and password pair presented at login.
 
     Attributes:
@@ -34,20 +36,20 @@ class Credentials(BaseModel):
     """
 
     username: str = Field(min_length=1)
-    password: str = Field(min_length=1)
+    password: str = Field(min_length=1, repr=False)
 
 
-class APIKeyCredentials(BaseModel):
+class APIKeyCredentials(SensitiveModel):
     """Is an API key presented at login.
 
     Attributes:
         key: Is the full API key, as it was shown at creation.
     """
 
-    key: str = Field(min_length=1)
+    key: str = Field(min_length=1, repr=False)
 
 
-class OIDCCredentials(BaseModel):
+class OIDCCredentials(SensitiveModel):
     """Is an OpenID Connect authorization code presented at login. The Core exchanges it
     with the provider.
 
@@ -59,8 +61,8 @@ class OIDCCredentials(BaseModel):
     """
 
     provider: str = Field(min_length=1)
-    code: str = Field(min_length=1)
-    verifier: str = Field(min_length=1)
+    code: str = Field(min_length=1, repr=False)
+    verifier: str = Field(min_length=1, repr=False)
     redirect_uri: str = Field(min_length=1)
 
 

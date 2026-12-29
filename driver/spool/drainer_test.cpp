@@ -120,6 +120,10 @@ protected:
         ASSERT_TRUE(file.good());
     }
 
+    /// @brief the length of a text that is over 32 MiB, so the Core receives no message
+    /// with it.
+    static constexpr std::size_t TOO_LONG_TEXT = 34'000'000;
+
     /// @brief a channel key that the Core does not have, as after a delete.
     static constexpr std::uint32_t DELETED = 0x7FFFFFF0;
 
@@ -1314,6 +1318,35 @@ TEST_F(DrainerTest, KeepsTheFramesBetweenRefusedFrames) {
     ASSERT_EQ(
         this->stored(this->data, {times.front(), times.back() + x::telem::SECOND}),
         kept_values(times.size(), bad)
+    );
+}
+
+/// @brief it should drop and count only a frame whose text is too long for the Core to
+/// receive, and send the frames around it.
+TEST_F(DrainerTest, DropsAFrameThatIsTooLongForTheCore) {
+    const auto text = create_stored_channel(*this->client, x::telem::STRING_T);
+    auto header = this->header(this->cluster);
+    header.channels = {text.key};
+    header.data_types = {x::telem::STRING_T};
+    header.time_groups = {{text.key}};
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+    // clang-tidy refuses a constructor with this length.
+    std::string too_long;
+    too_long.resize(TOO_LONG_TEXT, 'a');
+    for (int i = 0; i < 5; i++) {
+        x::telem::Frame fr;
+        fr.emplace(text.key, x::telem::Series(i == 2 ? too_long : std::to_string(i)));
+        fr.emplace_time(0, x::telem::Series(start + i * x::telem::MILLISECOND));
+        ASSERT_NIL(writer->write(fr));
+    }
+    ASSERT_NIL(writer->close());
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
+    ASSERT_EQ(
+        this->stored<std::string>(text, {start, start + x::telem::SECOND}),
+        (std::vector<std::string>{"0", "1", "3", "4"})
     );
 }
 

@@ -59,8 +59,8 @@ export const { useUpdate: useCreate } = Flux.createUpdate<scale.New, scale.Scale
 
 export const formSchema = scale.scaleZ.pick({
   name: true,
-  inputUnit: true,
-  outputUnit: true,
+  rawUnit: true,
+  scaledUnit: true,
   curve: true,
   serialNumber: true,
   calibrated: true,

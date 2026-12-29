@@ -32,9 +32,8 @@ import { createElement } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
-import { createSiftEnvironment } from "@/feature/sift/testutil";
+import { createScanTask, createSiftEnvironment } from "@/feature/sift/testutil";
 import { chooseChannel, searchChooser } from "@/platform/channel/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { renderModalOpener } from "@/platform/modals/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import { answerNextCommand, type CommandAnswer } from "@/platform/task/testutil";
@@ -91,16 +90,6 @@ const pickDevice = async (
 
 const clickUpload = () =>
   fireEvent.click(screen.getByRole("button", { name: /Upload/ }));
-
-const createScanTask = async () => {
-  const rack = await createRunningRack(client, "sift");
-  const scan = await rack.createTask({
-    name: uniqueName("sift_scan"),
-    type: sift.SCAN_TYPE,
-    config: {},
-  });
-  return { rack, scan };
-};
 
 // A queued upload names the status that reports its progress.
 const QUEUED: CommandAnswer = {
@@ -174,7 +163,7 @@ describe("Sift.Range.useUploadModal", () => {
   });
 
   it("should queue an upload on the scan task of the device's rack", async () => {
-    const { rack, scan } = await createScanTask();
+    const { rack, scan } = await createScanTask(client);
     const dev = await createSiftEnvironment(client, { rack: rack.key });
     const data = await newStoredChannel(client);
     const rng = await createRange();
@@ -193,7 +182,7 @@ describe("Sift.Range.useUploadModal", () => {
   });
 
   it("should start again at the last asset of a new device", async () => {
-    const { rack, scan } = await createScanTask();
+    const { rack, scan } = await createScanTask(client);
     const first = await createSiftEnvironment(client, { rack: rack.key });
     const second = await createSiftEnvironment(client, { rack: rack.key });
     const rng = await createRange();
@@ -206,7 +195,7 @@ describe("Sift.Range.useUploadModal", () => {
   });
 
   it("should leave the asset empty when the assets of a new device fail to list", async () => {
-    const { rack, scan } = await createScanTask();
+    const { rack, scan } = await createScanTask(client);
     const first = await createSiftEnvironment(client, { rack: rack.key });
     const second = await createSiftEnvironment(client, { rack: rack.key });
     const rng = await createRange();
@@ -226,7 +215,7 @@ describe("Sift.Range.useUploadModal", () => {
   });
 
   it("should name a new asset only through New asset", async () => {
-    const { rack, scan } = await createScanTask();
+    const { rack, scan } = await createScanTask(client);
     const dev = await createSiftEnvironment(client, { rack: rack.key });
     const rng = await createRange();
     await openModal(rng.name, rng.key);
@@ -241,7 +230,7 @@ describe("Sift.Range.useUploadModal", () => {
   });
 
   it("should queue an upload of a plain time span", async () => {
-    const { rack, scan } = await createScanTask();
+    const { rack, scan } = await createScanTask(client);
     const dev = await createSiftEnvironment(client, { rack: rack.key });
     const data = await newStoredChannel(client);
     const tr = new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2));
@@ -262,7 +251,7 @@ describe("Sift.Range.useUploadModal", () => {
   });
 
   it("should keep the asset when a new asset name is only spaces", async () => {
-    const { rack, scan } = await createScanTask();
+    const { rack, scan } = await createScanTask(client);
     const dev = await createSiftEnvironment(client, { rack: rack.key });
     const rng = await createRange();
     await openModal(rng.name, rng.key);
@@ -299,7 +288,7 @@ describe("Sift.Range.useUploadModal", () => {
   });
 
   it("should disable Upload while the scan task queues the upload", async () => {
-    const { rack, scan } = await createScanTask();
+    const { rack, scan } = await createScanTask(client);
     const dev = await createSiftEnvironment(client, { rack: rack.key });
     const data = await newStoredChannel(client);
     const rng = await createRange();
@@ -313,7 +302,7 @@ describe("Sift.Range.useUploadModal", () => {
   });
 
   it("should stay open and show why the scan task rejected an upload", async () => {
-    const { rack, scan } = await createScanTask();
+    const { rack, scan } = await createScanTask(client);
     const dev = await createSiftEnvironment(client, { rack: rack.key });
     const data = await newStoredChannel(client);
     const rng = await createRange();

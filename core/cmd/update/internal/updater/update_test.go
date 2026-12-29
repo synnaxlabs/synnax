@@ -602,7 +602,7 @@ var _ = Describe("Update", func() {
 						return nil
 					})).To(Succeed())
 					Expect(h.out.String()).To(HaveSuffix(
-						"The update goes on. The Synnax Core window shows its steps.\n",
+						"The update goes on. Synnax Core Manager shows its steps.\n",
 					))
 				})
 
@@ -762,7 +762,7 @@ var _ = Describe("Update", func() {
 				"0.59.0",
 				func() {},
 				"Core 0.59.0 is older than the installed Core 0.60.0. To go back, use "+
-					"the Synnax Core window or run `synnax update undo`.",
+					"Synnax Core Manager or run `synnax update undo`.",
 			),
 			Entry(
 				"the installed version, which does not serve yet",

@@ -70,8 +70,8 @@ class TestScaleClient:
         created = client.scales.create(
             name=f"PT-104 {uuid4()}",
             serial_number="88213",
-            input_unit="V",
-            output_unit="psi",
+            raw_unit="V",
+            scaled_unit="psi",
             curve=curve,
             calibrated=date(2026, 3, 3),
             due=date(2027, 3, 3),
@@ -80,7 +80,7 @@ class TestScaleClient:
         assert stored == created
         assert stored.curve == curve
         assert stored.serial_number == "88213"
-        assert (stored.input_unit, stored.output_unit) == ("V", "psi")
+        assert (stored.raw_unit, stored.scaled_unit) == ("V", "psi")
         assert stored.calibrated == _midnight_utc(2026, 3, 3)
         assert stored.due == _midnight_utc(2027, 3, 3)
 
