@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -36,10 +37,13 @@ func (c routedConn) LocalAddr() net.Addr { return c.local }
 
 func (c routedConn) RemoteAddr() net.Addr { return c.remote }
 
-// routedListener gives each connection the addresses that route returns.
+// route is the two addresses of a connection.
+type route struct{ local, remote string }
+
+// routedListener gives each connection the addresses of route.
 type routedListener struct {
 	net.Listener
-	route func() (local, remote net.Addr)
+	route *atomic.Pointer[route]
 }
 
 func (l routedListener) Accept() (net.Conn, error) {
@@ -47,12 +51,20 @@ func (l routedListener) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	local, remote := l.route()
-	return routedConn{Conn: conn, local: local, remote: remote}, nil
+	r := l.route.Load()
+	return routedConn{
+		Conn:   conn,
+		local:  MustSucceed(net.ResolveTCPAddr("tcp", r.local)),
+		remote: MustSucceed(net.ResolveTCPAddr("tcp", r.remote)),
+	}, nil
 }
 
 var _ = Describe("Networks", func() {
-	var local, remote string
+	var current atomic.Pointer[route]
+	// setRoute sets the addresses of each connection from now on.
+	setRoute := func(local, remote string) {
+		current.Store(&route{local: local, remote: remote})
+	}
 	// serve starts a Core that serves only networks, and returns its address.
 	serve := func(networks ...string) string {
 		GinkgoHelper()
@@ -80,13 +92,7 @@ var _ = Describe("Networks", func() {
 				if err != nil {
 					return nil, err
 				}
-				return routedListener{
-					Listener: lis,
-					route: func() (net.Addr, net.Addr) {
-						return MustSucceed(net.ResolveTCPAddr("tcp", local)),
-							MustSucceed(net.ResolveTCPAddr("tcp", remote))
-					},
-				}, nil
+				return routedListener{Listener: lis, route: &current}, nil
 			},
 		})
 		return onLoopback(s.Addresses()[0])
@@ -113,7 +119,7 @@ var _ = Describe("Networks", func() {
 	// RFC 5737 and RFC 3849 keep the addresses of the entries for documents.
 	DescribeTable("A client that connects",
 		func(to, from string, want bool) {
-			local, remote = to, from
+			setRoute(to, from)
 			Expect(connect(serve("192.0.2.0/24", "2001:db8::/64"))).To(Equal(want))
 		},
 		Entry("to the network", "192.0.2.1:9090", "192.0.2.10:50000", true),
@@ -136,7 +142,7 @@ var _ = Describe("Networks", func() {
 		"Should serve a client on another address of an interface of the network",
 		func() {
 			skipWithoutIPv6()
-			local, remote = "127.0.0.1:9090", "198.51.100.10:50000"
+			setRoute("127.0.0.1:9090", "198.51.100.10:50000")
 			Expect(connect(serve("::1/128"))).To(BeTrue())
 		},
 	)
@@ -148,7 +154,7 @@ var _ = Describe("Networks", func() {
 			if external == "" {
 				Skip("no non-loopback IPv4 interface")
 			}
-			local, remote = "198.51.100.1:9090", net.JoinHostPort(external, "50000")
+			setRoute("198.51.100.1:9090", net.JoinHostPort(external, "50000"))
 			Expect(connect(serve("192.0.2.0/24"))).To(BeTrue())
 		},
 	)
@@ -172,26 +178,26 @@ var _ = Describe("Networks", func() {
 		})
 
 		It("Should refuse it on an address of a network that it serves", func() {
-			local, remote = "192.0.2.1:9090", neighbor
+			setRoute("192.0.2.1:9090", neighbor)
 			Expect(connect(serve("192.0.2.0/24"))).To(BeFalse())
 		})
 
 		It("Should serve it when the listener serves its network too", func() {
-			local, remote = "192.0.2.1:9090", neighbor
+			setRoute("192.0.2.1:9090", neighbor)
 			Expect(connect(serve("192.0.2.0/24", "0.0.0.0/0"))).To(BeTrue())
 		})
 	})
 
 	It("Should go on after it refused a client", func() {
-		local, remote = "198.51.100.1:9090", "198.51.100.10:50000"
+		setRoute("198.51.100.1:9090", "198.51.100.10:50000")
 		address := serve("192.0.2.0/24")
 		Expect(connect(address)).To(BeFalse())
-		remote = "127.0.0.1:50000"
+		setRoute("198.51.100.1:9090", "127.0.0.1:50000")
 		Expect(connect(address)).To(BeTrue())
 	})
 
 	It("Should serve each client without networks", func() {
-		local, remote = "198.51.100.1:9090", "198.51.100.10:50000"
+		setRoute("198.51.100.1:9090", "198.51.100.10:50000")
 		Expect(connect(serve())).To(BeTrue())
 	})
 })
