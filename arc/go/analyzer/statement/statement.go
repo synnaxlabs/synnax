@@ -527,11 +527,14 @@ func analyzeVariableDeclaration(
 	}
 }
 
+// analyzeVariableDeclarationType returns the type of the variable name. bindsChannel is
+// true when the variable can hold a channel, not only the value that a read gives.
 func analyzeVariableDeclarationType[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],
 	name string,
 	expr parser.IExpressionContext,
 	typeCtx parser.ITypeContext,
+	bindsChannel bool,
 ) types.Type {
 	if typeCtx == nil {
 		if expr != nil {
@@ -558,19 +561,21 @@ func analyzeVariableDeclarationType[ASTNode antlr.ParserRuleContext](
 	if value := varType.Unwrap(); value.IsNumeric() && value.Unit == nil {
 		varType = types.WithUnit(varType, exprType.UnwrapChan().Unwrap().Unit)
 	}
-	if !checkDeclaredValue(ctx, name, expr, varType, exprType) {
+	if !checkDeclaredValue(ctx, name, expr, varType, exprType, bindsChannel) {
 		return types.Type{}
 	}
 	return varType
 }
 
 // checkDeclaredValue reports whether a value of exprType can initialize the variable
-// name of varType, and adds a diagnostic when it cannot.
+// name of varType, and adds a diagnostic when it cannot. bindsChannel is true when the
+// variable can hold a channel.
 func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],
 	name string,
 	expr parser.IExpressionContext,
 	varType, exprType types.Type,
+	bindsChannel bool,
 ) bool {
 	if _, ok := checkUnits(ctx, name, ctx.AST, expr, exprType, varType); !ok {
 		return false
@@ -588,9 +593,12 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 			varType,
 		)
 	}
+	target := varType
+	if bindsChannel {
+		target = types.ChanArgument(varType, exprType)
+	}
 	return checkValueType(
-		ctx, types.ChanArgument(varType, exprType), exprType, expr,
-		"assignment type compatibility", mismatch,
+		ctx, target, exprType, expr, "assignment type compatibility", mismatch,
 	)
 }
 
@@ -759,6 +767,7 @@ func declareLocal[T antlr.ParserRuleContext](
 		name,
 		expr,
 		typeCtx,
+		true,
 	)
 	if !varType.IsValid() {
 		if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
@@ -905,6 +914,7 @@ func analyzeStatefulVariable(ctx context.Context[parser.IStatefulVariableContext
 		name,
 		expr,
 		ctx.AST.Type_(),
+		false,
 	)
 	if !varType.IsValid() {
 		if expr != nil {

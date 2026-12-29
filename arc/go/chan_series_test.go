@@ -651,6 +651,9 @@ var _ = Describe("Chan series", func() {
 		Entry("a flow that writes a variable", `
 			c chan series f64 := in
 			1.0 -> c`, "a flow cannot use 'c' of type chan series f64"),
+		Entry("a stateful variable of a channel", `
+			func f() { s chan series f64 $= in }
+			go -> f()`, "cannot assign chan f64 to 's' (type chan series f64)"),
 		Entry("a struct field with a channel of another type", `
 			struct pair { from chan series i64 }
 			p := pair{from = in}`,

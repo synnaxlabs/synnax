@@ -49,9 +49,9 @@ ChannelType ::= 'chan' PrimitiveType UnitSuffix?
               | 'chan' SeriesType
 ```
 
-`chan series T` is only the type of a parameter. It takes a channel of `T`, and a
-function reads and writes many samples of the channel at once through it. See
-[Channel series](#channel-series).
+`chan series T` takes a channel of `T`, and a function reads and writes many samples of
+the channel at once through it. A parameter, a variable, and a field of a struct can
+have this type. See [Channel series](#channel-series).
 
 ### Series types
 
