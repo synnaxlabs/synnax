@@ -195,7 +195,8 @@ func (f portFiller) fillWrite(c *v3.WriteConfig) bool {
 		b := ch.Base()
 		pair, accepts := ports.AO.Channels[b.Port], analogTypes
 		if _, digital := ch.Variant.(v3.DigitalWriteChannel); digital {
-			pair, accepts = ports.DO.Channels[lineOf(b.Port)], digitalTypes
+			pair = ports.DO.Channels[lineOf(b.Port)]
+			accepts = digitalOutputTypes
 		}
 		// An output takes the state of the map only together with the command.
 		if f.take(&b.CmdChannel, pair.Command, accepts, b.Disabled, used) {
