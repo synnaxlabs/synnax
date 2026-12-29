@@ -19,15 +19,44 @@ import pytest
 
 import freighter
 import synnax as sy
+from alamos import NOOP
 from synnax import color as color_, label, ranger
+from synnax.exceptions import create_registry
 from synnax.state import Latest, State
+from synnax.transport import Transport
 from tests.channel import RetrieveCounter, create_stored
+from tests.http_core import HTTPCore
 from tests.rig import Rig
 from x.strings import random_name
 from x.testutil import assert_eventually, untyped
 
 
 class TestConfiguration:
+    def test_slow_attach(self) -> None:
+        """Should wait longer than the read timeout for an attach, which can wait for
+        the Git host.
+        """
+        core = HTTPCore()
+        try:
+            transport = Transport(
+                url=core.url,
+                instrumentation=NOOP,
+                registry=create_registry(),
+                read_timeout=0.1,
+                replayable=lambda _target, _params: True,
+            )
+            writer = ranger.Writer(
+                client=transport.unary, no_read_timeout=transport.no_read_timeout
+            )
+            core.delay = 0.3
+            core.replies = [(200, '{"warnings": []}')]
+            assert writer.attach_configuration(uuid4()) == []
+            assert [path.removeprefix("/api/v1") for path, _ in core.sent] == [
+                "/range/attach-configuration"
+            ]
+        finally:
+            core.close()
+
     def test_commit_that_the_core_did_not_compare(self) -> None:
         """Should read an absent ``modified`` as None, not as False."""
         commit = {"hash": "3b4f" * 10, "path": "global"}

@@ -518,12 +518,11 @@ that they can retrieve.
 
 At attach, the Core warns for each unit that has no stored commit, whose records differ
 from it, or that the Core could not compare. It also names the running tasks, Arc
-programs included, that a new deploy would change. The fetch and the compares take about
-4 s together, and at most 3 s of that is for the Git host, because the Python client
-gives up on a request after 5 s. A unit that the Core had no time left for counts as not
-compared, and so does one that applies a commit during the attach. A Core that follows
-no repository has nowhere to fetch a commit from, so it warns of no missing commit and
-compares nothing.
+programs included, that a new deploy would change. A person waits for the attach, so the
+fetch and the compares take about 4 s together, and at most 3 s of that is for the Git
+host. A unit that the Core had no time left for counts as not compared, and so does one
+that applies a commit during the attach. A Core that follows no repository has nowhere
+to fetch a commit from, so it warns of no missing commit and compares nothing.
 
 The Console opens an old version read-only from the Core's repository, with the shared
 records as they were. A channel renamed since then is found by following each rename

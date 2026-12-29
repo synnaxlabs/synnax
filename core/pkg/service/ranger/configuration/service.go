@@ -77,9 +77,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// MaxPrepare is how long Prepare takes in total. It starts no compare of a unit
-	// after it. The Python client gives up on a request after 5 seconds, which ends the
-	// attach.
+	// MaxPrepare is how long Prepare takes in total, because a person waits for it. It
+	// starts no compare of a unit after it.
 	//
 	// [OPTIONAL] - Defaults to 4 seconds.
 	MaxPrepare time.Duration
