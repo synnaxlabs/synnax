@@ -522,34 +522,39 @@ var _ = Describe("Packed segments", func() {
 			},
 		)
 
-		It("Should set aside a clock of progressions, and open, when its raw file is still "+
-			"there and a lost commit leaves it other samples", func(ctx SpecContext) {
-			values := slow()
-			stamps := benchStamps(n, telem.SecondTS, telem.MillisecondTS)
-			opts = []cesium.Option{atRate(heldRate)}
-			open(ctx)
-			write(ctx, stamps, values)
-			closeDB(ctx)
-			raw, _ := fileOf(idx)
-			kept := MustSucceed(xfs.ReadFile(fs, raw))
-			opts = []cesium.Option{atRate(fastRate)}
-			open(ctx)
-			write(ctx, []telem.TimeStamp{stamps[n-1] + sealGap}, telem.Series{
-				DataType: values.DataType, Data: values.Data[:4],
-			})
-			Eventually(func() bool { return MustSucceed(fs.Exists(raw)) }).Should(BeFalse())
-			closeDB(ctx)
-			Expect(xfs.WriteFile(fs, raw, kept)).To(Succeed())
-			breakFrameWith(fs, func(r log.Record) bool {
-				c, ok := r.(*log.Commit)
-				return ok && c.First == int64(stamps[50_000])
-			})
-			Expect(repair(ctx).BadFrames).To(HaveLen(1))
-			opts = nil
-			open(ctx)
-			clock, _ := read(ctx, stamps[0].Range(stamps[n-1]+1))
-			Expect(slices.Equal(clock, telem.NewSeries(stamps).Data)).To(BeTrue())
-		})
+		It(
+			"Should set aside a clock of progressions, and open, when its raw file is still "+
+				"there and a lost commit leaves it other samples",
+			func(ctx SpecContext) {
+				values := slow()
+				stamps := benchStamps(n, telem.SecondTS, telem.MillisecondTS)
+				opts = []cesium.Option{atRate(heldRate)}
+				open(ctx)
+				write(ctx, stamps, values)
+				closeDB(ctx)
+				raw, _ := fileOf(idx)
+				kept := MustSucceed(xfs.ReadFile(fs, raw))
+				opts = []cesium.Option{atRate(fastRate)}
+				open(ctx)
+				write(ctx, []telem.TimeStamp{stamps[n-1] + sealGap}, telem.Series{
+					DataType: values.DataType, Data: values.Data[:4],
+				})
+				Eventually(
+					func() bool { return MustSucceed(fs.Exists(raw)) },
+				).Should(BeFalse())
+				closeDB(ctx)
+				Expect(xfs.WriteFile(fs, raw, kept)).To(Succeed())
+				breakFrameWith(fs, func(r log.Record) bool {
+					c, ok := r.(*log.Commit)
+					return ok && c.First == int64(stamps[50_000])
+				})
+				Expect(repair(ctx).BadFrames).To(HaveLen(1))
+				opts = nil
+				open(ctx)
+				clock, _ := read(ctx, stamps[0].Range(stamps[n-1]+1))
+				Expect(slices.Equal(clock, telem.NewSeries(stamps).Data)).To(BeTrue())
+			},
+		)
 
 		DescribeTable("Should set aside a packed file whose records are lost",
 			func(ctx SpecContext, raw bool) {
