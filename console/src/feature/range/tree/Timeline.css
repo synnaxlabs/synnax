@@ -185,14 +185,6 @@
     }
 }
 
-.console-range-timeline__bar--plain {
-    background: var(--pluto-gray-l7);
-
-    &:hover {
-        background: var(--pluto-gray-l8);
-    }
-}
-
 .console-range-timeline__bar--open {
     border-right: none;
     border-top-right-radius: 0;

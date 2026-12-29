@@ -1065,10 +1065,10 @@ describe("range/explorer/Explorer", () => {
         expect(
           color.contrast(computed(bar, "border-top-color"), gray.l0),
         ).toBeGreaterThanOrEqual(4.5);
-        expect(fill()).toBe(color.hex(gray.l7));
+        expect(fill()).toBe(color.hex(color.setOpacity(gray.l9, 0.22)));
         // The tooltip opens on a timer, which can fire before a slow hover returns.
         await act(async () => await userEvent.hover(bar));
-        expect(fill()).toBe(color.hex(gray.l8));
+        expect(fill()).toBe(color.hex(color.setOpacity(gray.l9, 0.38)));
       },
     );
 
