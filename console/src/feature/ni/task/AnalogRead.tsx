@@ -33,7 +33,6 @@ import {
   channelPort,
   deployAnalogReadConfigZ,
 } from "@/feature/ni/task/types";
-import { usePlannedName } from "@/feature/ni/task/usePlannedName";
 import { useChannelDevice } from "@/feature/ni/task/usePort";
 import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
@@ -60,7 +59,7 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const value = PForm.useFieldValue(entry);
   const device = useChannelDevice(entry);
   const { type, channel } = value;
-  const defaultName = usePlannedName(
+  const defaultName = Task.usePlannedChannelName(
     entry.channel,
     device == null ? undefined : ANALOG_INPUT.name(value, device),
   );
@@ -96,7 +95,7 @@ const DetailsTitle = ({ path }: Task.Views.DetailsProps<AIChannel>) => {
   const Icon = AI_CHANNEL_TYPE_ICONS[value.type];
   const port = channelPort(value);
   const own = channels.filter((c) => c.device === value.device);
-  const defaultName = usePlannedName(
+  const defaultName = Task.usePlannedChannelName(
     path.channel,
     device == null ? undefined : ANALOG_INPUT.name(value, device),
   );

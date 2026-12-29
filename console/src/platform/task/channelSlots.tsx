@@ -106,14 +106,17 @@ const NUMBER = /^_\d+$/;
 /**
  * @returns the name that the next deploy gives the new channel at the path, which adds
  * a number to a name that is taken, or the name itself while the Core has not answered.
+ * An undefined name, such as one that waits for the device, stays undefined.
  */
-export const usePlannedChannelName = (
+export const usePlannedChannelName = <N extends string | undefined>(
   path: deep.Target<channel.Key>,
-  name: string,
-): string => {
+  name: N,
+): N | string => {
   const planned = useChannelSlot(path)?.name ?? "";
   // An answer for an earlier name says nothing about this one.
-  return planned.startsWith(name) && NUMBER.test(planned.slice(name.length))
+  return name != null &&
+    planned.startsWith(name) &&
+    NUMBER.test(planned.slice(name.length))
     ? planned
     : name;
 };

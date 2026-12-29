@@ -37,7 +37,6 @@ import {
   deployAnalogWriteConfigZ,
   isGenerated,
 } from "@/feature/ni/task/types";
-import { usePlannedName } from "@/feature/ni/task/usePlannedName";
 import { useChannelDevice } from "@/feature/ni/task/usePort";
 import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
@@ -64,11 +63,11 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const device = useChannelDevice(entry);
   const commanded = deep.variant(entry, "type", "ao_voltage");
   const named = item == null || isGenerated(item) || device == null ? null : item;
-  const defaultName = usePlannedName(
+  const defaultName = Task.usePlannedChannelName(
     commanded.cmdChannel,
     named == null || device == null ? undefined : ANALOG_OUTPUT.name(named, device),
   );
-  const stateDefaultName = usePlannedName(
+  const stateDefaultName = Task.usePlannedChannelName(
     commanded.stateChannel,
     named == null || device == null ? undefined : analogOutputStateName(named, device),
   );
@@ -104,7 +103,7 @@ const DetailsTitle = ({ path }: Task.Views.DetailsProps<AOChannel>) => {
   const channels = PForm.useFieldValue(root.config.channels);
   const device = useChannelDevice(path);
   const own = channels.filter((c) => c.device === value.device);
-  const defaultName = usePlannedName(
+  const defaultName = Task.usePlannedChannelName(
     deep.variant(path, "type", "ao_voltage").cmdChannel,
     device == null ? undefined : ANALOG_OUTPUT.name(value, device),
   );

@@ -9,7 +9,7 @@
 
 import "@/platform/task/views/ListChannelItem.css";
 
-import type { channel } from "@synnaxlabs/client";
+import type { channel, scale } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -19,8 +19,8 @@ import { deep } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
-import { type ChannelPaths, ChannelSelect } from "@/platform/task/ChannelField";
 import { ChannelName } from "@/platform/task/ChannelName";
+import { ChannelSelectButton } from "@/platform/task/ChannelSelectButton";
 import { EnabledCheckbox } from "@/platform/task/EnabledCheckbox";
 import { getChannelNameID } from "@/platform/task/getChannelNameID";
 import { Port } from "@/platform/task/port";
@@ -41,6 +41,7 @@ export const LIST_WRITE_CHANNEL_COLUMNS: List.Column[] = [
 interface ItemChannel extends Channel {
   name?: string;
   channel?: channel.Key;
+  raw?: scale.RawReadings;
   cmdChannel?: channel.Key;
   stateChannel?: channel.Key;
   cmdChannelName?: string;
@@ -78,31 +79,6 @@ const ChannelCell = ({ children }: PropsWithChildren) => (
   >
     {children}
   </Flex.Box>
-);
-
-interface CellSelectProps extends Pick<ChannelPaths, "path" | "namePath"> {
-  "aria-label": string;
-}
-
-/** Picks the channel that a cell names. The name itself takes a rename. */
-const CellSelect = ({ path, namePath, ...rest }: CellSelectProps): ReactElement => (
-  <Form.Field path={path} showLabel={false} showHelpText={false} padHelpText={false}>
-    {({ preview }) => (
-      <ChannelSelect
-        path={path}
-        namePath={namePath}
-        preview={preview}
-        dialogProps={{ className: CSS.BE("list-channel-item", "options") }}
-        triggerProps={{
-          ...rest,
-          iconOnly: true,
-          variant: "shadow",
-          renderIcon: undefined,
-          icon: <Icon.Caret.Down />,
-        }}
-      />
-    )}
-  </Form.Field>
 );
 
 /** A name with the select of its channel at the end of the cell. */
@@ -158,9 +134,10 @@ export const ListChannelItem = ({
             icon={flow}
           />
           {selectable && (
-            <CellSelect
+            <ChannelSelectButton
               path={deep.present(item.channel)}
               namePath={item.name}
+              rawPath={item.raw}
               aria-label="Channel"
             />
           )}
@@ -198,7 +175,7 @@ export const ListChannelItem = ({
           <NameCell>
             {cmd}
             {selectable && (
-              <CellSelect
+              <ChannelSelectButton
                 path={deep.present(item.cmdChannel)}
                 namePath={item.cmdChannelName}
                 aria-label="Command channel"
@@ -210,7 +187,7 @@ export const ListChannelItem = ({
           <NameCell>
             {state}
             {selectable && (
-              <CellSelect
+              <ChannelSelectButton
                 path={deep.present(item.stateChannel)}
                 namePath={item.stateChannelName}
                 aria-label="State channel"

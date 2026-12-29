@@ -29,7 +29,6 @@ import {
   type DigitalWriteSchemas,
   type DOChannel,
 } from "@/feature/ni/task/types";
-import { usePlannedName } from "@/feature/ni/task/usePlannedName";
 import { useChannelDevice } from "@/feature/ni/task/usePort";
 import { Task } from "@/platform/task";
 
@@ -47,11 +46,11 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const entry = root.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
   const device = useChannelDevice(entry);
-  const defaultName = usePlannedName(
+  const defaultName = Task.usePlannedChannelName(
     entry.cmdChannel,
     device == null ? undefined : digitalOutputName(ch, device),
   );
-  const stateDefaultName = usePlannedName(
+  const stateDefaultName = Task.usePlannedChannelName(
     entry.stateChannel,
     device == null ? undefined : digitalOutputStateName(ch, device),
   );

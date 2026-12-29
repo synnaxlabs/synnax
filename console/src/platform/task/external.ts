@@ -13,6 +13,7 @@ export * from "@/platform/task/ChannelList";
 export * from "@/platform/task/ChannelName";
 export * from "@/platform/task/ChannelNameField";
 export * from "@/platform/task/channels";
+export * from "@/platform/task/ChannelSelectButton";
 export { usePlannedChannelName } from "@/platform/task/channelSlots";
 export * from "@/platform/task/check";
 export * from "@/platform/task/controls";
