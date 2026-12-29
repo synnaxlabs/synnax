@@ -50,6 +50,7 @@ apilabel
 apilicense
 apilineplot
 apilog
+apimetadata
 apioidc
 apipanel
 apipassword
@@ -598,6 +599,7 @@ megaseconds
 memkv
 memprofilerate
 memtable
+metadataversions
 microfortnight
 microfortnights
 milliday
