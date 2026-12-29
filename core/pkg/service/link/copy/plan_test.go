@@ -477,30 +477,49 @@ var _ = Describe("Plan", func() {
 		)
 	})
 
-	It("Should copy the metrics only for a source of their folder", func(
-		ctx SpecContext,
-	) {
-		cfg := wholeCore(line)
-		cfg.Projects = []linkcopy.ProjectPair{
-			{There: newProject(ctx, other, "Health of A")},
-		}
-		Expect(here.factory.Plan(ctx, cfg)).To(HaveField("Projects", HaveLen(1)))
-		cfg.Sources = append(cfg.Sources, linkcopy.Source{
-			Item: &linkcopy.Item{
-				Variant: linkcopy.GroupItem{Group: here.Metrics.Folder()},
-			},
-			Every: 1,
-		})
-		DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", cfg)))
+	It("Should leave the metrics out of a wide source", func(ctx SpecContext) {
+		DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", wholeCore(line))))
 		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
 		var copies []channel.Channel
 		Expect(other.Channel.NewRetrieve().
 			Where(channel.MatchOriginCore(here.ClusterKey)).
 			Entries(&copies).
 			Exec(ctx, other.DB)).To(Succeed())
-		Expect(lo.Map(copies, func(ch channel.Channel, _ int) string {
-			return path(ctx, other, ch)
-		})).To(ContainElement(HavePrefix("Health of A.Metrics.")))
+		Expect(copies).To(HaveExactElements(HaveField("Name", "p_01")))
+	})
+
+	It("Should refuse a source of the metrics, folder and channel", func(
+		ctx SpecContext,
+	) {
+		refuses := func(source linkcopy.Source, why string) {
+			GinkgoHelper()
+			cfg := wholeCore(line)
+			cfg.Sources = append(cfg.Sources, source)
+			Expect(here.factory.Plan(ctx, cfg)).Error().To(invalid(why))
+		}
+		var metrics []channel.Channel
+		Expect(here.Channel.NewRetrieve().
+			Where(channel.MatchGroups(here.Metrics.Folder())).
+			Entries(&metrics).
+			Exec(ctx, here.DB)).To(Succeed())
+		Expect(metrics).ToNot(BeEmpty())
+		refuses(
+			linkcopy.Source{Item: item(metrics[0].Key()), Every: 1},
+			metrics[0].Name+" is a metric of this Core, and metrics stay on their Core.",
+		)
+		folder := &linkcopy.Item{
+			Variant: linkcopy.GroupItem{Group: here.Metrics.Folder()},
+		}
+		refuses(
+			linkcopy.Source{Item: folder, Every: 1},
+			"The metrics of this Core stay on this Core.",
+		)
+		By("Taking a source that leaves them out")
+		cfg := wholeCore(line)
+		cfg.Sources = append(cfg.Sources, linkcopy.Source{
+			Item: folder, Every: 1, Excluded: true,
+		})
+		Expect(here.factory.Plan(ctx, cfg)).To(HaveField("Taken", BeEmpty()))
 	})
 
 	It("Should give two Cores one project, with one source for each channel", func(

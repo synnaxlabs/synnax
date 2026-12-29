@@ -11,6 +11,7 @@ package copy
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"uuid"
 
@@ -116,19 +117,27 @@ func countGone(gone []string) string {
 
 // resolve returns the channels of this Core that sources copy. The Source nearest to a
 // channel applies to it. A Source of one channel fails when a copy of that channel is
-// not possible, and a wider one leaves such channels out. It also returns the key of
-// each channel of the Core.
+// not possible, and a wider one leaves such channels out. A Source of the metrics of
+// this Core fails too. It also returns the key of each channel of the Core.
 func (c FactoryConfig) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	sources []Source,
 ) ([]copied, channelSet, error) {
 	byItem := make(map[resource.ID]Source, len(sources)+1)
-	// Each Core has metrics of the same names, so they would clash on the other one.
-	byItem[group.ResourceID(c.MetricsFolder())] = Source{Excluded: true}
 	for _, s := range sources {
 		byItem[itemID(s.Item)] = s
 	}
+	var (
+		resolved []copied
+		refused  []string
+		metrics  = c.MetricsFolder()
+	)
+	// Each Core has metrics of the same names, so they would clash on the other one.
+	if s, named := byItem[group.ResourceID(metrics)]; named && !s.Excluded {
+		refused = append(refused, "The metrics of this Core stay on this Core.")
+	}
+	byItem[group.ResourceID(metrics)] = Source{Excluded: true}
 	var stored []channel.Channel
 	if err := c.Channel.NewRetrieve().Entries(&stored).Exec(ctx, snap); err != nil {
 		return nil, nil, err
@@ -137,10 +146,6 @@ func (c FactoryConfig) resolve(
 	if err != nil {
 		return nil, nil, err
 	}
-	var (
-		resolved []copied
-		refused  []string
-	)
 	for i, ch := range stored {
 		source, ok := channel.Nearest(byItem, ch, paths[i])
 		if !ok || source.Excluded {
@@ -148,6 +153,11 @@ func (c FactoryConfig) resolve(
 		}
 		_, named := byItem[ch.ResourceID()]
 		switch {
+		case slices.ContainsFunc(paths[i].Folders, func(g group.Group) bool {
+			return g.Key == metrics
+		}):
+			refused = append(refused, ch.Name+
+				" is a metric of this Core, and metrics stay on their Core.")
 		case named:
 			if ch.Virtual {
 				refused = append(refused, ch.Name+

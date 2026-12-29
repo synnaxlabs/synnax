@@ -79,8 +79,8 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Task *task.Service
-	// MetricsFolder returns the key of the folder of the metrics of this Core. It is
-	// first called when a task starts or a person asks for a plan.
+	// MetricsFolder returns the key of the folder of the metrics of this Core, which no
+	// task copies. It is first called when a task starts or a person asks for a plan.
 	//
 	// [REQUIRED]
 	MetricsFolder func() group.Key
