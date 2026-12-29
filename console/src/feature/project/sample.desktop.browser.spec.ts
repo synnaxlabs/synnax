@@ -12,7 +12,7 @@ import {
   type lineplot,
   type panel,
   project,
-  rack,
+  type rack,
   type schematic,
   task,
   TimeStamp,
@@ -92,7 +92,7 @@ const expectOnEmbeddedDriver = async (sample: Sample): Promise<void> => {
   const drivers = await client.racks.retrieve({
     where: {
       embedded: { eq: true },
-      integrations: { contains: rack.integrationZ.enum.modbus },
+      integrations: { any: ["modbus"] },
     },
   });
   expect(drivers, "embedded Drivers of the test Core").toHaveLength(1);
