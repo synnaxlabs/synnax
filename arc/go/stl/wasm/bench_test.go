@@ -272,6 +272,7 @@ func BenchmarkWASMNodeBatch(b *testing.B) {
 // benchmarkString measures one cycle of a node that runs body over a string input of
 // 32,768 samples, the length of a joined history step.
 func benchmarkString(b *testing.B, key string, output types.Type, body string) {
+	b.Helper()
 	const count = 32768
 	ctx := context.Background()
 	g := stringInputGraph(key, output, body, "s")
