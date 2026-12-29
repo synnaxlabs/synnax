@@ -571,10 +571,7 @@ var _ = Describe("Engine", func() {
 			defer line.mu.Unlock()
 			return line.lives
 		}
-		var (
-			values []int64
-			opened int
-		)
+		opened, values := 0, make([]int64, 0, 250)
 		for s := range int64(250) {
 			values = append(values, 10+s)
 			write(w, 10+s)

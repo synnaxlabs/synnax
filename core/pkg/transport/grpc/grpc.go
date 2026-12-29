@@ -73,7 +73,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	apiwebsocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
-	svclinkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
@@ -383,7 +382,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		linkbackup.DownloadResponse,
 	]{}
 	t.LinkBackupDelete = noop.UnaryServer[linkbackup.DeleteRequest, struct{}]{}
-	t.LinkCopyPlan = noop.UnaryServer[linkcopy.PlanRequest, svclinkcopy.Plan]{}
+	t.LinkCopyPlan = noop.UnaryServer[linkcopy.PlanRequest, linkcopy.PlanResponse]{}
 	t.LinkConnect = noop.UnaryServer[struct{}, struct{}]{}
 	t.LinkPass = noop.UnaryServer[struct{}, struct{}]{}
 

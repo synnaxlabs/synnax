@@ -78,10 +78,13 @@ type PlanRequest struct {
 	Config copy.Config `json:"config"`
 }
 
+// PlanResponse is the plan of a task.
+type PlanResponse = copy.Plan
+
 // Plan returns what the start of a task with the config does on the other Core, and
 // changes nothing. It shows names of the other Core, so it needs create on tasks and
 // retrieve on the link. It returns the errors of copy.Factory.Plan.
-func (s *Service) Plan(ctx context.Context, req PlanRequest) (copy.Plan, error) {
+func (s *Service) Plan(ctx context.Context, req PlanRequest) (PlanResponse, error) {
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		enforcer := s.cfg.RBAC.NewEnforcer(snap)
 		if err := enforcer.Enforce(ctx, access.Request{
@@ -97,7 +100,7 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (copy.Plan, error) 
 			Objects: []resource.ID{link.ResourceID(req.Config.Link)},
 		})
 	}); err != nil {
-		return copy.Plan{}, err
+		return PlanResponse{}, err
 	}
 	return s.cfg.Copy.Plan(ctx, req.Config)
 }
