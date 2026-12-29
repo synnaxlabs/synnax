@@ -999,8 +999,7 @@ func (c *collector) unionMismatch(oldRef, newRef resolution.TypeRef) bool {
 }
 
 // aliasesPrimitive reports whether one of a field's old and new types is a primitive
-// and
-// the other is an alias of it, so the two are the same type in Go.
+// and the other is an alias of it, so the two are the same type in Go.
 func (c *collector) aliasesPrimitive(oldRef, newRef resolution.TypeRef) bool {
 	if resolution.IsPrimitive(oldRef.Name) == resolution.IsPrimitive(newRef.Name) {
 		return false
