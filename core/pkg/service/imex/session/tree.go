@@ -46,8 +46,9 @@ func readTree(
 	if err = checkVersion(env, format); err != nil {
 		return imex.Envelope{}, nil, err
 	}
+	// No file holds a status, so a link to one keeps its key.
 	links := slices.DeleteFunc(slices.Clone(format.Links), func(l imex.Link) bool {
-		return l.Type == resource.TypeChannel
+		return l.Type == resource.TypeChannel || l.Type == resource.TypeStatus
 	})
 	recs := newRecords(ctx, snap, resources, opts.Retrievable, opts.Parent)
 	if env, err = resolveLinks(env, links, recs); err != nil {

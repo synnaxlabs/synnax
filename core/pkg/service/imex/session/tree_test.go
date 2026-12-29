@@ -309,7 +309,7 @@ var _ = Describe("Tree files", func() {
 			Entry("its group", func(log.Log) resource.ID { return feed.ResourceID() }),
 		)
 
-		It("Should update a task and keep what its file leaves out", func(
+		It("Should update a task and keep the rack, which its file leaves out", func(
 			ctx SpecContext,
 		) {
 			r := rack.Rack{Name: "Stand"}
@@ -338,7 +338,8 @@ var _ = Describe("Tree files", func() {
 				`"component":"tank"`, `"component":"feed line"`, 1,
 			))
 			Expect(f.Text).To(ContainSubstring("feed line"))
-			Expect(f.Text).ToNot(ContainSubstring("tank_status"))
+			Expect(f.Text).To(ContainSubstring(`"status":"tank_status"`))
+			Expect(f.Text).ToNot(ContainSubstring("rack"))
 			f.Options.Parent = resource.ID{}
 			Expect(MustSucceed(apply(ctx, f, "")).Records).
 				To(Equal([]resource.ID{task.ResourceID(t.Key)}))
