@@ -650,7 +650,7 @@ const SEARCHES: Record<string, () => Promise<installation.OlderData[]>> = {
 
 /**
  * @returns the native side of a page in a browser, which has no Core. The address picks
- * what to show: `scene` or `condition`, `question`, `platform`, `filevault`, and in
+ * what to show: `scene` or `condition`, `question`, `platform`, `fileVault`, and in
  * `older` what the search for older data finds.
  */
 export const pretendPage = (params: URLSearchParams): Bridge => {
@@ -659,7 +659,7 @@ export const pretendPage = (params: URLSearchParams): Bridge => {
   const { data: question } = Core.questionZ.safeParse(params.get("question"));
   const snapshot = {
     ...(scene?.() ?? pretendSnapshot(condition)),
-    ...(params.has("filevault") && { fileVault: true }),
+    ...(params.has("fileVault") && { fileVault: true }),
   };
   const windows = params.get("platform") === "windows";
   const search = SEARCHES[params.get("older") ?? ""] ?? (async () => []);

@@ -535,7 +535,12 @@ older_data() {
     found=$("$CORE" service find-data | jq -r 'map(select(.running)) | .[0].path')
     [ "$found" -ef "$WORK/by_hand" ] || fail "the search found '$found' first"
 
-    sudo "$CORE" service use-data "$WORK/by_hand"
+    # Only a person who agrees stops the older Core.
+    ! sudo "$CORE" service use-data "$WORK/by_hand" \
+        || fail "the service took the data of a Core that works"
+    [ "$(cluster)" = "$key" ] || fail "the refusal stopped the older Core"
+
+    sudo "$CORE" service use-data --stop "$WORK/by_hand"
     # This also proves that the older Core stopped, because it had this port.
     wait_core "$NEW_VERSION"
     [ "$(cluster)" = "$key" ] || fail "the Core did not open the older data"

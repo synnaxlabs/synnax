@@ -621,11 +621,13 @@ Data of an older Core
   each file itself, so no link and no owner reaches the service. A copy in a folder that
   both can open was rejected, because a program of the person can still change it.
 - **The older Core stops first**: The tool asks, names what ends, and gets the rights of
-  an administrator before anything stops. `send-data` then stops the older Core, as
-  Ctrl+C does, and holds the lock of its data until the end. When it cannot, such as for
-  a Core of another user, the error says how to stop it. Nothing records until the new
-  Core serves. To copy while the older Core works was rejected: the two halves would
-  have to compare each file, for a step that a computer takes once.
+  an administrator before anything stops. `send-data --stop` then stops the older Core,
+  as Ctrl+C does, and holds the lock of its data until the end. Without `--stop`, it
+  refuses a folder that a Core works on, so a Core that started after the search never
+  stops by surprise. When it cannot stop the Core, such as for a Core of another user,
+  the error says how to stop it. Nothing records until the new Core serves. To copy
+  while the older Core works was rejected: the two halves would have to compare each
+  file, for a step that a computer takes once.
 - **Its settings come along**: The new Core gets the address, the encryption with its
   certificates, the license, the name of the root user, the key of the stored secrets,
   and the settings of the Driver, and Windows the firewall rules (§7.1). `use-data`
@@ -639,8 +641,8 @@ Data of an older Core
   failure, the person starts the older Core again. The older users come along, so the
   first setup asks for no password. When the root user still has the shared password of
   0.62, the page for the first password follows, with "Keep the current password".
-- **In a terminal**: `sudo synnax service use-data <folder>` does both halves. The other
-  two commands are hidden.
+- **In a terminal**: `sudo synnax service use-data [--stop] <folder>` does both halves.
+  The other two commands are hidden.
 
 ## 6 The Console
 
