@@ -806,7 +806,7 @@ var _ = Describe("Cutover", func() {
 
 		It("Should give an analog input its channel", func(ctx SpecContext) {
 			temperature := v3.AIChannel{Variant: v3.AITempBuiltinChannel{
-				Key: "temp", Device: serial, Units: v3.TemperatureUnitsCelsius,
+				Key: "temp", Device: serial, Units: v3.TemperatureUnitsDegC,
 			}}
 			Expect(read(ctx, volts(0, 0, false), temperature)).
 				To(Equal([]channel.Key{float[0], float[1]}))
