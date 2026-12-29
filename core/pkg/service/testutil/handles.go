@@ -36,6 +36,9 @@ type Handles[K gorp.Key, E gorp.Entry[K]] struct {
 	Handle func(e E) handle.Handle
 	// Create creates e through a writer of the service.
 	Create func(ctx context.Context, e E) error
+	// CreateLater creates e as an upgrade does, which fills the handles after it. Nil
+	// for a service that no upgrade creates records in.
+	CreateLater func(ctx context.Context, e E) error
 	// SetHandle dispatches a new handle to the record with key. Nil for a service
 	// whose records keep their handles.
 	SetHandle func(ctx context.Context, key K, h handle.Handle) error
@@ -152,6 +155,19 @@ func DescribeHandles[K gorp.Key, E gorp.Entry[K]](
 				To(gomega.Succeed())
 			gomega.Expect(h.FillHandles(ctx, h.Tx)).To(gomega.Succeed())
 			gomega.Expect(h.stored(ctx, old.GorpKey())).To(gomega.Equal(made))
+		})
+
+		ginkgo.It("Should leave a handle to the fill of an upgrade", func(
+			ctx ginkgo.SpecContext,
+		) {
+			if h.CreateLater == nil {
+				ginkgo.Skip("no upgrade creates records in the service")
+			}
+			e := h.New(name, "")
+			gomega.Expect(h.CreateLater(ctx, e)).To(gomega.Succeed())
+			gomega.Expect(h.stored(ctx, e.GorpKey())).To(gomega.BeEmpty())
+			gomega.Expect(h.FillHandles(ctx, h.Tx)).To(gomega.Succeed())
+			gomega.Expect(h.stored(ctx, e.GorpKey())).To(gomega.Equal(made))
 		})
 
 		ginkgo.Describe("Changes", func() {

@@ -247,6 +247,9 @@ var _ = Describe("Service", func() {
 			Create: func(ctx context.Context, r *broker.Broker) error {
 				return svc.NewWriter(tx).Create(ctx, r)
 			},
+			CreateLater: func(ctx context.Context, r *broker.Broker) error {
+				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
+			},
 			SetHandle: func(
 				ctx context.Context,
 				key broker.Key,

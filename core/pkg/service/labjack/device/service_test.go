@@ -134,6 +134,9 @@ var _ = Describe("Service", func() {
 			Create: func(ctx context.Context, r *device.Device) error {
 				return svc.NewWriter(tx).Create(ctx, r)
 			},
+			CreateLater: func(ctx context.Context, r *device.Device) error {
+				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
+			},
 			SetHandle: func(
 				ctx context.Context,
 				key device.Key,

@@ -94,8 +94,9 @@ var _ = Describe("Writer", func() {
 				r.Key, r.Name, r.Handle = uuid.New(), name, h
 				return &r
 			},
-			Handle: func(r *master.Master) handle.Handle { return r.Handle },
-			Create: w.Create,
+			Handle:      func(r *master.Master) handle.Handle { return r.Handle },
+			Create:      w.Create,
+			CreateLater: w.WithHandlesLater().Create,
 			SetHandle: func(
 				ctx context.Context,
 				key master.Key,
