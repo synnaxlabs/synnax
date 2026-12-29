@@ -91,6 +91,7 @@ const EDITABLE_FIELDS: Array<keyof FormValues & string> = [
 
 export const ZERO_FORM_VALUES: FormValues = {
   key: "",
+  handle: "",
   rack: 0,
   name: "",
   brokers: [{ host: "" }],
