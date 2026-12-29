@@ -552,7 +552,7 @@ func (p *pacer) exec(ctx context.Context, req Request) error {
 	p.storedStamps = framer.Frame{}
 	if p.storedPipe != nil {
 		clocks := set.New(p.storedTimes...)
-		stored := p.storedPipe.ExecFunc(req, func(res Response) error {
+		stored := p.storedPipe.Exec(req, func(res Response) error {
 			if len(clocks) > 0 {
 				p.storedStamps = p.storedStamps.Extend(res.Frame.KeepKeys(clocks))
 			}

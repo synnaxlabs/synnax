@@ -58,14 +58,16 @@ func (s *Service) newStorage(
 func (s *storage) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(s.Out)
+	// A deferral also runs after a read that panics.
+	o.Signal = append(o.Signal, signal.DeferErr(s.iter.Close))
 	sCtx.Go(func(ctx context.Context) error {
 		for {
 			select {
 			case <-ctx.Done():
-				return errors.Combine(s.iter.Close(), ctx.Err())
+				return ctx.Err()
 			case req, ok := <-s.In.Outlet():
 				if !ok {
-					return s.iter.Close()
+					return nil
 				}
 				seqNum := s.seqNum
 				s.seqNum++
@@ -77,7 +79,7 @@ func (s *storage) Flow(sCtx signal.Context, opts ...confluence.Option) {
 					Ack:     ok,
 					Error:   err,
 				}); sendErr != nil {
-					return errors.Combine(s.iter.Close(), sendErr)
+					return sendErr
 				}
 			}
 		}

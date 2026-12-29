@@ -338,8 +338,13 @@ var _ = Describe("ClockGroups", func() {
 })
 
 var _ = Describe("Read failure", func() {
-	It("Should return the read error from Close", func(ctx SpecContext) {
-		faulty := WrapFaultyFS(xfs.NewMem())
+	var (
+		faulty *FaultyFS
+		host   testutil.Node
+		keys   channel.Keys
+	)
+	BeforeEach(func(ctx SpecContext) {
+		faulty = WrapFaultyFS(xfs.NewMem())
 		kv := DeferClose(memkv.New())
 		store := &storage.Layer{
 			KV:   kv,
@@ -355,12 +360,12 @@ var _ = Describe("Read failure", func() {
 		}
 		store.TS.SetRecordedClocks(nil)
 		StartRun(store.Run)
-		host := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
+		host = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 		channels := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 			Name:     "failure",
 			DataType: telem.Int64T,
 		}}))
-		keys := testutil.ChannelKeys(channels)
+		keys = testutil.ChannelKeys(channels)
 		writeClocked(
 			ctx,
 			host,
@@ -368,7 +373,9 @@ var _ = Describe("Read failure", func() {
 			telem.NewSeriesSecondsTSV(10, 11, 12),
 			telem.NewSeriesV[int64](10, 11, 12),
 		)
+	})
 
+	It("Should return the read error from Close", func(ctx SpecContext) {
 		iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
 			Keys:   keys,
 			Bounds: telem.TimeRangeMax,
@@ -379,6 +386,75 @@ var _ = Describe("Read failure", func() {
 		}
 		Expect(iter.Close()).To(MatchError(ContainSubstring(ErrFault.Error())))
 		Expect(iter.Close()).To(Succeed())
+	})
+
+	Describe("Panic", func() {
+		cfg := func() iterator.Config {
+			return iterator.Config{Keys: keys, Bounds: telem.TimeRangeMax, ChunkSize: 1}
+		}
+		// expectWhole reads every sample, and expects count of them.
+		expectWhole := func(ctx context.Context, count int64) {
+			GinkgoHelper()
+			iter := MustSucceed(host.Framer.OpenIterator(ctx, cfg()))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+			Expect(iter.Value().Get(keys[0]).Len()).To(Equal(count))
+			Expect(iter.Close()).To(Succeed())
+		}
+		DescribeTable("Should give back the files and the view of the read", func(
+			ctx SpecContext, read func(context.Context),
+		) {
+			expectWhole(ctx, 3)
+			open := faulty.OpenFiles()
+			read(ctx)
+			expectWhole(ctx, 3)
+			Expect(faulty.OpenFiles()).To(Equal(open))
+			writeClocked(
+				ctx,
+				host,
+				keys,
+				telem.NewSeriesSecondsTSV(20),
+				telem.NewSeriesV[int64](20),
+			)
+			expectWhole(ctx, 4)
+		},
+			Entry("when storage panics", func(ctx context.Context) {
+				iter := MustSucceed(host.Framer.OpenIterator(ctx, cfg()))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				faulty.SetOptions(WithFailWhere(FaultOpReadAt, func(string) bool {
+					panic("the disk broke")
+				}))
+				Expect(iter.Next(telem.TimeSpanMax)).To(BeFalse())
+				faulty.SetOptions()
+				broke := MatchError(ContainSubstring("the disk broke"))
+				Expect(iter.Error()).To(broke)
+				Expect(iter.Close()).To(broke)
+			}),
+			Entry("when emit panics between two chunks", func(ctx context.Context) {
+				stream := MustSucceed(host.Framer.NewStreamIterator(ctx, cfg()))
+				sCtx, cancel := signal.WithCancel(ctx)
+				req := confluence.NewStream[iterator.Request]()
+				res := confluence.NewStream[iterator.Response]()
+				stream.InFrom(req)
+				stream.OutTo(res)
+				stream.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				p := &iterator.Pipeline{
+					Requests:  req,
+					Responses: res,
+					Shutdown:  cancel,
+					WaitGroup: sCtx,
+				}
+				Expect(p.Exec(
+					iterator.Request{Command: iterator.CommandSeekFirst}, discard,
+				).Ack).To(BeTrue())
+				Expect(func() {
+					p.Exec(iterator.Request{
+						Command: iterator.CommandNext, Span: telem.TimeSpanMax,
+					}, func(iterator.Response) error { panic("emit broke") })
+				}).To(PanicWith("emit broke"))
+				Expect(p.Close()).To(Succeed())
+			}),
+		)
 	})
 })
 

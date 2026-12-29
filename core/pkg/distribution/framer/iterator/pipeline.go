@@ -34,21 +34,13 @@ type Pipeline struct {
 	closed    bool
 }
 
-// Exec sends req, appends its data responses to value, and returns its ack. If the
-// StreamIterator exits first, Exec and every later call return a false ack with the
-// error that stopped it. An exit without an error gives an error that wraps ErrClosed.
+// Exec sends req, gives each data response of req to emit as it arrives, and returns
+// its ack. If the StreamIterator exits first, Exec and every later call return a false
+// ack with the error that stopped it. An exit without an error gives an error that
+// wraps ErrClosed. An error or a panic of emit stops the StreamIterator. After an
+// error, Exec and every later call return a false ack with it, and Close returns it.
 // After Close, the ack holds ErrClosed.
-func (p *Pipeline) Exec(req Request, value *[]Response) Response {
-	return p.ExecFunc(req, func(res Response) error {
-		*value = append(*value, res)
-		return nil
-	})
-}
-
-// ExecFunc runs as Exec does, but gives each data response of req to emit as it
-// arrives. An error or a panic of emit stops the StreamIterator. After an error,
-// ExecFunc and every later call return a false ack with it, and Close returns it.
-func (p *Pipeline) ExecFunc(req Request, emit func(Response) error) Response {
+func (p *Pipeline) Exec(req Request, emit func(Response) error) Response {
 	if p.closed {
 		return failedAck(ErrClosed)
 	}

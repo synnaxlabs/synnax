@@ -3953,9 +3953,9 @@ var _ = Describe("Read failure", func() {
 					Shutdown:  cancel,
 					WaitGroup: sCtx,
 				}
-				var value []iterator.Response
+				discard := func(iterator.Response) error { return nil }
 				Expect(pipeline.Exec(
-					iterator.Request{Command: iterator.CommandSeekLast}, &value,
+					iterator.Request{Command: iterator.CommandSeekLast}, discard,
 				).Ack).To(BeTrue())
 				reads := 0
 				faulty.SetOptions(WithFailWhere(FaultOpReadAt, func(string) bool {
@@ -3966,7 +3966,7 @@ var _ = Describe("Read failure", func() {
 				}))
 				ack := pipeline.Exec(iterator.Request{
 					Command: iterator.CommandPrev, Span: iterator.AutoSpan,
-				}, &value).Ack
+				}, discard).Ack
 				faulty.SetOptions()
 				Expect(ack).To(Equal(stop == 0))
 				if stop == 0 {

@@ -136,4 +136,9 @@ func (i *Iterator) Value() frame.Frame {
 	return frame.Merge(i.frames)
 }
 
-func (i *Iterator) exec(req Request) Response { return i.pipeline.Exec(req, &i.value) }
+func (i *Iterator) exec(req Request) Response {
+	return i.pipeline.Exec(req, func(res Response) error {
+		i.value = append(i.value, res)
+		return nil
+	})
+}
