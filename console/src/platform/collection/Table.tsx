@@ -143,7 +143,9 @@ export const useItemClass = (key: record.Key): string =>
 export const CreateFrame = ({ children }: PropsWithChildren): ReactElement => (
   <div className={CSS.BE("collection-table", "create")}>
     <span className={CSS.BE("collection-table", "create-check")} />
-    <List.Cells>{children}</List.Cells>
+    <List.Cells className={CSS.BE("collection-table", "create-cells")}>
+      {children}
+    </List.Cells>
   </div>
 );
 

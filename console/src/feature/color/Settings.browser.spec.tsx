@@ -22,7 +22,7 @@ import {
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { server, userEvent } from "vitest/browser";
+import { server } from "vitest/browser";
 
 import { Color } from "@/feature/color";
 import { Modals } from "@/platform/modals";
@@ -136,18 +136,18 @@ describe("Color.Settings", () => {
     expect(screen.getAllByText("Auto").map(treatment)).toEqual(["prose"]);
   });
 
-  it("should show at the name field that a palette needs a name", async () => {
+  it("should say under the name field that a palette needs a name", async () => {
     await renderColors();
     await clickAndSettle("Create palette");
     const field = await screen.findByLabelText("Palette name");
+    const top = field.getBoundingClientRect().top;
     fireEvent.change(field, { target: { value: "  " } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
-    await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
-    await act(async () => await userEvent.hover(field));
-    expect(await screen.findByText("Name is required")).toBeTruthy();
+    await screen.findByText("Name is required");
+    expect(field.getBoundingClientRect().top).toBe(top);
   });
 
-  it("should show a taken palette name at the name field until it changes", async () => {
+  it("should show a taken palette name under the name field until it changes", async () => {
     const { name } = await createPalette();
     await renderColors();
     await clickAndSettle("Create palette");
@@ -156,12 +156,12 @@ describe("Color.Settings", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });
-    await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
-    await act(async () => await userEvent.hover(field));
-    expect(
-      await screen.findByText(`A palette named ${name} already exists`),
-    ).toBeTruthy();
+    const text = `A palette named ${name} already exists`;
+    const help = await screen.findByText(text);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(help.id);
     fireEvent.change(field, { target: { value: uniqueName("palette") } });
+    expect(screen.queryByText(text)).toBeNull();
     expect(field.getAttribute("aria-invalid")).toBeNull();
   });
 

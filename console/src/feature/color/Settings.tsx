@@ -429,7 +429,7 @@ const NewPalette = ({ onCreated }: NewPaletteProps): ReactElement => {
     <Collection.CreateFrame>
       <Form.Form<typeof Color.createPaletteFormSchema> {...form}>
         <List.Cell>
-          <Form.Field path={palettePath.name} showLabel={false} showHelpText={false}>
+          <Form.Field path={palettePath.name} showLabel={false} padHelpText={false}>
             {(p) => (
               <Input.Text
                 placeholder="Palette name"

@@ -71,7 +71,7 @@ const CreateSecret = (): ReactElement => {
     <Collection.CreateFrame>
       <Form.Form<typeof Secret.createFormSchema> {...form}>
         <List.Cell>
-          <Form.Field path={path.name} showLabel={false} showHelpText={false}>
+          <Form.Field path={path.name} showLabel={false} padHelpText={false}>
             {(p) => (
               <Input.Text
                 placeholder="Secret name"
@@ -84,7 +84,7 @@ const CreateSecret = (): ReactElement => {
           </Form.Field>
         </List.Cell>
         <List.Cell>
-          <Form.Field path={path.value} showLabel={false} showHelpText={false}>
+          <Form.Field path={path.value} showLabel={false} padHelpText={false}>
             {(p) => (
               <Input.Text
                 type="password"
