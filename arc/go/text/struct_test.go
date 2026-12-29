@@ -80,6 +80,50 @@ i64(tank_a.pt + tank_a.limit) -> tank_a.out
 `)
 	})
 
+	It("Should give the nodes of a stage with one variable for each field", func(
+		ctx SpecContext,
+	) {
+		sameNodes(ctx, `
+stage hold() {
+    limit f32 := 300
+    i64(a_pt + limit) -> a_out
+}
+
+trig => hold()
+`, `
+stage hold() {
+    t := tank{pt = a_pt, out = a_out, limit = 300}
+    i64(t.pt + t.limit) -> t.out
+}
+
+trig => hold()
+`)
+	})
+
+	It("Should give the nodes of a sequence with one variable for each field", func(
+		ctx SpecContext,
+	) {
+		sameNodes(ctx, `
+sequence fill() {
+    limit f32 := 300
+    stage open {
+        i64(a_pt + limit) -> a_out
+    }
+}
+
+trig => fill()
+`, `
+sequence fill() {
+    t := tank{pt = a_pt, out = a_out, limit = 300}
+    stage open {
+        i64(t.pt + t.limit) -> t.out
+    }
+}
+
+trig => fill()
+`)
+	})
+
 	DescribeTable(
 		"Should give the nodes of a sequence with one parameter for each field",
 		func(ctx SpecContext, start string) {
