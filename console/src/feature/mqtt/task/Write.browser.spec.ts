@@ -326,24 +326,7 @@ describe("MQTT Write form", () => {
     expect(within(off).queryByRole("img", { name: "New channel" })).toBeNull();
   });
 
-  it("should show the stored command channel that deploying keeps for a field with no channel, not a new one", async () => {
-    const setpoint = createField("setpoint", "float");
-    const { target } = await createFormatTarget([setpoint]);
-    const stored = await client.channels.create({
-      name: uniqueName("mqtt_cmd"),
-      dataType: "float64",
-      virtual: true,
-    });
-    const dev = await createBroker(client, {
-      properties: { write: { [`${target.topic}#${setpoint.key}`]: stored.key } },
-    });
-    await renderWrite([target], { dev });
-    fireEvent.click(await screen.findByRole("treeitem", { name: /^setpoint/ }));
-    expect(await screen.findByDisplayValue(stored.name)).toBeTruthy();
-    expect(screen.queryByRole("img", { name: "New channel" })).toBeNull();
-  });
-
-  it("should give a deployed target new command channels when its topic changes, and leave the old ones to the old topic", async () => {
+  it("should keep the command channels of a deployed target when its topic changes", async () => {
     const setpoint = createField("setpoint", "float");
     const { target } = await createFormatTarget([setpoint]);
     const first = await renderWrite([target]);
@@ -371,65 +354,7 @@ describe("MQTT Write form", () => {
       MQTT.Task.WRITE_SCHEMAS,
     );
     const [next] = boundChannels(moved.config.targets[0]);
-    expect(next).not.toBe(0);
-    expect(next).not.toBe(stored);
-    const updated = MQTT.Task.storedBrokerOf(
-      await client.mqtt.brokers.retrieve({ key: first.dev.key }),
-    );
-    expect(updated.properties.write).toEqual({
-      [`plant/valve/set#${setpoint.key}`]: stored,
-      [`plant/valve/speed#${setpoint.key}`]: next,
-    });
-  });
-
-  it("should give a field that is removed and added again the command channel it had", async () => {
-    const setpoint = createField("setpoint", "float");
-    const { ic, message, target } = await createFormatTarget([setpoint]);
-    const first = await renderWrite([target]);
-    const deployed = await deployAndAwaitTask(
-      client,
-      first.container,
-      first.draft.key,
-      MQTT.Task.WRITE_SCHEMAS,
-    );
-    const [stored] = boundChannels(deployed.config.targets[0]);
-    expect(stored).not.toBe(0);
-    first.unmount();
-    const again = createField("setpoint", "float");
-    const readded = icd.messageZ.parse({
-      ...message,
-      payload: { ...message.payload, fields: [again] },
-    });
-    await client.icds.dispatch(
-      ic.key,
-      icd.set({ path: ["messages", message.key, "payload"], value: readded.payload }),
-    );
-    await client.tasks.dispatch(
-      deployed.key,
-      task.set({
-        path: ["config", "targets", target.key, "message"],
-        value: ICD.Write.create(readded),
-      }),
-    );
-    const { container } = await renderTaskFormTab(
-      MQTT.Task.FORMS[MQTT.Task.WRITE_TYPE],
-      { client, taskKey: first.draft.key },
-    );
-    const { name } = await client.channels.retrieve(stored);
-    const field = await screen.findByRole("treeitem", { name: /^setpoint/ });
-    fireEvent.click(field);
-    expect(await screen.findByDisplayValue(name)).toBeTruthy();
-    // A field shows a new channel until its plan loads.
-    await waitFor(() =>
-      expect(within(field).queryByRole("img", { name: "New channel" })).toBeNull(),
-    );
-    const redeployed = await deployAndAwaitTask(
-      client,
-      container,
-      first.draft.key,
-      MQTT.Task.WRITE_SCHEMAS,
-    );
-    expect(boundChannels(redeployed.config.targets[0])).toEqual([stored]);
+    expect(next).toBe(stored);
   });
 
   it("should give a field a new command channel, not the one of another task that writes its topic", async () => {
@@ -448,7 +373,7 @@ describe("MQTT Write form", () => {
     const second = await renderWrite([pump.target], { dev: first.dev });
     const { name } = await client.channels.retrieve(held);
     fireEvent.click(await screen.findByRole("treeitem", { name: /^setpoint/ }));
-    expect(await screen.findByDisplayValue(`${name}_2`)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(`${name}_2`)).toBeTruthy();
     const redeployed = await deployAndAwaitTask(
       client,
       second.container,
@@ -458,32 +383,6 @@ describe("MQTT Write form", () => {
     const [bound] = boundChannels(redeployed.config.targets[0]);
     expect(bound).not.toBe(0);
     expect(bound).not.toBe(held);
-  });
-
-  it("should bind a tag to the command channel the broker stores, and leave a plain target as it is", async () => {
-    const tagCh = await client.channels.create({
-      name: uniqueName("mqtt_tag_cmd"),
-      dataType: "string",
-      virtual: true,
-    });
-    const dev = await createBroker(client, {
-      properties: { write: { "spBv1.0/plant/line1//setpoint": tagCh.key } },
-    });
-    const plain = await createPlainTarget("t1", "plant/cmd");
-    const draft = await createDraft(
-      client,
-      createWriteConfig(dev.key, [plain, createTagTarget("s1", "setpoint")]),
-    );
-    await renderTaskFormTab(MQTT.Task.FORMS[MQTT.Task.WRITE_TYPE], {
-      client,
-      taskKey: draft.key,
-    });
-    await waitFor(async () =>
-      expect(await retrieveTargets(draft.key)).toMatchObject([
-        { message: plain.message },
-        { command: { type: "channel", channel: tagCh.key } },
-      ]),
-    );
   });
 
   it("should cut a long topic at its end", async () => {
@@ -513,9 +412,9 @@ describe("MQTT Write form", () => {
     const prefix = `${channel.escapeInvalidName(dev.name)}_plant_valve_set`;
     const [, second] = await screen.findAllByRole("treeitem", { name: /^speed/ });
     fireEvent.click(second);
-    await screen.findByDisplayValue(`${prefix}_speed_cmd_2`);
+    await screen.findByPlaceholderText(`${prefix}_speed_cmd_2`);
     fireEvent.change(screen.getByDisplayValue("speed"), { target: { value: "rate" } });
-    expect(await screen.findByDisplayValue(`${prefix}_rate_cmd_2`)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(`${prefix}_rate_cmd_2`)).toBeTruthy();
   });
 
   describe("the topic of a plain target", () => {
@@ -2926,15 +2825,6 @@ describe("MQTT Write form", () => {
       const keys = created.config.targets.map((t) =>
         t.type === "sparkplug" && t.command.type === "channel" ? t.command.channel : 0,
       );
-      const updated = MQTT.Task.storedBrokerOf(
-        await client.mqtt.brokers.retrieve({ key: dev.key }),
-      );
-      expect(updated.properties.write).toEqual({
-        "spBv1.0/plant/line1/ovenA/zone 1/setpoint": keys[0],
-        "spBv1.0/plant/line1//running": keys[1],
-        "spBv1.0/plant/line1//mode": keys[2],
-        "spBv1.0/plant/line1//started": keys[3],
-      });
       const channels = await client.channels.retrieve(keys);
       expect(channels.map((ch) => ch.dataType.toString())).toEqual([
         "float32",
@@ -2963,35 +2853,6 @@ describe("MQTT Write form", () => {
       if (target.command.type !== "channel") throw new Error("expected a channel");
       const cmdCh = await client.channels.retrieve(target.command.channel);
       expect(cmdCh.name).toBe(name);
-    });
-
-    it("should reuse the command channel of a tag that the device stores", async () => {
-      const storedCh = await client.channels.create({
-        name: uniqueName("mqtt_cmd"),
-        dataType: "float64",
-        virtual: true,
-      });
-      const dev = await createBroker(client, {
-        properties: { write: { "spBv1.0/plant/line1//setpoint": storedCh.key } },
-      });
-      const config = createWriteConfig(dev.key, [createTagTarget("s1", "setpoint")]);
-      const draft = await createDraft(client, config);
-      const { container } = await renderTaskFormTab(
-        MQTT.Task.FORMS[MQTT.Task.WRITE_TYPE],
-        {
-          client,
-          taskKey: draft.key,
-        },
-      );
-      const created = await deployAndAwaitTask(
-        client,
-        container,
-        draft.key,
-        MQTT.Task.WRITE_SCHEMAS,
-      );
-      expect(created.config.targets).toMatchObject([
-        { command: { type: "channel", channel: storedCh.key } },
-      ]);
     });
 
     it("should put the deploy errors on the fields they belong to", async () => {
@@ -3066,16 +2927,9 @@ describe("MQTT Write form", () => {
         `${prefix}_value_cmd`,
         `${prefix}_open_cmd`,
       ]);
-      const updated = MQTT.Task.storedBrokerOf(
-        await client.mqtt.brokers.retrieve({ key: dev.key }),
-      );
-      expect(updated.properties.write).toEqual({
-        [`${topic}#${value.key}`]: keys[0],
-        [`${topic}#${open.key}`]: keys[1],
-      });
     });
 
-    it("should replace the integer command channel of a field that gains a scale", async () => {
+    it("should change the type of the integer command channel of a field that gains a scale", async () => {
       const message = icd.messageZ.parse({
         name: "Command",
         payload: {
@@ -3097,21 +2951,6 @@ describe("MQTT Write form", () => {
           dataType: "int64",
         },
       ]);
-      // Configure stores each command channel that it gives a field.
-      await client.mqtt.brokers.dispatch(
-        dev.key,
-        mqtt.broker.set({
-          path: ["writes"],
-          value: [
-            {
-              type: "plain",
-              topic: "plant/valve/set",
-              field: count.key,
-              channel: old.key,
-            },
-          ],
-        }),
-      );
       const draft = await createDraft(
         client,
         createWriteConfig(dev.key, [
@@ -3157,7 +2996,7 @@ describe("MQTT Write form", () => {
       if (binding.type !== "channel") throw new Error("expected a channel binding");
       const ch = await client.channels.retrieve(binding.channel);
       expect([ch.name, ch.dataType.toString()]).toEqual([name, "float64"]);
-      expect((await client.channels.retrieve(old.key)).name).toBe(`${name}_2`);
+      expect(ch.key).toBe(old.key);
     });
 
     it("should deploy a plain target as it is stored", async () => {
