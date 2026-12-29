@@ -378,7 +378,7 @@ describe("useDownloadModal", () => {
       expect(rows.slice(1).map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2]);
     });
 
-    it("downloads the channels of a folder but the one that the user takes out", async () => {
+    it("keeps what the user takes out of a folder when a channel joins it", async () => {
       const client = createTestClient();
       const folder = await client.groups.create({
         name: uniqueName("folder"),
@@ -404,6 +404,17 @@ describe("useDownloadModal", () => {
       await searchChooser(taken.name);
       fireEvent.click(await screen.findByRole("checkbox", { name: "Select 1 match" }));
       expect(await screen.findByText("1 selected")).toBeTruthy();
+      const late = await client.channels.create({
+        name: uniqueName("late"),
+        dataType: DataType.FLOAT64,
+        group: folder.key,
+      });
+      await searchChooser(late.name);
+      const match = await screen.findByRole<HTMLInputElement>("checkbox", {
+        name: "Select 1 match",
+      });
+      expect(match.checked).toBe(false);
+      expect(screen.getByText("1 selected")).toBeTruthy();
       const downloadButton = await findEnabledDownload();
       await act(async () => {
         fireEvent.click(downloadButton);

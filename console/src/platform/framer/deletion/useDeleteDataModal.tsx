@@ -55,6 +55,20 @@ export interface DeleteDataModalParams {
 
 const STORED: PChannel.ListQuery = { where: { virtual: false } };
 
+const NO_KEYS: channel.Key[] = [];
+
+/** @returns the channels that the dialog starts with, once the choices load. */
+const startingKeys = (
+  { channels, folders, range }: DeleteDataModalParams,
+  root?: Channel.Branch,
+): channel.Key[] => {
+  if (channels != null) return channels;
+  if (root == null) return NO_KEYS;
+  if (folders != null) return Channel.keysIn(root, folders);
+  // A range holds no list of channels, so its data is that of every channel.
+  return range == null ? NO_KEYS : Channel.keysOf(root);
+};
+
 const useDrawnRanges = (keys: ranger.Key[]): SavedData.DrawnRange[] => {
   const ranges = Ranger.useResultMultiple({ keys }).data ?? [];
   const resolve = Color.useResolve();
@@ -67,9 +81,7 @@ const useDrawnRanges = (keys: ranger.Key[]): SavedData.DrawnRange[] => {
 
 const DeleteData = ({
   close,
-  channels: startingChannels,
-  folders,
-  range: startingRange,
+  ...params
 }: Modals.ContentProps<DeleteDataModalParams, void>): ReactElement => {
   const client = Synnax.use();
   const clock = useClock();
@@ -78,19 +90,18 @@ const DeleteData = ({
   const choices = Channel.useChoices(STORED);
   const { root } = choices;
   const diskSizes = Channel.useSizes();
-  // A range holds no list of channels, so its data is that of every channel.
-  const [channels, setChannels] = Channel.useChosen(
-    { channels: startingChannels, folders, all: startingRange != null },
-    root,
-  );
+  const [picked, setPicked] = useState<channel.Key[]>();
   const [time, setTime] = useState<Time>({
-    kind: startingRange == null ? undefined : "range",
-    range: startingRange,
+    kind: params.range == null ? undefined : "range",
+    range: params.range,
   });
   const [keepOthers, setKeepOthers] = useState(false);
   const [lit, setLit] = useState<Edge>();
   const [hovered, setHovered] = useState<ranger.Key>();
 
+  const channels = picked ?? startingKeys(params, root);
+  // A delete is of a fixed list of channels, so one that joins the folder stays out.
+  if (picked == null && root != null) setPicked(channels);
   const selection = client == null || channels.length === 0 ? null : channels.join();
   const [stored, setStored] = useState<TimeRange>();
   const near = SavedData.useRangesIn(selection == null ? undefined : stored);
@@ -160,7 +171,7 @@ const DeleteData = ({
             choices={choices}
             sizes={diskSizes}
             value={channels}
-            onChange={setChannels}
+            onChange={setPicked}
           />
         }
         fields={

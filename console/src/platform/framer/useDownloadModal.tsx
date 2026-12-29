@@ -9,7 +9,7 @@
 
 import "@/platform/framer/DownloadModal.css";
 
-import { type channel, DisconnectedError, type group } from "@synnaxlabs/client";
+import { channel, DisconnectedError, type group } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -126,17 +126,12 @@ const TimeRangeFields = ({ index, preview, labelShown }: TimeRangeFieldsProps) =
 
 const Download = ({
   timeRanges,
-  channels: startingChannels,
+  channels = [],
   folders,
   name,
   icon,
   close,
 }: Modals.ContentProps<DownloadModalParams, void>) => {
-  const choices = Channel.useChoices(CHANNEL_QUERY);
-  const [channels, setChannels] = Channel.useChosen(
-    { channels: startingChannels, folders },
-    choices.root,
-  );
   // The list reads in the order of the rows in the file.
   const [{ given, shown }] = useState(() => {
     const sorted = timeRanges.map((tr) => new TimeRange(tr)).sort(TimeRange.sort);
@@ -154,6 +149,7 @@ const Download = ({
   const form = Form.use<typeof formSchema>({
     schema: formSchema,
     values: {
+      channels,
       timeRanges: shown.map((tr) => tr.string),
       downsampleFactor: 1,
       format: "csv",
@@ -162,7 +158,7 @@ const Download = ({
   });
   const footer = (
     <Nav.Bar.End x align="center">
-      <DownloadButton channels={channels} handleFinish={close} toRead={toRead} />
+      <DownloadButton handleFinish={close} toRead={toRead} />
     </Nav.Bar.End>
   );
   return (
@@ -170,7 +166,11 @@ const Download = ({
       <Modal.Frame className={CSS.B("download")}>
         <Modal.Header icon={icon}>Data.Download</Modal.Header>
         <Modals.Cards>
-          <Channel.Chooser choices={choices} value={channels} onChange={setChannels} />
+          <Channel.ChooserField
+            path={path.channels}
+            query={CHANNEL_QUERY}
+            folders={folders}
+          />
           <Flex.Box y gap="huge" className={CSS.BE("download", "fields")}>
             <Text.Text level="h3" weight={450}>
               Download data for {name}
@@ -220,19 +220,19 @@ const DownsampleFactorField = Form.buildNumericField({
 });
 
 interface DownloadButtonProps {
-  channels: channel.Key[];
   handleFinish: () => void;
   /** @returns the ranges to read for the ranges in the form. */
   toRead: (ranges: StringTimeRange[]) => TimeRange[];
 }
 
-const DownloadButton = ({ channels, handleFinish, toRead }: DownloadButtonProps) => {
+const DownloadButton = ({ handleFinish, toRead }: DownloadButtonProps) => {
   const handleError = Status.useErrorHandler();
   const client = Synnax.use();
   const download = Runtime.useDownload();
   const { get } = Form.useContext();
   const handleClick = () => {
     const timeRanges = toRead(get(path.timeRanges).value);
+    const channels = get(path.channels).value;
     const downsampleFactor = get(path.downsampleFactor).value;
     const format = get(path.format).value;
     const name = get(path.name).value;
@@ -256,10 +256,12 @@ const DownloadButton = ({ channels, handleFinish, toRead }: DownloadButtonProps)
       { message: `Failed to download ${FORMAT_NAMES[format]} data`, name },
     );
   };
+  const channelKeys = Form.useFieldValue(path.channels);
+  const isDisabled = channelKeys.length === 0;
   return (
     <Button.Button
       variant="filled"
-      disabled={channels.length === 0}
+      disabled={isDisabled}
       onClick={handleClick}
       command={Shortcut.SUBMIT_COMMAND}
       shortcut
@@ -272,6 +274,7 @@ const DownloadButton = ({ channels, handleFinish, toRead }: DownloadButtonProps)
 
 const formSchema = z.object({
   name: z.string(),
+  channels: channel.keyZ.array(),
   timeRanges: stringTimeRangeZ
     .refine(({ start, end }) => BigInt(end) >= BigInt(start), {
       error: "End time must be after start time",
