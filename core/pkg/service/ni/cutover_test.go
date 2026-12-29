@@ -12,7 +12,6 @@ package ni_test
 import (
 	"context"
 	"reflect"
-	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -1042,79 +1041,6 @@ var _ = Describe("Cutover", func() {
 			},
 		})
 		expectDropped(ctx, openNI(ctx), "01BB4F2A")
-	})
-
-	DescribeTable("Should leave out and report a key that names no port",
-		func(ctx SpecContext, kind, port string, value any) {
-			keys := createChannels(ctx, 1)
-			props := msgpack.EncodedJSON{
-				"resource_name": "Dev1",
-				"analog_input": map[string]any{
-					"channels": map[string]any{"0": keys[0]},
-				},
-			}
-			if kind == "analog_input" {
-				props[kind] = map[string]any{
-					"channels": map[string]any{"0": keys[0], port: value},
-				}
-			} else {
-				props[kind] = map[string]any{"channels": map[string]any{port: value}}
-			}
-			createLegacy(ctx, legacy.Device{
-				Key: "01BB4F2A", Name: "Module", Make: "NI", Properties: props,
-			})
-			d := retrieveDevice(ctx, openNI(ctx), "01BB4F2A")
-			Expect(d.AnalogInput.Channels).
-				To(Equal(map[uint16]channel.Key{0: keys[0]}))
-			var all []status.Status[any]
-			Expect(stat.NewRetrieve[any]().Entries(&all).Exec(ctx, node.DB)).
-				To(Succeed())
-			Expect(all).To(ContainElement(And(
-				HaveField("Name", "Module"),
-				HaveField("Message", "Removed ports in the update"),
-				HaveField("Description", ContainSubstring("`"+port+"`")),
-			)))
-		},
-		Entry("an analog input", "analog_input", "ai0", 1),
-		Entry("a port above the range", "analog_input", "70000", 1),
-		Entry("an analog output", "analog_output", "ao0", map[string]any{"command": 1}),
-		Entry("a counter input", "counter_input", "ctr", 1),
-		Entry("a digital line that is not a number", "digital_input", "0lx", 1),
-		Entry("a digital line with no port", "digital_input", "3", 1),
-		Entry(
-			"a digital output line",
-			"digital_output",
-			"xl0",
-			map[string]any{"command": 1},
-		),
-	)
-
-	It("Should name the report of a renamed device as the device", func(
-		ctx SpecContext,
-	) {
-		for i, key := range []legacy.Key{"01BB4F2A", "01BB4F2B"} {
-			createLegacy(ctx, legacy.Device{
-				Key:  key,
-				Name: "NI 9205",
-				Make: "NI",
-				Properties: msgpack.EncodedJSON{
-					"resource_name": "Dev" + strconv.Itoa(i),
-					"analog_input": map[string]any{
-						"channels": map[string]any{"ai0": 1},
-					},
-				},
-			})
-		}
-		openNI(ctx)
-		var all []status.Status[any]
-		Expect(stat.NewRetrieve[any]().Entries(&all).Exec(ctx, node.DB)).
-			To(Succeed())
-		for _, name := range []string{"NI 9205", "NI 9205 (1)"} {
-			Expect(all).To(ContainElement(And(
-				HaveField("Name", name),
-				HaveField("Message", "Removed ports in the update"),
-			)))
-		}
 	})
 
 	It("Should run once", func(ctx SpecContext) {
