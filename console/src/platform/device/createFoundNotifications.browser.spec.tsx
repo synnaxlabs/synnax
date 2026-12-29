@@ -188,13 +188,12 @@ describe("Notification", () => {
     expect(await findButtons(notice, 2)).toEqual([`Replace ${old.name}`, "Configure"]);
   });
 
-  it("should ask nothing until the new device is connected", async () => {
+  it("should ask nothing while the new device is disconnected", async () => {
     const old = await createTestDevice(driver);
-    const device = await createTestDevice(driver, {
-      configured: false,
-      rack: old.rack,
-    });
+    const device = await createConnected({ configured: false, rack: old.rack });
     const notice = await findNotice(device.key);
+    await findButtons(notice, 2);
+    await setTestDeviceStatus(driver, device, false);
     expect(await findButtons(notice, 1)).toEqual(["Configure"]);
     await setTestDeviceStatus(driver, device);
     expect(await findButtons(notice, 2)).toEqual([`Replace ${old.name}`, "Configure"]);

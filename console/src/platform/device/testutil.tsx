@@ -335,14 +335,15 @@ export const TEST_DEVICE_STATUS_MESSAGE = "Device reported";
 export const setTestDeviceStatus = async (
   client: Synnax,
   { key, name, rack }: Pick<ni.device.Device, "key" | "name" | "rack">,
+  connected: boolean = true,
 ): Promise<void> => {
   await client.statuses.set(
     status.create<typeof ni.device.statusDetailsZ>({
       owner: ni.device.resourceID(key),
       name,
-      variant: "success",
+      variant: connected ? "success" : "warning",
       message: TEST_DEVICE_STATUS_MESSAGE,
-      details: { rack, device: key, connected: true },
+      details: { rack, device: key, connected },
     }),
   );
 };
