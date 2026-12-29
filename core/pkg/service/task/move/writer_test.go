@@ -179,7 +179,7 @@ func apply(
 }
 
 func to(ch channel.Key, dev resource.ID, address string) move.Change {
-	return move.Change{Channel: ch, To: move.Spot{Device: dev, Address: address}}
+	return move.Change{Channel: ch, To: address, Device: dev.Key}
 }
 
 func refusal(path, message string) OmegaMatcher {
@@ -411,11 +411,14 @@ var _ = Describe("Writer", func() {
 		})
 
 		Describe("A channel that tasks use at several ports", func() {
-			var one, two task.Key
+			var (
+				one, two task.Key
+				second   resource.ID
+			)
 			BeforeEach(func(ctx SpecContext) {
 				one = writeOn(ctx, dev, output("a", "DAC0", keys[0], keys[1]))
-				other, _ := createLabJack(ctx)
-				two = writeOn(ctx, other, output("a", "DAC1", keys[2], keys[1]))
+				second, _ = createLabJack(ctx)
+				two = writeOn(ctx, second, output("a", "DAC1", keys[2], keys[1]))
 			})
 
 			It("Should ask which port it leaves", func(ctx SpecContext) {
@@ -436,26 +439,33 @@ var _ = Describe("Writer", func() {
 
 			It("Should move the entry at the port it leaves", func(ctx SpecContext) {
 				change := to(keys[1], dev, "DAC1")
-				change.From = new(spot("DAC0"))
+				change.From = "DAC0"
 				MustSucceed(apply(ctx, false, change))
 				Expect(at(ctx, one, keys[1])).To(Equal([]move.Spot{spot("DAC1")}))
 			})
 
-			It("Should move the entry at a port of any device", func(ctx SpecContext) {
-				change := to(keys[1], resource.ID{}, "DAC0")
-				change.From = &move.Spot{Address: "DAC1"}
-				MustSucceed(apply(ctx, false, change))
-				Expect(at(ctx, two, keys[1])[0].Address).To(Equal("DAC0"))
-			})
+			DescribeTable("Should move the entry on the device it leaves",
+				func(ctx SpecContext, text func(SpecContext) string) {
+					change := to(keys[1], resource.ID{}, "DAC0")
+					change.FromDevice = text(ctx)
+					MustSucceed(apply(ctx, false, change))
+					Expect(at(ctx, two, keys[1])[0].Address).To(Equal("DAC0"))
+				},
+				Entry("by its key", func(SpecContext) string { return second.Key }),
+				Entry("by its name", func(ctx SpecContext) string {
+					return nameOf(ctx, second)
+				}),
+			)
 
 			It("Should refuse a port that the channel is not at", func(
 				ctx SpecContext,
 			) {
 				change := to(keys[1], dev, "DAC1")
-				change.From = new(spot("DAC1"))
+				change.From, change.FromDevice = "DAC1", nameOf(ctx, dev)
 				Expect(apply(ctx, false, change)).Error().To(refusal(
 					"changes.0.from",
-					nameOf(ctx, channel.ResourceID(keys[1]))+" is not at DAC1",
+					nameOf(ctx, channel.ResourceID(keys[1]))+
+						" is not at "+nameOf(ctx, dev)+" DAC1",
 				))
 			})
 		})
@@ -728,9 +738,7 @@ var _ = Describe("Writer", func() {
 
 			Describe("By its key or its name", func() {
 				named := func(ch channel.Key, name string) move.Change {
-					return move.Change{
-						Channel: ch, To: move.Spot{Address: "2"}, Device: name,
-					}
+					return move.Change{Channel: ch, To: "2", Device: name}
 				}
 				BeforeEach(func(ctx SpecContext) {
 					readOn(ctx, dev, input("a", "AIN0", keys[0]))
@@ -778,7 +786,7 @@ var _ = Describe("Writer", func() {
 				readOn(ctx, dev, input("a", "AIN0", keys[0]))
 				Expect(apply(
 					ctx, false, to(keys[0], createModules(ctx, 1)[0], "ai0"),
-				)).Error().To(refusal("changes.0.to", "a device of another kind"))
+				)).Error().To(refusal("changes.0.device", "no device of the kind"))
 			})
 
 			It("Should make one task for the channels of two", func(ctx SpecContext) {

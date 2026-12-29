@@ -100,7 +100,7 @@ var _ = Describe("ChangePort", func() {
 	}
 	request := func(address string) apitask.ChangePortRequest {
 		return apitask.ChangePortRequest{Changes: []move.Change{{
-			Channel: chs[0].Key(), To: move.Spot{Address: address},
+			Channel: chs[0].Key(), To: address,
 		}}}
 	}
 	port := func(ctx SpecContext) string {
@@ -184,16 +184,10 @@ var _ = Describe("ChangePort", func() {
 
 	It("Should name each record that a request names", func() {
 		other := task.ResourceID(uuid.New())
-		from, to := ljdevice.ResourceID(uuid.New()), ljdevice.ResourceID(uuid.New())
 		key := MustSucceed(uuid.Parse(other.Key))
 		Expect(apitask.ChangePortRequest{Changes: []move.Change{{
-			Channel: chs[0].Key(),
-			To:      move.Spot{Device: to},
-			From:    &move.Spot{Device: from},
-			Task:    &key,
-		}}}.Named()).To(ConsistOf(
-			channel.ResourceID(chs[0].Key()), from, to, other,
-		))
+			Channel: chs[0].Key(), To: "AIN5", Task: &key,
+		}}}.Named()).To(ConsistOf(channel.ResourceID(chs[0].Key()), other))
 		Expect(request("AIN5").Named()).To(ConsistOf(
 			channel.ResourceID(chs[0].Key()),
 		))

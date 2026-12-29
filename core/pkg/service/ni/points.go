@@ -89,6 +89,40 @@ func analogWritePoints(c *AnalogWriteConfig) []config.Point {
 	})
 }
 
+// counterReadNeeds names the terminals that ch sets. DAQmx picks the other ones by the
+// counter.
+func counterReadNeeds(ch CIChannel) []string {
+	var terminals []string
+	switch v := ch.Variant.(type) {
+	case CIFrequencyChannel:
+		terminals = []string{v.Terminal}
+	case CIEdgeCountChannel:
+		terminals = []string{v.Terminal}
+	case CIPeriodChannel:
+		terminals = []string{v.Terminal}
+	case CIPulseWidthChannel:
+		terminals = []string{v.Terminal}
+	case CISemiPeriodChannel:
+		terminals = []string{v.Terminal}
+	case CIDutyCycleChannel:
+		terminals = []string{v.Terminal}
+	case CITwoEdgeSepChannel:
+		terminals = []string{v.FirstTerminal, v.SecondTerminal}
+	case CIVelocityLinearChannel:
+		terminals = []string{v.TerminalA, v.TerminalB}
+	case CIVelocityAngularChannel:
+		terminals = []string{v.TerminalA, v.TerminalB}
+	case CIPositionLinearChannel:
+		terminals = []string{v.TerminalA, v.TerminalB, v.TerminalZ}
+	case CIPositionAngularChannel:
+		terminals = []string{v.TerminalA, v.TerminalB, v.TerminalZ}
+	}
+	if terminals = lo.Compact(terminals); len(terminals) == 0 {
+		return nil
+	}
+	return terminals
+}
+
 func counterReadPoints(c *CounterReadConfig) []config.Point {
 	return lo.FlatMap(c.Channels, func(ch CIChannel, _ int) []config.Point {
 		if ch.Variant == nil {
@@ -99,6 +133,7 @@ func counterReadPoints(c *CounterReadConfig) []config.Point {
 			Entry:    base.Key,
 			Device:   deviceID(base.Device),
 			Address:  fmt.Sprintf("ctr%d", base.Port),
+			Needs:    counterReadNeeds(ch),
 			Disabled: base.Disabled,
 		})
 	})

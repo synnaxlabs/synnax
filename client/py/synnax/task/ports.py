@@ -28,8 +28,10 @@ class PortChange(BaseModel):
             with a number, the number alone is enough.
         device: The key or the name of the device that has the port. Defaults to the
             device that the channel is on now.
-        from_port: The port that the channel leaves. Only a channel that several tasks
-            use needs it.
+        from_port: The port that the channel leaves. Only a channel that tasks use at
+            several ports needs it.
+        from_device: The key or the name of the device that the channel leaves. Only a
+            channel that tasks use on several devices needs it.
         task: The key of the task that takes the channel, when several tasks use the
             device.
     """
@@ -38,6 +40,7 @@ class PortChange(BaseModel):
     port: int | str
     device: UUID | str | None = None
     from_port: str | None = None
+    from_device: UUID | str | None = None
     task: Key | None = None
 
 
@@ -75,11 +78,12 @@ class PortMove(BaseModel):
 
 
 class PortNeed(BaseModel):
-    """A thermocouple whose cold junction is no longer beside it.
+    """A channel that also uses a port that did not move with it, such as the cold
+    junction of a thermocouple or the terminal of a counter.
 
     Attributes:
         channel: The key of the channel.
-        address: The port of the cold junction that its entry still names.
+        address: The other port, which its entry still names.
     """
 
     channel: channel.Key
@@ -93,7 +97,8 @@ class PortChanges(BaseModel):
         moved: The entries that went to another port.
         created: The keys of the tasks that the Core made for a device that had none.
         emptied: The keys of the tasks that have no channels left.
-        needs: The thermocouples whose cold junction to check.
+        needs: The channels to check, because they also use a port that did not move
+            with them.
         stop: The keys of the running tasks to stop first: the ones that have no
             channels left, and the ones that hold what another task takes.
         deploy: The keys of the tasks to start after that, in order, so that the change
@@ -109,16 +114,12 @@ class PortChanges(BaseModel):
     deploy: list[Key] = []
 
 
-class _Spot(BaseModel):
-    device: ID | None = None
-    address: str
-
-
 class _Change(BaseModel):
     channel: channel.Key
-    to: _Spot
+    to: str
     device: str = ""
-    from_: _Spot | None = Field(default=None, serialization_alias="from")
+    from_: str = Field(default="", serialization_alias="from")
+    from_device: str = ""
     task: Key | None = None
 
 
@@ -146,9 +147,10 @@ def to_request(
         changes=[
             _Change(
                 channel=key,
-                to=_Spot(address=str(c.port)),
-                device="" if c.device is None else str(c.device),
-                from_=None if c.from_port is None else _Spot(address=c.from_port),
+                to=str(c.port),
+                device=str(c.device or ""),
+                from_=c.from_port or "",
+                from_device=str(c.from_device or ""),
                 task=c.task,
             )
             for key, c in zip(keys, changes, strict=True)

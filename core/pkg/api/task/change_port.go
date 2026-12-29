@@ -41,12 +41,6 @@ func (r ChangePortRequest) Named() []resource.ID {
 	var ids []resource.ID
 	for _, c := range r.Changes {
 		ids = append(ids, channel.ResourceID(c.Channel))
-		if !c.To.Device.IsZero() {
-			ids = append(ids, c.To.Device)
-		}
-		if c.From != nil && !c.From.Device.IsZero() {
-			ids = append(ids, c.From.Device)
-		}
 		if c.Task != nil {
 			ids = append(ids, task.ResourceID(*c.Task))
 		}

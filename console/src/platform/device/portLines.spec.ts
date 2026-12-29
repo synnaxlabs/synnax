@@ -250,16 +250,13 @@ describe("portLines", () => {
       expect(describeChanges({ moved })).toEqual(["Adds to the task Task b."]);
     });
 
-    it("should ask for a check of a cold junction, and say that a tare goes", () => {
+    it("should ask for a check of a channel that still uses a port, and say that a tare goes", () => {
       expect(
         describeChanges(
           { moved: [picked], needs: [{ channel: 1, address: "AIN14" }] },
           [1],
         ),
-      ).toEqual([
-        "Check the cold junction of pt, which stays on AIN14.",
-        "Clears the tare of pt.",
-      ]);
+      ).toEqual(["Check pt, which still uses AIN14.", "Clears the tare of pt."]);
     });
   });
 });

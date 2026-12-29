@@ -10,6 +10,7 @@
 package ni_test
 
 import (
+	"fmt"
 	"maps"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -28,6 +29,15 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// pfi wires the given fields to PFI0, PFI1, and on.
+func pfi(names ...string) map[string]any {
+	terminals := make(map[string]any, len(names))
+	for i, name := range names {
+		terminals[name] = fmt.Sprintf("PFI%d", i)
+	}
+	return terminals
+}
 
 var _ = Describe("Points", func() {
 	var (
@@ -90,6 +100,42 @@ var _ = Describe("Points", func() {
 			[]string{"ai4"},
 		),
 		Entry("the sensor of the device", map[string]any{"source": "builtin"}, nil),
+	)
+
+	DescribeTable(
+		"Should name the terminals that a counter reads",
+		func(ctx SpecContext, kind string, terminals map[string]any, needs ...string) {
+			ch := map[string]any{
+				"key": "a", "type": kind, "device": dev.Key, "port": 1,
+				"channel": channels[0],
+			}
+			maps.Copy(ch, terminals)
+			key := MustSucceed(tasks.Create(ctx, svc.CounterRead, msgpack.EncodedJSON{
+				"channels": []any{ch},
+			}))
+			points := MustSucceed(svc.CounterRead.Points(ctx, node.DB, key))
+			Expect(points).To(HaveLen(1))
+			Expect(points[0].Needs).To(HaveExactElements(needs))
+		},
+		Entry("a frequency", "ci_frequency", pfi("terminal"), "PFI0"),
+		Entry("a count of edges", "ci_edge_count", pfi("terminal"), "PFI0"),
+		Entry("a period", "ci_period", pfi("terminal"), "PFI0"),
+		Entry("a pulse width", "ci_pulse_width", pfi("terminal"), "PFI0"),
+		Entry("a semi period", "ci_semi_period", pfi("terminal"), "PFI0"),
+		Entry("a duty cycle", "ci_duty_cycle", pfi("terminal"), "PFI0"),
+		Entry("a time between two edges", "ci_two_edge_sep",
+			pfi("first_terminal", "second_terminal"), "PFI0", "PFI1"),
+		Entry("a linear velocity", "ci_velocity_linear",
+			pfi("terminal_a", "terminal_b"), "PFI0", "PFI1"),
+		Entry("an angular velocity", "ci_velocity_angular",
+			pfi("terminal_a", "terminal_b"), "PFI0", "PFI1"),
+		Entry("a linear position", "ci_position_linear",
+			pfi("terminal_a", "terminal_b", "terminal_z"), "PFI0", "PFI1", "PFI2"),
+		Entry("an angular position", "ci_position_angular",
+			pfi("terminal_a", "terminal_b", "terminal_z"), "PFI0", "PFI1", "PFI2"),
+		Entry("only the terminals that the entry sets", "ci_velocity_linear",
+			pfi("terminal_a"), "PFI0"),
+		Entry("no terminal, so DAQmx picks it", "ci_frequency", nil),
 	)
 
 	DescribeTable("Should return the port that a read task reads a channel from",

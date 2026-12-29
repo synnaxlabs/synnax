@@ -200,6 +200,18 @@ describe("changePort", () => {
     expect(await ports(key)).toEqual(["DIO7"]);
   });
 
+  it("should take the device that a channel leaves", async () => {
+    const [a] = await createChannels(1);
+    const [left, right] = [await createDevice(), await createDevice()];
+    const { key: stays } = await createRead(left.key, [a]);
+    const { key: moves } = await createRead(right.key, [a]);
+    const change = { channel: a.key, port: 7 };
+    await expect(client.tasks.changePort(change)).rejects.toThrow("at several ports");
+    await client.tasks.changePort({ ...change, from: { device: right.name } });
+    expect(await ports(stays)).toEqual(["AIN0"]);
+    expect(await ports(moves)).toEqual(["AIN7"]);
+  });
+
   it("should stop a running task with no channels left, then start the other", async () => {
     const [a, b] = await createChannels(2);
     const old = await createRead((await createDevice()).key, [a]);

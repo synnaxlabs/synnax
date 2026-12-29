@@ -46,11 +46,13 @@ class Rig:
             )
         )
 
-    def read(self, **ports: sy.Channel) -> sy.labjack.ReadTask:
+    def read(
+        self, device: UUID | None = None, **ports: sy.Channel
+    ) -> sy.labjack.ReadTask:
         """Configures a task that reads each channel from the port that names it."""
         task = sy.labjack.ReadTask(
             name=random_name(),
-            device=self.daq.key,
+            device=device or self.daq.key,
             sample_rate=10,
             stream_rate=10,
             channels=[
@@ -135,6 +137,17 @@ class TestChangePort:
         assert client.tasks.retrieve(created).name == other.name
         assert rig.ports(created) == {rig.a.key: "AIN4"}
         assert rig.ports(task.key) == {rig.b.key: "AIN1"}
+
+    @pytest.mark.parametrize("by", ["name", "key"])
+    def test_from_device(self, client: sy.Synnax, rig: Rig, by: str) -> None:
+        """Should move the channel only on the device that it leaves."""
+        other = rig.device()
+        stays, moves = rig.read(AIN0=rig.a), rig.read(other.key, AIN0=rig.a)
+        with pytest.raises(ValidationError, match="at several ports"):
+            client.tasks.change_port(rig.a, 4)
+        client.tasks.change_port(rig.a, 4, from_device=getattr(other, by))
+        assert rig.ports(stays.key) == {rig.a.key: "AIN0"}
+        assert rig.ports(moves.key) == {rig.a.key: "AIN4"}
 
     def test_several(self, client: sy.Synnax, rig: Rig) -> None:
         """Should let channels pass their ports on to each other."""

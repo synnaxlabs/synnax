@@ -25,7 +25,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Channel, Flux, Task } from "@synnaxlabs/pluto";
-import { errors, unique, uuid, type verbs } from "@synnaxlabs/x";
+import { errors, unique, type verbs } from "@synnaxlabs/x";
 import {
   type ComponentType,
   type PropsWithChildren,
@@ -43,12 +43,6 @@ import {
 } from "@/platform/device/portLines";
 import type { DevicePort, PortSource, PortSources } from "@/platform/device/portSource";
 import { Modals } from "@/platform/modals";
-
-/**
- * One opening of the dialog, as part of a query. Flux keeps an answer that no cache
- * serves until the Console closes, but a port can change between two openings.
- */
-type Opened = { opened: string };
 
 /** A device that channels can go to. */
 interface Target {
@@ -82,7 +76,7 @@ type Change = {
   channel: channel.Key;
   port: string;
   device: string;
-  from: { port: string; device: resource.ID };
+  from: { port: string; device: string };
   task?: task.Key;
 };
 
@@ -97,10 +91,7 @@ interface Plan {
   refusal?: Refusal;
 }
 
-const { useResult: usePlan } = Flux.createRetrieve<
-  Opened & { changes: Change[] },
-  Plan
->({
+const { useResult: usePlan } = Flux.createRetrieve<{ changes: Change[] }, Plan>({
   name: "Port change",
   retrieve: async ({ client, query: { changes } }) => {
     try {
@@ -271,7 +262,7 @@ export const createChangePortProvider = (
   };
 
   const { useResult: useTargets } = Flux.createRetrieve<
-    Opened & { devices: resource.ID[] },
+    { devices: resource.ID[] },
     Record<string, Target>
   >({
     name: "Ports",
@@ -290,7 +281,6 @@ export const createChangePortProvider = (
   }: Modals.ContentProps<ChangePortParams, void>): ReactElement => {
     const { type } = lines[0].device;
     const { List, ports: listed } = sourceOf(type);
-    const [opened] = useState(() => uuid.create());
     const [device, setDevice] = useState(initial);
     const [picks, setPicks] = useState<Record<string, string>>({});
     const [taskPicks, setTaskPicks] = useState<Record<string, task.Key>>({});
@@ -310,7 +300,6 @@ export const createChangePortProvider = (
 
     const homes = unique.unique(lines.map((line) => line.device.key));
     const { data: targets } = useTargets({
-      opened,
       devices: unique
         .unique([...homes, ...(device == null ? [] : [device])])
         .map((key) => ({ type, key })),
@@ -350,13 +339,13 @@ export const createChangePortProvider = (
           channel: line.channels[0].key,
           port,
           device: homeOf(line),
-          from: { port: line.address, device: line.device },
+          from: { port: line.address, device: line.device.key },
           task: taskPicks[typeOf(line)],
         },
       ];
     });
     const complete = changed.length > 0 && changes.length === changed.length;
-    const { data: plan, status } = usePlan(complete ? { opened, changes } : null);
+    const { data: plan, status } = usePlan(complete ? { changes } : null);
     const refused = plan?.refusal;
     const refusedLine = changed[Number(refused?.path[1])];
     const refusedField = refused?.path[2];

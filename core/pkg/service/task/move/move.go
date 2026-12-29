@@ -105,10 +105,9 @@ func (s *Service) NewWriter(tx gorp.Tx, visible func(resource.ID) bool) Writer {
 
 // Spot is an address of a device.
 type Spot struct {
-	// Device is the device. In Change.To, the zero ID keeps the device of the channel.
+	// Device is the device.
 	Device resource.ID `json:"device"`
-	// Address names the place on Device, as config.Point does. In Change.To, a number
-	// alone is enough for a port that has one, such as "9" for AIN9.
+	// Address names the place on Device, as config.Point does.
 	Address string `json:"address"`
 }
 
@@ -117,18 +116,23 @@ type Spot struct {
 type Change struct {
 	// Channel is the channel.
 	Channel channel.Key `json:"channel"`
-	// To is where the channel goes.
-	To Spot `json:"to"`
-	// Device is the key or the name of the device of To, when To.Device is zero. The
-	// device has the type of the one that the channel leaves.
+	// To is the address that the channel goes to. A number alone is enough for a port
+	// that has one, such as "9" for AIN9.
+	To string `json:"to"`
+	// Device is the key or the name of the device that has To. It has the type of the
+	// one that the channel leaves, which is the default.
 	//
 	// [OPTIONAL]
 	Device string `json:"device"`
-	// From picks one place of a channel that tasks use at several. The zero Device
-	// matches each device.
+	// From is the address that the channel leaves, when tasks use it at several.
 	//
 	// [OPTIONAL]
-	From *Spot `json:"from"`
+	From string `json:"from"`
+	// FromDevice is the key or the name of the device that the channel leaves, when
+	// tasks use it on several.
+	//
+	// [OPTIONAL]
+	FromDevice string `json:"from_device"`
 	// Task is the task that the channel joins. When it is nil, the channel stays in its
 	// task if that can use the device. Otherwise it joins the one task that uses the
 	// device. When none does, the task changes its device if all its channels move
@@ -136,12 +140,6 @@ type Change struct {
 	//
 	// [OPTIONAL]
 	Task *task.Key `json:"task"`
-}
-
-// leaves returns whether c moves the entry at spot.
-func (c Change) leaves(spot Spot) bool {
-	return c.From == nil || (c.From.Address == spot.Address &&
-		(c.From.Device.IsZero() || c.From.Device == spot.Device))
 }
 
 // Place is where a task uses a channel.
@@ -167,7 +165,8 @@ type Moved struct {
 }
 
 // Need is a channel whose reading depends on another port that the changes affect, such
-// as the cold junction of a thermocouple. The changes keep the entry as it was.
+// as the cold junction of a thermocouple or the terminal of a counter. The changes keep
+// that port as it was.
 type Need struct {
 	// Channel is the channel.
 	Channel channel.Key `json:"channel"`

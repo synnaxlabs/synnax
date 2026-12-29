@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -308,19 +309,20 @@ func (m *mover) find(ctx context.Context, i int, c Change) (*entry, error) {
 				continue
 			}
 			used = true
-			at := Spot{Device: p.Device, Address: p.Address}
-			if seen.Contains(p.Entry) || !c.leaves(at) {
+			if leaves, err := m.leaves(ctx, c, p); err != nil {
+				return nil, err
+			} else if !leaves || seen.Contains(p.Entry) {
 				continue
 			}
 			seen.Add(p.Entry)
-			e := newEntry(i, l, p.Entry, c.To)
+			e := newEntry(i, l, p.Entry, Spot{Address: c.To})
 			e.join = c.Task
 			found = append(found, e)
 			in, err := m.name(ctx, task.ResourceID(l.Key), "another task")
 			if err != nil {
 				return nil, err
 			}
-			places = append(places, fmt.Sprintf("%s in %s", at.Address, in))
+			places = append(places, fmt.Sprintf("%s in %s", p.Address, in))
 		}
 	}
 	if len(found) == 1 {
@@ -338,7 +340,8 @@ func (m *mover) find(ctx context.Context, i int, c Change) (*entry, error) {
 		), "from")
 	case used:
 		return nil, failAt(i, validate.Errorf(
-			"%s is not at %s", name, c.From.Address,
+			"%s is not at %s",
+			name, strings.TrimSpace(c.FromDevice+" "+c.From),
 		), "from")
 	default:
 		return nil, failAt(i, validate.Errorf(
@@ -347,9 +350,24 @@ func (m *mover) find(ctx context.Context, i int, c Change) (*entry, error) {
 	}
 }
 
+// leaves returns whether c moves the entry of p.
+func (m *mover) leaves(ctx context.Context, c Change, p config.Point) (bool, error) {
+	if c.From != "" && c.From != p.Address {
+		return false, nil
+	}
+	if c.FromDevice == "" || c.FromDevice == p.Device.Key {
+		return true, nil
+	}
+	if p.Device.IsZero() {
+		return false, nil
+	}
+	name, err := m.name(ctx, p.Device, "")
+	return name == c.FromDevice, err
+}
+
 // findDevice sets the target device of e when c gives its key or its name.
 func (m *mover) findDevice(ctx context.Context, e *entry, c Change) error {
-	if c.Device == "" || !c.To.Device.IsZero() {
+	if c.Device == "" || c.Device == e.from.Device.Key {
 		return nil
 	}
 	if e.from.Device.IsZero() {
@@ -453,12 +471,6 @@ func (m *mover) move(ctx context.Context, entries []*entry) error {
 		from, err := m.load(ctx, e.task)
 		if err != nil {
 			return err
-		}
-		if d := e.from.Device; !d.IsZero() && d.Type != e.to.Device.Type {
-			errs = append(errs, e.fail(validate.Errorf(
-				"the channel cannot move to a device of another kind",
-			), "to"))
-			continue
 		}
 		stays := e.join == nil || *e.join == e.task
 		if stays {

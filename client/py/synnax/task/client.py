@@ -746,6 +746,7 @@ class Client:
         *,
         device: UUID | str | None = None,
         from_port: str | None = None,
+        from_device: UUID | str | None = None,
         task: Key | None = None,
         project: project_.Lookup | None = None,
         swap: bool = False,
@@ -771,6 +772,7 @@ class Client:
         *,
         device: UUID | str | None = None,
         from_port: str | None = None,
+        from_device: UUID | str | None = None,
         task: Key | None = None,
         project: project_.Lookup | None = None,
         swap: bool = False,
@@ -791,8 +793,10 @@ class Client:
             NI device. For a port with a number, the number alone is enough.
         :param device: The name or the key of the device that has the port. Defaults to
             the device that the channel is on now.
-        :param from_port: The port that the channel leaves. Only a channel that several
-            tasks use needs it.
+        :param from_port: The port that the channel leaves. Only a channel that tasks
+            use at several ports needs it.
+        :param from_device: The name or the key of the device that the channel leaves.
+            Only a channel that tasks use on several devices needs it.
         :param task: The key of the task that takes the channel, when several tasks use
             the device.
         :param project: The project to read each path in: its key, its name, or the
@@ -824,6 +828,7 @@ class Client:
                     port=port,
                     device=device,
                     from_port=from_port,
+                    from_device=from_device,
                     task=task,
                 )
             ]

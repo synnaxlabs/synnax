@@ -30,10 +30,10 @@ export interface PortChange {
    */
   device?: string;
   /**
-   * The port that the channel leaves. Only a channel that tasks use at several ports
-   * needs it. Give the device too when both ports have one name.
+   * The port that the channel leaves, the key or the name of its device, or both. Only
+   * a channel that tasks use at several ports needs it.
    */
-  from?: { port: string; device?: resource.ID };
+  from?: { port?: string; device?: string };
   /** The task that takes the channel, when several tasks use the device. */
   task?: Key;
 }
@@ -82,8 +82,8 @@ export interface PortMove extends z.infer<typeof portMoveZ> {}
 
 const portNeedZ = z.object({ channel: channel.keyZ, address: z.string() });
 /**
- * A thermocouple whose cold junction is no longer beside it. Its entry still names the
- * port at address.
+ * A channel that also uses a port that did not move with it, such as the cold junction
+ * of a thermocouple or the terminal of a counter. Its entry still names that port.
  */
 export interface PortNeed extends z.infer<typeof portNeedZ> {}
 
@@ -102,16 +102,15 @@ export const portChangesZ = z.object({
  */
 export interface PortChanges extends z.infer<typeof portChangesZ> {}
 
-const spotZ = z.object({ device: resource.idZ.optional(), address: z.string() });
-
 /** Zod schema for the request of a change of ports. */
 export const changePortReqZ = z.object({
   changes: z
     .object({
       channel: channel.keyZ,
-      to: spotZ,
+      to: z.string(),
       device: z.string().optional(),
-      from: spotZ.optional(),
+      from: z.string().optional(),
+      fromDevice: z.string().optional(),
       task: keyZ.optional(),
     })
     .array(),
@@ -127,9 +126,10 @@ export const changePortReq = (
 ): z.input<typeof changePortReqZ> => ({
   changes: changes.map(({ port, device, from, task }, i) => ({
     channel: keys[i],
-    to: { address: port.toString() },
+    to: port.toString(),
     device,
-    from: from && { device: from.device, address: from.port },
+    from: from?.port,
+    fromDevice: from?.device,
     task,
   })),
   swap,

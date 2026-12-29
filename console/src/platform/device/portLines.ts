@@ -156,7 +156,7 @@ export const describePortChanges = ({
     );
   needs.forEach(({ channel, address }) =>
     sentences.push(
-      `Check the cold junction of ${picked.get(channel) ?? "a thermocouple"}, which stays on ${address}.`,
+      `Check ${picked.get(channel) ?? "another channel"}, which still uses ${address}.`,
     ),
   );
   const lost = moved.flatMap(({ channels }) =>
