@@ -35,6 +35,7 @@ import {
 } from "@/feature/opcua/task/Form";
 import {
   deployReadConfigZ,
+  nodeLabel,
   READ_SCHEMAS,
   type ReadChannel,
   type ReadSchemas,
@@ -277,9 +278,6 @@ const planReads = (
   }
   return plan;
 };
-
-const nodeLabel = ({ nodeName, nodeId }: ReadChannel): string =>
-  primitive.isNonZero(nodeName) ? `${nodeName} (${nodeId})` : nodeId;
 
 // The plan treats a bound channel that the caller cannot retrieve as gone, and a new
 // channel would take its node from another task. The Core denies a caller with access
