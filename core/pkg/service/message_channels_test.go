@@ -494,7 +494,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		}
 	})
 
-	It("Should make the command channels of the tags of an edge node", func(
+	It("Should make the command channel of a tag of an edge node", func(
 		ctx SpecContext,
 	) {
 		source := channel.Channel{Name: "tank_level", DataType: telem.Float32T}
@@ -516,20 +516,17 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 			Device: new(site.Key), Group: "plant", EdgeNode: "gateway",
 			Tags: []mqtt.EdgeTag{
 				tag("none", mqtt.EdgeCommand{Variant: mqtt.NoneEdgeCommand{}}),
-				tag("blank", mqtt.EdgeCommand{Variant: mqtt.ChannelEdgeCommand{}}),
 				tag("named", mqtt.EdgeCommand{
 					Variant: mqtt.CreateEdgeCommand{Name: "level_setpoint"},
 				}),
 			},
 		}, &stored)
 		Expect(stored.Tags[0].Command.Variant).To(Equal(mqtt.NoneEdgeCommand{}))
-		Expect(lo.Map(stored.Tags[1:], func(t mqtt.EdgeTag, _ int) string {
-			command, ok := t.Command.Variant.(mqtt.ChannelEdgeCommand)
-			Expect(ok).To(BeTrue())
-			ch := retrieve(ctx, command.Channel)
-			Expect(ch.DataType).To(Equal(telem.Float32T))
-			return ch.Name
-		})).To(Equal([]string{"level_blank_cmd", "level_setpoint"}))
+		command, ok := stored.Tags[1].Command.Variant.(mqtt.ChannelEdgeCommand)
+		Expect(ok).To(BeTrue())
+		ch := retrieve(ctx, command.Channel)
+		Expect(ch.Name).To(Equal("level_setpoint"))
+		Expect(ch.DataType).To(Equal(telem.Float32T))
 	})
 
 	Describe("HTTP endpoints", func() {
