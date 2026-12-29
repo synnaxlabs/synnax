@@ -217,6 +217,10 @@ timeout = 1s * 2 // holds 2000
 timeout = 1s + 5 // holds 6000
 ```
 
+An integer that converts to a unit in which it does not fit its type wraps, as integer
+math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. A comparison of two
+units compares the values before they wrap.
+
 ## Variables
 
 A variable names a value. `:=` declares a variable; `$=` declares a stateful variable.
