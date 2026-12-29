@@ -33,7 +33,6 @@ const (
 	eofErrorType          = freighterErrorType + "eof"
 	streamClosedErrorType = freighterErrorType + "stream_closed"
 	interruptedErrorType  = freighterErrorType + "interrupted"
-	requiresTLSErrorType  = freighterErrorType + "requires_tls"
 )
 
 func encodeErr(_ *errors.Codec, err error) (errors.Payload, bool) {
@@ -46,9 +45,6 @@ func encodeErr(_ *errors.Codec, err error) (errors.Payload, bool) {
 	if errors.CheapIs(err, ErrInterrupted) {
 		return errors.Payload{Type: interruptedErrorType, Data: err.Error()}, true
 	}
-	if errors.CheapIs(err, ErrRequiresTLS) {
-		return errors.Payload{Type: requiresTLSErrorType, Data: err.Error()}, true
-	}
 	return errors.Payload{}, false
 }
 
@@ -60,8 +56,6 @@ func decodeErr(_ *errors.Codec, pld errors.Payload) (error, bool) {
 		return ErrStreamClosed, true
 	case interruptedErrorType:
 		return ErrInterrupted, true
-	case requiresTLSErrorType:
-		return ErrRequiresTLS, true
 	}
 	if strings.HasPrefix(pld.Type, freighterErrorType) {
 		return errors.New(pld.Data), true
