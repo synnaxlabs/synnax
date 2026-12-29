@@ -60,7 +60,6 @@ func createDevice(ctx SpecContext, identifier string) device.Key {
 		Serial:     rand.Uint32(),
 		Connection: device.ConnectionUSB,
 		Model:      device.ModelT7,
-		Ports:      device.Ports{Variant: device.T7Ports{}},
 		Identifier: identifier,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
