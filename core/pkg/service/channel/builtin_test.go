@@ -372,6 +372,19 @@ var _ = Describe("Built-in channels", func() {
 			expectRenamed(ctx, held, folder, "its metrics folder")
 			x.folder(ctx, name, nil)
 		})
+
+		It("Should give a renamed built-in channel the name", func(ctx SpecContext) {
+			old, name := newCommand(), UniqueChannelName()
+			Expect(declare(ctx, &old)).To(Succeed())
+			held, folder := hold(ctx, name)
+			Expect(x.write(ctx, func(w channel.Writer) error {
+				return w.RenameBuiltin(ctx, old.Name, name)
+			})).To(Succeed())
+			renamed := x.stored(ctx, old.Key())
+			Expect(renamed.Name).To(Equal(name))
+			Expect(renamed.Project).To(BeNil())
+			expectRenamed(ctx, held, folder, "a built-in channel")
+		})
 	})
 
 	It("Should refuse to free a name that a built-in channel holds", func(
@@ -492,6 +505,62 @@ var _ = Describe("Built-in channels", func() {
 			return x.move(ctx, x.folder(ctx, "folder", nil), k)
 		}),
 	)
+
+	Describe("RenameBuiltin", func() {
+		renameBuiltin := func(ctx SpecContext, from, next string) error {
+			return x.write(ctx, func(w channel.Writer) error {
+				return w.RenameBuiltin(ctx, from, next)
+			})
+		}
+
+		It("Should rename a built-in so that Declare keeps its key", func(
+			ctx SpecContext,
+		) {
+			old, ch := newCommand(), newCommand()
+			Expect(declare(ctx, &old)).To(Succeed())
+			Expect(renameBuiltin(ctx, old.Name, ch.Name)).To(Succeed())
+			Expect(keysOf(ctx, old.Name)).To(BeEmpty())
+			Expect(declare(ctx, &ch)).To(Succeed())
+			Expect(ch.Key()).To(Equal(old.Key()))
+		})
+
+		It("Should do nothing when no virtual channel holds the old name", func(
+			ctx SpecContext,
+		) {
+			held := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+			}
+			Expect(x.create(ctx, &held)).To(Succeed())
+			next := UniqueChannelName()
+			Expect(renameBuiltin(ctx, held.Name, next)).To(Succeed())
+			Expect(renameBuiltin(ctx, UniqueChannelName(), next)).To(Succeed())
+			Expect(keysOf(ctx, held.Name)).To(ConsistOf(held.Key()))
+			Expect(keysOf(ctx, next)).To(BeEmpty())
+		})
+
+		It("Should rename a channel that holds the new name with a free suffix", func(
+			ctx SpecContext,
+		) {
+			old, held := newCommand(), newCommand()
+			Expect(declare(ctx, &old)).To(Succeed())
+			Expect(x.create(ctx, &held)).To(Succeed())
+			Expect(renameBuiltin(ctx, old.Name, held.Name)).To(Succeed())
+			Expect(keysOf(ctx, held.Name)).To(ConsistOf(old.Key()))
+			Expect(keysOf(ctx, held.Name+"_2")).To(ConsistOf(held.Key()))
+		})
+
+		It("Should rename a folder that holds the new name with a free suffix", func(
+			ctx SpecContext,
+		) {
+			old, next := newCommand(), UniqueChannelName()
+			Expect(declare(ctx, &old)).To(Succeed())
+			held := x.folder(ctx, next, nil)
+			Expect(renameBuiltin(ctx, old.Name, next)).To(Succeed())
+			Expect(keysOf(ctx, next)).To(ConsistOf(old.Key()))
+			Expect(storedFolder(ctx, *held).Name).To(Equal(next + "_2"))
+		})
+	})
 })
 
 var _ = Describe("Built-in channels across restarts", func() {

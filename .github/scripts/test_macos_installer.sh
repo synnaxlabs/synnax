@@ -195,6 +195,23 @@ wait_move() {
     [ "$now" = "done to $1" ] || fail "the last move is $now, not done to $1"
 }
 
+# Ejects the disk $1. macOS itself can use a disk for some seconds after it comes, but
+# nothing of Synnax may use one that the Core left.
+eject() {
+    local deadline=$((SECONDS + 60)) device output users
+    # A try can unmount the disk and still not eject it. Only the device is left then.
+    device=$(df "$1" | awk 'NR == 2 { print $1 }')
+    until output=$(hdiutil detach "$device" 2>&1); do
+        # lsof fails when no program uses the disk any more.
+        users=$(sudo lsof -n +f -- "$1" | awk 'NR > 1 { print $1 }' | sort -u | xargs) \
+            || true
+        echo "$output In use by: $users"
+        ! grep -qiE "(^| )synnax" <<< "$users" || fail "Synnax still uses $1: $users"
+        [ $SECONDS -lt $deadline ] || fail "after 60 s, $1 is still in use by '$users'"
+        sleep 1
+    done
+}
+
 hash_of() { sudo shasum -a 256 "$1" | cut -d " " -f 1; }
 
 # Logs in as the user of the first setup. The password stays out of the arguments.
@@ -352,7 +369,7 @@ moves_to_disk() {
 
     # The Core of a disk that is not there makes no new data in its place.
     sudo "$CORE" service stop
-    hdiutil detach -quiet "$disk"
+    eject "$disk"
     ! output=$(sudo "$CORE" service start 2>&1) \
         || fail "the Core started without its disk"
     grep -F "$new is not there" <<< "$output" || fail "the start says '$output'"
@@ -369,7 +386,7 @@ moves_to_disk() {
     wait_move "$DATA"
     wait_core "$NEW_VERSION"
     [ "$(cluster)" = "$key" ] || fail "the Core started with new data"
-    hdiutil detach -quiet "$disk"
+    eject "$disk"
 }
 
 opens_the_tool() {
