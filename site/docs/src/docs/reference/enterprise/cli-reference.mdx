@@ -1202,9 +1202,9 @@ synnax service use-data --stop ~/synnax-data
 The service takes over the address, certificates, license, and Driver settings of the
 older Core when the command can read them, from that Core while it runs or from its
 config file. It then starts with the copy, and its former data stays in its folder.
-`synnax service status` shows the progress and the result. When the service does not
-start with the copy, it goes back to its former data and settings. The older folder
-stays as it is.
+`synnax service status` shows the progress and the result, and
+`synnax service move --cancel` gives up the copy. When the service does not start with
+the copy, it goes back to its former data and settings. The older folder stays as it is.
 
 The command changes nothing when the folder holds no data of a Core, when the disk has
 too little space for the copy, or when it cannot stop the older Core.
