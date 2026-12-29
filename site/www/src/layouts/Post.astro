@@ -25,6 +25,7 @@ import type { CollectionEntry } from "astro:content";
 import Contact from "@/components/blog/Contact.astro";
 import Cover from "@/components/blog/Cover.astro";
 import { PostBreadcrumb } from "@/components/blog/PostBreadcrumb";
+import { contactHref } from "@/components/contact/link";
 import Blog from "@/layouts/Blog.astro";
 
 interface Props {
@@ -151,13 +152,7 @@ const posting = {
                     </Button.Button>
                     <p class="blog-download__contact">
                         Need more than 50 channels?{" "}
-                        <a
-                            href="/#contact"
-                            data-event="contact_clicked"
-                            data-location="blog"
-                        >
-                            Talk to an engineer
-                        </a>
+                        <a href={contactHref("blog")}>Talk to an engineer</a>
                     </p>
                 </div>
                 <div class="blog-download__window">

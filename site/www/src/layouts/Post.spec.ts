@@ -105,15 +105,12 @@ describe("Post", () => {
   });
 
   it("should link to an engineer before, beside, and after the post", async () => {
-    const links = (await render()).querySelectorAll<HTMLAnchorElement>(
-      'a[data-event="contact_clicked"][data-location^="blog"]',
-    );
-    expect([...links].map((a) => a.dataset.location)).toEqual([
-      "blog_intro",
-      "blog",
-      "blog_outline",
+    const links = (await render()).querySelectorAll('a[href^="/contact#from-blog"]');
+    expect([...links].map((a) => a.getAttribute("href"))).toEqual([
+      "/contact#from-blog_intro",
+      "/contact#from-blog",
+      "/contact#from-blog_outline",
     ]);
-    for (const a of links) expect(a.getAttribute("href")).toBe("/#contact");
   });
 
   it("should leave the contact link before the post out of the Markdown copy", async () => {
@@ -121,7 +118,7 @@ describe("Post", () => {
     const url = new URL("https://www.synnaxlabs.com/blog/a-post");
     const markdown = fromPage(doc.documentElement.outerHTML, url);
     expect(markdown).not.toContain("Do you test or operate hardware?");
-    expect(markdown).toContain("Larger system?");
+    expect(markdown).toContain("Need more than 50 channels?");
   });
 
   it("should end with a Desktop download that reports the blog as its location", async () => {
