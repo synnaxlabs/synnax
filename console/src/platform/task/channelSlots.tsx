@@ -13,7 +13,13 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { useDebouncedCallback } from "@synnaxlabs/lyra/hooks";
 import { Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive, TimeSpan } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement, useEffect, useState } from "react";
+import {
+  type PropsWithChildren,
+  type ReactElement,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { formPath } from "@/platform/task/types";
 
@@ -47,12 +53,15 @@ export const ChannelSlotsProvider = ({
   const [slots, setSlots] = useState(NONE);
   const configHash = Form.useFieldValue(formPath.configHash);
   const folder = Form.useFieldValue(formPath.channelGroup, { optional: true });
+  const newest = useRef(0);
   const refresh = useDebouncedCallback(
     (signal: AbortSignal) => {
+      const read = ++newest.current;
       client?.tasks
         .retrieveChannelSlots(taskKey)
         .then((next) => {
-          if (signal.aborted || next.length === 0) return;
+          // Answers can come out of order, and an older one holds older names.
+          if (signal.aborted || read !== newest.current || next.length === 0) return;
           setSlots(new Map(next.map((s) => [s.path.join(deep.SEPARATOR), s])));
         })
         // The slots only name what a deploy makes, and a deploy reports each failure.

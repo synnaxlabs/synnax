@@ -276,7 +276,7 @@ describe("Channel.Overview", () => {
       );
     });
 
-    it("should show the camera that writes a video channel", async () => {
+    it("should show the task that writes a video channel", async () => {
       const ch = await client.channels.create({
         name: uniqueName("video"),
         dataType: DataType.VIDEO,
@@ -290,10 +290,15 @@ describe("Channel.Overview", () => {
         rack: rack.key,
         name: uniqueName("camera"),
         address: { host: "10.0.0.5", port: 554 },
-        reads: [{ path: "/main", channel: ch.key }],
+      });
+      const read = await rack.createTask({
+        name: uniqueName("video_read"),
+        type: "rtsp_read",
+        config: { device: camera.key, path: "/main", channel: ch.key },
       });
       await renderOverview(ch.key, { items: ITEMS });
-      await findEntry("Source", camera.name);
+      const entry = await findEntry("Source", read.name);
+      await waitFor(() => expect(entry.textContent).toContain(camera.name));
     });
 
     it("should show the automation that writes a channel with no other writer", async () => {

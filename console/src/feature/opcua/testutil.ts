@@ -10,6 +10,7 @@
 import type { opcua, rack, Synnax, task } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
+import { createElement, type ReactElement, Suspense } from "react";
 
 import { Device } from "@/feature/opcua/device";
 import { createRunningRack } from "@/platform/device/testutil";
@@ -48,6 +49,18 @@ export const createOPCServer = async (
     name: uniqueName("opc_server"),
     connection: { endpoint: "opc.tcp://localhost:4840" },
   });
+
+const LoadedBrowser = ({ server }: ServerBrowserProps): ReactElement =>
+  createElement(Device.Browser, { target: Device.useTarget({ key: server }) });
+
+export interface ServerBrowserProps {
+  /** The key of the server. */
+  server: string;
+}
+
+/** The node browser of a stored server, which it loads as the task forms do. */
+export const ServerBrowser = (props: ServerBrowserProps): ReactElement =>
+  createElement(Suspense, null, createElement(LoadedBrowser, props));
 
 /**
  * Creates a variable node with a unique name, as the browser lists it. A structure node

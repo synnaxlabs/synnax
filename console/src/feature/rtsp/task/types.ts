@@ -32,7 +32,7 @@ const warnOfPassword = ({ value, issues }: z.core.ParsePayload<string>) => {
 
 export const deployReadConfigZ = rtsp.readConfigZ.extend({
   device: Task.deviceKeyZ,
-  path: rtsp.camera.readZ.shape.path.check(warnOfPassword),
+  path: rtsp.readConfigZ.shape.path.check(warnOfPassword),
 });
 
 export const READ_SCHEMAS = {
