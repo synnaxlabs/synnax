@@ -1824,6 +1824,114 @@ var _ = Describe("@ref", func() {
 			}),
 		)
 
+		// routes returns a union whose variants hold one key in the given two shapes.
+		routes := func(dial, answer string) string {
+			return `
+				Route union on type {
+					dial {
+						channel ` + dial + `
+					}
+					answer {
+						channel ` + answer + `
+					}
+				}
+			`
+		}
+		const (
+			restrict = "@ref on_delete restrict @ref kind use"
+			detach   = "@ref on_delete detach @ref kind use"
+			cascade  = "@ref on_delete cascade @ref kind use"
+		)
+
+		DescribeTable(
+			"Should read a required and an optional key each in its own shape",
+			func(dial, answer, optional, required string) {
+				generate(routes(dial+restrict, answer+restrict), `
+					route Route
+				`).
+					ToContain(
+						`Name:     "route.channel",`,
+						"case "+optional+":\nif v1.Channel != nil {\n"+
+							"targets = append(targets, *v1.Channel)\n}",
+						"case "+required+":\ntargets = append(targets, v1.Channel)",
+						"case "+optional+":\nif v2.Channel != nil {\n"+
+							"if t, ok := to[*v2.Channel]; ok {\n*v2.Channel = t\n}\n}",
+						"case "+required+":\n"+
+							"if t, ok := to[v2.Channel]; ok {\nv2.Channel = t\n}",
+					).
+					ToNotContain("Detach:", "Drop:", "Locate:").
+					ToBeValidGoSource()
+			},
+			Entry("the optional one first",
+				"channel.Key? ", "channel.Key ", "DialRoute", "AnswerRoute"),
+			Entry("the required one first",
+				"channel.Key ", "channel.Key? ", "AnswerRoute", "DialRoute"),
+		)
+
+		It("Should drop and locate each key of an array in its own shape", func() {
+			generate(routes("channel.Key? "+restrict, "channel.Key "+restrict), `
+				routes Route[]
+			`).
+				ToContain(
+					"e.Routes = slices.DeleteFunc(e.Routes, func(v3 Route) bool {",
+					"if v4.Channel == t {",
+					"if v6.Channel != nil && *v6.Channel == t {",
+					"v6.Channel = nil",
+					"if v11.Channel != nil && *v11.Channel == t {",
+					"if v11.Channel == t {",
+					`return []string{"routes", strconv.Itoa(i9), "channel"}`,
+					"case DialRoute:\nif v13.Channel != nil && *v13.Channel == t {\n"+
+						"return true",
+					"case AnswerRoute:\nif v13.Channel == t {\nreturn true",
+				).
+				ToBeValidGoSource()
+		})
+
+		DescribeTable(
+			"Should reject one reference that holds its targets in two other shapes",
+			func(dial, answer string) {
+				req := MustGenerateRequest(
+					config(routes(dial, answer), "routes Route[]"),
+					"modbus",
+					loader,
+				)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"@ref field routes.channel holds targets in different shapes",
+				)))
+			},
+			Entry("a required key and a zero default",
+				"channel.Key "+restrict, "channel.Key = 0 "+restrict),
+			Entry("an optional key and a zero default",
+				"channel.Key? "+restrict, "channel.Key = 0 "+restrict),
+			Entry("a required key and an array",
+				"channel.Key "+restrict, "channel.Key[] "+restrict),
+			Entry("an optional key and a map",
+				"channel.Key? "+restrict, "map<uint8, channel.Key> = {} "+restrict),
+			Entry("keys that detach",
+				"channel.Key? "+detach, "channel.Key "+detach),
+			Entry("keys that cascade",
+				"channel.Key? "+cascade, "channel.Key "+cascade),
+			Entry("keys of which one detaches",
+				"channel.Key? "+detach, "channel.Key "+restrict),
+		)
+
+		It("Should reject an inlined key that is required in one variant only", func() {
+			const inline = "@ref on_delete inline @ref kind use"
+			req := MustGenerateRequest(config(`
+				Marker union on type {
+					spot {
+						swatch swatch.Key? `+inline+`
+					}
+					pin {
+						swatch swatch.Key `+inline+`
+					}
+				}
+			`, "marker Marker"), "modbus", loader)
+			Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+				"@ref field marker.swatch holds targets in different shapes",
+			)))
+		})
+
 		It("Should not locate a target that fields alone reach", func() {
 			generate(`
 				Inner struct {

@@ -2288,10 +2288,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Names:    l.Resource.Names,
 		Drops:    set.New(resource.TypeTask),
 		Deleters: map[resource.Type]impact.Deleter{
-			resource.TypeChannel: channelDeleter(l.Channel, l.Tree),
-			resource.TypeTask:    taskDeleter(l.Task, l.TaskStopper),
-			resource.TypeArc:     arcDeleter(l.Arc),
-			resource.TypeProject: projectDeleter(l.Project, l.Tree),
+			resource.TypeChannel:  channelDeleter(l.Channel, l.Tree),
+			resource.TypeTask:     taskDeleter(l.Task, l.TaskStopper),
+			resource.TypeArc:      uuidDeleter(l.Arc.PlanDelete, l.Arc.NewWriter),
+			resource.TypeProject:  projectDeleter(l.Project, l.Tree),
+			resource.TypeCoreLink: uuidDeleter(l.Link.PlanDelete, l.Link.NewWriter),
+			resource.TypeSecret:   uuidDeleter(l.Secret.PlanDelete, l.Secret.NewWriter),
+			resource.TypeUser:     userDeleter(l.User, l.Resource),
 		},
 	}); err != nil {
 		return nil, err
@@ -2606,21 +2609,34 @@ func taskDeleter(svc *task.Service, stopper *task.Stopper) impact.Deleter {
 	}
 }
 
-// arcDeleter returns the impact.Deleter of Arcs. The plan refuses the delete of an Arc
-// that a task runs until the caller picks to delete the task.
-func arcDeleter(svc *arc.Service) impact.Deleter {
+// uuidDeleter returns the impact.Deleter of a type whose keys are UUIDs, which plans a
+// delete with plan and deletes with a writer that newWriter returns.
+func uuidDeleter[W interface {
+	Delete(ctx context.Context, keys ...uuid.UUID) error
+}](
+	plan func(context.Context, gorp.Snapshot, []uuid.UUID) (gorp.DeleteEffects, error),
+	newWriter func(gorp.Tx) W,
+) impact.Deleter {
+	keysOf := func(ids []resource.ID) ([]uuid.UUID, error) {
+		return lo.MapErr(ids, func(id resource.ID, _ int) (uuid.UUID, error) {
+			return resource.ParseUUIDKey(id)
+		})
+	}
 	return impact.Deleter{
 		Plan: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			ids []resource.ID,
 		) ([]resource.ID, gorp.DeleteEffects, error) {
-			keys, err := arc.KeysFromResourceIDs(ids)
+			keys, err := keysOf(ids)
 			if err != nil {
 				return nil, gorp.DeleteEffects{}, err
 			}
-			effects, err := svc.PlanDelete(ctx, snap, keys)
-			return ids, effects, err
+			effects, err := plan(ctx, snap, keys)
+			if err != nil {
+				return nil, gorp.DeleteEffects{}, err
+			}
+			return ids, effects, nil
 		},
 		Delete: func(
 			ctx context.Context,
@@ -2628,13 +2644,39 @@ func arcDeleter(svc *arc.Service) impact.Deleter {
 			removed []resource.ID,
 			_ gorp.DeleteEffects,
 		) error {
-			keys, err := arc.KeysFromResourceIDs(removed)
+			keys, err := keysOf(removed)
 			if err != nil {
 				return err
 			}
-			return svc.NewWriter(tx).Delete(ctx, keys...)
+			return newWriter(tx).Delete(ctx, keys...)
 		},
 	}
+}
+
+// userDeleter returns the impact.Deleter of users. The logins of a user, such as its
+// API keys and sessions, go with it. They are no resources, so the plan leaves them
+// out.
+func userDeleter(svc *user.Service, resources *resource.Service) impact.Deleter {
+	return uuidDeleter(
+		func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			keys []user.Key,
+		) (gorp.DeleteEffects, error) {
+			effects, err := svc.PlanDelete(ctx, snap, keys)
+			if err != nil {
+				return gorp.DeleteEffects{}, err
+			}
+			effects.Cascades = lo.Filter(
+				effects.Cascades,
+				func(e gorp.DeleteEffect, _ int) bool {
+					return resources.Provides(resource.Type(e.Holder.Table))
+				},
+			)
+			return effects, nil
+		},
+		svc.NewWriter,
+	)
 }
 
 // planProjectDelete returns the effects of the delete of the projects keys, less those

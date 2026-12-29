@@ -60,7 +60,7 @@ class DialRoute(BaseModel):
     transport: tls.Transport = Field(
         default_factory=lambda: tls.TLSTransport(type="tls")
     )
-    two_way: bool = False
+    user: Annotated[user_.Key, AfterValidator(validate.non_nil_uuid)] | None = None
 
 
 class AnswerRoute(BaseModel):
@@ -104,7 +104,7 @@ class Where(BaseModel):
         not_: Matches when the child does not match.
         key: Selects by key.
         name: Selects by name.
-        users: Matches the links that any of the given users opens.
+        users: Matches the links that name any of the given users.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")

@@ -492,7 +492,6 @@ describe("Link", () => {
         type: "dial",
         address: { host: "core-a.example.com" },
         transport: { type: "tls", serverTrust: { type: "system_roots" } },
-        twoWay: false,
       });
       const { status, ...stored } = await client.links.retrieve({
         key: created.key,

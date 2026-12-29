@@ -54,10 +54,16 @@ const dialRouteZSchema = z.object({
    */
   transport: tls.transportZ.prefault({ type: "tls" }),
   /**
-   * twoWay is true when the other Core may also call this one. Each call logs in here,
-   * so it can do what its user can do.
+   * user is the user that the other Core logs in as when it calls this one. A user
+   * belongs to at most one link. Absent when the other Core may not call this one. This
+   * Core does not check that the other one logs in as this user.
    */
-  twoWay: z.boolean().default(false),
+  user: zod.nullToUndefined(
+    user.keyZ.refine(
+      (v) => v !== "00000000-0000-0000-0000-000000000000",
+      "User must not be the nil UUID",
+    ),
+  ),
 });
 type DialRouteZSchema = typeof dialRouteZSchema;
 export interface DialRouteZ extends DialRouteZSchema {}
@@ -136,7 +142,7 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     key: filter.setZ(keyZ).optional(),
     /** name selects by name. */
     name: filter.stringZ.optional(),
-    /** users matches the links that any of the given users opens. */
+    /** users matches the links that name any of the given users. */
     users: zod.nullToUndefined(user.keyZ.array()),
   },
   () => whereZ,

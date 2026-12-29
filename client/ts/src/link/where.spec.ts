@@ -38,7 +38,7 @@ describe("Where", () => {
         for (const [, { key, name, route }] of records) {
           keys.set(key, uuid.create());
           [name, name.toLowerCase()].forEach((n) => names.set(n, `${n} ${suffix}`));
-          if (route.type !== "answer") continue;
+          if (route.user == null) continue;
           const user = await client.users.create({
             name: uniqueName("Link"),
             role: role.key,
@@ -55,8 +55,7 @@ describe("Where", () => {
           records.map(([, { key, name, route }]) => ({
             key: keyOf(key),
             name: names.get(name) ?? name,
-            route:
-              route.type === "answer" ? { ...route, user: keyOf(route.user) } : route,
+            route: route.user == null ? route : { ...route, user: keyOf(route.user) },
             secret,
           })),
         );
