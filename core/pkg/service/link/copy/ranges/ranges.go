@@ -244,6 +244,26 @@ func (r *Registry) Start(ctx context.Context, t Target) (stop func()) {
 	}
 }
 
+// Refused returns how many ranges the Core with cluster key there refuses. The status
+// of
+// the ranges names them.
+func (r *Registry) Refused(there uuid.UUID) int {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	p, ok := r.byCore[there]
+	if !ok {
+		return 0
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.refused)
+}
+
+// Message returns the message by which a person finds the status that holds the
+// progress
+// of the ranges to the Core with the name there.
+func Message(there string) string { return messagePrefix + there }
+
 // at returns the progress of the ranges to the Core with cluster key there.
 func (r *Registry) at(there uuid.UUID) *progress {
 	r.mu.Lock()

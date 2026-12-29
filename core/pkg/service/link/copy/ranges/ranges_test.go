@@ -775,9 +775,12 @@ var _ = Describe("Ranges", func() {
 					)),
 					HaveField("Details.Added", ConsistOf(bad.Key)),
 				))
+			Expect(b.registry.Refused(b.there.ClusterKey)).To(Equal(1))
+			Expect(b.registry.Refused(uuid.New())).To(BeZero())
 			edit(ctx, b.here, bad.Key, "time_range", seconds(5, 20))
 			b.held(ctx, bad.Key)
 			b.settled(ctx)
+			Expect(b.registry.Refused(b.there.ClusterKey)).To(BeZero())
 			Expect(b.progress(ctx)).To(HaveField("Variant", status.VariantInfo))
 		})
 		It("Should send much metadata in parts, and name a range with too much", func(
@@ -853,4 +856,10 @@ var _ = Describe("Config", func() {
 			c.ClusterKey = uuid.Nil()
 		}, "cluster_key"),
 	)
+})
+
+var _ = Describe("Message", func() {
+	It("Should name the other Core", func() {
+		Expect(ranges.Message("Lab")).To(Equal("Progress of the ranges to Lab"))
+	})
 })

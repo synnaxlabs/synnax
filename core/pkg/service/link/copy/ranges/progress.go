@@ -477,7 +477,7 @@ func (p *progress) statusLocked() status.Status[Details] {
 		Key:         statusKey(p.there),
 		Name:        p.taskName,
 		Variant:     status.VariantInfo,
-		Message:     messagePrefix + p.name,
+		Message:     Message(p.name),
 		Description: p.describeLocked(len(added), len(changed)),
 		Time:        telem.Now(),
 		Details: Details{

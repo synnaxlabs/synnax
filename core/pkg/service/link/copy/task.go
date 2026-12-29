@@ -453,6 +453,7 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 			Message: message, Description: description,
 		}.Degraded())
 	}
+	refused := t.ranges.Refused(to.cluster)
 	switch deleted := to.progress.deletedThere(); {
 	case s.Err != nil:
 		t.reportFailure(ctx, to.name, s.Err)
@@ -493,6 +494,9 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 		warn(countWere(deleted, "channel")+" deleted on "+to.name,
 			"The task does not copy them. To copy them again, stop the task, delete "+
 				"its status \""+progressMessage(to.name)+"\", and start the task.")
+	case refused > 0:
+		warn(count(refused, "range")+" left out",
+			"See the status \""+ranges.Message(to.name)+"\".")
 	default:
 		t.Report(ctx, "", nil)
 	}
