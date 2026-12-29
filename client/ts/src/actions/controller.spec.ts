@@ -43,6 +43,7 @@ import {
   InternalError,
   MissingCredentialsError,
   NotCachedError,
+  ReversalTooLargeError,
   NotFoundError,
   QueryError,
   TooLargeError,
@@ -331,7 +332,10 @@ describe("actions.Controller", () => {
         clock.advance(TimeSpan.seconds(1));
         await controller.dispatch("k", [set("a", 3)]);
         await controller.undo("k");
-        await expect(controller.undo("k")).rejects.toThrow(TooLargeError);
+        await expect(controller.undo("k")).rejects.toMatchObject({
+          droppedOthers: false,
+          othersLeft: true,
+        });
         expect(docs.get("k")).toEqual({ values: { a: 1, b: 2 } });
         expect(await controller.undo("k")).toBe(true);
         expect(docs.get("k")).toEqual({ values: { a: 1, b: 1 } });
@@ -346,7 +350,10 @@ describe("actions.Controller", () => {
         clock.advance(TimeSpan.seconds(1));
         prime(docs, "k", { a: 200 });
         await controller.dispatch("k", [set("a", 1)]);
-        await expect(controller.undo("k")).rejects.toThrow(TooLargeError);
+        await expect(controller.undo("k")).rejects.toMatchObject({
+          droppedOthers: true,
+          othersLeft: false,
+        });
         expect(await controller.undo("k")).toBe(false);
         expect(docs.get("k")).toEqual({ values: { a: 1 } });
       });
@@ -356,7 +363,10 @@ describe("actions.Controller", () => {
         prime(docs, "k", { a: 200 });
         controller.recordEntry("k", [set("a", 200)], [set("a", 5)], ["a"]);
         await controller.undo("k");
-        await expect(controller.redo("k")).rejects.toThrow(TooLargeError);
+        await expect(controller.redo("k")).rejects.toMatchObject({
+          droppedOthers: false,
+          othersLeft: false,
+        });
         expect(docs.get("k")).toEqual({ values: { a: 5 } });
         expect(controller.hasRedo("k")).toBe(false);
       });
@@ -385,6 +395,18 @@ describe("actions.Controller", () => {
         expect(docs.get("k")).toEqual({ values: { a: 4 } });
       });
 
+      it("counts no entry that another writer made stale", async () => {
+        const { docs, controller } = setupStore({ send: refusing() });
+        prime(docs, "k", { a: 200, b: 1, c: 1 });
+        controller.recordEntry("k", [set("b", 1)], [set("b", 0)], ["b"], "first");
+        controller.recordEntry("k", [set("a", 1)], [set("a", 200)], ["a"], "second");
+        controller.applyRemote("k", 1, "foreign", [set("b", 7)]);
+        await expect(controller.undo("k")).rejects.toMatchObject({
+          droppedOthers: false,
+          othersLeft: false,
+        });
+      });
+
       it("keeps the entry when the check fails for another reason", async () => {
         const { docs, controller } = setupStore({
           send: Object.assign(async () => [], {
@@ -407,7 +429,10 @@ describe("actions.Controller", () => {
         controller.recordEntry("k", [set("a", 1)], [set("a", 0)], ["a"], "second");
         const undone = controller.undo("k");
         calls[0].reject(new TooLargeError("too large"));
-        await expect(undone).rejects.toThrow(TooLargeError);
+        const error = await undone.catch((e: unknown) => e);
+        expect(ReversalTooLargeError.matches(error)).toBe(true);
+        expect(TooLargeError.matches(error)).toBe(true);
+        expect(error).toMatchObject({ droppedOthers: false, othersLeft: true });
         expect(docs.get("k")).toEqual({ values: { a: 1, b: 1 } });
         expect(controller.prepareUndo("k")?.actions).toEqual([set("b", 0)]);
         expect(controller.hasRedo("k")).toBe(false);
@@ -426,7 +451,9 @@ describe("actions.Controller", () => {
         await first;
         await expect.poll(() => calls.length).toBe(2);
         calls[1].reject(new TooLargeError("too large"));
-        await settled;
+        const [{ reason }] = (await settled) as PromiseRejectedResult[];
+        expect(TooLargeError.matches(reason)).toBe(true);
+        expect(ReversalTooLargeError.matches(reason)).toBe(false);
         expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
       });
 

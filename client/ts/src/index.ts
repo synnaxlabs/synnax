@@ -65,6 +65,7 @@ export {
   ProviderLinkedError,
   QueryError,
   RepeatedUsernameError,
+  ReversalTooLargeError,
   RouteError,
   SessionEndedError,
   TooLargeError,
