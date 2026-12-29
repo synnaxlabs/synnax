@@ -436,8 +436,9 @@ var _ = Describe("Service", func() {
 				}))
 				Expect(req.Replies).To(Equal([]icd.MessageKey{m.Key}))
 				Expect(ep.Request).To(Equal(&icd.WriteMessage{
-					Message:  req.Key,
-					Bindings: []icd.WriteBinding{},
+					Message:          req.Key,
+					Bindings:         []icd.WriteBinding{},
+					DisabledBindings: []icd.WriteBinding{},
 				}))
 				Expect(m.Name).To(Equal("POST /values response"))
 				fields := as[icd.JSONPayload](m.Payload.Variant).Fields
@@ -448,6 +449,7 @@ var _ = Describe("Service", func() {
 					Bindings: []icd.ReadBinding{
 						{Field: fields[1].Base().Key, Channel: value.Key()},
 					},
+					DisabledBindings: []icd.ReadBinding{},
 				}}))
 			},
 		)
@@ -502,6 +504,7 @@ var _ = Describe("Service", func() {
 						},
 						Channel: cmd.Key(),
 					}}},
+					DisabledBindings: []icd.WriteBinding{},
 				}))
 			},
 		)

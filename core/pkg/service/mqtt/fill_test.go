@@ -45,7 +45,9 @@ var _ = Describe("The channels that a legacy device stores", func() {
 			nil,
 			jsonField("speed", "/speed", icd.FloatJSONField{}),
 			jsonField("maxRamp", "/maxRamp", icd.FloatJSONField{}),
-			jsonField("ts", "/ts", icd.TimestampJSONField{}),
+			jsonField("ts", "/ts", icd.TimestampJSONField{
+				TimeFormat: payload.TimeFormatUnixSec,
+			}),
 		)
 		ic = createICD(ctx, m)
 		data := createChannels(ctx, telem.Float64T, telem.Float64T)
