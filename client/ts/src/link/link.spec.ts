@@ -166,7 +166,7 @@ describe("Link", () => {
       await expect(client.links.open(uuid.create())).rejects.toThrow(NotFoundError);
     });
 
-    it("should name the cause when the linked Core is off", async () => {
+    it("should name the linked Core when it is off", async () => {
       const off = await client.links.create({
         name: uniqueName("Core A"),
         route: { type: "dial", address: { host: "127.0.0.1", port: 1 } },

@@ -421,12 +421,14 @@ export class LicenseLimitError extends /* @__PURE__ */ LicenseError.sub("too_man
 export class LinkError extends /* @__PURE__ */ SynnaxError.sub("link") {}
 
 /**
- * Raised by a call through a link that is down, such as one to a Core that is off. The
- * message names the cause.
+ * Raised by a call through a link that is down, such as one to a Core that is off, or
+ * that this Core cannot log in to. The message names the other Core.
  */
 export class LinkDownError extends /* @__PURE__ */ LinkError.sub("down") {}
 
-/** Raised by a call through a link to a Core whose release does not fit this one. */
+/**
+ * Raised by a call through a link to a Core whose release does not work with this one.
+ */
 export class LinkReleaseError extends /* @__PURE__ */ LinkError.sub("release") {}
 
 const belongsTo = (type: string, family: string): boolean =>

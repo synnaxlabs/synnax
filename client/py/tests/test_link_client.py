@@ -214,8 +214,8 @@ class TestOpenLink:
         with pytest.raises(sy.NotFoundError):
             client.links.open(uuid4())
 
-    def test_call_down(self, client: sy.Synnax, api_key: secret.Secret) -> None:
-        """Should name the cause when the linked Core is off."""
+    def test_open_down(self, client: sy.Synnax, api_key: secret.Secret) -> None:
+        """Should name the linked Core when it is off."""
         off = client.links.create(
             link.Link(
                 name=f"Core A {uuid4()}",
@@ -224,11 +224,8 @@ class TestOpenLink:
             )
         )
         try:
-            with (
-                client.links.open(off.key) as linked,
-                pytest.raises(sy.LinkDown, match=off.name),
-            ):
-                _call(linked)
+            with pytest.raises(sy.LinkDown, match=off.name):
+                client.links.open(off.key)
         finally:
             client.links.delete(off.key)
 
