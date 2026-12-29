@@ -75,6 +75,24 @@ const remainder = <T extends TimeStamp | TimeSpan>(
   return (value instanceof TimeStamp ? new TimeStamp(v) : new TimeSpan(v)) as T;
 };
 
+const createTimeStampZ = () =>
+  z.union([
+    z.instanceof(TimeStamp),
+    z.object({ value: z.bigint() }).transform((v) => new TimeStamp(v.value)),
+    z
+      .string()
+      .regex(NANOSECONDS_RE)
+      .transform((n) => new TimeStamp(BigInt(n))),
+    z.number().transform((n) => new TimeStamp(n)),
+    z.bigint().transform((n) => new TimeStamp(n)),
+    z.date().transform((d) => new TimeStamp(d)),
+    z.custom<TimeSpan>((v) => v instanceof TimeSpan).transform((v) => new TimeStamp(v)),
+    dateComponentsZ.transform((v) => new TimeStamp(v)),
+  ]);
+type TimeStampZSchema = ReturnType<typeof createTimeStampZ>;
+/** TimeStampZ is the type of {@link timeStampZ}. */
+export interface TimeStampZ extends TimeStampZSchema {}
+
 /**
  * A UTC timestamp with nanosecond precision, stored as an int64.
  *
@@ -670,19 +688,7 @@ export class TimeStamp
   static readonly ZERO = new TimeStamp(0);
 
   /** A zod schema for validating timestamps */
-  static readonly z = z.union([
-    z.instanceof(TimeStamp),
-    z.object({ value: z.bigint() }).transform((v) => new TimeStamp(v.value)),
-    z
-      .string()
-      .regex(NANOSECONDS_RE)
-      .transform((n) => new TimeStamp(BigInt(n))),
-    z.number().transform((n) => new TimeStamp(n)),
-    z.bigint().transform((n) => new TimeStamp(n)),
-    z.date().transform((d) => new TimeStamp(d)),
-    z.custom<TimeSpan>((v) => v instanceof TimeSpan).transform((v) => new TimeStamp(v)),
-    dateComponentsZ.transform((v) => new TimeStamp(v)),
-  ]);
+  static readonly z: TimeStampZ = createTimeStampZ();
 
   /**
    * @returns a positive number when a is after b, negative when before, 0 when equal.
@@ -691,6 +697,23 @@ export class TimeStamp
     return Number(a.valueOf() - b.valueOf());
   }
 }
+
+const createTimeSpanZ = () =>
+  z.union([
+    z.object({ value: z.bigint() }).transform((v) => new TimeSpan(v.value)),
+    z
+      .string()
+      .regex(NANOSECONDS_RE)
+      .transform((n) => new TimeSpan(BigInt(n))),
+    z.number().transform((n) => new TimeSpan(n)),
+    z.bigint().transform((n) => new TimeSpan(n)),
+    z.instanceof(TimeSpan),
+    z.instanceof(TimeStamp).transform((t) => new TimeSpan(t)),
+    z.custom<Rate>((r) => r instanceof Rate).transform((r) => new TimeSpan(r)),
+  ]);
+type TimeSpanZSchema = ReturnType<typeof createTimeSpanZ>;
+/** TimeSpanZ is the type of {@link timeSpanZ}. */
+export interface TimeSpanZ extends TimeSpanZSchema {}
 
 /** TimeSpan represents a nanosecond precision duration. */
 export class TimeSpan
@@ -1003,18 +1026,7 @@ export class TimeSpan
   static readonly ZERO = new TimeSpan(0);
 
   /** A zod schema for validating and transforming time spans */
-  static readonly z = z.union([
-    z.object({ value: z.bigint() }).transform((v) => new TimeSpan(v.value)),
-    z
-      .string()
-      .regex(NANOSECONDS_RE)
-      .transform((n) => new TimeSpan(BigInt(n))),
-    z.number().transform((n) => new TimeSpan(n)),
-    z.bigint().transform((n) => new TimeSpan(n)),
-    z.instanceof(TimeSpan),
-    z.instanceof(TimeStamp).transform((t) => new TimeSpan(t)),
-    z.custom<Rate>((r) => r instanceof Rate).transform((r) => new TimeSpan(r)),
-  ]);
+  static readonly z: TimeSpanZ = createTimeSpanZ();
 }
 
 const UNIT_NAMES: [TimeSpan, string[]][] = [
@@ -1395,12 +1407,7 @@ export const numericTimeRangeZ = z.object({
  */
 export interface NumericTimeRange extends z.infer<typeof numericTimeRangeZ> {}
 
-/**
- * Parses a number of nanoseconds, a decimal string, a bigint, or a TimeSpan into a
- * number of nanoseconds. A span above 2^53 ns (about 104 days) rounds to the nearest
- * number.
- */
-export const numericTimeSpanZ = z.union([
+const numericTimeSpanZSchema = z.union([
   z.number(),
   // Go marshals telem int64s as decimal strings in JSON.
   z.string().transform(Number),
@@ -1409,6 +1416,16 @@ export const numericTimeSpanZ = z.union([
   // structuredClone turns a TimeSpan into a plain {value: bigint}.
   z.object({ value: z.bigint() }).transform((v) => Number(v.value)),
 ]);
+type NumericTimeSpanZSchema = typeof numericTimeSpanZSchema;
+/** NumericTimeSpanZ is the type of {@link numericTimeSpanZ}. */
+export interface NumericTimeSpanZ extends NumericTimeSpanZSchema {}
+
+/**
+ * Parses a number of nanoseconds, a decimal string, a bigint, or a TimeSpan into a
+ * number of nanoseconds. A span above 2^53 ns (about 104 days) rounds to the nearest
+ * number.
+ */
+export const numericTimeSpanZ: NumericTimeSpanZ = numericTimeSpanZSchema;
 
 /**
  * A time span backed by a number instead of a TimeSpan/BigInt. Involves a loss of
