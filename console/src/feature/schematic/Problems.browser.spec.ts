@@ -12,7 +12,6 @@ import {
   connection,
   DataType,
   panel,
-  rack,
   schematic,
   task,
 } from "@synnaxlabs/client";
@@ -30,6 +29,7 @@ import {
   renderSchematic,
   STUB_REGISTRY,
 } from "@/feature/schematic/testutil";
+import { createRunningRack } from "@/platform/device/testutil";
 import { Session } from "@/session";
 
 const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
@@ -59,14 +59,7 @@ const createReadout = (key: string, ch: channel.Channel, y: number): schematic.N
 
 /** @returns a failed task that writes the channel, on a rack whose Driver runs. */
 const createFailedTask = async (ch: channel.Channel): Promise<task.Task> => {
-  const host = await client.racks.create({ name: uniqueName("rack") });
-  await client.statuses.set<typeof rack.statusDetailsZ>({
-    owner: rack.resourceID(host.key),
-    name: host.name,
-    variant: "success",
-    message: "Driver running",
-    details: { running: true },
-  });
+  const host = await createRunningRack(client);
   const created = await host.createTask({
     name: uniqueName("sensors"),
     type: "labjack_read",
@@ -194,6 +187,52 @@ describe("Problems", () => {
     setEditable(false);
     await findCount();
     expect(queryDialog()).toBeNull();
+  });
+
+  it("should count the lines of a pipe as one symbol", async () => {
+    const unfed = await createSensor();
+    const symbol = (key: string, name: string, x: number): schematic.Node =>
+      schematic.nodeZ.parse({
+        key,
+        position: { x, y: 0 },
+        config: PSchematic.Node.createConfig({
+          variant: "symbol",
+          spec: { type: "builtin", name },
+        }),
+      });
+    const line = (key: string, source: string, target: string): schematic.Edge =>
+      schematic.edgeZ.parse({
+        key,
+        source: { node: source, param: "2" },
+        target: { node: target, param: "1" },
+        config: {
+          variant: "pipe",
+          states: [{ key: "flow", source: { type: "channel", key: unfed.key } }],
+        },
+      });
+    await renderSchematic(Content, {
+      schematic: {
+        nodes: [
+          symbol("left", "valve", 0),
+          symbol("tee", "t_junction", 160),
+          symbol("right", "valve", 400),
+        ],
+        edges: [line("a", "left", "tee"), line("b", "tee", "right")],
+      },
+      additionalRegistry: STUB_REGISTRY,
+      sessionState: { editable: false },
+      visible: true,
+      connectionStatus: CONNECTED,
+    });
+    const count = await screen.findByRole(
+      "button",
+      { name: "1 data problem" },
+      { timeout: 5000 },
+    );
+    await userEvent.hover(count);
+    const cause = await findLine("No data yet");
+    expect(within(cause).getByText("1")).toBeTruthy();
+    expect(cause.textContent).toContain(unfed.name);
   });
 
   it("should show no count while a person edits the schematic", async () => {

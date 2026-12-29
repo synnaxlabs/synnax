@@ -44,4 +44,5 @@ export {
   without,
 } from "@/platform/saved-data/time";
 export * from "@/platform/saved-data/Timeline";
+export * from "@/platform/saved-data/useRangesIn";
 export * from "@/platform/saved-data/useTimeline";

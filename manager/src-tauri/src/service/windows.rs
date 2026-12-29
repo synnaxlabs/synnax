@@ -264,12 +264,15 @@ fn command(change: Change) -> String {
         Change::Stop => "service stop --hold".to_owned(),
         Change::Restart => "service restart".to_owned(),
         Change::Set(settings) => format!("service set {settings}"),
+        Change::Move => "service move".to_owned(),
+        Change::CancelMove => "service move --cancel".to_owned(),
         Change::Log => "service log".to_owned(),
         Change::SupportFile => "service support-file".to_owned(),
         Change::Update { version, when_idle } => {
             format!("update {version}{}", when_idle_flag(when_idle))
         }
-        // The pipe of the answer also carries the file, and the password of a setup.
+        // The pipe of the answer also carries the file, the folder of a move, and the
+        // password of a setup.
         Change::UpdateFile { when_idle } => {
             format!("update --file -{}", when_idle_flag(when_idle))
         }

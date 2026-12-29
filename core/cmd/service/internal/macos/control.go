@@ -26,6 +26,7 @@ import (
 
 	"github.com/synnaxlabs/synnax/cmd/service/internal/answer"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	"golang.org/x/sys/unix"
@@ -176,6 +177,8 @@ var handedOver = map[string][]string{
 	"update-retry":          {"update", "retry"},
 	"undo":                  {"update", "undo", "--yes"},
 	"setup":                 {"service", "setup"},
+	"move":                  {"service", "move"},
+	"move-cancel":           {"service", "move", "--cancel"},
 	"uninstall":             {"service", "uninstall"},
 }
 
@@ -206,10 +209,10 @@ func change(f func() error) func() ([]byte, error) {
 // and "core-update-resume". Each other line needs an administrator: "start-held",
 // "stop", "set" with settings and their values, "update" or "update-when-idle" with a
 // version, "update-file", "update-file-when-idle", "update-resume", "update-cancel",
-// "update-retry", "undo", "setup", and "uninstall". After such a line comes the
-// external form of a macOS authorization, which must give the right controlRight. After
-// that comes the content of the file, or the new password for "setup", as
-// answer.NewFile reads it.
+// "update-retry", "undo", "setup", "move", "move-cancel", and "uninstall". After such a
+// line comes the external form of a macOS authorization, which must give the right
+// controlRight. After that comes the content of the file, the new password for "setup",
+// or the path of the new data folder for "move", as answer.NewFile reads it.
 //
 // The answer to a line that starts with "core" holds the ID of the process that updates
 // the Core. For each request of an administrator from "update" on, another process
@@ -384,6 +387,13 @@ func (h Host) startProcess(conn net.Conn, args []string) (process int, err error
 	return cmd.Process.Pid, nil
 }
 
+// Detach starts `synnax` with args in a process of its own, which goes on after this
+// process ends and after the person logs out.
+func (h Host) Detach(args ...string) error {
+	_, err := h.startProcess(nil, args)
+	return err
+}
+
 // peerName returns the name of the user at the other end of conn.
 func peerName(conn net.Conn) (string, error) {
 	id, err := peerID(conn)
@@ -428,6 +438,9 @@ func peerID(conn net.Conn) (uint32, error) {
 
 func (h Host) startForUser() error {
 	if err := launch.CheckHold(h.StateDir(), h); err != nil {
+		return err
+	}
+	if err := installation.CheckSwitch(h.StateDir()); err != nil {
 		return err
 	}
 	return h.Start()

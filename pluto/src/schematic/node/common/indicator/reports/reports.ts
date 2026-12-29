@@ -10,7 +10,7 @@
 import type { channel } from "@synnaxlabs/client";
 import { observe, scheduler } from "@synnaxlabs/x";
 
-/** Problems holds the channels whose data a symbol lost, by what it lost. */
+/** Problems holds the channels whose data a symbol or a line lost, by what it lost. */
 export interface Problems {
   /** The channels that stopped sending. */
   stale: channel.Key[];
@@ -25,23 +25,27 @@ export interface Problems {
   unreadable: channel.Key[];
 }
 
-/** Report is what is wrong with one symbol. */
+/** Report is what is wrong with one symbol, or with one line. */
 export interface Report extends Problems {
   /** The name that the schematic draws for the symbol, or empty when it draws none. */
   name: string;
   /** Whether a channel of the symbol no longer exists. */
   deleted: boolean;
+  /** The pipe that a line is part of. The lines of one pipe share it. */
+  pipe?: string;
 }
 
-/** Store holds what is wrong with the symbols of one schematic, by their node keys. */
+/** Store holds what is wrong with the symbols and the lines of one schematic. The key
+ * of a report is a node key or an edge key. */
 export interface Store {
-  /** subscribe calls onChange at most once per frame, however many symbols change. */
+  /** subscribe calls onChange at most once per frame, however many reports change. */
   subscribe: (onChange: () => void) => () => void;
   /** has returns whether a symbol with a name reports the problem of the channel. */
   has: (problem: keyof Problems, ch: channel.Key) => boolean;
   /** all returns the live reports. Copy them to keep them. */
   all: () => ReadonlyMap<string, Report>;
-  /** report holds what is wrong with a symbol until a call of the returned function. */
+  /** report holds what is wrong with the symbol or the line of the key until a call of
+   * the returned function. */
   report: (key: string, report: Report) => () => void;
   /** wait marks the reports as not complete until a call of the returned function. */
   wait: () => () => void;

@@ -20,7 +20,6 @@ import (
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -39,34 +38,25 @@ var _ = Describe("Kept of a delete through the routes", Ordered, func() {
 		layer *service.Layer
 		db    *gorp.DB
 		proj  project.Project
-		plan  freighter.UnaryHandler[apiimpact.PlanRequest, impact.Plan]
-		apply freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
+		r     = &records{}
+		kept  = &keptRoutes{}
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
-		plan = planOf(svc.PlanHandler(binder))
-		apply = planOf(svc.ApplyHandler(binder))
 		proj = createProject(ctx, db, layer, "kept")
+		*r = records{db: db, layer: layer, proj: proj.Key}
+		*kept = keptRoutes{
+			r:     r,
+			plan:  planOf(svc.PlanHandler(binder)),
+			apply: planOf(svc.ApplyHandler(binder)),
+		}
 	})
 
-	all := []access.Action{
-		access.ActionRetrieve,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 	createChannel := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
+		return r.createChannel(ctx, UniqueChannelName(), nil)
 	}
 	createSchematic := func(ctx SpecContext, ch channel.Key) schematic.Key {
 		GinkgoHelper()
@@ -86,28 +76,7 @@ var _ = Describe("Kept of a delete through the routes", Ordered, func() {
 		})).To(Succeed())
 		return s.Key
 	}
-	// expectKept checks the Kept of the plan and of the apply with its token of change,
-	// as a user with access to objects sees them.
-	expectKept := func(
-		ctx SpecContext,
-		change apiimpact.Change,
-		objects []resource.ID,
-		n int,
-	) {
-		GinkgoHelper()
-		u := CreateUser(ctx, db, layer)
-		Grant(ctx, db, layer, u, all, objects...)
-		planned := MustSucceed(plan(
-			AuthedCtx(ctx, u),
-			apiimpact.PlanRequest{Change: change},
-		))
-		Expect(planned.Kept).To(BeEquivalentTo(n), "the Kept of the plan")
-		applied := MustSucceed(apply(
-			AuthedCtx(ctx, u),
-			apiimpact.ApplyRequest{Change: change, Token: planned.Token},
-		))
-		Expect(applied.Kept).To(BeEquivalentTo(n), "the Kept of the apply")
-	}
+	expectKept := kept.expect
 
 	It("Should count a schematic that the subject can retrieve", func(ctx SpecContext) {
 		ch := createChannel(ctx)
@@ -262,45 +231,22 @@ var _ = Describe("Kept of a tree change through the routes", Ordered, func() {
 		layer *service.Layer
 		db    *gorp.DB
 		proj  project.Project
-		plan  freighter.UnaryHandler[apiimpact.PlanRequest, impact.Plan]
-		apply freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
+		r     = &records{}
+		kept  = &keptRoutes{}
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
-		plan = treePlanOf(svc.PlanHandler(binder))
-		apply = treePlanOf(svc.ApplyHandler(binder))
 		proj = createProject(ctx, db, layer, "kept")
+		*r = records{db: db, layer: layer, proj: proj.Key}
+		*kept = keptRoutes{
+			r:     r,
+			plan:  treePlanOf(svc.PlanHandler(binder)),
+			apply: treePlanOf(svc.ApplyHandler(binder)),
+		}
 	})
 
-	all := []access.Action{
-		access.ActionRetrieve,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
-	createFolder := func(ctx SpecContext, parent *group.Group) group.Group {
-		GinkgoHelper()
-		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		if parent != nil {
-			g.Parent = new(parent.ResourceID())
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Group.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		return g
-	}
-	createChannel := func(ctx SpecContext, name string, g *group.Group) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
-		if g != nil {
-			ch.Group = &g.Key
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
 	// deleteCommanded creates a channel in g that a schematic button commands, and
 	// deletes it, so a tombstone keeps its path and a heal leaves the button on it. It
 	// returns the channel and the schematic.
@@ -309,7 +255,7 @@ var _ = Describe("Kept of a tree change through the routes", Ordered, func() {
 		g group.Group,
 	) (channel.Channel, resource.ID) {
 		GinkgoHelper()
-		dead := createChannel(ctx, UniqueChannelName(), &g)
+		dead := r.createChannel(ctx, UniqueChannelName(), &g.Key)
 		var button schematic.ButtonNodeConfig
 		button.SetDefaults()
 		button.CommandChannel = dead.Key()
@@ -329,36 +275,15 @@ var _ = Describe("Kept of a tree change through the routes", Ordered, func() {
 		})).To(Succeed())
 		return dead, schematic.ResourceID(s.Key)
 	}
-	// expectKept checks the Kept of the plan and of the apply of change, as a user
-	// that may retrieve, update, and delete objects sees them.
-	expectKept := func(
-		ctx SpecContext,
-		change apiimpact.Change,
-		objects []resource.ID,
-		n int,
-	) {
-		GinkgoHelper()
-		u := CreateUser(ctx, db, layer)
-		Grant(ctx, db, layer, u, all, objects...)
-		planned := MustSucceed(plan(
-			AuthedCtx(ctx, u),
-			apiimpact.PlanRequest{Change: change},
-		))
-		Expect(planned.Kept).To(BeEquivalentTo(n), "the Kept of the plan")
-		applied := MustSucceed(apply(
-			AuthedCtx(ctx, u),
-			apiimpact.ApplyRequest{Change: change, Token: planned.Token},
-		))
-		Expect(applied.Kept).To(BeEquivalentTo(n), "the Kept of the apply")
-	}
+	expectKept := kept.expect
 
 	// setUp returns a change that heals the tombstone of a channel that a schematic
 	// commands, the records the change needs access to, and the schematic.
 	type setUp func(ctx SpecContext) (apiimpact.Change, []resource.ID, resource.ID)
 	move := func(ctx SpecContext) (apiimpact.Change, []resource.ID, resource.ID) {
-		g := createFolder(ctx, nil)
+		g := r.createFolder(ctx, nil)
 		dead, s := deleteCommanded(ctx, g)
-		live := createChannel(ctx, dead.Name, nil)
+		live := r.createChannel(ctx, dead.Name, nil)
 		return moveTo(g, live), []resource.ID{
 			g.ResourceID(),
 			channel.ResourceID(dead.Key()),
@@ -366,9 +291,9 @@ var _ = Describe("Kept of a tree change through the routes", Ordered, func() {
 		}, s
 	}
 	rename := func(ctx SpecContext) (apiimpact.Change, []resource.ID, resource.ID) {
-		g := createFolder(ctx, nil)
+		g := r.createFolder(ctx, nil)
 		dead, s := deleteCommanded(ctx, g)
-		live := createChannel(ctx, UniqueChannelName(), &g)
+		live := r.createChannel(ctx, UniqueChannelName(), &g.Key)
 		return apiimpact.Change{Variant: apiimpact.RenameChannelChange{
 			Channel: live.Key(),
 			Name:    dead.Name,
@@ -379,10 +304,10 @@ var _ = Describe("Kept of a tree change through the routes", Ordered, func() {
 		}, s
 	}
 	ungroup := func(ctx SpecContext) (apiimpact.Change, []resource.ID, resource.ID) {
-		p := createFolder(ctx, nil)
-		f := createFolder(ctx, &p)
+		p := r.createFolder(ctx, nil)
+		f := r.createFolder(ctx, &p)
 		dead, s := deleteCommanded(ctx, p)
-		live := createChannel(ctx, dead.Name, &f)
+		live := r.createChannel(ctx, dead.Name, &f.Key)
 		return apiimpact.Change{Variant: apiimpact.UngroupGroupsChange{
 			Groups: []group.Key{f.Key},
 		}}, []resource.ID{
@@ -413,3 +338,32 @@ var _ = Describe("Kept of a tree change through the routes", Ordered, func() {
 		Entry("an ungroup", setUp(ungroup)),
 	)
 })
+
+// keptRoutes plans and applies changes through the routes of a spec.
+type keptRoutes struct {
+	r     *records
+	plan  freighter.UnaryHandler[apiimpact.PlanRequest, impact.Plan]
+	apply freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
+}
+
+// expect checks the Kept of the plan and of the apply of change, as a user that may
+// retrieve, update, and delete objects sees them.
+func (k *keptRoutes) expect(
+	ctx context.Context,
+	change apiimpact.Change,
+	objects []resource.ID,
+	n int,
+) {
+	GinkgoHelper()
+	u := k.r.createUser(ctx, objects...)
+	planned := MustSucceed(k.plan(
+		AuthedCtx(ctx, u),
+		apiimpact.PlanRequest{Change: change},
+	))
+	Expect(planned.Kept).To(BeEquivalentTo(n), "the Kept of the plan")
+	applied := MustSucceed(k.apply(
+		AuthedCtx(ctx, u),
+		apiimpact.ApplyRequest{Change: change, Token: planned.Token},
+	))
+	Expect(applied.Kept).To(BeEquivalentTo(n), "the Kept of the apply")
+}

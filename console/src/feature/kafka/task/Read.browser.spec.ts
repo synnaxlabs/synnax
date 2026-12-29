@@ -3854,6 +3854,26 @@ describe("Kafka read form", () => {
     });
 
     describe("picking the message", () => {
+      /** A shape whose text pressure at the held key oven-1 no longer fits oven-1. */
+      const HELD_TEXT = {
+        ...OVEN_2_SHAPE,
+        sources: ["oven-1"],
+        fields: [
+          ...OVEN_2_SHAPE.fields,
+          createInferredField("/pressure", "string", "string"),
+        ],
+      };
+
+      /** A shape of oven-2 that adds a pressure and a flow. */
+      const FREE = {
+        ...OVEN_2_SHAPE,
+        fields: [
+          ...OVEN_2_SHAPE.fields,
+          createInferredField("/pressure", "float", "number"),
+          createInferredField("/flow", "float", "number"),
+        ],
+      };
+
       it("should read a message that the user picks over the best one", async () => {
         const { draft, dev, rec } = await renderTwins({ beforeRender: storeTwin });
         const { name, messages } = await client.icds.retrieve(rec.icd);
@@ -3933,23 +3953,7 @@ describe("Kafka read form", () => {
       it("should read a new message when an append makes the pick unfit", async () => {
         const { dev, rec } = await renderTwins();
         const { name } = await client.icds.retrieve(rec.icd);
-        const held = {
-          ...OVEN_2_SHAPE,
-          sources: ["oven-1"],
-          fields: [
-            ...OVEN_2_SHAPE.fields,
-            createInferredField("/pressure", "string", "string"),
-          ],
-        };
-        const free = {
-          ...OVEN_2_SHAPE,
-          fields: [
-            ...OVEN_2_SHAPE.fields,
-            createInferredField("/pressure", "float", "number"),
-            createInferredField("/flow", "float", "number"),
-          ],
-        };
-        const dialog = await openAddData(dev, { data: sampleOf(held, free) });
+        const dialog = await openAddData(dev, { data: sampleOf(HELD_TEXT, FREE) });
         await pickMessage("oven-2", `oven-1 of ${name}`);
         await waitFor(() => expect(messageOf("oven-2")).toBe(`oven-1 of ${name}`));
         fireEvent.click(dialog.getByRole("button", { name: "Select all" }));
@@ -3960,23 +3964,7 @@ describe("Kafka read form", () => {
       it("should keep New message when the user picks it while the pick does not fit", async () => {
         const { dev, rec } = await renderTwins();
         const { name } = await client.icds.retrieve(rec.icd);
-        const held = {
-          ...OVEN_2_SHAPE,
-          sources: ["oven-1"],
-          fields: [
-            ...OVEN_2_SHAPE.fields,
-            createInferredField("/pressure", "string", "string"),
-          ],
-        };
-        const free = {
-          ...OVEN_2_SHAPE,
-          fields: [
-            ...OVEN_2_SHAPE.fields,
-            createInferredField("/pressure", "float", "number"),
-            createInferredField("/flow", "float", "number"),
-          ],
-        };
-        const dialog = await openAddData(dev, { data: sampleOf(held, free) });
+        const dialog = await openAddData(dev, { data: sampleOf(HELD_TEXT, FREE) });
         await pickMessage("oven-2", `oven-1 of ${name}`);
         fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
         await dialog.findByText("oven-1 no longer fits");

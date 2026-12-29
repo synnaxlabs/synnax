@@ -105,6 +105,26 @@ var _ = Describe("FieldProcessor", func() {
 		)
 	})
 
+	It("Should import the class that a value of a map default constructs", func() {
+		fp, item := processorFor(`
+			@py output "client/py/synnax/test"
+
+			Tile struct {
+				key string
+			}
+
+			Item struct {
+				tiles map<string, Tile> = { first = { key = "a" } }
+			}
+		`)
+		Expect(fp.ProcessField(field(item, "tiles")).Default).To(
+			ContainSubstring(`{"first": Tile(key="a")}`),
+		)
+		Expect(fp.Imports()).To(
+			ContainSubstring("from synnax.test.types_gen import Tile"),
+		)
+	})
+
 	It("Should alias a module import that a reserved name shadows", func() {
 		loader.Add("schemas/color", `
 			@py output "x/py/x/color"
