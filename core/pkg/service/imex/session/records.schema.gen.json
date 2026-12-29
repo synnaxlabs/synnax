@@ -2578,7 +2578,7 @@
       "type": "object",
       "properties": {
         "idempotent": {
-          "description": "idempotent is true when the server takes a request sent twice as one, so a task may send it again after the server may have acted on it. A GET, HEAD, PUT, or DELETE request is idempotent whatever this value is.",
+          "description": "idempotent is true when the server takes a request sent twice as one, so a task may send it again after the server may have acted on it. A request of any method but POST and PATCH is idempotent whatever this value is.",
           "type": "boolean",
           "default": false
         },
@@ -12419,6 +12419,10 @@
         },
         "key": {
           "description": "key uniquely identifies the alert within the task.",
+          "type": "string"
+        },
+        "status": {
+          "description": "status is the key of the Synnax status the alert watches.",
           "type": "string"
         }
       },
