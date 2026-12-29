@@ -16,11 +16,15 @@ import type { Condition, Snapshot } from "@/core/snapshot";
 export const isMoving = ({ move }: Snapshot): boolean =>
   move != null && move.phase !== "done" && move.phase !== "failed";
 
-const MOVABLE = new Set<Condition>(["running", "held", "stopped", "crashed", "failed"]);
+const SETTLED = new Set<Condition>(["running", "held", "stopped", "crashed", "failed"]);
 
-/** @returns whether a move of the data can start now. */
-export const canMove = (snapshot: Snapshot): boolean =>
-  MOVABLE.has(snapshot.condition) &&
+/**
+ * @returns whether nothing changes the Core now, so a change such as a move can start.
+ * The Core still runs while the updater downloads an update that then waits, and while
+ * its data is copied.
+ */
+export const isSettled = (snapshot: Snapshot): boolean =>
+  SETTLED.has(snapshot.condition) &&
   snapshot.update?.phase !== "running" &&
   !isMoving(snapshot);
 

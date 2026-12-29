@@ -11,7 +11,7 @@ import { installation } from "@synnaxlabs/client/installation/internal";
 import * as z from "zod";
 
 import { formatTime } from "@/core/describe";
-import { canMove, isMoving } from "@/core/move";
+import { isMoving, isSettled } from "@/core/move";
 import type { Snapshot } from "@/core/snapshot";
 import { canUpdate, isUpdateWaiting } from "@/core/update";
 
@@ -45,9 +45,9 @@ export const canAsk = (question: Question, snapshot: Snapshot): boolean => {
     case "go_back":
       return canUpdate(snapshot) && state?.goBack != null;
     case "move":
-      return canMove(snapshot) && folder != null;
+      return isSettled(snapshot) && folder != null;
     case "uninstall":
-      return canMove(snapshot);
+      return isSettled(snapshot);
   }
 };
 

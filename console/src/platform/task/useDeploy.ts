@@ -9,6 +9,7 @@
 
 import { status, task } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
+import { errors } from "@synnaxlabs/x";
 
 import { Panel } from "@/platform/panel";
 import { useDeploys } from "@/platform/task/deploys";
@@ -53,7 +54,14 @@ export const useDeploy = (): ((
 
   return async (key, { deploy, read, hint }) =>
     await deploys.run(key, {
-      deploy,
+      deploy: async (signal) => {
+        try {
+          await deploy(signal);
+        } catch (e) {
+          // The user replaced the start, for example with a stop, so nothing failed.
+          if (!task.StartSupersededError.matches(e)) throw errors.fromUnknown(e);
+        }
+      },
       onError: (error) => {
         const { name, status: current, configHash } = read();
         const running = current?.details.running === true;

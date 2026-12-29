@@ -12,10 +12,10 @@ import {
   connection,
   DataType,
   panel,
-  rack,
   schematic,
   task,
 } from "@synnaxlabs/client";
+import { createRunningRack } from "@synnaxlabs/client/testutil";
 import { Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, screen, waitFor, within } from "@testing-library/react";
@@ -59,14 +59,7 @@ const createReadout = (key: string, ch: channel.Channel, y: number): schematic.N
 
 /** @returns a failed task that writes the channel, on a rack whose Driver runs. */
 const createFailedTask = async (ch: channel.Channel): Promise<task.Task> => {
-  const host = await client.racks.create({ name: uniqueName("rack") });
-  await client.statuses.set<typeof rack.statusDetailsZ>({
-    owner: rack.resourceID(host.key),
-    name: host.name,
-    variant: "success",
-    message: "Driver running",
-    details: { running: true },
-  });
+  const host = await createRunningRack(client);
   const created = await host.createTask({
     name: uniqueName("sensors"),
     type: "labjack_read",

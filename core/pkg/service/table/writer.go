@@ -209,7 +209,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	var added []Action
 	if err := w.tbl.NewUpdate().Where(gorp.MatchKeys[Key, *Table](key)).
 		ChangeErr(func(_ gorp.Context, prev *Table) (*Table, error) {
-			next, err := Reduce(*prev, acts...)
+			next, err := reduceBatch(*prev, acts...)
 			if err != nil {
 				return nil, err
 			}

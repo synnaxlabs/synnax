@@ -29,8 +29,9 @@
   "No matches". While the search has the focus, the first match is lit, and Enter picks
   the lit item. The arrow keys move into the items, and a key typed on an item goes on
   in the search. Esc closes the search, then the menu. Every menu is at least 32rem (192
-  px) wide, filtering or not. Keys typed into a field, such as the search of a picker,
-  never reach the filter.
+  px) wide, filtering or not, except the menu that asks which command to send, such as
+  Close or Open: it is as wide as its text, so it covers less of the schematic. Keys
+  typed into a field, such as the search of a picker, never reach the filter.
 - The filter also searches in submenus. Each word must be in the item or in the names of
   its submenus, in any order, so "copy link" finds Copy › Link. A match shows its icon,
   the submenu name with a caret, then its label. A submenu whose name matches shows
