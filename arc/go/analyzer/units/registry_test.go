@@ -10,6 +10,7 @@
 package units_test
 
 import (
+	"cmp"
 	"math"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -17,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/types"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/unit"
 )
 
 var _ = Describe("Registry", func() {
@@ -102,6 +104,27 @@ var _ = Describe("Registry", func() {
 		Entry("psi to Pa", "psi", "Pa", 0.45359237*9.80665/(0.0254*0.0254)),
 		Entry("torr to Pa", "torr", "Pa", 101325.0/760),
 	)
+
+	It("Should give each unit the size that Synnax shows it in", func() {
+		// The time of Arc counts nanoseconds, and the shared list counts seconds.
+		bases := map[types.Dimensions]float64{types.DimTime: 1e9}
+		checked := 0
+		for e := range unit.All() {
+			for _, name := range append([]string{e.Symbol}, e.Aliases...) {
+				u, ok := units.Resolve(name)
+				if !ok {
+					continue
+				}
+				checked++
+				base := cmp.Or(bases[u.Dimensions], 1)
+				Expect(u.Scale).To(
+					BeNumerically("~", e.Factor*base, e.Factor*base*1e-12), name,
+				)
+				Expect(e.Offset).To(BeZero(), name)
+			}
+		}
+		Expect(checked).To(Equal(91))
+	})
 
 	Specify("Mutating a Unit Entry Should not Modify Value in Registry", func() {
 		u := MustBeOK(units.Resolve("m"))

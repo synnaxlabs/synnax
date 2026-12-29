@@ -33,7 +33,8 @@ git -C "$git_root" add --intent-to-add "$directory"
 
 "$git_root/scripts/update_copyrights.sh" "$git_root/$directory" > /dev/null
 
-if ! git -C "$git_root" diff --exit-code -- "$directory"; then
+# A generator can write outside its directory, such as x/go/tz into x/cpp/tz.
+if ! git -C "$git_root" diff --exit-code; then
     echo "::error::go generate produced changes. Run 'go generate ./...' and './scripts/update_copyrights.sh $directory' locally, then commit the result."
     exit 1
 fi

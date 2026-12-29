@@ -106,7 +106,8 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
 
 - `check_go_generate.sh <path>` — runs `go generate ./...` in `<path>` (repo-root
   relative), then `git add --intent-to-add` so new generated files show up in
-  `git diff`. Verifies generated Go output is checked in and current; not a fix-up.
+  `git diff`. Verifies that generated output is checked in and current, wherever the
+  generator writes it; not a fix-up.
 
 ## Agents
 
