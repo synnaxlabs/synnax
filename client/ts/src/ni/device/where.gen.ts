@@ -36,10 +36,19 @@ export type Lines = filter.Lines<
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Device,
   Where,
-  "key" | "name" | "serial" | "resourceName" | "alias" | "model" | "rack" | "chassis",
+  | "key"
+  | "handle"
+  | "name"
+  | "serial"
+  | "resourceName"
+  | "alias"
+  | "model"
+  | "rack"
+  | "chassis",
   keyof Lines
 >({
   key: filter.matchesSet,
+  handle: filter.matchesString,
   name: filter.matchesString,
   serial: filter.matchesString,
   resourceName: filter.matchesString,
@@ -66,6 +75,8 @@ export const serverComputed: (lines: Lines, where?: Where) => boolean =
 const inputsShape = {
   /** key selects by key. */
   key: filter.setInputZ(keyZ).exactOptional(),
+  /** handle selects by handle. */
+  handle: filter.stringInputZ.exactOptional(),
   /** name selects by name. */
   name: filter.stringInputZ.exactOptional(),
   /** serial selects by serial. */
@@ -128,6 +139,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
       "or",
       "not",
       "key",
+      "handle",
       "name",
       "serial",
       "resourceName",
@@ -145,6 +157,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
 export const LIST_FIELDS: readonly string[] = [
   "key",
+  "handle",
   "rack",
   "name",
   "serial",

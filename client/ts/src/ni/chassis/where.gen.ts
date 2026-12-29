@@ -31,13 +31,15 @@ export type Lines = filter.Lines<Chassis, Where, "groups" | "grouped" | "project
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Chassis,
   Where,
-  "key" | "name" | "serial" | "resourceName" | "model" | "rack",
+  "key" | "handle" | "name" | "serial" | "resourceName" | "alias" | "model" | "rack",
   keyof Lines
 >({
   key: filter.matchesSet,
+  handle: filter.matchesString,
   name: filter.matchesString,
   serial: filter.matchesString,
   resourceName: filter.matchesString,
+  alias: filter.matchesString,
   model: filter.matchesString,
   rack: filter.matchesSet,
 });
@@ -59,12 +61,16 @@ export const serverComputed: (lines: Lines, where?: Where) => boolean =
 const inputsShape = {
   /** key selects by key. */
   key: filter.setInputZ(keyZ).exactOptional(),
+  /** handle selects by handle. */
+  handle: filter.stringInputZ.exactOptional(),
   /** name selects by name. */
   name: filter.stringInputZ.exactOptional(),
   /** serial selects by serial. */
   serial: filter.stringInputZ.exactOptional(),
   /** resourceName selects by resource_name. */
   resourceName: filter.stringInputZ.exactOptional(),
+  /** alias selects by alias. */
+  alias: filter.stringInputZ.exactOptional(),
   /** model selects by model. */
   model: filter.stringInputZ.exactOptional(),
   /** rack selects by rack. */
@@ -115,9 +121,11 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
       "or",
       "not",
       "key",
+      "handle",
       "name",
       "serial",
       "resourceName",
+      "alias",
       "model",
       "rack",
       "groups",
@@ -129,10 +137,12 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
 export const LIST_FIELDS: readonly string[] = [
   "key",
+  "handle",
   "rack",
   "name",
   "serial",
   "resource_name",
+  "alias",
   "model",
   "group",
   "project",

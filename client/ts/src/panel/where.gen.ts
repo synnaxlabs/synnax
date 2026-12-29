@@ -27,8 +27,14 @@ import { user } from "@/user";
  */
 export type Lines = filter.Lines<Panel, Where, "projects" | "owners" | "owned">;
 
-const matcher = /* @__PURE__ */ filter.createMatcher<Panel, Where, "key", keyof Lines>({
+const matcher = /* @__PURE__ */ filter.createMatcher<
+  Panel,
+  Where,
+  "key" | "handle",
+  keyof Lines
+>({
   key: filter.matchesSet,
+  handle: filter.matchesString,
 });
 
 /**
@@ -48,6 +54,8 @@ export const serverComputed: (lines: Lines, where?: Where) => boolean =
 const inputsShape = {
   /** key selects by key. */
   key: filter.setInputZ(keyZ).exactOptional(),
+  /** handle selects by handle. */
+  handle: filter.stringInputZ.exactOptional(),
   /** projects matches the panels in any of the given projects. */
   projects: filter.listInputZ(project.keyZ).exactOptional(),
   /** owners matches the drafts of any of the given users. */
@@ -89,11 +97,17 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
 ): RetrieveInputZ<O> =>
   filter.fieldsInputZ(
     { ...filter.treeInputShape(whereInputZ), ...inputs, ...options },
-    ["and", "or", "not", "key", "projects", "owners", "owned"],
+    ["and", "or", "not", "key", "handle", "projects", "owners", "owned"],
   );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
-export const LIST_FIELDS: readonly string[] = ["key", "name", "project", "owner"];
+export const LIST_FIELDS: readonly string[] = [
+  "key",
+  "handle",
+  "name",
+  "project",
+  "owner",
+];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(
   (record: Panel): Cursor => ({ key: record.key }),
