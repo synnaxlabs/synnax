@@ -435,19 +435,22 @@ const readPartOfToday: DateReader = (cursor, today) => {
 
 /** Applies `move` to every date of `repeat`. The moved dates must stay in order. */
 export const movedRepeat = (repeat: Repeat, move: (span: Span) => Span): Repeat => {
+  // Months differ in length, so the size of one move only finds a place to start.
+  const near = (wall: Wall): Span | null => {
+    const span = repeat.next(wall) ?? repeat.last(wall);
+    return span && repeat.last(wall - (move(span).start - span.start));
+  };
   const next = (wall: Wall): Span | null => {
-    let span = repeat.next(wall);
-    for (let s = span; s != null && move(s).start >= wall; s = repeat.last(s.start - 1))
-      span = s;
+    let span = near(wall);
+    while (span != null && move(span).start >= wall) span = repeat.last(span.start - 1);
     while (span != null && move(span).start < wall) span = repeat.next(span.start + 1);
-    return span == null ? null : move(span);
+    return span && move(span);
   };
   const last = (wall: Wall): Span | null => {
-    let span = repeat.last(wall);
-    for (let s = span; s != null && move(s).start <= wall; s = repeat.next(s.start + 1))
-      span = s;
+    let span = near(wall);
+    while (span != null && move(span).start <= wall) span = repeat.next(span.start + 1);
     while (span != null && move(span).start > wall) span = repeat.last(span.start - 1);
-    return span == null ? null : move(span);
+    return span && move(span);
   };
   return { next, last };
 };

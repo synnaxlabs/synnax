@@ -20,8 +20,8 @@ import {
 import {
   DAY_MS,
   instantOf,
-  spanAt,
   type Span,
+  spanAt,
   startOf,
   startOfClockUnit,
   type Wall,
@@ -56,8 +56,9 @@ export interface Phrase {
 
 export interface PhraseOptions {
   /**
-   * Reads a time with no day, a day of the week, and a date with no year as the last one
-   * that started before now. Without it, a time is today's and the others are to come.
+   * Reads a time with no day, a day of the week, and a date with no year as the last
+   * one that started before now. Without it, a time is today's and the others are to
+   * come.
    */
   past?: boolean;
 }
