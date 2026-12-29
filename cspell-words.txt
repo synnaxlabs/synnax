@@ -444,6 +444,7 @@ hotfires
 hotspot
 hotspots
 hresult
+hstring
 htmls
 httpapi
 httprequest
@@ -837,6 +838,7 @@ sddl
 secrettestutil
 secretversions
 sectestutil
+SECUREBITS
 securitycert
 sedosaur
 seldon

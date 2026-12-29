@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -27,6 +28,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
@@ -770,6 +774,30 @@ var _ = Describe("Service", func() {
 			Expect(usage.TimeRanges).To(Equal(
 				[]telem.Size{all.Size + usage.Clocks.Size, 0},
 			))
+		})
+	})
+
+	Describe("DiskSpace", func() {
+		It("Should return the space of the disk of the samples", func(ctx SpecContext) {
+			store := DeferClose(storagetestutil.OpenLayer(
+				GinkgoT().Context(),
+				storagetestutil.OnDisk(10*telem.Gigabyte, 4*telem.Gigabyte),
+			))
+			node := testutil.NewNode(
+				ctx,
+				distribution.LayerConfig{Storage: store.Layer},
+			)
+			l := MustOpenContext(layer.Open(ctx, node))
+			Expect(MustBeOK(l.Framer.DiskSpace())).To(Equal(storage.DiskSpace{
+				Size:    10 * telem.Gigabyte,
+				Free:    4 * telem.Gigabyte,
+				Reserve: 500 * telem.Megabyte,
+			}))
+		})
+
+		It("Should know no disk for samples in memory", func() {
+			_, ok := framerSvc.DiskSpace()
+			Expect(ok).To(BeFalse())
 		})
 	})
 })

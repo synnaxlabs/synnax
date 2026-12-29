@@ -15,9 +15,11 @@ mod copy;
 mod export;
 #[cfg(windows)]
 mod frame;
+mod network;
 mod panel;
 mod release;
 mod service;
+mod settings;
 mod setup;
 mod snapshot;
 mod tray;
@@ -92,6 +94,9 @@ fn open(background: bool) {
             question,
             save_certificate,
             open_console,
+            networks,
+            show_data,
+            show_settings,
             open_window,
             close_panel,
             resize_panel,
@@ -293,6 +298,22 @@ fn save_certificate(
 #[tauri::command(async)]
 fn open_console(watcher: State<'_, Watcher>) -> Result<(), String> {
     watcher.open_console()
+}
+
+/// Returns the networks that this computer is on.
+#[tauri::command(async)]
+fn networks() -> Result<Vec<network::Entry>, String> {
+    network::read().map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn show_data(watcher: State<'_, Watcher>) -> Result<(), String> {
+    watcher.show_data()
+}
+
+#[tauri::command(async)]
+fn show_settings(watcher: State<'_, Watcher>) -> Result<(), String> {
+    watcher.show_settings()
 }
 
 // Windows blocks forever when a command that is not async makes a window.

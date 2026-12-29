@@ -67,8 +67,8 @@ func (w Writer) setStatus(ctx context.Context, d Device) error {
 // Create stores d and writes a pending status when it has none. An existing status
 // takes the name and rack of d. A device with a nil key gets a new one. It returns a
 // validation error when d is invalid, its key exists, its name is taken, or its rack
-// does not exist. After the transaction commits,
-// Create broadcasts a create action that carries the stored device.
+// does not exist. After the transaction commits, Create broadcasts a create action that
+// carries the stored device.
 func (w Writer) Create(ctx context.Context, d *Device) error {
 	if err := d.Validate(); err != nil {
 		return err

@@ -73,8 +73,22 @@ export const Fill = ({
   />
 );
 
+export interface OverProps {
+  layout: Layout;
+  view: View;
+}
+
+/** Lights up the time of the bar under the pointer. */
+export const Over = ({ layout, view }: OverProps): ReactElement => (
+  <Block
+    layout={layout}
+    extent={extentOf(layout, view)}
+    className={CSS.BE(B, "over")}
+  />
+);
+
 export interface BarsProps {
-  timeline: TimelineState;
+  timeline: Pick<TimelineState, "layout" | "bars" | "most">;
   color: string;
   /** @returns the sizes where the part of the bar to draw starts and ends. */
   partOf: (bar: Bar) => [from: number, to: number];

@@ -76,16 +76,13 @@ start the task.
   </Fragment>
   <Fragment slot="python">
 
-When you configure the task, the Core creates each channel that an entry leaves out. To
-choose the name of a channel, create it first.
+When you configure the task, the Core creates a channel for each entry that has no
+`channel`. To choose its name, set `name` on the entry.
 
 ```python
-import synnax as sy
 from synnax import labjack
 
 dev = client.labjack.devices.retrieve(name="T7-8422")
-pressure = client.channels.create(name="lj1_AIN0", data_type=sy.DataType.FLOAT32)
-switch = client.channels.create(name="lj1_DIO4", data_type=sy.DataType.UINT8)
 
 task = labjack.ReadTask(
     name="Test stand inputs",
@@ -93,8 +90,8 @@ task = labjack.ReadTask(
     sample_rate=1000,
     stream_rate=25,
     channels=[
-        labjack.AnalogReadChannel(port="AIN0", channel=pressure.key),
-        labjack.DigitalReadChannel(port="DIO4", channel=switch.key),
+        labjack.AnalogReadChannel(port="AIN0", name="tank_pressure"),
+        labjack.DigitalReadChannel(port="DIO4"),
     ],
 )
 client.tasks.configure(task)
@@ -102,24 +99,19 @@ task.start()
 ```
 
 For a thermocouple on a T7 or a T8, use
-`labjack.ThermocoupleReadChannel(port="AIN2", thermocouple_type="K", units="C", channel=...)`.
+`labjack.ThermocoupleReadChannel(port="AIN2", thermocouple_type="K", units="C")`.
 
   </Fragment>
   <Fragment slot="typescript">
 
-When you configure the task, the Core creates each channel that an entry leaves out. To
-choose the name of a channel, create it first.
+When you configure the task, the Core creates a channel for each entry that has no
+`channel`. To choose its name, set `name` on the entry.
 
 ```typescript
 import { labjack } from "@synnaxlabs/client";
 
 const dev = await client.labjack.devices.retrieve({ name: "T7-8422" });
-const pressure = await client.channels.create({
-  name: "lj1_AIN0",
-  dataType: "float32",
-});
-
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Test stand inputs",
   rack: dev.rack,
   type: "labjack_read",
@@ -127,7 +119,7 @@ const task = await client.tasks.create({
     device: dev.key,
     sampleRate: 1000,
     streamRate: 25,
-    channels: [{ type: "analog", port: "AIN0", channel: pressure.key }],
+    channels: [{ type: "analog", port: "AIN0", name: "tank_pressure" }],
   }),
 });
 await task.start();

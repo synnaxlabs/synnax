@@ -411,6 +411,19 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannel(ctx, key).DataType).To(Equal(telem.Int16T))
 		})
 
+		It("Should not change the data type of a channel for a disabled entry", func(
+			ctx SpecContext,
+		) {
+			key := createChannel(ctx, channel.Channel{DataType: telem.Uint8T}).Key()
+			t := readTask(
+				dev,
+				digital("a", "DIO4", entry{"channel": key}),
+				analog("b", "AIN0", entry{"channel": key, "disabled": true}),
+			)
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(retrieveChannel(ctx, key).DataType).To(Equal(telem.Uint8T))
+		})
+
 		It("Should keep the data type of a channel that holds numbers", func(
 			ctx SpecContext,
 		) {
@@ -696,6 +709,14 @@ var _ = Describe("Service", func() {
 			Expect(create(ctx, &t)).To(Succeed())
 			Expect(retrieveChannel(ctx, keyAt(t, "a", "raw", "channel")).Name).
 				To(Equal(id + "_tank_raw"))
+		})
+
+		It("Should make a virtual raw channel for a virtual channel", func(
+			ctx SpecContext,
+		) {
+			t := deploy(ctx, createChannel(ctx, channel.Channel{Virtual: true}))
+			Expect(retrieveChannel(ctx, keyAt(t, "a", "raw", "channel")).Virtual).
+				To(BeTrue())
 		})
 
 		It("Should save the readings of an integer channel with their fraction", func(

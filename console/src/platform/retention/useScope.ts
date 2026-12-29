@@ -7,29 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { channel, retention } from "@synnaxlabs/client";
+
 import {
-  type channel,
-  type group,
-  project,
-  resource,
-  type retention,
-} from "@synnaxlabs/client";
-import { Channel, Group, Project, Retention } from "@synnaxlabs/pluto";
-
-/** What a rule is for. A null ID is every channel in the Core. */
-export interface Target {
-  id: resource.ID | null;
-  name: string;
-}
-
-/** The target of the rule of the whole Core. */
-export const ALL_CHANNELS: Target = { id: null, name: "All channels" };
-
-/** A rule with the name of what it is for. */
-export interface NamedRule {
-  rule: retention.Rule;
-  name: string;
-}
+  hash,
+  type NamedRule,
+  nameOf,
+  type Target,
+  type Tree,
+  useTree,
+} from "@/platform/retention/tree";
 
 /** What the rule of a target would apply to, and the rules around it. */
 export interface Scope {
@@ -42,72 +29,26 @@ export interface Scope {
   inside: string[];
 }
 
-const CORE = "core";
-
-const hash = (id?: resource.ID | null): string =>
-  id == null ? CORE : resource.idToString(id);
-
-const createScope = (
-  target: Target,
-  rules: readonly retention.Rule[],
-  channels: readonly channel.Channel[],
-  folders: readonly group.Group[],
-  projects: readonly project.Project[],
-): Scope => {
-  const parents = new Map<string, string>();
-  const names = new Map([[CORE, ALL_CHANNELS.name]]);
-  projects.forEach(({ key, name }) => names.set(hash(project.resourceID(key)), name));
-  folders.forEach(({ key, name, parent }) => {
-    const id = hash({ type: "group", key });
-    names.set(id, name);
-    parents.set(id, hash(parent));
-  });
-  channels.forEach((ch) => {
-    const id = hash({ type: "channel", key: ch.key.toString() });
-    names.set(id, ch.name);
-    let parent = CORE;
-    if (ch.group != null) parent = hash({ type: "group", key: ch.group });
-    else if (ch.project != null) parent = hash(project.resourceID(ch.project));
-    parents.set(id, parent);
-  });
+const createScope = (target: Target, tree: Tree): Scope => {
+  const { channels, nodes, rules, climb } = tree;
   const mine = hash(target.id);
-  const byTarget = new Map(rules.map((rule) => [hash(rule.target), rule]));
-  /** @returns the first of the item and of what holds it, near to far, that passes. */
-  const climb = (from: string, test: (id: string) => boolean): string | undefined => {
-    // An old Core could store folders that hold each other. The rule of the whole Core
-    // is then the next one up.
-    const passed = new Set<string>();
-    let at = from;
-    while (!test(at)) {
-      if (at === CORE) return undefined;
-      passed.add(at);
-      const next = parents.get(at) ?? CORE;
-      at = passed.has(next) ? CORE : next;
-    }
-    return at;
-  };
-  const scope: Scope = { channels: [], own: byTarget.get(mine), inside: [] };
+  const scope: Scope = { channels: [], own: rules.get(mine), inside: [] };
   channels.forEach(({ key }) => {
     const id = hash({ type: "channel", key: key.toString() });
-    if (climb(id, (at) => at === mine || byTarget.has(at)) === mine)
+    if (climb(id, (at) => at === mine || rules.has(at)) === mine)
       scope.channels.push(key);
   });
-  const above = climb(mine, (at) => at !== mine && byTarget.has(at));
+  const above = climb(mine, (at) => at !== mine && rules.has(at));
   if (above != null)
-    scope.above = { rule: byTarget.get(above)!, name: names.get(above) ?? "" };
-  byTarget.forEach((_, id) => {
-    const name = names.get(id);
+    scope.above = { rule: rules.get(above)!, name: nameOf(tree, above) };
+  rules.forEach((_, id) => {
+    const node = nodes.get(id);
     // A virtual channel can have a rule, but it holds no data for a rule to delete.
-    if (name == null || id === mine) return;
-    if (climb(id, (at) => at === mine) != null) scope.inside.push(name);
+    if (node == null || id === mine) return;
+    if (climb(id, (at) => at === mine) != null) scope.inside.push(node.name);
   });
   return scope;
 };
-
-const EVERY_RULE: retention.RetrieveMultipleParams = {};
-const STORED: Channel.ListQuery = { where: { virtual: false } };
-const FOLDERS: group.RetrieveMultipleParams = { where: { scope: { eq: "channel" } } };
-const EVERY_PROJECT: project.RetrieveMultipleParams = {};
 
 export interface ScopeResult {
   /** Absent until everything around the target loads. */
@@ -117,17 +58,6 @@ export interface ScopeResult {
 
 /** Reads what the rule of the target applies to, and follows each change to it. */
 export const useScope = (target: Target): ScopeResult => {
-  const rules = Retention.useResultList(EVERY_RULE);
-  const channels = Channel.useResultList(STORED);
-  const folders = Group.useResultList(FOLDERS);
-  const projects = Project.useResultList(EVERY_PROJECT);
-  if (rules.variant === "error") return { error: rules.status.details.error };
-  if (channels.variant === "error") return { error: channels.status.details.error };
-  if (folders.variant === "error") return { error: folders.status.details.error };
-  if (projects.variant === "error") return { error: projects.status.details.error };
-  if (rules.data == null || channels.data == null) return {};
-  if (folders.data == null || projects.data == null) return {};
-  return {
-    scope: createScope(target, rules.data, channels.data, folders.data, projects.data),
-  };
+  const { tree, error } = useTree();
+  return { scope: tree == null ? undefined : createScope(target, tree), error };
 };

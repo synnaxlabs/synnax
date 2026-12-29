@@ -347,6 +347,25 @@ var _ = Describe("Service", func() {
 			}))
 		})
 
+		It("Should switch off the raw readings of a disabled input", func(
+			ctx SpecContext,
+		) {
+			input := func(kind, key, port string) map[string]any {
+				return map[string]any{
+					"type": kind, "key": key, "port": port, "disabled": true,
+					"raw": map[string]any{"channel": 0},
+				}
+			}
+			found := MustSucceed(slots(
+				ctx, svc.Read, stand,
+				input("analog", "a", "AIN0"), input("thermocouple", "b", "AIN2"),
+			))
+			Expect(found).To(HaveLen(4))
+			Expect(found).To(HaveEach(HaveField("Disabled", BeTrue())))
+			Expect(found[1].RawOf).To(BeTrue())
+			Expect(found[3].RawOf).To(BeTrue())
+		})
+
 		It("Should return the command and the state of each output", func(
 			ctx SpecContext,
 		) {
