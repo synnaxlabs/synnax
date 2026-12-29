@@ -348,12 +348,11 @@ resets the trust.
 - **Wiring lives in the task**: A task entry names the device, the port or the address,
   how to sample it, and the path of its channel. It is the only link between a port and
   a channel. A device still keeps a map of the channels of its last deployed tasks. The
-  build of RFC 0120 Phase 54 removes that map (§6.11), and until then the file of the
-  device leaves it out.
+  file of the device leaves that map out.
 - **RTSP cameras**: The read task of a camera names a stream and no channel
   (`schemas/synnax/rtsp.oracle:26`), so the file of the camera holds the channel of each
-  stream, with the key of the binding. The same build gives the task a channel, and the
-  channels then leave the file of the camera too.
+  stream, with the key of the binding. Once the task names a channel, the channels leave
+  the file of the camera too.
 - **Missing channels**: An apply refuses a path that no channel file and no record
   defines, and the error names the path (stored-data principle 11.3). Once RFC 0120
   Phase 54 lands, the apply creates the channel at that path instead, so that a person
@@ -695,9 +694,9 @@ a tree from the last stable release.
 11. **Wiring in the task**: A task entry already names the device, the port, and the
     scaling of a channel, so a map on the device would be a second copy of the link. RFC
     0081 put such port maps on typed devices, and CODESYS keeps I/O mapping on the
-    device. This decision changes RFC 0120, whose §4.9 item 3 and ownership table give
-    the link to the device: Phase 54 there writes the channel into the task instead. The
-    cost: a reviewer opens the files of the tasks to see what uses a port.
+    device. RFC 0120 §4.9 item 3 and its ownership table still give the link to the
+    device. SY-8556 amends them, with the build of Phase 54 there. The cost: a reviewer
+    opens the files of the tasks to see what uses a port.
 12. **Device names unique in a project's path space**: Names unique across the whole
     Core would force every stand to rename identical hardware. The cost: a search of the
     whole Core must show the project.
