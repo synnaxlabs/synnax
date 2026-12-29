@@ -10,12 +10,14 @@
 package link_test
 
 import (
+	"bufio"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	cryptotls "crypto/tls"
 	"crypto/x509"
+	"encoding/binary"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -23,6 +25,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,6 +35,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
@@ -42,6 +47,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
@@ -389,6 +395,49 @@ func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {
 	if err := c.link.Accept(w, r, c.user); err != nil {
 		c.refuse(w, err)
 	}
+}
+
+// visit opens a connection to c that only returns beats, so c cannot end it at once. It
+// returns what closes when c says goodbye over it.
+func (c *runningCore) visit(ctx context.Context, query string) <-chan struct{} {
+	GinkgoHelper()
+	line := MustOpen((&net.Dialer{}).DialContext(
+		ctx, "tcp", c.server.Listener.Addr().String(),
+	))
+	req := MustSucceed(http.NewRequestWithContext(
+		ctx, http.MethodGet, c.server.URL+"/api/v1/link/connect"+query, http.NoBody,
+	))
+	req.Header.Set("Authorization", "Bearer "+*c.token.Load())
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "synnax-link")
+	Expect(req.Write(line)).To(Succeed())
+	from := bufio.NewReader(line)
+	answer := textproto.NewReader(from)
+	Expect(answer.ReadLine()).To(Equal("HTTP/1.1 101 Switching Protocols"))
+	MustSucceed(answer.ReadMIMEHeader())
+	goodbye := make(chan struct{})
+	go func() {
+		head := make([]byte, 5)
+		for {
+			if _, err := io.ReadFull(from, head); err != nil {
+				return
+			}
+			content := make([]byte, binary.BigEndian.Uint32(head[1:]))
+			if _, err := io.ReadFull(from, content); err != nil {
+				return
+			}
+			switch head[0] {
+			case 1:
+				head[0] = 2
+				if _, err := line.Write(slices.Concat(head, content)); err != nil {
+					return
+				}
+			case 3:
+				close(goodbye)
+			}
+		}
+	}()
+	return goodbye
 }
 
 // keep keeps the links of c connected until the spec ends.
@@ -1242,7 +1291,7 @@ var _ = Describe("Connections", func() {
 				},
 				Equal(
 					"The port of Core A does not use TLS. Check the port, or set this "+
-						"link to plain TCP.",
+						"link to plain text.",
 				),
 			),
 			Entry("when the other Core refuses the version of TLS",
@@ -1530,6 +1579,38 @@ var _ = Describe("Connections", func() {
 			},
 			Entry("while the Core is off", true),
 			Entry("while the Core shuts down and still opens connections", false),
+		)
+
+		DescribeTable("Should say goodbye while the last connection is on its way out",
+			func(ctx SpecContext, query string) {
+				a.keepAnswering(ctx)
+				goodbye := a.visit(ctx, "")
+				a.visit(ctx, "?serve=true")
+				left := make(chan struct{})
+				go func() {
+					defer close(left)
+					a.link.Leave()
+				}()
+				Eventually(goodbye).Should(BeClosed())
+				next := MustSucceed(conn.Dial(ctx, conn.DialConfig{
+					Address: a.server.Listener.Addr().String(),
+					URL:     "/api/v1/link/connect" + query,
+					Header: http.Header{
+						"Authorization": {"Bearer " + *a.token.Load()},
+					},
+					Errors: errors.NewCodec(validate.ErrorProvider()),
+				}))
+				ended := make(chan error, 1)
+				go func() {
+					ended <- conn.NewCaller(alamos.Instrumentation{}).
+						Use(next, func() error { return nil })
+				}()
+				Eventually(ended).WithTimeout(10 * time.Second).
+					Should(Receive(MatchError(conn.ErrShutDown)))
+				Eventually(left).Should(BeClosed())
+			},
+			Entry("to a Core that calls this one", ""),
+			Entry("to a Core that this one calls", "?serve=true"),
 		)
 
 		It("Should show the new name of a link while the Core is off", func(
