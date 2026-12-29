@@ -76,8 +76,7 @@ export const Outcome = ({
   // sizes of the ranges do not.
   const share = goes.isZero ? 1 : Math.min(1, size.valueOf() / goes.valueOf());
   const later = `data is deleted when it gets older than ${nameKeep(keep)}.`;
-  let when = "in the next 24 hours";
-  if (starts != null) when = nameStart(starts, now);
+  const when = starts == null ? "in the next 24 hours" : nameStart(starts, now);
   const lost = math.sum(losses.map(({ size }) => size.valueOf()));
   return (
     <SavedData.Outcome>
