@@ -26,7 +26,6 @@ import {
   newStoredChannel,
 } from "@synnaxlabs/client/testutil";
 import { HTTPStatusError, RequestTooLarge } from "@synnaxlabs/freighter";
-import { TimeStamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";

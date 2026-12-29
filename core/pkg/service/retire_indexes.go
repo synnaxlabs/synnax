@@ -164,14 +164,20 @@ func (p *retirePass) exec(
 	retiring channel.Keys,
 	stored []cesium.StoredKey,
 ) error {
-	_, effects, err := p.channels.PlanDelete(ctx, p.tx, retiring)
+	var effects gorp.DeleteEffects
+	// A plan names one index per record that refuses, and a task can write several.
+	for planned := -1; planned != len(retiring); {
+		planned = len(retiring)
+		var err error
+		if _, effects, err = p.channels.PlanDelete(ctx, p.tx, retiring); err != nil {
+			return err
+		}
+		if retiring, err = p.refused(retiring, effects.Restricts); err != nil {
+			return err
+		}
+	}
+	err := p.stay(ctx, retiring, stored)
 	if err != nil {
-		return err
-	}
-	if retiring, err = p.refused(retiring, effects.Restricts); err != nil {
-		return err
-	}
-	if err = p.stay(ctx, retiring, stored); err != nil {
 		return err
 	}
 	// The plots go first: a plot against an index needs no calculated channel, and the

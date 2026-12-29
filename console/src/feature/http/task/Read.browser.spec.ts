@@ -12,7 +12,6 @@ import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
-import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { DataType, type http as xhttp, type payload, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
@@ -36,7 +35,6 @@ import {
   answerNextCommand,
   awaitEditableForm,
   awaitTare,
-  clickDeploy,
   clickListButton,
   deployAndAwaitTask,
   expectRedeployTooltip,

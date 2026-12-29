@@ -161,7 +161,8 @@ func MigrateJSONMatch(ctx context.Context, old v0.JSONMatch) (JSONMatch, error) 
 
 // LiftReadMessage lifts old, the read of a message that v0.LiftMessage lifted with
 // found, to v1, with off as its disabled bindings. The field of a channel that found
-// marks as removed binds no channel, and one of off gets no binding.
+// marks as removed binds no channel, and one of off gets no binding. Nor does a field of
+// off with an index channel, which would keep the update from removing the index.
 func LiftReadMessage(
 	ctx context.Context,
 	old v0.ReadMessage,
@@ -179,7 +180,7 @@ func LiftReadMessage(
 		return ReadMessage{}, err
 	}
 	for _, b := range off {
-		if found[b.Channel].Removed {
+		if ch := found[b.Channel]; ch.Removed || ch.Index {
 			continue
 		}
 		read.DisabledBindings = append(

@@ -483,20 +483,22 @@ var _ = Describe("LiftReadMessage", func() {
 		Expect(m.Bindings).To(Equal([]v1.ReadBinding{{Field: value, Channel: 4}}))
 	})
 
-	It("Should keep the bindings of the disabled fields but not of a removed channel",
-		func(ctx SpecContext) {
+	DescribeTable("Should keep the bindings of the disabled fields, with no binding for",
+		func(ctx SpecContext, gone v0.Channel) {
 			value, spare, index := uuid.New(), uuid.New(), uuid.New()
 			m := MustSucceed(v1.LiftReadMessage(ctx, v0.ReadMessage{
 				Message:  uuid.New(),
 				Bindings: []v0.ReadBinding{{Field: value, Channel: 4}},
 			}, []v0.ReadBinding{
 				{Field: spare, Channel: 5}, {Field: index, Channel: 3},
-			}, map[channel.Key]v0.Channel{3: {Removed: true}}))
+			}, map[channel.Key]v0.Channel{3: gone}))
 			Expect(m.Bindings).To(Equal([]v1.ReadBinding{{Field: value, Channel: 4}}))
 			Expect(m.DisabledBindings).To(Equal([]v1.ReadBinding{
 				{Field: spare, Channel: 5},
 			}))
 		},
+		Entry("a removed channel", v0.Channel{Removed: true}),
+		Entry("an index channel", v0.Channel{Index: true, IndexKey: 3}),
 	)
 })
 
