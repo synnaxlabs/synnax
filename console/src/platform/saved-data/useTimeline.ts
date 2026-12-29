@@ -130,15 +130,15 @@ export const useTimeline = ({
   useEffect(() => () => cancelAnimationFrame(motion.current), []);
 
   const homeKey = keyOf(home);
-  const lastHome = useRef(homeKey);
+  // State, so that a hold lands in the same render as the new home. With a ref, an
+  // effect of the render before it could undo the hold.
+  const [lastHome, setLastHome] = useState(homeKey);
   useEffect(() => {
-    if (lastHome.current === homeKey) return;
-    lastHome.current = homeKey;
+    if (lastHome === homeKey) return;
+    setLastHome(homeKey);
     zoomTo(home);
   });
-  const hold = (): void => {
-    lastHome.current = keyOf(all);
-  };
+  const hold = (): void => setLastHome(keyOf(all));
 
   const wheelRef = useSyncedRef((e: WheelEvent, el: HTMLDivElement) => {
     e.preventDefault();
