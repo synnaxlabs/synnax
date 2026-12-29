@@ -537,7 +537,11 @@ func generateRequestFile(
 ) ([]byte, error) {
 	target, _, ok := resolution.Dealias(where.Filter.Target, req.Resolutions)
 	if !ok {
-		return nil, failf(where, "unknown target %s", where.Filter.Target.Name)
+		return nil, errors.Newf(
+			"filter %s: unknown target %s",
+			where.QualifiedName,
+			where.Filter.Target.Name,
+		)
 	}
 	pkg := naming.DerivePackageName(requestPath)
 	data := requestData{Manager: imports.NewManager(), Package: pkg}
