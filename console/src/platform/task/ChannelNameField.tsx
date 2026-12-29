@@ -28,6 +28,8 @@ import { useIsPreview } from "@/platform/task/useIsPreview";
 export interface ChannelNameFieldProps {
   /** The channel the name belongs to, or 0 before deploying creates it. */
   channel: channel.Key;
+  /** Labels the field. Defaults to "Channel". */
+  label?: string;
   /**
    * Holds the name deploying the task gives the channel it creates. Without it, the
    * channel takes the default name, which the field shows read only.
@@ -58,20 +60,22 @@ export interface ChannelNameFieldProps {
  */
 export const ChannelNameField = ({
   channel: key,
+  label = "Channel",
   defaultName = "",
   skipped = false,
   ...rest
 }: ChannelNameFieldProps): ReactElement =>
   key === 0 ? (
-    <Unbound {...rest} defaultName={defaultName} skipped={skipped} />
+    <Unbound {...rest} label={label} defaultName={defaultName} skipped={skipped} />
   ) : (
-    <Bound {...rest} channel={key} defaultName={defaultName} skipped={skipped} />
+    <Bound {...rest} label={label} channel={key} defaultName={defaultName} skipped={skipped} />
   );
 
 interface StoredProps extends Omit<
   ChannelNameFieldProps,
-  "channel" | "defaultName" | "skipped"
+  "channel" | "label" | "defaultName" | "skipped"
 > {
+  label: string;
   defaultName: string;
   skipped: boolean;
   startContent?: ReactNode;
@@ -79,6 +83,7 @@ interface StoredProps extends Omit<
 }
 
 const Stored = ({
+  label,
   namePath,
   name,
   onNameChange,
@@ -88,6 +93,7 @@ const Stored = ({
 }: StoredProps) =>
   onNameChange != null ? (
     <Named
+      label={label}
       name={name ?? ""}
       onNameChange={onNameChange}
       defaultName={defaultName}
@@ -95,7 +101,7 @@ const Stored = ({
       helpText={helpText}
     />
   ) : namePath == null ? (
-    <Input.Item label="Channel" padHelpText={false}>
+    <Input.Item label={label} padHelpText={false}>
       <Input.Text
         value={defaultName}
         onChange={NO_CHANGE}
@@ -106,7 +112,7 @@ const Stored = ({
   ) : (
     <Form.TextField
       path={namePath}
-      label="Channel"
+      label={label}
       padHelpText={false}
       {...(helpText != null && { helpText })}
       inputProps={{
@@ -117,6 +123,7 @@ const Stored = ({
   );
 
 interface NamedProps {
+  label: string;
   name: string;
   onNameChange: (name: string) => void;
   defaultName: string;
@@ -125,6 +132,7 @@ interface NamedProps {
 }
 
 const Named = ({
+  label,
   name,
   onNameChange,
   defaultName,
@@ -132,7 +140,7 @@ const Named = ({
   helpText,
 }: NamedProps) => (
   <Input.Item
-    label="Channel"
+    label={label}
     padHelpText={false}
     {...(helpText != null && { helpText })}
   >
@@ -216,7 +224,7 @@ const Bound = ({ channel: key, ...rest }: BoundProps) => {
       void plan({ change: impact.renameChannel(key, next), names: [name] });
   };
   return (
-    <Input.Item label="Channel" padHelpText={false}>
+    <Input.Item label={rest.label} padHelpText={false}>
       <Input.Text
         value={name}
         onChange={handleChange}

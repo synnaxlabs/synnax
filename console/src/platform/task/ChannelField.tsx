@@ -30,8 +30,11 @@ const NEW: channel.Key = 0;
 export interface ChannelPaths {
   /** Holds the key of the channel, or 0 before deploying creates it. */
   path: deep.Target<channel.Key>;
-  /** Holds the name that deploying gives a new channel. */
-  namePath: deep.Target<string | undefined>;
+  /**
+   * Holds the name that deploying gives a new channel. Without it, a new channel takes
+   * its default name.
+   */
+  namePath?: deep.Target<string | undefined>;
   /** Where an input saves its raw readings, which belong to the channel. */
   rawPath?: deep.Target<scale.RawReadings | undefined>;
 }
@@ -64,7 +67,10 @@ export const ChannelSelect = ({
     // One edit, so an undo brings back the channel with its raw readings.
     batch(() => {
       set(path, next);
-      if (primitive.isNonZero(get(namePath, { optional: true })?.value))
+      if (
+        namePath != null &&
+        primitive.isNonZero(get(namePath, { optional: true })?.value)
+      )
         set(namePath, "");
       if (rawPath != null && get(rawPath, { optional: true })?.value != null)
         set(rawPath, { channel: NEW });
@@ -114,25 +120,49 @@ export const ChannelSelect = ({
 export interface ChannelFieldProps extends ChannelPaths {
   /** The name of a new channel that the user does not name, if no channel has it. */
   defaultName: string;
+  /** Deploying the task does not create the channel, because it is disabled. */
+  skipped?: boolean;
 }
 
-/** The channel of an input or an output, with the name of a new one below it. */
+/**
+ * The channel of an input or an output, with the name of a new one below it. Without a
+ * namePath, the name shows below every channel, and renames one that exists.
+ */
 export const ChannelField = ({
   defaultName,
-  ...paths
+  skipped,
+  namePath,
+  ...rest
 }: ChannelFieldProps): ReactElement => {
-  const isNew = Form.useFieldValue(paths.path) === NEW;
+  const value = Form.useFieldValue(rest.path);
+  const planned = useChannelSlot(rest.path)?.name;
+  const paths = { ...rest, namePath };
   return (
     <>
       <Form.Field path={paths.path} label="Channel" padHelpText={false}>
         {({ preview }) => <ChannelSelect {...paths} preview={preview} full="x" />}
       </Form.Field>
-      {isNew && <NameField {...paths} defaultName={defaultName} />}
+      {namePath == null ? (
+        <ChannelNameField
+          label="Name"
+          channel={value}
+          defaultName={primitive.isNonZero(planned) ? planned : defaultName}
+          skipped={skipped}
+        />
+      ) : (
+        value === NEW && (
+          <NameField path={rest.path} namePath={namePath} defaultName={defaultName} />
+        )
+      )}
     </>
   );
 };
 
-const NameField = ({ path, namePath, defaultName }: ChannelFieldProps) => {
+interface NameFieldProps extends Pick<ChannelFieldProps, "path" | "defaultName"> {
+  namePath: deep.Target<string | undefined>;
+}
+
+const NameField = ({ path, namePath, defaultName }: NameFieldProps) => {
   const name = Form.useFieldValue(namePath, { optional: true }) ?? "";
   const planned = usePlannedChannelName(path, name === "" ? defaultName : name);
   const numbered = name !== "" && planned !== name;

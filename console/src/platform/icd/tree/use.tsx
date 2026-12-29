@@ -24,7 +24,6 @@ import type {
 } from "react";
 
 import { MessageLabel, ReadCheckbox } from "@/platform/icd/Bindings";
-import { keptChannels, newChannelName } from "@/platform/icd/configure";
 import { MessageMark } from "@/platform/icd/Details";
 import { copyName } from "@/platform/icd/fieldNames";
 import { createMessageField } from "@/platform/icd/Fields";
@@ -35,7 +34,6 @@ import {
   useFormats,
 } from "@/platform/icd/Formats";
 import { createPayload, createSiblingPayload } from "@/platform/icd/payload";
-import { usePlan } from "@/platform/icd/Plans";
 import {
   type Field,
   fieldsPath,
@@ -44,6 +42,9 @@ import {
   type ReadSource,
   type TreeField,
   treeFieldOf,
+  unbindMessage,
+  withoutField,
+  withRead,
   withTime,
 } from "@/platform/icd/read";
 import { removeMade } from "@/platform/icd/sources";
@@ -82,14 +83,11 @@ const setRead = (
   on: boolean,
   bindingOf: () => icd.ReadBinding,
 ): void => {
-  const bindings = path.messages[read].bindings;
-  const value = ctx.get(bindings).value;
-  const bound = value.some(({ field: key }) => key === field.key);
-  if (bound === on || (on && !field.readable)) return;
-  ctx.set(
-    bindings,
-    on ? [...value, bindingOf()] : value.filter(({ field: k }) => k !== field.key),
-  );
+  if (on && !field.readable) return;
+  const message = path.messages[read];
+  const value = ctx.get(message).value;
+  const next = withRead(value, field.key, on, bindingOf);
+  if (next !== value) ctx.set(message, next);
 };
 
 interface Index {
@@ -209,21 +207,13 @@ const FieldItem = ({
   const bindingsPath = path.messages[read].bindings;
   const bindings = Form.useFieldValue(bindingsPath);
   const sourceOff = Form.useFieldValue(path.disabled);
-  const plan = usePlan(path, read);
   const i = bindings.findIndex(({ field: key }) => key === field.key);
-  const replaced =
-    i >= 0 &&
-    bindings[i].channel !== 0 &&
-    plan != null &&
-    newChannelName(plan, field.key) != null;
   return (
     <Task.Views.TreeFieldItem
       {...props}
       label={field.name}
       emptyLabel="Unnamed field"
       channel={i < 0 ? null : bindingsPath[i].channel}
-      replaced={replaced}
-      stored={plan == null ? 0 : (keptChannels(plan)[field.key] ?? 0)}
       off={i < 0}
       skipped={i < 0 || sourceOff}
     >
@@ -428,7 +418,7 @@ export const use = <
     made.current.add(message.key);
     ctx.set(path.messages, [
       ...source.messages,
-      { message: message.key, bindings: [] },
+      { message: message.key, bindings: [], disabledBindings: [] },
     ]);
     const shown = [...source.messages.map((m) => m.message), message.key];
     onExpand((prev) =>
@@ -465,7 +455,7 @@ export const use = <
     });
     ctx.batch(() => {
       ctx.set(path.icd, icdKey);
-      ctx.set(path.messages, [{ message: message.key, bindings: [] }]);
+      ctx.set(path.messages, [{ message: message.key, bindings: [], disabledBindings: [] }]);
       for (const field of readable) read(sourceKey, 0, treeFieldOf(field), true, field);
       if (time != null)
         ctx.set(path.messages[0], withTime(ctx.get(path.messages[0]).value, time.key));
@@ -527,13 +517,8 @@ export const use = <
         formatOf(formats, icdKey).remove(fieldsPath(message)[field.key]);
         for (const s of all())
           sourceOf(s)?.messages.forEach((m, i) => {
-            if (m.message !== message) return;
-            if (m.time === field.key)
-              ctx.set(pathOf(s.key).messages[i], {
-                message: m.message,
-                bindings: m.bindings.filter((b) => b.field !== field.key),
-              });
-            else read(s.key, i, field, false);
+            if (m.message === message)
+              ctx.set(pathOf(s.key).messages[i], withoutField(m, field.key));
           });
       }
     });
@@ -593,10 +578,7 @@ export const use = <
           { ...ctx.get(deep.widen<S[]>(list)[source]).value, key },
           source,
         );
-        const messages = ctx.get(pathOf(source).messages).value.map((m) => ({
-          ...m,
-          bindings: m.bindings.map(Task.unbindRead),
-        }));
+        const messages = ctx.get(pathOf(source).messages).value.map(unbindMessage);
         ctx.set(pathOf(key).messages, messages);
         copies.push({ key, messages });
       }

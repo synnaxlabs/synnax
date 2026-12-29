@@ -12,7 +12,7 @@ import { ICD } from "@synnaxlabs/pluto";
 import { array, DataType, type deep, map, type record, unique } from "@synnaxlabs/x";
 
 import { converts } from "@/platform/icd/dataType";
-import type { Task } from "@/platform/task";
+import { Task } from "@/platform/task";
 
 /** A source of a read task, such as a topic or a record, that reads ICD messages. */
 export interface ReadSource {
@@ -174,6 +174,47 @@ export const scalesOf = (sources: Pick<ReadSource, "messages">[]): scale.Key[] =
   );
 
 /**
+ * @returns read with the field switched on or off. A field that is off keeps its
+ * binding, so it has the same channel when it is on again.
+ * @param create - Makes the binding of a field that read never bound.
+ */
+export const withRead = (
+  read: icd.ReadMessage,
+  field: icd.FieldKey,
+  on: boolean,
+  create: () => icd.ReadBinding,
+): icd.ReadMessage => {
+  const { bindings, disabledBindings } = read;
+  const isField = (b: icd.ReadBinding): boolean => b.field === field;
+  if (bindings.some(isField) === on) return read;
+  const from = on ? disabledBindings : bindings;
+  const to = on ? bindings : disabledBindings;
+  const rest = from.filter((b) => !isField(b));
+  const moved = [...to.filter((b) => !isField(b)), from.find(isField) ?? create()];
+  return on
+    ? { ...read, bindings: moved, disabledBindings: rest }
+    : { ...read, bindings: rest, disabledBindings: moved };
+};
+
+/** @returns read with nothing of the field, for a field that leaves its message. */
+export const withoutField = (
+  { message, time, bindings, disabledBindings }: icd.ReadMessage,
+  field: icd.FieldKey,
+): icd.ReadMessage => ({
+  message,
+  ...(time !== field && { time }),
+  bindings: bindings.filter((b) => b.field !== field),
+  disabledBindings: disabledBindings.filter((b) => b.field !== field),
+});
+
+/** @returns read with each field that it reads or switched off on a new channel. */
+export const unbindMessage = (read: icd.ReadMessage): icd.ReadMessage => ({
+  ...read,
+  bindings: read.bindings.map(Task.unbindRead),
+  disabledBindings: read.disabledBindings.map(Task.unbindRead),
+});
+
+/**
  * @returns read, timed by the field of next, or on arrival when next is undefined. The
  * new time field and the old one each keep their channel and lose a binding to no
  * channel. The new one keeps a binding when the read would bind nothing without it.
@@ -185,7 +226,9 @@ export const withTime = (
   const bindings = read.bindings.filter(
     ({ field, channel }) => channel !== 0 || (field !== next && field !== read.time),
   );
-  if (next == null) return { message: read.message, bindings };
-  if (bindings.length === 0) bindings.push({ field: next, channel: 0 });
-  return { message: read.message, time: next, bindings };
+  const { message, disabledBindings } = read;
+  if (next == null) return { message, bindings, disabledBindings };
+  const timed = { message, time: next, bindings, disabledBindings };
+  if (bindings.length > 0) return timed;
+  return withRead(timed, next, true, () => ({ field: next, channel: 0 }));
 };
