@@ -34,7 +34,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
@@ -325,7 +324,12 @@ func (p *progress) claim(
 	p.status.Details.Start = cfg.From
 	p.keepsDeleted = cfg.KeepsDeleted
 	p.trackLocked()
-	p.fills.Start(cfg.From, p.fills.All()...)
+	// A late write between All and Start would be lost, so a task that only starts
+	// again
+	// leaves the late data as it is.
+	if !p.fills.Started() || start != cfg.From {
+		p.fills.Start(cfg.From, p.fills.All()...)
+	}
 	for key, sent := range p.positions {
 		p.positions[key] = max(sent, cfg.From)
 		// The samples between the new start and the old one were never sent.
@@ -710,17 +714,16 @@ func (p *progress) unsent(ctx context.Context, snap gorp.Snapshot) ([]Unsent, er
 	if err != nil || !copies {
 		return nil, err
 	}
-	// A source that the start of the task refuses copies nothing.
-	here, _, err := p.cfg.resolve(ctx, snap, cfg.Sources)
+	found, err := p.cfg.resolve(ctx, snap, cfg.Sources)
 	if err != nil {
-		return nil, errors.Skip(err, validate.ErrValidation)
+		return nil, err
 	}
 	if p.engine != nil {
 		maps.Copy(p.positions, p.engine.State().Positions)
 	}
 	var unsent []Unsent
-	sends := make(set.Set[channel.Key], len(here))
-	for _, c := range here {
+	sends := make(set.Set[channel.Key], len(found.here))
+	for _, c := range found.here {
 		sent, ok := p.positions[c.Key()]
 		if !ok || p.deleted.Contains(c.Key()) {
 			continue

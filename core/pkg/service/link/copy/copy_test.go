@@ -372,6 +372,7 @@ var _ = Describe("Copy", func() {
 		var (
 			keys  channel.Keys
 			tanks group.Group
+			t     task.Task
 		)
 		// writerOf returns the key of the writer that has control of the copy of key.
 		writerOf := func(ctx context.Context, key channel.Key) string {
@@ -389,6 +390,15 @@ var _ = Describe("Copy", func() {
 				return here.Channel.NewWriter(tx).SetGroup(ctx, to, key)
 			})).To(Succeed())
 		}
+		apply := func(ctx context.Context, key channel.Key, set channel.SetPayload) {
+			GinkgoHelper()
+			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := here.Channel.NewWriter(tx).Apply(
+					ctx, key, channel.NewSetAction(set),
+				)
+				return err
+			})).To(Succeed())
+		}
 		BeforeEach(func(ctx SpecContext) {
 			tanks = group.Group{Name: "Tanks", Scope: resource.TypeChannel}
 			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -403,7 +413,8 @@ var _ = Describe("Copy", func() {
 				},
 				Every: 1, Excluded: true,
 			})
-			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", cfg)))
+			t = here.newTask(ctx, "Copy", cfg)
+			DeferCleanup(here.start(ctx, t))
 			here.arrive(ctx, other, keys, 1)
 			Eventually(writerOf).WithArguments(ctx, keys[0]).ShouldNot(BeEmpty())
 		})
@@ -431,13 +442,72 @@ var _ = Describe("Copy", func() {
 				here.arrive(ctx, other, keys, 1, 5)
 			})
 
-		It("Should give a copy the new name of its channel", func(ctx SpecContext) {
+		It("Should give a copy a new name and description without a cut", func(
+			ctx SpecContext,
+		) {
+			before := writerOf(ctx, keys[0])
 			here.rename(ctx, map[channel.Key]string{keys[0]: "p_04"})
+			apply(ctx, keys[1], channel.SetPayload{
+				Path: []string{"description"}, Value: "Fuel",
+			})
 			Eventually(here.copyOf).WithArguments(ctx, other, keys[0]).
 				WithTimeout(10 * time.Second).
 				Should(HaveField("Name", "p_04"))
+			Eventually(here.copyOf).WithArguments(ctx, other, keys[1]).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Description", "Fuel"))
+			Expect(writerOf(ctx, keys[0])).To(Equal(before))
 			here.store(ctx, keys, 5)
 			here.arrive(ctx, other, keys, 1, 5)
+		})
+
+		It("Should give a copy the new data type of its channel", func(
+			ctx SpecContext,
+		) {
+			apply(ctx, keys[0], channel.SetPayload{
+				Path: []string{"data_type"}, Value: telem.Float64T,
+			})
+			Eventually(here.copyOf).WithArguments(ctx, other, keys[0]).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("DataType", telem.Float64T))
+			here.store(ctx, keys[1:], 5)
+			here.arrive(ctx, other, keys[1:], 1, 5)
+		})
+
+		It("Should keep a copy in its place without a cut", func(ctx SpecContext) {
+			valves := group.Group{Name: "Valves", Scope: resource.TypeChannel}
+			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return here.Group.NewWriter(tx).Create(ctx, &valves)
+			})).To(Succeed())
+			before := writerOf(ctx, keys[0])
+			move(ctx, &valves.Key, keys[0])
+			Consistently(writerOf).WithArguments(ctx, keys[0]).
+				WithTimeout(500 * time.Millisecond).
+				Should(Equal(before))
+			Expect(here.copyOf(ctx, other, keys[0])).To(HaveField("Group", BeNil()))
+		})
+
+		It("Should say that an item of the task was deleted", func(ctx SpecContext) {
+			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return here.Group.NewWriter(tx).Delete(ctx, tanks.Key)
+			})).To(Succeed())
+			Eventually(here.statusOf).WithArguments(ctx, t).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Message", "1 folder deleted on this Core"))
+		})
+
+		It("Should not make a copy again that a person deleted there", func(
+			ctx SpecContext,
+		) {
+			held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+			Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return other.Channel.NewWriter(tx).Delete(ctx, held.Key(), false)
+			})).To(Succeed())
+			added := here.channels(ctx, nil, "p_03")
+			here.store(ctx, added, 1)
+			here.arrive(ctx, other, added, 1)
+			Expect(here.copyOf(ctx, other, keys[0])).Error().
+				To(MatchError(query.ErrNotFound))
 		})
 
 		It("Should keep the copy of a channel that is deleted here", func(
@@ -465,6 +535,36 @@ var _ = Describe("Copy", func() {
 				WithTimeout(500 * time.Millisecond).
 				Should(Equal(before))
 		})
+	})
+
+	It("Should go on with the others when a channel of the task becomes a metric", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "p_01", "p_02")
+		here.store(ctx, keys, 1)
+		t := here.newTask(ctx, "Copy", linkcopy.Config{
+			Link: line,
+			Sources: []linkcopy.Source{
+				{Item: item(keys[0]), Every: 1}, {Item: item(keys[1]), Every: 1},
+			},
+		})
+		DeferCleanup(here.start(ctx, t))
+		here.arrive(ctx, other, keys, 1)
+		Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return here.Channel.NewWriter(tx).SetGroup(
+				ctx, new(here.Metrics.Folder()), keys[0],
+			)
+		})).To(Succeed())
+		Eventually(here.statusOf).WithArguments(ctx, t).
+			WithTimeout(10 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "1 channel left out"),
+				HaveField("Description", ContainSubstring("p_01 is a metric")),
+			))
+		here.store(ctx, keys, 5)
+		here.arrive(ctx, other, keys[1:], 1, 5)
+		here.arrive(ctx, other, keys[:1], 1)
 	})
 
 	Describe("A channel that was deleted there", func() {

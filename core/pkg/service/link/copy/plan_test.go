@@ -456,6 +456,14 @@ var _ = Describe("Plan", func() {
 		DeferCleanup(here.start(ctx, t))
 		here.arrive(ctx, other, ambient, 5)
 		statusIs(ctx, t, "1 path is not free on Weak", "Weak refused it")
+
+		By("Using a project that is there once the one here has its name")
+		newProject(ctx, other, "Engine 3")
+		Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return here.Project.NewWriter(tx).Rename(ctx, engine, "Engine 3")
+		})).To(Succeed())
+		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+		Expect(pathOf(ctx, p01)).To(Equal("Engine 3.Tanks.p_01"))
 	})
 
 	It("Should copy as many channels as the license there allows", func(

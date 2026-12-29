@@ -134,10 +134,9 @@ func (l *layout) path(at group.Sibling) string {
 
 // placement is what the start of a task does on the other Core.
 type placement struct {
-	// here are the channels that the task copies.
-	here []copied
-	// stored holds the key of each channel of this Core.
-	stored channelSet
+	found
+	// gone holds the kind of each item of the sources that this Core no longer has.
+	gone []string
 	// core is the cluster key of this Core.
 	core uuid.UUID
 	// there is the name of the other Core.
@@ -210,7 +209,10 @@ func (c FactoryConfig) newPlacement(
 	}
 	var projects []project.Project
 	if err := c.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		if p.here, p.stored, err = c.resolve(ctx, snap, cfg.Sources); err != nil {
+		if p.found, err = c.resolve(ctx, snap, cfg.Sources); err != nil {
+			return err
+		}
+		if p.gone, err = c.goneItems(ctx, snap, cfg.Sources, p.stored); err != nil {
 			return err
 		}
 		return c.Project.NewRetrieve().Entries(&projects).Exec(ctx, snap)
@@ -221,6 +223,37 @@ func (c FactoryConfig) newPlacement(
 		return p.Key, p.Name
 	})
 	return p, nil
+}
+
+// isSame reports whether the copy that before started goes on with the channels of p,
+// apart from their names and descriptions. A copy keeps its place, so another path here
+// only matters while a path there is taken: it can free that one.
+func (p *placement) isSame(before *placement) bool {
+	return slices.Equal(p.gone, before.gone) &&
+		slices.Equal(p.refused, before.refused) &&
+		slices.EqualFunc(p.here, before.here, func(a, b copied) bool {
+			return a.Key() == b.Key() && a.every == b.every && a.DataType == b.DataType
+		}) &&
+		(len(before.taken) == 0 || slices.Equal(p.paths(), before.paths()))
+}
+
+// isNamed reports whether each channel of p has the name and the description that it
+// has in before, which holds the same channels.
+func (p *placement) isNamed(before *placement) bool {
+	return slices.EqualFunc(p.here, before.here, func(a, b copied) bool {
+		return a.Name == b.Name && a.Description == b.Description
+	})
+}
+
+// paths returns the path here of each channel that the task copies.
+func (p *placement) paths() []string {
+	paths := channel.PathTexts(
+		lo.Map(p.here, func(c copied, _ int) channel.Path { return c.path }),
+	)
+	for i, c := range p.here {
+		paths[i] = p.nameOf(c.path.Project) + "." + paths[i]
+	}
+	return paths
 }
 
 // pairs returns the pairs of before, with each project that the task found or made. A

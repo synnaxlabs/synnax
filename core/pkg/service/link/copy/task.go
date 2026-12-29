@@ -12,7 +12,6 @@ package copy
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sync/atomic"
 	"time"
 	"uuid"
@@ -116,8 +115,11 @@ func (t *copyTask) open(ctx context.Context) (func(context.Context) error, error
 		return nil, errNoSources
 	}
 	if err := t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		_, _, err := t.factoryCfg.resolve(ctx, snap, t.cfg.Sources)
-		return err
+		f, err := t.factoryCfg.resolve(ctx, snap, t.cfg.Sources)
+		if err != nil {
+			return err
+		}
+		return f.refusal()
 	}); err != nil {
 		return nil, err
 	}
@@ -166,13 +168,8 @@ type target struct {
 	name     string
 	cluster  uuid.UUID
 	progress *progress
-	copied   []copied
-	// gone holds the kind of each item of the sources that this Core no longer has.
-	gone []string
-	// taken are the paths on the other Core that channels cannot use.
-	taken []TakenPath
-	// unlicensed counts the channels that the license of the other Core refused.
-	unlicensed int
+	// placement is what the start did on the other Core. Its layout is not kept.
+	*placement
 }
 
 // copyTo copies to the Core with name until ctx ends, or returns errChanged.
@@ -211,7 +208,7 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		ctx, signal.WithInstrumentation(t.factoryCfg.Instrumentation),
 	)
 	reports.Go(func(ctx context.Context) error {
-		if t.report(ctx, to, e) {
+		if t.report(ctx, there, to, e) {
 			cancel(errChanged)
 		}
 		return nil
@@ -219,9 +216,6 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	err = e.Run(ctx)
 	end()
 	err = errors.Combine(err, reports.Wait())
-	if errors.Is(context.Cause(ctx), errChanged) {
-		return errChanged
-	}
 	if errors.Is(err, engine.ErrRefused) {
 		return driver.Failure{
 			Message: "Cannot copy",
@@ -230,6 +224,9 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 				"Core. Start the task again to send them, and report the fault if " +
 				"it comes back.",
 		}
+	}
+	if errors.Is(context.Cause(ctx), errChanged) {
+		return errChanged
 	}
 	return err
 }
@@ -285,13 +282,6 @@ func (t *copyTask) prepare(
 	if err != nil {
 		return target{}, err
 	}
-	to.copied = p.here
-	if err = t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		to.gone, err = t.factoryCfg.goneItems(ctx, snap, t.cfg.Sources, p.stored)
-		return err
-	}); err != nil {
-		return target{}, err
-	}
 	copies, err := there.copies(ctx)
 	if err != nil {
 		return target{}, err
@@ -307,7 +297,7 @@ func (t *copyTask) prepare(
 	if err = there.create(ctx, p); err != nil {
 		return target{}, err
 	}
-	to.taken, to.unlicensed = p.taken, p.unlicensed
+	to.placement, p.layout = p, nil
 	to.progress.pair(p.pairs())
 	// The copies come first: a channel of the progress with no copy counts as deleted.
 	made := set.New(lo.Map(p.channels, func(ch thereChannel, _ int) channel.Key {
@@ -339,8 +329,8 @@ func (t *copyTask) copiesOf(
 		return nil, err
 	}
 	to.progress.findDeleted(held)
-	copies := make(map[channel.Key]writer.Copy, len(to.copied))
-	for _, c := range to.copied {
+	copies := make(map[channel.Key]writer.Copy, len(to.here))
+	for _, c := range to.here {
 		if there, ok := held[c.Key()]; ok {
 			copies[c.Key()] = writer.Copy{
 				Key: there.Key, DataType: c.DataType, Every: c.every,
@@ -364,33 +354,33 @@ func (t *copyTask) reportFailure(ctx context.Context, name string, err error) {
 	t.Report(ctx, message, err)
 }
 
-// isCurrent reports whether the sources still name what the copy to to started with.
-func (t *copyTask) isCurrent(ctx context.Context, to target) (bool, error) {
-	var (
-		here []copied
-		gone []string
-	)
-	if err := t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		var (
-			stored channelSet
-			err    error
-		)
-		if here, stored, err = t.factoryCfg.resolve(
-			ctx, snap, t.cfg.Sources,
-		); err != nil {
-			return err
-		}
-		gone, err = t.factoryCfg.goneItems(ctx, snap, t.cfg.Sources, stored)
-		return err
-	}); err != nil {
-		return false, err
+// follow takes over what changed in the channels of the sources, and returns true when
+// the copy must start again for it. A new name or description needs no start.
+func (t *copyTask) follow(ctx context.Context, there *there, to *target) bool {
+	p, err := t.factoryCfg.newPlacement(ctx, t.cfg, to.name)
+	if err != nil || !p.isSame(to.placement) {
+		return true
 	}
-	// A copy keeps its place, so another path here only matters to a taken one.
-	isSame := copied.equal
+	if p.isNamed(to.placement) {
+		return false
+	}
+	// Only a start finds again which paths are taken.
 	if len(to.taken) > 0 {
-		isSame = func(a, b copied) bool { return a.equal(b) && a.isAt(b.path) }
+		return true
 	}
-	return slices.Equal(gone, to.gone) && slices.EqualFunc(here, to.copied, isSame), nil
+	copies, err := there.copies(ctx)
+	if err != nil {
+		return true
+	}
+	if err = there.plan(ctx, p, copies, nil); err != nil {
+		return true
+	}
+	if err = there.update(ctx, p, copies); err != nil {
+		return true
+	}
+	p.unlicensed, p.layout = to.unlicensed, nil
+	to.placement = p
+	return false
 }
 
 // report saves the progress, at once and then at each SaveInterval, and shows the
@@ -398,6 +388,7 @@ func (t *copyTask) isCurrent(ctx context.Context, to target) (bool, error) {
 // the sources do not name what to holds any more.
 func (t *copyTask) report(
 	ctx context.Context,
+	there *there,
 	to target,
 	e *engine.Engine,
 ) (changed bool) {
@@ -416,8 +407,9 @@ func (t *copyTask) report(
 			if !t.changed.Swap(false) {
 				continue
 			}
-			// The next start shows an error, or that a source cannot be copied.
-			if isCurrent, err := t.isCurrent(ctx, to); err != nil || !isCurrent {
+			// The next start shows the error of a call. A copy that ends by itself also
+			// ends the calls, and it says why.
+			if t.follow(ctx, there, &to) && ctx.Err() == nil {
 				return true
 			}
 		case <-saves.C:
@@ -454,6 +446,12 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 		warn("The connection to "+to.name+" is too slow",
 			"Live samples are more than 2 s late, so some of them wait and go later. "+
 				"Copy fewer channels, or fewer samples of some of them.")
+	case len(to.refused) > 0:
+		description := to.refused[0]
+		if more := len(to.refused) - 1; more > 0 {
+			description += " " + count(more, "more channel") + " cannot be copied."
+		}
+		warn(count(len(to.refused), "channel")+" left out", description+" "+takeOut)
 	case to.unlicensed > 0:
 		warn(count(to.unlicensed, "channel")+" not copied to "+to.name,
 			"The license of "+to.name+" allows no more channels. Copy fewer channels, "+
@@ -464,7 +462,7 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 	case len(to.gone) > 0:
 		warn(countGone(to.gone)+" deleted on this Core",
 			"The task copies nothing for what is gone. Take it out of the task.")
-	case len(to.copied) == 0:
+	case len(to.here) == 0:
 		warn("No channels to copy yet",
 			"The task names no channel with stored samples. The copy begins by "+
 				"itself when you make one.")

@@ -298,6 +298,9 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	if err = p.refusal(); err != nil {
+		return Plan{}, err
+	}
 	unknown := p.here
 	if known, ok := f.progress.find(cluster); ok {
 		if p.paired, unknown, err = known.next(ctx, cfg.Link, p.here); err != nil {
