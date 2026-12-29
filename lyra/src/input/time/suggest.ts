@@ -245,7 +245,7 @@ export const suggestTimeRange = (
   crudeNow: CrudeTimeStamp,
 ): TimeRange | null => {
   const now = Text.toLocal(crudeNow);
-  const phrase = parsePhrase(text, now, { pastTimes: true });
+  const phrase = parsePhrase(text, now, { past: true });
   if (phrase == null) return null;
   const { start } = phrase;
   let { end } = phrase;

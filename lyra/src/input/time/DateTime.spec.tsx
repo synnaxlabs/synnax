@@ -80,6 +80,13 @@ describe("Input.DateTime near a clock change", () => {
     expect(onChange).toHaveBeenCalledWith(at("2026-11-03T20:59:59.999Z"));
   });
 
+  it.each([
+    ["monday", "2026-11-09T05:00:00Z"],
+    ["oct 31", "2027-10-31T04:00:00Z"],
+  ])("should read %s as the next one", (text, expected) => {
+    expect(commit(text)).toBe(at(expected));
+  });
+
   it("should count the last hour back from now", () => {
     expect(commit("last hour")).toBe(at("2026-11-03T19:00:00Z"));
   });

@@ -42,7 +42,8 @@ export interface DateSide {
   zone?: Zone;
 }
 
-type DateReader = (cursor: Cursor, today: Wall) => DateSide | null;
+/** With `past`, a weekday and a date can fit in the last year with that date. */
+type DateReader = (cursor: Cursor, today: Wall, past?: boolean) => DateSide | null;
 
 export const dateSide = (span: Span | null, repeat?: Repeat): DateSide | null =>
   span == null ? null : { kind: "date", span, repeat };
@@ -250,9 +251,9 @@ const readWeekOf: DateReader = (cursor, today) => {
   cursor.word("the");
   if (!cursor.words("week of")) return null;
   const date = readMonthDate(cursor, today) ?? readDigits(cursor, today);
-  return date == null || !isDay(date.span)
-    ? null
-    : dateSide(spanAt(date.span.start, "week"));
+  if (date == null || !isDay(date.span)) return null;
+  const weekOf = (day: Span): Span => spanAt(day.start, "week");
+  return dateSide(weekOf(date.span), date.repeat && movedRepeat(date.repeat, weekOf));
 };
 
 // Holidays with one date everywhere. Easter, Thanksgiving, and the like move by region.
@@ -292,7 +293,7 @@ const readWeek: (cursor: Cursor, today: Wall) => Span | null = (cursor, today) =
 };
 
 /** Reads `monday`, `last friday`, `monday aug 17`, or `friday of last week`. */
-const readWeekday: DateReader = (cursor, today) => {
+const readWeekday: DateReader = (cursor, today, past) => {
   const week = cursor.attempt((c) => readWeek(c, today));
   if (week != null) {
     cursor.word("on");
@@ -302,8 +303,19 @@ const readWeekday: DateReader = (cursor, today) => {
   const day = cursor.lookup(WEEKDAYS);
   if (day != null) {
     const date = cursor.attempt((c) => readMonthDate(c, today));
-    if (date != null)
-      return isDay(date.span) && weekdayOf(date.span.start) === day ? date : null;
+    if (date != null) {
+      const { repeat } = date;
+      const fit = (span: Span | null): Span | null =>
+        span != null && isDay(span) && weekdayOf(span.start) === day ? span : null;
+      const span = fit(date.span) ?? (past && repeat ? fit(repeat.last(today)) : null);
+      return dateSide(
+        span,
+        repeat && {
+          next: (wall) => fit(repeat.next(wall)),
+          last: (wall) => fit(repeat.last(wall)),
+        },
+      );
+    }
     const of = cursor.attempt((c) => {
       c.word("of");
       return readWeek(c, today);
@@ -421,31 +433,45 @@ const readPartOfToday: DateReader = (cursor, today) => {
   return part == null ? null : dateSide(partOfDay(day, part));
 };
 
+/** Applies `move` to every date of `repeat`. The moved dates must stay in order. */
+export const movedRepeat = (repeat: Repeat, move: (span: Span) => Span): Repeat => {
+  const next = (wall: Wall): Span | null => {
+    let span = repeat.next(wall);
+    for (let s = span; s != null && move(s).start >= wall; s = repeat.last(s.start - 1))
+      span = s;
+    while (span != null && move(span).start < wall) span = repeat.next(span.start + 1);
+    return span == null ? null : move(span);
+  };
+  const last = (wall: Wall): Span | null => {
+    let span = repeat.last(wall);
+    for (let s = span; s != null && move(s).start <= wall; s = repeat.next(s.start + 1))
+      span = s;
+    while (span != null && move(span).start > wall) span = repeat.last(span.start - 1);
+    return span == null ? null : move(span);
+  };
+  return { next, last };
+};
+
 /** Reads the part of the day after a date, as in `yesterday morning`. */
 const withPart = (cursor: Cursor, date: DateSide): DateSide => {
   const part = isDay(date.span) ? cursor.lookup(PARTS_OF_DAY) : null;
   if (part == null) return date;
   const { repeat } = date;
-  const offset = part[0] * HOUR_MS;
-  const cut = (day: Span | null): Span | null =>
-    day == null ? null : partOfDay(day, part);
+  const cut = (day: Span): Span => partOfDay(day, part);
   return {
     ...date,
-    span: partOfDay(date.span, part),
-    repeat: repeat && {
-      next: (wall) => cut(repeat.next(wall - offset)),
-      last: (wall) => cut(repeat.last(wall - offset)),
-    },
+    span: cut(date.span),
+    repeat: repeat && movedRepeat(repeat, cut),
   };
 };
 
 /** Reads a date on the calendar, counted from `today` when it is relative. */
-export const readDate: DateReader = (cursor, today) => {
+export const readDate: DateReader = (cursor, today, past) => {
   const part = cursor.attempt((c) => readPartOfToday(c, today));
   if (part != null) return part;
   cursor.word("on");
   for (const read of DATE_READERS) {
-    const date = cursor.attempt((c) => read(c, today));
+    const date = cursor.attempt((c) => read(c, today, past));
     if (date != null) return withPart(cursor, date);
   }
   return null;
