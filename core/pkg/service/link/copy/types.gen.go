@@ -13,7 +13,6 @@ package copy
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -62,11 +61,11 @@ type Position struct {
 	Channels []channel.Key `json:"channels" msgpack:"channels"`
 }
 
-// Delete is a delete on this Core that the other Core has not made yet.
-type Delete struct {
-	// Channels are the channels on this Core that lost the samples.
+// Span is a span of time of some channels.
+type Span struct {
+	// Channels are the channels on this Core.
 	Channels []channel.Key `json:"channels" msgpack:"channels"`
-	// TimeRange holds every deleted sample.
+	// TimeRange holds every sample of the span.
 	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
 }
 
@@ -84,10 +83,10 @@ type Details struct {
 	Positions []Position `json:"positions" msgpack:"positions"`
 	// Fills holds the stored samples that the other Core has not got yet: those from
 	// before the copy, from a cut, from a slow line, and those written late.
-	Fills []late.Fill `json:"fills" msgpack:"fills"`
+	Fills []Span `json:"fills" msgpack:"fills"`
 	// Deleted are the channels on this Core whose copy was deleted on the other Core.
 	// The task does not copy them.
 	Deleted []channel.Key `json:"deleted" msgpack:"deleted"`
 	// Deletes holds the deletes that the other Core has not made, oldest first.
-	Deletes []Delete `json:"deletes" msgpack:"deletes"`
+	Deletes []Span `json:"deletes" msgpack:"deletes"`
 }
