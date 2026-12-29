@@ -7,12 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/table/cells/Cell.css";
+
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { border, box, color, type xy } from "@synnaxlabs/x";
 import type { CSSProperties, PropsWithChildren, ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { transform } from "@/table/shift";
+import { fade } from "@/vis/fade/aether";
 
 export interface CellProps extends PropsWithChildren {
   cellKey: string;
@@ -71,19 +74,31 @@ export const Cell = ({
   );
 };
 
+// One property, so a cell that fades starts one transition and not two.
+const FADED: CSSProperties = {
+  filter: `saturate(${fade.SATURATION}) opacity(${fade.STRENGTH})`,
+};
+
 export interface ContentProps extends PropsWithChildren {
   kind: "text" | "readout" | "control";
+  /** Whether the content draws weak, to leave the eye on other cells. */
+  faded?: boolean;
   style?: CSSProperties;
 }
 
 /** Content is the root of what a cell variant shows. It fills the cell. */
-export const Content = ({ kind, style, children }: ContentProps): ReactElement => (
+export const Content = ({
+  kind,
+  faded = false,
+  style,
+  children,
+}: ContentProps): ReactElement => (
   <div
     className={CSS.cls(
       CSS.BEM("table", "cell", "content"),
       CSS.BEM("table", "cell", kind),
     )}
-    style={style}
+    style={{ ...style, ...(faded && FADED) }}
   >
     {children}
   </div>

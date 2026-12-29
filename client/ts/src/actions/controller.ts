@@ -1205,6 +1205,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       actions: this.params.compact(side === "undo" ? entry.inverse : entry.forward),
       commit: (applied?: Applied<Action>) => {
         let moved = entry;
+        // The undo can remove what another writer put inside the value, such as the
+        // channel that a deploy gave an entry, so the redo of path actions brings back
+        // what the undo removed.
+        if (side === "undo" && applied != null && entry.forward.every(isPathAction))
+          moved = { ...entry, forward: applied.inverse };
         if (side === "redo" && applied != null) {
           // The doc can have changed since the edit, so an undo reverses the redo, and
           // only a change after the redo makes it stale.

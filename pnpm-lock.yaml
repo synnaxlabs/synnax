@@ -427,12 +427,6 @@ catalogs:
     babel-plugin-react-compiler:
       specifier: 1.0.0
       version: 1.0.0
-    compromise:
-      specifier: ^14.22.0
-      version: 14.22.0
-    compromise-dates:
-      specifier: ^3.13.0
-      version: 3.13.0
     cspell:
       specifier: ^9.8.0
       version: 9.8.0
@@ -1299,12 +1293,6 @@ importers:
       '@tanstack/react-virtual':
         specifier: 'catalog:'
         version: 3.15.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      compromise:
-        specifier: 'catalog:'
-        version: 14.22.0
-      compromise-dates:
-        specifier: 'catalog:'
-        version: 3.13.0(compromise@14.22.0)
       mathjs:
         specifier: 'catalog:'
         version: 15.3.0
@@ -6504,17 +6492,6 @@ packages:
   complex.js@2.4.2:
     resolution: {integrity: sha512-qtx7HRhPGSCBtGiST4/WGHuW+zeaND/6Ld+db6PbrulIB1i2Ev/2UPiqcmpQNPSyfBKraC0EOvOKCB5dGZKt3g==}
 
-  compromise-dates@3.13.0:
-    resolution: {integrity: sha512-mg5OtXCO5xnOBxcnio/F4QDdB8qqoGDUqU76vXK40TkM/T7Zh5N1w7WfGOYlEIYADsOMkt0Bt1UOt2d3N7lsJA==}
-    engines: {node: '>=18'}
-    peerDependencies:
-      compromise: ^14.22.0
-
-  compromise@14.22.0:
-    resolution: {integrity: sha512-L9G26DAMPczOIpjObWAjRzJCd3BHC1Hmqo7gvrIgZ7HvcO5kbdP+zi0gbzJdDA29D8SKaPlHyr/ufHAAs9q+Qw==}
-    engines: {node: '>=18'}
-    hasBin: true
-
   consola@3.4.2:
     resolution: {integrity: sha512-5IKcdX0nnYavi6G7TtOhwkYzyjfJlatbjMjuLSfE2kYT5pMDOilZ4OvMhi637CcDICTmz3wARPoyhqyX1Y+XvA==}
     engines: {node: ^14.18.0 || >=16.10.0}
@@ -6886,10 +6863,6 @@ packages:
   editions@6.22.0:
     resolution: {integrity: sha512-UgGlf8IW75je7HZjNDpJdCv4cGJWIi6yumFdZ0R7A8/CIhQiWUjyGLCxdHpd8bmyD1gnkfUNK0oeOXqUS2cpfQ==}
     engines: {ecmascript: '>= es5', node: '>=4'}
-
-  efrt@2.9.1:
-    resolution: {integrity: sha512-ncDcRJbkW+v9v1aDunbnZbMzSNpZQrjTK56d9Kp+OJKKMT/b0vKcQqVweiXPOKkc2V9yzk04fZbRzhWoJJwa/g==}
-    engines: {node: '>=12.0.0'}
 
   electron-to-chromium@1.5.501:
     resolution: {integrity: sha512-UVcdnFm1UW3UZBBL/Nsi7mLqdxGqUbzW0rO0WsdEqwJr4vnFWrs93MBig2neS0TnQ5MUCwg3y91FhM/+oZE4hg==}
@@ -8936,16 +8909,6 @@ packages:
   space-separated-tokens@2.0.2:
     resolution: {integrity: sha512-PEGlAwrG8yXGXRjW32fGbg66JAlOAwbObuqVoJpv/mRgoWDQfgH1wDPvtzWyUSNAXBGSk8h755YDbbcEy3SH2Q==}
 
-  spacetime-holiday@0.4.0:
-    resolution: {integrity: sha512-VP4b3ZqUdCuaObEpjlZWtqOtnID8RoDe7+RaV2c3+uSYa+CtuG2JilnsfFfLCvGvt5UV9R9oQtK+ObCNeV95+g==}
-    engines: {node: '>=18.0.0'}
-    peerDependencies:
-      spacetime: '>=7.0.0'
-
-  spacetime@7.20.0:
-    resolution: {integrity: sha512-PC/M0j7rTcfQp4olajlMT3+pAu2VcY8fANbCVjnaUmWJz+EU2Vjkykvuw2SdG1SmhmHWDKUcXfYWkgXAlY7Dsw==}
-    engines: {node: '>=18.0.0'}
-
   spdx-exceptions@2.5.0:
     resolution: {integrity: sha512-PiU42r+xO4UbUS1buo3LPJkjlO7430Xn5SVAhdpzzsPHsjbYVflnnFdATgabnLude+Cqu25p6N+g2lw/PFsa4w==}
 
@@ -9037,10 +9000,6 @@ packages:
   suf-log@2.5.3:
     resolution: {integrity: sha512-KvC8OPjzdNOe+xQ4XWJV2whQA0aM1kGVczMQ8+dStAO6KfEB140JEVQ9dE76ONZ0/Ylf67ni4tILPJB41U0eow==}
 
-  suffix-thumb@6.1.0:
-    resolution: {integrity: sha512-Lh1ZP+tj1TWnlw3RsR6eY/ARhZ3fIPrquE2Xts/wnGB7j1od2OZbCrWYsahkuaLqY7omsNKDUA6JITtE4elhfw==}
-    engines: {node: '>=18'}
-
   supports-color@7.2.0:
     resolution: {integrity: sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw==}
     engines: {node: '>=8'}
@@ -9066,8 +9025,8 @@ packages:
     resolution: {integrity: sha512-PLvwBVHOkT+I3o03s88ZTNf9xid1+7kS5qGKxIXUsC8iEfpmvRYCzptLiajDcpbS8tVmMUlAFQk9NdgF1UUQWA==}
     engines: {node: '>=6'}
 
-  tar@8.0.4:
-    resolution: {integrity: sha512-efl2GHJOnqAV5jVrxbM8T3KrLyCAdcwtqF7tJOEJAe1S8rUJSkGrPu6nSZLJP6/KE7U2hDpMcktnKLx3iPwcZQ==}
+  tar@8.2.3:
+    resolution: {integrity: sha512-we+Kl9CewW7UKfWyucbG0RaTM19pAroyV7nb1+/nW39rv04rj3Re08IAdsSACxGDbQLWbwTDuToWT0nWVJHBeQ==}
     engines: {node: '>=22'}
 
   terser-webpack-plugin@5.6.1:
@@ -11721,7 +11680,7 @@ snapshots:
       node-fetch: 2.7.0
       nopt: 8.1.0
       semver: 7.8.6
-      tar: 8.0.4
+      tar: 8.2.3
     transitivePeerDependencies:
       - encoding
       - supports-color
@@ -13978,17 +13937,6 @@ snapshots:
 
   complex.js@2.4.2: {}
 
-  compromise-dates@3.13.0(compromise@14.22.0):
-    dependencies:
-      compromise: 14.22.0
-      spacetime: 7.20.0
-      spacetime-holiday: 0.4.0(spacetime@7.20.0)
-
-  compromise@14.22.0:
-    dependencies:
-      efrt: 2.9.1
-      suffix-thumb: 6.1.0
-
   consola@3.4.2: {}
 
   convert-source-map@2.0.0: {}
@@ -14311,8 +14259,6 @@ snapshots:
   editions@6.22.0:
     dependencies:
       version-range: 4.15.0
-
-  efrt@2.9.1: {}
 
   electron-to-chromium@1.5.501: {}
 
@@ -16580,12 +16526,6 @@ snapshots:
 
   space-separated-tokens@2.0.2: {}
 
-  spacetime-holiday@0.4.0(spacetime@7.20.0):
-    dependencies:
-      spacetime: 7.20.0
-
-  spacetime@7.20.0: {}
-
   spdx-exceptions@2.5.0: {}
 
   spdx-expression-parse@5.0.0:
@@ -16691,8 +16631,6 @@ snapshots:
     dependencies:
       s.color: 0.0.15
 
-  suffix-thumb@6.1.0: {}
-
   supports-color@7.2.0:
     dependencies:
       has-flag: 4.0.0
@@ -16720,7 +16658,7 @@ snapshots:
 
   tapable@2.3.6: {}
 
-  tar@8.0.4: {}
+  tar@8.2.3: {}
 
   terser-webpack-plugin@5.6.1(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(webpack@5.105.0(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)):
     dependencies:

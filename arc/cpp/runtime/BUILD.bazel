@@ -127,3 +127,22 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "host_functions_test",
+    srcs = ["host_functions_test.cpp"],
+    data = ["//arc/testdata:host_functions"],
+    deps = [
+        "//arc/cpp/runtime/errors",
+        "//arc/cpp/stl/channels",
+        "//arc/cpp/stl/error",
+        "//arc/cpp/stl/math",
+        "//arc/cpp/stl/series",
+        "//arc/cpp/stl/stateful",
+        "//arc/cpp/stl/strings",
+        "//arc/cpp/stl/time",
+        "//vendor/wasmtime",
+        "@googletest//:gtest_main",
+        "@nlohmann_json//:json",
+    ],
+)

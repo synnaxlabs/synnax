@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/oracle/domain/group"
+	"github.com/synnaxlabs/oracle/domain/validation"
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/imports"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/matcher"
@@ -107,7 +108,7 @@ func newSiblingPlace(
 		return nil, nil
 	}
 	name := fields[i]
-	if name.Name != "name" || name.Type.Name != "string" || name.Optional {
+	if name.Name != "name" || name.Optional || !isString(name.Type, table) {
 		return nil, errors.Newf(
 			"%s: @index sibling goes on a required string called name, not on %s",
 			typ.QualifiedName,
@@ -144,6 +145,17 @@ func newSiblingPlace(
 		}
 	}
 	return place, nil
+}
+
+// isString reports whether ref is string or an alias of it. A distinct string type is
+// not one, since Go does not assign a string to it.
+func isString(ref resolution.TypeRef, table *resolution.Table) bool {
+	for _, t := range validation.TypeChain(ref, table) {
+		if _, ok := t.Form.(resolution.AliasForm); !ok {
+			return false
+		}
+	}
+	return resolution.PrimitiveBase(ref, table) == "string"
 }
 
 // add sets the part of p that the field of typ called name holds.

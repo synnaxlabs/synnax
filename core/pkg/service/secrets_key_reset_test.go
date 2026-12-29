@@ -43,10 +43,10 @@ var _ = Describe("Secrets key reset", func() {
 		store  *hookkv.DB
 		oldKey = secret.EncryptionKey{1}
 		newKey = secret.EncryptionKey{2}
-		root   = auth.Credentials{Username: "root", Password: "seldon"}
+		root   = auth.Credentials{Username: "root", Password: "synnax-password"}
 		// newRoot is the root password in the start settings of the reset.
-		newRoot = auth.Credentials{Username: "root", Password: "empire"}
-		alice   = auth.Credentials{Username: "alice", Password: "terminus"}
+		newRoot = auth.Credentials{Username: "root", Password: "another-password"}
+		alice   = auth.Credentials{Username: "alice", Password: "their-long-password"}
 		// stored is the secret that the broker names.
 		stored secret.Secret
 		b      broker.Broker

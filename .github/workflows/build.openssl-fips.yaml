@@ -116,10 +116,10 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: .github/scripts/sign_macos_binary.sh fips/fips.dylib
 
-      - name: Set up trusted-signing-cli
+      - name: Set up artifact-signing-cli
         id: signer
         if: inputs.sign && matrix.os-name == 'windows'
-        uses: ./.github/actions/setup-trusted-signing-cli
+        uses: ./.github/actions/setup-artifact-signing-cli
 
       - name: Sign (Windows)
         if: inputs.sign && matrix.os-name == 'windows'
