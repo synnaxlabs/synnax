@@ -344,7 +344,7 @@ var _ = Describe("Projects", func() {
 				"in one project",
 				func() *project.Key { return stand3 },
 				func() *project.Key { return stand3 },
-				"name: an Arc with this name already exists in this directory",
+				"name: an Arc with this name already exists in this folder",
 			),
 			Entry(
 				"in a project, held Core-wide",
@@ -377,7 +377,7 @@ var _ = Describe("Projects", func() {
 				a := createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
 				createArc(ctx, arc.TypeModule, stand4, "limits", moduleF)
 				Expect(moveArc(ctx, a, nil)).To(MatchError(ContainSubstring(
-					"name: an Arc with this name already exists in a project",
+					`name: an Arc named "limits" already exists in a project`,
 				)))
 				Expect(storedArc(ctx, a).Project).To(Equal(stand3))
 			},
@@ -389,7 +389,7 @@ var _ = Describe("Projects", func() {
 			a := createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
 			createArc(ctx, arc.TypeModule, stand4, "limits", moduleF)
 			Expect(moveArc(ctx, a, stand4)).To(MatchError(ContainSubstring(
-				"name: an Arc with this name already exists in this directory",
+				`name: an Arc named "limits" already exists in this folder`,
 			)))
 		})
 

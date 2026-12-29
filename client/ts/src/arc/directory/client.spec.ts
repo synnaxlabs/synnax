@@ -287,7 +287,11 @@ describe("arc.directory", () => {
         arc.resourceID(a.key),
         arc.directory.resourceID(clash.key),
       ),
-    ).rejects.toSatisfy(ValidationError.matches);
+    ).rejects.toSatisfy(
+      (e) =>
+        ValidationError.matches(e) &&
+        e.message.includes(`a folder named "${name}" already exists here`),
+    );
     const res = await createTestClient().arcs.retrieve({ key: a.key });
     expect(res.directory).toBe(root.key);
   });

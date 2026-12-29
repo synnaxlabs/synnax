@@ -135,7 +135,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, err
 		}
 		w := s.NewWriter(tx)
-		if err := w.Create(ctx, &a); err != nil {
+		if err := w.create(ctx, &a, true); err != nil {
 			return resource.ID{}, err
 		}
 		if len(reads) > 0 || len(writes) > 0 {

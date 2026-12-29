@@ -228,7 +228,7 @@ var _ = Describe("Directories", func() {
 			)).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(HavePrefix(
-					"directories.1.name: a directory with this name already exists here",
+					"directories.1.name: a folder with this name already exists here",
 				)),
 			))
 		})

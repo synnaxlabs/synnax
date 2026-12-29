@@ -116,7 +116,7 @@ var _ = Describe("Directories", func() {
 			d := directory.Directory{Name: "shared"}
 			Expect(w.CreateDirectory(ctx, &d, root)).
 				To(MatchError(ContainSubstring(
-					"name: an Arc with this name already exists in this directory",
+					"name: an Arc with this name already exists in this folder",
 				)))
 		})
 		It("Should allow one name in two directories", func(ctx SpecContext) {
@@ -155,7 +155,7 @@ var _ = Describe("Directories", func() {
 			lib := createDirectory(ctx, "lib", root)
 			Expect(w.RenameDirectory(ctx, lib.Key, "taken")).
 				To(MatchError(ContainSubstring(
-					"name: a directory with this name already exists here",
+					"name: a folder with this name already exists here",
 				)))
 		})
 	})
@@ -249,7 +249,7 @@ var _ = Describe("Directories", func() {
 			second := createArc(ctx, "m", arc.TypeModule)
 			Expect(w.Move(ctx, root, lib.Key, second.ResourceID())).
 				To(MatchError(ContainSubstring(
-					"name: an Arc with this name already exists in this directory",
+					`name: an Arc named "m" already exists in this folder`,
 				)))
 		})
 		It("Should reject two legacy entries of one name moved together", func(
@@ -320,7 +320,7 @@ var _ = Describe("Directories", func() {
 			second := createArc(ctx, "m", arc.TypeModule)
 			Expect(setDirectory(ctx, second, lib.Key)).
 				To(MatchError(ContainSubstring(
-					"name: an Arc with this name already exists in this directory",
+					`name: an Arc named "m" already exists in this folder`,
 				)))
 			Expect(parentsOf(ctx, second.ResourceID())).
 				To(ConsistOf(directory.ResourceID(root)))
@@ -375,7 +375,7 @@ var _ = Describe("Directories", func() {
 			)
 			Expect(w.Create(ctx, &a)).
 				To(MatchError(ContainSubstring(
-					"name: a directory with this name already exists here",
+					"name: a folder with this name already exists here",
 				)))
 		})
 		It("Should reject a rename by upsert that duplicates a name", func(
@@ -387,7 +387,7 @@ var _ = Describe("Directories", func() {
 			b.Name = "taken"
 			a.SetBase(b)
 			Expect(w.Create(ctx, &a)).To(MatchError(ContainSubstring(
-				"name: an Arc with this name already exists in this directory",
+				"name: an Arc with this name already exists in this folder",
 			)))
 		})
 		It("Should reject a rename to a name used in the directory", func(
@@ -398,7 +398,7 @@ var _ = Describe("Directories", func() {
 			Expect(w.Apply(ctx, a.Base().Key, arc.NewSetAction(
 				arc.SetPayload{Path: []string{"name"}, Value: "taken"},
 			))).To(MatchError(HavePrefix(
-				"name: an Arc with this name already exists in this directory",
+				"name: an Arc with this name already exists in this folder",
 			)))
 		})
 	})
@@ -448,7 +448,7 @@ var _ = Describe("Dispatched Arc names", func() {
 				arc.SetPayload{Path: []string{"name"}, Value: "dispatch_taken"},
 			),
 		})).To(MatchError(ContainSubstring(
-			"name: an Arc with this name already exists in this directory",
+			"name: an Arc with this name already exists in this folder",
 		)))
 	})
 })

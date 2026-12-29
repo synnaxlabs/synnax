@@ -11,6 +11,7 @@ package arc
 
 import (
 	"context"
+	"fmt"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -194,18 +195,19 @@ func (w Writer) placeEntry(
 	if !renamed && at.directory == prev.directory && at.directory != w.root {
 		return at, nil
 	}
-	return at, w.validateEntry(ctx, at, id, name, identifier)
+	return at, w.validateEntry(ctx, at, id, name, identifier, !renamed)
 }
 
 // validateEntry checks name for the entry id placed at. The name of an identifier entry
 // must be an identifier. Directly below the root, the entries of another project may
-// hold name, and the Core-wide entries may not.
+// hold name, and the Core-wide entries may not. When quoted is true, the error for a
+// used name holds the name, for an edit of several entries or with no name field.
 func (w Writer) validateEntry(
 	ctx context.Context,
 	at placement,
 	id resource.ID,
 	name string,
-	identifier bool,
+	identifier, quoted bool,
 ) error {
 	if identifier && !validate.IsIdentifier(name) {
 		return errName("%q must contain only letters, digits, and underscores", name)
@@ -236,18 +238,22 @@ func (w Writer) validateEntry(
 		if other == id || held != name {
 			return nil
 		}
-		kind, here := "an Arc", "in this directory"
+		kind, here := "an Arc", "in this folder"
 		if other.Type == resource.TypeArcDirectory {
-			kind, here = "a directory", "here"
+			kind, here = "a folder", "here"
 		}
-		const format = "%s with this name already exists %s"
+		label := "with this name"
+		if quoted {
+			label = fmt.Sprintf("named %q", name)
+		}
+		const format = "%s %s already exists %s"
 		switch {
 		case sameProject(owner, at.project):
-			return errName(format, kind, here)
+			return errName(format, kind, label, here)
 		case owner == nil:
-			return errName(format, kind, "in Global")
+			return errName(format, kind, label, "in Global")
 		case at.project == nil:
-			return errName(format, kind, "in a project")
+			return errName(format, kind, label, "in a project")
 		}
 		return nil
 	}

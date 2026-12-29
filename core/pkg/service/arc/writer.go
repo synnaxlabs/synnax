@@ -84,6 +84,11 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // new key will be generated. Create returns an error wrapping validate.ErrValidation
 // when an Arc with the key exists.
 func (w Writer) Create(ctx context.Context, a *Arc) error {
+	return w.create(ctx, a, false)
+}
+
+// create creates a as Create does, and passes quoted to validateEntry.
+func (w Writer) create(ctx context.Context, a *Arc, quoted bool) error {
 	if a.Variant == nil {
 		return errors.Wrap(
 			validate.ErrValidation, "an Arc must be an automation or a module",
@@ -117,6 +122,7 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 		a.ResourceID(),
 		b.Name,
 		module,
+		quoted,
 	); err != nil {
 		return err
 	}

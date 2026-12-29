@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/zip"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
@@ -1019,8 +1020,13 @@ var _ = Describe("Import", func() {
 			ctx, "Controls", src.Key, leaf(resourceTab(a.ResourceID())),
 		)
 		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
-		Expect(importFiles(ctx, files, "Fallback.zip")).Error().
-			To(MatchError(ContainSubstring("name: an Arc with this name already exists")))
+		_, err := importFiles(ctx, files, "Fallback.zip")
+		Expect(err).To(MatchError(validate.ErrValidation))
+		// A client reads the encoded error, which drops the path of the file.
+		codec := errors.NewCodec(validate.ErrorProvider())
+		Expect(codec.Decode(codec.Encode(err, false))).To(MatchError(HavePrefix(
+			`name: an Arc named "Startup" already exists in this folder`,
+		)))
 	})
 
 	It("Should ignore files that are not members", func(ctx SpecContext) {
