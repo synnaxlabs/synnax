@@ -79,7 +79,9 @@ func CheckFieldValue[T antlr.ParserRuleContext](
 		// The analysis of the value reports a name that does not resolve.
 		resolved = err == nil
 		if resolved {
-			tracks = ref.Kind == symbol.KindChannel || ref.Type.Kind == types.KindChan
+			// A variable that reads a channel has a value.
+			tracks = ref.Kind == symbol.KindChannel ||
+				(ref.Type.Kind == types.KindChan && !ref.IsReactive())
 			channel = ref.Kind == symbol.KindChannel || ref.IsChannelReadWrite() ||
 				(ref.Kind == symbol.KindInput && tracks)
 		}
