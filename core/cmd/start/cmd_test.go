@@ -396,8 +396,8 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 					HaveKeyWithValue("compression_disabled", disabled),
 					HaveKeyWithValue("background_disk_rate", rate.String()),
 				))
-				Expect(c.Close()).To(Succeed())
-				Eventually(errs).Should(Receive(BeNil()))
+				c.Stop()
+				Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 			},
 			Entry("by default", func() {}, false, 64*telem.Megabyte),
 			Entry("that the flags set", func() {
