@@ -160,12 +160,17 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 		ctx SpecContext,
 	) {
 		dev := store(ctx, nodes(map[string]any{
-			"NS=2;S=PumpTemp": float[0], "NS=2;S=Pump1_flow": float[1],
+			"NS=2;S=PumpTemp":   float[0],
+			"NS=2;S=Pump1_flow": float[1],
+			"NS=2;S=tank_p_v":   float[2],
 		}), nil)
-		Expect(
-			read(ctx, dev, entry("NS=2;S=PumpTemp", 0), entry("NS=2;S=Pump1Flow", 0)),
-		).
-			To(Equal([]channel.Key{float[0], float[1]}))
+		Expect(read(
+			ctx,
+			dev,
+			entry("NS=2;S=PumpTemp", 0),
+			entry("NS=2;S=Pump1Flow", 0),
+			entry("NS=2;S=tankPV", 0),
+		)).To(Equal([]channel.Key{float[0], float[1], float[2]}))
 	})
 
 	It("Should not give the channel of a node whose ID is the snake case of another",
