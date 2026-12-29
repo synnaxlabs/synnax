@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { describe, expect, it } from "vitest";
 
 import { layout } from "@/components/diagram/layout";
@@ -118,6 +119,25 @@ describe("place", () => {
         "Schematic\nbutton",
       ]);
       expect(nodes[0].height).toBeGreaterThan(layout.place(wide, []).nodes[0].height);
+    });
+
+    it("should keep a rank of three blocks readable on a phone", () => {
+      const icon = Icon.Channel;
+      const rank = ["Schematic", "Arc automation", "Python script"].map((label, i) => ({
+        key: `n${i}`,
+        label,
+        icon,
+        column: 0,
+      }));
+      const { width, nodes } = layout.place(rank, [], "down");
+      expect(nodes.every(({ compact }) => compact)).toBe(true);
+      // The room on a phone 360 px wide, and the smallest text in a block.
+      expect((306 / width) * 11).toBeGreaterThanOrEqual(10);
+    });
+
+    it("should keep the padding of a rank that fits", () => {
+      const { nodes } = layout.place(NODES.slice(0, 2), [], "down");
+      expect(nodes.some(({ compact }) => compact)).toBe(false);
     });
 
     it("should break a list after a comma", () => {
