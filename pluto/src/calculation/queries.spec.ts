@@ -63,6 +63,45 @@ const renderStatus = async (key: calculation.Key, c: Synnax = client) =>
   });
 
 describe("Calculation", () => {
+  describe("useResultMultiple", () => {
+    const renderList = async (outputs: number[] | null, c: Synnax = client) =>
+      renderHook(
+        () =>
+          Calculation.useResultMultiple(
+            outputs == null ? null : { where: { output: { in: outputs } } },
+          ),
+        { wrapper: await createAsyncSynnaxWrapper({ client: c }) },
+      );
+
+    it("should read the calculations that write the channels", async () => {
+      const [{ calc }, { calc: other }] = await Promise.all([
+        createReading(),
+        createReading(),
+      ]);
+      const { result } = await renderList([calc.output]);
+      await waitFor(() =>
+        expect(result.current.data?.map(({ key }) => key)).toEqual([calc.key]),
+      );
+      expect(result.current.data?.some(({ key }) => key === other.key)).toBe(false);
+    });
+
+    it("should follow the status of a calculation", async () => {
+      const { calc, source } = await createReading();
+      const { result } = await renderList([calc.output], createTestClient());
+      await waitFor(() => expect(result.current.data).toHaveLength(1));
+      await act(async () => await breakCalculation(calc, source));
+      await waitFor(() =>
+        expect(result.current.data?.[0].status?.message).toEqual(FAILED),
+      );
+    });
+
+    it("should read nothing for a null query", async () => {
+      const { result } = await renderList(null);
+      expect(result.current.data).toBeUndefined();
+      expect(result.current.variant).toEqual("disabled");
+    });
+  });
+
   describe("useResultStatus", () => {
     it("should read the error status of a calculation", async () => {
       const { calc, source } = await createReading();

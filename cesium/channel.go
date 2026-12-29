@@ -231,7 +231,7 @@ func (db *DB) Types(
 // typesOf returns the types of Types, from the records of key in parts, then from its
 // segments in memory.
 func typesOf(e *store.Engine, key ChannelKey, tr telem.TimeRange) []telem.DataType {
-	ch := e.State.Channel(key)
+	ch := e.LoadChannel(key)
 	if ch == nil {
 		return nil
 	}

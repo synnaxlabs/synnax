@@ -149,6 +149,7 @@ caplog
 capsys
 caretless
 casn
+CBOM
 ccontext
 cdab
 cdaq
@@ -172,6 +173,7 @@ checkpointer
 ches
 choco
 cigps
+CISA
 ckpt
 clks
 closability
@@ -188,6 +190,7 @@ codingame
 coeffs
 coldflow
 collab
+colorpb
 colortestutil
 colorv
 configdc
@@ -265,6 +268,8 @@ dewesoft
 dframes
 diffable
 differencer
+diskpart
+diskutil
 disps
 distchannel
 distframer
@@ -334,6 +339,8 @@ fhttp
 fhttptestutil
 fieldtest
 findstr
+fipsinstall
+fipsmodule
 flatnonzero
 flippable
 flowmeters
@@ -429,6 +436,7 @@ handleid
 handlepos
 hascomponent
 hasdc
+hashers
 headerimage
 headerless
 healthpb
@@ -446,6 +454,7 @@ hotfires
 hotspot
 hotspots
 hresult
+hstring
 htmls
 httpapi
 httprequest
@@ -568,6 +577,7 @@ marshalers
 massflow
 masterpb
 mbar
+Mbed
 mbedtls
 mbxprot
 megasecond
@@ -588,6 +598,7 @@ mldsa
 mlkem
 mmcss
 mmin
+mntonname
 mochi
 modbus
 modbusserver
@@ -635,6 +646,7 @@ nlohmann
 nmake
 nmea
 noautostart
+nobrowse
 nodesselection
 nodiscard
 nodrag
@@ -797,6 +809,7 @@ repost
 reqwest
 rescanned
 respan
+resynced
 retarget
 retargeted
 retargets
@@ -842,6 +855,7 @@ sddl
 secrettestutil
 secretversions
 sectestutil
+SECUREBITS
 securitycert
 sedosaur
 seldon
@@ -853,6 +867,7 @@ servercapabilities
 serverpb
 servertestutil
 servicecolor
+servicecolorpb
 servicetls
 setpoints
 shapekind
@@ -877,6 +892,7 @@ soem
 soheilhy
 sparkline
 sparklines
+sparseimage
 spatialv
 spctl
 splitn
@@ -1102,17 +1118,21 @@ uuidt
 valtype
 valuerank
 vcan
+vdisk
 versionless
 versiontest
+vhdx
 videoversions
 viewversions
 vmihailenco
 vmsgpack
+volname
 vsym
 vxcan
 wago
 warningf
 wazero
+wdac
 webglcontextlost
 webglcontextrestored
 websocketserver
