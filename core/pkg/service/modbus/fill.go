@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // locationFiller gives the entries of the stored tasks the channels that the maps of
@@ -52,15 +51,13 @@ func fillFromLocations(
 			continue
 		}
 		bound := make(map[location]channel.Key)
-		for _, write := range []bool{false, true} {
-			entries := p.Read.Channels
-			if write {
-				entries = p.Write.Channels
-			}
+		for _, entries := range []map[string]channel.Key{
+			p.Read.Channels, p.Write.Channels,
+		} {
 			// Two spellings of a key can name one location. The newer one, with '-' for
 			// each '_', sorts first and wins.
 			for _, k := range slices.Sorted(maps.Keys(entries)) {
-				loc, _, ok := parseKey(k, write)
+				loc, ok := parseKey(k)
 				if _, held := bound[loc]; ok && !held {
 					bound[loc] = entries[k]
 					keys.Add(entries[k])
@@ -110,12 +107,12 @@ func (f locationFiller) fillRead(c *ReadConfig) bool {
 	}
 	filled := false
 	for i, ch := range c.Channels {
-		loc, _, disabled, ok := readOverride(ch)
+		loc, ok := readLocation(ch)
 		if !ok {
 			continue
 		}
 		fields := config.FieldsOf(ch.Variant)
-		if !f.take(fields, *c.Device, loc, disabled, used) {
+		if !f.take(fields, *c.Device, loc, ch.Base().Disabled, used) {
 			continue
 		}
 		c.Channels[i].Variant, _ = reflect.TypeAssert[ReadChannelVariant](fields)
@@ -136,28 +133,16 @@ func (f locationFiller) fillWrite(c *WriteConfig) bool {
 	}
 	filled := false
 	for i, ch := range c.Channels {
-		loc, _, disabled, ok := writeOverride(ch)
+		loc, ok := writeLocation(ch)
 		if !ok {
 			continue
 		}
 		fields := config.FieldsOf(ch.Variant)
-		if !f.take(fields, *c.Device, loc, disabled, used) {
+		if !f.take(fields, *c.Device, loc, ch.Base().Disabled, used) {
 			continue
 		}
 		c.Channels[i].Variant, _ = reflect.TypeAssert[WriteChannelVariant](fields)
 		filled = true
 	}
 	return filled
-}
-
-// channelTypes returns the data types that the channel of l may have.
-func (l location) channelTypes() []telem.DataType {
-	switch l.value {
-	case server.StringValueType:
-		return []telem.DataType{telem.StringT}
-	case server.WholeValueType:
-		return config.NumberTypes(telem.DataType(l.dataType))
-	default:
-		return config.DigitalTypes()
-	}
 }

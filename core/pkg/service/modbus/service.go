@@ -30,8 +30,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
-	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/content"
 	xio "github.com/synnaxlabs/x/io"
@@ -136,17 +134,13 @@ const ScanTaskType = "modbus_scan"
 const danglingServers = "v63_modbus_config_dangling_servers"
 
 // cutover moves the legacy devices into the server table. It first brings the stored
-// read and write configs to their current shape, and the stored tasks to the shape
-// that holds configs inline, since the move reads them before their tables open. The
-// tables then skip those migrations, and clear the references to servers that did not
-// move.
+// read and write configs to their current shape, since the move fills their channels
+// before their tables open. The tables then skip those migrations, and clear the
+// references to servers that did not move.
 func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
 	for ns, migrations := range map[string][]gorp.Migration{
 		types.Name[ReadConfig]():  readMigrations,
 		types.Name[WriteConfig](): writeMigrations,
-		types.Name[taskv2.Task](): taskversions.NewInlineMigrations(
-			taskversions.MigrationsConfig{Status: cfg.Status},
-		),
 	} {
 		if err := gorp.Migrate(ctx, gorp.MigrateConfig{
 			Instrumentation: cfg.Instrumentation,

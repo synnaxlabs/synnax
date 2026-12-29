@@ -36,7 +36,6 @@ class CreateRequest;
 class CreateResponse;
 class DeleteRequest;
 class DispatchRequest;
-class DispatchResponse;
 }
 
 namespace synnax::opcua::server {
@@ -51,9 +50,8 @@ using RetrieveClient = freighter::UnaryClient<
     ::api::opcua_server::pb::RetrieveResponse>;
 
 /// @brief the transport that applies actions to an OPC UA server.
-using DispatchClient = freighter::UnaryClient<
-    ::grpc::opcua_server::DispatchRequest,
-    ::grpc::opcua_server::DispatchResponse>;
+using DispatchClient = freighter::
+    UnaryClient<::grpc::opcua_server::DispatchRequest, google::protobuf::Empty>;
 
 /// @brief the transport that deletes OPC UA servers.
 using DeleteClient = freighter::

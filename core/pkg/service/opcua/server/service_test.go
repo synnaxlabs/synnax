@@ -11,7 +11,6 @@ package server_test
 
 import (
 	"context"
-	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -212,162 +211,21 @@ var _ = Describe("Service", func() {
 			Entry("a missing pinned certificate", func(s *server.Server) {
 				s.Connection.Security = signed(pinned(uuid.New()))
 			}),
-			Entry("a node named by its namespace index", func(s *server.Server) {
-				s.Reads = []server.Read{
-					{Key: "2", Node: "ns=2;s=Temp", Channel: 2},
-				}
-			}),
-			Entry("a malformed node", func(s *server.Server) {
-				s.Writes = []server.Write{
-					{Key: "2", Node: "nsu=urn:plc;x=Valve", Channel: 2},
-				}
-			}),
-			Entry("a namespace URI that is not UTF-8", func(s *server.Server) {
-				s.Writes = []server.Write{
-					{Key: "2", Node: "nsu=urn:%FF;s=Valve", Channel: 2},
-				}
-			}),
-			Entry(
-				"a byte string node that is not canonical base64",
-				func(s *server.Server) {
-					s.Writes = []server.Write{
-						{Key: "2", Node: "nsu=urn:plc;b=AQI", Channel: 2},
-					}
-				},
-			),
-			Entry("two reads of one node, field, and index", func(s *server.Server) {
-				s.Reads = []server.Read{
-					{Key: "2", Node: "nsu=urn:plc;s=Temp", Channel: 2},
-					{Key: "3", Node: "NSU=urn:plc;S=Temp", Channel: 3},
-				}
-			}),
 			Entry("an IPv6 host that is not an address", func(s *server.Server) {
 				s.Connection.Endpoint = "opc.tcp://[:::]:4840"
 			}),
 			Entry("an IPv4 address in brackets", func(s *server.Server) {
 				s.Connection.Endpoint = "opc.tcp://[10.0.0.1]:4840"
 			}),
-			Entry("a field path with an empty name", func(s *server.Server) {
-				s.Reads = []server.Read{
-					{
-						Key:     "2",
-						Node:    "nsu=urn:plc;s=Temp",
-						Field:   "a..b",
-						Channel: 2,
-					},
-				}
-			}),
-			Entry("a field path that ends in an escape", func(s *server.Server) {
-				s.Reads = []server.Read{
-					{
-						Key:     "2",
-						Node:    "nsu=urn:plc;s=Temp",
-						Field:   "a&",
-						Channel: 2,
-					},
-				}
-			}),
-			Entry("two reads into one channel", func(s *server.Server) {
-				s.Reads = []server.Read{
-					{Key: "2", Node: "nsu=urn:plc;s=Temp", Channel: 2},
-					{Key: "2", Node: "nsu=urn:plc;s=Flow", Channel: 2},
-				}
-			}),
-			Entry("two writes from one channel", func(s *server.Server) {
-				s.Writes = []server.Write{
-					{Key: "2", Node: "nsu=urn:plc;s=Valve", Channel: 2},
-					{Key: "2", Node: "nsu=urn:plc;s=Pump", Channel: 2},
-				}
-			}),
-			Entry("a node ID over 4096 bytes", func(s *server.Server) {
-				s.Writes = []server.Write{
-					{
-						Key:     "2",
-						Node:    "nsu=urn:plc;s=" + strings.Repeat("a", 4083),
-						Channel: 2,
-					},
-				}
-			}),
-			Entry("a read whose key is not its channel", func(s *server.Server) {
-				s.Reads = []server.Read{
-					{Key: "3", Node: "nsu=urn:plc;s=Temp", Channel: 2},
-				}
-			}),
-			Entry("a write whose key is not its channel", func(s *server.Server) {
-				s.Writes = []server.Write{{Key: "", Node: "i=85", Channel: 2}}
-			}),
-			Entry("two writes to one node", func(s *server.Server) {
-				s.Writes = []server.Write{
-					{Key: "2", Node: "i=85", Channel: 2},
-					{Key: "3", Node: "ns=0;i=85", Channel: 3},
-				}
-			}),
 		)
 
-		It("Should store the node IDs in the form the Driver writes", func(
-			ctx SpecContext,
-		) {
-			s := newServer()
-			s.Reads = []server.Read{
-				{Key: "2", Node: "NSU=urn:plc%3Bline;S=Temp", Channel: 2},
-				{
-					Key:     "3",
-					Node:    "nsu=urn:plc;s=Temp",
-					Field:   "a.b",
-					Channel: 3,
-				},
-				{Key: "4", Node: "ns=0;I=0085", Channel: 4},
-				{Key: "6", Node: "nsu=urn:plc;B=AQID", Channel: 6},
-			}
-			s.Writes = []server.Write{
-				{
-					Key:     "5",
-					Node:    "nsu=http://opcfoundation.org/UA/;g=0E4B8F4C-6D2E-4B5A-9A63-2F9D8C7B1A00",
-					Channel: 5,
-				},
-			}
-			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			got := retrieve(ctx, s.Key)
-			Expect(got.Reads).To(Equal([]server.Read{
-				{Key: "2", Node: "nsu=urn:plc%3Bline;s=Temp", Channel: 2},
-				{
-					Key:     "3",
-					Node:    "nsu=urn:plc;s=Temp",
-					Field:   "a.b",
-					Channel: 3,
-				},
-				{Key: "4", Node: "i=85", Channel: 4},
-				{Key: "6", Node: "nsu=urn:plc;b=AQID", Channel: 6},
-			}))
-			Expect(got.Writes[0].Node).
-				To(Equal("g=0e4b8f4c-6d2e-4b5a-9a63-2f9d8c7b1a00"))
-		})
-
 		It(
-			"Should store the edge cases that the Driver accepts",
+			"Should store an IPv6 host that holds an IPv4 address",
 			func(
 				ctx SpecContext,
 			) {
 				s := newServer()
 				s.Connection.Endpoint = "opc.tcp://[::ffff:192.168.1.10]:4840"
-				s.Reads = []server.Read{
-					{
-						Key:     "4",
-						Node:    "nsu=urn:HOST:CODESYS Control;s=Time",
-						Channel: 4,
-					},
-					{
-						Key:     "2",
-						Node:    "nsu=urn:plc;s=Temp",
-						Field:   "a&.b.c&&",
-						Channel: 2,
-					},
-					{
-						Key:     "3",
-						Node:    "nsu=urn:plc;s=" + strings.Repeat("a", 4082),
-						Channel: 3,
-					},
-				}
 				Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			},
 		)

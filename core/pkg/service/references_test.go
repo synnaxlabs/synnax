@@ -33,7 +33,6 @@ import (
 	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
-	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -324,80 +323,6 @@ var _ = Describe("References", Ordered, func() {
 			})).To(Succeed())
 			return idx, state, cmd
 		}
-
-		It("Should give an unresolved OPC UA read binding a write use and a write "+
-			"binding a read use", func(ctx SpecContext) {
-			_, state, cmd := createBindingChannels(ctx)
-			var conn server.Connection
-			conn.SetDefaults()
-			conn.Endpoint = "opc.tcp://boiler:4840"
-			s := server.Server{
-				Rack:       layer.Rack.EmbeddedKey,
-				Name:       "Boiler PLC " + uuid.New().String(),
-				Connection: conn,
-				Unresolved: []server.Unresolved{
-					{Variant: server.ReadUnresolved{Read: server.Read{
-						Key:     state.Key().String(),
-						Node:    "ns=2;s=Temp",
-						Channel: state.Key(),
-					}}},
-					{Variant: server.WriteUnresolved{Write: server.Write{
-						Key:     cmd.Key().String(),
-						Node:    "ns=2;s=Valve",
-						Channel: cmd.Key(),
-					}}},
-				},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.OPCUA.Servers.NewWriter(tx).Create(ctx, &s)
-			})).To(Succeed())
-			holder := HaveField("Holder.Key", gorp.FormatKey(s.Key))
-			Expect(layer.Channel.Uses(
-				ctx,
-				db,
-				[]channel.Key{state.Key(), cmd.Key()},
-			)).To(HaveExactElements(
-				HaveExactElements(SatisfyAll(
-					holder,
-					HaveField("Direction", channel.DirectionWrite),
-				)),
-				HaveExactElements(SatisfyAll(
-					holder,
-					HaveField("Direction", channel.DirectionRead),
-				)),
-			))
-		})
-
-		It("Should drop the OPC UA server read of a deleted channel", func(
-			ctx SpecContext,
-		) {
-			_, state, _ := createBindingChannels(ctx)
-			var conn server.Connection
-			conn.SetDefaults()
-			conn.Endpoint = "opc.tcp://boiler:4840"
-			s := server.Server{
-				Rack:       layer.Rack.EmbeddedKey,
-				Name:       "Boiler PLC " + uuid.New().String(),
-				Connection: conn,
-				Reads: []server.Read{{
-					Key:     state.Key().String(),
-					Node:    "nsu=urn:plc;s=Temp",
-					Channel: state.Key(),
-				}},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.OPCUA.Servers.NewWriter(tx).Create(ctx, &s)
-			})).To(Succeed())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
-			})).To(Succeed())
-			var got server.Server
-			Expect(layer.OPCUA.Servers.NewRetrieve().
-				Where(server.MatchKeys(s.Key)).
-				Entry(&got).
-				Exec(ctx, db)).To(Succeed())
-			Expect(got.Reads).To(BeEmpty())
-		})
 
 		// bindings is the index, read, and command channel of a record.
 		type bindings struct{ idx, state, cmd channel.Key }

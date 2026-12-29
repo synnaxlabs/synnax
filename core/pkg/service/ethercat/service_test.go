@@ -901,11 +901,32 @@ var _ = Describe("Service", func() {
 			Entry("no entry", map[string]any{
 				"type": "entry", "device": typed("slave"),
 			}, "channels.0.index: choose a PDO entry"),
-			Entry("a slave with no identifier", map[string]any{
-				"type": "entry", "device": typed("slave"),
-				"index": 0x6000, "sub_index": 1, "data_type": "int16",
-			}, "configure slave \"slave\" first"),
 		)
+
+		It("Should give a name on a slave with no identifier only when one is typed", func(
+			ctx SpecContext,
+		) {
+			entryNamed := func(key, name string) map[string]any {
+				return map[string]any{
+					"type": "entry", "key": key, "name": name, "device": typed("slave"),
+					"index": 0x6000, "sub_index": 1, "data_type": "int16",
+				}
+			}
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"channels": []any{entryNamed("a", "speed"), entryNamed("b", "")},
+			}))
+			found := MustSucceed(svc.Read.Slots(ctx, db, key))
+			Expect(found).To(HaveLen(2))
+			Expect(found[0].Name).To(Equal("speed"))
+			Expect(found[0].Unnamed).ToNot(HaveOccurred())
+			Expect(found[1].Name).To(BeEmpty())
+			Expect(found[1].Unnamed).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"channels.1.device: configure slave \"slave\" first",
+				)),
+			))
+		})
 
 		It("Should return the entry that a write task drives for the command channel "+
 			"and the state channel", func(ctx SpecContext) {

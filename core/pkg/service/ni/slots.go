@@ -10,7 +10,6 @@
 package ni
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -37,20 +36,17 @@ func (s *Service) slotDevices(snap gorp.Snapshot) slotDevices {
 }
 
 // retrieve returns the device with key, which entry i of a config uses. It returns a
-// path error on the device of the entry when key is nil or the device has no
-// identifier.
+// path error on the device of the entry when key is nil.
 func (d slotDevices) retrieve(
 	ctx context.Context,
 	i int,
 	key *device.Key,
 ) (device.Device, error) {
-	fail := func(err error) (device.Device, error) {
-		return device.Device{}, validate.PathedError(
-			err, "channels", strconv.Itoa(i), "device",
-		)
-	}
 	if key == nil {
-		return fail(errors.Wrap(validate.ErrValidation, "choose a device"))
+		return device.Device{}, validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "choose a device"),
+			"channels", strconv.Itoa(i), "device",
+		)
 	}
 	if dev, ok := d.found[*key]; ok {
 		return dev, nil
@@ -61,11 +57,6 @@ func (d slotDevices) retrieve(
 		Entry(&dev).
 		Exec(ctx, d.snap); err != nil {
 		return device.Device{}, err
-	}
-	if dev.Identifier == nil {
-		return fail(errors.Wrapf(
-			validate.ErrValidation, "configure device %q first", dev.Name,
-		))
 	}
 	d.found[*key] = dev
 	return dev, nil
@@ -86,7 +77,8 @@ type entry struct {
 }
 
 // slot returns the slot of the channel key ch in field of e. A deploy calls its channel
-// name, or when name is empty, the identifier of the device, the port, and suffix.
+// name, or when name is empty, the identifier of the device, the port, and suffix. The
+// slot is unnamed when the device then has no identifier.
 func (d slotDevices) slot(
 	ctx context.Context,
 	e entry,
@@ -112,7 +104,17 @@ func (d slotDevices) slot(
 		return config.Slot{}, err
 	}
 	s.Entry = e.address + " of " + dev.Name
-	s.Name = cmp.Or(name, *dev.Identifier+"_"+e.port+suffix)
+	if name != "" {
+		return s, nil
+	}
+	if dev.Identifier == nil {
+		s.Unnamed = validate.PathedError(
+			errors.Wrapf(validate.ErrValidation, "configure device %q first", dev.Name),
+			"channels", strconv.Itoa(e.index), "device",
+		)
+		return s, nil
+	}
+	s.Name = *dev.Identifier + "_" + e.port + suffix
 	return s, nil
 }
 
