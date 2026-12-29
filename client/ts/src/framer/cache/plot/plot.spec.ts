@@ -707,7 +707,7 @@ describe("Plot", () => {
             core.reconnect();
           },
         ],
-      ])("should draw each late sample before a block edge%s", async (_, event) => {
+      ])("should draw each late sample at a block edge%s", async (_, event) => {
         const core = createCore({ now: edge, lag: LAG });
         await using h = createPlot(core);
         const points = h.subscribe(core.index.key, WINDOW, RAW);
