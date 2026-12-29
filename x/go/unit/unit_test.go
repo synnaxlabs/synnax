@@ -248,12 +248,20 @@ var _ = Describe("Unit", func() {
 		})
 
 		It("Should name another unit by each loose symbol", func() {
+			loose := make(map[string][]string)
 			for _, u := range unit.Units() {
 				for _, symbol := range u.Loose {
 					Expect(find(symbol).Symbol).To(Equal(symbol), u.Symbol)
-					Expect(symbol).ToNot(Equal(u.Symbol))
+				}
+				if len(u.Loose) > 0 {
+					loose[u.Symbol] = u.Loose
 				}
 			}
+			Expect(loose).To(Equal(map[string][]string{
+				"psig": {"psi"}, "barg": {"bar"}, "mbarg": {"mbar"}, "kPag": {"kPa"},
+				"MPag": {"MPa"}, "mmHg": {"torr"}, "lbf": {"lb"}, "ozf": {"oz"},
+				"kgf": {"kg"}, "g₀": {"g"},
+			}))
 		})
 	})
 
