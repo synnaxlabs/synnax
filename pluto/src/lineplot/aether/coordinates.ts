@@ -96,6 +96,9 @@ export class Coordinates {
   private readonly spans: ReadonlyMap<string, bounds.Bounds>;
   /** The gaps between the windows of the axis, in value order. */
   readonly gaps: readonly Gap[];
+  /** The home positions that the segments fill. */
+  readonly extent: bounds.Bounds;
+  private readonly box: box.Box;
 
   /**
    * @param segments - the value bounds of each segment, in value order. None may
@@ -103,21 +106,27 @@ export class Coordinates {
    * @param viewport - the viewport, in decimal space across the home view.
    * @param spans - the span of each line that has one, in axis values.
    * @param gaps - the gaps between the windows of the axis, from join.
+   * @param extent - the home positions that the segments fill. They fill 0 to 1 unless
+   * the segments moved since the plot last reset its viewport.
    */
   constructor(
     segments: bounds.Bounds[],
     viewport: box.Box,
     spans: ReadonlyMap<string, bounds.Bounds> = new Map(),
     gaps: Gap[] = [],
+    extent: bounds.Bounds = bounds.DECIMAL,
   ) {
     this.spans = spans;
     this.gaps = gaps;
+    this.extent = extent;
+    this.box = viewport;
+    const width = bounds.span(extent);
     const total = segments.reduce((sum, b) => sum + bounds.span(b), 0);
     let before = 0;
     this.positions = segments.map((b) => {
-      const lower = before / total;
+      const lower = extent.lower + (before / total) * width;
       before += bounds.span(b);
-      return { lower, upper: before / total };
+      return { lower, upper: extent.lower + (before / total) * width };
     });
     this.homes = segments.map((b, i) =>
       scale.Transform.scale(b).scale(this.positions[i]),
@@ -148,6 +157,26 @@ export class Coordinates {
     };
     this.lowers = segments.map((b) => b.lower);
     this.positionLowers = this.positions.map((b) => b.lower);
+  }
+
+  /**
+   * @returns coordinates of the same segments whose viewport shows values, or these
+   * coordinates when the segments hold no span of values.
+   */
+  fit(values: bounds.Bounds): Coordinates {
+    const lower = this.home(values.lower);
+    const span = this.home(values.upper) - lower;
+    if (span <= 0) return this;
+    const x = box.xBounds(this.box);
+    const factor = bounds.span(x) / span;
+    const start = x.lower + (this.extent.lower - lower) * factor;
+    return new Coordinates(
+      this.segments.map((s) => s.bounds),
+      this.box,
+      this.spans,
+      [...this.gaps],
+      { lower: start, upper: start + bounds.span(this.extent) * factor },
+    );
   }
 
   /** @returns whether the coordinates give the line of key a span. */

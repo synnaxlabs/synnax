@@ -269,6 +269,10 @@ The buttons in the top right of the plot set what a drag does: **Zoom** (<Icon.Z
 On macOS, use **Cmd** for **Ctrl** and **Option** for **Alt**. Press **Esc** to cancel a
 drag. To reset the zoom, you can also click <Icon.Expand />.
 
+When you zoom or pan a live plot, it follows the newest data only while the newest data
+is in view. If it is not in view, the plot stays on the times that you chose, and new
+data keeps recording. To follow the newest data again, reset the zoom or pan back to it.
+
 To stop a live plot from moving, click <Icon.Pause /> or press **H**. Click <Icon.Play
 /> or press **H** again to resume. When you resume, the plot resets its zoom.
 
@@ -457,8 +461,9 @@ The time range has no data for the channels.
 <Problem.Body>
 <Problem.Cause>
 
-No new samples arrive. A live plot moves only when new samples arrive, and it stays on
-the newest samples that the channels hold.
+No new samples arrive, or the newest data is not in view. A live plot moves only when
+new samples arrive. A plot that you zoomed or panned away from the newest data stays on
+its times.
 
 </Problem.Cause>
 <Problem.Fix>
