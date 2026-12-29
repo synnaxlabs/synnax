@@ -83,7 +83,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
-	svclinkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
@@ -1046,7 +1045,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/link/delete",
 		),
-		LinkCopyPlan: unary[linkcopy.PlanRequest, svclinkcopy.Plan](
+		LinkCopyPlan: unary[linkcopy.PlanRequest, linkcopy.PlanResponse](
 			router,
 			"/api/v1/link/copy/plan",
 		),
