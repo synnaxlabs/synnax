@@ -1371,7 +1371,9 @@ var _ = Describe("Repair", func() {
 	) func(log.Record) []log.Record {
 		return func(r log.Record) []log.Record {
 			GinkgoHelper()
-			slots := r.(*log.Commit).Slots
+			commit, ok := r.(*log.Commit)
+			Expect(ok).To(BeTrue())
+			slots := commit.Slots
 			i := slices.IndexFunc(slots, func(s log.Slot) bool {
 				return s.Segment == segmentIDs(*key)[0]
 			})
@@ -1475,7 +1477,7 @@ var _ = Describe("Repair", func() {
 				// file.
 				compact := func(at telem.TimeStamp, chs ...cesium.ChannelKey) {
 					GinkgoHelper()
-					var old []uint64
+					old := make([]uint64, 0, len(chs))
 					for _, key := range chs {
 						old = append(old, segmentIDs(key)...)
 					}
