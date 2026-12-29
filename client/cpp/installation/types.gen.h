@@ -35,9 +35,13 @@ struct Address;
 struct Authority;
 struct GoBack;
 struct Setup;
+struct ListenerSettings;
+struct Disk;
 struct Backup;
+struct Settings;
 struct Hold;
 struct Update;
+struct Move;
 struct LogEntry;
 struct State;
 struct Info;
@@ -75,6 +79,12 @@ constexpr const char *UPDATE_STEP_STOP = "stop";
 constexpr const char *UPDATE_STEP_INSTALL = "install";
 constexpr const char *UPDATE_STEP_START = "start";
 constexpr const char *UPDATE_STEP_RESTORE = "restore";
+
+constexpr const char *MOVE_PHASE_WAITING = "waiting";
+constexpr const char *MOVE_PHASE_COPYING = "copying";
+constexpr const char *MOVE_PHASE_SWITCHING = "switching";
+constexpr const char *MOVE_PHASE_DONE = "done";
+constexpr const char *MOVE_PHASE_FAILED = "failed";
 
 constexpr const char *UPDATE_BLOCK_NO_SERVICE = "no_service";
 constexpr const char *UPDATE_BLOCK_SETTING_OFF = "setting_off";
@@ -168,6 +178,36 @@ struct Setup {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief ListenerSettings is how clients reach the Core.
+struct ListenerSettings {
+    /// @brief port is the port of the Core.
+    std::uint16_t port = 0;
+    /// @brief networks is what `synnax service set networks` takes: `none` for programs
+    /// on this computer only, `all`, or one network such as `192.168.1.0/24`.
+    std::string networks;
+    /// @brief encrypted is whether clients on other computers must use TLS.
+    bool encrypted = false;
+
+    static ListenerSettings parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Disk is how the disk that holds the data of a Core is used.
+struct Disk {
+    /// @brief telemetry is the size of the stored telemetry.
+    ::x::telem::Size telemetry = 0;
+    /// @brief free is the free space.
+    ::x::telem::Size free = 0;
+    /// @brief size is the size of the disk.
+    ::x::telem::Size size = 0;
+    /// @brief reserve is the free space at which the Core stops saving. With zero it
+    /// never stops.
+    ::x::telem::Size reserve = 0;
+
+    static Disk parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
 /// @brief Backup is a backup that a Core made of its data before an update.
 struct Backup {
     /// @brief time is when the Core made the backup, to the second.
@@ -224,6 +264,17 @@ struct DataRefusedCause {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief DataMissingCause is a data folder on a disk that is not connected, or in a
+/// folder that does not exist.
+struct DataMissingCause {
+    std::string type = "data_missing";
+    /// @brief message is the text of the error.
+    std::string message;
+
+    static DataMissingCause parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
 /// @brief ConfigInvalidCause is a flag or a config value that a person must fix.
 struct ConfigInvalidCause {
     std::string type = "config_invalid";
@@ -271,6 +322,7 @@ using Cause = std::variant<
     DiskFullCause,
     DataLockedCause,
     DataRefusedCause,
+    DataMissingCause,
     ConfigInvalidCause,
     CertificateInvalidCause,
     DriverUnavailableCause,
@@ -313,6 +365,25 @@ using Activity = std::variant<TaskActivity, WriterActivity>;
 
 Activity parse_activity(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Activity &value);
+
+/// @brief Settings are the settings in the config file of a Core that `synnax service
+/// set` changes, except for the updates from the Console.
+struct Settings {
+    /// @brief listener is how clients reach the Core. It is absent when the config file
+    /// has several listeners, or several networks for one, because a person then has to
+    /// change them in the file.
+    std::optional<ListenerSettings> listener;
+    /// @brief disk_reserve is the free space at which the Core stops saving. It is
+    /// absent when the Core picks it from the size of the disk.
+    std::optional<::x::telem::Size> disk_reserve;
+    /// @brief driver is whether the Core starts its built-in Driver.
+    bool driver = false;
+    /// @brief verbose is whether the log holds the details that help to find a problem.
+    bool verbose = false;
+
+    static Settings parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
 
 /// @brief Hold is a stop by an administrator that also blocks a start.
 struct Hold {
@@ -357,6 +428,31 @@ struct Update {
     std::optional<std::string> error;
 
     static Update parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Move is the last move of the data of an installed Core to another folder.
+struct Move {
+    /// @brief from is the folder that held the data before the move.
+    std::string from;
+    /// @brief to is the new folder of the data.
+    std::string to;
+    /// @brief phase is where the move is.
+    std::string phase;
+    /// @brief copied is how much the move has copied.
+    ::x::telem::Size copied = 0;
+    /// @brief total is how much the move has to copy, which can change while it copies.
+    ::x::telem::Size total = 0;
+    /// @brief process is the ID of the process that moves the data.
+    std::uint32_t process = 0;
+    /// @brief started is when that process started.
+    ::x::telem::Timestamp started = x::telem::Timestamp(0);
+    /// @brief updated is when that process last wrote this move.
+    ::x::telem::Timestamp updated = x::telem::Timestamp(0);
+    /// @brief error is why the move failed. The Core then uses the old folder.
+    std::optional<std::string> error;
+
+    static Move parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -425,6 +521,12 @@ struct State {
     /// @brief console_updates is whether the Core lets an administrator update it from
     /// the Console. The setting in the config file decides, and this only shows it.
     bool console_updates = false;
+    /// @brief settings are the settings that the Core read from its config file at its
+    /// start. It is absent when the Core could not read them.
+    std::optional<Settings> settings;
+    /// @brief disk is the disk that holds the data. It is absent before the first
+    /// measure, and for a Core that keeps its data in memory.
+    std::optional<Disk> disk;
 
     static State parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -436,9 +538,6 @@ struct Info {
     State state;
     /// @brief last_backup is the newest backup. It is absent when there is none.
     std::optional<Backup> last_backup;
-    /// @brief free_space is the free space on the disk that holds the data. It is
-    /// absent for a Core that keeps its data in memory.
-    std::optional<::x::telem::Size> free_space;
     /// @brief update is the update that waits or goes on, or that failed. It is absent
     /// once the Core has the version of the update.
     std::optional<Update> update;
