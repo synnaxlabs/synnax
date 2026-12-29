@@ -42,9 +42,13 @@ var _ = Describe("Old time-series files", func() {
 		unread  = "cannot read the free space of the disk, so old time-series files " +
 			"wait for their copy"
 	)
-	var dir string
+	var (
+		dir   string
+		clock *timetestutil.Clock
+	)
 	BeforeEach(func(ctx SpecContext) {
 		dir = GinkgoT().TempDir()
+		clock = timetestutil.NewClock(time.Now())
 		createOld(ctx, dir, "0.62.0")
 		writeOld(dir, 1, indexCh.Key, dataCh.Key)
 	})
@@ -54,7 +58,17 @@ var _ = Describe("Old time-series files", func() {
 		}
 	}
 	olds := files("[0-9]*.domain")
-	// start opens dir with cfgs and runs the layer until the returned stop.
+	// paced returns list, and moves the clock before each call of it. The engine limits
+	// the files that its background work makes on that clock.
+	paced := func(list func() ([]string, error)) func() ([]string, error) {
+		return func() ([]string, error) {
+			clock.Advance(time.Second)
+			return list()
+		}
+	}
+	// start opens dir with cfgs and runs the layer until the returned stop. The clock
+	// of
+	// the layer stands still until paced moves it.
 	start := func(
 		ctx context.Context,
 		cfgs ...storage.LayerConfig,
@@ -64,6 +78,7 @@ var _ = Describe("Old time-series files", func() {
 			Dirname:     dir,
 			Version:     "0.63.0",
 			LogFileSize: LogFileSize,
+			Clock:       clock,
 		}}, cfgs...)...))
 		if l.Update != nil {
 			Expect(l.Update.Commit()).To(Succeed())
@@ -80,7 +95,7 @@ var _ = Describe("Old time-series files", func() {
 	convert := func(ctx context.Context) {
 		GinkgoHelper()
 		_, stop := start(ctx)
-		Eventually(files("*.chk")).Should(HaveLen(2))
+		Eventually(paced(files("*.chk"))).Should(HaveLen(2))
 		stop()
 		Expect(olds()).To(HaveLen(2))
 	}
@@ -96,7 +111,7 @@ var _ = Describe("Old time-series files", func() {
 	) {
 		prepare(ctx)
 		l, stop := start(ctx, cfg)
-		Eventually(olds).Should(BeEmpty())
+		Eventually(paced(olds)).Should(BeEmpty())
 		Expect(samplesOf(ctx, l)).To(Equal(oldSamples(1)))
 		stop()
 		l, stop = start(ctx, cfg)
@@ -175,7 +190,6 @@ var _ = Describe("Old time-series files", func() {
 		l, stop := start(ctx, storage.LayerConfig{
 			Instrumentation: ins,
 			KVFS:            disk,
-			Clock:           timetestutil.NewClock(time.Now()),
 		})
 		Eventually(disk.readings).Should(BeNumerically(">=", 2))
 		// A delete starts another pass. Its reading comes after the end of each copy of
@@ -195,7 +209,7 @@ var _ = Describe("Old time-series files", func() {
 
 		disk.set(3*gb, nil)
 		_, stop = start(ctx, storage.LayerConfig{KVFS: disk})
-		Eventually(olds).Should(BeEmpty())
+		Eventually(paced(olds)).Should(BeEmpty())
 		stop()
 	},
 		Entry("with twice the reserve and a byte", 2*gb+1, nil, BeEmpty()),
