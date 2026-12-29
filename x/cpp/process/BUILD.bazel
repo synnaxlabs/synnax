@@ -14,8 +14,18 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 cc_library(
     name = "process",
     srcs = select({
-        "@platforms//os:windows": ["process_windows.cpp"],
-        "//conditions:default": ["process_posix.cpp"],
+        "@platforms//os:macos": [
+            "executable_darwin.cpp",
+            "process_posix.cpp",
+        ],
+        "@platforms//os:windows": [
+            "executable_windows.cpp",
+            "process_windows.cpp",
+        ],
+        "//conditions:default": [
+            "executable_linux.cpp",
+            "process_posix.cpp",
+        ],
     }),
     hdrs = ["process.h"],
     visibility = ["//visibility:public"],

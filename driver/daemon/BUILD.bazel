@@ -51,6 +51,7 @@ cc_library(
     deps = [
         "//x/cpp/env",
         "//x/cpp/errors",
+        "//x/cpp/process",
         "//x/cpp/shutdown",
         "//x/cpp/thread",
         "@abseil-cpp//absl/log",

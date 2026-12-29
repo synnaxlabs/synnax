@@ -13,15 +13,14 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
-#include <vector>
 
 #include "absl/log/log.h"
-#include <mach-o/dyld.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include "x/cpp/env/env.h"
+#include "x/cpp/process/process.h"
 
 #include "driver/daemon/common.h"
 #include "driver/daemon/daemon.h"
@@ -69,22 +68,6 @@ const std::string PLIST = R"(<?xml version="1.0" encoding="UTF-8"?>
 </dict>
 </plist>
 )";
-
-std::pair<fs::path, x::errors::Error> executable_path() {
-    uint32_t size = 0;
-    _NSGetExecutablePath(nullptr, &size);
-    std::vector<char> buf(size);
-    if (_NSGetExecutablePath(buf.data(), &size) != 0)
-        return {{}, x::errors::Error("failed to get current executable path")};
-    std::error_code ec;
-    auto path = fs::canonical(buf.data(), ec);
-    if (ec)
-        return {
-            {},
-            x::errors::Error("failed to get current executable path: " + ec.message())
-        };
-    return {path, x::errors::NIL};
-}
 
 // NOLINTBEGIN(bugprone-command-processor): each command is built from constants.
 bool loaded() {
@@ -139,7 +122,7 @@ x::errors::Error install_service() {
         if (auto err = launchctl("bootout " + TARGET, "stop")) return err;
     }
     if (auto err = create_env_file()) return err;
-    const auto [binary, path_err] = executable_path();
+    const auto [binary, path_err] = x::process::executable();
     if (path_err) return path_err;
     if (auto err = install_binary(binary, BINARY_PATH, 0, 0)) return err;
     LOG(INFO) << "Creating service file at " << PLIST_PATH;

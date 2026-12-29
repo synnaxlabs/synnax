@@ -107,4 +107,11 @@ TEST(ProcessTest, ReturnsLostExitCode) {
     ASSERT_OCCURRED_AS_P(result, PROCESS_ERROR);
 }
 #endif
+
+/// @brief it should return the program of this process.
+TEST(ProcessTest, FindsExecutable) {
+    const auto path = ASSERT_NIL_P(executable());
+    EXPECT_TRUE(path.is_absolute());
+    EXPECT_EQ(std::filesystem::canonical(path).stem().string(), "process_test");
+}
 }

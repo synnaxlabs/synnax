@@ -17,7 +17,6 @@
 #include <mutex>
 #include <string>
 #include <thread>
-#include <vector>
 
 #include "absl/log/log.h"
 // clang-format off
@@ -26,6 +25,7 @@
 #include <shlobj.h>
 // clang-format on
 
+#include "x/cpp/process/process.h"
 #include "x/cpp/shutdown/shutdown.h"
 
 #include "driver/daemon/daemon.h"
@@ -185,19 +185,6 @@ x::errors::Error configure(const Handle &service) {
     return x::errors::NIL;
 }
 
-std::wstring executable_path() {
-    std::vector<wchar_t> buf(MAX_PATH);
-    while (true) {
-        const auto n = GetModuleFileNameW(
-            nullptr,
-            buf.data(),
-            static_cast<DWORD>(buf.size())
-        );
-        if (n < buf.size()) return {buf.data(), n};
-        buf.resize(buf.size() * 2);
-    }
-}
-
 /// @brief returns where the service binary goes. Users cannot create or change files
 /// in Program Files, so only an administrator can replace the binary that LocalSystem
 /// runs.
@@ -217,7 +204,8 @@ std::pair<fs::path, x::errors::Error> binary_path() {
 /// @brief copies the running binary to path, unless it runs from path.
 x::errors::Error install_binary(const fs::path &path) {
     LOG(INFO) << "Copying binary to " << path;
-    const fs::path src = executable_path();
+    const auto [src, src_err] = x::process::executable();
+    if (src_err) return src_err;
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
     if (ec)

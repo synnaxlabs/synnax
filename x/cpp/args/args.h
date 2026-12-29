@@ -30,10 +30,11 @@ namespace x::args {
 /// @brief Parser provides a simple command-line argument parsing utility that
 /// supports required arguments, optional arguments with default values, and flags.
 ///
-/// The Parser supports three main types of arguments:
+/// The Parser supports four main types of arguments:
 /// 1. Required arguments: Must be provided in the command line
 /// 2. Optional arguments: Can have default values if not provided
 /// 3. Flags: Boolean values that are true if present, false if not
+/// 4. Toggles: Flags that also take a value with an equals sign, as in --name=false
 ///
 /// Arguments can be specified in two formats:
 /// - Long form: --argument-name=value or --argument-name value
@@ -100,6 +101,7 @@ class Parser {
 
     std::set<std::string> read_fields;
     std::set<std::string> read_flags;
+    std::set<std::string> read_toggles;
     size_t read_positions = 1;
 
     template<typename... Args>
@@ -330,8 +332,28 @@ public:
         return has_arg(names...);
     }
 
-    /// @brief binds an error to the first argument that no call to field, flag, or at
-    /// has read, that has no value but needs one, or that has a value but takes none.
+    /// @brief reads a flag that also takes a value, as --name=false. The last one wins.
+    /// A value after a space is not read.
+    /// @returns true for --name alone, or nullopt when the argument is missing.
+    std::optional<bool> toggle(const std::string &name) {
+        record(this->read_toggles, name);
+        const auto dashed = normalize_arg_name(name).double_dash;
+        std::optional<bool> value;
+        for (const auto &arg: this->argv)
+            if (arg == dashed)
+                value = true;
+            else if (arg.starts_with(dashed + "="))
+                value = parse_value<bool>(
+                    arg.substr(dashed.size() + 1),
+                    name,
+                    "Invalid value"
+                );
+        return value;
+    }
+
+    /// @brief binds an error to the first argument that no call to field, flag, toggle,
+    /// or at has read, that has no value but needs one, or that has a value but takes
+    /// none.
     /// Call it after every read. The error never holds a value, which can be a secret.
     void reject_unread() {
         std::string last = "the command";
@@ -348,8 +370,9 @@ public:
             const std::string dashed = long_form ? name : "-" + name;
             const bool field = this->read_fields.contains(dashed);
             const bool flag = this->read_flags.contains(dashed);
+            const bool toggle = this->read_toggles.contains(dashed);
             last = name;
-            if (!field && !flag) {
+            if (!field && !flag && !toggle) {
                 this->field_err(name, "unknown option");
                 return;
             }
@@ -357,6 +380,7 @@ public:
                 this->field_err(name, "unknown option, use " + dashed);
                 return;
             }
+            if (toggle) continue;
             if (!field && has_value) {
                 this->field_err(name, "takes no value");
                 return;

@@ -11,6 +11,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -625,5 +626,50 @@ TEST_F(ArgsTest, TestMultipleErrors) {
     ASSERT_FALSE(parser.ok());
     ASSERT_EQ(parser.errors.size(), 3);
     cleanup(argc, argv);
+}
+
+/// @brief it should read a toggle with and without a value, and the last one wins.
+TEST_F(ArgsTest, TestToggle) {
+    const std::vector<std::pair<std::vector<std::string>, std::optional<bool>>> cases =
+        {
+            {{"program"}, std::nullopt},
+            {{"program", "-fast"}, std::nullopt},
+            {{"program", "--faster"}, std::nullopt},
+            {{"program", "--fast"}, true},
+            {{"program", "--fast=true"}, true},
+            {{"program", "--fast=false"}, false},
+            {{"program", "--fast", "--fast=false"}, false},
+            {{"program", "--fast=false", "--fast"}, true},
+    };
+    for (const auto &[argv, expected]: cases) {
+        auto p = Parser(argv);
+        EXPECT_EQ(p.toggle("fast"), expected) << argv.back();
+        EXPECT_NIL(p.error());
+    }
+}
+
+/// @brief it should bind an error to a toggle whose value is not a boolean.
+TEST_F(ArgsTest, TestToggleInvalid) {
+    parser = Parser(std::vector<std::string>{"program", "--fast=maybe"});
+    parser.toggle("fast");
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+}
+
+/// @brief it should accept a toggle that was read, and never take the next argument for
+/// its value.
+TEST_F(ArgsTest, TestRejectUnreadToggle) {
+    for (const auto &[argv, expected]:
+         std::vector<std::pair<std::vector<std::string>, std::string>>{
+             {{"program", "--fast"}, ""},
+             {{"program", "--fast=false", "--name", "a"}, ""},
+             {{"program", "--fast", "--name", "a"}, ""},
+             {{"program", "--fast", "false"}, "--fast: unexpected argument after it"},
+         }) {
+        auto p = Parser(argv);
+        p.toggle("fast");
+        p.field("name", "");
+        p.reject_unread();
+        EXPECT_EQ(p.error().data(), expected);
+    }
 }
 }

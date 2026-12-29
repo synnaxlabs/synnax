@@ -47,4 +47,8 @@ struct Result {
 /// give its exit code, such as in a process that ignores SIGCHLD. A program that starts
 /// and then fails is not an error: read its exit code.
 std::pair<Result, errors::Error> run(const Config &cfg);
+
+/// @brief returns the absolute path of the program of this process. On Linux, the path
+/// means another program in another process.
+std::pair<std::filesystem::path, errors::Error> executable();
 }
