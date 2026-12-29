@@ -118,12 +118,16 @@
 
 ### Disk space
 
-- The page answers three questions from top to bottom: how full the disk is and when it
-  will be full, what fills it over time, and which folders hold it.
+- The page answers three questions from top to bottom: what Synnax uses and when the
+  disk will be full, what fills it over time, and which folders hold it.
+- The first line is what Synnax uses, never the use of the whole disk: on a laptop,
+  other files are nearly all of it. The bar holds only what Synnax uses and what is
+  free. One small line under it names the size of the other files and of the disk. Free
+  space always shows, because a full disk stops recording, whoever fills it.
 - Each folder at the top level has one series color, the same in the bar, the chart, and
-  the list. Gray is what no folder names: the smaller folders, other files on the disk,
-  and free space. With more than 16 folders, the smaller ones share the last line, "25
-  smaller folders".
+  the list. Gray is what no folder names: the smaller folders, deleted data that still
+  waits for its space, and free space. With more than 16 folders, the smaller ones share
+  the last line, "25 smaller folders".
 - A pointer over a folder in the bar, the chart, or the list dims the others everywhere.
 - The list sorts by size. Projects are a level of their own only when there is more than
   one place at the top. A folder opens to its 12 largest channels, and "more" shows the
