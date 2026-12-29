@@ -210,9 +210,9 @@ a register, or the value of an ICD field. It does not hold the counts of a conve
 [tare](#tare-an-input) does not change it. An input with no scale can save its raw
 readings too.
 
-The Console gives the raw channel the data type of the input's channel, or `float64`
-when that type is an integer. In code, use a `float64` channel. If the channel of the
-input is virtual, its raw channel must be virtual too.
+The new raw channel goes in the folder of the input's channel. It has the same data
+type, or `float64` when that type is an integer. In code, use a `float64` channel. If
+the channel of the input is virtual, its raw channel must be virtual too.
 
 ### Correct old data
 

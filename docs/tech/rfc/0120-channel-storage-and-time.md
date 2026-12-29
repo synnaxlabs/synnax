@@ -1201,17 +1201,21 @@ field of its typed device in a new schema version:
 2. **Task configs** (RFC 0081 Phase 22): A config holds the typed device key, ports,
    hardware facts, and scales, and no clock. Until Phase 54 of this RFC the Console
    still makes data channels.
-3. **Provisioning** (Phase 54 of this RFC): Saving a hardware task makes the channels it
-   lacks and updates the device bindings in the same transaction, for every integration
-   whose tasks make channels: NI, LabJack, OPC UA, EtherCAT, Modbus, Logix, HTTP, Kafka,
-   MQTT, RTSP, CAN, serial, TCP, UDP, and WebSocket. No client builds channel names or
-   device bindings after that. The save reads and writes the device inside its
-   transaction, and Gorp runs one write transaction at a time (`gorp/gorp.go`), so two
-   saves on one device keep the bindings of both. An injected proposer per integration
-   gives names (the port) and a folder named after the device. The folder sits at the
-   root of the device's owner: the top of the channel tree for a Core-wide device, and
-   the project's root once projects own channels. A folder name that is taken there gets
-   a number (`mod1_2`), so two devices with one name get two folders.
+3. **Provisioning** (Phase 54 of this RFC): A deploy makes the channels that the task
+   lacks, in the Core and in one transaction, for every integration whose tasks make
+   channels: NI, LabJack, OPC UA, EtherCAT, Modbus, Logix, HTTP, Kafka, MQTT, RTSP, CAN,
+   serial, TCP, UDP, and WebSocket. No client builds channel names after that. Each
+   integration names the places in its config that hold a channel, and the Core decides
+   the rest:
+   - The entry of the task is the only link between a port and a channel, so the port
+     maps leave the typed devices. A channel stays the same channel, with its name and
+     its history, when its port or its device changes. The upgrade writes the channel of
+     each port into the entries that name none.
+   - A new entry gets a new channel. A port never brings an old channel back.
+   - A blank name becomes the device name and the port, such as `daq_left_ai_0`. A taken
+     name gets a number, such as `daq_left_ai_0_2`.
+   - A task has one folder for its new channels. With none, they go to the top level.
+     There is no automatic folder for a device.
 4. **Names and paths**: A device name follows the channel name rule of RFC 0119 and is
    unique across device types within a project's path space: the project's own devices
    and the Core-wide ones. Two projects may each hold a device named `mod1`, and a
@@ -1260,7 +1264,8 @@ field of its typed device in a new schema version:
    config of a task still refuses the delete of a channel that it names. With
    `restrict`, no one could delete a channel whose task is gone, as no form edits the
    bindings. An RTSP camera keeps `restrict`: its read task names a path, not a channel,
-   so nothing else would refuse the delete of a channel in use.
+   so nothing else would refuse the delete of a channel in use. These bindings go in
+   Phase 54 (item 3), and the camera's channel moves into the config of its read task.
 
 **Amendments to RFC 0113** (the first spool format is #6165's, which proto3 extends with
 new fields and no break):
@@ -1707,7 +1712,7 @@ what had landed when they were written. A landed phase gets no new issue.
 | 51    | Document time without index channels                         | `site/docs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 50                                             |
 | 52    | Allow data type changes                                      | `cesium`, `cesium/internal/state`, `cesium/internal/unary`, `cesium/internal/domain`, `cesium/internal/index`, `core/pkg/distribution/framer`, `core/pkg/service/channel`, `core/pkg/service/framer`, `core/pkg/transport/grpc/framer`, `core/pkg/transport/http/framer`, `core/pkg/api/framer`, `core/pkg/service/icd`, `core/pkg/service/arc`, `console/src/feature/channel`, `core/pkg/service/sift`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `client/cpp/framer`, `client/cpp/channel`, `driver/bypass`, `x/go/telem`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 11, 14                                         |
 | 53    | Delete the old Cesium format                                 | `cesium`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 1                                              |
-| 54    | Create task channels in the Core at task save                | `core/pkg/service/task`, `core/pkg/service/ni`, `core/pkg/service/labjack`, `core/pkg/service/opcua`, `core/pkg/service/ethercat`, `core/pkg/service/modbus`, `core/pkg/service/logix`, `core/pkg/service/http`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `core/pkg/service/rtsp`, `core/pkg/service/can`, `core/pkg/service/serial`, `core/pkg/service/tcp`, `core/pkg/service/udp`, `core/pkg/service/websocket`, `console/src/platform/task`, `console/src/platform/icd`, `console/src/platform/bus`, `console/src/feature`, `client/py/synnax`                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 50                                             |
+| 54    | Create task channels in the Core at a deploy                 | `core/pkg/service/task`, `core/pkg/service/ni`, `core/pkg/service/labjack`, `core/pkg/service/opcua`, `core/pkg/service/ethercat`, `core/pkg/service/modbus`, `core/pkg/service/logix`, `core/pkg/service/http`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `core/pkg/service/rtsp`, `core/pkg/service/can`, `core/pkg/service/serial`, `core/pkg/service/tcp`, `core/pkg/service/udp`, `core/pkg/service/websocket`, `console/src/platform/task`, `console/src/platform/icd`, `console/src/platform/bus`, `console/src/feature`, `client/py/synnax`                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 50                                             |
 | 55    | Pair rack calculation inputs in a C++ join node              | `arc/cpp/stl`, `driver/arc`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 21, 41                                         |
 
 ## 6 What this RFC does not cover
