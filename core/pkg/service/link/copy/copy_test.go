@@ -29,6 +29,7 @@ import (
 	linkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -64,8 +65,34 @@ func serveSender(ctx context.Context, name string) *sender {
 		Where(group.MatchNames("Metrics")).
 		Entry(&s.metrics).
 		Exec(ctx, s.DB)).To(Succeed())
+	StartRun(s.beat)
 	s.reopen(ctx)
 	return s
+}
+
+// beat reports the rack of the tasks of s as running until ctx ends. The Core replaces
+// the status of a task whose rack is silent.
+func (s *sender) beat(ctx context.Context) error {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		if err := s.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return s.Status.NewWriter(tx).Set(ctx, &rack.Status{
+				Owner:   new(s.Rack.EmbeddedKey.ResourceID()),
+				Name:    "Driver",
+				Variant: status.VariantSuccess,
+				Time:    telem.Now(),
+				Details: rack.StatusDetails{Running: true},
+			})
+		}); err != nil && ctx.Err() == nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
+	}
 }
 
 // everything returns a config that copies every channel that a spec makes on s.
