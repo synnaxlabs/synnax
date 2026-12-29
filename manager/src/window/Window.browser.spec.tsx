@@ -389,7 +389,7 @@ describe("Window", () => {
   });
 
   describe("first setup", () => {
-    const setupLeft = { activities: [], setup: { username: "synnax" } };
+    const setupLeft = { activities: [], setup: { username: "synnax", shared: false } };
 
     // The search for older data ends first. It finds none here.
     const renderSetup: typeof renderWindow = async (...args) => {

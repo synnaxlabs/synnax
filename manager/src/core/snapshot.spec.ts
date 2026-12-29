@@ -47,11 +47,11 @@ describe("snapshot", () => {
   });
 
   it.each<[Core.Condition, installation.Setup | undefined, boolean]>([
-    ["running", { username: "synnax" }, true],
+    ["running", { username: "synnax", shared: false }, true],
     ["running", undefined, false],
     // A Core that does not serve cannot take a password.
-    ["stopped", { username: "synnax" }, false],
-    ["updating", { username: "synnax" }, false],
+    ["stopped", { username: "synnax", shared: false }, false],
+    ["updating", { username: "synnax", shared: false }, false],
   ])(
     "should tell if a Core that is %s with %o needs a setup",
     (condition, setup, left) => {

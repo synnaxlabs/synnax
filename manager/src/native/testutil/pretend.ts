@@ -43,7 +43,7 @@ export const PRETEND_DISK: installation.Disk = {
 };
 
 /** What a new Core reports, which encrypts and serves only its own computer. */
-export const PRETEND_ENCRYPTED: Partial<Core.State> = {
+export const PRETEND_ENCRYPTED: Partial<installation.State> = {
   settings: {
     ...PRETEND_SETTINGS,
     listener: { port: 9090, networks: "none", encrypted: true },
@@ -61,7 +61,7 @@ export const PRETEND_ENCRYPTED: Partial<Core.State> = {
 };
 
 /** What an encrypted Core reports that lets other computers connect. */
-export const PRETEND_SHARED: Partial<Core.State> = {
+export const PRETEND_SHARED: Partial<installation.State> = {
   settings: {
     ...PRETEND_SETTINGS,
     listener: { port: 9090, networks: "all", encrypted: true },
@@ -80,13 +80,13 @@ export const PRETEND_SHARED: Partial<Core.State> = {
 };
 
 /** Like PRETEND_SHARED, with a certificate that ends soon. */
-const PRETEND_EXPIRING: Partial<Core.State> = {
+const PRETEND_EXPIRING: Partial<installation.State> = {
   ...PRETEND_SHARED,
   ca: { ...AUTHORITY, expires: TimeStamp.now().add(TimeSpan.days(41)) },
 };
 
 /** Like PRETEND_SHARED, on a computer with a clock that is behind. */
-export const PRETEND_FUTURE: Partial<Core.State> = {
+export const PRETEND_FUTURE: Partial<installation.State> = {
   ...PRETEND_SHARED,
   ca: { ...AUTHORITY, starts: TimeStamp.now().add(TimeSpan.days(1)) },
 };
@@ -115,7 +115,7 @@ const PORT_IN_USE: installation.State["cause"] = {
 };
 
 // Where the state of each condition differs from the state of a Core that records.
-const STATES: Record<Core.Condition, Partial<Core.State>> = {
+const STATES: Record<Core.Condition, Partial<installation.State>> = {
   running: {},
   starting: { phase: "starting", step: "services", addresses: [], activities: [] },
   stopping: { phase: "stopping", activities: [] },
@@ -136,7 +136,7 @@ const STATES: Record<Core.Condition, Partial<Core.State>> = {
 
 export interface PretendOptions {
   /** What differs from the state that the condition usually has. */
-  state?: Partial<Core.State>;
+  state?: Partial<installation.State>;
   /** What differs from the rest of the snapshot. */
   snapshot?: Partial<Omit<Core.Snapshot, "state" | "condition">>;
 }
@@ -164,7 +164,10 @@ export const pretendUpdate = (
 const DATA = "/Library/Application Support/synnax-core/data";
 
 /** @returns a move of the data to another disk, changed by overrides. */
-export const pretendMove = (overrides: Partial<Core.Move> = {}): Core.Move => ({
+export const pretendMove = (
+  overrides: Partial<installation.Move> = {},
+): installation.Move => ({
+  older: false,
   from: DATA,
   to: "/Volumes/Data/Synnax Core",
   phase: "copying",
@@ -177,7 +180,9 @@ export const pretendMove = (overrides: Partial<Core.Move> = {}): Core.Move => ({
 });
 
 /** @returns a copy of the data of an older Core, changed by overrides. */
-export const pretendCopy = (overrides: Partial<Core.Move> = {}): Core.Move =>
+export const pretendCopy = (
+  overrides: Partial<installation.Move> = {},
+): installation.Move =>
   pretendMove({
     from: `${PRETEND_HOME}/Desktop/synnax-data`,
     to: "/Library/Application Support/synnax-core/data-2",
@@ -288,11 +293,11 @@ export const pretend = (
 });
 
 /** What a Core reports that nobody has used yet. */
-export const PRETEND_NEW: Partial<Core.State> = {
+export const PRETEND_NEW: Partial<installation.State> = {
   ...PRETEND_ENCRYPTED,
   started: ago(TimeSpan.seconds(20)),
   activities: [],
-  setup: { username: "synnax" },
+  setup: { username: "synnax", shared: false },
   disk: { ...PRETEND_DISK, telemetry: Size.megabytes(2), free: Size.gigabytes(260) },
 };
 
@@ -364,22 +369,26 @@ const SCENES: Record<string, () => Core.Snapshot> = {
       state: {
         started: ago(TimeSpan.seconds(20)),
         activities: [],
-        setup: { username: "synnax" },
+        setup: { username: "synnax", shared: false },
       },
     }),
   setup_failed: () =>
     pretendSnapshot("running", {
-      state: { activities: [], setup: { username: "synnax" } },
+      state: { activities: [], setup: { username: "synnax", shared: false } },
       snapshot: {
         request: {
           change: { type: "setup" },
-          error: "Choose a password that is not the one that the Core made.",
+          error: "Choose a password that is not the old one.",
         },
       },
     }),
   setup_disk_full: () =>
     pretendSnapshot("running", {
-      state: { activities: [], diskFull: true, setup: { username: "synnax" } },
+      state: {
+        activities: [],
+        diskFull: true,
+        setup: { username: "synnax", shared: false },
+      },
     }),
   no_details: () => ({ ...pretendSnapshot(), state: undefined }),
   waiting: () =>

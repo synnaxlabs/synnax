@@ -12,16 +12,16 @@ import { type Size, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 
 import { describeFailure } from "@/core/change";
 import { isMoving } from "@/core/move";
-import type { Move, Snapshot } from "@/core/snapshot";
+import type { Snapshot } from "@/core/snapshot";
 
 /**
  * @returns whether the move brings the data of an older Core, so the Core never used
  * the folder that it comes from.
  */
-export const isOlder = (move: Move): boolean => move.older === true;
+export const isOlder = (move: installation.Move): boolean => move.older;
 
 /** @returns that the move, or the copy of older data, failed, in one line. */
-export const describeMoveFailure = (move: Move): string =>
+export const describeMoveFailure = (move: installation.Move): string =>
   describeFailure(
     isOlder(move)
       ? { type: "use_data", path: move.from, stop: false }

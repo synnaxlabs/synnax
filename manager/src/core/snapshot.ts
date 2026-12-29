@@ -41,35 +41,13 @@ const readable = <S extends z.ZodType>(schema: S) =>
     return undefined;
   });
 
-const stateZ = installation.stateZ.extend({
-  setup: installation.setupZ
-    .extend({
-      /**
-       * Whether the password of the user came with the data of an older Core, and is
-       * the one that each Core up to 0.62 started with.
-       */
-      shared: z.boolean().optional(),
-    })
-    .optional(),
-});
-
-/** What the Core wrote last. */
-export interface State extends z.infer<typeof stateZ> {}
-
-const moveZ = installation.moveZ.extend({
-  /** Whether the data comes from an older Core that a person started by hand. */
-  older: z.boolean().optional(),
-});
-/** The last move of the data, or the last copy of the data of an older Core. */
-export interface Move extends z.infer<typeof moveZ> {}
-
 export const snapshotZ = z.object({
   condition: conditionZ,
   /**
    * What the Core wrote last. Absent when it never wrote, or when that no longer
    * counts.
    */
-  state: readable(stateZ),
+  state: readable(installation.stateZ),
   hold: readable(installation.holdZ),
   /** The last update, while it waits, goes on, or has an error to show. */
   update: readable(installation.updateZ),
@@ -85,7 +63,7 @@ export const snapshotZ = z.object({
   /** The name of the file for an update that the person chose last. */
   file: z.string().optional(),
   /** The last move of the data, while it goes on or has a result to show. */
-  move: readable(moveZ),
+  move: readable(installation.moveZ),
   /** The path of the new folder for the data that the person chose last. */
   folder: z.string().optional(),
   /** Absent once the change is done, or when the person declined it. */

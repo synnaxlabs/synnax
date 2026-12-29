@@ -166,7 +166,9 @@ describe("Panel", () => {
 
   it("should finish the setup in the window", () => {
     const { closePanel, openWindow } = renderPanel(
-      pretendSnapshot("running", { state: { setup: { username: "synnax" } } }),
+      pretendSnapshot("running", {
+        state: { setup: { username: "synnax", shared: false } },
+      }),
     );
     expect(screen.getByText("One step left: finish the setup")).toBeTruthy();
     expect(itemNames().slice(0, 2)).toEqual(["Finish setup", "Open Console"]);
@@ -176,7 +178,7 @@ describe("Panel", () => {
   });
 
   it("should offer to finish the setup under a full disk", () => {
-    const state = { diskFull: true, setup: { username: "synnax" } };
+    const state = { diskFull: true, setup: { username: "synnax", shared: false } };
     renderPanel(pretendSnapshot("running", { state }));
     expect(screen.getByText("Data is not being saved")).toBeTruthy();
     expect(screen.getByText(/^The disk that holds/)).toBeTruthy();

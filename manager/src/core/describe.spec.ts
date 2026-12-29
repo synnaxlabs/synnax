@@ -94,7 +94,7 @@ describe("Core.describe", () => {
 
   it("should say which step of the setup is left, and for which user", () => {
     const snapshot = pretendSnapshot("running", {
-      state: { setup: { username: "ana" } },
+      state: { setup: { username: "ana", shared: false } },
     });
     expect(Core.describe(snapshot)).toMatchObject({
       variant: "success",
@@ -132,7 +132,7 @@ describe("Core.describe", () => {
   });
 
   it("should first tell of a full disk when a step of the setup is left", () => {
-    const state = { diskFull: true, setup: { username: "ana" } };
+    const state = { diskFull: true, setup: { username: "ana", shared: false } };
     expect(Core.describe(pretendSnapshot("running", { state }))).toMatchObject({
       variant: "error",
       title: "Data is not being saved",

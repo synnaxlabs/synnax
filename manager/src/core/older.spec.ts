@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { installation } from "@synnaxlabs/client";
 import { Size, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -21,7 +22,7 @@ import {
   pretendSnapshot,
 } from "@/native/testutil";
 
-const BLOCKED: Partial<Core.State> = {
+const BLOCKED: Partial<installation.State> = {
   ...PRETEND_NEW,
   cause: { type: "port_in_use", message: "raw", port: 9090 },
 };
@@ -52,7 +53,7 @@ describe("older data", () => {
     });
 
     it("should offer it again after a copy that failed, not during or after one", () => {
-      const offers = (phase: Core.Move["phase"]): boolean =>
+      const offers = (phase: installation.Move["phase"]): boolean =>
         Core.offersOlder(
           pretendSnapshot("running", {
             state: PRETEND_NEW,

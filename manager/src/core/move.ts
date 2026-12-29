@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { installation } from "@synnaxlabs/client";
 import { TimeSpan } from "@synnaxlabs/x";
 
-import type { Condition, Move, Snapshot } from "@/core/snapshot";
+import type { Condition, Snapshot } from "@/core/snapshot";
 
 /** @returns whether the data of the Core moves to another folder now. */
 export const isMoving = ({ move }: Snapshot): boolean =>
@@ -44,7 +45,7 @@ export const measureMove = ({
   started,
   updated,
   older,
-}: Move): Progress => {
+}: installation.Move): Progress => {
   if (phase === "switching")
     return {
       value: 100,

@@ -253,8 +253,8 @@ describe("Older", () => {
 
   describe("the copy", () => {
     const withCopy = (
-      overrides: Partial<Core.Move>,
-      state: Partial<Core.State> = PRETEND_NEW,
+      overrides: Partial<installation.Move>,
+      state: Partial<installation.State> = PRETEND_NEW,
     ): Core.Snapshot =>
       pretendSnapshot("running", { state, snapshot: { move: pretendCopy(overrides) } });
 

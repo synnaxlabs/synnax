@@ -349,7 +349,7 @@ describe("Window", () => {
 
   describe("first setup", () => {
     const left = pretendSnapshot("running", {
-      state: { activities: [], setup: { username: "synnax" } },
+      state: { activities: [], setup: { username: "synnax", shared: false } },
     });
 
     // The search for older data ends first. It finds none here.
@@ -370,7 +370,7 @@ describe("Window", () => {
       const state = {
         activities: [],
         diskFull: true,
-        setup: { username: "ana" },
+        setup: { username: "ana", shared: false },
       };
       const { setCore } = await renderSetup(pretendSnapshot("running", { state }));
       expect(screen.getByText("Data is not being saved")).toBeTruthy();
@@ -385,7 +385,9 @@ describe("Window", () => {
 
     it("should first help with a port that another program holds", async () => {
       const { setCore } = await renderSetup(
-        pretendSnapshot("failed", { state: { setup: { username: "synnax" } } }),
+        pretendSnapshot("failed", {
+          state: { setup: { username: "synnax", shared: false } },
+        }),
       );
       expect(screen.getAllByText(/port 9090/i).length).toBeGreaterThan(0);
       expect(buttonNames().slice(0, 2)).toEqual(["Change port", "Try again"]);

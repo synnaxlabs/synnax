@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { installation } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -23,7 +24,7 @@ import { Card } from "@/window/Card";
 import { Notice } from "@/window/Notice";
 
 export interface MovingProps {
-  move: Core.Move;
+  move: installation.Move;
 }
 
 /** How far a move of the data is, with a button that gives it up during the copy. */
