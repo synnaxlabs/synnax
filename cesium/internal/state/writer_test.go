@@ -636,7 +636,7 @@ var _ = Describe("Writer", func() {
 			Expect(w.Commit(nil, commit(1, n, 0, 110, 110, slot(clk, 24),
 				slot(data, 12)))).Error().To(SatisfyAll(
 				conflict(),
-				MatchError(HavePrefix("channel <5>: commit from "+
+				MatchError(HavePrefix("channel <6>: commit from "+
 					"1970-01-01T00:00:00.00000011Z to 1970-01-01T00:00:00.00000011Z "+
 					"overlaps its stored data from 1970-01-01T00:00:00.0000001Z to "+
 					"1970-01-01T00:00:00.00000011Z: write conflict")),
@@ -1149,6 +1149,78 @@ var _ = Describe("Writer", func() {
 				cfg.Drops = s.Drops()
 				Expect(open(cfg).Close()).To(Succeed())
 			})
+	})
+
+	Describe("A refusal over the stored times of a clock", func() {
+		// Key 5 is the clock of keys 7 and 8, and each holds samples from 200 to 210.
+		// Key 6 holds none.
+		BeforeEach(func() {
+			start(head(5, 3))
+			w := open(clockWriter(200, true, 5, 7, 8))
+			clk := MustSucceed(w.NewSegment(5))
+			data, other := MustSucceed(w.NewSegment(7)), MustSucceed(w.NewSegment(8))
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(nil, commit(
+				2, n, 0, 200, 210, slot(clk, 16), slot(data, 8), slot(other, 8),
+			))).Error().To(Succeed())
+			Expect(w.Close()).To(Succeed())
+		})
+
+		DescribeTable("Should name a key that holds data, and the clock when none does",
+			func(ctx SpecContext, named uint32, held string, keys ...uint32) {
+				Expect(s.OpenWriter(ctx, clockWriter(205, false, keys...))).Error().
+					To(SatisfyAll(
+						conflict(),
+						MatchError(
+							HavePrefix("channel <%d>: writer starts at ", named),
+						),
+						MatchError(ContainSubstring(
+							"inside its stored "+held+" "+between(200, 210),
+						)),
+					))
+				w := open(clockWriter(300, false, keys...))
+				// The answer is the same each time.
+				for range 30 {
+					Expect(w.ClaimFor(ctx, 205, 206)).Error().To(
+						MatchError(state.TakenError{Key: named, First: 200, Last: 210}),
+					)
+				}
+				slots := make([]log.Slot, len(keys))
+				for i, key := range keys {
+					slots[i] = slot(MustSucceed(w.NewSegment(key)), 8)
+				}
+				n := MustSucceed(w.NewAlignment())
+				Expect(w.Commit(nil, commit(1, n, 0, 205, 205, slots...))).Error().
+					To(SatisfyAll(
+						conflict(),
+						MatchError(HavePrefix("channel <%d>: commit from ", named)),
+						MatchError(ContainSubstring(
+							"overlaps its stored "+held+" "+between(200, 210),
+						)),
+					))
+			},
+			Entry("data in the last key", uint32(7), "data",
+				uint32(5), uint32(6), uint32(7)),
+			Entry("data in the first key", uint32(7), "data",
+				uint32(5), uint32(7), uint32(6)),
+			Entry("data in two keys", uint32(7), "data",
+				uint32(5), uint32(7), uint32(8)),
+			Entry("data in two keys, the other way round", uint32(8), "data",
+				uint32(5), uint32(8), uint32(7)),
+			Entry("no data", uint32(5), "times", uint32(5), uint32(6)),
+			Entry("a clock alone", uint32(5), "data", uint32(5)),
+		)
+
+		It("Should name a key that a bounded writer claims before the clock that it "+
+			"claims", func(ctx SpecContext) {
+			open(clockWriter(220, true, 5, 7))
+			w := open(clockWriter(300, false, 5, 6, 7))
+			for range 30 {
+				Expect(w.ClaimFor(ctx, 219, 220)).Error().To(
+					MatchError(state.TakenError{Key: 7, First: 220, Last: 220}),
+				)
+			}
+		})
 	})
 
 	Describe("ClaimFor", func() {
@@ -2833,7 +2905,7 @@ var _ = Describe("Writer", func() {
 			other(115)
 			Expect(w.Commit(nil, extend(120))).Error().To(SatisfyAll(
 				conflict(),
-				MatchError(HavePrefix("channel <5>: commit "+between(111, 120)+
+				MatchError(HavePrefix("channel <6>: commit "+between(111, 120)+
 					" overlaps its stored data "+between(115, 115))),
 			))
 			Expect(pointerList(segments(s.Channel(5))[0].Pointers)).
@@ -2925,7 +2997,7 @@ var _ = Describe("Writer", func() {
 				Expect(w.Commit(nil, goOn())).Error().To(SatisfyAll(
 					conflict(),
 					MatchError(HavePrefix("channel <5>: commit "+between(111, 120)+
-						" overlaps its stored data "+between(115, 115))),
+						" overlaps its stored times "+between(115, 115))),
 				))
 				Expect(pointerList(segments(s.Channel(6))[0].Pointers)).
 					To(Equal([]state.Pointer{pointer(number, 0, 100, 110, 0, 8, 2)}))
@@ -2952,7 +3024,7 @@ var _ = Describe("Writer", func() {
 					Error().
 					To(SatisfyAll(
 						conflict(),
-						MatchError(HavePrefix("channel <5>: commit "+between(105, 105)+
+						MatchError(HavePrefix("channel <6>: commit "+between(105, 105)+
 							" overlaps its stored data "+between(100, 110))),
 					))
 			})

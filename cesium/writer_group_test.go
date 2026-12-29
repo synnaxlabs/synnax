@@ -102,7 +102,7 @@ var _ = Describe("Writer groups", func() {
 
 	DescribeTable(
 		"Should name the channel of a group whose stored data a commit overlaps",
-		func(ctx SpecContext, first bool) {
+		func(ctx SpecContext, first bool, start telem.TimeStamp, continues bool) {
 			stored := MustSucceed(db.OpenWriter(ctx, group(data)))
 			mustWrite(ctx, stored, telem.MultiFrame(
 				[]cesium.ChannelKey{stored.Clocks()[0], data},
@@ -120,8 +120,9 @@ var _ = Describe("Writer groups", func() {
 				slices.Reverse(keys)
 			}
 			cfg := group(keys...)
-			cfg.Start = 5 * telem.SecondTS
+			cfg.Start = start
 			w := MustSucceed(db.OpenWriter(ctx, cfg))
+			Expect(slices.Equal(w.Clocks(), stored.Clocks())).To(Equal(continues))
 			mustWrite(ctx, w, telem.MultiFrame(
 				append([]cesium.ChannelKey{w.Clocks()[0]}, keys...),
 				[]telem.Series{
@@ -139,9 +140,57 @@ var _ = Describe("Writer groups", func() {
 			Expect(w.Close(ctx)).To(refused)
 			Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
 		},
-		Entry("as the first channel", true),
-		Entry("as the last channel", false),
+		Entry("as the first channel, on a new clock", true, 5*telem.SecondTS, false),
+		Entry("as the last channel, on a new clock", false, 5*telem.SecondTS, false),
+		Entry(
+			"as the first channel, on the clock of the data",
+			true,
+			20*telem.SecondTS,
+			true,
+		),
+		Entry(
+			"as the last channel, on the clock of the data",
+			false,
+			20*telem.SecondTS,
+			true,
+		),
 	)
+
+	It("Should say that a commit overlaps stored times when a delete took the data "+
+		"there and left the times", func(ctx SpecContext) {
+		stored := MustSucceed(db.OpenWriter(ctx, group(data)))
+		mustWrite(ctx, stored, telem.MultiFrame(
+			[]cesium.ChannelKey{stored.Clocks()[0], data},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(10, 12, 20),
+				telem.NewSeriesV[int64](1, 2, 3),
+			},
+		))
+		mustCommit(ctx, stored)
+		Expect(stored.Close(ctx)).To(Succeed())
+		Expect(db.DeleteTimeRange(
+			ctx, []cesium.ChannelKey{data}, nil,
+			(9 * telem.SecondTS).Range(13*telem.SecondTS),
+		)).To(Succeed())
+		cfg := group(data)
+		cfg.Start = 30 * telem.SecondTS
+		w := MustSucceed(db.OpenWriter(ctx, cfg))
+		Expect(w.Clocks()).To(Equal(stored.Clocks()))
+		mustWrite(ctx, w, telem.MultiFrame(
+			[]cesium.ChannelKey{w.Clocks()[0], data},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(11), telem.NewSeriesV[int64](4),
+			},
+		))
+		refused := SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(HavePrefix("channel <%d>: commit from ", data)),
+			MatchError(ContainSubstring("overlaps its stored times")),
+		)
+		Expect(w.Commit(ctx, nil)).Error().To(refused)
+		Expect(w.Close(ctx)).To(refused)
+		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](3).Data))
+	})
 
 	It("Should store the other channels of a frame that excludes the series of a "+
 		"channel that another writer holds, and leave that channel to its holder", func(
