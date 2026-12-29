@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	userversions "github.com/synnaxlabs/synnax/pkg/service/user/versions"
 	userv1 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v1"
+	"github.com/synnaxlabs/x/handle"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/types"
@@ -335,7 +336,10 @@ var _ = Describe("Built-in role keys", func() {
 		})
 		Expect(driver).To(ConsistOf(lo.Map(
 			shipped.Policies,
-			func(p policy.Policy, _ int) any { return Equal(p) },
+			func(p policy.Policy, _ int) any {
+				p.Handle = handle.From(p.Name, "")
+				return Equal(p)
+			},
 		)...))
 
 		By("giving each role its access to the types that are new since v0.62")
