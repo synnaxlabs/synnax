@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { createRunningRack } from "@synnaxlabs/client/testutil";
 import {
   type channel,
   connection,
@@ -29,7 +30,6 @@ import {
   renderSchematic,
   STUB_REGISTRY,
 } from "@/feature/schematic/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { Session } from "@/session";
 
 const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];

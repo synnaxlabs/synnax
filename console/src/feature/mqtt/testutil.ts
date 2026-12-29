@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { startRackHeartbeat } from "@synnaxlabs/client/testutil";
 import { type mqtt, rack, type Synnax, task } from "@synnaxlabs/client";
 import { TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -15,7 +16,6 @@ import { onTestFinished } from "vitest";
 
 import { Broker } from "@/feature/mqtt/broker";
 import { bindingsOf, type StoredProperties } from "@/feature/mqtt/task/stored";
-import { startRackHeartbeat } from "@/platform/device/testutil";
 import { awaitCommand, clickListButton } from "@/platform/task/testutil";
 
 export interface CreateBrokerOptions {

@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { createRunningRack } from "@synnaxlabs/client/testutil";
 import type { opcua, rack, Synnax, task } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
 
 import { Device } from "@/feature/opcua/device";
-import { createRunningRack } from "@/platform/device/testutil";
 import { dragOnto } from "@/testutil";
 
 /** A real self-signed certificate, with the details a Driver reports for it. */
