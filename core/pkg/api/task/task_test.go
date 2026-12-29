@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"time"
@@ -272,7 +273,7 @@ var _ = Describe("Provision", func() {
 		dev = ljdevice.Device{
 			Rack:       svc.Rack.EmbeddedKey,
 			Name:       "T7 " + uuid.New().String(),
-			Serial:     uuid.New().ID(),
+			Serial:     rand.Uint32(),
 			Connection: ljdevice.ConnectionUSB,
 			Model:      ljdevice.ModelT7,
 			Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
@@ -347,14 +348,20 @@ var _ = Describe("Provision", func() {
 		Expect(named(ctx, dev.Identifier+"_AIN0")).To(BeZero())
 	})
 
-	DescribeTable("Should refuse a request with", func(
-		ctx SpecContext, req apitask.ProvisionRequest, msg string,
-	) {
-		Expect(provision(AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation), MatchError(ContainSubstring(msg)),
-		))
-	},
-		Entry("no task and no key", apitask.ProvisionRequest{}, "either a task or a key"),
+	DescribeTable(
+		"Should refuse a request with",
+		func(
+			ctx SpecContext, req apitask.ProvisionRequest, msg string,
+		) {
+			Expect(provision(AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation), MatchError(ContainSubstring(msg)),
+			))
+		},
+		Entry(
+			"no task and no key",
+			apitask.ProvisionRequest{},
+			"either a task or a key",
+		),
 		Entry("both a task and a key", apitask.ProvisionRequest{
 			Task: &task.Task{}, Key: uuid.New(),
 		}, "either a task or a key"),
@@ -1103,10 +1110,10 @@ var _ = Describe("Delete", func() {
 	) freighter.UnaryHandler[apitask.DeleteRequest, struct{}] {
 		GinkgoHelper()
 		s := MustSucceed(apitask.NewService(apitask.ServiceConfig{
-			DB:     node.DB,
-			Task:   svc.Task,
-			Status: svc.Status,
-			RBAC:   svc.RBAC,
+			DB:        node.DB,
+			Task:      svc.Task,
+			Status:    svc.Status,
+			RBAC:      svc.RBAC,
 			Provision: svc.TaskProvision,
 			Stopper: MustSucceed(task.NewStopper(task.StopperConfig{
 				DB:      node.DB,

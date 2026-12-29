@@ -70,6 +70,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	tasks = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      db,
 		Rack:    racks,
+		RackOf:  rack.Of,
 		Status:  statuses,
 		Channel: channels,
 		ImEx:    imex.NewService(),

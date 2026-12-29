@@ -154,7 +154,7 @@ func checkShared(
 			s.Entry,
 			ch.Name,
 		)
-		return errors.Combine(slotError(err, other), slotError(err, s))
+		return errors.Join(slotError(err, other), slotError(err, s))
 	}
 	return nil
 }

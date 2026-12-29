@@ -289,7 +289,7 @@ var _ = Describe("Service", func() {
 			t := readTask(
 				createDevice(ctx, id),
 				analog("a", "AIN0"),
-				analog("b", "AIN2", entry{"name": "tank/level"}),
+				analog("b", "AIN2", entry{"name": "tank.level"}),
 			)
 			Expect(create(ctx, &t)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
