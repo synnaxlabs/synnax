@@ -260,13 +260,15 @@ func WithGCConfig(
 
 // WithEncodingDisabled leaves the samples of new data as they are, instead of encoding
 // them in less space once their segment file is full. Encoded data still reads. A later
-// open without the option encodes what this one left.
+// open without the option encodes what this one left. What waits past the limit of
+// rewrite.GCConfig.Waiting stays as it is for good.
 func WithEncodingDisabled() Option {
 	return WithGCConfig(rewrite.GCConfig{EncodingDisabled: new(true)})
 }
 
 // WithMaxRewriteRate sets the most bytes a second that the garbage collection reads. It
-// writes no more than it reads. Without the option, it is 64 MiB.
+// writes no more than it reads. Without the option, it is 4 times the Rate of
+// rewrite.GCConfig.
 func WithMaxRewriteRate(rate telem.Size) Option {
 	return WithGCConfig(rewrite.GCConfig{MaxRate: rate})
 }

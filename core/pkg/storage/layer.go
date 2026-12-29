@@ -153,7 +153,8 @@ type LayerConfig struct {
 	DiskReserve *telem.Size
 	// CompressionDisabled leaves new telemetry as it is on the disk, instead of
 	// compressing it in the background. Compressed telemetry still reads, and a later
-	// open with compression compresses what this one left.
+	// open with compression compresses what this one left. When very much telemetry
+	// waits, some of it stays uncompressed for good.
 	//
 	// [OPTIONAL] - Defaults to false.
 	CompressionDisabled *bool

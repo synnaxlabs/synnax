@@ -158,7 +158,8 @@ func AddFlags(cmd *cobra.Command) {
 		FlagNoCompression,
 		false,
 		"Leave new telemetry uncompressed on the disk. Compressed telemetry still "+
-			"reads. A later start without the flag compresses what this one left",
+			"reads. A later start without the flag compresses what this one left. When "+
+			"very much telemetry waits, some of it stays uncompressed for good",
 	)
 	cmd.Flags().Int64(
 		FlagBackgroundDiskRate,

@@ -350,7 +350,8 @@ never stops saving and never warns, so the Core can fill the disk and shut down.
 
 Leaves new telemetry uncompressed on the disk, where it takes more space. Use it only to
 work around a problem with compression. Compressed telemetry still reads, and stays
-compressed. A later start without the flag compresses what this one left.
+compressed. A later start without the flag compresses what this one left. When very much
+telemetry waits, some of it stays uncompressed for good.
 
 </Field.Item>
 
