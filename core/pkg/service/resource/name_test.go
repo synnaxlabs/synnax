@@ -70,7 +70,7 @@ var _ = Describe("NewNameMigration", func() {
 	},
 		Entry("shorter than eight characters", "65538", "Range 65538"),
 		Entry("with a space as the eighth character", "Chassis 1", "Range Chassis"),
-		Entry("with a character of two bytes", "Prüfen 12", "Range Prüfen 1"),
+		Entry("with a character of two bytes", "Café 1234", "Range Café 123"),
 	)
 
 	It("Should keep every record when two names become equal", func(ctx SpecContext) {
