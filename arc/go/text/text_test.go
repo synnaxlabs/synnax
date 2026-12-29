@@ -8756,6 +8756,52 @@ time.wait(duration=500ms) -> output`
 			)
 		})
 
+		DescribeTable(
+			"Should take a node that gives a series",
+			func(ctx SpecContext, source string) {
+				source = `
+			func gen() series f64 {
+				return [1.0, 2.0]
+			}
+			func pair() {v f64} series f64 {
+				return [v, v]
+			}
+			func names() {v f64} series str {
+				return ["a"]
+			}
+			func named() {v f64} (o series f64) {
+				o = [v]
+			}
+			func pick(s series f64) {v f64} f64 {
+				return s[0]
+			}
+			func size() {s series f64} i64 {
+				return len(s)
+			}
+			` + source
+				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, symbol.Symbol{
+					Name: "input",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   10081,
+				}))
+				Expect(diagnostics.Errors()).To(BeEmpty(), diagnostics.String())
+			},
+			Entry("in the middle of a flow", "input -> pair() -> size()"),
+			Entry("at the end of a flow", "input -> pair()"),
+			Entry("at the start of a flow", "gen() -> size()"),
+			Entry("with a str element", "input -> names()"),
+			Entry("with a named output", "input -> named()"),
+			Entry("as an expression", "input * [1.0, 2.0] -> size()"),
+			Entry("as an argument", "input -> pick(gen())"),
+			Entry("as an argument that an expression computes",
+				"input -> pick(s=[1.0, 2.0] * 2.0)"),
+			Entry("in a routing table",
+				"input > 1.0 -> select() -> {true: gen()}"),
+			Entry("in a stage", "stage main() {\n input -> pair()\n}"),
+		)
+
 		Context("Implicit Call Triggers", func() {
 			resolver := []symbol.Symbol{
 				{

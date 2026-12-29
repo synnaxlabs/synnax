@@ -144,6 +144,33 @@
       "expected": [[], ["<TODO>"], [], []]
     },
     {
+      "name": "an argument that a function computes",
+      "source": [
+        "func gen() series f64 {",
+        "    return [1.0, 2.0]",
+        "}",
+        "func pick(s series f64) {v f64} str {",
+        "    s[0] = s[0] + v",
+        "    return f\"{s[0]} {s[1]}\"",
+        "}",
+        "%x% -> pick(gen()) -> %out%"
+      ],
+      "inputs": [[1], [3]],
+      "expected": [["2 2"], ["4 2"]]
+    },
+    {
+      "name": "an argument that an expression computes",
+      "source": [
+        "func pick(s series f64) {v f64} str {",
+        "    s[0] = s[0] + v",
+        "    return f\"{s[0]} {s[1]}\"",
+        "}",
+        "%x% -> pick(s=[1.0, 2.0] * 2.0) -> %out%"
+      ],
+      "inputs": [[1, 2], [3]],
+      "expected": [["3 4", "4 4"], ["5 4"]]
+    },
+    {
       "name": "a series i8",
       "source": [
         "func make() {v f64} series i8 {",
