@@ -144,7 +144,7 @@ export const BaseList = <E extends record.Keyed<string>>({
           itemHeight={ITEM_HEIGHT}
           initialHover={0}
           searchText={value}
-          // The keys wait for the results of the text, or Enter would open an older one.
+          // The keys wait for the text's results, or Enter would open an older one.
           keysActive={stale ? false : undefined}
           closeDialogOnSelect
           virtual
