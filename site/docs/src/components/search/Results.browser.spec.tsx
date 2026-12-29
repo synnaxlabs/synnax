@@ -48,6 +48,12 @@ describe("Results", () => {
     expect(screen.getByRole("dialog", { name: "Search the docs" })).toBeTruthy();
   });
 
+  it("should name the search field", () => {
+    render(<Search.Search />);
+    fireEvent.click(screen.getByRole("button", { name: /Search/ }));
+    expect(screen.getByRole("textbox", { name: "Search" })).toBeTruthy();
+  });
+
   it("should keep the latest results when an older query answers last", async () => {
     const pending: ((titles: string[]) => void)[] = [];
     vi.stubGlobal(
