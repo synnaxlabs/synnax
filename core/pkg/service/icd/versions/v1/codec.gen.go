@@ -14,6 +14,7 @@ package v1
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	http "github.com/synnaxlabs/x/http/versions/v0"
@@ -1599,6 +1600,20 @@ func (rb ReadBinding) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if rb.Scale != nil {
+		w.Bool(true)
+		w.Write((*rb.Scale)[:])
+	} else {
+		w.Bool(false)
+	}
+	if rb.Raw != nil {
+		w.Bool(true)
+		if err := rb.Raw.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -1629,6 +1644,32 @@ func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
 				hv = telem.DataType(rawV)
 			}
 			rb.DataType = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv scale.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			rb.Scale = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv scale.RawReadings
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			rb.Raw = &hv
 		}
 	}
 	return nil

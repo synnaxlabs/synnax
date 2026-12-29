@@ -62,6 +62,9 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Timeout bounds each request to a camera, and the time that a stream may send
 	// nothing before the task connects again.

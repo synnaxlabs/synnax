@@ -98,7 +98,6 @@ protected:
                      {"sensitivity", 0},
                      {"current_excit_source", "Internal"},
                      {"current_excit_val", 0},
-                     {"custom_scale", {{"type", "none"}}},
                      {"units", "g"},
                      {"sensitivity_units", "mVoltsPerG"},
                      {"device", dev.key.to_string()},

@@ -189,6 +189,71 @@ var _ = Describe("A full log", func() {
 		heals(ctx, db, key, refused)
 	})
 
+	It(
+		"Should take writes in the live log while another program holds the file of "+
+			"the next log, keep them through a crash, and then switch",
+		func(ctx SpecContext) {
+			var (
+				held  atomic.Bool
+				opens atomic.Int64
+				mem   = xfs.NewMem()
+				next  = log.Name(2)
+			)
+			disk := fstestutil.Intercept(mem)
+			disk.Add(func(c *fstestutil.Call) bool {
+				return c.Path == next && (c.Op == fstestutil.OpOpen ||
+					c.Op == fstestutil.OpRemove || c.Op == fstestutil.OpRename)
+			}, func(c *fstestutil.Call, do func() error) error {
+				if !held.Load() {
+					return do()
+				}
+				if c.Op == fstestutil.OpOpen {
+					opens.Add(1)
+				}
+				return errors.New("another program holds the file")
+			})
+			db := mustOpenDBOnFS(ctx, disk)
+			key := GenerateChannelKey()
+			live := MustSucceed(mem.Stat(log.Name(1)))
+			Eventually(func(g Gomega) {
+				info, err := mem.Stat(next)
+				g.Expect(err).ToNot(HaveOccurred())
+				g.Expect(info.Size()).To(Equal(live.Size()))
+			}).Should(Succeed())
+			held.Store(true)
+			w := DeferCloseContext(MustSucceed(open(ctx, db, key, 1)))
+			var i int
+			// until writes samples, one each interval, until done returns true.
+			until := func(interval time.Duration, done func() bool) {
+				GinkgoHelper()
+				Eventually(func(g Gomega) {
+					i++
+					g.Expect(write(ctx, w, key, i)).To(Succeed())
+					g.Expect(done()).To(BeTrue())
+				}).WithTimeout(time.Minute).
+					WithPolling(interval).
+					Should(Succeed())
+			}
+			until(time.Microsecond, func() bool { return opens.Load() >= 1 })
+			// The log asks for the file again after a second, and has room for about
+			// 256 more writes.
+			const slow = 20 * time.Millisecond
+			until(slow, func() bool { return opens.Load() >= 2 })
+			until(slow, func() bool { return true })
+			Expect(mem.Exists(next)).To(BeTrue())
+			image := xfs.NewMem()
+			Expect(xfs.CopyDir(mem, image, "")).To(Succeed())
+			crashed := mustOpenDBOnFS(ctx, image)
+			fr := MustSucceed(crashed.Read(ctx, telem.TimeRangeMax, key))
+			Expect(fr.Get(key).Len()).To(BeEquivalentTo(i))
+			held.Store(false)
+			until(slow, func() bool {
+				id, _ := log.HeaderDB(MustSucceed(xfs.ReadFile(mem, next)))
+				return id != 0
+			})
+		},
+	)
+
 	It("Should open after a crash cuts short the removal of a next log whose header "+
 		"failed, and a later power loss", func(ctx SpecContext) {
 		var (

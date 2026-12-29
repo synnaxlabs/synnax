@@ -28,6 +28,7 @@ import { Change } from "@/change";
 import { Core } from "@/core";
 import { CSS } from "@/css";
 import { Native } from "@/native";
+import { Reveal } from "@/reveal";
 
 const Update = (): ReactElement | null => {
   const { condition, update } = Native.useCore();
@@ -56,13 +57,13 @@ const Update = (): ReactElement | null => {
 const Header = (): ReactElement => {
   const core = Native.useCore();
   const { variant, title, reason, detail } = Core.describe(core);
-  const { host, condition, state } = core;
+  const { condition, state } = core;
   const address = state?.addresses.at(0);
   return (
     <Flex.Box y gap="small" className={CSS.BE("panel", "body")}>
       <Flex.Box x align="center" justify="between" gap="medium">
-        <Text.Text weight={500} color={10} overflow="fade">
-          {host}
+        <Text.Text weight={500} color={11} overflow="fade">
+          {Core.formatName(state)}
         </Text.Text>
         <Status.Summary
           variant={variant}
@@ -71,23 +72,25 @@ const Header = (): ReactElement => {
         />
       </Flex.Box>
       {condition === "running" && state != null && address != null && (
-        <Flex.Box x align="center" justify="between" gap="medium">
+        <Reveal.Frame className={CSS.BE("panel", "line")}>
           <Flex.Box x align="center" gap="small" className={CSS.BE("panel", "address")}>
             <Text.Text level="small" color={9} overflow="fade">
               {Core.formatAddress(address)}
             </Text.Text>
-            <Button.Copy
-              variant="text"
-              size="tiny"
-              textColor={8}
-              text={Core.formatAddress(address)}
-              tooltip="Copy address"
-            />
+            <Reveal.Tools>
+              <Button.Copy
+                variant="text"
+                size="tiny"
+                textColor={8}
+                text={Core.formatAddress(address)}
+                tooltip="Copy address"
+              />
+            </Reveal.Tools>
           </Flex.Box>
           <Telem.Text.TimeSpanSince level="small" color={9} format="semantic">
             {state.started}
           </Telem.Text.TimeSpanSince>
-        </Flex.Box>
+        </Reveal.Frame>
       )}
       {reason.length > 0 && (
         <Text.Text
@@ -242,7 +245,7 @@ export const Panel = (): ReactElement => {
       ref={combinedRef}
       role="menu"
       tabIndex={-1}
-      aria-label={`Synnax Core: ${title}`}
+      aria-label={`Synnax Core Manager: ${title}`}
       className={CSS.cls(CSS.B("panel"), CSS.BM("panel", platform))}
       onKeyDown={handleKeyDown}
     >
@@ -279,7 +282,7 @@ export const Panel = (): ReactElement => {
                   <Text.Text el="span" level="small" color={9}>
                     Waiting
                   </Text.Text>
-                  <Change.Lock />
+                  <Change.Shield />
                 </span>
               </Menu.Item>
             ) : (
@@ -291,7 +294,7 @@ export const Panel = (): ReactElement => {
                   onClick={() => openWindow("update")}
                 >
                   <Icon.Download />
-                  Update to {latest}…
+                  Update to {latest}
                 </Menu.Item>
               )
             )}
@@ -302,10 +305,7 @@ export const Panel = (): ReactElement => {
               onClick={() => openWindow("restart")}
             >
               <Icon.Refresh />
-              Restart Core…
-              <span className={CSS.BE("panel", "end")}>
-                <Change.Lock />
-              </span>
+              Restart Core
             </Menu.Item>
             <Menu.Item
               itemKey="stop"
@@ -314,10 +314,7 @@ export const Panel = (): ReactElement => {
               onClick={() => openWindow("stop")}
             >
               <Icon.Stop />
-              Stop Core…
-              <span className={CSS.BE("panel", "end")}>
-                <Change.Lock />
-              </span>
+              Stop Core
             </Menu.Item>
           </>
         )}
@@ -333,21 +330,11 @@ export const Panel = (): ReactElement => {
         <Menu.Divider />
         <Menu.Item itemKey="window" onClick={() => openWindow()}>
           <Icon.OpenInNewWindow />
-          Open Synnax Core
+          Open Core Manager
         </Menu.Item>
         <Menu.Item itemKey="hide" onClick={hideIcon}>
           <Icon.Hidden />
-          Hide this icon
-          {running && (
-            <Text.Text
-              el="span"
-              level="small"
-              color={9}
-              className={CSS.BE("panel", "end")}
-            >
-              Core keeps running
-            </Text.Text>
-          )}
+          {platform === "windows" ? "Remove from system tray" : "Remove from Menu Bar"}
         </Menu.Item>
       </Menu.Menu>
     </div>

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, group, Synnax as Client } from "@synnaxlabs/client";
+import type { channel, group, Synnax } from "@synnaxlabs/client";
 import {
   createChannelGroup,
   createTestClient,
@@ -27,7 +27,7 @@ const root = createTestClient();
 
 type Where = NonNullable<Channel.ListQuery["where"]>;
 
-const live = async (client: Client) => {
+const live = async (client: Synnax) => {
   await waitForStreamLive(client.connection);
   return await createAsyncSynnaxWrapper({ client });
 };

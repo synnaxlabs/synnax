@@ -60,7 +60,7 @@ func StepText(step installation.Step) string {
 	}
 }
 
-// Config is the configuration of Launch.
+// Config is the configuration of a start or a restart of the service.
 type Config struct {
 	// Dir is the state folder.
 	//
@@ -90,12 +90,23 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 1 minute.
 	Quiet time.Duration
+	// Patience is how long a Core can take to begin the restart that a user asks for.
+	//
+	// [OPTIONAL] - Defaults to 15 seconds.
+	Patience time.Duration
+}
+
+func (c Config) withDefaults() Config {
+	c.Interval = cmp.Or(c.Interval, 250*time.Millisecond)
+	c.Quiet = cmp.Or(c.Quiet, time.Minute)
+	c.Patience = cmp.Or(c.Patience, 15*time.Second)
+	return c
 }
 
 // withHint returns an error with text and how to find out more. stateErr is the error
 // from the last read of the state, or nil.
 func withHint(text string, stateErr error) error {
-	text += ". Run `synnax service status` as an administrator for its last errors"
+	text += ". Run `synnax service status` for its last errors"
 	if stateErr != nil {
 		return errors.Wrap(stateErr, text)
 	}
@@ -122,7 +133,7 @@ func Launch(ctx context.Context, w io.Writer, cfg Config) error {
 }
 
 // Restart stops the Core with stop, then starts it and waits until it serves, as Launch
-// does. While the start is off, it changes nothing and returns the error of CheckStart.
+// does. When CheckRestart refuses, it changes nothing and returns that error.
 //
 // A Restart that fails leaves no hold. When stop fails, Restart does not start the
 // Core. When the start fails, the Core is stopped and any user can start it.
@@ -132,7 +143,7 @@ func Restart(
 	stop func() error,
 	cfg Config,
 ) error {
-	if err := CheckStart(cfg.Dir, cfg.Gate); err != nil {
+	if err := CheckRestart(cfg.Dir, cfg.Gate); err != nil {
 		return err
 	}
 	if err := stop(); err != nil {
@@ -153,12 +164,20 @@ func Start(ctx context.Context, w io.Writer, cfg Config) error {
 
 // start starts the service and waits until the Core serves.
 func start(ctx context.Context, w io.Writer, cfg Config) error {
-	cfg.Interval = cmp.Or(cfg.Interval, 250*time.Millisecond)
-	cfg.Quiet = cmp.Or(cfg.Quiet, time.Minute)
 	began := telem.NewTimeStamp(time.Now())
 	if err := cfg.Start(); err != nil {
 		return err
 	}
+	return awaitServe(ctx, w, cfg.withDefaults(), began)
+}
+
+// awaitServe waits until the Core that started at began serves.
+func awaitServe(
+	ctx context.Context,
+	w io.Writer,
+	cfg Config,
+	began telem.TimeStamp,
+) error {
 	var step installation.Step
 	moved := time.Now()
 	ticker := time.NewTicker(cfg.Interval)

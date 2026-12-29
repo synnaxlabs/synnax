@@ -153,6 +153,25 @@ StatusDetails::from_proto(const ::service::task::pb::StatusDetails &pb) {
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::task::pb::Tare, x::errors::Error> Tare::to_proto() const {
+    ::service::task::pb::Tare pb;
+    pb.set_channel(this->channel);
+    pb.set_offset(this->offset);
+    pb.set_input(this->input);
+    pb.set_time(this->time.to_proto());
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Tare, x::errors::Error>
+Tare::from_proto(const ::service::task::pb::Tare &pb) {
+    Tare cpp;
+    cpp.channel = pb.channel();
+    cpp.offset = pb.offset();
+    cpp.input = pb.input();
+    cpp.time = ::x::telem::Timestamp::from_proto(pb.time());
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::service::task::pb::Task, x::errors::Error> Task::to_proto() const {
     ::service::task::pb::Task pb;
     pb.set_key(this->key.to_string());
@@ -165,6 +184,11 @@ inline std::pair<::service::task::pb::Task, x::errors::Error> Task::to_proto() c
         *pb.mutable_config() = v;
     }
     pb.set_config_hash(this->config_hash);
+    for (const auto &item: this->tares) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_tares() = v;
+    }
     pb.set_internal(this->internal);
     if (this->status.has_value()) {
         auto [v, err] = this->status->to_proto();
@@ -191,6 +215,8 @@ Task::from_proto(const ::service::task::pb::Task &pb) {
         cpp.config = v;
     }
     cpp.config_hash = pb.config_hash();
+    if (auto err = x::pb::from_proto_repeated<Tare>(cpp.tares, pb.tares()))
+        return {{}, err};
     cpp.internal = pb.internal();
     if (pb.has_status()) {
         auto [v, err] = Status::from_proto(pb.status());

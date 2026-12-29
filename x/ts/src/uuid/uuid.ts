@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NIL, parse, stringify, v4 as uuid, v5 } from "uuid";
+import { NIL, parse, stringify, v4, v5 } from "uuid";
 
 /**
  * Creates a random version 4 UUID from a cryptographically secure random number
@@ -19,7 +19,7 @@ import { NIL, parse, stringify, v4 as uuid, v5 } from "uuid";
  * @example
  * const id = create(); // Returns something like "123e4567-e89b-12d3-a456-426614174000"
  */
-export const create = (): string => uuid();
+export const create = (): string => v4();
 
 /**
  * Derives a name-based UUID (version 5) from a name within a namespace. The same name

@@ -192,6 +192,17 @@ TEST_F(JSONTest, OpenRefusesLink) {
     ASSERT_NE(err.message().find("failed to open file"), std::string::npos);
 }
 
+/// @brief it should give the position of a syntax error, and not the text of the file.
+TEST_F(JSONTest, OpenHidesTextOfInvalidFile) {
+    const auto dir = std::filesystem::path(temp_path).parent_path();
+    std::filesystem::create_directories(dir);
+    std::ofstream(temp_path) << "{\n\"password\": \"hunter2";
+    auto [kv, err] = JSONFile::open_file(this->file_config());
+    ASSERT_TRUE(err.message().contains("failed to parse JSON")) << err;
+    ASSERT_TRUE(err.message().contains("line 2, column 21")) << err;
+    ASSERT_FALSE(err.message().contains("hunter2")) << err;
+}
+
 /// @brief it should refuse to open a file that holds JSON other than an object.
 TEST_F(JSONTest, OpenRefusesNonObject) {
     const auto dir = std::filesystem::path(temp_path).parent_path();

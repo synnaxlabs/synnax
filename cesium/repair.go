@@ -20,12 +20,15 @@ import (
 // parts that do not read, and the bytes that it cannot place, and hands the report to
 // confirm. opts are those of Open. When no head of the root passes its checks, Repair
 // rebuilds the state from the parts and the logs, and lists each head and part that it
-// does not load. A root with a bad frame, a bad part, a bad file, or a buried segment
-// gets the report, also when it opens, and Repair writes only when confirm returns
-// true: the unrecovered segment files renamed aside, a new log and head, whose header
-// sector is the commit point, then the bad logs and bad files renamed aside. Any other
-// root that opens gets no confirm and no write. When confirm returns false, or ctx ends
-// before the first write, every file keeps its bytes and its name.
+// does not load. It skips and lists each Seal that breaks a rule, since a Seal adds no
+// sample. With no damage before it, any other record that breaks a rule fails the
+// repair, with no confirm and no write. A root with a bad frame, a refused Seal, a bad
+// part, a bad file, or a buried segment gets the report, also when it opens, and Repair
+// writes only when confirm returns true: the unrecovered segment files renamed aside, a
+// new log and head, whose header sector is the commit point, then the bad logs and bad
+// files renamed aside. Any other root that opens gets no confirm and no write. When
+// confirm returns false, or ctx ends before the first write, every file keeps its bytes
+// and its name.
 //
 // A root that holds a part or a segment file and no head or log of its database gets
 // a new database: Repair lists each segment file and each part file, and once confirm

@@ -41,9 +41,13 @@ var fallbackFS embed.FS
 type Config struct {
 	// FS is the filesystem containing the Console assets. When it holds no index.html,
 	// the Console serves a fallback page indicating that it is not available.
+	//
+	// [OPTIONAL] - Defaults to the assets that the build embeds.
 	FS fs.FS
 	// UpdateFS is the file system containing the desktop Console update: the Tauri
 	// updater manifest latest.json and the files that it names.
+	//
+	// [OPTIONAL] - Defaults to the update that the build embeds.
 	UpdateFS fs.FS
 }
 

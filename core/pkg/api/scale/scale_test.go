@@ -24,9 +24,10 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/curve"
-	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -317,74 +318,41 @@ var _ = Describe("Delete", func() {
 	})
 })
 
-// holder is a record that holds the key of a scale, as a symbol does. Its table
-// takes the name of a resource type that no Core table uses, so a policy can name it.
-type holder struct {
-	Key   string
-	Scale scale.Key
-}
-
-func (h holder) GorpKey() string { return h.Key }
-
-func (h holder) EncodeOrc(w *orc.Writer) error {
-	w.String(h.Key)
-	w.Write(h.Scale[:])
-	return nil
-}
-
-func (h *holder) DecodeOrc(r *orc.Reader) (err error) {
-	if h.Key, err = r.String(); err != nil {
-		return err
-	}
-	_, err = r.Read(h.Scale[:])
-	return err
-}
-
-// createHolders creates a holder of the scale for each key, and deletes them
-// after the spec.
-func createHolders(ctx SpecContext, s scale.Key, keys ...string) {
+// createTask creates a task with an input that reads through the scale, and deletes it
+// after the spec. It returns the resource ID of the task.
+func createTask(ctx SpecContext, key scale.Key) resource.ID {
 	GinkgoHelper()
-	holders := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *holder]{
-		DB:   db,
-		Name: string(resource.TypeFramer),
-		References: []gorp.Reference[string, *holder]{gorp.NewKeyReference(
-			gorp.KeyReferenceConfig[string, *holder, scale.Key]{
-				Name:     "scale",
-				Table:    "scale",
-				OnDelete: gorp.Restrict,
-				Kind:     gorp.Use,
-				Targets: func(h *holder) []scale.Key {
-					return []scale.Key{h.Scale}
-				},
-			},
-		)},
-	}))
-	entries := make([]holder, len(keys))
-	for i, k := range keys {
-		entries[i] = holder{Key: k, Scale: s}
+	t := task.Task{
+		Name: uuid.New().String(),
+		Type: "opc_read",
+		Rack: new(svc.Rack.EmbeddedKey),
+		Config: msgpack.EncodedJSON{"channels": []any{map[string]any{
+			"key":     "pressure",
+			"node_id": "NS=2;I=1",
+			"scale":   key.String(),
+		}}},
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return holders.NewCreate().Entries(new(lo.ToSlicePtr(entries))).Exec(ctx, tx)
+		return svc.Task.NewWriter(tx).Create(ctx, &t)
 	})).To(Succeed())
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return holders.NewDelete().
-				Where(gorp.MatchKeys[string, *holder](keys...)).
-				Exec(ctx, tx)
+			return svc.Task.NewWriter(tx).Delete(ctx, t.Key, false)
 		})).To(Succeed())
 	})
-}
-
-// holderID returns the resource ID of the holder with the given key.
-func holderID(key string) resource.ID {
-	return resource.ID{Type: resource.TypeFramer, Key: key}
+	return task.ResourceID(t.Key)
 }
 
 var _ = Describe("Retrieve uses", func() {
-	var s scale.Scale
+	var (
+		s scale.Scale
+		// readable is the task that each spec lets its subject retrieve.
+		readable resource.ID
+	)
 	BeforeEach(func(ctx SpecContext) {
 		s = createScale(ctx, "PT-104")
-		createHolders(ctx, s.Key, "a", "b")
+		readable = createTask(ctx, s.Key)
+		createTask(ctx, s.Key)
 	})
 
 	// retrieveUses returns the scale with key as u sees it, with its uses.
@@ -404,11 +372,12 @@ var _ = Describe("Retrieve uses", func() {
 		return res.Scales[0]
 	}
 
-	It("Should return the uses that the subject can retrieve", func(ctx SpecContext) {
+	It("Should return the tasks that the subject can retrieve", func(
+		ctx SpecContext,
+	) {
 		u := CreateUser(ctx, db, svc)
-		a := holderID("a")
-		grant(ctx, access.ActionRetrieve, u.ResourceID(), s.ResourceID(), a)
-		Expect(retrieveUses(ctx, u, s.Key).Uses).To(Equal([]resource.ID{a}))
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), s.ResourceID(), readable)
+		Expect(retrieveUses(ctx, u, s.Key).Uses).To(Equal([]resource.ID{readable}))
 	})
 
 	It("Should return empty uses for a scale that nothing uses", func(
@@ -424,7 +393,7 @@ var _ = Describe("Retrieve uses", func() {
 		ctx SpecContext,
 	) {
 		u := CreateUser(ctx, db, svc)
-		grant(ctx, access.ActionRetrieve, u.ResourceID(), s.ResourceID(), holderID("a"))
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), s.ResourceID(), readable)
 		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apiscale.RetrieveRequest{
 			Where: &scale.Where{Key: &filter.Set[scale.Key]{Eq: &s.Key}},
 		}))

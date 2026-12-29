@@ -103,6 +103,7 @@ export { query } from "@/query";
 export { rack } from "@/rack";
 export { ranger } from "@/ranger";
 export { resource } from "@/resource";
+export { retention } from "@/retention";
 export { rtsp } from "@/rtsp";
 export { scale } from "@/scale";
 export { schematic } from "@/schematic";

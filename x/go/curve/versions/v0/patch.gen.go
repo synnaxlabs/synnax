@@ -11,7 +11,16 @@
 
 package v0
 
-import "github.com/synnaxlabs/x/patch"
+import (
+	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/patch"
+)
+
+// HashContent writes the content of the value to h, without its keys.
+func (b *Breakpoint) HashContent(h *content.Hash) {
+	h.Float(b.Raw)
+	h.Float(b.Scaled)
+}
 
 // Patch applies the path action at c, which is not done, to the value.
 func (cv *Curve) Patch(c patch.Cursor) error {
@@ -73,6 +82,26 @@ func (cv *Curve) Patch(c patch.Cursor) error {
 	}
 }
 
+// HashContent writes the content of the value to h, without its keys.
+func (cv *Curve) HashContent(h *content.Hash) {
+	switch v := cv.Variant.(type) {
+	case LinearCurve:
+		h.String("linear")
+		v.HashContent(h)
+	case MapCurve:
+		h.String("map")
+		v.HashContent(h)
+	case TableCurve:
+		h.String("table")
+		v.HashContent(h)
+	case PolynomialCurve:
+		h.String("polynomial")
+		v.HashContent(h)
+	default:
+		h.String("")
+	}
+}
+
 // Patch applies the path action at c, which is not done, to the value.
 func (lc *LinearCurve) Patch(c patch.Cursor) error {
 	switch c.Segment() {
@@ -87,16 +116,22 @@ func (lc *LinearCurve) Patch(c patch.Cursor) error {
 	}
 }
 
+// HashContent writes the content of the value to h, without its keys.
+func (lc *LinearCurve) HashContent(h *content.Hash) {
+	h.Float(lc.Slope)
+	h.Float(lc.Offset)
+}
+
 // Patch applies the path action at c, which is not done, to the value.
 func (mc *MapCurve) Patch(c patch.Cursor) error {
 	switch c.Segment() {
-	case "pre_scaled":
+	case "raw":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&mc.PreScaled, c, func(def *MapCurve) {
-				mc.PreScaled = def.PreScaled
+			return patch.Defaulted(&mc.Raw, c, func(def *MapCurve) {
+				mc.Raw = def.Raw
 			})
 		}
-		return mc.PreScaled.Patch(c)
+		return mc.Raw.Patch(c)
 	case "scaled":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&mc.Scaled, c, func(def *MapCurve) {
@@ -109,6 +144,12 @@ func (mc *MapCurve) Patch(c patch.Cursor) error {
 	}
 }
 
+// HashContent writes the content of the value to h, without its keys.
+func (mc *MapCurve) HashContent(h *content.Hash) {
+	mc.Raw.HashContent(h)
+	mc.Scaled.HashContent(h)
+}
+
 // Patch applies the path action at c, which is not done, to the value.
 func (tc *TableCurve) Patch(c patch.Cursor) error {
 	switch c.Segment() {
@@ -119,6 +160,14 @@ func (tc *TableCurve) Patch(c patch.Cursor) error {
 	}
 }
 
+// HashContent writes the content of the value to h, without its keys.
+func (tc *TableCurve) HashContent(h *content.Hash) {
+	h.Len(len(tc.Breakpoints))
+	for i0 := range tc.Breakpoints {
+		tc.Breakpoints[i0].HashContent(h)
+	}
+}
+
 // Patch applies the path action at c, which is not done, to the value.
 func (pc *PolynomialCurve) Patch(c patch.Cursor) error {
 	switch c.Segment() {
@@ -126,5 +175,13 @@ func (pc *PolynomialCurve) Patch(c patch.Cursor) error {
 		return patch.Value(&pc.Coeffs, c.Next())
 	default:
 		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (pc *PolynomialCurve) HashContent(h *content.Hash) {
+	h.Len(len(pc.Coeffs))
+	for i0 := range pc.Coeffs {
+		h.Float(pc.Coeffs[i0])
 	}
 }

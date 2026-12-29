@@ -20,7 +20,7 @@ import { Grid } from "@/schematic/node/common/grid";
 import { Primitive } from "@/schematic/node/general/button/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { control as aetherControl } from "@/telem/control/aether";
-import { Button as BaseButton } from "@/vis/button";
+import { Button } from "@/vis/button";
 
 export const Symbol = ({
   nodeKey,
@@ -41,7 +41,7 @@ export const Symbol = ({
   const resolve = Color.useResolve();
   const sink = aetherControl.setChannelValue({ channel: commandChannel });
   const { lost: taken, guard } = Control.usePart(nodeKey, name, [commandChannel]);
-  const handlers = BaseButton.use({ aetherKey: nodeKey, sink, mode, guard });
+  const handlers = Button.use({ aetherKey: nodeKey, sink, mode, guard });
   const deleted = Channel.useDeleted(commandChannel);
   Lens.useReport(nodeKey, {
     control: primitive.isNonZero(commandChannel),

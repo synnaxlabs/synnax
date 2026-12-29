@@ -15,7 +15,7 @@ import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
 import { Node } from "@/schematic/node";
 import { port } from "@/schematic/port";
-import { Diagram as Base } from "@/vis/diagram";
+import { Diagram } from "@/vis/diagram";
 
 /** PULL is how near, in screen pixels, a nozzle forms to the middle of a side before it
  * snaps there, and how near a handle that gives way to the nozzle holds the pipe. */
@@ -47,7 +47,7 @@ export interface NearestParams {
   /** zoom turns screen pixels into diagram units. */
   zoom: number;
   /** snap snaps a new nozzle to the grid along its wall while it is on. */
-  snap: Base.snap.State;
+  snap: Diagram.snap.State;
   /** half is half the width of the pipe that joins. */
   half: number;
   /** side keeps only the wall on that side of each tank. */
@@ -69,7 +69,7 @@ export interface Wall {
   d: number;
   /** handle is the handle of the tank that holds the pipe in place of the nozzle, and
    * whether it is free, or null when the nozzle forms. */
-  handle: { port: Base.Port; free: boolean } | null;
+  handle: { port: Diagram.Port; free: boolean } | null;
 }
 
 /**
@@ -92,7 +92,7 @@ export const nearest = ({
   pulled,
 }: NearestParams): Wall | null => {
   const pull = PULL / zoom;
-  const grid = snap.disabled ? undefined : Base.snap.GRID;
+  const grid = snap.disabled ? undefined : Diagram.snap.GRID;
   let closest = Infinity;
   let found: (Omit<Wall, "handle"> & { node: InternalNode }) | null = null;
   for (const node of nodes) {
@@ -122,8 +122,8 @@ export const nearest = ({
   const { node, ...wall } = found;
   const stored = wall.config.nozzles ?? {};
   const defaults = Object.keys(stored).length === 0;
-  let best: { port: Base.Port; free: boolean; d: number } | null = null;
-  const ports = Base.portsOf(node.internals);
+  let best: { port: Diagram.Port; free: boolean; d: number } | null = null;
+  const ports = Diagram.portsOf(node.internals);
   for (const p of ports) {
     const handle = { node: node.id, param: p.param };
     const ends = port.endsAt(edges, handle, ports);

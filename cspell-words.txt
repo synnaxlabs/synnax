@@ -6,6 +6,7 @@ addf
 addopts
 advapi
 advfirewall
+adyen
 aexpression
 affordances
 airtd
@@ -13,6 +14,7 @@ alamostestutil
 algoliasearch
 alives
 allclose
+altssh
 analysistest
 anlg
 anypb
@@ -52,6 +54,7 @@ apirack
 apiranger
 apiremote
 apiresource
+apiretention
 apirole
 apiscale
 apischematic
@@ -74,6 +77,7 @@ arcdirectory
 arcjoin
 arclang
 arcparser
+arcpb
 arcstatus
 arctask
 arctext
@@ -116,6 +120,7 @@ bluenviron
 bonilla
 bootout
 bootstrapper
+brandur
 bsdtar
 bubblewrap
 bufbuild
@@ -175,19 +180,23 @@ cmdinst
 cmdstart
 cmux
 cnsa
+coalescer
 codesign
 codesys
 codingame
 coeffs
 coldflow
 collab
+colorpb
 colortestutil
 colorv
 configdc
 configlegacy
+configmarker
 confluencetestutil
 controllerpb
 copyrightignore
+coredumpctl
 coverprofile
 cpath
 cppjson
@@ -197,6 +206,7 @@ cpptypes
 cpufreq
 cpuset
 cquery
+crand
 crashable
 crdt
 crio
@@ -215,6 +225,7 @@ daqmx
 dasio
 dataless
 dbirth
+dcontrol
 ddeath
 deadcode
 dealias
@@ -378,6 +389,7 @@ golines
 gomega
 gomegatypes
 gomod
+gopls
 goprimitives
 goproxy
 gopsutil
@@ -433,7 +445,9 @@ hotfires
 hotspot
 hotspots
 hresult
+hstring
 htmls
+httpapi
 httprequest
 httpserverversions
 httptestutil
@@ -465,6 +479,7 @@ ioav
 iovs
 issubdtype
 itemless
+jdoe
 jitless
 journalctl
 jsonjson
@@ -489,12 +504,14 @@ kfake
 kilosecond
 kiloseconds
 kolkata
+kratos
 kvaser
 kvfs
 labelversions
 labjack
 labjackdevice
 labjackdeviceversions
+labjackv
 lastexitcode
 launchpadcontent
 legacydevice
@@ -601,6 +618,7 @@ nestif
 nethttp
 netsh
 networkidle
+newermt
 nichassis
 nichassisversions
 nico
@@ -643,6 +661,7 @@ oidx
 okalias
 okdot
 oldlayout
+oldnew
 olet
 omittable
 omitzero
@@ -660,6 +679,7 @@ opfs
 oracleparser
 orientable
 overlayable
+overrange
 owrite
 packfile
 packp
@@ -713,6 +733,7 @@ prerenders
 pressurant
 projectv
 projectversions
+prosys
 protowire
 prrt
 prüfstand
@@ -729,10 +750,12 @@ qstr
 qualifiedname
 quser
 rackless
+rackpb
 racktask
 racktestutil
 rackversions
 randn
+rangerpb
 rangerv
 rangerversions
 rawfile
@@ -743,10 +766,13 @@ rdynamic
 readback
 rebindable
 reboiler
+receivepack
 recenters
 recompiles
 reconfig
 reconnectable
+redecode
+redecoded
 redoable
 redpanda
 refdomain
@@ -772,9 +798,11 @@ repost
 reqwest
 rescanned
 respan
+resynced
 retarget
 retargeted
 retargets
+retentionruntime
 rigetti
 rngs
 rnode
@@ -805,6 +833,7 @@ sarif
 satteri
 sayf
 scalepb
+scaletestutil
 schem
 schemadiff
 schematicv
@@ -815,6 +844,7 @@ sddl
 secrettestutil
 secretversions
 sectestutil
+SECUREBITS
 securitycert
 sedosaur
 seldon
@@ -826,6 +856,7 @@ servercapabilities
 serverpb
 servertestutil
 servicecolor
+servicecolorpb
 servicetls
 setpoints
 shapekind
@@ -835,6 +866,7 @@ shownormal
 siftenvironment
 siftenvironmentversions
 siftstack
+siftv
 siifind
 siigetbyte
 siistring
@@ -859,12 +891,15 @@ starassign
 statedeclare
 statefuls
 statused
+statuspb
 statusv
 statusversions
 stderrors
+stdstrings
 steinhart
 stepless
 stlchannels
+stlcontrol
 stlerrors
 stljoin
 stlmath
@@ -896,6 +931,7 @@ svcdevice
 svcframer
 svclayer
 svcnode
+svcretention
 svcs
 svcscale
 svcserver
@@ -926,6 +962,7 @@ tareable
 taskconfig
 taskkill
 tasklegacy
+taskpb
 taskreporter
 taskset
 tasktestutil
@@ -952,6 +989,7 @@ tetratelabs
 textutil
 thans
 thermowell
+thingpb
 thrmcpl
 thrmstr
 timegroup
@@ -973,6 +1011,7 @@ trustme
 truststore
 tsan
 tsfs
+tstill
 tstypes
 turbopump
 twmb
@@ -1101,6 +1140,7 @@ xmath
 xmsgpack
 xpayload
 xpem
+xsignal
 xslices
 xstg
 xstrconv

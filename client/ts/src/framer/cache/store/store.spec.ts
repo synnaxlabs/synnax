@@ -21,7 +21,6 @@ import { describe, expect, it } from "vitest";
 import { channel } from "@/channel";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
-import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { alignmentOf } from "@/framer/cache/testutil";
 import { UnexpectedError } from "@/index";
@@ -117,13 +116,14 @@ describe("Store", () => {
   describe("budget", () => {
     it("should evict the least recently used block past the budget", () => {
       const store = new cacheStore.Store({ budget: Size.bytes(2.5 * BYTES) });
-      store.set("a", createBlock());
+      const [a, c] = [createBlock(), createBlock()];
+      store.set("a", a);
       store.set("b", createBlock());
       store.get("a");
-      store.set("c", createBlock());
-      expect(store.get("a")).toBeDefined();
+      store.set("c", c);
+      expect(store.get("a")).toBe(a);
       expect(store.get("b")).toBeUndefined();
-      expect(store.get("c")).toBeDefined();
+      expect(store.get("c")).toBe(c);
     });
 
     it("should count a buffer that blocks share once", () => {
@@ -952,13 +952,13 @@ describe("Store", () => {
     });
 
     it("should keep a calculation's left blocks until the commit point passes them", () => {
-      const clock = new ManualClock(BLOCK.end.add(TimeSpan.milliseconds(500)));
+      const clock = new ManualClock(BLOCK.end.add(TimeSpan.seconds(5)));
       const store = createStore({ now: clock.now });
       stream(store, 100, 0, [1, 2]);
       stream(store, 101, 0, [0.25]);
       store.yieldToHistory(calc.key, 100);
       for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(2);
-      clock.advance(cacheReader.CALCULATION_COMMIT_MARGIN);
+      clock.advance(store.commitMargin(calc.key));
       store.yieldToHistory(calc.key, 100);
       for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(0);
     });
@@ -984,13 +984,11 @@ describe("Store", () => {
         dataType: DataType.FLOAT32,
       });
       store.setChannel(data);
-      expect(cacheReader.COMMIT_MARGIN).toEqual(TimeSpan.seconds(1));
-      expect(cacheReader.CALCULATION_COMMIT_MARGIN).toEqual(TimeSpan.seconds(5.5));
       for (const key of [index.key, data.key])
-        expect(store.commitMargin(key)).toEqual(cacheReader.COMMIT_MARGIN);
+        expect(store.commitMargin(key)).toEqual(TimeSpan.seconds(1));
       // The last key is the clock of a calculation.
       for (const key of [calc.key, calc.key - channel.MIN_KEY])
-        expect(store.commitMargin(key)).toEqual(cacheReader.CALCULATION_COMMIT_MARGIN);
+        expect(store.commitMargin(key)).toEqual(TimeSpan.seconds(5.5));
     });
 
     it("should give a calculation's blocks to history after the stream stops", () => {

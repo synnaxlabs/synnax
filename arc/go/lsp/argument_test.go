@@ -128,22 +128,12 @@ start_cmd => main()
 		client *MockClient
 	)
 	BeforeEach(func() {
-		channel := func(id int, name string, t types.Type) symbol.Symbol {
-			return symbol.Symbol{
-				Name: name, Kind: symbol.KindChannel, Type: types.Chan(t), ID: id,
-			}
-		}
-		channels := StaticResolver{
-			channel(1, "tank_pt", types.F64()),
-			channel(2, "vent_cmd", types.U8()),
-			channel(3, "start_cmd", types.Bool()),
-			channel(4, "out", types.F64()),
-		}
-		server, docURI, client = SetupTestServerWithClient(lsp.Config{
-			NewRoot: func() *symbol.Symbol {
-				return symbol.NewRoot(channels, stl.NewSymbols())
-			},
-		})
+		server, docURI, client = SetupChannelServer(
+			Channel(1, "tank_pt", types.F64()),
+			Channel(2, "vent_cmd", types.U8()),
+			Channel(3, "start_cmd", types.Bool()),
+			Channel(4, "out", types.F64()),
+		)
 	})
 	at := func(pos protocol.Position) protocol.TextDocumentPositionParams {
 		return protocol.TextDocumentPositionParams{
@@ -233,8 +223,14 @@ start_cmd => main()
 		Entry("a call with no name", "start_cmd => hold().first(§level=1.0)"),
 	)
 
-	It("Should not be renamed for the standard library", func(ctx SpecContext) {
-		content, marks := unmark("period := 5.0\ninterval(§period=1s) -> out")
+	// expectNotRenamed opens src and expects no rename or definition at its mark. It
+	// returns the position of the mark.
+	expectNotRenamed := func(
+		ctx SpecContext,
+		src string,
+	) protocol.TextDocumentPositionParams {
+		GinkgoHelper()
+		content, marks := unmark(src)
 		OpenArcDocument(server, ctx, docURI, content)
 		params := at(marks[0])
 		Expect(server.PrepareRename(ctx, &protocol.PrepareRenameParams{
@@ -246,6 +242,11 @@ start_cmd => main()
 		Expect(Definition(
 			server, ctx, docURI, params.Position.Line, params.Position.Character,
 		)).To(BeNil())
+		return params
+	}
+
+	It("Should not be renamed for the standard library", func(ctx SpecContext) {
+		expectNotRenamed(ctx, "period := 5.0\ninterval(§period=1s) -> out")
 	})
 
 	It("Should not be renamed for an imported module", func(ctx SpecContext) {
@@ -254,18 +255,9 @@ start_cmd => main()
 				"lib": "export func f(gain i64) i64 {\n    return gain\n}",
 			})
 		}})
-		content, marks := unmark("import lib\ninterval(period=1s) -> lib.f(§gain=1)")
-		OpenArcDocument(server, ctx, docURI, content)
-		params := at(marks[0])
-		Expect(server.PrepareRename(ctx, &protocol.PrepareRenameParams{
-			TextDocumentPositionParams: params,
-		})).To(BeNil())
-		Expect(server.Rename(ctx, &protocol.RenameParams{
-			TextDocumentPositionParams: params, NewName: "renamed",
-		})).To(BeNil())
-		Expect(Definition(
-			server, ctx, docURI, params.Position.Line, params.Position.Character,
-		)).To(BeNil())
+		params := expectNotRenamed(
+			ctx, "import lib\ninterval(period=1s) -> lib.f(§gain=1)",
+		)
 		h := MustSucceed(server.Hover(ctx, &protocol.HoverParams{
 			TextDocumentPositionParams: params,
 		}))
@@ -278,12 +270,9 @@ start_cmd => main()
 			NewDocumentRoot: func(
 				context.Context, uri.URI,
 			) (*symbol.Symbol, lsp.Check, error) {
-				root := symbol.NewRoot(StaticResolver{{
-					Name: "gain",
-					Kind: symbol.KindChannel,
-					Type: types.Chan(types.F64()),
-					ID:   1,
-				}}, stl.NewSymbols())
+				root := symbol.NewRoot(
+					StaticResolver{Channel(1, "gain", types.F64())}, stl.NewSymbols(),
+				)
 				return root, func(
 					_ context.Context, locate func(string) []protocol.Range,
 				) error {

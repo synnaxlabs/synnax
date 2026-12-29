@@ -613,6 +613,20 @@ var _ = Describe("Read", func() {
 		},
 	)
 
+	DescribeTable("Should raise the version of an old channel to 3",
+		func(version string) {
+			root.write("1/meta.json", []byte(`{"key":1,"data_type":"timestamp",`+
+				`"IsIndex":true`+version+`}`))
+			p := MustSucceed(convert.Read(cfg()))
+			Expect(p.Channels).To(HaveExactElements(
+				HaveField("Version", channel.Version3),
+			))
+		},
+		Entry("from no version", ""),
+		Entry("from version 1", `,"version":1`),
+		Entry("from version 2", `,"version":2`),
+	)
+
 	It("Should list each channel directory that it skips, with the reason, in rising "+
 		"order of key", func() {
 		// Key 10 sorts before key 2 in a listing of the root.
@@ -2869,6 +2883,15 @@ var _ = Describe("Skips", func() {
 			r.write("2/meta.json", []byte(`{"key":2,"data_type":"timestamp",`+
 				`"IsIndex":true,"Virtual":false,"version":1}`))
 		}, uint32(2), false),
+		// Before version 2, a data channel could store a rate in place of a clock.
+		Entry("of a data channel with a rate, before version 2", func(r oldRoot) {
+			r.write("2/meta.json", []byte(`{"key":2,"data_type":"uint32","rate":2,`+
+				`"index":0,"version":1}`))
+		}, uint32(2), false),
+		Entry("of a data channel with no clock, at version 2", func(r oldRoot) {
+			r.write("2/meta.json", []byte(`{"key":2,"data_type":"uint32",`+
+				`"index":0,"version":2}`))
+		}, uint32(2), true),
 	)
 
 	It("Should return the error of a meta.json that it cannot read", func() {

@@ -8,12 +8,15 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Iterator
+from typing import override
 from uuid import uuid4
 
 import pytest
+from pydantic import BaseModel
 
 import synnax as sy
-from synnax import secret
+from freighter.mock import MockUnaryClient
+from synnax import git, secret
 from synnax.git import remote
 from x.testutil import assert_eventually
 
@@ -35,6 +38,26 @@ def created(client: sy.Synnax, token: secret.Secret) -> Iterator[remote.Remote]:
     )
     yield r
     client.git.remotes.delete(r.key)
+
+
+class _PushClient(MockUnaryClient):
+    """Answers a push with push, because the test Core has no Git host."""
+
+    def __init__(self, push: remote.Push) -> None:
+        super().__init__()
+        self.push = push
+
+    @override
+    def send[RQ: BaseModel, RS: BaseModel](
+        self,
+        target: str,
+        req: RQ,
+        res_t: type[RS],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> RS:
+        assert target == "/git/push"
+        return res_t.model_validate({"push": self.push.model_dump(mode="json")})
 
 
 @pytest.mark.git
@@ -103,3 +126,33 @@ class TestGitRemote:
         """Should delete the remote."""
         client.git.remotes.delete(created.key)
         assert client.git.remotes.retrieve() == []
+
+    @pytest.mark.parametrize(
+        "push",
+        [
+            remote.UpToDatePush(),
+            remote.PushedPush(commit="3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e"),
+            remote.ConflictPush(
+                branch="synnax/3b4fcf4924", files=["channels/pumps.json"]
+            ),
+            remote.RefusedPush(
+                branch="synnax/3b4fcf4924",
+                pull_request_url="https://github.com/fridge/rig/pull/new/synnax",
+                message="GH006: Protected branch.",
+            ),
+        ],
+    )
+    def test_push(self, push: remote.Push) -> None:
+        """Should return what became of the push."""
+        assert git.Client(client=_PushClient(push)).push() == push
+
+    def test_push_unreachable(self, client: sy.Synnax, created: remote.Remote) -> None:
+        """Should fail to push when the host does not answer."""
+        with pytest.raises(Exception, match=r"127\.0\.0\.1:9"):
+            client.git.push()
+
+    def test_push_no_remote(self, client: sy.Synnax, created: remote.Remote) -> None:
+        """Should fail to push when the Core has no remote."""
+        client.git.remotes.delete(created.key)
+        with pytest.raises(sy.NotFoundError):
+            client.git.push()

@@ -49,16 +49,18 @@ export const { useResult: useResultList } = Flux.createRetrieve<
   ...flux.listReads(({ client, query }) => client.scales.watch(query)),
 });
 
+/** Creates a scale. The Core numbers a name that another scale has. */
 export const { useUpdate: useCreate } = Flux.createUpdate<scale.New, scale.Scale>({
   name: RESOURCE_NAME,
   verbs: verbs.CREATE,
-  update: async ({ client, data }) => await client.scales.create(data),
+  update: async ({ client, data }) =>
+    await client.scales.create(data, { renameIfTaken: true }),
 });
 
 export const formSchema = scale.scaleZ.pick({
   name: true,
-  inputUnit: true,
-  outputUnit: true,
+  rawUnit: true,
+  scaledUnit: true,
   curve: true,
   serialNumber: true,
   calibrated: true,
@@ -87,9 +89,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   verbs: verbs.RENAME,
   update: async ({ client, data }) => {
     const { key, name } = data;
-    // A dispatch reaches the Core only for a cached scale.
-    await client.scales.retrieve(key);
-    await client.scales.dispatch(key, scale.set({ path: ["name"], value: name }));
+    await client.scales.rename(key, name);
     return data;
   },
 });

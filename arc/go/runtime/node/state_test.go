@@ -2233,7 +2233,7 @@ var _ = Describe("ProgramState", func() {
 
 	Describe("AbsorbInputs", func() {
 		It(
-			"Should mark inputs consumed at the current source timestamp",
+			"Should mark inputs consumed at the current source revision",
 			func(ctx SpecContext) {
 				s := newLinkedState(ctx)
 				src, dst := s.Node("src"), s.Node("dst")

@@ -240,7 +240,7 @@ describe("Cache.derive", () => {
       compose: (t) => ({ ...t }),
     });
     tasks.set(task("t1", "one"));
-    expect(composed.get("t1")).toBeDefined();
+    expect(composed.get("t1")).toEqual(task("t1", "one"));
     await cache.reset();
     expect(composed.get("t1")).toBeUndefined();
     // Repopulation after reset re-materializes.

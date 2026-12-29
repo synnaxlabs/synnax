@@ -160,6 +160,45 @@ TEST_F(ClientTest, Refusals) {
     EXPECT_EQ(past->error().data(), "the index is past the end of the array");
 }
 
+/// @brief it should fail each request of a packet that the controller refuses, once and
+/// on the same connection.
+TEST_F(ClientTest, RefusedPacket) {
+    constexpr std::size_t COUNT = 5;
+    this->controller.refuse(testutil::Service::MULTIPLE);
+    const auto alone = this->client->open("Count");
+    ASSERT_NIL(this->client->wait());
+    ASSERT_OCCURRED_AS(alone->error(), errors::REFUSED);
+    EXPECT_EQ(
+        alone->error().data(),
+        "the controller refused the request (PLCTAG_ERR_UNSUPPORTED)"
+    );
+    EXPECT_EQ(this->controller.requests(testutil::Service::MULTIPLE), 1);
+    std::vector<std::unique_ptr<Handle>> handles;
+    handles.reserve(COUNT);
+    for (std::size_t i = 0; i < COUNT; i++)
+        handles.push_back(this->client->open("Count"));
+    ASSERT_NIL(this->client->wait());
+    for (const auto &handle: handles)
+        ASSERT_OCCURRED_AS(handle->error(), errors::REFUSED);
+    // The library chooses how many packets the requests share.
+    EXPECT_LE(this->controller.requests(testutil::Service::MULTIPLE), 1 + COUNT);
+    EXPECT_EQ(this->controller.accepted(), 1);
+}
+
+/// @brief it should refuse a reply that holds more data than its type can.
+TEST_F(ClientTest, OversizedReply) {
+    // The STRING type of a Logix controller, which always takes 88 bytes.
+    constexpr std::uint16_t STRING = 0x0FCE;
+    this->controller.set_structure("Fits", STRING, Bytes(88));
+    this->controller.set_structure("Long", STRING, Bytes(92));
+    const auto fits = this->client->open("Fits");
+    const auto oversized = this->client->open("Long");
+    ASSERT_NIL(this->client->wait());
+    ASSERT_NIL(fits->error());
+    EXPECT_EQ(fits->size(), 88);
+    ASSERT_OCCURRED_AS(oversized->error(), errors::REFUSED);
+}
+
 /// @brief it should report a tag whose type changed instead of its data.
 TEST_F(ClientTest, TypeChanged) {
     const auto handle = this->client->open("Count");
@@ -184,6 +223,34 @@ TEST_F(ClientTest, BadPath) {
         "The device at " + config.address() +
             " has no controller at path 1,7. Check the slot of the controller."
     );
+}
+
+/// @brief it should blame the path for each later tag too. The library refuses these at
+/// once, sometimes before it has finished creating them. Many threads make that likely.
+TEST_F(ClientTest, BadPathAgain) {
+    constexpr std::size_t THREADS = 8;
+    constexpr std::size_t ROUNDS = 20;
+    auto config = config_of(this->controller);
+    config.path = "1,7";
+    std::vector<std::thread> threads;
+    threads.reserve(THREADS);
+    for (const auto group: take_groups(THREADS))
+        threads.emplace_back([&config, group] {
+            Batch batch;
+            Client wrong(config, batch, {group});
+            const auto first = wrong.open("Count");
+            ASSERT_NIL(wrong.wait());
+            for (std::size_t round = 0; round < ROUNDS; round++) {
+                std::vector<std::unique_ptr<Handle>> handles;
+                for (std::size_t i = 1; i < TAGS_PER_CONNECTION; i++)
+                    handles.push_back(wrong.open("Count"));
+                ASSERT_NIL(wrong.wait());
+                for (const auto &handle: handles)
+                    ASSERT_OCCURRED_AS(handle->error(), errors::BAD_PATH);
+            }
+        });
+    for (auto &thread: threads)
+        thread.join();
 }
 
 /// @brief it should give up on a controller that is off, and read once it is on.
@@ -218,6 +285,65 @@ TEST_F(ClientTest, ControllerSilent) {
     handle->read();
     ASSERT_NIL(this->client->wait());
     ASSERT_NIL(handle->error());
+}
+
+/// @brief it should connect once after a drop, also when a request starts while the
+/// connection closes. Many connections make that overlap likely.
+TEST_F(ClientTest, ReconnectsOnce) {
+    constexpr std::size_t COUNT = 32;
+    constexpr std::size_t DROPS = 5;
+    std::vector<std::unique_ptr<Client>> clients;
+    std::vector<std::unique_ptr<Handle>> handles;
+    for (std::size_t i = 0; i < COUNT; i++) {
+        clients.push_back(
+            std::make_unique<Client>(
+                config_of(this->controller),
+                this->batch,
+                take_groups(1)
+            )
+        );
+        handles.push_back(clients.back()->open("Count"));
+    }
+    ASSERT_NIL(this->client->wait());
+    ASSERT_EQ(this->controller.accepted(), COUNT);
+    for (std::size_t drops = 1; drops <= DROPS; drops++) {
+        this->controller.drop_connections();
+        // The second read needs the new connection to outlast the first one.
+        for (int i = 0; i < 2; i++) {
+            for (const auto &handle: handles)
+                handle->read();
+            this->recover();
+            for (const auto &handle: handles)
+                ASSERT_NIL(handle->error());
+        }
+        ASSERT_EQ(this->controller.accepted(), (drops + 1) * COUNT);
+    }
+}
+
+/// @brief it should end the wait for each handle that is gone, whether its first read
+/// or a later one was in flight. The thread of the library can end a request too, and
+/// many handles make that likely.
+TEST_F(ClientTest, DropsRead) {
+    constexpr std::size_t COUNT = 100;
+    constexpr std::size_t ROUNDS = 5;
+    for (std::size_t round = 0; round < ROUNDS; round++) {
+        this->controller.set_silent(false);
+        Client dropped(config_of(this->controller), this->batch, take_groups(1));
+        std::vector<std::unique_ptr<Handle>> handles;
+        handles.reserve(2 * COUNT);
+        for (std::size_t i = 0; i < COUNT; i++)
+            handles.push_back(dropped.open("Count"));
+        ASSERT_NIL(dropped.wait());
+        this->controller.set_silent(true);
+        for (const auto &handle: handles)
+            handle->read();
+        for (std::size_t i = 0; i < COUNT; i++)
+            handles.push_back(dropped.open("Count"));
+        for (const auto &handle: handles)
+            ASSERT_TRUE(handle->pending());
+        handles.clear();
+        ASSERT_NIL(dropped.wait(std::chrono::milliseconds(0)));
+    }
 }
 
 /// @brief it should not send a write after its handle is gone.

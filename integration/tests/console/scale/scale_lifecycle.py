@@ -44,15 +44,15 @@ class ScaleLifecycle(ConsoleCase):
         """Test that a new scale goes through two points."""
         self.log("Testing: Create scale")
         created = self.console.scales.create(self.name)
-        assert created.input_unit == "V"
+        assert created.raw_unit == "V"
         assert created.curve.type == "map"
 
     def test_edit(self) -> None:
         """Test that each edit in place reaches the Core."""
         self.log("Testing: Edit a scale in place")
         scales = self.console.scales
-        scales.set_field(self.name, "Reading at point 1", "0.5")
-        scales.set_field(self.name, "Value at point 2", "5000")
+        scales.set_field(self.name, "Raw at point 1", "0.5")
+        scales.set_field(self.name, "Scaled at point 2", "5000")
         scales.set_field(self.name, "Serial number", self.serial_number)
         curve = sy.curve.map((0.5, 10), (0, 5000))
         scales.wait_for(
@@ -65,12 +65,12 @@ class ScaleLifecycle(ConsoleCase):
         """Test that a point with the reading of the other one stays unsent."""
         self.log("Testing: Refuse two points at one reading")
         scales = self.console.scales
-        scales.set_field(self.name, "Reading at point 1", "10")
-        field = scales.fields(self.name).get_by_label("Reading at point 1", exact=True)
+        scales.set_field(self.name, "Raw at point 1", "10")
+        field = scales.fields(self.name).get_by_label("Raw at point 1", exact=True)
         expect(field).to_have_attribute("aria-invalid", "true")
         stored = self.client.scales.retrieve(names=[self.name])[0]
         assert stored.curve == sy.curve.map((0.5, 10), (0, 5000))
-        scales.set_field(self.name, "Reading at point 1", "0.5")
+        scales.set_field(self.name, "Raw at point 1", "0.5")
 
     def test_find_by_serial_number(self) -> None:
         """Test that a search for the serial number of a sensor finds its scale."""

@@ -118,6 +118,14 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
       deviceStatus={device?.status}
       location={device?.connection ?? ""}
       locationFormat={Device.HARDWARE.location}
+      ports={
+        device && (
+          <PlatformDevice.FreePorts
+            device={resource.id}
+            portsOf={(tasks) => Task.devicePorts(device, tasks)}
+          />
+        )
+      }
       renamable
     />
   );
@@ -127,6 +135,7 @@ const TreeItem = Tree.createItem({
   useRename: useRenameDevice,
   icon: <Icon.Logo.LabJack />,
   typeName: "LabJack device",
+  children: PlatformDevice.listChannels,
   Content,
   ContextMenu: TreeContextMenu,
 });

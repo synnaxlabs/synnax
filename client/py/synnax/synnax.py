@@ -61,6 +61,7 @@ from synnax import (
     rack,
     ranger,
     resource,
+    retention,
     rtsp as rtsp_,
     scale,
     schematic,
@@ -537,6 +538,10 @@ class Synnax(framer.Client):
     @_Lazy
     def labels(self) -> label.Client:
         return label.Client(self._transport.unary)
+
+    @_Lazy
+    def retention_rules(self) -> retention.Client:
+        return retention.Client(self._transport.unary)
 
     @_Lazy
     def colors(self) -> color.Client:
