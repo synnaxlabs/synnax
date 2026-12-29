@@ -74,6 +74,11 @@ export const Cell = ({
   );
 };
 
+const FADED: CSSProperties = {
+  opacity: fade.STRENGTH,
+  filter: `saturate(${fade.SATURATION})`,
+};
+
 export interface ContentProps extends PropsWithChildren {
   kind: "text" | "readout" | "control";
   /** Whether the content draws weak, to leave the eye on other cells. */
@@ -93,7 +98,7 @@ export const Content = ({
       CSS.BEM("table", "cell", "content"),
       CSS.BEM("table", "cell", kind),
     )}
-    style={{ ...style, opacity: faded ? fade.STRENGTH : undefined }}
+    style={{ ...style, ...(faded && FADED) }}
   >
     {children}
   </div>

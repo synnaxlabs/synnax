@@ -423,12 +423,22 @@ describe("problems of a table", () => {
       await expect.poll(() => [...s.fadedValues.values()]).toEqual([false, false]);
     });
 
+    it("should take the color out of a control as the canvas does", async () => {
+      const s = await createCells();
+      expect(computed(s.content("valve"), "filter")).toBe("none");
+      await s.focus("a");
+      await expect
+        .poll(() => computed(s.content("valve"), "filter"))
+        .toBe("saturate(0.45)");
+      expect(computed(s.content("a"), "filter")).toBe("none");
+    });
+
     it("should ease both ways", async () => {
       const s = await createCells();
       const motionOf = (key: string): string =>
         withMotion(() => computed(s.content(key), "transition"));
       const live = motionOf("b");
-      expect(live).toMatch(/^opacity 0.16s/);
+      expect(live).toMatch(/opacity 0.16s.*filter 0.16s/);
       await s.focus("a");
       expect(motionOf("b")).toBe(live);
     });

@@ -11,5 +11,7 @@
 
 /* The canvas eases the values that it draws over the same time. */
 .pluto-table__cell--content {
-    transition: opacity 160ms ease-out;
+    transition:
+        opacity 160ms ease-out,
+        filter 160ms ease-out;
 }
