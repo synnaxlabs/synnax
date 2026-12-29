@@ -191,10 +191,7 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	defer t.ranges.Start(ctx, ranges.Target{
-		Core: there.Core, ClusterKey: to.cluster, Name: name, Task: t.task,
-		Link: t.cfg.Link, From: t.cfg.From,
-	})()
+	defer t.copyRanges(ctx, there, to)()
 	e, err := engine.New(engine.Config{
 		Instrumentation: t.factoryCfg.Instrumentation,
 		Remote:          there,
@@ -246,6 +243,18 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		return errChanged
 	}
 	return err
+}
+
+// copyRanges copies the ranges of this Core until the caller calls stop.
+func (t *copyTask) copyRanges(
+	ctx context.Context,
+	there *there,
+	to target,
+) (stop func()) {
+	return t.ranges.Start(ctx, ranges.Target{
+		Core: there.Core, ClusterKey: to.cluster, Name: to.name, Task: t.task,
+		Link: t.cfg.Link, From: t.cfg.From,
+	})
 }
 
 // reach makes the copies on the other Core, and tries again until ctx ends or the other
