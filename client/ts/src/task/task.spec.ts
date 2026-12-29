@@ -2091,6 +2091,17 @@ describe("Task", async () => {
         return { r, t };
       };
 
+      // A client with no live cache reads that the Driver is starting before it holds
+      // the start, and then opens a streamer.
+      const holdStart = async (send: () => Promise<unknown>) => {
+        const openStreamer = vi.spyOn(sender, "openStreamer");
+        onTestFinished(() => openStreamer.mockRestore());
+        const sent = send();
+        sent.catch(() => {});
+        if (!cache) await expect.poll(() => openStreamer.mock.calls.length).toBe(1);
+        return { sent };
+      };
+
       const mismatch = { message: "Driver 0.61.2 cannot work with Core 0.62.0" };
 
       it("should end the wait on a Driver of another minor", async () => {
@@ -2181,7 +2192,8 @@ describe("Task", async () => {
           setCoreVersion("0.62.0");
           const { r, t, openWriter } = await createStartingTask();
           await setDriverVersion(r.key, "0.61.2");
-          const failed = expect(send(sender, t)).rejects.toMatchObject(mismatch);
+          const { sent } = await holdStart(async () => await send(sender, t));
+          const failed = expect(sent).rejects.toMatchObject(mismatch);
           await setRack(r.key, false);
           await failed;
           expect(openWriter).not.toHaveBeenCalled();
@@ -2193,7 +2205,7 @@ describe("Task", async () => {
           await setDriverVersion(r.key, "0.61.2");
           const commands = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
           onTestFinished(() => commands.close());
-          const wait = send(sender, t);
+          const { sent } = await holdStart(async () => await send(sender, t));
           await writer.racks.dispatch(
             r.key,
             rack.set({ path: ["version"], value: "0.62.0" }),
@@ -2201,7 +2213,7 @@ describe("Task", async () => {
           await setRack(r.key, false);
           const cmd = await readCommand(commands, t.key);
           if (name.includes("Sync")) await setReply(t, cmd, "success", "Started task");
-          await wait;
+          await sent;
           expect(openWriter).toHaveBeenCalledOnce();
         });
 
