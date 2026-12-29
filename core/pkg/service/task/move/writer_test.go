@@ -15,6 +15,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"strconv"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -67,9 +68,14 @@ func nameOf(ctx SpecContext, id resource.ID) string {
 // createLabJack returns the ID and the name of a new T7.
 func createLabJack(ctx SpecContext) (resource.ID, string) {
 	GinkgoHelper()
+	return createLabJackModel(ctx, labjack.ModelT7)
+}
+
+func createLabJackModel(ctx SpecContext, model labjack.Model) (resource.ID, string) {
+	GinkgoHelper()
 	d := labjack.Device{
 		Rack: racks.EmbeddedKey, Name: unique("daq "), Serial: rand.Uint32(),
-		Connection: labjack.ConnectionUSB, Model: labjack.ModelT7,
+		Connection: labjack.ConnectionUSB, Model: model,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return labjackSvc.Devices.NewWriter(tx).Create(ctx, &d)
@@ -259,6 +265,20 @@ var _ = Describe("Writer", func() {
 			Entry("by the state", 1),
 		)
 
+		It("Should keep a channel in its task when the key of its device is uppercase",
+			func(ctx SpecContext) {
+				key := readOn(ctx, dev,
+					input("a", "AIN0", keys[0]), input("b", "AIN1", keys[1]),
+				)
+				upper := strings.ToUpper(dev.Key)
+				res := MustSucceed(apply(ctx, false, move.Change{
+					Channel: keys[0], To: "AIN5", Device: upper, FromDevice: upper,
+				}))
+				Expect(res.Created).To(BeEmpty())
+				Expect(at(ctx, key, keys[0])).To(Equal([]move.Spot{spot("AIN5")}))
+			},
+		)
+
 		It("Should make one move of two changes to one entry", func(ctx SpecContext) {
 			writeOn(ctx, dev, output("a", "DAC0", keys[0], keys[1]))
 			Expect(MustSucceed(apply(
@@ -338,6 +358,41 @@ var _ = Describe("Writer", func() {
 					ctx, true, to(keys[0], dev, "AIN5"), to(keys[1], dev, "AIN5"),
 				)).Error().To(refusal("changes.0.to", "AIN5 is taken by"))
 			})
+
+			It(
+				"Should find the holder when the change writes the port another way",
+				func(
+					ctx SpecContext,
+				) {
+					readOn(ctx, dev,
+						input("a", "AIN0", keys[0]), input("b", "AIN1", keys[1]),
+					)
+					for _, port := range []string{"1", "01", "AIN01"} {
+						Expect(apply(ctx, false, to(keys[0], dev, port))).Error().
+							To(refusal("changes.0.to", "AIN1 is taken by"))
+					}
+				},
+			)
+
+			DescribeTable(
+				"Should refuse a port on the terminal of another, also with a swap",
+				func(ctx SpecContext, swap bool) {
+					t4, _ := createLabJackModel(ctx, labjack.ModelT4)
+					key := readOn(ctx, t4,
+						input("a", "AIN0", keys[0]),
+						input("b", "DIO4", keys[1], fields{"type": "digital"}),
+					)
+					Expect(apply(ctx, swap, to(keys[0], t4, "AIN4"))).Error().
+						To(refusal(
+							"changes.0.to",
+							"AIN4 is on the terminal of DIO4, which is taken by "+
+								nameOf(ctx, channel.ResourceID(keys[1]))+
+								" in "+retrieve(ctx, key).Name,
+						))
+				},
+				Entry("without a swap", false),
+				Entry("with a swap", true),
+			)
 
 			It("Should let a disabled entry keep it", func(ctx SpecContext) {
 				key := readOn(ctx, dev,
@@ -918,16 +973,24 @@ var _ = Describe("Writer", func() {
 			})
 		})
 
-		It("Should move 200 channels of one task together", func(ctx SpecContext) {
-			many := createChannels(ctx, 200)
+		It("Should move all 94 analog inputs of a T7 together", func(ctx SpecContext) {
+			many := createChannels(ctx, 94)
+			port := func(i int) string {
+				// AIN14 to AIN47 do not exist.
+				if i %= len(many); i > 13 {
+					i += 34
+				}
+				return fmt.Sprintf("AIN%d", i)
+			}
 			entries := make([]fields, len(many))
 			changes := make([]move.Change, len(many))
 			for i, ch := range many {
-				entries[i] = input(strconv.Itoa(i), fmt.Sprintf("AIN%d", i), ch)
-				changes[i] = to(ch, dev, fmt.Sprintf("AIN%d", (i+1)%len(many)))
+				entries[i] = input(strconv.Itoa(i), port(i), ch)
+				changes[i] = to(ch, dev, port(i+1))
 			}
 			readOn(ctx, dev, entries...)
-			Expect(MustSucceed(apply(ctx, false, changes...)).Moved).To(HaveLen(200))
+			Expect(MustSucceed(apply(ctx, false, changes...)).Moved).
+				To(HaveLen(len(many)))
 		})
 
 		It("Should leave no trace when the transaction rolls back", func(

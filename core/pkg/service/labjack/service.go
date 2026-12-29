@@ -213,7 +213,9 @@ func (s *Service) readServiceConfig(
 		References: readConfigReferences(),
 		Points:     readPoints,
 		Placement: &config.Placement[*ReadConfig]{
-			Place: placeRead, Sharing: config.SharedAcrossTasks,
+			Place:        placer{svc: s}.read,
+			Sharing:      config.SharedAcrossTasks,
+			SameTerminal: placer{svc: s}.sameTerminal,
 		},
 		Slots:           s.readSlots,
 		Instrumentation: cfg.Instrumentation,
@@ -343,7 +345,7 @@ func (s *Service) writeServiceConfig(
 		References: writeConfigReferences(),
 		Points:     writePoints,
 		Placement: &config.Placement[*WriteConfig]{
-			Place: placeWrite, Sharing: config.NotShared,
+			Place: placer{svc: s}.write, Sharing: config.NotShared,
 		},
 		Slots:           s.writeSlots,
 		Instrumentation: cfg.Instrumentation,

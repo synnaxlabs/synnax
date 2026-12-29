@@ -141,9 +141,6 @@ const FINAL_STATUS_TIMEOUT = TimeSpan.minutes(2);
  */
 export const TARE_TIMEOUT = TimeSpan.seconds(150);
 
-/** How long a Driver has to acknowledge the start or the stop of a changed task. */
-const DEPLOY_TIMEOUT = TimeSpan.seconds(5);
-
 /** A command awaiting the Driver's reply. */
 interface PendingCommand {
   cmd: Command;
@@ -804,7 +801,7 @@ export class Client extends query.Retriever<
       throwIfFailed(
         await this.executeCommandSync({
           ...command,
-          timeout: DEPLOY_TIMEOUT,
+          timeout: COMMAND_DEADLINE,
           statusDataZ: z.unknown(),
         }),
       );

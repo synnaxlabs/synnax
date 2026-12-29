@@ -271,6 +271,40 @@ describe("ChangePort", () => {
     expect((await stored(key)).ports).toEqual({ [a.key]: "AIN1", [b.key]: "AIN0" });
   });
 
+  it("should say when a channel in the dialog moves for another one", async () => {
+    const on = await createRack();
+    const [a, b] = await createChannels(2);
+    const { key } = await createRead(on, await createLabJack(on), { AIN0: a, AIN1: b });
+    const { dialog, pickPort, press } = await openDialog(a, b);
+    await pickPort(a.name, new RegExp(`^AIN1 ?${b.name}$`));
+    expect(await within(dialog).findByText(`${b.name} goes to AIN0.`)).toBeVisible();
+    await press(SAVE);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect((await stored(key)).ports).toEqual({ [a.key]: "AIN1", [b.key]: "AIN0" });
+  });
+
+  it("should not swap with a channel that took the port after the plan", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const [cmdA, stateA, cmdB, stateB] = await createChannels(4);
+    const { key } = await createWrite(on, device, { DAC0: [cmdA, stateA] });
+    const { dialog, pickPort, press, button, notices } = await openDialog(cmdA, stateA);
+    await pickPort(`${cmdA.name}, ${stateA.name}`, /^DAC1$/);
+    await waitFor(() =>
+      expect(button(SAVE)).not.toHaveAttribute("aria-disabled", "true"),
+    );
+    await createWrite(on, device, { DAC1: [cmdB, stateB] });
+    await press(SAVE);
+    await waitFor(() =>
+      expect(notices()).toMatchObject([
+        { variant: "error", description: expect.stringContaining("DAC1 is taken by") },
+      ]),
+    );
+    expect(dialog).toBeInTheDocument();
+    const { config } = await client.tasks.retrieve({ key });
+    expect(config).toMatchObject({ channels: [{ port: "DAC0" }] });
+  });
+
   it("should put channels on the free ports of another device", async () => {
     const on = await createRack();
     const [left, right] = [await createLabJack(on), await createLabJack(on)];

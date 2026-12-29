@@ -40,6 +40,7 @@ import {
   placeLines,
   type PortLine,
   portLinesOf,
+  swapsOf,
 } from "@/platform/device/portLines";
 import type { DevicePort, PortSource, PortSources } from "@/platform/device/portSource";
 import { Modals } from "@/platform/modals";
@@ -113,6 +114,8 @@ const VERBS: verbs.Verbs = {
 
 interface SaveParams {
   changes: Change[];
+  /** Whether the plan that the person saw swaps channels. */
+  swap: boolean;
   deploy: boolean;
 }
 
@@ -127,8 +130,8 @@ interface SaveResult {
 const { useUpdate: useSave } = Flux.createUpdate<SaveParams, SaveResult>({
   name: "port",
   verbs: VERBS,
-  update: async ({ client, data: { changes, deploy } }) => {
-    const saved = await client.tasks.changePort(changes, { swap: true });
+  update: async ({ client, data: { changes, swap, deploy } }) => {
+    const saved = await client.tasks.changePort(changes, { swap });
     if (!deploy) return { changes: saved, deployed: false };
     try {
       await client.tasks.redeploy(saved);
@@ -344,6 +347,9 @@ export const createChangePortProvider = (
         },
       ];
     });
+    const picked = new Set(
+      changed.flatMap(({ channels }) => channels.map(({ key }) => key)),
+    );
     const complete = changed.length > 0 && changes.length === changed.length;
     const { data: plan, status } = usePlan(complete ? { changes } : null);
     const refused = plan?.refusal;
@@ -360,11 +366,14 @@ export const createChangePortProvider = (
         : describePortChanges({
             changes: plan.changes,
             lines,
+            picked,
             nameAt,
             labelAt,
             tared: new Set(tasks?.flatMap(({ tares }) => tares.map((t) => t.channel))),
           });
     const ready = !busy && plan?.changes != null;
+    const swap = swapsOf(plan?.changes?.moved ?? [], picked).length > 0;
+    const handleSave = (deploy: boolean): void => save({ changes, swap, deploy });
     const restarts =
       plan?.changes != null &&
       plan.changes.stop.length + plan.changes.deploy.length > 0;
@@ -391,12 +400,12 @@ export const createChangePortProvider = (
             ? {
                 label: "Change and deploy",
                 disabled: !ready,
-                onClick: () => save({ changes, deploy: true }),
+                onClick: () => handleSave(true),
               }
             : undefined
         }
         cancel={{ disabled: busy }}
-        onConfirm={() => save({ changes, deploy: false })}
+        onConfirm={() => handleSave(false)}
         onCancel={() => close()}
       >
         <Input.Item

@@ -62,6 +62,15 @@ type Placement[E any] struct {
 	//
 	// [OPTIONAL] - Defaults to Shared.
 	Sharing Sharing
+	// SameTerminal returns the other addresses of at.Device that name the terminal of
+	// at.Address. One entry of a task can use a terminal.
+	//
+	// [OPTIONAL] - nil when each terminal has one address.
+	SameTerminal func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		at Point,
+	) ([]string, error)
 }
 
 // placer is the part of Store that moves the entries of a stored record.
@@ -83,6 +92,9 @@ type placer interface {
 	OneDevice() bool
 	// Sharing returns which entries can use one address.
 	Sharing() Sharing
+	// SameTerminal returns the other addresses of at.Device that name the terminal of
+	// at.Address.
+	SameTerminal(ctx context.Context, snap gorp.Snapshot, at Point) ([]string, error)
 }
 
 // Places implements Store.
@@ -133,6 +145,18 @@ func (s *Service[T, E]) Sharing() Sharing {
 		return Shared
 	}
 	return s.cfg.Placement.Sharing
+}
+
+// SameTerminal implements Store.
+func (s *Service[T, E]) SameTerminal(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	at Point,
+) ([]string, error) {
+	if !s.Places() || s.cfg.Placement.SameTerminal == nil {
+		return nil, nil
+	}
+	return s.cfg.Placement.SameTerminal(ctx, snap, at)
 }
 
 // EntryNotFound returns the error of Placement.Place for a config with no entry key. It

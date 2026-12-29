@@ -129,6 +129,31 @@ var _ = Describe("Placement", func() {
 		Entry("a type whose entries cannot move", nil, config.Shared),
 	)
 
+	DescribeTable("SameTerminal should return the other names of a terminal",
+		func(
+			ctx SpecContext,
+			placement *config.Placement[*arctask.Config],
+			expected ...string,
+		) {
+			store, _ := open(ctx, placement)
+			Expect(store.SameTerminal(ctx, db, config.Point{Address: "AIN4"})).
+				To(HaveExactElements(expected))
+		},
+		Entry("a type that names none", one),
+		Entry(
+			"a type that names them",
+			&config.Placement[*arctask.Config]{Place: place, SameTerminal: func(
+				_ context.Context,
+				_ gorp.Snapshot,
+				at config.Point,
+			) ([]string, error) {
+				return []string{"DIO for " + at.Address}, nil
+			}},
+			"DIO for AIN4",
+		),
+		Entry("a type whose entries cannot move", nil),
+	)
+
 	It("EntryNotFound should name the entry", func() {
 		Expect(config.EntryNotFound("ox")).To(SatisfyAll(
 			MatchError(query.ErrNotFound), MatchError(ContainSubstring("ox")),

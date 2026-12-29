@@ -10,6 +10,8 @@
 package labjack
 
 import (
+	"strings"
+
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
@@ -32,7 +34,7 @@ func readPoints(c *ReadConfig) []config.Point {
 			raw = v.Raw
 		case ThermocoupleReadChannel:
 			raw = v.Raw
-			if portKindAnalogInput.check(v.CJCSource) == nil {
+			if strings.HasPrefix(v.CJCSource, string(portKindAnalogInput)) {
 				needs = []string{v.CJCSource}
 			}
 		case DigitalReadChannel:

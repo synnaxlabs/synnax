@@ -212,5 +212,6 @@ class TestChangePort:
 
     def test_no_port(self, client: sy.Synnax, rig: Rig) -> None:
         """Should fail for one channel with no port."""
+        change_port: Any = client.tasks.change_port
         with pytest.raises(TypeError, match="needs the port"):
-            client.tasks.change_port(rig.a.key)  # type: ignore[call-overload]
+            change_port(rig.a.key)

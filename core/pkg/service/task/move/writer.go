@@ -290,8 +290,18 @@ func samePointee[T comparable](a, b *T) bool {
 	return *a == *b
 }
 
+// storedKey returns the key that text spells as records store it, or text when it is
+// not a key.
+func storedKey(text string) string {
+	if key, err := uuid.Parse(text); err == nil {
+		return key.String()
+	}
+	return text
+}
+
 // find returns the entry that c moves.
 func (m *mover) find(ctx context.Context, i int, c Change) (*entry, error) {
+	c.Device, c.FromDevice = storedKey(c.Device), storedKey(c.FromDevice)
 	id := channel.ResourceID(c.Channel)
 	users, err := m.users(ctx, id)
 	if err != nil {
@@ -832,6 +842,10 @@ type conflict struct {
 	point  config.Point
 }
 
+// shared returns whether the two ports have different names on one terminal. The two
+// entries are then of different kinds and cannot swap.
+func (c conflict) shared() bool { return c.point.Address != c.entry.to.Address }
+
 // conflicts returns the entries that share a port that only one can use.
 func (m *mover) conflicts(ctx context.Context, entries []*entry) ([]conflict, error) {
 	var found []conflict
@@ -851,6 +865,11 @@ func (m *mover) conflicts(ctx context.Context, entries []*entry) ([]conflict, er
 		if at.Disabled || l.store.Sharing() == config.Shared {
 			continue
 		}
+		addresses, err := l.store.SameTerminal(ctx, m.tx, at)
+		if err != nil {
+			return nil, err
+		}
+		addresses = append(addresses, at.Address)
 		others := []*loaded{l}
 		if l.store.Sharing() == config.NotShared {
 			if others, err = m.users(ctx, at.Device); err != nil {
@@ -862,7 +881,7 @@ func (m *mover) conflicts(ctx context.Context, entries []*entry) ([]conflict, er
 				continue
 			}
 			p, ok := lo.Find(o.points, func(p config.Point) bool {
-				return p.Address == at.Address && p.Device == at.Device &&
+				return slices.Contains(addresses, p.Address) && p.Device == at.Device &&
 					!p.Disabled && (o.Key != e.task || p.Entry != e.key)
 			})
 			if ok {
@@ -883,6 +902,9 @@ func (m *mover) swap(
 ) ([]*entry, error) {
 	var swapped []*entry
 	for _, c := range conflicts {
+		if c.shared() {
+			continue
+		}
 		same := func(o *entry) bool {
 			return o.task == c.holder.Key && o.key == c.point.Entry
 		}
@@ -918,8 +940,14 @@ func (m *mover) refuse(ctx context.Context, conflicts []conflict) error {
 		if err != nil {
 			return err
 		}
+		taken := c.point.Address
+		if c.shared() {
+			taken = fmt.Sprintf(
+				"%s is on the terminal of %s, which", c.entry.to.Address, taken,
+			)
+		}
 		errs = append(errs, c.entry.fail(validate.Errorf(
-			"%s is taken by %s in %s", c.point.Address, holder, in,
+			"%s is taken by %s in %s", taken, holder, in,
 		), "to"))
 	}
 	return errors.Join(errs...)

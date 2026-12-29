@@ -100,7 +100,10 @@ export const placeLines = (
 
 export interface DescribePortChangesArgs {
   changes: task.PortChanges;
+  /** Every port in the dialog, which gives the channels their names. */
   lines: readonly PortLine[];
+  /** The channels that the person picked a new port for. */
+  picked: ReadonlySet<channel.Key>;
   /** Names the channels at a port before the change. */
   nameAt: (port: task.Port) => string | undefined;
   /** Names a port as a person calls it. */
@@ -111,18 +114,26 @@ export interface DescribePortChangesArgs {
 
 const MOST_SWAPS = 3;
 
+/** Returns the moves that make room for the channels that the person picked. */
+export const swapsOf = (
+  moved: task.PortChanges["moved"],
+  picked: ReadonlySet<channel.Key>,
+): task.PortChanges["moved"] =>
+  moved.filter(({ channels }) => !channels.some((key) => picked.has(key)));
+
 /** Says what a change of ports does besides the moves that the person picked. */
 export const describePortChanges = ({
   changes: { moved, created, emptied, needs },
   lines,
+  picked,
   nameAt,
   labelAt,
   tared,
 }: DescribePortChangesArgs): string[] => {
-  const picked = new Map(
+  const names = new Map(
     lines.flatMap(({ channels }) => channels.map(({ key, name }) => [key, name])),
   );
-  const swaps = moved.filter(({ channels }) => !channels.some((c) => picked.has(c)));
+  const swaps = swapsOf(moved, picked);
   const sentences =
     swaps.length > MOST_SWAPS
       ? [`${swaps.length} other channels take the ports that these leave.`]
@@ -156,11 +167,11 @@ export const describePortChanges = ({
     );
   needs.forEach(({ channel, address }) =>
     sentences.push(
-      `Check ${picked.get(channel) ?? "another channel"}, which still uses ${address}.`,
+      `Check ${names.get(channel) ?? "another channel"}, which still uses ${address}.`,
     ),
   );
   const lost = moved.flatMap(({ channels }) =>
-    channels.filter((c) => tared.has(c)).map((c) => picked.get(c) ?? "a channel"),
+    channels.filter((c) => tared.has(c)).map((c) => names.get(c) ?? "a channel"),
   );
   if (lost.length > 0) sentences.push(`Clears the tare of ${lost.join(", ")}.`);
   return sentences;

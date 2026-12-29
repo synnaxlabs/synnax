@@ -168,10 +168,12 @@ describe("portLines", () => {
     const describeChanges = (
       changes: Partial<task.PortChanges>,
       tared: number[] = [],
+      pickedKeys: number[] = [1],
     ) =>
       Device.describePortChanges({
         changes: { ...NONE, ...changes },
         lines,
+        picked: new Set(pickedKeys),
         nameAt: ({ address }) => (address === "AIN1" ? "tc" : undefined),
         labelAt: ({ address }) => address.replace("DIO", "FIO"),
         tared: new Set(tared),
@@ -185,6 +187,12 @@ describe("portLines", () => {
     it("should name the channel of a swap and its new port", () => {
       const swap = { channels: [2], from: at("a", "AIN1"), to: at("a", "AIN0") };
       expect(describeChanges({ moved: [picked, swap] })).toEqual(["tc goes to AIN0."]);
+    });
+
+    it("should name a channel of the dialog that another one moves", () => {
+      const swap = { channels: [1], from: at("a", "AIN1"), to: at("a", "AIN0") };
+      const moved = [{ ...picked, channels: [2] }, swap];
+      expect(describeChanges({ moved }, [], [2])).toEqual(["tc goes to AIN0."]);
     });
 
     it("should name the device when a swap crosses devices", () => {

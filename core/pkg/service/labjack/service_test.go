@@ -32,6 +32,7 @@ import (
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -1355,6 +1356,7 @@ var _ = Describe("Service", func() {
 				Entry("a digital input", "switch", "DIO7", port("DIO7")),
 				Entry("a number alone", "volts", "9", port("AIN9")),
 				Entry("a number alone of a digital input", "switch", "7", port("DIO7")),
+				Entry("a number with a zero in front", "volts", "AIN09", port("AIN9")),
 				Entry(
 					"a differential input, with its pair", "pair", "AIN6", port("AIN6"),
 					patch.Set{Path: []string{"neg_chan"}, Value: uint16(7)},
@@ -1364,6 +1366,70 @@ var _ = Describe("Service", func() {
 					port("AIN8"),
 					patch.Set{Path: []string{"neg_chan"}, Value: uint16(9)},
 				),
+			)
+
+			on := func(model string) resource.ID {
+				return device.ResourceID(legacy.TypedKey(legacyKeys[model]))
+			}
+
+			DescribeTable("Should move an input to a port that the model has",
+				func(ctx SpecContext, model, entry, to string) {
+					Expect(MustSucceed(svc.Read.Place(ctx, db, read(ctx), config.Point{
+						Entry: entry, Address: to, Device: on(model),
+					}))).To(Or(BeEmpty(), ContainElement(port(to))))
+				},
+				Entry("the last analog input of a T4", "T4", "volts", "AIN11"),
+				Entry("the first digital port of a T4", "T4", "switch", "DIO4"),
+				Entry("a port of a T7 on a Mux80", "T7", "volts", "AIN127"),
+				Entry("the last digital port of a T7", "T7", "switch", "DIO22"),
+				Entry("the last analog input of a T8", "T8", "volts", "AIN7"),
+				Entry("a pair of a T7", "T7", "pair", "AIN48"),
+				Entry("a thermocouple on a T7", "T7", "tc", "AIN6"),
+			)
+
+			DescribeTable("Should refuse an input that the model cannot take",
+				func(ctx SpecContext, model, entry, to, message string) {
+					Expect(svc.Read.Place(ctx, db, read(ctx), config.Point{
+						Entry: entry, Address: to, Device: on(model),
+					})).Error().To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+					))
+				},
+				Entry("past the analog inputs of a T4", "T4", "volts", "12",
+					"a T4 has no port AIN12"),
+				Entry("below the digital ports of a T4", "T4", "switch", "DIO0",
+					"a T4 has no port DIO0"),
+				Entry("between the analog inputs of a T7", "T7", "volts", "AIN20",
+					"a T7 has no port AIN20"),
+				Entry("past the analog inputs of a T8", "T8", "volts", "AIN8",
+					"a T8 has no port AIN8"),
+				Entry("a thermocouple on the same port of a T4", "T4", "tc", "AIN4",
+					"a T4 reads no thermocouples"),
+				Entry("a differential input on a T8", "T8", "pair", "AIN2",
+					"the ports of a T8 have no pairs"),
+			)
+
+			It("Should refuse an output that the model has no port for", func(
+				ctx SpecContext,
+			) {
+				Expect(svc.Write.Place(ctx, db, write(ctx), config.Point{
+					Entry: "volts", Address: "DAC2", Device: on("T7"),
+				})).Error().To(MatchError(ContainSubstring("a T7 has no port DAC2")))
+			})
+
+			DescribeTable("SameTerminal should return the other port on the terminal",
+				func(ctx SpecContext, model, address string, expected ...string) {
+					Expect(svc.Read.SameTerminal(ctx, db, config.Point{
+						Device: on(model), Address: address,
+					})).To(HaveExactElements(expected))
+				},
+				Entry("the digital port of an analog input", "T4", "AIN4", "DIO4"),
+				Entry("the analog input of a digital port", "T4", "DIO11", "AIN11"),
+				Entry("an analog input with its own terminal", "T4", "AIN3"),
+				Entry("a digital port with its own terminal", "T4", "DIO12"),
+				Entry("an address that is no port", "T4", "AIN"),
+				Entry("another model", "T7", "AIN4"),
 			)
 
 			DescribeTable("Should return the edit that moves an output",

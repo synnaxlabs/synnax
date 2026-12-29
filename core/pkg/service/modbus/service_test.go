@@ -1025,6 +1025,11 @@ var _ = Describe("Service", func() {
 				return patch.Set{Path: []string{field}, Value: value}
 			}
 
+			It("Should let one output use an address, and any inputs", func() {
+				Expect(svc.Write.Sharing()).To(Equal(config.NotShared))
+				Expect(svc.Read.Sharing()).To(Equal(config.Shared))
+			})
+
 			DescribeTable("Should return the edits that move an entry",
 				func(
 					ctx SpecContext,
