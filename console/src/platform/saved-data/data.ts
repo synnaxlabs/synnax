@@ -135,17 +135,25 @@ const answer = async <T>(key: string, load: () => Promise<T>): Promise<Answer<T>
   }
 };
 
+export interface LoadOptions {
+  /**
+   * How long after each answer to load again. Absent for never. When it comes back, as
+   * with a tab that shows again, an answer that is older loads at once.
+   */
+  refresh?: TimeSpan;
+  /** Loads again when it changes. The answer stays current until the next one comes. */
+  version?: string;
+}
+
 /**
  * Loads a value for each key that settles, and keeps the last one while the next one
  * loads. Nothing outlives the component, because the size of saved data changes with
  * every write. A null key loads nothing.
- * @param refresh - How long after each answer to load again. Absent for never. When it
- * comes back, as with a tab that shows again, an answer that is older loads at once.
  */
 export const useLoaded = <T>(
   key: string | null,
   load: () => Promise<T>,
-  refresh?: TimeSpan,
+  { refresh, version }: LoadOptions = {},
 ): Loaded<T> => {
   const [state, setState] = useState<Answer<T>>();
   const [attempt, setAttempt] = useState(0);
@@ -161,7 +169,7 @@ export const useLoaded = <T>(
       if (signal.aborted) return;
       setState((prev) => (next.error == null ? next : { ...next, last: prev?.last }));
     },
-    [key, attempt],
+    [key, attempt, version],
   );
   const retry = () => setAttempt((n) => n + 1);
   const delay = refresh?.milliseconds;

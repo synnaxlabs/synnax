@@ -90,14 +90,12 @@ export const Timeline = ({
   const now = useNow(Telem.Text.nextMidnight);
   const [dragging, setDragging] = useState(false);
   const drag = useRef<Drag>(null);
-  const all = SavedData.viewFor(stored);
-  // A short range is a hairline in months of data, so the view follows the picked one.
-  const home = SavedData.viewFor(stored, focus);
   const inRanges = SavedData.union(ranges.map((r) => SavedData.viewOf(r.timeRange)));
   const timeline = SavedData.useTimeline({
     channels,
-    all,
-    home,
+    stored,
+    // A short range is a hairline in months of data, so the view follows the pick.
+    focus,
     ranges,
     pieces: inRanges.map((view) => ({ ...view, kind: IN_RANGES })),
   });

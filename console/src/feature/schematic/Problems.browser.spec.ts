@@ -135,7 +135,8 @@ describe("Problems", () => {
     await userEvent.click(count);
     await findLine(writer.name);
     await userEvent.hover(getElement("PT-1"));
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    // The tooltip opens later than a list that no click holds open would close.
+    await screen.findByText("Sample age");
     expect(queryDialog()).not.toBeNull();
     (await findLine(writer.name)).focus();
     await userEvent.keyboard("{Escape}");
@@ -193,6 +194,52 @@ describe("Problems", () => {
     setEditable(false);
     await findCount();
     expect(queryDialog()).toBeNull();
+  });
+
+  it("should count the lines of a pipe as one symbol", async () => {
+    const unfed = await createSensor();
+    const symbol = (key: string, name: string, x: number): schematic.Node =>
+      schematic.nodeZ.parse({
+        key,
+        position: { x, y: 0 },
+        config: PSchematic.Node.createConfig({
+          variant: "symbol",
+          spec: { type: "builtin", name },
+        }),
+      });
+    const line = (key: string, source: string, target: string): schematic.Edge =>
+      schematic.edgeZ.parse({
+        key,
+        source: { node: source, param: "2" },
+        target: { node: target, param: "1" },
+        config: {
+          variant: "pipe",
+          states: [{ key: "flow", source: { type: "channel", key: unfed.key } }],
+        },
+      });
+    await renderSchematic(Content, {
+      schematic: {
+        nodes: [
+          symbol("left", "valve", 0),
+          symbol("tee", "t_junction", 160),
+          symbol("right", "valve", 400),
+        ],
+        edges: [line("a", "left", "tee"), line("b", "tee", "right")],
+      },
+      additionalRegistry: STUB_REGISTRY,
+      sessionState: { editable: false },
+      visible: true,
+      connectionStatus: CONNECTED,
+    });
+    const count = await screen.findByRole(
+      "button",
+      { name: "1 data problem" },
+      { timeout: 5000 },
+    );
+    await userEvent.hover(count);
+    const cause = await findLine("No data yet");
+    expect(within(cause).getByText("1")).toBeTruthy();
+    expect(cause.textContent).toContain(unfed.name);
   });
 
   it("should show no count while a person edits the schematic", async () => {

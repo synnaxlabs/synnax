@@ -10,7 +10,7 @@
 import type { channel } from "@synnaxlabs/client";
 import { useResize, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Synnax } from "@synnaxlabs/pluto";
-import { dimensions } from "@synnaxlabs/x";
+import { dimensions, type TimeRange } from "@synnaxlabs/x";
 import { type RefCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type Bar, loadBars, type Piece, useLoaded } from "@/platform/saved-data/data";
@@ -27,7 +27,14 @@ import {
   rangeAt,
   timeAt,
 } from "@/platform/saved-data/layout";
-import { between, pan, type Step, type View, zoom } from "@/platform/saved-data/time";
+import {
+  between,
+  pan,
+  type Step,
+  type View,
+  viewFor,
+  zoom,
+} from "@/platform/saved-data/time";
 
 const ZOOM_MS = 150;
 const WHEEL_ZOOM = 0.003;
@@ -38,10 +45,10 @@ const keyOf = ({ start, end }: View): string => `${start} ${end}`;
 
 export interface TimelineParams {
   channels: channel.Key[];
-  /** All the time that the user can look at. */
-  all: View;
-  /** The time to show first. A change of it zooms there. */
-  home?: View;
+  /** All the time to show. */
+  stored: TimeRange;
+  /** The time to zoom to, at first and when it changes. Without it, that is all. */
+  focus?: TimeRange;
   ranges: DrawnRange[];
   /** The stretches of time to measure apart, in order of time. */
   pieces: Piece[];
@@ -77,12 +84,12 @@ export interface TimelineState {
   /** Whether the view is on its way to another one. */
   zooming: boolean;
   /**
-   * Keeps the view as it is on screen until release, for a press on the timeline. A
-   * change of home in between zooms on the release.
+   * Keeps the view as it is on screen until release, for a press on the timeline. New
+   * data or a new focus in between zooms on the release.
    */
   grab: () => void;
   release: () => void;
-  /** Keeps the view in place when home goes back to all the time. */
+  /** Keeps the view in place when the focus goes away. */
   hold: () => void;
   rangeAt: (point: Point) => PlacedRange | undefined;
   /** @returns the bar whose time is at the point, however high the bar is. */
@@ -95,12 +102,14 @@ export interface TimelineState {
 /** Holds the view of a {@link Timeline}, and loads the bars for it. */
 export const useTimeline = ({
   channels,
-  all,
-  home = all,
+  stored,
+  focus,
   ranges,
   pieces,
 }: TimelineParams): TimelineState => {
   const client = Synnax.use();
+  const all = viewFor(stored);
+  const home = viewFor(stored, focus);
   const [view, setView] = useState(home);
   const [size, setSize] = useState<dimensions.Dimensions>(dimensions.ZERO);
   const [pointer, setPointer] = useState<Point>();
@@ -145,16 +154,22 @@ export const useTimeline = ({
   };
   useEffect(() => () => cancelAnimationFrame(motion.current), []);
 
-  const homeKey = keyOf(home);
-  // State, and not a ref, so that a hold lands in the same render as the change of home
-  // that comes with it. A layout effect leaves no time for a hold before it runs.
-  const [lastHome, setLastHome] = useState(homeKey);
+  const focusKey = focus?.toString();
+  // State, and not a ref, so that a hold lands in the same render as the new focus. A
+  // layout effect leaves no time for a press before it runs.
+  const [last, setLast] = useState({ focusKey, all });
   useLayoutEffect(() => {
-    if (grabbed || lastHome === homeKey) return;
-    setLastHome(homeKey);
-    zoomTo(home);
+    if (grabbed) return;
+    const moved = last.focusKey !== focusKey;
+    if (!moved && keyOf(last.all) === keyOf(all)) return;
+    setLast({ focusKey, all });
+    const wasAll = keyOf(view) === keyOf(last.all);
+    const isEmpty = view.end <= all.start || view.start >= all.end;
+    if (moved) zoomTo(home);
+    // A view that the user zoomed to stays in place when there is more data.
+    else if (wasAll || isEmpty) zoomTo(all);
   });
-  const hold = (): void => setLastHome(keyOf(all));
+  const hold = (): void => setLast((prev) => ({ ...prev, focusKey: undefined }));
   const grab = (): void => {
     stop();
     // The last step of a zoom can still wait for its render.

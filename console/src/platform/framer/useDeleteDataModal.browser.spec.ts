@@ -244,6 +244,23 @@ describe("useDeleteDataModal", () => {
     await expectSamples(ch, [3, 4]);
   });
 
+  it("should follow a range that someone creates and then resizes", async () => {
+    const { ch, between } = await createWritten();
+    const first = await createTestRange(client, { timeRange: between(1, 2) });
+    await open({ channels: [ch.key] });
+    await choose("All time");
+    await waitFor(() => expect(screen.getAllByText(first.name)).toHaveLength(2));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Keep ranges" }));
+    await screen.findByText("Kept");
+    const range = await createTestRange(client, { timeRange: between(3, 5) });
+    await waitFor(() => expect(screen.getAllByText(range.name)).toHaveLength(2));
+    await waitFor(() => findButton("Delete 112 B"));
+    await client.ranges.setTimeRange(range.key, between(3, 7));
+    await waitFor(() => findButton("Delete 80 B"));
+    await pressDelete();
+    await expectSamples(ch, [1, 3, 4, 5, 6]);
+  });
+
   it("should have nothing to delete when ranges keep all the data", async () => {
     const { ch, between } = await createWritten();
     await createTestRange(client, { timeRange: between(0, 11) });
@@ -277,14 +294,15 @@ describe("useDeleteDataModal", () => {
       timeRange: between(3, 5),
     });
     await open({ range: range.key });
-    const all = screen.getByRole<HTMLInputElement>("checkbox", {
-      name: "Select All channels",
-    });
-    expect(all.checked).toBe(true);
-    // The specs share the Core, so this one leaves only its own channel chosen.
-    fireEvent.click(all);
     await searchChooser(ch.name);
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select 1 match" }));
+    const match = await screen.findByRole<HTMLInputElement>("checkbox", {
+      name: "Select 1 match",
+    });
+    expect(match.checked).toBe(true);
+    // The specs share the Core, so this one leaves only its own channel chosen.
+    fireEvent.click(findButton(/^[\d,]+ selected$/));
+    await waitFor(() => expect(match.checked).toBe(false));
+    fireEvent.click(match);
     await waitFor(() => expect(screen.getByText("1 selected")).toBeTruthy());
     expect((await findSizedDelete()).textContent).toContain("Delete 32 B");
     await pressDelete();
@@ -307,6 +325,26 @@ describe("useDeleteDataModal", () => {
     ]);
     await open({ folders: [outer.key] });
     expect(await screen.findByText("2 selected")).toBeTruthy();
+  });
+
+  it("should leave out a channel that joins the folder later", async () => {
+    const folder = await client.groups.create({
+      name: uniqueName("folder"),
+      scope: "channel",
+    });
+    const { ch } = await createWritten({ group: folder.key });
+    await open({ folders: [folder.key] });
+    expect(await screen.findByText("1 selected")).toBeTruthy();
+    const { ch: late } = await createWritten({ group: folder.key });
+    await searchChooser(late.name);
+    const match = await screen.findByRole<HTMLInputElement>("checkbox", {
+      name: "Select 1 match",
+    });
+    expect(match.checked).toBe(false);
+    await choose("All time");
+    await pressDelete();
+    await expectSamples(ch, []);
+    expect(await samplesOf(late)).toHaveLength(10);
   });
 
   it("should say that the channels hold no data", async () => {
