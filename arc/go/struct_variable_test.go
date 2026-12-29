@@ -479,6 +479,77 @@ trig > 0 => main()
 		Expect(got).To(Equal(written("limit f32 := 1", "limit")))
 	})
 
+	Describe("A new value for a field of a parameter", func() {
+		const raise = `
+func raise(t tank) f32 {
+    t.limit = t.limit + 1
+    t.limit += 1
+    return t.limit
+}
+`
+
+		It("Should change only the copy of the function", func(ctx SpecContext) {
+			Expect(lastI64(run(ctx, raise+`
+func f() {
+    t := tank{pt = a_pt, out = a_out, limit = 100}
+    first := raise(t)
+    second := raise(t)
+    t.out = i64(first) * 1000000 + i64(second) * 1000 + i64(t.limit)
+}
+
+trig -> f()
+`), aOut)).To(Equal(int64(102102100)))
+		})
+
+		It("Should go to a function that takes the struct next", func(
+			ctx SpecContext,
+		) {
+			Expect(lastI64(run(ctx, `
+func shift(t tank) {
+    t.limit += 200
+    report(t)
+}
+
+func f() {
+    shift(tank{pt = a_pt, out = a_out, limit = 100})
+}
+
+trig -> f()
+`), aOut)).To(Equal(int64(305)))
+		})
+
+		DescribeTable("Should start again in each call from a flow",
+			func(ctx SpecContext, declare, inStage string) {
+				h := newRuntimeHarness(ctx, program+declare+`
+func shift(t tank) {
+    t.limit += 1
+    t.out = i64(t.pt + t.limit)
+}
+
+stage hold() {
+    `+inStage+`
+    shift(t)
+    i64(t.limit) -> b_out
+}
+
+trig > 0 => hold()
+`, resolver, digests...)
+				defer h.Close(ctx)
+				h.Step(ctx, trig, telem.NewSeriesV[uint8](1))
+				for range 3 {
+					h.Step(ctx, aPt, telem.NewSeriesV[float32](5))
+				}
+				out, _ := h.Flush()
+				Expect(lastI64(out, aOut)).To(Equal(int64(106)))
+				Expect(lastI64(out, bOut)).To(Equal(int64(100)))
+			},
+			Entry("with a struct of the top level",
+				"\nt := tank{pt = a_pt, out = a_out, limit = 100}\n", ""),
+			Entry("with a struct of the stage",
+				"", "t := tank{pt = a_pt, out = a_out, limit = 100}"),
+		)
+	})
+
 	It("Should make a value of the struct that a module exports", func(
 		ctx SpecContext,
 	) {

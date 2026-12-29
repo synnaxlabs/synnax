@@ -831,9 +831,9 @@ sequence fill(t tank) {
 			"'a_pt' is not a struct",
 		),
 		Entry(
-			"a write to a value field",
-			"func f(t tank) {\n    t.limit = 5\n}",
-			"cannot assign to 't.limit': a value field can only be read",
+			"a write to a value field in a stage",
+			"stage hold(t tank) {\n    t.limit = 5\n}",
+			"cannot reassign parameter 't.limit'",
 		),
 		Entry(
 			"a struct parameter as a value",
