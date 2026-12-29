@@ -2016,6 +2016,38 @@ var _ = Describe("Applier", func() {
 			)
 		})
 
+		It("Should send a client the file of each unknown field", func(
+			ctx SpecContext,
+		) {
+			unit := applied(ctx, p)
+			edit(unit.Files, file, `"float32"`, `"float32", "colour": 1, "size": 2`)
+			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(
+				WithTransform(overWire, SatisfyAll(
+					MatchError(ContainSubstring(file+": channels.0.colour: ")),
+					MatchError(ContainSubstring(file+": channels.0.size: ")),
+				)),
+			)
+		})
+
+		It("Should send a client the folder whose new name is taken", func(
+			ctx SpecContext,
+		) {
+			unit := applied(ctx, p)
+			c.createGroup(ctx, group.Group{
+				Name: "supply", Scope: resource.TypeChannel,
+			})
+			unit.Files[standFolder+"/channels/supply/channels.json"] = strings.Replace(
+				unit.Files[file], "feed.pt_1", "supply.pt_1", 1,
+			)
+			delete(unit.Files, file)
+			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(
+				WithTransform(overWire, SatisfyAll(
+					MatchError(ContainSubstring("channels/supply: ")),
+					MatchError(ContainSubstring("already exists in Global")),
+				)),
+			)
+		})
+
 		It("Should refuse a graph Arc that reads a channel whose entry is gone", func(
 			ctx SpecContext,
 		) {

@@ -26,7 +26,7 @@ func TestSession(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
-// overWire returns err as a client gets it.
+// overWire returns err as the codec of validation errors sends it to a client.
 func overWire(err error) error {
 	codec := errors.NewCodec(validate.ErrorProvider())
 	return codec.Decode(codec.Encode(err, false))
