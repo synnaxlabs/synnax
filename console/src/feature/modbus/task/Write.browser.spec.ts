@@ -26,9 +26,9 @@ import {
   pickChannel,
   preloadForms,
   renderTaskFormTab,
+  type RenderTaskFormTabOptions,
   reportTaskRunning,
   reportTaskStopped,
-  type RenderTaskFormTabOptions,
 } from "@/platform/task/testutil";
 import { awaitTextEditingElement, commitTextEdit, getIconButton } from "@/testutil";
 

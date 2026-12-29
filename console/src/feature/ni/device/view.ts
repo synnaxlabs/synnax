@@ -23,7 +23,7 @@ export interface View extends Pick<
 }
 
 /** The view of a device from the typed device table. */
-export const fromTyped = ({
+const fromTyped = ({
   key,
   rack,
   name,

@@ -44,10 +44,10 @@ import {
   pickChannel,
   preloadForms,
   renderTaskFormTab,
+  type RenderTaskFormTabOptions,
   reportTaskRunning,
   reportTaskStopped,
   START_FAILURE,
-  type RenderTaskFormTabOptions,
 } from "@/platform/task/testutil";
 import {
   captureBrowserDownloads,
