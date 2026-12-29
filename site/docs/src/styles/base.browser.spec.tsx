@@ -38,7 +38,9 @@ describe("base styles", () => {
     },
   );
 
-  it("should leave the border step of the gray lighter than muted text", async () => {
+  // Muted text has its own gray only in light.
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  it.skipIf(dark)("should leave the border step lighter than muted text", async () => {
     const { container } = await render(
       <>
         <p style={{ color: "var(--pluto-gray-l8)" }}>Border</p>

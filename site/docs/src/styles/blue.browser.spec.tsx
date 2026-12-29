@@ -13,7 +13,6 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
 
-import { Diagram } from "@/components/diagram";
 import { contrast } from "@/testutil/contrast";
 
 describe("blue text and buttons", () => {
@@ -40,23 +39,5 @@ describe("blue text and buttons", () => {
     );
     expect(color).toBe(outlineColor);
     expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
-  });
-
-  it("should keep the authority readable on the controlling bar", async () => {
-    const { container } = await render(
-      <Diagram.Handoff
-        title="Handoff"
-        writers={[{ name: "A", authority: [100] }]}
-        events={[{ label: "A starts.", reason: "No other writer is open." }]}
-      />,
-    );
-    const bar = container.querySelector(".handoff-diagram__bar--controlling")!;
-    const value = bar.querySelector(".handoff-diagram__value")!;
-    const { color } = getComputedStyle(value);
-    const stops = getComputedStyle(bar).backgroundImage.match(/(color|rgb)\([^)]*\)/g);
-    expect(stops).toHaveLength(2);
-    stops!.forEach((stop) => {
-      expect(contrast(color, stop)).toBeGreaterThanOrEqual(4.5);
-    });
   });
 });

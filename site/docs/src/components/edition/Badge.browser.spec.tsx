@@ -12,14 +12,14 @@ import "@/styles/main.css";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
 
-import { Badge } from "@/components/edition/Badge";
+import { Edition } from "@/components/edition";
 import { blend, contrast } from "@/testutil/contrast";
 
 describe("Badge", () => {
   it("should keep the name of the Enterprise edition readable on its tint", async () => {
     const { container } = await render(
       <div style={{ background: "var(--pluto-gray-l0)" }}>
-        <Badge edition="enterprise" />
+        <Edition.Badge edition="enterprise" />
       </div>,
     );
     const page = getComputedStyle(container.querySelector("div")!).backgroundColor;
