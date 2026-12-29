@@ -399,7 +399,9 @@ export class Client extends query.Retriever<
         },
         schema: retrieveMultiParamsZ,
         fetch: async (query) => await this.execRetrieve(query),
-        matches: (r, query) => matches(LINES, r.payload, query.where),
+        matches: (r, query) =>
+          (query.originCore == null || r.payload.origin === query.originCore) &&
+          matches(LINES, r.payload, query.where),
         serverComputed: (query) => serverComputed(LINES, query.where),
       },
       single: {

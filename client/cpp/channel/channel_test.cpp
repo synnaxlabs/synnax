@@ -344,6 +344,17 @@ TEST(TestChannel, testRetrievePathRejectsLimit) {
     ASSERT_NE(err.data().find("a strict retrieve takes no limit"), std::string::npos);
 }
 
+/// @brief it should leave out a channel that is no copy from the Core of the filter.
+TEST(TestChannel, testRetrieveOriginCore) {
+    const auto client = new_test_client();
+    const auto ch = create_virtual_channel(client);
+    const auto got = ASSERT_NIL_P(client.channels.retrieve(
+        Where{.key = ch.key},
+        RetrieveOptions{.origin_core = x::uuid::create()}
+    ));
+    ASSERT_TRUE(got.empty());
+}
+
 /// @brief it should find a Core-wide path that it reads in one project.
 TEST(TestChannel, testRetrievePathInProject) {
     const auto client = new_test_client();

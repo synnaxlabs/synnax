@@ -32,8 +32,8 @@ var _ = Describe("Origin", Ordered, func() {
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db, svc = node.DB, openService(ctx, node)
+		dist := testutil.NewNode(ctx)
+		db, svc = dist.DB, openService(ctx, dist)
 	})
 	create := func(ctx context.Context, origin *channel.Origin) (channel.Channel, error) {
 		ch := channel.Channel{
@@ -73,6 +73,23 @@ var _ = Describe("Origin", Ordered, func() {
 			return svc.NewWriter(tx).Delete(ctx, first.Key(), false)
 		})).To(Succeed())
 		MustSucceed(create(ctx, &origin))
+	})
+
+	It("Should keep the origin when a create finds the channel by its name", func(
+		ctx SpecContext,
+	) {
+		ch := MustSucceed(create(ctx, &channel.Origin{Core: uuid.New(), Channel: 7}))
+		again := channel.Channel{
+			Name:     ch.Name,
+			DataType: ch.DataType,
+			Origin:   &channel.Origin{Core: uuid.New(), Channel: 8},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				Create(ctx, &again, channel.RetrieveIfNameExists())
+		})).To(Succeed())
+		Expect(again.Key()).To(Equal(ch.Key()))
+		Expect(again.Origin).To(Equal(ch.Origin))
 	})
 
 	It("Should match only the channels that were copied from the Core", func(

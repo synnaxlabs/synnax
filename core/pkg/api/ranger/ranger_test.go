@@ -72,10 +72,11 @@ var _ = Describe("Retrieve", func() {
 		ctx SpecContext,
 	) {
 		u, core := CreateUser(ctx, db, svc), uuid.New()
+		tr := telem.SecondTS.Range(2 * telem.SecondTS)
 		ranges := []ranger.Range{
-			{Name: "Copied", Origin: &core},
-			{Name: "From another Core", Origin: new(uuid.New())},
-			{Name: "Made here"},
+			{Name: "Copied", TimeRange: tr, Origin: &core},
+			{Name: "From another Core", TimeRange: tr, Origin: new(uuid.New())},
+			{Name: "Made here", TimeRange: tr},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Ranger.NewWriter(tx).CreateMany(ctx, &ranges)

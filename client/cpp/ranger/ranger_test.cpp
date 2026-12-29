@@ -59,6 +59,20 @@ TEST(RangerTests, testRetrieveByKey) {
     ASSERT_EQ(got.time_range.end, x::telem::Timestamp(100));
 }
 
+/// @brief it should leave out a range that is no copy from the Core of the filter.
+TEST(RangerTests, testRetrieveOriginCore) {
+    const auto client = new_test_client();
+    const auto range = ASSERT_NIL_P(client.ranges.create(
+        "test",
+        x::telem::TimeRange(x::telem::Timestamp(30), x::telem::Timestamp(100))
+    ));
+    const auto got = ASSERT_NIL_P(client.ranges.retrieve(
+        Where{.key = range.key},
+        RetrieveOptions{.origin_core = x::uuid::create()}
+    ));
+    ASSERT_TRUE(got.empty());
+}
+
 /// @brief it should set the end bound of a range while preserving its other fields.
 TEST(RangerTests, testSetEnd) {
     const auto client = new_test_client();
