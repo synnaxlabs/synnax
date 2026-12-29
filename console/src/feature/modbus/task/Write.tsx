@@ -92,6 +92,7 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
       {...rest}
       itemKey={itemKey}
       path={entry}
+      cmdPath={entry.channel}
       channel={ch.channel}
       defaultName={defaultName}
       skipped={ch.disabled}

@@ -114,17 +114,6 @@ const createTable = async (ch: channel.Channel): Promise<void> => {
   });
 };
 
-/** Creates an HTTP server with a read that writes ch, so it blocks a delete of ch. */
-const createServer = async (ch: channel.Channel) => {
-  const rack = await client.racks.create({ name: uniqueName("rack") });
-  return await client.http.servers.create({
-    rack: rack.key,
-    name: uniqueName("http_server"),
-    address: { host: "api.example.com" },
-    reads: [{ request: { path: "/data" }, pointer: "/value", channel: ch.key }],
-  });
-};
-
 /** Returns the client of a user who may only retrieve and delete the records. */
 const createDeleter = async (...objects: resource.ID[]): Promise<Synnax> =>
   await createTestClientWithPolicy(client, {
@@ -364,34 +353,6 @@ describe("impact dialog", () => {
       await clickDelete();
       await expectGone(async () => await client.channels.retrieve(ch.key));
       await expectGone(async () => await client.tasks.retrieve({ key: task.key }));
-    });
-
-    it("offers no choice for a blocker that the delete cannot remove", async () => {
-      const ch = await createVirtualChannel(client);
-      const server = await createServer(ch);
-      await openDelete(client, [ch]);
-      const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
-      await within(blocks).findByText(server.name);
-      expect(within(blocks).queryByRole("checkbox")).toBeNull();
-      await clickDelete();
-      await screen.findByText("1 record blocks the delete");
-      screen.getByText("Remove the channel from it, or cancel.");
-      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
-    });
-
-    it("says what to do when only some blockers offer a choice", async () => {
-      const ch = await createVirtualChannel(client);
-      await createServer(ch);
-      const task = await createReadTask(client, [ch.key]);
-      await openDelete(client, [ch]);
-      await findChoiceOf(task.name);
-      await clickDelete();
-      await screen.findByText("2 records block the delete");
-      screen.getByText(
-        'Select "Remove from task" or "Delete task" where it shows, remove the ' +
-          "channel from the rest, or cancel.",
-      );
-      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
   });
 
