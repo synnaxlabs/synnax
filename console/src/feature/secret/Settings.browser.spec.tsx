@@ -191,6 +191,7 @@ describe("Secret.Secrets", () => {
     const help = await screen.findByText(text);
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(field.getAttribute("aria-describedby")).toBe(help.id);
+    expect(help.closest("[aria-live=polite]")).not.toBeNull();
     expect(await retrieveByName(existing.name)).toHaveLength(1);
     await act(async () => await userEvent.hover(field));
     expect(screen.getAllByText(text)).toEqual([help]);

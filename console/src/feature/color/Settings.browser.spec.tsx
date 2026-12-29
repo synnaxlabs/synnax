@@ -160,6 +160,7 @@ describe("Color.Settings", () => {
     const help = await screen.findByText(text);
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(field.getAttribute("aria-describedby")).toBe(help.id);
+    expect(help.closest("[aria-live=polite]")).not.toBeNull();
     fireEvent.change(field, { target: { value: uniqueName("palette") } });
     expect(screen.queryByText(text)).toBeNull();
     expect(field.getAttribute("aria-invalid")).toBeNull();
