@@ -1474,6 +1474,20 @@ describe("Plot", () => {
       await expect.poll(last, POLL).toBe(newest.valueOf());
     });
 
+    it("should give no end to a static window for samples before it", async () => {
+      const core = createLate();
+      await using h = createPlot(core);
+      const now = core.now();
+      const window = staticWindow(new TimeRange(now, now.add(TimeSpan.minutes(10))));
+      const points = h.subscribe(core.index.key, window, RAW);
+      await expect.poll(() => points.value().status.variant, POLL).not.toBe("loading");
+      await streamOn(core, 5, DEBOUNCE);
+      // The first streamed sample names the clock to join.
+      await h.joined(core.index.key);
+      await sleep.sleep(QUIET);
+      expect(points.value().end).toBeUndefined();
+    });
+
     describe("next to a view", () => {
       const span = TimeSpan.seconds(8);
       const level = grid.level(new TimeRange(EDGE, EDGE.add(span)));

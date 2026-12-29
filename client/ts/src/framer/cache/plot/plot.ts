@@ -631,8 +631,10 @@ export class Plot {
       this.readLate();
     }
     if (newest.end !== undefined) {
-      const end = TimeStamp.min(late.end, this.home().end);
-      newest.end = TimeStamp.max(newest.end ?? end, end);
+      const home = this.home();
+      const end = TimeStamp.min(late.end, home.end);
+      if (this.dynamic || end.after(home.start))
+        newest.end = TimeStamp.max(newest.end ?? end, end);
     }
     this.changed();
   }
