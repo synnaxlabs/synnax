@@ -82,6 +82,19 @@ describe("Panel", () => {
     expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
   });
 
+  it("should show the copy button of the address under the pointer", async () => {
+    const { getByText, container } = await renderPanel(pretendSnapshot());
+    const tools = container.querySelector(".manager-reveal__tools");
+    if (tools == null) throw new Error("the address has no copy button");
+    await getByText(/^Synnax Core/).hover();
+    await expect.poll(() => getComputedStyle(tools).opacity).toBe("0");
+    const address = getByText("test-cell-2:9090");
+    const { left } = address.element().getBoundingClientRect();
+    await address.hover();
+    await expect.poll(() => getComputedStyle(tools).opacity).toBe("1");
+    expect(address.element().getBoundingClientRect().left).toBe(left);
+  });
+
   it("should line up the recordings with its items", async () => {
     const { container } = await renderPanel(pretendSnapshot());
     const left = (selector: string): number => {

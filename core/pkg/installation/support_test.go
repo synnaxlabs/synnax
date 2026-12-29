@@ -204,6 +204,7 @@ listen:
   - address: 0.0.0.0:9090
     cert: {source: file, cert: a.crt, key: a.key}
     loopback: true
+    networks: [192.168.1.0/24]
     plain-loopback: true
     token: ` + secret + `
 oidc-providers:
@@ -219,6 +220,7 @@ oidc-providers:
 						"source": "file", "cert": "a.crt", "key": "a.key",
 					},
 					"loopback":       true,
+					"networks":       []any{"192.168.1.0/24"},
 					"plain-loopback": true,
 					"token":          "<removed>",
 				}},

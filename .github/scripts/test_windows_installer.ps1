@@ -385,12 +385,12 @@ Test-Check "A new Core encrypts connections, and serves only this computer" {
 
 Test-Check "A Core lets in other computers when an administrator says so" {
     $kept = Get-Hash $config
-    $on = Invoke-Core "service", "set", "other-computers", "on"
+    $on = Invoke-Core "service", "set", "networks", "all"
     Assert ($on.Code -eq 0) "the setting exited with $($on.Code)"
     $null = Wait-Core $oldVersion
     $rules = @(Get-NetFirewallRule -DisplayName "Synnax Core*")
     Assert ($rules.Count -eq 2) "the firewall has $($rules.Count) rules, not 2"
-    $off = Invoke-Core "service", "set", "other-computers", "off"
+    $off = Invoke-Core "service", "set", "networks", "none"
     Assert ($off.Code -eq 0) "the setting exited with $($off.Code)"
     $null = Wait-Core $oldVersion
     $rules = Get-NetFirewallRule -DisplayName "Synnax Core*" `
@@ -736,7 +736,7 @@ Test-Check "The uninstaller removes a Core that Windows cannot start" {
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     $null = Wait-Core $newVersion
     Wait-Tool $newVersion
-    $on = Invoke-Core "service", "set", "other-computers", "on"
+    $on = Invoke-Core "service", "set", "networks", "all"
     Assert ($on.Code -eq 0) "the setting exited with $($on.Code)"
     $null = Invoke-Core "service", "stop"
     Edit-Core { Set-Content $synnax "no program" }

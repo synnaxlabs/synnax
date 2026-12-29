@@ -40,8 +40,6 @@ const readable = <S extends z.ZodType>(schema: S) =>
   });
 
 export const snapshotZ = z.object({
-  /** The name of this computer. */
-  host: z.string(),
   condition: conditionZ,
   /**
    * What the Core wrote last. Absent when it never wrote, or when that no longer

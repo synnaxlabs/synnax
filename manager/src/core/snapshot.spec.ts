@@ -54,8 +54,8 @@ describe("snapshot", () => {
     expect(Core.needsAdministrator(start, pretendSnapshot("held"))).toBe(true);
     const changes: Core.Change[] = [
       { type: "stop" },
-      { type: "set_port", port: 9091 },
-      { type: "set_console_updates", on: true },
+      { type: "set", port: 9091 },
+      { type: "set", consoleUpdates: true },
       { type: "update", version: "0.64.0", whenIdle: true },
       { type: "update_file", whenIdle: false },
       { type: "resume_update" },

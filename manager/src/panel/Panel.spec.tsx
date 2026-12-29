@@ -72,8 +72,9 @@ describe("Panel", () => {
     expect(itemNames()).toEqual(names);
   });
 
-  it("should show the address, what records, and for how long", () => {
-    renderPanel(pretendSnapshot());
+  it("should show the version, the address, what records, and for how long", () => {
+    renderPanel(pretendSnapshot("running", { state: { version: "0.63.2" } }));
+    expect(screen.getByText("Synnax Core 0.63.2")).toBeTruthy();
     expect(screen.getByText("test-cell-2:9090")).toBeTruthy();
     expect(screen.getByText("Tank pressures")).toBeTruthy();
     expect(screen.getByText("Valve control")).toBeTruthy();
@@ -257,7 +258,7 @@ describe("Panel", () => {
 
   it("should move through its items with the arrow keys, and close on Escape", () => {
     const { closePanel } = renderPanel(pretendSnapshot("stopped"));
-    const panel = screen.getByRole("menu", { name: "Synnax Core: Stopped" });
+    const panel = screen.getByRole("menu", { name: "Synnax Core Manager: Stopped" });
     fireEvent.keyDown(panel, { key: "ArrowDown" });
     expect(document.activeElement).toBe(item("Start Core"));
     fireEvent.keyDown(panel, { key: "ArrowDown" });

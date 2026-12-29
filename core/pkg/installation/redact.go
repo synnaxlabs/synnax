@@ -74,6 +74,7 @@ var publicKeys = keys{
 		"cert":           {"cert": nil, "key": nil, "source": nil},
 		"loopback":       nil,
 		"name":           nil,
+		"networks":       nil,
 		"plain-loopback": nil,
 	},
 	"log-file-compress":    nil,
