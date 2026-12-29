@@ -22,6 +22,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -1052,6 +1053,8 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 			Expect(store(ctx, w, true, 85, 86, 87, 88)).To(Succeed())
 			refused := SatisfyAll(
 				MatchError(validate.ErrValidation),
+				// The clock holds the overlap first, and the error names what it times.
+				MatchError(HavePrefix("channel <%d>: commit from ", data)),
 				MatchError(ContainSubstring("overlaps its stored data")),
 			)
 			Expect(store(ctx, w, true, 99, 100)).To(refused)
@@ -1073,12 +1076,16 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 			Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
 			Expect(store(ctx, w, true, 80, 81)).To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
-			refused := SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("inside its stored data")),
-			)
-			Expect(openWriter(ctx, true, 50, idx)).Error().To(refused)
-			Expect(openWriter(ctx, false, 50, idx, data)).Error().To(refused)
+			refused := func(named cesium.ChannelKey) types.GomegaMatcher {
+				return SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(HavePrefix("channel <%d>: writer starts at ", named)),
+					MatchError(ContainSubstring("inside its stored data")),
+				)
+			}
+			// An open with data names it in place of its clock.
+			Expect(openWriter(ctx, true, 50, idx)).Error().To(refused(idx))
+			Expect(openWriter(ctx, false, 50, idx, data)).Error().To(refused(data))
 			Expect(read(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
 			Expect(db.DeleteTimeRange(
 				ctx,

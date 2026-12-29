@@ -16,6 +16,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	claims "github.com/synnaxlabs/cesium/internal/claim"
@@ -506,6 +507,9 @@ func (w *Writer) startAfter(key uint32) telem.TimeStamp {
 	return max(w.cfg.Start, w.s.core.channel(key).last()+1)
 }
 
+// date returns the text of t in an error, with every digit that it needs.
+func date(t telem.TimeStamp) string { return t.Time().UTC().Format(time.RFC3339Nano) }
+
 // checkStored returns an error that wraps validate.ErrValidation when start lies inside
 // the stored data of key. It leaves out the part records that w.pre lacks.
 func (s *State) checkStored(w *Writer, key uint32, start telem.TimeStamp) error {
@@ -514,16 +518,34 @@ func (s *State) checkStored(w *Writer, key uint32, start telem.TimeStamp) error 
 		return nil
 	}
 	if p, ok := w.pre.overlaps(ch, start, start); ok {
-		return errors.Wrapf(
+		return channel.Wrap(key, errors.Wrapf(
 			errConflict,
-			"writer of key %d starts at %d, inside its stored data from %d to %d",
-			key,
-			start,
-			p.First,
-			p.Last,
-		)
+			"writer starts at %s, inside its stored data from %s to %s",
+			date(start),
+			date(p.First),
+			date(p.Last),
+		))
 	}
 	return nil
+}
+
+// overlapError returns the refusal of a commit to key from first to last, which
+// overlaps p, a pointer of held.
+func overlapError(
+	key uint32,
+	first, last telem.TimeStamp,
+	held string,
+	p Pointer,
+) error {
+	return channel.Wrap(key, errors.Wrapf(
+		errConflict,
+		"commit from %s to %s overlaps %s from %s to %s",
+		date(first),
+		date(last),
+		held,
+		date(p.First),
+		date(p.Last),
+	))
 }
 
 // reachError returns the refusal of a writer of key that claims from start to end by o.
@@ -555,7 +577,10 @@ func (c *core) checkDropped(keys []uint32, drops uint64) error {
 func (c *core) liveIntent(keys []uint32) error {
 	for _, key := range keys {
 		if c.intents.Contains(key) {
-			return errors.Wrapf(channel.ErrNotFound, "key %d has a delete intent", key)
+			return channel.Wrap(
+				key,
+				errors.Wrap(channel.ErrNotFound, "has a delete intent"),
+			)
 		}
 	}
 	return nil
@@ -1075,15 +1100,13 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 			return err
 		}
 		if p, ok := w.pre.overlaps(ch, first, last); ok {
-			return errors.Wrapf(errConflict, "commit of key %d from %d to %d overlaps "+
-				"its stored data from %d to %d", seg.key, first, last, p.First,
-				p.Last)
+			return overlapError(seg.key, first, last, "its stored data", p)
 		}
 		if g.changed {
 			if p, ok := overlapping(g.ptrs, g.span, first, last); ok {
-				return errors.Wrapf(errConflict, "commit of key %d from %d to %d "+
-					"overlaps an earlier record of its commit from %d to %d", seg.key,
-					first, last, p.First, p.Last)
+				return overlapError(
+					seg.key, first, last, "an earlier record of its commit", p,
+				)
 			}
 		}
 		g.ptrs, g.span, _ = growView(g.ptrs, g.span, g.length, c, slot)
@@ -1145,16 +1168,14 @@ func (s *State) checkStamps(w *Writer, c *log.Commit) error {
 			return s.checkShared(w, c, old)
 		}
 	}
-	return errors.Wrapf(
+	return channel.Wrap(clock, errors.Wrapf(
 		index.ErrDiscontinuous,
-		"commit of %d samples at alignment %d from %d to %d finds no stored stamps "+
-			"of clock %d",
+		"commit of %d samples at alignment %d from %s to %s finds no stored stamps",
 		c.Samples,
 		uint64(a),
-		first,
-		last,
-		clock,
-	)
+		date(first),
+		date(last),
+	))
 }
 
 // checkShared refuses c, a commit of w, when a key of c holds a sample at one of the
@@ -1174,18 +1195,17 @@ func (s *State) checkShared(w *Writer, c *log.Commit, old span) error {
 			continue
 		}
 		if p, ok := ch.sharing(a, c.Samples, old, pl); ok {
-			return errors.Wrapf(
+			return channel.Wrap(ch.next.Key, errors.Wrapf(
 				errConflict,
-				"commit of %d samples at alignment %d: key %d holds the sample at "+
-					"alignment %d in its pointer from %d to %d, on clock stamps with no "+
-					"check yet",
+				"commit of %d samples at alignment %d finds a stored sample at "+
+					"alignment %d in its stored data from %s to %s, on clock stamps "+
+					"with no check yet",
 				c.Samples,
 				uint64(a),
-				ch.next.Key,
 				uint64(max(a, p.Alignment)),
-				p.First,
-				p.Last,
-			)
+				date(p.First),
+				date(p.Last),
+			))
 		}
 	}
 	return nil
@@ -1958,7 +1978,7 @@ type TakenError struct {
 
 func (e TakenError) Error() string {
 	return fmt.Sprintf(
-		"%s: key %d is taken from %d to %d", errConflict, e.Key, e.First, e.Last,
+		"%s: its time is taken from %s to %s", errConflict, date(e.First), date(e.Last),
 	)
 }
 

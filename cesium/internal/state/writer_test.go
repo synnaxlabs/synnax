@@ -139,7 +139,7 @@ var _ = Describe("Writer", func() {
 			}
 			Expect(err).To(SatisfyAll(
 				conflict(),
-				MatchError(ContainSubstring("inside its stored data from 11 to 30")),
+				MatchError(ContainSubstring("inside its stored data "+between(11, 30))),
 			))
 		},
 		Entry("first pointer in a part", true, false, 1, 3),
@@ -623,7 +623,7 @@ var _ = Describe("Writer", func() {
 				slot(data, 12)))).Error().To(SatisfyAll(
 				conflict(),
 				MatchError(ContainSubstring(
-					"overlaps an earlier record of its commit from 100 to 110",
+					"overlaps an earlier record of its commit "+between(100, 110),
 				)),
 			))
 			Expect(pointerList(segments(s.Channel(5))[0].Pointers)).To(BeEmpty())
@@ -636,9 +636,10 @@ var _ = Describe("Writer", func() {
 			Expect(w.Commit(nil, commit(1, n, 0, 110, 110, slot(clk, 24),
 				slot(data, 12)))).Error().To(SatisfyAll(
 				conflict(),
-				MatchError(
-					ContainSubstring("overlaps its stored data from 100 to 110"),
-				),
+				MatchError(HavePrefix("channel <5>: commit from "+
+					"1970-01-01T00:00:00.00000011Z to 1970-01-01T00:00:00.00000011Z "+
+					"overlaps its stored data from 1970-01-01T00:00:00.0000001Z to "+
+					"1970-01-01T00:00:00.00000011Z: write conflict")),
 			))
 		})
 
@@ -652,7 +653,9 @@ var _ = Describe("Writer", func() {
 			n = MustSucceed(w.NewAlignment())
 			over := SatisfyAll(
 				conflict(),
-				MatchError(ContainSubstring("overlaps its stored data from 50 to 60")),
+				MatchError(
+					ContainSubstring("overlaps its stored data "+between(50, 60)),
+				),
 			)
 			Expect(
 				w.Commit(nil, commit(1, n, 0, 50, 50, slot(clk, 40), slot(data, 20))),
@@ -671,7 +674,7 @@ var _ = Describe("Writer", func() {
 			Expect(w.Close()).To(Succeed())
 			inside := SatisfyAll(
 				conflict(),
-				MatchError(ContainSubstring("inside its stored data from 40 to 60")),
+				MatchError(ContainSubstring("inside its stored data "+between(40, 60))),
 			)
 			Expect(s.OpenWriter(context.Background(), clockWriter(50, true, 5))).
 				Error().To(inside)
@@ -710,7 +713,7 @@ var _ = Describe("Writer", func() {
 				slot(c6, 8)))).Error().To(SatisfyAll(
 				conflict(),
 				MatchError(
-					ContainSubstring("overlaps its stored data from 150 to 150"),
+					ContainSubstring("overlaps its stored data "+between(150, 150)),
 				),
 			))
 		})
@@ -725,7 +728,7 @@ var _ = Describe("Writer", func() {
 				To(SatisfyAll(
 					conflict(),
 					MatchError(
-						ContainSubstring("overlaps its stored data from 111 to 200"),
+						ContainSubstring("overlaps its stored data "+between(111, 200)),
 					),
 				))
 		})
@@ -748,8 +751,8 @@ var _ = Describe("Writer", func() {
 				Expect(w.Commit(nil, first())).Error().To(Succeed())
 				Expect(w.Commit(nil, commit(1, number, 2, 200, 200, slot(clk, 24),
 					slot(data, 12)))).Error().To(Succeed())
-			}, "from 100 to 200"),
-			Entry("after a seal", func() { sealAndGoOn() }, "from 111 to 200"),
+			}, between(100, 200)),
+			Entry("after a seal", func() { sealAndGoOn() }, between(111, 200)),
 		)
 
 		DescribeTable(
@@ -861,7 +864,7 @@ var _ = Describe("Writer", func() {
 				To(SatisfyAll(
 					conflict(),
 					MatchError(
-						ContainSubstring("overlaps its stored data from 100 to 110"),
+						ContainSubstring("overlaps its stored data "+between(100, 110)),
 					),
 				))
 		})
@@ -1626,7 +1629,7 @@ var _ = Describe("Writer", func() {
 				To(SatisfyAll(
 					conflict(),
 					MatchError(
-						ContainSubstring("inside its stored data from 100 to 110"),
+						ContainSubstring("inside its stored data "+between(100, 110)),
 					),
 				))
 		})
@@ -1923,7 +1926,7 @@ var _ = Describe("Writer", func() {
 			durable(&log.Intent{Key: 5})
 			Expect(s.OpenWriter(context.Background(), cfg)).Error().To(SatisfyAll(
 				MatchError(query.ErrNotFound),
-				MatchError(ContainSubstring("key 5 has a delete intent")),
+				MatchError(ContainSubstring("channel <5>: has a delete intent")),
 			))
 		},
 			Entry("a key that it writes", clockWriter(100, false, 5)),
@@ -2079,7 +2082,12 @@ var _ = Describe("Writer", func() {
 				Expect(data.Commit(nil, commit(samples, n+number, offset, first, last,
 					slot(id, samples*8)))).Error().To(SatisfyAll(
 					MatchError(index.ErrDiscontinuous),
-					MatchError(ContainSubstring("finds no stored stamps of clock 5")),
+					MatchError(
+						SatisfyAll(
+							HavePrefix("channel <5>: "),
+							ContainSubstring("finds no stored stamps"),
+						),
+					),
 				))
 			},
 			Entry("at an alignment number the clock does not hold", uint32(1),
@@ -2117,7 +2125,12 @@ var _ = Describe("Writer", func() {
 			Expect(d.Commit(nil, commit(5, m, 0, 200, 240, slot(dataID, 40)))).Error().
 				To(SatisfyAll(
 					MatchError(index.ErrDiscontinuous),
-					MatchError(ContainSubstring("finds no stored stamps of clock 7")),
+					MatchError(
+						SatisfyAll(
+							HavePrefix("channel <7>: "),
+							ContainSubstring("finds no stored stamps"),
+						),
+					),
 				))
 		})
 
@@ -2333,7 +2346,10 @@ var _ = Describe("Writer", func() {
 					Eventually(committed).Should(Receive(SatisfyAll(
 						MatchError(index.ErrDiscontinuous),
 						MatchError(
-							ContainSubstring("finds no stored stamps of clock 5"),
+							SatisfyAll(
+								HavePrefix("channel <5>: "),
+								ContainSubstring("finds no stored stamps"),
+							),
 						),
 					)))
 					_, visible := s.Channel(6).At(0)
@@ -2529,7 +2545,7 @@ var _ = Describe("Writer", func() {
 				},
 				SatisfyAll(
 					MatchError(query.ErrNotFound),
-					MatchError(ContainSubstring("key 5 has a delete intent")),
+					MatchError(ContainSubstring("channel <5>: has a delete intent")),
 				),
 			),
 		)
@@ -2741,7 +2757,7 @@ var _ = Describe("Writer", func() {
 			durable(&log.Intent{Key: 5})
 			Expect(w.ClaimFree(ctx, []uint32{5})).Error().To(SatisfyAll(
 				MatchError(query.ErrNotFound),
-				MatchError(ContainSubstring("key 5 has a delete intent")),
+				MatchError(ContainSubstring("channel <5>: has a delete intent")),
 			))
 		})
 
@@ -2818,7 +2834,7 @@ var _ = Describe("Writer", func() {
 			Expect(w.Commit(nil, extend(120))).Error().To(SatisfyAll(
 				conflict(),
 				MatchError(ContainSubstring("commit of key 5 from 111 to 120 "+
-					"overlaps its stored data from 115 to 115")),
+					"overlaps its stored data "+between(115, 115))),
 			))
 			Expect(pointerList(segments(s.Channel(5))[0].Pointers)).
 				To(Equal([]state.Pointer{pointer(number, 0, 100, 110, 0, 16, 2)}))
@@ -2865,13 +2881,14 @@ var _ = Describe("Writer", func() {
 				Expect(s.OpenWriter(context.Background(), cfg)).Error().To(SatisfyAll(
 					conflict(),
 					MatchError(
-						ContainSubstring("writer of key 6 starts at 115, inside "+
-							"its stored data "+stored),
+						HavePrefix("channel <6>: writer starts at "+
+							"1970-01-01T00:00:00.000000115Z, inside its stored data "+
+							stored+": write conflict"),
 					),
 				))
 			},
-			Entry("in one segment of the data", false, "from 100 to 120"),
-			Entry("in two segments of the data", true, "from 111 to 120"),
+			Entry("in one segment of the data", false, between(100, 120)),
+			Entry("in two segments of the data", true, between(111, 120)),
 		)
 
 		Describe("Over two segments of its clock", func() {
@@ -2908,7 +2925,7 @@ var _ = Describe("Writer", func() {
 				Expect(w.Commit(nil, goOn())).Error().To(SatisfyAll(
 					conflict(),
 					MatchError(ContainSubstring("commit of key 5 from 111 to 120 "+
-						"overlaps its stored data from 115 to 115")),
+						"overlaps its stored data "+between(115, 115))),
 				))
 				Expect(pointerList(segments(s.Channel(6))[0].Pointers)).
 					To(Equal([]state.Pointer{pointer(number, 0, 100, 110, 0, 8, 2)}))
@@ -2936,7 +2953,7 @@ var _ = Describe("Writer", func() {
 					To(SatisfyAll(
 						conflict(),
 						MatchError(ContainSubstring("commit of key 5 from 105 to 105 "+
-							"overlaps its stored data from 100 to 110")),
+							"overlaps its stored data "+between(100, 110))),
 					))
 			})
 
@@ -2948,7 +2965,7 @@ var _ = Describe("Writer", func() {
 				).Error().To(SatisfyAll(
 					conflict(),
 					MatchError(
-						ContainSubstring("inside its stored data from 111 to 120"),
+						ContainSubstring("inside its stored data "+between(111, 120)),
 					),
 				))
 			})
@@ -2961,7 +2978,7 @@ var _ = Describe("Writer", func() {
 					Expect(store(o)).Error().To(SatisfyAll(
 						conflict(),
 						MatchError(ContainSubstring("commit of key 5 from 115 to 115 "+
-							"overlaps its stored data from 111 to 120")),
+							"overlaps its stored data "+between(111, 120))),
 					))
 				})
 
