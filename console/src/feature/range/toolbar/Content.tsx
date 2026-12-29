@@ -19,6 +19,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
@@ -606,7 +607,16 @@ const FavoriteLine = memo(({ range }: { range: ranger.Range }): ReactElement => 
 });
 FavoriteLine.displayName = "Range.FavoriteLine";
 
-const FavoriteLines = ({ favorites }: { favorites: ranger.Range[] }): ReactElement => {
+const FavoriteLines = ({
+  favorites,
+  failed,
+}: {
+  favorites: ranger.Range[];
+  /** Whether the ranges failed to read, so favorites can lack ranges. */
+  failed: boolean;
+}): ReactElement | null => {
+  const keys = Session.Range.useSelectFavoriteKeys();
+  if (failed && favorites.length === 0 && keys.length > 0) return null;
   if (favorites.length === 0)
     return (
       <div className={CSS.BE(B, "hint")}>
@@ -694,9 +704,14 @@ const Body = ({ groups }: { groups: Groups }): ReactElement => {
             icon={<Icon.StarFilled color="goldenrod" />}
             actions={groups.favorites.length > 0 ? <UnfavoriteAll /> : undefined}
           >
-            <FavoriteLines favorites={groups.favorites} />
+            <FavoriteLines favorites={groups.favorites} failed={groups.error != null} />
           </Group>
           <Group id="recent" title="Recent" icon={<Icon.Completed />}>
+            {groups.error != null && (
+              <div className={CSS.BE(B, "error")}>
+                <Status.Summary level="small" center={false} status={groups.error} />
+              </div>
+            )}
             <RecentLines
               nodes={recent.roots.slice(0, RECENT_LIMIT)}
               tree={recent}
