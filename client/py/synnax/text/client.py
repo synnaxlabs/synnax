@@ -212,9 +212,9 @@ class Client:
         """Retrieves text styles from the Core. With no arguments, retrieves every
         text style.
 
-        Each filter field takes a value, a list of values, or an operator, and a named
-        color must match every field. A plain ``key`` or ``name`` returns one named
-        color.
+        Each filter field takes a value, a list of values, or an operator, and a text
+        style must match every field. A plain ``key`` or ``name`` returns one text
+        style.
 
         :param key: Keeps text styles with this key.
         :param name: Keeps text styles with this name.
