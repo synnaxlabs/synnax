@@ -176,7 +176,8 @@ type State struct {
 	Refused telem.TimeStamp
 	// Unsaved is the last time at which the disk of the other Core was full.
 	Unsaved telem.TimeStamp
-	// Err is why the last attempt failed. It is nil once an attempt stored samples.
+	// Err is why the last attempt failed. It is nil once an attempt stored samples, or
+	// found that the other Core has every one.
 	Err error
 }
 
@@ -238,7 +239,7 @@ func (e *Engine) Run(ctx context.Context) error {
 		}
 		if ctx.Err() == nil {
 			e.update(func(s *State) {
-				// An attempt that stored samples ended the failures before it.
+				// An attempt that cleared the error ended the failures before it.
 				if s.Err == nil {
 					brk.Reset()
 				}

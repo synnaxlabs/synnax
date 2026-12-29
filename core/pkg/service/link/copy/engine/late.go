@@ -278,6 +278,9 @@ func (s *lateSender) onStore(fills []late.Fill) {
 			sp.ranges = without(sp.ranges, []telem.TimeRange{tr})
 		}
 	}
+	if len(fills) > 0 {
+		s.update(func(st *State) { st.Err = nil })
+	}
 }
 
 // errDeleting ends a part early when a delete waits.
