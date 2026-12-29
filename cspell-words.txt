@@ -377,6 +377,7 @@ ginkgosuite
 gitdir
 githttp
 githubcli
+gitlinks
 gitremote
 gitremoteversions
 gleak

@@ -190,7 +190,7 @@ TEST_F(FIPSTest, ReturnsUnusableFolder) {
 #ifdef _WIN32
 /// @brief it should refuse a folder that the code page of the system cannot encode,
 /// because OpenSSL cannot load the module from it.
-TEST_F(FIPSTest, RefusesUnencodableFolder) {
+TEST_F(FIPSTest, RefusesFolderOutsideCodePage) {
     BOOL replaced = FALSE;
     // With the UTF-8 code page this call fails, and replaced stays false.
     WideCharToMultiByte(
