@@ -993,6 +993,10 @@ struct ReadMessage {
     /// @brief bindings are the fields the task reads. A field with no binding is not
     /// read.
     std::vector<ReadBinding> bindings = {};
+    /// @brief disabled_bindings are the fields that a person switched off. The task
+    /// does not read them. Each keeps its channel and its other settings for when it is
+    /// switched on.
+    std::vector<ReadBinding> disabled_bindings = {};
 
     static ReadMessage parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -1547,6 +1551,9 @@ struct WriteMessage {
     /// @brief bindings are the fields that command channels or fixed values fill. Each
     /// other field sends its default.
     std::vector<WriteBinding> bindings = {};
+    /// @brief disabled_bindings are the fields that a person switched off. Each sends
+    /// its default, and keeps its channel or fixed value for when it is switched on.
+    std::vector<WriteBinding> disabled_bindings = {};
 
     static WriteMessage parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
