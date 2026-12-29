@@ -149,7 +149,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					"a group named "+g.Name+" already exists in the same group",
+					"a folder named "+g.Name+" already exists in the same folder",
 				)),
 			))
 			Expect(retrieve(ctx, g).Parent).To(BeNil())

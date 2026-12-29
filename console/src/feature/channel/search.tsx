@@ -13,7 +13,7 @@ import { channel, impact, type resource } from "@synnaxlabs/client";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Arc, Calculation, Channel as PChannel } from "@synnaxlabs/pluto";
+import { Access, Arc, Calculation, Channel as PChannel, Flux } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import {
@@ -56,8 +56,17 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   const editCalculation = Channel.useCalculatedModal();
   const plan = Impact.useDialog();
   const planRename: Search.Rename<channel.Key> = {
-    update: ({ key, name }) =>
-      void plan({ change: impact.renameChannel(key, name), names: [item.name] }),
+    updateAsync: async ({ key, name }, opts) => {
+      const applied = await plan({
+        change: impact.renameChannel(key, name),
+        names: [item.name],
+        onRefused: (error) => {
+          const refusal = Flux.refusalOf(error);
+          return refusal != null && opts?.onRefused?.(refusal) === true;
+        },
+      });
+      return applied != null;
+    },
   };
   const rename = Search.useRenameAction(item, planRename, "Channel", Number);
   const canUpdate = Access.useUpdateGranted(item.id);

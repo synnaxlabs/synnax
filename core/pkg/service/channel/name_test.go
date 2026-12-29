@@ -84,7 +84,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			Expect(x.move(ctx, folder, other.Key())).To(Succeed())
 			Expect(x.rename(ctx, other.Key(), name)).To(SatisfyAll(
 				taken(name),
-				MatchError(HaveSuffix(" in the same group")),
+				MatchError(HaveSuffix(" in the same folder")),
 			))
 		})
 
@@ -569,7 +569,7 @@ var _ = Describe("Keys of a refused create", Ordered, ContinueOnFailure, func() 
 			ch := virtualIn(UniqueChannelName(), parent)
 			x.folder(ctx, ch.Name, parent)
 			Expect(x.create(ctx, &ch)).To(MatchError(
-				"0.name: " + takenText("group", ch.Name, parent),
+				"0.name: " + takenText("folder", ch.Name, parent),
 			))
 			expectNoKeyUsed(ctx)
 		},

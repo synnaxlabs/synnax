@@ -91,7 +91,7 @@ var _ = Describe("Name clash", func() {
 		Expect(create(token)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
-				"a group named "+held.Name+" already exists in the project "+stand.Name,
+				"a folder named "+held.Name+" already exists in the project "+stand.Name,
 			)),
 		))
 	})
@@ -102,7 +102,7 @@ var _ = Describe("Name clash", func() {
 		Expect(create(login(ctx))).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
-				"a group named "+held.Name+" already exists in a project",
+				"a folder named "+held.Name+" already exists in a project",
 			)),
 			Not(MatchError(ContainSubstring(stand.Name))),
 			Not(MatchError(ContainSubstring(stand.Key.String()))),
@@ -122,7 +122,7 @@ var _ = Describe("Name clash", func() {
 		Expect(post(rootToken, "/api/v1/group/create", apigroup.CreateRequest{
 			Groups: []group.Group{{Name: wide.Name, Scope: resource.TypeChannel}},
 		}, nil)).To(MatchError(HaveSuffix(
-			"a group named " + wide.Name + " already exists",
+			"a folder named " + wide.Name + " already exists",
 		)))
 	})
 })

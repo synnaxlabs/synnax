@@ -69,6 +69,70 @@ describe("Rename", () => {
     await expect(handle.result()).resolves.toEqual("good_name");
   });
 
+  describe("save", () => {
+    it("should show a name that the Core refuses and stay open until one saves", async () => {
+      const save = vi.fn<NonNullable<Modals.RenameParams["save"]>>(
+        async (name, { onRefused }) => {
+          if (name === "free") return true;
+          expect(onRefused?.({ field: "name", message: "Name is taken" })).toBe(true);
+          return false;
+        },
+      );
+      const handle = await openRename({ initialValue: "taken", save });
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      await screen.findByText("Name is taken");
+      expect(getInput().value).toEqual("taken");
+      fireEvent.change(getInput(), { target: { value: "free" } });
+      expect(screen.queryByText("Name is taken")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+      await expect(handle.result()).resolves.toEqual("free");
+    });
+
+    it("should leave a refusal of another field to the caller", async () => {
+      const shown = vi.fn();
+      await openRename({
+        initialValue: "plot",
+        save: async (_, { onRefused }) => {
+          shown(onRefused?.({ field: "parent", message: "Parent is gone" }));
+          return false;
+        },
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      await waitFor(() => expect(shown).toHaveBeenCalledExactlyOnceWith(false));
+      expect(screen.queryByText("Parent is gone")).toBeNull();
+      expect(getInput().value).toEqual("plot");
+    });
+
+    it("should leave the refusal of a name that the user changed since to the caller", async () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const shown = vi.fn();
+      await openRename({
+        initialValue: "taken",
+        save: async (_, { onRefused }) => {
+          await promise;
+          shown(onRefused?.({ field: "name", message: "Name is taken" }));
+          return false;
+        },
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      fireEvent.change(getInput(), { target: { value: "other" } });
+      await act(async () => resolve());
+      expect(shown).toHaveBeenCalledExactlyOnceWith(false);
+      expect(screen.queryByText("Name is taken")).toBeNull();
+    });
+
+    it("should stay open on a dismiss while it saves", async () => {
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      const handle = await openRename({ initialValue: "x", save: () => promise });
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      fireEvent.click(findDismissButton());
+      expect(getInput()).toBeTruthy();
+      await act(async () => resolve(true));
+      await expect(handle.result()).resolves.toEqual("x");
+    });
+  });
+
   it("should resolve null when empty values are allowed and saved empty", async () => {
     const handle = await openRename({ allowEmpty: true });
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));

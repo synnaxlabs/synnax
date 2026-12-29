@@ -8,14 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import { Button } from "@synnaxlabs/lyra/button";
+import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import type { Flux } from "@synnaxlabs/pluto";
 import { useState } from "react";
 
 import { createPrompt } from "@/platform/modals/factory";
+import { useBusy } from "@/platform/modals/Modal";
 import type { Session } from "@/session";
 
 /** An action offered in place of a name, such as an import from a file. */
@@ -38,6 +41,10 @@ export interface RenameParams {
   /** Returns why the prompt cannot save a name, or undefined when it can. The prompt
    * shows the reason and stays open. */
   validate?: (name: string) => string | undefined;
+  /** Saves the name while the prompt is open, and resolves to whether it saved. The
+   * prompt closes only on a saved name. Pass opts to the update, and the prompt shows a
+   * name that the Core refuses. */
+  save?: (name: string, opts: Flux.UpdateOptions) => Promise<boolean>;
 }
 
 const Rename = ({
@@ -49,18 +56,34 @@ const Rename = ({
   icon,
   alternative,
   validate,
+  save,
   close,
 }: Session.Modals.ContentProps<RenameParams, string>) => {
   const [name, setName] = useState(initialValue);
+  const nameRef = useSyncedRef(name);
+  const [saving, setSaving] = useState(false);
+  useBusy(saving);
   const [error, setError] = useState<string | undefined>(undefined);
   const handleClick = () => {
     if (name.length > 0) {
       const reason = validate?.(name);
-      if (reason == null) return close(name);
+      if (reason == null) return void commit();
       return setError(reason);
     }
     if (allowEmpty) return close();
     setError(`${label} is required`);
+  };
+  const commit = async () => {
+    if (save == null) return close(name);
+    setSaving(true);
+    const saved = await save(name, {
+      onRefused: ({ field, message }) => {
+        if (field !== "name" || nameRef.current !== name) return false;
+        setError(message);
+        return true;
+      },
+    }).finally(() => setSaving(false));
+    if (saved) close(name);
   };
   return (
     <Modal.Frame>
@@ -92,6 +115,7 @@ const Rename = ({
           <Nav.Bar.Start>
             <Button.Button
               variant="text"
+              disabled={saving}
               onClick={() => {
                 close();
                 alternative.onClick();
@@ -104,7 +128,7 @@ const Rename = ({
         )}
         <Nav.Bar.End x align="center">
           <Button.Button
-            status="success"
+            status={saving ? "loading" : "success"}
             disabled={!allowEmpty && name.length === 0}
             variant="filled"
             onClick={handleClick}

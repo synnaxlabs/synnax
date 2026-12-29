@@ -82,7 +82,7 @@ func SiblingError(err error) error {
 	var where string
 	switch {
 	case s.Parent != uuid.Nil():
-		where = " in the same group"
+		where = " in the same " + groupNoun(clash)
 	case s.Rack != "":
 		where = " in the same rack"
 	case s.Project == uuid.Nil() && held.Project != uuid.Nil():
@@ -99,7 +99,7 @@ func siblingText(cause error, clash gorp.UniqueError, s Sibling, where string) e
 	return validate.WithCause(
 		cause,
 		"%s named %s already exists%s",
-		kindOf(resource.Type(clash.Holder.Table)),
+		holderKind(clash),
 		s.Name,
 		where,
 	)
@@ -145,6 +145,24 @@ var vowelTypes = set.New(
 	resource.TypeOPCUAServer,
 	resource.TypeRTSPCamera,
 )
+
+// groupNoun returns the word for a group that holds the names of the clash. The Console
+// calls a group of channels a folder.
+func groupNoun(clash gorp.UniqueError) string {
+	if clash.Space == siblingSpace(resource.TypeChannel) {
+		return "folder"
+	}
+	return resource.Noun(resource.TypeGroup)
+}
+
+// holderKind returns the words for the holder of the clashing name, with their article.
+func holderKind(clash gorp.UniqueError) string {
+	t := resource.Type(clash.Holder.Table)
+	if t == resource.TypeGroup {
+		return "a " + groupNoun(clash)
+	}
+	return kindOf(t)
+}
 
 // kindOf returns the words for a record of type t, with their article.
 func kindOf(t resource.Type) string {

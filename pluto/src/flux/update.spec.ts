@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { PathError, ValidationError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Status } from "@synnaxlabs/lyra/status";
 import { verbs } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -170,6 +172,49 @@ describe("update", () => {
       expect(updated).toEqual(false);
     });
   });
+  describe("onRefused", () => {
+    const taken = new PathError(["name"], new ValidationError("a plot named x exists"));
+
+    const renderRefused = (error: Error) => {
+      const { useUpdate } = Flux.createUpdate<number>({
+        ...BASE_UPDATE_PARAMS,
+        update: async () => {
+          throw error;
+        },
+      });
+      return renderHook(
+        () => ({ ...useUpdate(), statuses: Status.useNotifications().statuses }),
+        { wrapper },
+      );
+    };
+
+    it.each([
+      ["add no status for a refusal that the caller shows", true, 0],
+      ["add a status for a refusal that the caller does not show", false, 1],
+    ])("should %s", async (_, shown, count) => {
+      const { result } = renderRefused(taken);
+      const onRefused = vi.fn(() => shown);
+      const saved = await act(
+        async () => await result.current.updateAsync(1, { onRefused }),
+      );
+      expect(saved).toBe(false);
+      expect(onRefused).toHaveBeenCalledExactlyOnceWith({
+        field: "name",
+        message: "A plot named x exists",
+      });
+      expect(result.current.variant).toBe("error");
+      expect(result.current.statuses).toHaveLength(count);
+    });
+
+    it("should add a status for an error that names no field", async () => {
+      const { result } = renderRefused(new Error("unreachable"));
+      const onRefused = vi.fn(() => true);
+      await act(async () => await result.current.updateAsync(1, { onRefused }));
+      expect(onRefused).not.toHaveBeenCalled();
+      expect(result.current.statuses).toHaveLength(1);
+    });
+  });
+
   describe("rollback", () => {
     it("should execute rollbacks when update throws error", async () => {
       const rollback1 = vi.fn();

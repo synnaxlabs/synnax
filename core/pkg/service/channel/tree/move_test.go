@@ -876,8 +876,8 @@ var _ = Describe("Move", func() {
 				live := e.createChannel(ctx, UniqueChannelName(), &parent)
 				Expect(planRename(ctx, live.Key(), holder.Name)).Error().To(
 					MatchError(
-						"0.name: a group named " + holder.Name +
-							" already exists in the same group",
+						"0.name: a folder named " + holder.Name +
+							" already exists in the same folder",
 					),
 				)
 			})

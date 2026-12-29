@@ -13,7 +13,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access } from "@synnaxlabs/pluto";
+import { Access, type Flux } from "@synnaxlabs/pluto";
 import { search } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
@@ -215,7 +215,10 @@ export const useOpenActions = (
 
 /** A rename that the palette saves once the user names the result. */
 export interface Rename<K> {
-  update: (params: { key: K; name: string }) => void;
+  updateAsync: (
+    params: { key: K; name: string },
+    opts?: Flux.UpdateOptions,
+  ) => Promise<boolean>;
 }
 
 /**
@@ -226,23 +229,23 @@ export interface Rename<K> {
  */
 export const useRenameAction = <K,>(
   item: resource.Resource,
-  { update }: Rename<K>,
+  { updateAsync }: Rename<K>,
   typeName: string,
   parseKey: (key: string) => K,
 ): Palette.Action | null => {
   const prompt = Modals.useRename();
   const canUpdate = Access.useUpdateGranted(item.id);
   if (!canUpdate) return null;
-  const handleClick = async () => {
-    const name = await prompt({
+  const handleClick = () =>
+    void prompt({
       initialValue: item.name,
       title: `${typeName}.Rename`,
       icon: <Icon.Rename />,
+      save: async (name, opts) =>
+        name === item.name ||
+        (await updateAsync({ key: parseKey(item.id.key), name }, opts)),
     });
-    if (name != null && name !== item.name)
-      update({ key: parseKey(item.id.key), name });
-  };
-  return { slot: "rename", label: "Rename", onClick: () => void handleClick() };
+  return { slot: "rename", label: "Rename", onClick: handleClick };
 };
 
 export interface CreatePanelListItemParams {

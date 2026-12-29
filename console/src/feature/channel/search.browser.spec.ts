@@ -345,6 +345,21 @@ describe("channel/search facts", () => {
 });
 
 describe("channel/search rename", () => {
+  it("should show a taken name in the rename dialog, with no change dialog", async () => {
+    const [ch, taken] = [
+      await newVirtualChannel(client),
+      await newVirtualChannel(client),
+    ];
+    await renderChannelPane(ch);
+    fireEvent.click(await screen.findByText("Rename"));
+    const input = await screen.findByRole("textbox");
+    fireEvent.change(input, { target: { value: taken.name } });
+    fireEvent.click(findLastButton("Save"));
+    await screen.findByText(`A channel named ${taken.name} already exists`);
+    expect(screen.queryByText(`Rename channel ${ch.name} to ${taken.name}`)).toBeNull();
+    expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+  });
+
   it("should ask before a rename edits a program that names the channel", async () => {
     const ch = await newVirtualChannel(client);
     await createProgram(client, ch.name);

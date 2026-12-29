@@ -81,7 +81,7 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 		folder(ctx, name, &parent)
 		g := folder(ctx, name, nil)
 		refused := MatchError(
-			"name: a group named " + name + " already exists in the same group",
+			"name: a folder named " + name + " already exists in the same folder",
 		)
 		Expect(check(ctx, &parent, g)).To(refused)
 		Expect(move(ctx, &parent, g)).To(refused)
@@ -93,7 +93,7 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 		name, parent := unique(), folder(ctx, unique(), nil)
 		folder(ctx, name, nil)
 		g := folder(ctx, name, &parent)
-		refused := MatchError("name: a group named " + name + " already exists")
+		refused := MatchError("name: a folder named " + name + " already exists")
 		Expect(check(ctx, nil, g)).To(refused)
 		Expect(move(ctx, nil, g)).To(refused)
 	})
@@ -103,7 +103,7 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 		parent, other := folder(ctx, unique(), nil), folder(ctx, unique(), nil)
 		a, b := folder(ctx, name, nil), folder(ctx, name, &other)
 		refused := MatchError(
-			"name: a group named " + name + " already exists in the same group",
+			"name: a folder named " + name + " already exists in the same folder",
 		)
 		Expect(check(ctx, &parent, a, b)).To(refused)
 		Expect(move(ctx, &parent, a, b)).To(refused)
