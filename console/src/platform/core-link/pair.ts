@@ -287,14 +287,14 @@ export interface DialParams {
 
 const createDial = async (
   { here, name, address, transport, secret }: Omit<DialParams, "hereName">,
-  twoWay: boolean,
+  caller: user.Key | undefined,
   undo: Undo,
 ): Promise<link.Link> => {
   let created: link.Link;
   try {
     created = await here.links.create({
       name,
-      route: { type: "dial", address, transport, twoWay },
+      route: { type: "dial", address, transport, user: caller },
       secret,
     });
   } catch (e) {
@@ -317,7 +317,7 @@ const createDial = async (
  */
 export const dial = async ({ hereName, ...params }: DialParams): Promise<link.Link> => {
   await ensureNamed(params.here, hereName, "This Core");
-  return await allOrNothing(async (undo) => await createDial(params, false, undo));
+  return await allOrNothing(async (undo) => await createDial(params, undefined, undo));
 };
 
 const createAnswer = async (
@@ -367,6 +367,7 @@ export const pair = async ({
       { on: there, onName: name, storedOn: here, name: hereName, role: ROLE_THERE },
       undo,
     );
+    let caller: user.Key | undefined;
     if (viewable) {
       const guest = await createLogin(
         { on: here, onName: hereName, storedOn: there, name, role: ROLE_HERE },
@@ -381,10 +382,11 @@ export const pair = async ({
       undo.add(`the link ${answer.name} on ${name}`, async () => {
         await there.links.delete(answer.key);
       });
+      caller = guest.user;
     }
     return await createDial(
       { here, name, address, transport, secret: login.secret },
-      viewable,
+      caller,
       undo,
     );
   });

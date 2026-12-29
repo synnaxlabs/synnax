@@ -283,8 +283,10 @@ describe("CoreLink.Cores", () => {
       await client.users.delete(await stored(client.users, users.splice(0)));
     });
 
-    /** Creates a link that another Core opens as a user of its own. */
-    const createAnswer = async (): Promise<link.Link> => {
+    /** Creates a link with a user of its own, which another Core logs in as. */
+    const createLogin = async (
+      route: (key: user.Key) => link.New["route"],
+    ): Promise<link.Link> => {
       const name = uniqueName("Central");
       names.push(name);
       const [viewer] = await client.access.roles.retrieve({
@@ -300,13 +302,17 @@ describe("CoreLink.Cores", () => {
       secrets.push(apiKey);
       return await client.links.create({
         name,
-        route: { type: "answer", user: key },
+        route: route(key),
         secret: apiKey,
       });
     };
 
+    /** Creates a link that another Core opens. */
+    const createAnswer = async (): Promise<link.Link> =>
+      await createLogin((key) => ({ type: "answer", user: key }));
+
     const userOf = ({ route }: link.Link): user.Key => {
-      assert(route.type === "answer");
+      assert(route.user != null);
       return route.user;
     };
 
@@ -361,6 +367,23 @@ describe("CoreLink.Cores", () => {
         }),
       );
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("should delete the user that calls back over a link of this Core", async () => {
+      const l = await createLogin((key) => ({
+        type: "dial",
+        address: { host: "central.example.com" },
+        user: key,
+      }));
+      await openDelete(l.name);
+      fireEvent.click(findButton("Delete"));
+      await waitFor(async () =>
+        expect(await retrieveLeft(l)).toEqual({
+          link: false,
+          user: false,
+          secret: false,
+        }),
+      );
     });
 
     it("should keep the user when the box is cleared", async () => {

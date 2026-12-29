@@ -57,7 +57,7 @@ const retrieveUser = async (
   client: Synnax,
   { route }: link.Link,
 ): Promise<Pick<Scope, "user" | "isUserPersonal">> => {
-  const key = "user" in route ? route.user : undefined;
+  const { user: key } = route;
   if (key == null) return { isUserPersonal: false };
   const [holder, isUserPersonal] = await Promise.all([
     client.users.retrieve({ key }),

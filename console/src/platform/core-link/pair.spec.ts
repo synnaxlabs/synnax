@@ -151,7 +151,8 @@ describe("CoreLink", () => {
     it("should connect with a user that has the name of this Core", async () => {
       const { name, hereName, made } = await pair();
       const { key, route } = await made;
-      expect(route).toMatchObject({ type: "dial", twoWay: false });
+      assert(route.type === "dial");
+      expect(route.user).toBeUndefined();
       const { status } = await here.links.retrieve({ key, includeStatus: true });
       expect(status?.variant).toEqual("success");
       const { users, secrets, links } = await retrieveMade(here, [name, hereName]);
@@ -168,11 +169,11 @@ describe("CoreLink", () => {
     it("should let the other Core view this one", async () => {
       const { name, hereName, made } = await pair({ viewable: true });
       const { route } = await made;
-      expect(route).toMatchObject({ type: "dial", twoWay: true });
       const { users, links } = await retrieveMade(here, [name, hereName]);
       const login = users.find((u) => u.name === hereName);
       const guest = users.find((u) => u.name === name);
       expect(guest?.role).toEqual(await roleKey(CoreLink.ROLE_HERE));
+      expect(route).toMatchObject({ type: "dial", user: guest?.key });
       const answer = links.find((l) => l.name === hereName);
       expect(answer?.route).toEqual({ type: "answer", user: login?.key });
     });
