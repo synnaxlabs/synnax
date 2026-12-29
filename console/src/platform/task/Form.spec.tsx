@@ -1057,9 +1057,8 @@ describe("wrapForm", () => {
     describe("while the Driver starts", () => {
       const startWhileDriverStarts = async (coreMakesChannels: boolean) => {
         const client = createTestClient();
-        const { key: rackKey } = await client.racks.create({
-          name: uniqueName("starting"),
-        });
+        const { rack: starting, values } = await createHTTPServer(client);
+        const rackKey = starting.key;
         const setDriver = async (running: boolean) =>
           await client.statuses.set({
             owner: rack.resourceID(rackKey),
@@ -1071,7 +1070,7 @@ describe("wrapForm", () => {
           });
         await setDriver(false);
         const draft = await client.tasks.create(
-          { ...INITIAL_VALUES, rack: coreMakesChannels ? rackKey : undefined },
+          { ...values, rack: coreMakesChannels ? rackKey : undefined },
           undefined,
           { renameIfTaken: true },
         );
