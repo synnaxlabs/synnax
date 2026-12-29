@@ -15,7 +15,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
-	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v5"
+	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v6"
 	"github.com/synnaxlabs/x/encoding/orc"
 )
 

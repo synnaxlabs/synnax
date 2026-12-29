@@ -401,6 +401,8 @@ RetrieveRequest::to_proto() const {
         *pb.mutable_after() = v;
     }
     if (this->limit.has_value()) pb.set_limit(*this->limit);
+    if (this->origin_core.has_value())
+        pb.set_origin_core(this->origin_core->to_string());
     return {pb, x::errors::NIL};
 }
 
@@ -424,6 +426,11 @@ RetrieveRequest::from_proto(const ::api::ranger::pb::RetrieveRequest &pb) {
         cpp.after = v;
     }
     if (pb.has_limit()) cpp.limit = pb.limit();
+    if (pb.has_origin_core()) {
+        auto [v, err] = x::uuid::UUID::parse(pb.origin_core());
+        if (err) return {{}, err};
+        cpp.origin_core = v;
+    }
     return {cpp, x::errors::NIL};
 }
 

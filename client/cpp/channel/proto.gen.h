@@ -411,6 +411,8 @@ RetrieveRequest::to_proto() const {
     }
     if (this->limit.has_value()) pb.set_limit(*this->limit);
     pb.set_include_path(this->include_path);
+    if (this->origin_core.has_value())
+        pb.set_origin_core(this->origin_core->to_string());
     if (this->project.has_value()) pb.set_project(this->project->to_string());
     pb.set_strict(this->strict);
     return {pb, x::errors::NIL};
@@ -437,6 +439,11 @@ RetrieveRequest::from_proto(const ::api::channel::pb::RetrieveRequest &pb) {
     }
     if (pb.has_limit()) cpp.limit = pb.limit();
     cpp.include_path = pb.include_path();
+    if (pb.has_origin_core()) {
+        auto [v, err] = x::uuid::UUID::parse(pb.origin_core());
+        if (err) return {{}, err};
+        cpp.origin_core = v;
+    }
     if (pb.has_project()) {
         auto [v, err] = x::uuid::UUID::parse(pb.project());
         if (err) return {{}, err};

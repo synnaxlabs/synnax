@@ -33,6 +33,7 @@ const tableName = "channel"
 // instead of relying on package-level state.
 type indexes struct {
 	name    *gorp.SortedIndex[Key, *Channel, string]
+	origin  *gorp.UniqueIndex[Key, *Channel, Origin]
 	group   *gorp.KeyReference[Key, *Channel, group.Key]
 	project *gorp.KeyReference[Key, *Channel, project.Key]
 	search  *gorp.SearchIndex[Key, *Channel]
@@ -47,6 +48,17 @@ func newIndexes() indexes {
 		name: gorp.NewSortedIndex[Key, *Channel, string](
 			"name",
 			func(e *Channel) string { return compare.TextKey(string(e.Name)) },
+		),
+		origin: gorp.NewUniqueIndex[Key, *Channel, Origin](
+			"origin",
+			"channel.Channel.origin",
+			func(e *Channel) (Origin, bool) {
+				if e.Origin == nil {
+					var none Origin
+					return none, false
+				}
+				return *e.Origin, true
+			},
 		),
 		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Channel, group.Key]{
 			Name:     "group",
@@ -134,6 +146,7 @@ func newIndexes() indexes {
 func (i indexes) all() []gorp.Index[Key, *Channel] {
 	return []gorp.Index[Key, *Channel]{
 		i.name,
+		i.origin,
 		i.search,
 		i.sibling,
 	}

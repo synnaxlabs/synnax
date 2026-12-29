@@ -498,6 +498,11 @@ sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStar
 `OrderByTimeRangeEnd`. Hand-written matchers filter each index by a range of values with
 `SortedIndex.FilterRange`.
 
+`@index unique` refuses a write of a value that another record of the type holds, and
+skips a record without a value. It goes on a string, number, bool, UUID, or enum, or on
+a flat struct: one with no type parameter, whose fields are all required and of those
+kinds.
+
 `@index sorted` on a string enum field lists every member in order, because the
 declaration order of an enum is not a sort order. `@index then name` is then required:
 it names the `@index sorted` text field that orders records with the same member. A
