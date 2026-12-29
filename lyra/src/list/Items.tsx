@@ -44,8 +44,9 @@ const Slot = Component.memo(
     render({ key: itemKey, index, itemKey, translate }),
 );
 
-// Returns the React key of each item. When two children have one key, React can leave one
-// of them on screen after both go, so an item that repeats a key gets a key of its own.
+// Returns the React key of each item. When two children have one key, React can leave
+// one of them on screen after both go, so an item that repeats a key gets a key of its
+// own.
 const reactKeysOf = <K extends record.Key>(items: ItemSpec<K>[]): record.Key[] => {
   const seen = new Set<K>();
   return items.map(({ key, index }) => {
