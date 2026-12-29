@@ -538,6 +538,26 @@ var _ = Describe("Restore", func() {
 			Expect(plan(ctx, req)).Error().To(Denied(u, access.ActionUpdate, id))
 		})
 
+		It("Should need every project for a folder that none of theirs has", func(
+			ctx SpecContext,
+		) {
+			allow(ctx, resource.TypeLog, resource.TypeCommit)
+			Grant(
+				ctx, db, layer, u,
+				append(Writes(), access.ActionRetrieve), stand.ResourceID(),
+			)
+			Expect(plan(ctx, req)).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring(folder)),
+			))
+			mine := u
+			u = CreateUser(ctx, db, layer)
+			allow(ctx, resource.TypeProject, resource.TypeLog, resource.TypeCommit)
+			pull(ctx)
+			u = mine
+			MustSucceed(plan(ctx, req))
+		})
+
 		It("Should fetch no commit for a user who cannot write one", func(
 			ctx SpecContext,
 		) {
