@@ -342,11 +342,6 @@ TEST(ConfigTest, ApplyDefaultsSetsInterval) {
     EXPECT_EQ(resolved.interval, 10 * x::telem::MILLISECOND);
 }
 
-TEST(ConfigTest, DefaultRtPriority) {
-    const Config cfg;
-    EXPECT_EQ(cfg.rt_priority, DEFAULT_RT_PRIORITY);
-}
-
 TEST(ConfigTest, AutoCpuAffinityPinsForRTEvent) {
     Config cfg;
     cfg.mode = ExecutionMode::RT_EVENT;
@@ -447,27 +442,6 @@ TEST(ConfigOutputTest, NonHybridModeOmitsSpinDuration) {
     std::ostringstream os;
     os << cfg;
     EXPECT_EQ(os.str().find("spin duration"), std::string::npos);
-}
-
-TEST(ConfigOutputTest, RTEventShowsRtPriorityAndMemoryLocked) {
-    Config cfg;
-    cfg.mode = ExecutionMode::RT_EVENT;
-    cfg.rt_priority = 80;
-    cfg.memory_locked = true;
-    std::ostringstream os;
-    os << cfg;
-    EXPECT_NE(os.str().find("rt priority"), std::string::npos);
-    EXPECT_NE(os.str().find("80"), std::string::npos);
-    EXPECT_NE(os.str().find("lock memory"), std::string::npos);
-    EXPECT_NE(os.str().find("yes"), std::string::npos);
-}
-
-TEST(ConfigOutputTest, NonRTEventOmitsRtPriority) {
-    Config cfg;
-    cfg.mode = ExecutionMode::EVENT_DRIVEN;
-    std::ostringstream os;
-    os << cfg;
-    EXPECT_EQ(os.str().find("rt priority"), std::string::npos);
 }
 
 TEST(ConfigOutputTest, OutputContainsCpuAffinityWhenSet) {

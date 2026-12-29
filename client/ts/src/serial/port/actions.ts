@@ -29,6 +29,7 @@ const documentZ = z.object({
   reads: portZ.shape.reads,
   writes: portZ.shape.writes,
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Port>, action: patch.Action): HandlerResult =>

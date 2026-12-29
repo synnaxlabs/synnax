@@ -20,6 +20,7 @@
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/rack/rack.h"
 #include "client/cpp/status/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
@@ -33,6 +34,7 @@
 #include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/common/common.h"
+#include "driver/common/factory.h"
 #include "driver/common/status.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
@@ -96,6 +98,21 @@ using ReportStatus = std::function<transport::Report(
     const Device<Properties> &dev
 )>;
 
+/// @brief Scan describes the scan task of an integration, which the Driver adds to its
+/// rack.
+struct Scan {
+    /// @brief type is the type of the task.
+    std::string type;
+    /// @brief name is the name of the task that the Driver adds.
+    std::string name;
+    /// @brief create returns the live instance of task. Required.
+    std::function<std::unique_ptr<task::Task>(
+        const std::shared_ptr<task::Context> &ctx,
+        const synnax::task::Task &task
+    )>
+        create;
+};
+
 template<typename Properties>
 struct FactoryConfig {
     /// @brief name is the name of the integration.
@@ -145,10 +162,14 @@ struct FactoryConfig {
         const Device<Properties> &dev
     )>
         read;
+    /// @brief scan is the scan task of the integration. Empty for an integration with
+    /// none.
+    std::optional<Scan> scan;
 };
 
 /// @brief Factory configures the read tasks whose config is a ReadConfig and the write
-/// tasks whose config is a WriteConfig, on devices whose properties are Properties.
+/// tasks whose config is a WriteConfig, on devices whose properties are Properties, and
+/// the scan task of the integration.
 template<typename ReadConfig, typename WriteConfig, typename Properties>
 class Factory final : public task::Factory {
     FactoryConfig<Properties> cfg;
@@ -235,8 +256,8 @@ class Factory final : public task::Factory {
     }
 
 public:
-    /// @throws std::invalid_argument when cfg has no retrieve, or no report_status
-    /// and is not connectionless.
+    /// @throws std::invalid_argument when cfg has no retrieve, no report_status and is
+    /// not connectionless, or a scan with no create.
     explicit Factory(FactoryConfig<Properties> cfg):
         cfg(std::move(cfg)), claims(this->cfg.kind) {
         if (!this->cfg.retrieve)
@@ -247,13 +268,17 @@ public:
             throw std::invalid_argument(
                 "the " + this->cfg.name + " bus factory has no report_status"
             );
+        if (this->cfg.scan.has_value() && !this->cfg.scan->create)
+            throw std::invalid_argument(
+                "the scan task of the " + this->cfg.name + " bus factory has no create"
+            );
     }
 
     std::string name() override { return this->cfg.name; }
 
-    /// @brief configures a read or a write task of the integration. A config that names
-    /// no device, or no enabled entry or target, fails with VALIDATION. A task that
-    /// sends also fails with the error of check_send.
+    /// @brief configures a read, a write, or a scan task of the integration. A read or
+    /// write config that names no device, or no enabled entry or target, fails with
+    /// VALIDATION. A task that sends also fails with the error of check_send.
     std::pair<std::unique_ptr<task::Task>, bool> configure_task(
         const std::shared_ptr<task::Context> &ctx,
         const synnax::task::Task &task,
@@ -276,7 +301,28 @@ public:
                 cmd_key,
                 cancel
             );
+        if (this->cfg.scan.has_value() && task.type == this->cfg.scan->type)
+            return {this->cfg.scan->create(ctx, task), true};
         return {nullptr, false};
+    }
+
+    /// @brief adds the scan task of the integration to rack, unless rack has one.
+    std::vector<std::pair<synnax::task::Task, std::unique_ptr<task::Task>>>
+    configure_initial_tasks(
+        const std::shared_ptr<task::Context> &ctx,
+        const synnax::rack::Rack &rack,
+        x::breaker::Breaker &cancel
+    ) override {
+        if (!this->cfg.scan.has_value()) return {};
+        return common::configure_initial_factory_tasks(
+            this,
+            ctx,
+            rack,
+            this->cfg.scan->name,
+            this->cfg.scan->type,
+            this->cfg.name,
+            cancel
+        );
     }
 };
 }

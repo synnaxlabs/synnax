@@ -64,8 +64,8 @@ func writeClocked(
 		Sync:           new(true),
 		ControlSubject: testSubject,
 	}))
-	Expect(w.Clocks).To(HaveKey(keys[0]))
-	clock := w.Clocks[keys[0]]
+	Expect(w.Clocks()).To(HaveKey(keys[0]))
+	clock := w.Clocks()[keys[0]]
 	Expect(w.Write(frame.NewMulti(keys, values).Append(clock, stamps))).To(BeTrue())
 	MustCommit(w)
 	Expect(w.Close()).To(Succeed())

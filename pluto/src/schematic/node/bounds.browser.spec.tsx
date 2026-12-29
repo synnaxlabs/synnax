@@ -17,7 +17,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
-import { FRAMED, PARTS } from "@/schematic/node/builtins";
+import { DEFINITIONS } from "@/schematic/node/builtins";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -58,7 +58,8 @@ const TRAVEL: Record<string, number> = {
 };
 
 const CASES = [...Node.BUILTINS.keys()];
-const SIZED = CASES.filter((n) => FRAMED.has(n) || PARTS.has(n));
+const isPart = (name: string): boolean => DEFINITIONS.get(name)?.linePart === true;
+const SIZED = CASES.filter((n) => DEFINITIONS.get(n)?.frame != null || isPart(n));
 const PIPE_SIZED = new Set([
   "vent",
   "cap",
@@ -114,7 +115,7 @@ const measure = (node: Element, scale: number, width: number): void => {
   const frame = node.getBoundingClientRect();
   const axis = (frame.top + frame.bottom) / 2;
   let { top, bottom } = drawing;
-  if (PARTS.has(name)) {
+  if (isPart(name)) {
     top = Math.min(top, axis - pipe);
     bottom = Math.max(bottom, axis + pipe);
   }

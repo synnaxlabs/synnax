@@ -62,6 +62,7 @@ pub struct Panel(Arc<Inner>);
 
 impl Panel {
     pub fn new(page: WebviewWindow) -> tauri::Result<Self> {
+        crate::frame::round(&page)?;
         let inner = Arc::new(Inner {
             page: page.clone(),
             state: Mutex::new(State {

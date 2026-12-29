@@ -36,6 +36,7 @@ import { Dialog } from "@/dialog";
 import { Flex } from "@/flex";
 import { Input } from "@/input";
 import { List } from "@/list";
+import { renderKeyItem } from "@/list/testutil";
 import { Menu } from "@/menu";
 import { Portal } from "@/portal";
 import { Shortcut } from "@/shortcut";
@@ -271,13 +272,7 @@ const VirtualList = (): ReactElement => (
       <Dialog.Dialog>
         <List.Frame data={ITEMS} virtual itemHeight={27}>
           <List.Scroll>
-            <List.Items>
-              {({ key, ...rest }: List.ItemProps<string>) => (
-                <List.Item key={key} {...rest}>
-                  {key}
-                </List.Item>
-              )}
-            </List.Items>
+            <List.Items>{renderKeyItem}</List.Items>
           </List.Scroll>
         </List.Frame>
       </Dialog.Dialog>

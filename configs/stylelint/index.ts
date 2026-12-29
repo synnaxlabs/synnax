@@ -38,6 +38,16 @@ const config: Config = {
     // Task type keys such as modbus_read become modifiers.
     "selector-class-pattern":
       "^[a-z]([a-z0-9-]+)?(__([a-z0-9]+-?)+)?(--([a-z0-9_]+-?)+){0,2}$",
+    // In a nested rule, a browser can test these on every element of the page. Each new
+    // element, such as a tooltip, then restyles the whole page. WebKit tests an :is()
+    // or a :not() beside them later, so only an element or a class prevents it.
+    "selector-disallowed-list": [
+      [
+        "/(^|[\\s>+~,&])(\\*|:[\\w-]+(\\([^()]*\\))?)*(:(is|not|where)\\()?" +
+          ":(nth-last-(child|of-type)|(last|only)-of-type)/",
+      ],
+      { message: "Name an element or a class before this pseudo-class, not :is()" },
+    ],
     // Safari needs these two prefixed, and the dev server does not add prefixes.
     "property-no-vendor-prefix": [
       true,

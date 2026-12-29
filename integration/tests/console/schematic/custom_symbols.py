@@ -185,7 +185,6 @@ class CustomSymbols(ConsoleCase):
         custom_symbol_config = CustomSymbol(
             label="Actuator Test",
             symbol_name=self.actuator_symbol_name,
-            group_name=self.test_group_name,
             command_channel=self.cmd_channel_name,
         )
         created_symbol = schematic.create_symbol(custom_symbol_config)
@@ -260,7 +259,7 @@ class CustomSymbols(ConsoleCase):
         """Test exporting a symbol via context menu."""
         self.log("Testing export symbol")
         assert self.custom_symbol is not None
-        self.custom_symbol._enable_edit_mode()
+        self.custom_symbol.enable_edit_mode()
         toolbar.select_group(self.test_group_name)
         exported = toolbar.export_symbol(self.test_symbol_name)
 

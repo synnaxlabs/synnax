@@ -31,7 +31,11 @@ var _ = Describe("Retrieve", func() {
 		GinkgoHelper()
 		keys := make([]panel.Key, n)
 		for i := range keys {
-			p := panel.Panel{Name: "test", Root: leafNode(), Project: &proj.Key}
+			p := panel.Panel{
+				Name:    uuid.New().String(),
+				Root:    leafNode(),
+				Project: &proj.Key,
+			}
 			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
 			keys[i] = p.Key
 		}
@@ -61,7 +65,7 @@ var _ = Describe("Retrieve", func() {
 	)
 
 	It("Should retrieve the panels of a project", func(ctx SpecContext) {
-		other := project.Project{Name: "retrieved"}
+		other := project.Project{Name: uuid.New().String()}
 		Expect(projectSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 		p := panel.Panel{Name: "owned", Project: &other.Key}
 		Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
@@ -131,7 +135,7 @@ var _ = Describe("Drafts", func() {
 	BeforeEach(func(ctx SpecContext) {
 		mine, theirs = createUser(ctx), createUser(ctx)
 		tx = DeferClose(db.OpenTx())
-		drafts = project.Project{Name: "drafts"}
+		drafts = project.Project{Name: uuid.New().String()}
 		Expect(projectSvc.NewWriter(tx).Create(ctx, &drafts)).To(Succeed())
 		shared = panel.Panel{Name: "shared", Project: &drafts.Key}
 		myDraft = panel.Panel{Name: "mine", Project: &drafts.Key, Owner: &mine.Key}

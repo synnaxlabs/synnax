@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/pebble/v2"
+	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -93,22 +94,6 @@ var _ = Describe("Undo of the update of a v0.62 store", func() {
 		Expect(l.Close(ctx)).To(Succeed())
 		c.stop()
 	}
-	// records returns each pair of the key-value store. No Core has it open.
-	records := func() map[string]string {
-		GinkgoHelper()
-		db := MustSucceed(pebble.Open(filepath.Join(dir, "kv"), &pebble.Options{
-			Logger: pebblekv.NewNoopLogger(),
-		}))
-		defer func() { Expect(db.Close()).To(Succeed()) }()
-		it := MustSucceed(db.NewIter(nil))
-		defer func() { Expect(it.Close()).To(Succeed()) }()
-		out := make(map[string]string)
-		for ok := it.First(); ok; ok = it.Next() {
-			out[string(it.Key())] = string(it.Value())
-		}
-		Expect(it.Error()).To(Succeed())
-		return out
-	}
 	// files returns the bytes of each time-series file by its path.
 	files := func() map[string]string {
 		GinkgoHelper()
@@ -162,19 +147,7 @@ var _ = Describe("Undo of the update of a v0.62 store", func() {
 			Expect(u.Commit()).To(Succeed())
 		}
 		storeV062(ctx, c.Node, []string{"trig"}, func([]channelv1.Channel) {})
-		clockKey, dataKey := hostKeyV062(c.Node, 1), hostKeyV062(c.Node, 2)
-		daqTime = channelv1.Channel{
-			Name: "daq_time", Leaseholder: clockKey.Lease(),
-			LocalKey: clockKey.LocalKey(), LocalIndex: clockKey.LocalKey(),
-			DataType: telem.TimestampT, IsIndex: true,
-		}
-		ai0 = channelv1.Channel{
-			Name: "ai_0", Leaseholder: dataKey.Lease(),
-			LocalKey: dataKey.LocalKey(), LocalIndex: clockKey.LocalKey(),
-			DataType: telem.Float32T,
-		}
-		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](c.DB).
-			Set(ctx, &daqTime, &ai0)).To(Succeed())
+		daqTime, ai0 = storeV062Clock(ctx, c.Node)
 		// A v0.62 Core stores no identity of its time-series files, and only files of
 		// the old layout.
 		Expect(c.Storage.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
@@ -182,33 +155,14 @@ var _ = Describe("Undo of the update of a v0.62 store", func() {
 		ts := filepath.Join(dir, "cesium")
 		Expect(os.RemoveAll(ts)).To(Succeed())
 		Expect(os.Mkdir(ts, 0o700)).To(Succeed())
-		oldKey := func(ch channelv1.Channel, data []byte) oldlayout.Key {
-			return oldlayout.Key{
-				Channel: oldlayout.Channel{
-					Name: ch.Name, DataType: ch.DataType, IsIndex: ch.IsIndex,
-					Key: uint32(ch.Key()), Index: uint32(daqTime.Key()), Version: 3,
-				},
-				Counter: 1,
-				Files:   map[uint16][]byte{1: data},
-				Pointers: []oldlayout.Pointer{{
-					TimeRange: telem.SecondTS.Range(3*telem.SecondTS + 1),
-					File:      1,
-					Size:      uint32(len(data)),
-				}},
-			}
-		}
-		Expect(oldlayout.Write(
-			MustSucceed(xfs.Default.Sub(ts)),
-			oldKey(daqTime, telem.NewSeriesSecondsTSV(1, 2, 3).Data),
-			oldKey(ai0, telem.NewSeriesV[float32](10, 20, 30).Data),
-		)).To(Succeed())
+		writeV062Data(MustSucceed(xfs.Default.Sub(ts)), daqTime, ai0)
 	})
 
 	It(
 		"Should put back the records and samples, and move the samples of a channel made "+
 			"after the update aside",
 		func(ctx SpecContext) {
-			oldRecords, oldFiles := records(), files()
+			oldRecords, oldFiles := kvRecords(filepath.Join(dir, "kv"), nil), files()
 			expectOld := func(n testutil.Node, l *service.Layer) {
 				GinkgoHelper()
 				samples, times := read(ctx, n, l, "ai_0")
@@ -282,7 +236,7 @@ var _ = Describe("Undo of the update of a v0.62 store", func() {
 			Expect(backups.LosesTelemetry(MustSucceed(backups.NextUndo()))).To(BeTrue())
 			res := MustSucceed(backups.Undo())
 			Expect(res.Backup.Version).To(Equal(from))
-			Expect(records()).To(Equal(oldRecords))
+			Expect(kvRecords(filepath.Join(dir, "kv"), nil)).To(Equal(oldRecords))
 			after := files()
 			for name, data := range oldFiles {
 				Expect(after).To(HaveKeyWithValue(name, data))
@@ -323,3 +277,70 @@ var _ = Describe("Undo of the update of a v0.62 store", func() {
 		SpecTimeout(time.Minute),
 	)
 })
+
+// storeV062Clock stores, as a v0.62 Core on n does, the index daq_time and the channel
+// ai_0 that it times, and returns both.
+func storeV062Clock(
+	ctx context.Context,
+	n testutil.Node,
+) (daqTime, ai0 channelv1.Channel) {
+	GinkgoHelper()
+	clockKey, dataKey := hostKeyV062(n, 1), hostKeyV062(n, 2)
+	daqTime = channelv1.Channel{
+		Name: "daq_time", Leaseholder: clockKey.Lease(),
+		LocalKey: clockKey.LocalKey(), LocalIndex: clockKey.LocalKey(),
+		DataType: telem.TimestampT, IsIndex: true,
+	}
+	ai0 = channelv1.Channel{
+		Name: "ai_0", Leaseholder: dataKey.Lease(),
+		LocalKey: dataKey.LocalKey(), LocalIndex: clockKey.LocalKey(),
+		DataType: telem.Float32T,
+	}
+	Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+		Set(ctx, &daqTime, &ai0)).To(Succeed())
+	return daqTime, ai0
+}
+
+// writeV062Data writes daqTime and ai0 at 1 to 3 s to ts, in the file layout of a v0.62
+// Core.
+func writeV062Data(ts xfs.FS, daqTime, ai0 channelv1.Channel) {
+	GinkgoHelper()
+	oldKey := func(ch channelv1.Channel, data []byte) oldlayout.Key {
+		return oldlayout.Key{
+			Channel: oldlayout.Channel{
+				Name: ch.Name, DataType: ch.DataType, IsIndex: ch.IsIndex,
+				Key: uint32(ch.Key()), Index: uint32(daqTime.Key()), Version: 3,
+			},
+			Counter: 1,
+			Files:   map[uint16][]byte{1: data},
+			Pointers: []oldlayout.Pointer{{
+				TimeRange: telem.SecondTS.Range(3*telem.SecondTS + 1),
+				File:      1,
+				Size:      uint32(len(data)),
+			}},
+		}
+	}
+	Expect(oldlayout.Write(
+		ts,
+		oldKey(daqTime, telem.NewSeriesSecondsTSV(1, 2, 3).Data),
+		oldKey(ai0, telem.NewSeriesV[float32](10, 20, 30).Data),
+	)).To(Succeed())
+}
+
+// kvRecords returns each pair of the key-value store at dir on fs, or on the OS when fs
+// is nil. No Core may have the store open.
+func kvRecords(dir string, fs vfs.FS) map[string]string {
+	GinkgoHelper()
+	db := MustSucceed(pebble.Open(dir, &pebble.Options{
+		FS: fs, Logger: pebblekv.NewNoopLogger(),
+	}))
+	defer func() { Expect(db.Close()).To(Succeed()) }()
+	it := MustSucceed(db.NewIter(nil))
+	defer func() { Expect(it.Close()).To(Succeed()) }()
+	out := make(map[string]string)
+	for ok := it.First(); ok; ok = it.Next() {
+		out[string(it.Key())] = string(it.Value())
+	}
+	Expect(it.Error()).To(Succeed())
+	return out
+}

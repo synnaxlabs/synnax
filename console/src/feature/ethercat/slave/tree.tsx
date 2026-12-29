@@ -17,7 +17,7 @@ import { HARDWARE } from "@/feature/ethercat/device/hardware";
 import { ADAPTER } from "@/feature/ethercat/slave/hardware";
 import { useDelete, useRename, useRetrieve } from "@/feature/ethercat/slave/queries";
 import { ContextMenu } from "@/platform/context-menu";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Tree } from "@/platform/tree";
 
 const useDeleteSlave = Tree.createUseDelete({
@@ -33,7 +33,7 @@ const useRenameSlave = Tree.createUseRename({
   convertKey: String,
 });
 
-const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({
+const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({
   adapter: ADAPTER,
   icon: "Logo.EtherCAT",
 });
@@ -48,7 +48,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const handleDelete = useDeleteSlave(props);
   const resources = Tree.useResources(props.state, ids);
   const rename = useRenameSlave();
-  const configure = PlatformDevice.useConfigureModal();
+  const configure = Device.useConfigureModal();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
@@ -85,6 +85,7 @@ const TreeItem = Tree.createItem({
   icon: <Icon.Logo.EtherCAT />,
   typeName: "EtherCAT slave",
   linkable: true,
+  children: Device.listChannels,
   Content,
   ContextMenu: TreeContextMenu,
 });

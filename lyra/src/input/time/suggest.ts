@@ -17,13 +17,14 @@ import {
 } from "@synnaxlabs/x";
 import type { DurationJSON } from "compromise-dates";
 
+import { readDates, readShortUnit } from "@/input/time/dates";
 import {
   type Anchors,
   parseTimeSpan,
   parseTimeStamp,
   type Reading,
 } from "@/input/time/grammar";
-import { Text as TelemText } from "@/telem/text";
+import { Text } from "@/telem/text";
 
 const createLanguage = async () => {
   const [nlp, dates] = await Promise.all([
@@ -116,8 +117,6 @@ const expandAbbreviations = (text: string): string =>
       `${n} ${ABBREVIATIONS[unit] ?? ABBREVIATIONS[unit.toLowerCase()]}`,
   );
 
-const localZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
-
 /** Moves `value` to the calendar day of `day`, keeping its time of day. */
 const onDayOf = (value: TimeStamp, day: TimeStamp): TimeStamp => {
   const v = value.date();
@@ -133,8 +132,6 @@ const onDayOf = (value: TimeStamp, day: TimeStamp): TimeStamp => {
   );
   return new TimeStamp(moved).add(new TimeSpan(value.valueOf() % 1000000n));
 };
-
-const spanWords = (span: TimeSpan): string => span.toString("full") || "0s";
 
 const durationToSpan = (d: DurationJSON): TimeSpan =>
   TimeSpan.days((d.year ?? 0) * 365 + (d.month ?? 0) * 30 + (d.week ?? 0) * 7)
@@ -171,7 +168,7 @@ const describeReading = (reading: Reading): string => {
       const { offset } = reading;
       if (offset.isZero) return name;
       const word = offset.valueOf() > 0n ? "after" : "before";
-      return `${spanWords(offset.abs())} ${word} ${name}`;
+      return `${offset.abs().toString()} ${word} ${name}`;
     }
     case "epoch":
       return `Unix ${reading.unit}`;
@@ -220,10 +217,10 @@ export const suggestTimeStamps = (
       const shift = (base: TimeStamp): TimeStamp =>
         sign === "+" ? base.add(span) : base.sub(span);
       if (current != null)
-        out.push(stamp(shift(current), `${spanWords(span)} ${word} the current value`));
+        out.push(stamp(shift(current), `${span.toString()} ${word} the current value`));
       if (other != null)
-        out.push(stamp(shift(other), `${spanWords(span)} ${word} ${otherName}`));
-      out.push(stamp(shift(now), `${spanWords(span)} ${word} now`));
+        out.push(stamp(shift(other), `${span.toString()} ${word} ${otherName}`));
+      out.push(stamp(shift(now), `${span.toString()} ${word} now`));
     }
   }
 
@@ -231,11 +228,11 @@ export const suggestTimeStamps = (
   const unitRun = typedSpan?.kind === "units" ? typedSpan.value : null;
   if (unitRun != null) {
     if (bound === "end" && other != null)
-      out.push(stamp(other.add(unitRun), `${spanWords(unitRun)} after the start`));
+      out.push(stamp(other.add(unitRun), `${unitRun.toString()} after the start`));
     if (bound === "start" && other != null)
-      out.push(stamp(other.sub(unitRun), `${spanWords(unitRun)} before the end`));
-    out.push(stamp(now.add(unitRun), `${spanWords(unitRun)} from now`));
-    out.push(stamp(now.sub(unitRun), `${spanWords(unitRun)} ago`));
+      out.push(stamp(other.sub(unitRun), `${unitRun.toString()} before the end`));
+    out.push(stamp(now.add(unitRun), `${unitRun.toString()} from now`));
+    out.push(stamp(now.sub(unitRun), `${unitRun.toString()} ago`));
   }
 
   // The grammar's exact read is authoritative; language only covers what it misses.
@@ -243,25 +240,26 @@ export const suggestTimeStamps = (
 
   const phrase = expandAbbreviations(trimmed).toLowerCase();
   const doc = language(phrase);
-  const ctx = { today: now.date(), timezone: localZone() };
-  const dates = doc.dates(ctx).get();
-  for (const d of dates) {
-    if (d.start == null) continue;
-    const start = new TimeStamp(new Date(d.start));
-    const wholeDay = d.unit != null && d.unit !== "time";
-    out.push(stamp(start, wholeDay ? `start of ${phrase}` : phrase));
-    if (wholeDay && bound === "end" && d.end != null)
-      out.push(stamp(new TimeStamp(new Date(d.end)), `end of ${phrase}`));
+  const shortUnit = readShortUnit(phrase, now);
+  const dates = shortUnit == null ? readDates(doc, now) : [shortUnit];
+  for (const { start, end, calendar } of dates) {
+    if (start == null) continue;
+    // An end field most likely wants the end of a span such as `next hour`.
+    if (!calendar && bound === "end" && end != null && !end.equals(start))
+      out.push(stamp(end, `end of ${phrase}`));
+    out.push(stamp(start, calendar ? `start of ${phrase}` : phrase));
+    if (calendar && bound === "end" && end != null && !end.equals(start))
+      out.push(stamp(end.sub(TimeSpan.MILLISECOND), `end of ${phrase}`));
   }
   if (dates.length === 0 && unitRun == null)
     for (const d of doc.durations().get()) {
       const span = durationToSpan(d);
       if (span.isZero) continue;
       if (bound === "end" && other != null)
-        out.push(stamp(other.add(span), `${spanWords(span)} after the start`));
+        out.push(stamp(other.add(span), `${span.toString()} after the start`));
       if (bound === "start" && other != null)
-        out.push(stamp(other.sub(span), `${spanWords(span)} before the end`));
-      out.push(stamp(now.add(span), `${spanWords(span)} from now`));
+        out.push(stamp(other.sub(span), `${span.toString()} before the end`));
+      out.push(stamp(now.add(span), `${span.toString()} from now`));
     }
 
   return distinct(out);
@@ -371,8 +369,6 @@ export const suggestTimeSpans = (
   return distinct(out);
 };
 
-const LAST_MILLISECOND = TimeSpan.milliseconds(999).valueOf();
-
 /**
  * Reads a phrase as the span it names: all of a calendar unit (`yesterday`, `last
  * week`), the time between two times (`1pm to 2pm`), or nothing for an instant (`2
@@ -383,22 +379,16 @@ const readPhrase = (
   language: Language,
   now: TimeStamp,
 ): TimeRange | null => {
+  const shortUnit = readShortUnit(text, now);
+  if (shortUnit != null) return new TimeRange(shortUnit.start, shortUnit.end);
   const doc = language(expandAbbreviations(text).toLowerCase());
-  const dates = doc.dates({ today: now.date(), timezone: localZone() });
   // Words outside the phrase, such as `test` in `monday test`, name a range instead.
-  if (dates.text() !== doc.text()) return null;
-  const found = dates.get();
+  if (doc.dates().text() !== doc.text()) return null;
+  const found = readDates(doc, now);
   if (found.length !== 1) return null;
-  const [{ start, end, unit }] = found;
+  const [{ start, end }] = found;
   if (start == null) return null;
-  const from = new TimeStamp(new Date(start));
-  const to = end == null ? from : new TimeStamp(new Date(end));
-  // A day, week, or month ends on its last millisecond, and a range excludes its end. A
-  // time of day gets the last millisecond of its day too, which is not a real end.
-  if (to.valueOf() % TimeSpan.SECOND.valueOf() !== LAST_MILLISECOND)
-    return new TimeRange(from, to);
-  if (unit == null || unit === "time") return new TimeRange(from, from);
-  return new TimeRange(from, to.add(TimeSpan.MILLISECOND));
+  return new TimeRange(start, end ?? start);
 };
 
 const TIME_OF_DAY_RE =
@@ -532,7 +522,7 @@ export const suggestTimeRange = (
   language: Language,
   crudeNow: CrudeTimeStamp,
 ): TimeRange | null => {
-  const now = TelemText.toLocal(crudeNow);
+  const now = Text.toLocal(crudeNow);
   const trimmed = text.trim();
   for (const read of RANGE_FORMS) {
     const range = read(trimmed, language, now);

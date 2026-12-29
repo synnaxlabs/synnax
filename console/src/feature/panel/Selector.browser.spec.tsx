@@ -13,7 +13,7 @@ import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
-import { CSS as PCSS } from "@synnaxlabs/lyra/css";
+import { CSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
@@ -812,7 +812,7 @@ describe("Panel.Selector", () => {
       });
       await waitFor(() => expect(screen.getByText(pan.name)).toBeTruthy());
       expect(screen.queryByRole("button")).toBeNull();
-      expect(countEditableText(PCSS.B(`tab-${pan.key}`))).toBe(0);
+      expect(countEditableText(CSS.B(`tab-${pan.key}`))).toBe(0);
     });
   });
 

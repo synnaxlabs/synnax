@@ -175,6 +175,17 @@ func outputGroups(prog arc.Program, channelDigests []channels.Digest) []channels
 	return channels.NewGroups(channelDigests, outputs, prog.TimeGroups)
 }
 
+// statelessHosts returns the hosts that need neither the runtime nor a program state.
+func statelessHosts() node.CompoundFactory {
+	return node.CompoundFactory{
+		selector.NewHost(),
+		constant.NewHost(),
+		variable.NewHost(),
+		stlop.NewHost(),
+		stable.NewHost(),
+	}
+}
+
 // newGroupsHarness runs prog with the outputs in groups.
 func newGroupsHarness(
 	ctx context.Context,
@@ -204,18 +215,10 @@ func newGroupsHarness(
 	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
 	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
 
-	factory := node.CompoundFactory{
-		channelMod,
-		statefulMod,
-		timeMod,
-		selector.NewHost(),
-		constant.NewHost(),
-		variable.NewHost(),
-		stlop.NewHost(),
-		stable.NewHost(),
-		control.NewHost(authorityState),
-		mathMod,
-	}
+	factory := append(
+		statelessHosts(),
+		channelMod, statefulMod, timeMod, control.NewHost(authorityState), mathMod,
+	)
 
 	h := &runtimeHarness{
 		channelState:   channelState,

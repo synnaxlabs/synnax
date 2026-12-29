@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Component } from "@synnaxlabs/lyra/component";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
 
 import type { SparkplugDataType } from "@/feature/mqtt/task/types";
@@ -40,10 +40,10 @@ const SelectDataType = (
 const renderSelect = Component.renderProp(SelectDataType);
 
 export interface SparkplugTypeFieldProps extends Omit<
-  PForm.FieldProps<SparkplugDataType>,
+  Form.FieldProps<SparkplugDataType>,
   "children"
 > {}
 
 export const SparkplugTypeField = (props: SparkplugTypeFieldProps) => (
-  <PForm.Field {...props}>{renderSelect}</PForm.Field>
+  <Form.Field {...props}>{renderSelect}</Form.Field>
 );

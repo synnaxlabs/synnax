@@ -57,7 +57,6 @@ var _ = Describe("Cumulative", func() {
 		svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      db,
 			Channel: channels,
-			Framer:  node.Framer,
 		}))
 	})
 	// create creates a channel with no calculation.

@@ -15,27 +15,69 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Diagram, Schematic } from "@synnaxlabs/pluto";
-import type { direction } from "@synnaxlabs/x";
+import { deep, type direction, xy } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 
-import { useArrange } from "@/feature/schematic/arrange";
-import {
-  type Arrangeable,
-  type Gaps,
-  useOperations,
-} from "@/feature/schematic/arrangeOperations";
+import { ARRANGE_COMMANDS } from "@/feature/schematic/commands";
 import { LineRouteSection, linesOf } from "@/feature/schematic/toolbar/LineSections";
-import { Reach, type TabProps, useChange } from "@/feature/schematic/toolbar/tab";
+import type { TabProps } from "@/feature/schematic/toolbar/tab";
 
 // An eighth of the default drag speed of a numeric field.
 const GAP_DRAG_SCALE = { x: 1.25, y: 0.125 };
 
-const GAPS: Array<{ dir: direction.Direction; label: string; space: string }> = [
-  { dir: "x", label: "Gap across", space: "Space evenly across" },
-  { dir: "y", label: "Gap down", space: "Space evenly down" },
+const GAPS = [
+  { dir: "x", label: "Gap across", command: "spaceAcross" },
+  { dir: "y", label: "Gap down", command: "spaceDown" },
+] as const;
+
+interface ArrangeButton {
+  command: Schematic.Arrange.Command;
+  tooltip: string;
+  icon: ReactElement;
+}
+
+const alignButton = (
+  command: Schematic.Arrange.Command & keyof typeof ARRANGE_COMMANDS,
+  tooltip: string,
+): ArrangeButton => ({ command, tooltip, icon: ARRANGE_COMMANDS[command].icon });
+
+const ALIGN_CENTERS = [
+  alignButton("alignMiddle", "Align symbols vertically"),
+  alignButton("alignCenter", "Align symbols horizontally"),
 ];
 
-const NO_GAPS: Gaps = { x: null, y: null };
+const ALIGN_EDGES = [
+  alignButton("alignLeft", "Align symbols left"),
+  alignButton("alignTop", "Align symbols top"),
+  alignButton("alignBottom", "Align symbols bottom"),
+  alignButton("alignRight", "Align symbols right"),
+];
+
+const ROTATE_EACH: ArrangeButton[] = [
+  {
+    command: "rotateEachRight",
+    tooltip: "Rotate symbols clockwise",
+    icon: <Icon.RotateGroup.CW />,
+  },
+  {
+    command: "rotateEachLeft",
+    tooltip: "Rotate symbols counterclockwise",
+    icon: <Icon.RotateGroup.CCW />,
+  },
+];
+
+const ROTATE_TOGETHER: ArrangeButton[] = [
+  {
+    command: "rotateTogetherRight",
+    tooltip: "Rotate selection clockwise",
+    icon: <Icon.RotateAroundCenter.CW />,
+  },
+  {
+    command: "rotateTogetherLeft",
+    tooltip: "Rotate selection counterclockwise",
+    icon: <Icon.RotateAroundCenter.CCW />,
+  },
+];
 
 interface Drag {
   dir: direction.Direction;
@@ -47,29 +89,44 @@ interface Drag {
 /** @returns whether the Arrange tab has a field for the selection. */
 export const hasArrange = (
   configs: Map<string, Schematic.ElementConfig>,
-  { alignable, rotatable }: Arrangeable,
+  { alignable, rotatable }: Schematic.Arrange.Targets,
 ): boolean => alignable || rotatable || linesOf(configs).size > 0;
 
-export interface ArrangeTabProps extends TabProps, Arrangeable {
+export interface ArrangeTabProps extends TabProps, Schematic.Arrange.Targets {
   /** The keys of the selection. */
   keys: string[];
 }
 
+// What the gaps depend on: the name of each symbol, which its label draws, and its
+// offset from the first symbol. A drag of the whole selection changes neither.
+const useGapInputs = Schematic.Scope.bindHook(
+  Schematic.createSelector<[string, xy.XY][], Schematic.KeysParams>(
+    ({ nodes }, { keys }) => {
+      const picked = nodes.filter(({ key }) => keys.includes(key));
+      return picked.map(({ name, position }) => [
+        name,
+        xy.sub(position, picked[0].position),
+      ]);
+    },
+    deep.equal,
+  ),
+);
+
 // The gaps that the selection shares, measured after the canvas draws a change.
 const useGaps = (
   keys: string[],
-  operations: ReturnType<typeof useOperations>,
-): Gaps => {
-  const nodes = Schematic.useNodes({ keys });
+  arrange: ReturnType<typeof Schematic.useArrange>,
+): Schematic.Arrange.Gaps => {
+  const inputs = useGapInputs({ keys });
   const configs = Schematic.useConfigs({ keys });
-  const [gaps, setGaps] = useState<Gaps>(NO_GAPS);
+  const [gaps, setGaps] = useState(Schematic.Arrange.NO_GAPS);
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-      const next = operations(keys)?.sharedGaps() ?? NO_GAPS;
+      const next = arrange(keys)?.sharedGaps() ?? Schematic.Arrange.NO_GAPS;
       setGaps((prev) => (prev.x === next.x && prev.y === next.y ? prev : next));
     });
     return () => cancelAnimationFrame(frame);
-  }, [operations, keys, nodes, configs]);
+  }, [arrange, keys, inputs, configs]);
   return gaps;
 };
 
@@ -86,10 +143,8 @@ export const ArrangeTab = ({
   alignable,
   rotatable,
 }: ArrangeTabProps): ReactElement => {
-  const arrange = useArrange();
-  const operations = useOperations();
-  const handleChange = useChange();
-  const gaps = useGaps(keys, operations);
+  const arrange = Schematic.useArrange();
+  const gaps = useGaps(keys, arrange);
   const modifiers = Cursor.useModifiersRef();
   const drag = useRef<Drag | null>(null);
   // The gap that a drag sets, shown until the drag ends.
@@ -100,14 +155,14 @@ export const ArrangeTab = ({
     live?.dir === dir ? live.gap : (gaps[dir] ?? undefined);
   const handleDragStart = (dir: direction.Direction): void => {
     const shown = shownOf(dir);
-    const spread = operations(keys)?.beginSpread(dir, shown);
+    const spread = arrange(keys)?.beginSpread(dir, shown);
     // The handle scrubs from the value that the field shows, or zero when Mixed.
     if (spread != null) drag.current = { dir, from: shown ?? 0, spread };
   };
   const handleGapChange = (dir: direction.Direction, value: number): void => {
     const d = drag.current;
     if (d?.dir !== dir) {
-      operations(keys)?.setGap(dir, value);
+      arrange(keys)?.setGap(dir, value);
       return;
     }
     let change = value - d.from;
@@ -119,6 +174,15 @@ export const ArrangeTab = ({
     drag.current = null;
     setLive(null);
   };
+  const renderButton = ({ command, tooltip, icon }: ArrangeButton): ReactElement => (
+    <Button.Button
+      key={command}
+      tooltip={tooltip}
+      onClick={() => arrange(keys)?.run(command)}
+    >
+      {icon}
+    </Button.Button>
+  );
   const lines = linesOf(configs);
   return (
     <Form.Sections x>
@@ -127,63 +191,27 @@ export const ArrangeTab = ({
           {alignable && (
             <Input.Item label="Align">
               <Flex.Box x>
-                <Button.Button
-                  tooltip="Align symbols vertically"
-                  onClick={() => arrange("alignMiddle", keys)}
-                >
-                  <Icon.Align.YCenter />
-                </Button.Button>
-                <Button.Button
-                  tooltip="Align symbols horizontally"
-                  onClick={() => arrange("alignCenter", keys)}
-                >
-                  <Icon.Align.XCenter />
-                </Button.Button>
+                {ALIGN_CENTERS.map(renderButton)}
                 <Divider.Divider direction="y" />
-                <Button.Button
-                  tooltip="Align symbols left"
-                  onClick={() => arrange("alignLeft", keys)}
-                >
-                  <Icon.Align.Left />
-                </Button.Button>
-                <Button.Button
-                  tooltip="Align symbols top"
-                  onClick={() => arrange("alignTop", keys)}
-                >
-                  <Icon.Align.Top />
-                </Button.Button>
-                <Button.Button
-                  tooltip="Align symbols bottom"
-                  onClick={() => arrange("alignBottom", keys)}
-                >
-                  <Icon.Align.Bottom />
-                </Button.Button>
-                <Button.Button
-                  tooltip="Align symbols right"
-                  onClick={() => arrange("alignRight", keys)}
-                >
-                  <Icon.Align.Right />
-                </Button.Button>
+                {ALIGN_EDGES.map(renderButton)}
               </Flex.Box>
             </Input.Item>
           )}
           {movable.length >= 2 && (
             <Input.Item label="Spacing">
               <Flex.Box x align="center">
-                {GAPS.map(({ dir, label, space }) => (
+                {GAPS.map(({ dir, label, command }) => (
                   <Flex.Box key={dir} pack>
                     <Button.Button
                       tooltip={
                         movable.length >= 3
-                          ? space
+                          ? ARRANGE_COMMANDS[command].commandName
                           : "Select three or more to space evenly"
                       }
                       disabled={movable.length < 3}
-                      onClick={() =>
-                        arrange(dir === "x" ? "spaceAcross" : "spaceDown", keys)
-                      }
+                      onClick={() => arrange(keys)?.run(command)}
                     >
-                      {dir === "x" ? <Icon.Distribute.X /> : <Icon.Distribute.Y />}
+                      {ARRANGE_COMMANDS[command].icon}
                     </Button.Button>
                     <Input.Numeric
                       aria-label={label}
@@ -203,49 +231,17 @@ export const ArrangeTab = ({
           )}
           {rotatable && (
             <Input.Item label="Rotate">
-              <Flex.Box x>
-                <Button.Button
-                  tooltip="Rotate symbols clockwise"
-                  onClick={() => arrange("rotateEachRight", keys)}
-                >
-                  <Icon.RotateGroup.CW />
-                </Button.Button>
-                <Button.Button
-                  tooltip="Rotate symbols counterclockwise"
-                  onClick={() => arrange("rotateEachLeft", keys)}
-                >
-                  <Icon.RotateGroup.CCW />
-                </Button.Button>
-              </Flex.Box>
+              <Flex.Box x>{ROTATE_EACH.map(renderButton)}</Flex.Box>
             </Input.Item>
           )}
           {movable.length >= 2 && (
             <Input.Item label="Rotate selection">
-              <Flex.Box x>
-                <Button.Button
-                  tooltip="Rotate selection clockwise"
-                  onClick={() => arrange("rotateTogetherRight", keys)}
-                >
-                  <Icon.RotateAroundCenter.CW />
-                </Button.Button>
-                <Button.Button
-                  tooltip="Rotate selection counterclockwise"
-                  onClick={() => arrange("rotateTogetherLeft", keys)}
-                >
-                  <Icon.RotateAroundCenter.CCW />
-                </Button.Button>
-              </Flex.Box>
+              <Flex.Box x>{ROTATE_TOGETHER.map(renderButton)}</Flex.Box>
             </Input.Item>
           )}
         </Form.Section>
       )}
-      {lines.size > 0 && (
-        <LineRouteSection
-          configs={lines}
-          onChange={handleChange}
-          note={<Reach count={lines.size} total={total} />}
-        />
-      )}
+      {lines.size > 0 && <LineRouteSection configs={lines} total={total} />}
     </Form.Sections>
   );
 };

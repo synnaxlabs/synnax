@@ -84,7 +84,7 @@ var _ = Describe("Check: the channel for the marks of an imported Arc", func() {
 		})), &env)).To(Succeed())
 		var id resource.ID
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+			imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, uuid.Nil(), nil)
 			write, err := imp.Decode(env, name+".json")
 			if err = errors.Combine(err, imp.Err()); err != nil {
 				return err

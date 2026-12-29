@@ -402,6 +402,9 @@ func (u *uploader) schedule(ctx context.Context) error {
 		return cmp.Compare(a.Key, b.Key)
 	})
 	for _, s := range pending {
+		if s.Details.Ended {
+			continue
+		}
 		env := s.Details.Device
 		if _, busy := u.running[env]; busy {
 			continue
@@ -496,9 +499,11 @@ func (u *uploader) finish(
 	s *UploadStatus,
 	err error,
 ) {
-	switch {
-	case ctx.Err() != nil:
+	if ctx.Err() != nil {
 		return
+	}
+	s.Details.Ended = true
+	switch {
 	case err != nil:
 		s.Variant = status.VariantError
 		s.Message = "Failed to upload to Sift"

@@ -92,6 +92,30 @@ describe("ICD data types", () => {
     },
   );
 
+  describe("read through a scale", () => {
+    const THROUGH = "0f0a1b0e-6f6f-4b2c-9d5c-6e1f2a3b4c5d";
+
+    it.each([
+      { type: "float", dataType: "int32", accepted: true },
+      { type: "integer", dataType: "uint8", accepted: true },
+      { type: "boolean", dataType: "float32", accepted: true },
+      { type: "integer", dataType: "string", accepted: false },
+      { type: "integer", dataType: "timestamp", accepted: false },
+      { type: "string", dataType: "float64", accepted: false },
+    ])(
+      "should report whether a JSON $type converts to $dataType",
+      ({ type, dataType, accepted }) => {
+        expect(ICD.converts(jsonFieldOf({ type }), dataType, THROUGH)).toBe(accepted);
+      },
+    );
+
+    it("should give a binding that names no data type a float64 channel", () => {
+      expect(
+        ICD.bindingDataType({ scale: THROUGH }, jsonFieldOf({ type: "integer" })),
+      ).toBe("float64");
+    });
+  });
+
   it("should keep the data type of a binding that names one", () => {
     expect(
       ICD.bindingDataType({ dataType: "float32" }, fieldOf("json", { type: "float" })),

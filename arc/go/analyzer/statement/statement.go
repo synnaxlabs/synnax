@@ -599,6 +599,10 @@ func checkValueType[T antlr.ParserRuleContext](
 	reason string,
 	mismatch func() diagnostics.Diagnostic,
 ) bool {
+	if !sameShape(target, value) {
+		ctx.Diagnostics.Add(mismatch())
+		return false
+	}
 	if value.Kind == types.KindVariable || target.Kind == types.KindVariable {
 		if err := atypes.Check(
 			ctx.Constraints,
@@ -613,7 +617,7 @@ func checkValueType[T antlr.ParserRuleContext](
 		return true
 	}
 	var fits bool
-	if isLiteralExpression(ctx.Child(expr)) {
+	if isLiteralExpression(ctx.Child(expr)) || isUntypedSeries(ctx, value) {
 		fits = atypes.LiteralAssignmentCompatible(
 			ctx.Constraints,
 			target,
@@ -621,7 +625,7 @@ func checkValueType[T antlr.ParserRuleContext](
 			ctx.AST,
 		)
 	} else {
-		fits = assignable(target, value)
+		fits = atypes.Compatible(target, value)
 	}
 	if !fits {
 		ctx.Diagnostics.Add(mismatch())
@@ -629,16 +633,34 @@ func checkValueType[T antlr.ParserRuleContext](
 	return fits
 }
 
-// assignable reports whether value can go into target. Unlike atypes.Compatible, it
-// rejects a series for a scalar and a scalar for a series.
-func assignable(target, value types.Type) bool {
-	return types.StructuralMatch(target.UnwrapChan(), value.UnwrapChan()) &&
-		atypes.Compatible(target, value)
+// sameShape reports whether value and target are both series or both scalars. Unlike
+// atypes.Compatible and a constraint on a literal, it rejects a series for a scalar and
+// a scalar for a series.
+func sameShape(target, value types.Type) bool {
+	return types.StructuralMatch(target.UnwrapChan(), value.UnwrapChan())
 }
 
 func isLiteralExpression(ctx context.Context[parser.IExpressionContext]) bool {
 	primary := parser.GetPrimaryExpression(ctx.AST)
 	return primary != nil && primary.Literal() != nil
+}
+
+// isUntypedSeries reports whether t is a series of untyped numbers, such as the type
+// of `[1] + 1`. The open element of an empty series is not one.
+func isUntypedSeries[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	t types.Type,
+) bool {
+	if t.Kind != types.KindSeries {
+		return false
+	}
+	elem := ctx.Constraints.ApplySubstitutions(*t.Elem)
+	if elem.Kind != types.KindVariable || elem.Constraint == nil {
+		return false
+	}
+	kind := elem.Constraint.Kind
+	return kind == types.KindIntegerConstant || kind == types.KindFloatConstant ||
+		kind == types.KindExactIntegerFloatConstant
 }
 
 // constDefaultValue folds a literal or cast-of-literal initializer into its value,
@@ -1295,19 +1317,13 @@ func typeSource(t types.Type) (string, bool) {
 func analyzeReturnStatement(ctx context.Context[parser.IReturnStatementContext]) {
 	enclosingScope, err := ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
 	if err != nil {
-		enclosingScope, err = ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
-		if err != nil {
-			panic(
-				errors.New("return statement can only be used inside a function body"),
-			)
-		}
+		panic(errors.New("return statement can only be used inside a function body"))
 	}
 	funcName := enclosingScope.Name
 	var expectedReturnType types.Type
 	// A function with named outputs writes them and returns no value.
 	outputs := enclosingScope.Type.Outputs
-	if enclosingScope.Kind == symbol.KindFunction && len(outputs) == 1 &&
-		outputs[0].Name == ir.DefaultOutputParam {
+	if len(outputs) == 1 && outputs[0].Name == ir.DefaultOutputParam {
 		expectedReturnType = outputs[0].Type
 	}
 	returnExpr := ctx.AST.Expression()
@@ -1682,6 +1698,10 @@ func checkSeriesCompoundValue(
 	if exprType.Kind == types.KindSeries {
 		valueType = *exprType.Elem
 	}
+	if !sameShape(elemType, valueType) {
+		addCompoundMismatch(ctx, varScope.Type, exprType)
+		return
+	}
 	if valueType.Kind == types.KindVariable || elemType.Kind == types.KindVariable {
 		if err := atypes.Check(ctx.Constraints, elemType, valueType, ctx.AST,
 			"series compound assignment type compatibility"); err != nil {
@@ -1781,6 +1801,10 @@ func checkCompoundValue(
 	ctx context.Context[parser.IAssignmentContext],
 	varType, exprType types.Type,
 ) {
+	if !sameShape(varType, exprType) {
+		addCompoundMismatch(ctx, varType, exprType)
+		return
+	}
 	if exprType.Kind == types.KindVariable || varType.Kind == types.KindVariable {
 		if err := atypes.Check(
 			ctx.Constraints,
@@ -1793,14 +1817,20 @@ func checkCompoundValue(
 		}
 		return
 	}
-	if assignable(varType, exprType) {
-		return
+	if !atypes.Compatible(varType, exprType) {
+		addCompoundMismatch(ctx, varType, exprType)
 	}
+}
+
+func addCompoundMismatch(
+	ctx context.Context[parser.IAssignmentContext],
+	target, value types.Type,
+) {
 	ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
 		ctx.AST,
 		"type mismatch: cannot use %s in compound assignment to %s",
-		exprType,
-		varType,
+		value,
+		target,
 	))
 }
 

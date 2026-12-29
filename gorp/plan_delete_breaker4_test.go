@@ -253,17 +253,7 @@ var _ = Describe("Planned delete breaker 4", func() {
 	) string {
 		GinkgoHelper()
 		return outcome(ctx, func(tx gorp.Tx) error {
-			effects, err := channels.PlanDelete(ctx, tx, plannedKeys)
-			if err != nil {
-				return err
-			}
-			if err = between(tx); err != nil {
-				return err
-			}
-			return channels.NewDelete().
-				Where(gorp.MatchKeys[uint32, *b2Channel](deleted...)).
-				Planned(effects).
-				Exec(ctx, tx)
+			return planB2Delete(ctx, tx, channels, plannedKeys, deleted, between)
 		})
 	}
 	// same expects the planned delete of channel 1 to end as the fresh delete does.
@@ -306,17 +296,7 @@ var _ = Describe("Planned delete breaker 4", func() {
 	) error {
 		GinkgoHelper()
 		return rolledBack(ctx, func(tx gorp.Tx) error {
-			effects, err := channels.PlanDelete(ctx, tx, plannedKeys)
-			if err != nil {
-				return err
-			}
-			if err = between(tx); err != nil {
-				return err
-			}
-			return channels.NewDelete().
-				Where(gorp.MatchKeys[uint32, *b2Channel](deleted...)).
-				Planned(effects).
-				Exec(ctx, tx)
+			return planB2Delete(ctx, tx, channels, plannedKeys, deleted, between)
 		})
 	}
 	create := func(ctx SpecContext, entries ...any) {

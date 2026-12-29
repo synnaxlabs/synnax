@@ -11,7 +11,7 @@ import "@/feature/mqtt/task/EntryLabel.css";
 
 import type { channel, icd } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
@@ -71,15 +71,15 @@ const Label = ({ type, kind, identity }: LabelProps) => {
 
 const PlainLabel = ({ path }: { path: deep.Path<PlainEntry> }) => {
   const formats = ICD.useFormats();
-  const icdKey = PForm.useFieldValue(path.icd);
-  const read = PForm.useFieldValue(deep.present(path.messages)[0].message, {
+  const icdKey = Form.useFieldValue(path.icd);
+  const read = Form.useFieldValue(deep.present(path.messages)[0].message, {
     optional: true,
   });
-  const written = PForm.useFieldValue(deep.present(path.message).message, {
+  const written = Form.useFieldValue(deep.present(path.message).message, {
     optional: true,
   });
   // A topic with no message yet reads JSON.
-  const format = PForm.useFieldValue(
+  const format = Form.useFieldValue(
     PICD.formPath.messages[read ?? written ?? ""].payload.format,
     { optional: true, ctx: formats.get(icdKey) },
   );
@@ -87,16 +87,16 @@ const PlainLabel = ({ path }: { path: deep.Path<PlainEntry> }) => {
     <Label
       type="plain"
       kind={ICD.FORMAT_KINDS[format ?? "json"]}
-      identity={PForm.useFieldValue(path.topic)}
+      identity={Form.useFieldValue(path.topic)}
     />
   );
 };
 
 const SparkplugLabel = ({ path }: { path: deep.Path<SparkplugEntry> }) => {
-  const group = PForm.useFieldValue(path.group);
-  const edgeNode = PForm.useFieldValue(path.edgeNode);
-  const device = PForm.useFieldValue(path.device);
-  const tag = PForm.useFieldValue(path.tag);
+  const group = Form.useFieldValue(path.group);
+  const edgeNode = Form.useFieldValue(path.edgeNode);
+  const device = Form.useFieldValue(path.device);
+  const tag = Form.useFieldValue(path.tag);
   const identity =
     tag === ""
       ? ""
@@ -109,7 +109,7 @@ const SparkplugLabel = ({ path }: { path: deep.Path<SparkplugEntry> }) => {
  * or the full tag path of a Sparkplug B entry.
  */
 export const EntryLabel = ({ path }: EntryLabelProps) => {
-  const type = PForm.useFieldValue(deep.widen(path).type);
+  const type = Form.useFieldValue(deep.widen(path).type);
   return type === "plain" ? (
     <PlainLabel path={deep.variant(path, "type", "plain")} />
   ) : (
@@ -119,9 +119,9 @@ export const EntryLabel = ({ path }: EntryLabelProps) => {
 
 /** Marks a plain entry whose message has a problem. */
 const PlainMark = ({ path }: { path: deep.Path<PlainEntry> }) => {
-  const icdKey = PForm.useFieldValue(path.icd);
-  const read = PForm.useFieldValue(deep.present(path.messages), { optional: true });
-  const written = PForm.useFieldValue(deep.present(path.message).message, {
+  const icdKey = Form.useFieldValue(path.icd);
+  const read = Form.useFieldValue(deep.present(path.messages), { optional: true });
+  const written = Form.useFieldValue(deep.present(path.message).message, {
     optional: true,
   });
   if (read != null && read.length > 0)
@@ -150,8 +150,8 @@ export interface EntryItemProps extends Tree.ItemRenderProps<string> {
 /** An entry in the tree of a task, with its channel when it is a Sparkplug B tag. */
 export const EntryItem = ({ path, channel, ...props }: EntryItemProps) => {
   const wide = deep.widen(path);
-  const type = PForm.useFieldValue(wide.type, { optional: true });
-  const disabled = PForm.useFieldValue(wide.disabled, { optional: true }) === true;
+  const type = Form.useFieldValue(wide.type, { optional: true });
+  const disabled = Form.useFieldValue(wide.disabled, { optional: true }) === true;
   if (type == null) return null;
   return (
     <Task.Views.TreeGroupItem

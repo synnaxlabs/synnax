@@ -10,6 +10,7 @@
 import {
   type Aggregation,
   DataType,
+  POINTS_PER_GROUP,
   Series,
   TimeRange,
   TimeSpan,
@@ -91,7 +92,7 @@ export class Spans {
 
   /** The points that one span with samples gives. */
   get pointsPerSpan(): number {
-    return this.props.aggregation === "min_max" ? 2 : 1;
+    return POINTS_PER_GROUP[this.props.aggregation];
   }
 
   /** The time just after the newest sample, or null with no samples. */

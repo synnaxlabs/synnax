@@ -33,6 +33,7 @@ DELETE_CHANNEL = "sy_rtsp_camera_delete"
 
 class _CreateRequest(BaseModel):
     cameras: list[Camera]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -48,22 +49,29 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, cameras: Camera) -> Camera: ...
+    def create(self, cameras: Camera, *, rename_if_taken: bool = ...) -> Camera: ...
 
     @overload
-    def create(self, cameras: list[Camera]) -> list[Camera]: ...
+    def create(
+        self, cameras: list[Camera], *, rename_if_taken: bool = ...
+    ) -> list[Camera]: ...
 
-    def create(self, cameras: Camera | list[Camera]) -> Camera | list[Camera]:
+    def create(
+        self, cameras: Camera | list[Camera], *, rename_if_taken: bool = False
+    ) -> Camera | list[Camera]:
         """Creates RTSP cameras. Use ``dispatch`` to edit a camera that exists.
 
         :param cameras: The camera to create, or a list of cameras.
+        :param rename_if_taken: Whether a camera whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created camera, or the list of created cameras.
         :raises ValidationError: If a camera is invalid, its key exists, or it names a
             rack, secret, or certificate that does not exist.
         """
         res = self._client.send(
             "/rtsp/camera/create",
-            _CreateRequest(cameras=normalize(cameras)),
+            _CreateRequest(cameras=normalize(cameras), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.cameras[0] if isinstance(cameras, Camera) else res.cameras

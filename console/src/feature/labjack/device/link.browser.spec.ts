@@ -22,13 +22,13 @@ describe("LabJack.Device.useLink", () => {
     const rack = await client.racks.create({ name: uniqueName("labjack_rack") });
     const dev = await client.labjack.devices.create({
       rack: rack.key,
-      name: "Test stand T7",
+      name: uniqueName("Test stand T7"),
       serial: Math.floor(Math.random() * 400_000) * 10_000 + 3,
       connection: "LJM_ctUSB",
       model: "t7",
       ports: { model: "t7" },
     });
     await renderLinkedModal(LabJack.Device.useLink, client, dev.key);
-    expect(await screen.findByDisplayValue("Test stand T7")).toBeTruthy();
+    expect(await screen.findByDisplayValue(dev.name)).toBeTruthy();
   });
 });

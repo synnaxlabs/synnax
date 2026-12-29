@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -354,7 +355,7 @@ func deadSegment(segment uint64, key uint32, sequence uint64) types.GomegaMatche
 func deleteRange(s *state.State, t *log.Tombstone) {
 	GinkgoHelper()
 	start, end := telem.TimeStamp(t.Start), telem.TimeStamp(t.End)
-	d := MustSucceed(s.BeginDelete([]uint32{t.Key}, s.Drops(), start, end))
+	d := MustSucceed(beginDelete(s, []uint32{t.Key}, s.Drops(), start, end))
 	Expect(d.Log([]*log.Tombstone{t})).To(Succeed())
 }
 
@@ -403,4 +404,75 @@ func preloadOf(
 		}
 		return pre, nil
 	}
+}
+
+// logSize is the size of the log files of a state that runLogged runs.
+const logSize = 8 * log.DeleteReserve
+
+// runLogged runs a state with no data over log 1 of fs, a prepared file that takes the
+// entries of the state. prepare makes each next log file. stop stops both, and expects
+// that neither they nor the hooks of the log failed. The end of the spec calls it too.
+func runLogged(
+	fs xfs.FS,
+	prepare func(next uint64) error,
+) (s *state.State, l *log.Log, stop func()) {
+	GinkgoHelper()
+	var (
+		mu     sync.Mutex
+		failed error
+		add    = func(err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			failed = errors.Join(failed, err)
+		}
+		wg sync.WaitGroup
+		// The state stops after the log, so the entries that the log writes as it stops
+		// reach the state.
+		logDone = make(chan struct{})
+		cfg     = config(&appended{})
+	)
+	cfg.After = logDone
+	cfg.Append = func(e *log.Entry) { l.Append(e) }
+	cfg.OnHead = func(uint64, *state.Snapshot) {}
+	s = MustSucceed(state.Open(cfg, head(1, 1)))
+	l = MustSucceed(log.Start(log.Config{
+		FS:       fs,
+		Executor: cfg.Executor,
+		OnDurable: func(seq uint64, records []log.Record) {
+			add(s.Durable(seq, records))
+		},
+		OnRefused: func(records []log.Record, err error) {
+			add(s.Refused(records, err))
+		},
+		Prepare: func(next uint64) {
+			go func() { l.Prepared(next, prepare(next)) }()
+		},
+		OnSwitched: func(g uint64) { add(s.Switch(g)) },
+		DB:         7,
+		Generation: 1,
+		Sequence:   1,
+	}))
+	ctx, cancel := context.WithCancel(context.Background())
+	wg.Go(func() { add(s.Run(ctx)) })
+	wg.Go(func() {
+		add(l.Run(ctx))
+		close(logDone)
+	})
+	stop = sync.OnceFunc(func() {
+		GinkgoHelper()
+		cancel()
+		wg.Wait()
+		mu.Lock()
+		defer mu.Unlock()
+		Expect(failed).ToNot(HaveOccurred())
+	})
+	DeferCleanup(stop)
+	return s, l, stop
+}
+
+// appendTo appends an entry of r to l.
+func appendTo(l *log.Log, r log.Record) log.Ack {
+	var e log.Entry
+	e.Add(r)
+	return l.Append(&e)
 }

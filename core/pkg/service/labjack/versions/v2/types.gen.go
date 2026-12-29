@@ -92,7 +92,7 @@ type BaseReadChannel struct {
 	Name string `json:"name" msgpack:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// Channel is the Synnax channel that raw samples are written to.
+	// Channel is the Synnax channel that samples are written to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Port is the physical port the channel reads from (e.g. 'AIN0', 'DIO4').
 	Port string `json:"port" msgpack:"port"`

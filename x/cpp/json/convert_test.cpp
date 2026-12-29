@@ -205,6 +205,14 @@ TEST(ToSampleValue, NumberToFloat32OverflowError) {
     );
 }
 
+/// @brief it should convert a number past the largest float32 that rounds to it.
+TEST(ToSampleValue, NumberToRoundedFloat32Max) {
+    const auto sv = ASSERT_NIL_P(
+        x::json::to_sample_value(json(3.4028235e38), x::telem::FLOAT32_T)
+    );
+    ASSERT_EQ(std::get<float>(sv), std::numeric_limits<float>::max());
+}
+
 TEST(ToSampleValue, StringToFloat32OverflowError) {
     ASSERT_OCCURRED_AS_P(
         x::json::to_sample_value(json("-1e39"), x::telem::FLOAT32_T),

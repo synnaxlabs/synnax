@@ -155,18 +155,17 @@ var _ = Describe("Block cache", func() {
 			values[i] = int64(i)
 		}
 		keys := []cesium.ChannelKey{idx, data}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
-			Start:    stamps[0],
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeries(stamps),
-			telem.NewSeries(values),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		Expect(commitOn(
+			ctx,
+			db,
+			idx,
+			stamps[0],
+			testutil.Types(withIndex(idx, data, telem.Int64T)...),
+			telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeries(stamps),
+				telem.NewSeries(values),
+			}),
+		)).To(Succeed())
 		tr := telem.TimeRange{Start: stamps[40_000], End: stamps[60_000]}
 		read := func() {
 			GinkgoHelper()

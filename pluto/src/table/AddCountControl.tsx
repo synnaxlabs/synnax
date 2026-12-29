@@ -45,7 +45,7 @@ export const AddCountControl = ({
       />
       <Button.Button
         size="tiny"
-        variant="filled"
+        variant="outlined"
         onClick={() => {
           onAdd(count);
           setCount(1);

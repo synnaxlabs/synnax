@@ -11,6 +11,7 @@ import "@/schematic/node/common/grid/grid.css";
 
 import type { schematic } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { context } from "@synnaxlabs/lyra/context";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
@@ -67,6 +68,12 @@ type ItemElement = ReactElement<ElementProps>;
 export interface ItemProps extends Places.Placeable {
   children: ItemElement;
 }
+
+/** Whether a selected symbol shows its edit controls: resize, rotate, and lock. */
+export const [ControlsContext, useControlsContext] = context.create<boolean>({
+  defaultValue: true,
+  displayName: "Schematic.Node.Grid.ControlsContext",
+});
 
 const TAG = Symbol.for("pluto.grid.item");
 
@@ -654,7 +661,8 @@ export const Grid: FC<GridProps> = ({
   const locked = useNodesStore((s) => s.nodeLookup.get(nodeKey)?.draggable === false);
   const handleRotate = () =>
     onRotate?.({ orientation: location.rotate(orientation, "clockwise") });
-  const controls = editable && !locked && onResize != null && (
+  const adjustable = useControlsContext() && editable && !locked;
+  const controls = adjustable && onResize != null && (
     <ResizeControls
       keepAspectRatio={keepAspectRatio}
       resizeHandles={resizeHandles}
@@ -692,7 +700,7 @@ export const Grid: FC<GridProps> = ({
         />
       ))}
       {hints != null && <Hints {...hints} />}
-      {editable && !locked && allowRotate && (
+      {adjustable && allowRotate && (
         <Button.Button
           className={CSS.BE("grid", "rotate")}
           style={style}

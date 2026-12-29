@@ -1430,25 +1430,6 @@ var _ = Describe("Claims over parts", func() {
 			To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3)))
 	})
 
-	It("Should check the clock that a writer of data takes against the records that "+
-		"parts hold", func(ctx SpecContext) {
-		takeClock := func() error {
-			GinkgoHelper()
-			w := MustSucceed(openAt(ctx, telem.SecondTS, 3))
-			_, _, err := w.Write(ctx, telem.MultiFrame(
-				[]cesium.ChannelKey{1, 3},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(2),
-					telem.NewSeriesV[int64](1),
-				},
-			), nil)
-			return errors.Join(err, w.Close(ctx))
-		}
-		Expect(takeClock()).To(MatchError(place.ErrCorrupt))
-		restore()
-		Expect(takeClock()).To(refusal)
-	})
-
 	DescribeTable(
 		"Should check the commits of a writer that waited for a close against the "+
 			"stored data of a part that fails to read",
@@ -1495,6 +1476,15 @@ var _ = Describe("Claims over parts", func() {
 			}
 		}
 
+		// expectRefused asserts that key is refused until its delete ends.
+		expectRefused := func(key cesium.ChannelKey) {
+			GinkgoHelper()
+			Expect(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{key},
+			})).Error().To(MatchError(cesium.ErrChannelNotFound))
+		}
+
 		It(
 			"Should remove a clock with the data channels that a part holds on it",
 			func() {
@@ -1538,6 +1528,7 @@ var _ = Describe("Claims over parts", func() {
 					beMarked(cesium.ErrRemoveFailed),
 				)))
 				Expect(removed(2)()).To(BeFalse())
+				expectRefused(2)
 				restore()
 				Expect(db.Delete([]cesium.ChannelKey{2})).To(Succeed())
 				Eventually(removed(2)).Should(BeTrue())
@@ -1554,6 +1545,7 @@ var _ = Describe("Claims over parts", func() {
 					beMarked(cesium.ErrRemoveFailed),
 				)))
 				Expect(removed(4)()).To(BeFalse())
+				expectRefused(4)
 				restore()
 				Expect(db.Delete([]cesium.ChannelKey{4})).To(Succeed())
 				Eventually(removed(4)).Should(BeTrue())

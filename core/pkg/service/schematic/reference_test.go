@@ -53,9 +53,9 @@ var _ = Describe("Color references", func() {
 				Project: &proj.Key,
 				Name:    "colored",
 				Nodes: []schematic.Node{
-					configured(node("a", 0, 0), box),
-					configured(node("b", 0, 0), scale),
-					configured(node("c", 0, 0), valve),
+					configured(node("a"), box),
+					configured(node("b"), scale),
+					configured(node("c"), valve),
 				},
 				Edges: []schematic.Edge{e},
 			}

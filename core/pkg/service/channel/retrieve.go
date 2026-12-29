@@ -12,6 +12,7 @@ package channel
 import (
 	"slices"
 	"sync/atomic"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -23,56 +24,65 @@ import (
 type Retrieve struct {
 	gorp    gorp.Retrieve[Key, *Channel]
 	indexes indexes
-	// folders is shared by each copy of the Retrieve, so a filter that Where added
-	// reads the folders that AllowFolders allows when the query runs.
-	folders *folderAccess
-	// builtin holds the filters of MatchBuiltin.
-	builtin *builtinFilters
+	// access is shared by each copy of the Retrieve, so a filter that Where added reads
+	// what Allow and InUnit set when the query runs.
+	access  *access
 	filters *queryFilters
 	// groups walks the groups under the groups of MatchWithin.
 	groups *group.Service
+	// devices finds the channels of MatchDevices. It is nil when the Service has none.
+	devices DeviceChannelsFunc
 	// host is the node that leases each channel that is not free.
 	host node.Key
 }
 
-type queryFilters struct {
-	calculated calculatedFilters
-	used       usedFilters
-}
+// filterPair holds a filter and its opposite. A Service builds each pair once, so that
+// a request allocates none.
+type filterPair struct{ in, out gorp.Filter[Key, *Channel] }
 
-// folderAccess holds the folders that a path can pass.
-type folderAccess struct {
-	// allowed reports whether a path can pass the folder with an ID, or is nil when a
-	// path can pass any folder.
+// queryFilters holds the filters of MatchBuiltin, MatchCalculated, and MatchUsed.
+type queryFilters struct{ builtin, calculated, used filterPair }
+
+// access holds the records that a filter can read, and where a path starts.
+type access struct {
+	// allowed reports whether a filter can read the folder or the device with an ID, or
+	// is nil when it can read any.
 	allowed func(resource.ID) bool
+	// unit is the project of InUnit, or nil when a path starts in every unit.
+	unit *uuid.UUID
 }
 
-// AllowFolders makes a path that MatchPaths matches pass only folders that allowed
-// accepts, and MatchWithin walk only those folders, whether it comes before or after
-// Where.
-func (r Retrieve) AllowFolders(allowed func(resource.ID) bool) Retrieve {
-	r.folders.allowed = allowed
+// Allow limits what the filters read to the records that allowed accepts: a path that
+// MatchPaths matches passes only those folders, MatchWithin walks only those folders,
+// and MatchDevices matches the channels of only those devices. It applies whether it
+// comes before or after Where.
+func (r Retrieve) Allow(allowed func(resource.ID) bool) Retrieve {
+	r.access.allowed = allowed
 	return r
 }
 
-// builtinFilters holds the filters of MatchBuiltin for one Service. The Service builds
-// them once, so that a request allocates none.
-type builtinFilters struct{ in, out gorp.Filter[Key, *Channel] }
-
-func newBuiltinFilters(builtins *atomic.Pointer[builtinSet]) builtinFilters {
-	return builtinFilters{
-		in: gorp.Match(func(_ gorp.Context, ch *Channel) (bool, error) {
-			return builtins.Load().contains(ch.Key()), nil
-		}),
-		out: gorp.Match(func(_ gorp.Context, ch *Channel) (bool, error) {
-			return !builtins.Load().contains(ch.Key()), nil
-		}),
-	}
+// InUnit makes MatchPaths read each path as a record of project reads it: from the top
+// of project and of the Core-wide part, or of the Core-wide part alone when project is
+// zero. Without InUnit, MatchPaths reads each path from the top of the Core-wide part
+// and of every project, so one path can match a channel in each of several projects. It
+// applies whether it comes before or after Where.
+func (r Retrieve) InUnit(project uuid.UUID) Retrieve {
+	r.access.unit = &project
+	return r
 }
 
-func matchBuiltin(r Retrieve) gorp.Filter[Key, *Channel] { return r.builtin.in }
+func newBuiltinFilters(builtins *atomic.Pointer[builtinSet]) filterPair {
+	in := gorp.Match(func(_ gorp.Context, ch *Channel) (bool, error) {
+		return builtins.Load().contains(ch.Key()), nil
+	})
+	return filterPair{in: in, out: gorp.Not(in)}
+}
 
-func matchNotBuiltin(r Retrieve) gorp.Filter[Key, *Channel] { return r.builtin.out }
+func matchBuiltin(r Retrieve) gorp.Filter[Key, *Channel] { return r.filters.builtin.in }
+
+func matchNotBuiltin(r Retrieve) gorp.Filter[Key, *Channel] {
+	return r.filters.builtin.out
+}
 
 // MatchBuiltin returns a filter for the built-in channels when builtin is true, or for
 // every other channel when it is false.

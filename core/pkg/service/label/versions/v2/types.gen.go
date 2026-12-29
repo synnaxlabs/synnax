@@ -12,7 +12,7 @@
 package v2
 
 import (
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/label/versions/v1"
 	"github.com/synnaxlabs/x/validate"
 )

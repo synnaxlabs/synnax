@@ -207,6 +207,13 @@ struct MissingRun {
     [[nodiscard]] bool writes(std::uint32_t channel) const;
 };
 
+/// @brief the time range to read of each channel.
+using ChannelBounds = std::map<std::uint32_t, x::telem::TimeRange>;
+
+/// @brief the times that the Core stores on each channel, in order. A channel with none
+/// may be absent.
+using StoredTimes = std::map<std::uint32_t, std::vector<x::telem::Timestamp>>;
+
 /// @brief the times that the Core stores on the channels of a set of frames.
 class HeldTimes {
     /// @brief each distinct list of stored times. The channels of a time group most
@@ -217,14 +224,14 @@ class HeldTimes {
 
 public:
     /// @param frames the times of each frame, from frame_times.
-    /// @param read reads the times that the Core stores on a channel within bounds, in
-    /// order. Called at most once for each channel.
+    /// @param read reads the times that the Core stores on each channel of bounds,
+    /// within its range. Called once with every channel, as each call costs round
+    /// trips, and not at all when no frame has a time.
     /// @returns the stored times over the span of frames, or the first error of read.
     static std::pair<HeldTimes, x::errors::Error> read(
         const std::vector<std::vector<ChannelTime>> &frames,
-        const std::function<std::pair<
-            std::vector<x::telem::Timestamp>,
-            x::errors::Error>(std::uint32_t channel, x::telem::TimeRange bounds)> &read
+        const std::function<
+            std::pair<StoredTimes, x::errors::Error>(const ChannelBounds &bounds)> &read
     );
 
     /// @returns ALL when the Core stores the first and last times of the frame on each
@@ -456,6 +463,19 @@ public:
 class Spool {
     friend class Writer;
     friend class Reader;
+    /// @brief what the spool knows of a closed segment.
+    struct Segment {
+        /// @brief the byte size of the segment file.
+        std::uint64_t size = 0;
+        /// @brief true while segments() leaves the segment out, until share.
+        bool held = false;
+        /// @brief true once cut_count has the cut bytes of the segment.
+        bool cut = false;
+        /// @brief the offset of Reader::mark_sent.
+        std::optional<std::uint64_t> sent;
+        /// @brief the number of open readers that keep a claim off the segment.
+        std::size_t readers = 0;
+    };
     Config cfg;
     std::unique_ptr<x::fs::Lock> lock;
     /// @brief guards the read offset files, so a commit cannot write the offset of a
@@ -472,18 +492,10 @@ class Spool {
     /// @brief the bytes reserved since the last check of the free space.
     std::uint64_t unchecked = 0;
     std::uint64_t next_key = 0;
-    /// @brief the byte size of each closed segment, by key.
-    std::map<std::uint64_t, std::uint64_t> closed;
-    /// @brief the closed segments that segments() leaves out until share.
-    std::set<std::uint64_t> held;
+    /// @brief each closed segment, by key. A reader can outlive its segment here.
+    std::map<std::uint64_t, Segment> closed;
     std::atomic<std::uint64_t> refused_count = 0;
     std::atomic<std::uint64_t> cut_count = 0;
-    /// @brief the keys of the segments whose cut bytes are in cut_count.
-    std::set<std::uint64_t> cut_segments;
-    /// @brief the offset of Reader::mark_sent of each segment.
-    std::map<std::uint64_t, std::uint64_t> sent;
-    /// @brief the number of open readers of each segment.
-    std::map<std::uint64_t, std::size_t> readers;
     std::vector<BadSegment> bad;
     Order segment_order;
 
@@ -508,16 +520,20 @@ class Spool {
     [[nodiscard]] bool has_file(std::uint64_t key) const;
     x::errors::Error remove_files(std::uint64_t key);
     x::errors::Error recover(const std::filesystem::path &path);
+    /// @returns the closed segment, or nullptr when the spool does not list it.
+    /// Requires mu.
+    Segment *find(std::uint64_t key);
+    /// @brief drops a segment from closed, which must list it. Requires offset_mu, so
+    /// open_reader never loses the segment that it opens, and mu.
     void forget(std::uint64_t key);
-    /// @brief forget for a caller that holds mu.
-    void forget_locked(std::uint64_t key);
-    /// @param key the closed segment to forget in the same lock that lists the segment
-    /// in bad_segments(), so no caller sees it in both.
-    x::errors::Error set_aside_files(
+    /// @brief renames a segment file that failed its checks for cause, and its read
+    /// offset.
+    /// @returns the renamed segment, also when a step after its rename fails.
+    [[nodiscard]] std::pair<std::optional<BadSegment>, x::errors::Error>
+    set_aside_files(
         const std::filesystem::path &segment,
-        const x::errors::Error &cause,
-        std::optional<std::uint64_t> key = std::nullopt
-    );
+        const x::errors::Error &cause
+    ) const;
     [[nodiscard]] x::errors::Error remove_temp_files() const;
     [[nodiscard]] x::errors::Error remove_orphan_offsets() const;
     /// @brief marks each channel of the closed segment key for the drainer at the time

@@ -10,10 +10,10 @@
 import { icd } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import { deep, http, uuid } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -66,12 +66,12 @@ export interface HTTPRequestFieldsProps {
 export const HTTPRequestFields = ({
   message,
 }: HTTPRequestFieldsProps): ReactElement | null => {
-  const { set, mode } = PForm.useContext();
-  const path = deep.present(PICD.formPath.messages[message].http);
-  const request = PForm.useFieldValue(PICD.formPath.messages[message].http, {
+  const { set, mode } = Form.useContext();
+  const path = deep.present(ICD.formPath.messages[message].http);
+  const request = Form.useFieldValue(ICD.formPath.messages[message].http, {
     optional: true,
   });
-  const statuses = PForm.useStatuses(path.parameters);
+  const statuses = Form.useStatuses(path.parameters);
   if (request == null) return null;
   const { parameters } = request;
   const handleChange = (rows: Input.TableCell[][]) =>
@@ -99,7 +99,7 @@ export const HTTPRequestFields = ({
   return (
     <>
       <Flex.Box x>
-        <PForm.Field<http.Method> path={path.method} label="Method">
+        <Form.Field<http.Method> path={path.method} label="Method">
           {({ value, onChange }) => (
             <Select.Simple<http.Method>
               resourceName="method"
@@ -114,11 +114,11 @@ export const HTTPRequestFields = ({
               ))}
             </Select.Simple>
           )}
-        </PForm.Field>
-        <PForm.TextField path={path.path} label="Path" inputProps={PATH_INPUT_PROPS} />
-        <PForm.Field<boolean> path={path.idempotent} label="Idempotent">
+        </Form.Field>
+        <Form.TextField path={path.path} label="Path" inputProps={PATH_INPUT_PROPS} />
+        <Form.Field<boolean> path={path.idempotent} label="Idempotent">
           {renderCheckbox}
-        </PForm.Field>
+        </Form.Field>
       </Flex.Box>
       <Input.Item label="Parameters" padHelpText={false}>
         <Input.Table

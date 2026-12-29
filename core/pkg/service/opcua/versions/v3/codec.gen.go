@@ -14,6 +14,7 @@ package v3
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	server "github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions/v0"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
@@ -28,6 +29,20 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 	w.String(string(rc.DataType))
 	w.Uint32(uint32(rc.Channel))
 	w.String(rc.Field)
+	if rc.Scale != nil {
+		w.Bool(true)
+		w.Write((*rc.Scale)[:])
+	} else {
+		w.Bool(false)
+	}
+	if rc.Raw != nil {
+		w.Bool(true)
+		if err := rc.Raw.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -65,6 +80,32 @@ func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
 	}
 	if rc.Field, err = r.String(); err != nil {
 		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv scale.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			rc.Scale = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv scale.RawReadings
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			rc.Raw = &hv
+		}
 	}
 	return nil
 }

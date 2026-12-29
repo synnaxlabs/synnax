@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/x/compare"
 )
 
@@ -37,11 +38,13 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name    *gorp.SortedIndex[Key, *Video, string]
-	channel *gorp.KeyReference[Key, *Video, channel.Key]
-	group   *gorp.KeyReference[Key, *Video, group.Key]
-	project *gorp.KeyReference[Key, *Video, project.Key]
-	search  *gorp.SearchIndex[Key, *Video]
+	name     *gorp.SortedIndex[Key, *Video, string]
+	channel  *gorp.KeyReference[Key, *Video, channel.Key]
+	rangeVal *gorp.KeyReference[Key, *Video, ranger.Key]
+	group    *gorp.KeyReference[Key, *Video, group.Key]
+	project  *gorp.KeyReference[Key, *Video, project.Key]
+	search   *gorp.SearchIndex[Key, *Video]
+	sibling  *gorp.UniqueIndex[Key, *Video, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -80,6 +83,32 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		rangeVal: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Video, ranger.Key]{
+			Name:     "range",
+			Table:    "range",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Targets: func(e *Video) []ranger.Key {
+				if e.Range == nil {
+					return nil
+				}
+				return []ranger.Key{*e.Range}
+			},
+			Detach: func(e *Video, _ ranger.Key) { e.Range = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Video,
+				to map[ranger.Key]ranger.Key,
+			) error {
+				if e.Range != nil {
+					if t, ok := to[*e.Range]; ok {
+						*e.Range = t
+					}
+				}
+				return nil
+			},
+		}),
 		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Video, group.Key]{
 			Name:     "group",
 			Table:    "group",
@@ -111,6 +140,7 @@ func newIndexes() indexes {
 			Table:    "project",
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
+			Owner:    true,
 			Targets: func(e *Video) []project.Key {
 				if e.Project == nil {
 					return nil
@@ -137,6 +167,32 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Video records.
+func siblingOf(e *Video) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Group != nil {
+		s.Parent = *e.Group
+	}
+	if e.Group == nil && e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Video],
+) group.NamedTable[Key, *Video] {
+	return group.NamedTable[Key, *Video]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Video, name string) { e.Name = name },
 	}
 }
 
@@ -146,6 +202,7 @@ func (i indexes) all() []gorp.Index[Key, *Video] {
 	return []gorp.Index[Key, *Video]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 
@@ -154,6 +211,7 @@ func (i indexes) all() []gorp.Index[Key, *Video] {
 func (i indexes) references() []gorp.Reference[Key, *Video] {
 	return []gorp.Reference[Key, *Video]{
 		i.channel,
+		i.rangeVal,
 		i.group,
 		i.project,
 	}
@@ -264,6 +322,23 @@ func MatchChannels(vals ...channel.Key) Filter {
 func MatchHasChannel(has bool) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Video] {
 		return r.indexes.channel.FilterHolding(has)
+	}
+}
+
+// MatchRanges returns a filter for videos
+// whose Range matches any of the provided
+// values.
+func MatchRanges(vals ...ranger.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Video] {
+		return r.indexes.rangeVal.Filter(vals...)
+	}
+}
+
+// MatchHasRange returns a filter for videos whose
+// Range holds a target when has is true, and holds none when has is false.
+func MatchHasRange(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Video] {
+		return r.indexes.rangeVal.FilterHolding(has)
 	}
 }
 

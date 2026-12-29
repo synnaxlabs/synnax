@@ -1695,18 +1695,10 @@ func AIChannelTypeToPB(v device.AIChannelType) (AIChannelType, error) {
 		return AIChannelType_AI_CHANNEL_TYPE_AI_BRIDGE, nil
 	case device.AIChannelTypeAICurrent:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT, nil
-	case device.AIChannelTypeAIForceBridgeTable:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE, nil
-	case device.AIChannelTypeAIForceBridgeTwoPointLin:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN, nil
 	case device.AIChannelTypeAIForceIEPE:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_IEPE, nil
 	case device.AIChannelTypeAIMicrophone:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_MICROPHONE, nil
-	case device.AIChannelTypeAIPressureBridgeTable:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE, nil
-	case device.AIChannelTypeAIPressureBridgeTwoPointLin:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN, nil
 	case device.AIChannelTypeAIResistance:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_RESISTANCE, nil
 	case device.AIChannelTypeAIRTD:
@@ -1717,10 +1709,6 @@ func AIChannelTypeToPB(v device.AIChannelType) (AIChannelType, error) {
 		return AIChannelType_AI_CHANNEL_TYPE_AI_TEMP_BUILTIN, nil
 	case device.AIChannelTypeAIThermocouple:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_THERMOCOUPLE, nil
-	case device.AIChannelTypeAITorqueBridgeTable:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE, nil
-	case device.AIChannelTypeAITorqueBridgeTwoPointLin:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN, nil
 	case device.AIChannelTypeAIVelocityIEPE:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_VELOCITY_IEPE, nil
 	case device.AIChannelTypeAIAccel4WireDCVoltage:
@@ -1731,18 +1719,12 @@ func AIChannelTypeToPB(v device.AIChannelType) (AIChannelType, error) {
 		return AIChannelType_AI_CHANNEL_TYPE_AI_CHARGE, nil
 	case device.AIChannelTypeAICurrentRMS:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT_RMS, nil
-	case device.AIChannelTypeAIForceBridgePolynomial:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL, nil
 	case device.AIChannelTypeAIFreqVoltage:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE, nil
-	case device.AIChannelTypeAIPressureBridgePolynomial:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL, nil
 	case device.AIChannelTypeAIThermistorIEx:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_IEX, nil
 	case device.AIChannelTypeAIThermistorVEx:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_VEX, nil
-	case device.AIChannelTypeAITorqueBridgePolynomial:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL, nil
 	case device.AIChannelTypeAIVoltageRMS:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_RMS, nil
 	case device.AIChannelTypeAIVoltageWithExcit:
@@ -1763,18 +1745,10 @@ func AIChannelTypeFromPB(v AIChannelType) (device.AIChannelType, error) {
 		return device.AIChannelTypeAIBridge, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT:
 		return device.AIChannelTypeAICurrent, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE:
-		return device.AIChannelTypeAIForceBridgeTable, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN:
-		return device.AIChannelTypeAIForceBridgeTwoPointLin, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_IEPE:
 		return device.AIChannelTypeAIForceIEPE, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_MICROPHONE:
 		return device.AIChannelTypeAIMicrophone, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE:
-		return device.AIChannelTypeAIPressureBridgeTable, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN:
-		return device.AIChannelTypeAIPressureBridgeTwoPointLin, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_RESISTANCE:
 		return device.AIChannelTypeAIResistance, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_RTD:
@@ -1785,10 +1759,6 @@ func AIChannelTypeFromPB(v AIChannelType) (device.AIChannelType, error) {
 		return device.AIChannelTypeAITempBuiltin, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_THERMOCOUPLE:
 		return device.AIChannelTypeAIThermocouple, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE:
-		return device.AIChannelTypeAITorqueBridgeTable, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN:
-		return device.AIChannelTypeAITorqueBridgeTwoPointLin, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_VELOCITY_IEPE:
 		return device.AIChannelTypeAIVelocityIEPE, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE:
@@ -1799,18 +1769,12 @@ func AIChannelTypeFromPB(v AIChannelType) (device.AIChannelType, error) {
 		return device.AIChannelTypeAICharge, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT_RMS:
 		return device.AIChannelTypeAICurrentRMS, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL:
-		return device.AIChannelTypeAIForceBridgePolynomial, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE:
 		return device.AIChannelTypeAIFreqVoltage, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL:
-		return device.AIChannelTypeAIPressureBridgePolynomial, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_IEX:
 		return device.AIChannelTypeAIThermistorIEx, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_VEX:
 		return device.AIChannelTypeAIThermistorVEx, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL:
-		return device.AIChannelTypeAITorqueBridgePolynomial, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_RMS:
 		return device.AIChannelTypeAIVoltageRMS, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT:

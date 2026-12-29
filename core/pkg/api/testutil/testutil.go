@@ -140,19 +140,19 @@ func NewGrant(db *gorp.DB, svc *service.Layer) GrantFunc {
 	}
 }
 
-// CreateProjectGroup creates a project named name and a group of the same name in it.
+// CreateProjectGroup creates a project with a name of its own, and a group of the same
+// name in it.
 func CreateProjectGroup(
 	ctx context.Context,
 	db *gorp.DB,
 	svc *service.Layer,
-	name string,
 ) (project.Project, group.Group) {
 	ginkgo.GinkgoHelper()
-	p := project.Project{Name: name}
+	p := project.Project{Name: uuid.New().String()}
 	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Project.NewWriter(tx).Create(ctx, &p)
 	})).To(gomega.Succeed())
-	g := group.Group{Name: name, Parent: new(p.ResourceID())}
+	g := group.Group{Name: p.Name, Parent: new(p.ResourceID())}
 	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Group.NewWriter(tx).Create(ctx, &g)
 	})).To(gomega.Succeed())

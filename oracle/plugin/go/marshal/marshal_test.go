@@ -1962,6 +1962,16 @@ var _ = Describe("Receiver Names", func() {
 			"type OrderedReadChain struct{ Children []OrderedReadChain }",
 		),
 		Entry(
+			"a Go keyword",
+			"GraphOverlay struct { name string }",
+			"type GraphOverlay struct{ Name string }",
+		),
+		Entry(
+			"a Go builtin",
+			"LabelEntryName struct { labels string[] }",
+			"type LabelEntryName struct{ Labels []string }",
+		),
+		Entry(
 			"the json package",
 			"JustSomeOtherNode struct { data any }",
 			"type JustSomeOtherNode struct{ Data any }",
@@ -3008,7 +3018,7 @@ var _ = Describe("Same-Named Entries Across Namespaces", func() {
 
 var _ = Describe("Versioned codec requirement", func() {
 	It(
-		"Should reject a marshalled type outside a versions/vN package",
+		"Should reject a marshaled type outside a versions/vN package",
 		func() {
 			loader := NewMockFileLoader()
 			source := `
@@ -3027,7 +3037,7 @@ var _ = Describe("Versioned codec requirement", func() {
 	)
 
 	It(
-		"Should accept a marshalled type in a versions/vN package",
+		"Should accept a marshaled type in a versions/vN package",
 		func() {
 			loader := NewMockFileLoader()
 			source := `

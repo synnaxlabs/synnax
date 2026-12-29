@@ -136,14 +136,8 @@ func LiftWrite(
 	if err != nil {
 		return Message{}, WriteMessage{}, err
 	}
-	if err = internField(
-		ctx,
-		&field,
-		old,
-		name,
-		intern,
-		func(change string) { note(w.Channel.Path, change) },
-	); err != nil {
+	noteChannel := func(change string) { note(w.Channel.Path, change) }
+	if err = internField(ctx, &field, old, name, intern, noteChannel); err != nil {
 		return Message{}, WriteMessage{}, errors.Wrap(err, w.Channel.Path)
 	}
 	fields = append(fields, field)

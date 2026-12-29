@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
@@ -110,11 +111,11 @@ func createGroup(ctx SpecContext, name string, parent resource.ID) group.Group {
 	return g
 }
 
-func createTask(ctx SpecContext) task.Task {
+func createTask(ctx SpecContext, name string) task.Task {
 	GinkgoHelper()
 	t := task.Task{
 		Rack: new(testRack.Key),
-		Name: "Sequence",
+		Name: name,
 		Type: pagerduty.AlertTaskType,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -345,11 +346,44 @@ var _ = Describe("Export", func() {
 		Expect(members).ToNot(ContainElement(lp.ResourceID()))
 	})
 
+	It("Should leave the shared items of a project out", func(ctx SpecContext) {
+		proj := createProject(ctx, "Shared items")
+		l := createLog(ctx, proj.Key, "Kept")
+		palette := group.Group{
+			Name:   "Coolants",
+			Scope:  resource.TypeColor,
+			Parent: new(proj.ResourceID()),
+		}
+		coolant := color.Named{
+			Name:  "Helium",
+			Light: xcolor.Color{B: 255, A: 255},
+			Group: &palette.Key,
+		}
+		flowMeter := icd.ICD{Name: "Flow meter", Project: &proj.Key}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := groupSvc.NewWriter(tx).Create(ctx, &palette); err != nil {
+				return err
+			}
+			if err := colorSvc.NewWriter(tx).Create(ctx, &coolant); err != nil {
+				return err
+			}
+			return icdSvc.NewWriter(tx).Create(ctx, &flowMeter)
+		})).To(Succeed())
+		Expect(projectSvc.Children(ctx, db, proj.Key)).
+			To(ContainElements(coolant.ResourceID(), flowMeter.ResourceID()))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
+		Expect(slices.Collect(maps.Keys(files))).
+			To(ConsistOf("manifest.json", "Kept.json"))
+		Expect(members).To(ConsistOf(l.ResourceID()))
+	})
+
 	It("Should export the tasks a panel's tabs reference beside it", func(
 		ctx SpecContext,
 	) {
 		proj := createProject(ctx, "Panel Tasks")
-		t := createTask(ctx)
+		t := createTask(ctx, "Sequence")
 		p := createPanel(
 			ctx, "Controls", proj.Key, leaf(resourceTab(t.ResourceID())),
 		)
@@ -392,9 +426,49 @@ var _ = Describe("Export", func() {
 		Expect(members).To(ConsistOf(a.ResourceID(), p.ResourceID()))
 	})
 
+	It("Should leave out the tasks and Arcs of the project that no panel shows", func(
+		ctx SpecContext,
+	) {
+		proj := createProject(ctx, "Panel Tier")
+		shown, hidden := createTask(ctx, "Sequence"), createTask(ctx, "Purge")
+		for _, key := range []task.Key{shown.Key, hidden.Key} {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := taskSvc.NewWriter(tx).Apply(ctx, key, task.NewSetAction(
+					task.SetPayload{Path: []string{"project"}, Value: proj.Key},
+				))
+				return err
+			})).To(Succeed())
+		}
+		a := createArc(ctx, "purge", "")
+		var root directory.Directory
+		Expect(arcSvc.NewDirectoryRetrieve().
+			Where(directory.MatchNested(false)).
+			Entry(&root).
+			Exec(ctx, db)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := arcSvc.NewWriter(tx)
+			d := directory.Directory{Name: "interlocks", Project: &proj.Key}
+			if err := w.CreateDirectory(ctx, &d, root.Key); err != nil {
+				return err
+			}
+			return w.Apply(ctx, a.Base().Key, arc.NewSetAction(
+				arc.SetPayload{Path: []string{"project"}, Value: proj.Key},
+			))
+		})).To(Succeed())
+		p := createPanel(
+			ctx, "Controls", proj.Key, leaf(resourceTab(shown.ResourceID())),
+		)
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
+		Expect(files).To(HaveLen(3))
+		Expect(files).To(HaveKey("Sequence.json"))
+		Expect(members).To(ConsistOf(shown.ResourceID(), p.ResourceID()))
+	})
+
 	It("Should place a task referenced by two panels once", func(ctx SpecContext) {
 		proj := createProject(ctx, "Shared Task")
-		t := createTask(ctx)
+		t := createTask(ctx, "Sequence")
 		createPanel(
 			ctx, "First", proj.Key, leaf(resourceTab(t.ResourceID())),
 		)
@@ -457,9 +531,9 @@ var _ = Describe("Export", func() {
 	It("Should allow equal names in different directories", func(ctx SpecContext) {
 		proj := createProject(ctx, "Shadowed")
 		g := createGroup(ctx, "Propulsion", proj.ResourceID())
-		outerLog := createLog(ctx, proj.Key, "Pressure")
 		innerLog := createLog(ctx, proj.Key, "Pressure")
 		moveToGroup(ctx, innerLog, g)
+		outerLog := createLog(ctx, proj.Key, "Pressure")
 		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
 		Expect(files).To(HaveKey("Pressure.json"))
 		Expect(files).To(HaveKey("Propulsion/Pressure.json"))
@@ -573,8 +647,9 @@ func childOfType(
 }
 
 // importFiles decodes files, then opens the per-spec tx and imports them on it, so
-// created rows roll back and the shared DB's counts stay intact for the other specs.
-// Decode reads a snapshot of the DB, which waits for each open transaction.
+// created rows roll back and the shared DB's counts stay intact for the other specs. A
+// project whose name is taken gets a free one. Decode reads a snapshot of the DB, which
+// waits for each open transaction.
 func importFiles(
 	ctx SpecContext,
 	files zip.Files,
@@ -584,6 +659,7 @@ func importFiles(
 	if err != nil {
 		return project.Project{}, err
 	}
+	b.RenameIfTaken = true
 	tx = DeferClose(db.OpenTx())
 	return svc.Import(ctx, tx, b)
 }
@@ -753,7 +829,7 @@ var _ = Describe("Import", func() {
 		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
 		proj := importProject(ctx, files)
 		Expect(proj.Key).ToNot(Equal(src.Key))
-		Expect(proj.Name).To(Equal("Test Stand 12"))
+		Expect(proj.Name).To(Equal("Test Stand 12 (1)"))
 		children := childrenOf(ctx, project.ResourceID(proj.Key))
 		Expect(children).To(HaveLen(3))
 		newGroup := childOfType(children, resource.TypeGroup)
@@ -871,9 +947,27 @@ var _ = Describe("Import", func() {
 		Entry("a named color of another Core", false),
 	)
 
+	It("Should refuse a taken project name unless the bundle asks for a rename", func(
+		ctx SpecContext,
+	) {
+		src := createProject(ctx, "Test Stand 13")
+		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
+		b := MustSucceed(svc.Decode(ctx, files, "Fallback.zip", readAll, nil))
+		tx = DeferClose(db.OpenTx())
+		Expect(svc.Import(ctx, tx, b)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(
+				ContainSubstring("a project named Test Stand 13 already exists"),
+			),
+		))
+		b.RenameIfTaken = true
+		Expect(svc.Import(ctx, tx, b)).
+			To(HaveField("Name", Equal("Test Stand 13 (1)")))
+	})
+
 	It("Should leave imported tasks under the rack", func(ctx SpecContext) {
 		src := createProject(ctx, "Panel Tasks")
-		t := createTask(ctx)
+		t := createTask(ctx, "Sequence")
 		createPanel(
 			ctx, "Controls", src.Key, leaf(resourceTab(t.ResourceID())),
 		)
@@ -893,7 +987,7 @@ var _ = Describe("Import", func() {
 				newTaskID,
 			),
 		).To(ConsistOf(
-			resource.Resource{ID: newTaskID, Name: "Sequence"},
+			resource.Resource{ID: newTaskID, Name: "Sequence (1)"},
 		))
 	})
 
@@ -1215,7 +1309,7 @@ var _ = Describe("Legacy import", func() {
 	It("Should import legacy task files through the leaf machinery", func(
 		ctx SpecContext,
 	) {
-		t := createTask(ctx)
+		t := createTask(ctx, "Sequence")
 		env := MustSucceed(imexSvc.Export(ctx, db, task.ResourceID(t.Key)))
 		proj := importLegacy(ctx, zip.Files{
 			"LAYOUT.json": legacyLayoutFile(map[string]map[string]any{
@@ -1227,10 +1321,10 @@ var _ = Describe("Legacy import", func() {
 		Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(BeEmpty())
 		var tasks []task.Task
 		Expect(taskSvc.NewRetrieve().
-			Where(task.MatchNames("Sequence")).
+			Where(task.MatchNames("Sequence (1)")).
 			Entries(&tasks).
 			Exec(ctx, tx)).To(Succeed())
-		Expect(tasks).To(HaveLen(2))
+		Expect(tasks).To(HaveLen(1))
 	})
 })
 

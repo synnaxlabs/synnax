@@ -105,9 +105,12 @@ export const digitalPorts = (
   direction: "input" | "output",
 ): ni.device.DigitalPort[] => hardware.digitalPorts.filter((p) => p[direction]);
 
+/** The DAQmx name of a port's lines before their number, such as "port0/line". */
+export const linePrefix = (port: number): string => `port${port}/line`;
+
 /** The DAQmx name of a digital line, such as "port0/line3". */
 export const lineName = (port: number, line: number): string =>
-  `port${port}/line${line}`;
+  `${linePrefix(port)}${line}`;
 
 /** The claims on each line of a digital task. */
 export const lineClaims = (channels: DigitalChannel[]): Claims =>

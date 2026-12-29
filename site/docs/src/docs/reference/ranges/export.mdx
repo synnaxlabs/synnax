@@ -15,8 +15,9 @@ export const components = mdxOverrides;
 
 The Console exports channel data as a CSV file or an NI TDMS file. You can export the
 data of a [range](/reference/ranges), of a [line plot](/reference/visualize/line-plots),
-or of a region that you select on a line plot. Each way opens the same download dialog.
-To send data to Sift instead, see [Send data to Sift](/reference/ranges/sift).
+of a region that you select on a line plot, or of [channels](/reference/channels) and
+their folders. Each way opens the same download dialog. To send data to Sift instead,
+see [Send data to Sift](/reference/ranges/sift).
 
 <Divider.Divider x />
 
@@ -24,7 +25,8 @@ To send data to Sift instead, see [Send data to Sift](/reference/ranges/sift).
 
 1. Open the [range overview](/reference/ranges/find#range-overview).
 2. Click <Icon.DownloadData /> (**Download data**) at the top of the overview.
-3. In the dialog, select the channels to export and the format.
+3. In the dialog, [select the channels](/reference/channels/find#select-many-channels)
+   to export and the format.
 4. Click **Download**, then choose where to save the file.
 
 The dialog uses the start and end of the range. It has no channels selected, because a
@@ -59,6 +61,15 @@ the start and end of that range.
 
 <Divider.Divider x />
 
+## Export channels or folders
+
+Right-click the channels or the folders in the
+[channels toolbar](/reference/channels#channels-in-the-console) and select **Download
+data**. The dialog selects the channels, or every channel in the folders and their
+sub-folders, and starts with the last hour.
+
+<Divider.Divider x />
+
 ## Download dialog
 
 The download dialog has these fields:
@@ -69,8 +80,8 @@ The download dialog has these fields:
   that has not started shows **From** as now. An export of several spans of time lists
   each span in time order, and you cannot change them. To export another span, select a
   region of a line plot.
-- **Channels**: The channels to export. Virtual channels and `video` channels are not in
-  the list.
+- **The list of channels**: The channels to export. Virtual channels and `video`
+  channels are not in the list.
 - **Format**: CSV or TDMS. The default is CSV. See [CSV format](#csv-format) and
   [TDMS format](#tdms-format).
 - **Downsample factor**: Keeps one sample of every N samples. It is a whole number, 1 or

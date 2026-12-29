@@ -32,6 +32,7 @@ import {
   type UngroupGroupsChange,
 } from "@/impact/types.gen";
 import { type Cached, sendAndWrite } from "@/impact/write";
+import type { query } from "@/query";
 import { resource } from "@/resource";
 
 /** A pick for the record of an entry of a plan. */
@@ -126,8 +127,14 @@ export class Client {
     { picks }: PlanOptions = {},
   ): Promise<Plan> {
     if (change.type === "import") {
-      const { file, filename, parent, group } = change;
-      const params = { filename, parent, group, picks: importPicks(picks) };
+      const { file, filename, parent, group, renameIfTaken } = change;
+      const params = {
+        filename,
+        parent,
+        group,
+        renameIfTaken,
+        picks: importPicks(picks),
+      };
       return await this.upload("/impact/import/plan", file, {
         encoding: "JSON",
         params,
@@ -174,8 +181,15 @@ export class Client {
     { token, picks = [] }: ApplyOptions = {},
   ): Promise<Plan> {
     if (change.type === "import") {
-      const { file, filename, parent, group } = change;
-      const params = { filename, parent, group, token, picks: importPicks(picks) };
+      const { file, filename, parent, group, renameIfTaken } = change;
+      const params = {
+        filename,
+        parent,
+        group,
+        renameIfTaken,
+        token,
+        picks: importPicks(picks),
+      };
       return await this.upload("/impact/import/apply", file, {
         encoding: "JSON",
         params,
@@ -289,7 +303,7 @@ export const moveGroups = (
  * ImportChange imports a file. Its plan and apply upload the file as the body of the
  * request, so the Core takes every file that `client.imex.import` takes.
  */
-export interface ImportChange {
+export interface ImportChange extends query.NameOptions {
   type: "import";
   /** file is the bytes of the file. The client sends it again for each request. */
   file: Blob | Uint8Array<ArrayBuffer>;
@@ -315,8 +329,8 @@ export type ImportFileOptions = Omit<ImportChange, "type" | "file">;
  */
 export const importFile = (
   file: Blob | Uint8Array<ArrayBuffer>,
-  { filename, parent, group }: ImportFileOptions,
-): ImportChange => ({ type: "import", file, filename, parent, group });
+  options: ImportFileOptions,
+): ImportChange => ({ type: "import", file, ...options });
 
 /** Returns the plan as it is now, which error carries. */
 export const planOf = (error: PlanChangedError): Plan =>

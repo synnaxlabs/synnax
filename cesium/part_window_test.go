@@ -601,6 +601,50 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		expectNone(ctx, iter)
 	})
+
+	DescribeTable(
+		"Should fail a call when a Delete takes its key during the first load",
+		func(
+			ctx SpecContext,
+			call func(context.Context, *cesium.Iterator) (bool, error),
+		) {
+			gate := &gateFS{FS: db.fs}
+			db.fs = gate
+			db.reopen(ctx)
+			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{data1},
+				Bounds:   telem.TimeRangeMax,
+			}))
+			// Part 1 names clock2, which the open did not know, so the load reads the
+			// part and then loads the state again. The gate holds the read of the part
+			// until the Delete is complete.
+			resume := gate.arm(db.parts()[0])
+			ended := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(ended)
+				Expect(call(ctx, iter)).Error().
+					To(MatchError(cesium.ErrChannelNotFound))
+			}()
+			Eventually(gate.waiting).Should(BeClosed())
+			deleteKeys(db.DB, data1)
+			resume()
+			Eventually(ended).Should(BeClosed())
+			Expect(iter.Error()).To(MatchError(cesium.ErrChannelNotFound))
+			Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
+		},
+		Entry("in a step", func(ctx context.Context, i *cesium.Iterator) (bool, error) {
+			return i.Prev(ctx, cesium.AutoSpan), i.Error()
+		}),
+		Entry("in chunks", func(ctx context.Context, i *cesium.Iterator) (bool, error) {
+			return i.PrevChunks(ctx, telem.TimeSpanMax, func(cesium.Frame) error {
+				return nil
+			})
+		}),
+		Entry("in a seek", func(ctx context.Context, i *cesium.Iterator) (bool, error) {
+			return i.SeekFirst(ctx), i.Error()
+		}),
+	)
 })
 
 var _ = Describe("The parts that a read takes", func() {
@@ -695,6 +739,8 @@ var _ = Describe("The parts that a read takes", func() {
 			Eventually(func() (bool, error) {
 				return db.fs.Exists(channelKeyToPath(data1))
 			}).Should(BeFalse())
+			// The delete ends after it syncs the removal of the directory.
+			Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data1)))
 			Expect(read()).To(BeEmpty())
 			for _, first := range []int{2000, 3000} {
 				Expect(write(ctx, db.DB, stamp(first), frame(first, 20), chs...)).

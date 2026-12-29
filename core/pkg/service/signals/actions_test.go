@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,7 +30,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -167,16 +167,13 @@ var _ = Describe("Actions", func() {
 			logs      *observer.ObservedLogs
 		)
 		BeforeEach(func(ctx SpecContext) {
-			var core zapcore.Core
-			core, logs = observer.New(zapcore.DPanicLevel)
-			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-				ZapLogger: zap.New(core),
-			}))
+			var ins alamos.Instrumentation
+			ins, logs = ObservedInstrumentation(zapcore.DPanicLevel)
 			sigs := MustSucceed(signals.New(signals.Config{
 				DB:              db,
 				Channel:         channelSvc,
 				Framer:          nodeFramer,
-				Instrumentation: alamos.New("signals", alamos.WithLogger(logger)),
+				Instrumentation: ins,
 			}))
 			state = actions.NewState[uuid.UUID, action](db)
 			name := nextName()
