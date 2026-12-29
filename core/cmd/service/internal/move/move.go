@@ -212,20 +212,14 @@ func isSame(a, b string) (bool, error) {
 // waiting returns the move that waits for Run in the state folder dir. A move waits
 // only as long as the process that called Request lives.
 func waiting(dir string) (installation.Move, error) {
-	m, err := installation.ReadMove(dir)
+	m, err := installation.LiveMove(dir)
 	if err != nil {
 		return installation.Move{}, err
 	}
-	if m != nil && m.Phase == installation.MovePhaseWaiting {
-		live, err := m.Live()
-		if err != nil {
-			return installation.Move{}, err
-		}
-		if live {
-			return *m, nil
-		}
+	if m == nil || m.Phase != installation.MovePhaseWaiting {
+		return installation.Move{}, errors.New("no move of the data waits")
 	}
-	return installation.Move{}, errors.New("no move of the data waits")
+	return *m, nil
 }
 
 const (
@@ -298,16 +292,11 @@ var ErrNotMoving = errors.Wrap(
 // Cancel returns ErrNotMoving when no move is in progress. It refuses a move that needs
 // the Core stopped, because that one ends soon.
 func Cancel(ctx context.Context, cfg Config) error {
-	m, err := installation.ReadMove(cfg.StateDir)
+	m, err := installation.LiveMove(cfg.StateDir)
 	if err != nil {
 		return err
 	}
-	if m == nil || m.Ended() {
-		return ErrNotMoving
-	}
-	if live, err := m.Live(); err != nil {
-		return err
-	} else if !live {
+	if m == nil {
 		return ErrNotMoving
 	}
 	if m.Phase == installation.MovePhaseSwitching {
