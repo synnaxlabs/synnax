@@ -262,9 +262,7 @@ func (p *progress) checkStoredLocked(ctx context.Context) error {
 	if !p.stored {
 		return nil
 	}
-	held, err := p.cfg.Status.NewRetrieve[Details]().
-		Where(status.MatchKeys[Details](ProgressKey(p.there))).
-		Exists(ctx, p.cfg.DB)
+	held, err := p.isHeld(ctx, p.cfg.DB)
 	if err != nil || held {
 		return err
 	}
@@ -335,8 +333,19 @@ func (p *progress) follow(e *engine.Engine) (stop func(context.Context)) {
 	}
 }
 
-// save saves the progress. It makes a status only for a
-// task that works, as a person can delete the status of a stopped one.
+// isHeld reports whether snap holds the status of the progress.
+func (p *progress) isHeld(ctx context.Context, snap gorp.Snapshot) (bool, error) {
+	var stored []status.Status[Details]
+	err := p.cfg.Status.NewRetrieve[Details]().
+		Where(status.MatchKeys[Details](ProgressKey(p.there))).
+		SkipMissingKeys().
+		Entries(&stored).
+		Exec(ctx, snap)
+	return len(stored) > 0, err
+}
+
+// save saves the progress. It makes a status only for a task that works, as a person
+// can delete the status of a stopped one.
 func (p *progress) save(ctx context.Context) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -358,9 +367,7 @@ func (p *progress) save(ctx context.Context) {
 	p.status.Time = telem.Now()
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		if !p.working.Load() {
-			held, err := p.cfg.Status.NewRetrieve[Details]().
-				Where(status.MatchKeys[Details](p.status.Key)).
-				Exists(ctx, tx)
+			held, err := p.isHeld(ctx, tx)
 			if err != nil || !held {
 				return err
 			}

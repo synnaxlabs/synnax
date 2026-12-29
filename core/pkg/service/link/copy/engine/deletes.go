@@ -21,7 +21,7 @@ import (
 // Delete is a delete here that the other Core has not made yet.
 type Delete struct {
 	// Channels are the channels here that lost the samples.
-	Channels channel.Keys
+	Channels []channel.Key
 	// TimeRange holds each sample that the delete removed.
 	TimeRange telem.TimeRange
 }
