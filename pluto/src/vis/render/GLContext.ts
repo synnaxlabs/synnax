@@ -88,6 +88,9 @@ export class GLContext extends Context {
     this.addStatus = status.useAdder(ctx);
     const handleError = status.useErrorHandler(ctx);
     this.gl = gl;
+    // The browser can give a context that is already lost, such as after the computer
+    // wakes, and it sends the loss event later.
+    this.loop.glLost = gl.isContextLost();
     this.buffers = new Buffers(
       createCountedGL(this.stats, gl),
       () => this._generation,
@@ -179,7 +182,7 @@ export class GLContext extends Context {
     this.markDirty(["gl"]);
     if (this.os === "Windows") this.clearProgram = new clear.Program(this);
     this.restoreHandlers.forEach((f) => f());
-    this.loop.glLost = false;
+    this.loop.glLost = this.gl.isContextLost();
     this.resetGPUTimer();
     this.addStatus({
       key: this.statusKey,

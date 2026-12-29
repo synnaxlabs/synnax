@@ -42,6 +42,18 @@ const RETURNS: Returns = {
   getProgramParameter: () => true,
   getAttribLocation: () => 0,
   getUniformLocation: (_, name) => ({ name }),
+  isContextLost: () => false,
+};
+
+/** What a lost context returns: its queries give null, and its handles do nothing. */
+export const LOST: Returns = {
+  isContextLost: () => true,
+  getShaderParameter: () => null,
+  getShaderInfoLog: () => null,
+  getProgramParameter: () => null,
+  getProgramInfoLog: () => null,
+  getAttribLocation: () => -1,
+  getUniformLocation: () => null,
 };
 
 export interface RecordingGL {

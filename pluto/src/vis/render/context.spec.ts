@@ -18,9 +18,13 @@ import { canvasTest } from "@/vis/render/testutil";
 
 const { GL_ENUMS } = canvasTest;
 
-const mount = (os: runtime.OS = "macOS") => {
+const mount = (
+  os: runtime.OS = "macOS",
+  returns?: Record<string, (...args: unknown[]) => unknown>,
+) => {
   const m = mountCanvas({
     os,
+    returns,
     registry: { [aetherTest.Leaf.TYPE]: aetherTest.Leaf },
   });
   const { renderCtx } = m.canvas;
@@ -291,6 +295,55 @@ describe("render.Context", () => {
     it("should hold back renders that draw on the GL canvas", () => {
       const m = mount();
       m.lose();
+      const req = glRequest();
+      m.renderCtx.loop.set(req);
+      vi.advanceTimersToNextFrame();
+      expect(req.render).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the canvas mounts on a lost WebGL context", () => {
+    // Clearing the overrides brings the context back, as the browser does before it
+    // sends the restore event.
+    const mountLost = (os?: runtime.OS) => {
+      const m = mount(os, { ...canvasTest.LOST });
+      const restore = () => {
+        Object.keys(m.returns).forEach((name) => delete m.returns[name]);
+        m.restore();
+      };
+      return { ...m, restore };
+    };
+
+    it.each<runtime.OS>(["macOS", "Windows"])("should bootstrap on %s", (os) => {
+      const m = mountLost(os);
+      expect(m.canvas.state).toMatchObject({ bootstrapped: true, gpuMissing: false });
+    });
+
+    it("should hold back GL renders before the loss event arrives", () => {
+      const m = mountLost();
+      const req = glRequest();
+      m.renderCtx.loop.set(req);
+      vi.advanceTimersToNextFrame();
+      expect(req.render).not.toHaveBeenCalled();
+    });
+
+    it("should compile the line programs and draw the held renders on a restore", () => {
+      const m = mountLost();
+      const req = glRequest();
+      m.renderCtx.loop.set(req);
+      m.lose();
+      const compiled = m.count("createProgram");
+      m.restore();
+      vi.advanceTimersToNextFrame();
+      expect(m.count("createProgram")).toBe(compiled + 2);
+      expect(req.render).toHaveBeenCalledOnce();
+    });
+
+    it("should keep holding back GL renders when the restore loses it again", () => {
+      const m = mount();
+      m.lose();
+      Object.assign(m.returns, canvasTest.LOST);
+      m.restore();
       const req = glRequest();
       m.renderCtx.loop.set(req);
       vi.advanceTimersToNextFrame();

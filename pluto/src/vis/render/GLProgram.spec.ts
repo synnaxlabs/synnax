@@ -24,5 +24,22 @@ describe("render.GLProgram", () => {
         "failed to compile webgl program: varying v_pos not written",
       );
     });
+
+    it("should throw the shader log when a shader does not compile", () => {
+      const { gl } = canvasTest.createGL({
+        getShaderParameter: () => false,
+        getShaderInfoLog: () => "syntax error",
+      });
+      const ctx = { gl } as unknown as render.GLContext;
+      expect(() => new render.GLProgram(ctx, "vert", "frag")).toThrow(
+        "failed to compile webgl program: syntax error",
+      );
+    });
+
+    it("should not throw while the context is lost", () => {
+      const { gl } = canvasTest.createGL(canvasTest.LOST);
+      const ctx = { gl } as unknown as render.GLContext;
+      expect(() => new render.GLProgram(ctx, "vert", "frag")).not.toThrow();
+    });
   });
 });

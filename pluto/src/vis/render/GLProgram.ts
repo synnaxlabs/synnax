@@ -28,7 +28,8 @@ export class GLProgram {
 
   /**
    * @constructor compiles the given vertex and fragment shaders under the given render
-   * context into a program.
+   * context into a program. A program made while the context is lost draws nothing, so
+   * make it again when the context is restored.
    * @param ctx - The render context to use.
    * @param vertShader - The vertex shader code.
    * @param fragShader - The fragment shader code.
@@ -79,7 +80,7 @@ export class GLProgram {
     this.compileShader(this.fragShader, gl.FRAGMENT_SHADER);
     gl.linkProgram(this.prog);
     const linked = gl.getProgramParameter(this.prog, gl.LINK_STATUS) as GLboolean;
-    if (!linked) throw errorCompile(gl.getProgramInfoLog(this.prog) ?? "unknown");
+    if (!linked) this.failCompile(gl.getProgramInfoLog(this.prog));
   }
 
   private compileShader(shader: string, type: number): void {
@@ -90,10 +91,17 @@ export class GLProgram {
     gl.compileShader(vs);
     const compiled = gl.getShaderParameter(vs, gl.COMPILE_STATUS) as GLboolean;
     if (!compiled) {
-      const error = gl.getShaderInfoLog(vs);
+      const log = gl.getShaderInfoLog(vs);
       gl.deleteShader(vs);
-      throw errorCompile(error ?? "unknown");
+      this.failCompile(log);
+      return;
     }
     gl.attachShader(this.prog, vs);
+  }
+
+  // Every compile on a lost context fails, so the failure says nothing of the shaders.
+  private failCompile(log: string | null): void {
+    if (this.renderCtx.gl.isContextLost()) return;
+    throw errorCompile(log ?? "unknown");
   }
 }
