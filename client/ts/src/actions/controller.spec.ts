@@ -322,13 +322,13 @@ describe("actions.Controller", () => {
       });
 
       it("drops a refused undo and skips to an entry on another part", async () => {
-        const { docs, controller } = setupStore({
-          send: refusing(),
-          coalesceWindow: TimeSpan.ZERO,
-        });
+        const clock = createFakeClock();
+        const { docs, controller } = setupStore({ send: refusing(), now: clock.now });
         prime(docs, "k", { a: 200, b: 1 });
         await controller.dispatch("k", [set("b", 2)]);
+        clock.advance(TimeSpan.seconds(1));
         await controller.dispatch("k", [set("a", 1)]);
+        clock.advance(TimeSpan.seconds(1));
         await controller.dispatch("k", [set("a", 3)]);
         await controller.undo("k");
         await expect(controller.undo("k")).rejects.toThrow(TooLargeError);
@@ -339,12 +339,11 @@ describe("actions.Controller", () => {
       });
 
       it("skips an older entry on the part of a refused undo", async () => {
-        const { docs, controller } = setupStore({
-          send: refusing(),
-          coalesceWindow: TimeSpan.ZERO,
-        });
+        const clock = createFakeClock();
+        const { docs, controller } = setupStore({ send: refusing(), now: clock.now });
         prime(docs, "k", { a: 5 });
         controller.recordEntry("k", [set("a", 200)], [set("a", 5)], ["a"]);
+        clock.advance(TimeSpan.seconds(1));
         prime(docs, "k", { a: 200 });
         await controller.dispatch("k", [set("a", 1)]);
         await expect(controller.undo("k")).rejects.toThrow(TooLargeError);
@@ -363,12 +362,11 @@ describe("actions.Controller", () => {
       });
 
       it("keeps the redo entries on the part of a refused undo", async () => {
-        const { docs, controller } = setupStore({
-          send: refusing(),
-          coalesceWindow: TimeSpan.ZERO,
-        });
+        const clock = createFakeClock();
+        const { docs, controller } = setupStore({ send: refusing(), now: clock.now });
         prime(docs, "k", { a: 200 });
         await controller.dispatch("k", [set("a", 1)]);
+        clock.advance(TimeSpan.seconds(1));
         await controller.dispatch("k", [set("a", 3)]);
         await controller.undo("k");
         await expect(controller.undo("k")).rejects.toThrow(TooLargeError);

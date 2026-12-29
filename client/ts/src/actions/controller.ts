@@ -834,14 +834,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     batches.toReversed().forEach(revert);
     const keys = batches.map(({ entry }) => entry.dispatchKey);
     this.discard(key, keys, () => {
+      // A batch of more edits can be too large when none of them is.
+      if (failed.members.length === 1 && TooLargeError.matches(error))
+        failed.members[0].edit.tooLarge?.();
       for (const batch of batches)
         for (const member of batch.members) {
-          if (batch === failed && !splittable) {
-            // A batch of more edits can be too large when none of them is.
-            if (failed.members.length === 1 && TooLargeError.matches(error))
-              member.edit.tooLarge?.();
-            member.result.reject(error);
-          } else
+          if (batch === failed && !splittable) member.result.reject(error);
+          else
             this.remake(key, queue, member, batch === failed ? error : batch.refusal);
           member.after?.forEach((apply) => this.atBoundary(key, apply));
         }
