@@ -5069,14 +5069,19 @@ describe("MQTT read form", () => {
       await screen.findByText("Edge node");
       expect(screen.getByText("Group")).toBeTruthy();
       expect(screen.getByText("Data type")).toBeTruthy();
+      // A tag that names no type gets a float64 channel.
+      await findDialogTriggerByText("Float64");
+      expect(screen.getByText("Scaling")).toBeTruthy();
       expect(screen.queryByText("Timestamp")).toBeNull();
       const tag = screen.getByLabelText(/^Tag( \*)?$/);
       fireEvent.change(tag, { target: { value: "zone 1/temperature" } });
       await waitFor(async () =>
         expect(await retrieveEntries(draft.key)).toMatchObject([
-          { type: "sparkplug", tag: "zone 1/temperature", dataType: "float64" },
+          { type: "sparkplug", tag: "zone 1/temperature" },
         ]),
       );
+      const [entry] = await retrieveEntries(draft.key);
+      expect(entry).not.toHaveProperty("dataType");
     });
 
     it("should add a picked tag once", async () => {
@@ -5165,12 +5170,6 @@ describe("MQTT read form", () => {
       expect(screen.getByText("Set on the channel")).toBeTruthy();
       await findDialogTriggerByText("String");
     });
-  });
-
-  it("should show float64 for a tag that names no data type, and its scaling", async () => {
-    await renderRead({ entries: [createTagEntry("flow")] });
-    await findDialogTriggerByText("Float64");
-    await screen.findByText("Scaling");
   });
 
   describe("deploying against a live Core", () => {
