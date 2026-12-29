@@ -895,6 +895,10 @@ std::string build_negate_wat(const std::string &suffix) {
         EXPECT_EQ(result[0].i32(), 0);                                                 \
     }
 
+TEST_NEGATE(u8, 5, 251, i32)
+TEST_NEGATE(u16, 300, 65236, i32)
+TEST_NEGATE(u32, 1, -1, i32)
+TEST_NEGATE(u64, 1, -1, i64)
 TEST_NEGATE(i8, 5, -5, i32)
 TEST_NEGATE(i16, 300, -300, i32)
 TEST_NEGATE(i32, 70000, -70000, i32)
@@ -902,6 +906,10 @@ TEST_NEGATE(i64, 100000, -100000, i64)
 TEST_NEGATE(f32, 3.14, -3.14f, f32)
 TEST_NEGATE(f64, 2.718, -2.718, f64)
 
+TEST_NEGATE_NULL(u8)
+TEST_NEGATE_NULL(u16)
+TEST_NEGATE_NULL(u32)
+TEST_NEGATE_NULL(u64)
 TEST_NEGATE_NULL(i8)
 TEST_NEGATE_NULL(i16)
 TEST_NEGATE_NULL(i32)

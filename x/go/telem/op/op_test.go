@@ -338,6 +338,23 @@ var _ = Describe("Vectorized Operations", func() {
 		})
 	})
 
+	Describe("Negate", func() {
+		It("Should wrap each unsigned type", func() {
+			output := telem.Series{DataType: telem.Uint8T}
+			op.NegateU8(telem.NewSeriesV[uint8](0, 5, 255), &output)
+			Expect(output.Unmarshal[uint8]()).To(Equal([]uint8{0, 251, 1}))
+			output = telem.Series{DataType: telem.Uint16T}
+			op.NegateU16(telem.NewSeriesV[uint16](0, 1), &output)
+			Expect(output.Unmarshal[uint16]()).To(Equal([]uint16{0, math.MaxUint16}))
+			output = telem.Series{DataType: telem.Uint32T}
+			op.NegateU32(telem.NewSeriesV[uint32](0, 1), &output)
+			Expect(output.Unmarshal[uint32]()).To(Equal([]uint32{0, math.MaxUint32}))
+			output = telem.Series{DataType: telem.Uint64T}
+			op.NegateU64(telem.NewSeriesV[uint64](0, 1), &output)
+			Expect(output.Unmarshal[uint64]()).To(Equal([]uint64{0, math.MaxUint64}))
+		})
+	})
+
 	Describe("Boolean Logical Operations", func() {
 		Context("AND Operation", func() {
 			It("should perform logical AND on equal length series", func() {

@@ -29,6 +29,8 @@ This page lists the operators of Arc expressions. For `:=` and `$=`, see
 
 - Integer `/` truncates toward zero: `-10 / 3` is `-3`. `10.0 / 4.0` is `2.5`.
 - `%` takes integers only. A float `%` fails with `float modulo not yet implemented`.
+- `-x` wraps when `x` is unsigned: for a `u8` of 5, it is `251`. The same is true for
+  each element of a series.
 - `^` is right-associative: `2 ^ 3 ^ 2` is `2 ^ 9`.
 - `^` takes single numbers only. A `bool` operand fails with
   `invalid operand: cannot use bool in ^ operation`, and a `series f64` operand with

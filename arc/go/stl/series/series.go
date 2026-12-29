@@ -409,7 +409,7 @@ type seriesOps[T any] struct {
 	leScalar   func(telem.Series, T, *telem.Series)
 	eqScalar   func(telem.Series, T, *telem.Series)
 	neScalar   func(telem.Series, T, *telem.Series)
-	negate     func(telem.Series, *telem.Series) // nil for unsigned types
+	negate     func(telem.Series, *telem.Series)
 }
 
 // numeric is a series element type, and wasmValue is the WASM value type that carries
@@ -449,10 +449,7 @@ func bindNumericType[T numeric, W wasmValue](
 	builder = bindScalarOps[T, W](builder, s, suffix, ops)
 	builder = bindSeriesOps(builder, s, suffix, ops)
 	builder = bindCompareOps(builder, s, suffix, ops)
-	if ops.negate != nil {
-		builder = bindNegate(builder, s, suffix, ops.negate)
-	}
-	return builder
+	return bindNegate(builder, s, suffix, ops.negate)
 }
 
 // scalarOp is a host function that combines a series with a scalar. A nil resultDT
@@ -640,6 +637,7 @@ func bindU8(
 		geScalar: op.GreaterThanOrEqualScalarU8,
 		leScalar: op.LessThanOrEqualScalarU8,
 		eqScalar: op.EqualScalarU8, neScalar: op.NotEqualScalarU8,
+		negate: op.NegateU8,
 	})
 }
 
@@ -663,6 +661,7 @@ func bindU16(
 		geScalar: op.GreaterThanOrEqualScalarU16,
 		leScalar: op.LessThanOrEqualScalarU16,
 		eqScalar: op.EqualScalarU16, neScalar: op.NotEqualScalarU16,
+		negate: op.NegateU16,
 	})
 }
 
@@ -686,6 +685,7 @@ func bindU32(
 		geScalar: op.GreaterThanOrEqualScalarU32,
 		leScalar: op.LessThanOrEqualScalarU32,
 		eqScalar: op.EqualScalarU32, neScalar: op.NotEqualScalarU32,
+		negate: op.NegateU32,
 	})
 }
 
@@ -781,6 +781,7 @@ func bindU64(
 		geScalar: op.GreaterThanOrEqualScalarU64,
 		leScalar: op.LessThanOrEqualScalarU64,
 		eqScalar: op.EqualScalarU64, neScalar: op.NotEqualScalarU64,
+		negate: op.NegateU64,
 	})
 }
 

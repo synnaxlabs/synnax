@@ -936,6 +936,28 @@ var _ = Describe("Series", func() {
 			}
 		})
 
+		DescribeTable("Should wrap the negation of an unsigned type", func(
+			ctx SpecContext,
+			suffix string,
+			value uint64,
+			expected telem.Series,
+		) {
+			h := callU32(ctx, "create_empty_"+suffix, testutil.U32(1))
+			callU32(
+				ctx, "set_element_"+suffix, testutil.U32(h), testutil.U32(0), value,
+			)
+			rh := callU32(ctx, "negate_"+suffix, testutil.U32(h))
+			ser := MustBeOK(ss.Get(rh))
+			Expect(ser.DataType).To(Equal(expected.DataType))
+			Expect(ser.Data).To(Equal(expected.Data))
+		},
+			Entry("u8", "u8", uint64(5), telem.NewSeriesV[uint8](251)),
+			Entry("u16", "u16", uint64(300), telem.NewSeriesV[uint16](65236)),
+			Entry("u32", "u32", uint64(1), telem.NewSeriesV[uint32](math.MaxUint32)),
+			Entry("u64", "u64", uint64(1), telem.NewSeriesV[uint64](math.MaxUint64)),
+			Entry("zero", "u8", uint64(0), telem.NewSeriesV[uint8](0)),
+		)
+
 		It("Should negate signed i64 types", func(ctx SpecContext) {
 			h := callU32(ctx, "create_empty_i64", testutil.U32(1))
 			callU32(
