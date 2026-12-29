@@ -127,7 +127,7 @@ export const Node = ({
 const PILL_TEXT = "var(--pluto-gray-l9)";
 const PILL_ICON = "var(--pluto-gray-l7)";
 
-const PILL_DESC = "var(--pluto-gray-l8)";
+const PILL_DESC = "var(--pluto-gray-l9)";
 
 export const PillNode = ({
   x,

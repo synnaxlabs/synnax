@@ -166,7 +166,8 @@ const codeHtmls = EXAMPLES.map((example) => highlight(example.code, "arc"));
             display: block;
             width: max(100%, 484px);
             height: auto;
-            margin-inline: calc((100% - max(100%, 484px)) / 2);
+            /* The crop is centered until it would reach the badges. */
+            margin-inline-start: min((100% - max(100%, 484px)) / 2, 100% - 405px);
         }
 
         .automate-diagram-svg .diagram-badges {
