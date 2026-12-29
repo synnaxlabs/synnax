@@ -200,13 +200,11 @@ export class YAxis
   /** Has each line tell the page what it lost at now. */
   checkLost(now: TimeStamp): void {
     // The lines of a group draw one signal, so the first that takes samples answers for
-    // all of them.
+    // all of them. Each line still checks, as only a check ends its read of the stamps.
     Map.groupBy(this.lines, (l) => l.state.group ?? l.key).forEach((lines) => {
-      const lost = lines.reduce<line.Lost | null>(
-        (found, l) => found ?? l.findLost(now),
-        null,
-      );
-      lines.forEach((l) => l.reportLost(lost ?? line.NOT_LOST));
+      const answers = lines.map((l) => l.findLost(now));
+      const lost = answers.find((answer) => answer != null) ?? line.NOT_LOST;
+      lines.forEach((l) => l.reportLost(lost));
     });
   }
 

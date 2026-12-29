@@ -119,7 +119,8 @@ const mount = (
     },
   });
   onTestFinished(async () => await client.feed.close());
-  const open = new Set<channel.Key>();
+  // The channel of each read of the stamps that is open.
+  const open = new Map<object, channel.Key>();
   const subscribe = client.feed.subscribe.bind(client.feed);
   vi.spyOn(client.feed, "subscribe").mockImplementation((request) => {
     const subscription = subscribe(request);
@@ -127,9 +128,9 @@ const mount = (
     if (limit.variant !== "latest" || limit.count !== SPACING_COUNT)
       return subscription;
     const close = subscription.close.bind(subscription);
-    open.add(keys[0]);
+    open.set(subscription, keys[0]);
     subscription.close = () => {
-      open.delete(keys[0]);
+      open.delete(subscription);
       close();
     };
     return subscription;
@@ -462,7 +463,7 @@ describe("lines that lost data", () => {
       await m.ticks(10);
       expect(m.lost()).toEqual([NONE]);
       expect(m.spacingReads).toHaveLength(1);
-      expect([...m.open]).toEqual([y]);
+      expect([...m.open.values()]).toEqual([y]);
     });
   });
 
@@ -541,6 +542,27 @@ describe("lines that lost data", () => {
       await m.loaded();
       core.pause([y], TimeSpan.seconds(6));
       await m.becomes(STALE, STALE);
+    });
+
+    it("should stop the read of each line when the channel sends again", async () => {
+      const core = createCore(FAST);
+      const { key: y } = core.data[0];
+      const m = mount(core, [
+        { y, window: PAST, group: "l" },
+        { y, group: "l" },
+      ]);
+      await m.loaded();
+      core.pause([y], TimeSpan.seconds(6));
+      await m.becomes(STALE, STALE);
+      // The first line now takes samples too, so it answers before the second.
+      m.setLine(0, { y, group: "l" });
+      await m.loaded();
+      await m.ticks(5);
+      expect(m.lost()).toEqual([STALE, STALE]);
+      core.advance(FAST);
+      await m.becomes(NONE, NONE);
+      await m.ticks(5);
+      expect(m.open.size).toBe(0);
     });
 
     it("should answer for each line with no group alone", async () => {
