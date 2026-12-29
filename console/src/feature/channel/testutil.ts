@@ -17,12 +17,12 @@ import {
   type resource,
   type Synnax,
   type task,
-  type udp,
 } from "@synnaxlabs/client";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { expect } from "vitest";
+import * as z from "zod";
 
 import { Channel } from "@/feature/channel";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
@@ -131,25 +131,32 @@ export const createReadTask = async (
 };
 
 /**
- * Creates a UDP socket, on a rack of its own, with a read that writes channels. The
- * delete of one of them removes it from the socket.
+ * Creates a Modbus read task that reads no channel and has a tare for each of channels.
+ * The delete of one of them removes its tare from the task.
  */
-export const createSocket = async (
+export const createTaredTask = async (
   client: Synnax,
   channels: channel.Key[],
-  name: string = uniqueName("socket"),
-): Promise<udp.socket.Socket> => {
+  name: string = uniqueName("tared"),
+): Promise<task.Task> => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
-  return await client.udp.sockets.create({
-    rack: rack.key,
+  const created = await rack.createTask({
     name,
-    local: { port: 5020 },
-    reads: {
-      "entry#message": {
-        channels: Object.fromEntries(channels.map((ch, i) => [`/${i}`, ch])),
-      },
-    },
+    type: "modbus_read",
+    config: { channels: [] },
   });
+  // The Driver stores a tare, so no client method does.
+  await client["transport"].unary.send(
+    "/task/tare",
+    {
+      key: created.key,
+      tares: channels.map((ch) => ({ channel: ch, offset: 1 })),
+      clear: [],
+    },
+    z.object({ key: z.string(), tares: z.unknown(), clear: z.unknown() }),
+    z.object({}),
+  );
+  return created;
 };
 
 /** The spinner that the delete dialog shows while its first plan is slow. */
