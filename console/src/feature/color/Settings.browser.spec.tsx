@@ -136,6 +136,17 @@ describe("Color.Settings", () => {
     expect(screen.getAllByText("Auto").map(treatment)).toEqual(["prose"]);
   });
 
+  it("should show at the name field that a palette needs a name", async () => {
+    await renderColors();
+    await clickAndSettle("Create palette");
+    const field = await screen.findByLabelText("Palette name");
+    fireEvent.change(field, { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
+    await act(async () => await userEvent.hover(field));
+    expect(await screen.findByText("Name is required")).toBeTruthy();
+  });
+
   it("should show a taken palette name at the name field until it changes", async () => {
     const { name } = await createPalette();
     await renderColors();
