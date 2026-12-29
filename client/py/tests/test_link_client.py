@@ -337,10 +337,11 @@ class TestOpenLink:
         )
         try:
             stored = link.copy.Task(client.tasks.retrieve(key=task.key))
-            assert stored.config == task.config
+            assert stored.config.link == key
             assert stored.config.sources == [link.copy.Source()]
             assert stored.config.projects == [pair]
             assert stored.config.from_ == 5
+            assert not stored.config.keeps_deleted
         finally:
             client.tasks.delete(task.key)
         with pytest.raises(ValueError, match="needs a link"):

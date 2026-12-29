@@ -361,6 +361,34 @@ var _ = Describe("Engine", func() {
 		arrive(ctx, 10, 11, 12, 16, 17, 20, 21, 22)
 	})
 
+	It("Should say when it has counted the samples from before the start", func(
+		ctx SpecContext,
+	) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
+		copies, reached := cfg.Copies, make(chan struct{})
+		cfg.Copies = func(ctx context.Context) (map[channel.Key]writer.Copy, error) {
+			select {
+			case <-reached:
+				return copies(ctx)
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		e, _ := start(ctx)
+		Consistently(e.State).Should(HaveField("Counted", BeFalse()))
+		close(reached)
+		Eventually(e.State).Should(HaveField("Counted", BeTrue()))
+		arrive(ctx, 10, 11, 12)
+	})
+
+	It("Should have nothing to count without a copy", func(ctx SpecContext) {
+		cfg.Copies = func(context.Context) (map[channel.Key]writer.Copy, error) {
+			return map[channel.Key]writer.Copy{}, nil
+		}
+		e, _ := start(ctx)
+		Eventually(e.State).Should(HaveField("Counted", BeTrue()))
+	})
+
 	It("Should send samples from between two domains here that came live", func(
 		ctx SpecContext,
 	) {
@@ -543,10 +571,7 @@ var _ = Describe("Engine", func() {
 			defer line.mu.Unlock()
 			return line.lives
 		}
-		var (
-			values []int64
-			opened int
-		)
+		opened, values := 0, make([]int64, 0, 250)
 		for s := range int64(250) {
 			values = append(values, 10+s)
 			write(w, 10+s)

@@ -201,6 +201,22 @@ var _ = Describe("Plan", func() {
 		))))
 	})
 
+	It("Should keep a picked project that is gone in the plan", func(
+		ctx SpecContext,
+	) {
+		here.channels(ctx, nil, "ambient")
+		cfg := wholeCore(line)
+		cfg.Projects = []linkcopy.ProjectPair{
+			{There: project.Key{7}}, {Project: &engine, There: project.Key{8}},
+		}
+		Expect(here.factory.Plan(ctx, cfg)).To(HaveField("Projects", ConsistOf(
+			linkcopy.PlannedProject{There: &project.Key{7}, Name: "Global"},
+			linkcopy.PlannedProject{
+				Project: &engine, There: &project.Key{8}, Name: "Engine 1.2",
+			},
+		)))
+	})
+
 	It("Should plan from nothing once a person deleted the progress", func(
 		ctx SpecContext,
 	) {
@@ -427,6 +443,11 @@ var _ = Describe("Plan", func() {
 		)
 		here.store(ctx, added, 5)
 		here.reopen(ctx)
+		Expect(here.factory.Plan(ctx, wholeCore(line))).To(HaveField(
+			"Projects", ContainElement(linkcopy.PlannedProject{
+				Project: &engine, There: held.Project, Name: "Engine 1.2",
+			}),
+		))
 		DeferCleanup(here.start(ctx, t))
 		here.arrive(ctx, other, added[1:], 5)
 		statusIs(ctx, t, "1 path is not free on Core B", "Pick another project")

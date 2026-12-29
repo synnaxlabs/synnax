@@ -171,27 +171,38 @@ type tlsConnKey struct{}
 // connection that a cmux listener accepts. net/http sets no TLS state on a request
 // whose connection it did not open with TLS itself, so without it a handler behind the
 // multiplexer cannot tell that the request came over TLS. It also unwraps a connection
-// that has a NetConn method, as *tls.Conn does.
+// that has a NetConn method, as *tls.Conn does. The first connection that has a
+// ConnContext method of its own then adds to the context of its requests.
 func ConnContext(ctx context.Context, conn net.Conn) context.Context {
 	if c, ok := TLSConn(conn); ok {
-		return context.WithValue(ctx, tlsConnKey{}, c)
+		ctx = context.WithValue(ctx, tlsConnKey{}, c)
+	}
+	if c, ok := connUnder[interface {
+		ConnContext(ctx context.Context) context.Context
+	}](conn); ok {
+		ctx = c.ConnContext(ctx)
 	}
 	return ctx
 }
 
 // TLSConn returns the TLS connection under conn, which ConnContext keeps, or false when
 // there is none.
-func TLSConn(conn net.Conn) (*tls.Conn, bool) {
+func TLSConn(conn net.Conn) (*tls.Conn, bool) { return connUnder[*tls.Conn](conn) }
+
+// connUnder returns the first T in the chain of connections that starts with conn.
+func connUnder[T any](conn net.Conn) (T, bool) {
 	for {
+		if found, ok := conn.(T); ok {
+			return found, true
+		}
 		switch c := conn.(type) {
-		case *tls.Conn:
-			return c, true
 		case *cmux.MuxConn:
 			conn = c.Conn
 		case interface{ NetConn() net.Conn }:
 			conn = c.NetConn()
 		default:
-			return nil, false
+			var none T
+			return none, false
 		}
 	}
 }

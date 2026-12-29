@@ -96,7 +96,6 @@ import (
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
-	svclinkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	xconfig "github.com/synnaxlabs/x/config"
@@ -474,7 +473,7 @@ type Transport struct {
 	]
 	LinkBackupDelete freighter.UnaryServer[linkbackup.DeleteRequest, struct{}]
 	// LinkCopyPlan shows what the start of a copy task does on the other Core.
-	LinkCopyPlan freighter.UnaryServer[linkcopy.PlanRequest, svclinkcopy.Plan]
+	LinkCopyPlan freighter.UnaryServer[linkcopy.PlanRequest, linkcopy.PlanResponse]
 	// LinkConnect is the route over which another Core opens a link. The transport
 	// binds its handler, which needs the request itself.
 	LinkConnect freighter.Transport

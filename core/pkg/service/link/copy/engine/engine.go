@@ -171,6 +171,9 @@ func (c Config) Validate() error {
 type State struct {
 	// Positions is Config.Positions as of now.
 	Positions map[channel.Key]telem.TimeStamp
+	// Counted is true while an attempt works that has found each sample from before its
+	// start that the other Core does not have. Positions and Config.Fills then show it.
+	Counted bool
 	// Dropped is the last time at which the line was too slow for the live samples.
 	Dropped telem.TimeStamp
 	// Refused is the last time at which another writer had control of a copy.
@@ -273,7 +276,7 @@ func (e *Engine) Run(ctx context.Context) error {
 				if s.Err == nil {
 					brk.Reset()
 				}
-				s.Err = err
+				s.Err, s.Counted = err, false
 			})
 		}
 		if !brk.Wait(ctx) {
@@ -289,6 +292,7 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 	}
 	e.keys = slices.Sorted(maps.Keys(e.copies))
 	if len(e.keys) == 0 {
+		e.update(func(s *State) { s.Counted = true })
 		<-ctx.Done()
 		return ctx.Err()
 	}

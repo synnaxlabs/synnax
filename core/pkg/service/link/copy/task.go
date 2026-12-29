@@ -119,7 +119,7 @@ func (t *copyTask) open(ctx context.Context) (func(context.Context) error, error
 		if err != nil {
 			return err
 		}
-		return f.refusal()
+		return f.validate()
 	}); err != nil {
 		return nil, err
 	}
@@ -204,6 +204,8 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	stop := to.progress.follow(e)
 	// The ctx has ended by then, and the progress must still be saved.
 	defer stop(context.WithoutCancel(ctx))
+	// This one comes before e looks for older samples, and says so.
+	to.progress.save(ctx)
 	reports, end := signal.WithCancel(
 		ctx, signal.WithInstrumentation(t.factoryCfg.Instrumentation),
 	)
@@ -383,22 +385,23 @@ func (t *copyTask) follow(ctx context.Context, there *there, to *target) bool {
 	return false
 }
 
-// report saves the progress, at once and then at each SaveInterval, and shows the
-// problems of e until ctx ends. It returns true when the copy must start again, since
-// the sources do not name what to holds any more.
+// report saves the progress at each SaveInterval, and when e has counted what the other
+// Core lacks or an attempt of it ended. It shows the problems of e until ctx ends. It
+// returns true when the copy must start again, since the sources do not name what to
+// holds any more.
 func (t *copyTask) report(
 	ctx context.Context,
 	there *there,
 	to target,
 	e *engine.Engine,
 ) (changed bool) {
-	to.progress.save(ctx)
 	saves := time.NewTicker(t.factoryCfg.SaveInterval.Duration())
 	defer saves.Stop()
 	looks := time.NewTicker(reportInterval)
 	defer looks.Stop()
 	follows := time.NewTicker(t.factoryCfg.FollowInterval.Duration())
 	defer follows.Stop()
+	counted := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -415,7 +418,12 @@ func (t *copyTask) report(
 		case <-saves.C:
 			to.progress.save(ctx)
 		case <-looks.C:
-			t.show(ctx, to, e.State())
+			s := e.State()
+			if s.Counted != counted {
+				counted = s.Counted
+				to.progress.save(ctx)
+			}
+			t.show(ctx, to, s)
 		}
 	}
 }

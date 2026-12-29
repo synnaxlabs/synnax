@@ -64,6 +64,7 @@ func (s *liveSender) run(ctx context.Context) (err error) {
 	}
 	defer func() { err = errors.Combine(err, s.close()) }()
 	s.skipStored()
+	s.update(func(st *State) { st.Counted = true })
 	return s.serve(ctx, wCtx)
 }
 

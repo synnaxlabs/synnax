@@ -464,19 +464,19 @@ func (p *placement) plan() Plan {
 	for key := range set.New(lo.Map(p.here, func(c copied, _ int) project.Key {
 		return c.path.Project
 	})...) {
-		there, found, _ := p.target(key)
-		if !found {
+		there, found, gone := p.target(key)
+		if !found && !gone {
 			continue
 		}
 		planned := PlannedProject{Name: p.nameOf(key)}
 		if key != (project.Key{}) {
 			planned.Project = &key
 		}
-		if there != (project.Key{}) {
+		if found && there != (project.Key{}) {
 			planned.Name = p.layout.projects[there]
-			if !made.Contains(there) {
-				planned.There = &there
-			}
+		}
+		if there != (project.Key{}) && !made.Contains(there) {
+			planned.There = &there
 		}
 		projects = append(projects, planned)
 	}
