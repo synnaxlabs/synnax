@@ -118,6 +118,8 @@ class Slave {
     std::size_t accepted_connections = 0;
     /// @brief set to ask the server loop to close every client connection.
     std::atomic<bool> drop_requested{false};
+    /// @brief whether server_loop runs. It ends before stop when select fails.
+    std::atomic<bool> serving{false};
     /// @brief the line of a serial slave. Held open so that it outlives each client.
     PseudoTerminal terminal;
 
@@ -453,6 +455,7 @@ class Slave {
             }
         }
 
+        serving = false;
         LOG(INFO) << "Server loop exiting";
     }
 
@@ -516,6 +519,7 @@ public:
             this->released = false;
         }
         running = true;
+        serving = !this->config.serial;
 
         server_thread = std::thread([this] {
             if (this->config.serial)
@@ -666,7 +670,7 @@ public:
     void drop_connections() {
         if (this->config.serial) return;
         drop_requested = true;
-        while (drop_requested && running)
+        while (drop_requested && serving)
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 };
