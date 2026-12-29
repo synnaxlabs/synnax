@@ -112,8 +112,8 @@ already.
 
 Progressions stay because they beat packing for a clock whose stamps are even inside
 each write. A 1 kHz clock with 40 stamps a write takes 1.7 MB as progressions and 7 to
-11 MB packed, from 33.6 MB raw. Without them, that clock and one `float32` sensor would
-take about 1.7 to 2.2 times the space.
+11 MB packed, from 33.6 MB raw. Without them, that clock and one noisy `float32` sensor
+of §4 would take about 1.7 to 2.2 times the space.
 
 A segment with more pointers than one log entry takes stays raw too, as no Replace can
 name it. The limit is about 100,000 pointers, and a segment seals at 4,096.
@@ -297,8 +297,9 @@ jitter, it moved by -26 % on the Mac, so the -25 % there is no gain.
 Inside Cesium, a read of 1 M samples and their times on the Xeon took 38 % longer with 1
 reader and 7 % with 8, about 1 ms.
 
-One core of the Mac packs 288 MiB a second of a `float32` sensor that shrinks by a
-third, and one of the Xeon 182 MiB. A clock with jitter goes at 518 and 301 MiB. So at
+The speed of packing comes from another `float32` sensor, which packs to about two
+thirds of its size and not to one third. One core of the Mac packs 288 MiB of it a
+second, and one of the Xeon 182 MiB. A clock with jitter goes at 518 and 301 MiB. So at
 the usual 16 MiB/s, packing takes about 6 % of a core on the Mac and 9 % on the Xeon.
 
 Inside Cesium, with 1 reader and with 8, a packed read takes at most 5 % more bytes of
