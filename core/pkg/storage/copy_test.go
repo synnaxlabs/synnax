@@ -396,7 +396,14 @@ var _ = Describe("Copy", func() {
 			for range updates {
 				// The last update can hold all of the batch that goes on now.
 				next := batches.Load() + 2
-				Eventually(ctx, batches.Load).Should(BeNumerically(">=", next))
+				Eventually(ctx, func() (int64, error) {
+					select {
+					case err := <-writes:
+						return 0, StopTrying("the writer failed").Wrap(err)
+					default:
+						return batches.Load(), nil
+					}
+				}).Should(BeNumerically(">=", next))
 				Expect(c.Update(ctx)).To(BeNumerically(">", 0))
 			}
 			close(enough)
