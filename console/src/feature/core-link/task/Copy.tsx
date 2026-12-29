@@ -87,7 +87,7 @@ const ProgressContent = ({ there }: ProgressContentProps): ReactElement | null =
   const { data } = useProgressResult({ key: `${PROGRESS_KEY_PREFIX}${there}` });
   // Another task can have copied to that Core before this one.
   if (data == null || data.details.task !== key) return null;
-  const { positions } = data.details;
+  const { positions, start } = data.details;
   const newest = positions.reduce(
     (max, { sent }) => TimeStamp.max(max, sent),
     TimeStamp.ZERO,
@@ -95,7 +95,7 @@ const ProgressContent = ({ there }: ProgressContentProps): ReactElement | null =
   return (
     <PForm.Section title="Progress">
       <Status.Summary status={data} center={false} />
-      {!newest.isZero && (
+      {newest.after(start) && (
         <Text.Text color={9}>
           Newest value copied
           <Telem.Text.TimeSpanSince el="span" level="p" format="semantic">

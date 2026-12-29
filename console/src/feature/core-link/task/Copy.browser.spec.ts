@@ -143,7 +143,11 @@ describe("Copy form", () => {
   });
 
   describe("progress", () => {
-    const report = async (taskKey: task.Key, sent: TimeStamp): Promise<void> => {
+    const report = async (
+      taskKey: task.Key,
+      sent: TimeStamp,
+      start: TimeStamp = TimeStamp.ZERO,
+    ): Promise<void> => {
       const { clusterKey } = client.connection.status.details;
       await client.statuses.set(
         status.create<typeof link.copy.detailsZ>({
@@ -155,9 +159,9 @@ describe("Copy form", () => {
           details: {
             task: taskKey,
             link: target.key,
-            start: TimeStamp.ZERO,
+            start,
             positions: [
-              { sent: TimeStamp.ZERO, channels: [1] },
+              { sent: start, channels: [1] },
               { sent, channels: [2, 3] },
             ],
             fills: [],
@@ -178,6 +182,15 @@ describe("Copy form", () => {
       await waitFor(() =>
         expect(screen.getByText(/Newest value copied/).textContent).toMatch(/5 ?m/),
       );
+    });
+
+    it("should name no newest value while nothing is copied from the start on", async () => {
+      const { key } = await createTask([{ every: 1, excluded: false }]);
+      const start = TimeStamp.now().sub(TimeSpan.minutes(5));
+      await report(key, start, start);
+      await renderCopy(key);
+      await screen.findByText("The other Core has a copy of 3 channels.");
+      expect(screen.queryByText(/Newest value copied/)).toBeNull();
     });
 
     it("should open the other Core in the browser when it is not in the list", async () => {
