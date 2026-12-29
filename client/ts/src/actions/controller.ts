@@ -704,10 +704,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * own. A transaction keeps its edits together. When the send resolves, the cached doc
    * also holds the actions that the Core added. Sends nothing for no actions.
    * @throws {Error} if the cached doc cannot hold an action, before any send.
+   * @throws {TooLargeError} if the actions are too large to send, before any change. A
+   * batch that is too large only with the edits it joined fails after they roll back.
    * @throws {Error} if the send fails, after the actions roll back.
    */
   async send(key: Key, actions: Action[]): Promise<void> {
     if (actions.length === 0) return;
+    this.params.send?.check?.(key, actions);
     const made = (): Made<State, Action> => {
       const current = this.docs.get(key);
       return {
@@ -1261,7 +1264,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * rethrows on send failure.
    * @returns true.
    * @throws {NotCachedError} if the doc isn't cached, before any change.
-   * @throws {TooLargeError} if the batch is too large to send, before any change.
+   * @throws {TooLargeError} if the actions are too large to send, before any change. A
+   * batch that is too large only with the edits it joined fails after they roll back.
    */
   async dispatch(
     key: Key,

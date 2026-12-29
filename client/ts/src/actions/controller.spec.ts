@@ -308,6 +308,19 @@ describe("actions.Controller", () => {
         expect(send).not.toHaveBeenCalled();
       });
 
+      it("is refused by send before the doc changes", async () => {
+        const { docs, controller, send } = setupStore({ send: refusing() });
+        prime(docs, "k", { a: 5 });
+        const changed = vi.fn();
+        docs.subscribe(changed, "k");
+        await expect(controller.send("k", [set("a", 101)])).rejects.toThrow(
+          TooLargeError,
+        );
+        expect(changed).not.toHaveBeenCalled();
+        expect(controller.hasPending("k")).toBe(false);
+        expect(send).not.toHaveBeenCalled();
+      });
+
       it("keeps the undo entry when the undo is refused", async () => {
         const { docs, controller } = setupStore({ send: refusing() });
         prime(docs, "k", { a: 200 });
