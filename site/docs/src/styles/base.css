@@ -20,6 +20,17 @@ html {
     color-scheme: light dark;
 }
 
+/* Every blue of the light palette is too faint as text on a tint or a chip of code. */
+@media (prefers-color-scheme: light) {
+    :root {
+        --pluto-primary-text: color-mix(
+            in srgb,
+            var(--pluto-primary-m1) 85%,
+            var(--pluto-gray-l11)
+        );
+    }
+}
+
 :root {
     /* Layout variables */
     --max-width: 1400px;
@@ -93,17 +104,6 @@ html {
         --pluto-shadow-v1:
             lch(0% 0 0deg / 18.8%) 0px 3px 8px, lch(0% 0 0deg / 18.8%) 0px 2px 5px,
             lch(0% 0 0deg / 18.8%) 0px 1px 1px;
-    }
-}
-
-/* Every blue of the light palette is too faint as text on a tint or a chip of code. */
-@media (prefers-color-scheme: light) {
-    :root {
-        --pluto-primary-text: color-mix(
-            in srgb,
-            var(--pluto-primary-m1) 85%,
-            var(--pluto-gray-l11)
-        );
     }
 }
 
