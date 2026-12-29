@@ -15,6 +15,7 @@
     "./Head.astro": "./src/Head.astro",
     "./image": "./src/image/index.ts",
     "./LostSignal.astro": "./src/LostSignal.astro",
+    "./lostSignal.css": "./src/lostSignal.css",
     "./MenuButton.astro": "./src/MenuButton.astro",
     "./PrivacyPolicy.astro": "./src/PrivacyPolicy.astro",
     "./TermsOfService.astro": "./src/TermsOfService.astro",
