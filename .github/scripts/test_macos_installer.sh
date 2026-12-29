@@ -198,13 +198,15 @@ wait_move() {
 # Ejects the disk $1. macOS itself can use a disk for some seconds after it comes, but
 # nothing of Synnax may use one that the Core left.
 eject() {
-    local deadline=$((SECONDS + 60)) output users
-    until output=$(hdiutil detach "$1" 2>&1); do
+    local deadline=$((SECONDS + 60)) device output users
+    # A try can unmount the disk and still not eject it. Only the device is left then.
+    device=$(df "$1" | awk 'NR == 2 { print $1 }')
+    until output=$(hdiutil detach "$device" 2>&1); do
         # lsof fails when no program uses the disk any more.
         users=$(sudo lsof -n +f -- "$1" | awk 'NR > 1 { print $1 }' | sort -u | xargs) \
             || true
         echo "$output In use by: $users"
-        [[ " $users" != *" synnax"* ]] || fail "Synnax still uses $1: $users"
+        [[ " $users" != *" "[Ss]ynnax* ]] || fail "Synnax still uses $1: $users"
         [ $SECONDS -lt $deadline ] || fail "after 60 s, $1 is still in use by '$users'"
         sleep 1
     done
