@@ -38,17 +38,27 @@ const shorthandZ = <O extends z.ZodType, T extends z.ZodType>(
     op,
   ]);
 
+/** SetInputZ is the schema that {@link setInputZ} returns. */
+export interface SetInputZ<T extends z.ZodType> extends ShorthandZ<
+  ReturnType<typeof setZ<T>>,
+  T
+> {}
+
 /** Reads a set line written as a value, a list of values, or a set operator. */
-export const setInputZ = <T extends z.ZodType>(
-  t: T,
-): ShorthandZ<ReturnType<typeof setZ<T>>, T> => shorthandZ(setZ(t), t);
+export const setInputZ = <T extends z.ZodType>(t: T): SetInputZ<T> =>
+  shorthandZ(setZ(t), t);
+
+/** OrderedInputZ is the schema that {@link orderedInputZ} returns. */
+export interface OrderedInputZ<T extends z.ZodType> extends ShorthandZ<
+  ReturnType<typeof orderedZ<T>>,
+  T
+> {}
 
 /**
  * Reads an ordered line written as a value, a list of values, or an ordered operator.
  */
-export const orderedInputZ = <T extends z.ZodType>(
-  t: T,
-): ShorthandZ<ReturnType<typeof orderedZ<T>>, T> => shorthandZ(orderedZ(t), t);
+export const orderedInputZ = <T extends z.ZodType>(t: T): OrderedInputZ<T> =>
+  shorthandZ(orderedZ(t), t);
 
 /** Reads a string line written as a value, a list of values, or a string operator. */
 export const stringInputZ: ShorthandZ<typeof stringZ, z.ZodString> = shorthandZ(
@@ -62,20 +72,36 @@ export const boolInputZ = z.union([
   boolZ,
 ]);
 
-/**
- * Reads a line on a list field written as a value, a list of values, or a contains
- * operator. A value or a list matches the records that hold any of them.
- */
-export const containsInputZ = <T extends z.ZodType>(t: T) =>
+const createContainsInputZ = <T extends z.ZodType>(t: T) =>
   z.union([
     t.transform((value) => ({ any: [value] })),
     t.array().transform((values) => ({ any: values })),
     containsZ(t),
   ]);
 
-/** Reads a typed line that takes a list, written as a value or a list of values. */
-export const listInputZ = <T extends z.ZodType>(t: T) =>
+/** ContainsInputZ is the schema that {@link containsInputZ} returns. */
+export interface ContainsInputZ<T extends z.ZodType> extends ReturnType<
+  typeof createContainsInputZ<T>
+> {}
+
+/**
+ * Reads a line on a list field written as a value, a list of values, or a contains
+ * operator. A value or a list matches the records that hold any of them.
+ */
+export const containsInputZ: <T extends z.ZodType>(t: T) => ContainsInputZ<T> =
+  createContainsInputZ;
+
+const createListInputZ = <T extends z.ZodType>(t: T) =>
   z.union([t.array(), t.transform((value) => [value])]);
+
+/** ListInputZ is the schema that {@link listInputZ} returns. */
+export interface ListInputZ<T extends z.ZodType> extends ReturnType<
+  typeof createListInputZ<T>
+> {}
+
+/** Reads a typed line that takes a list, written as a value or a list of values. */
+export const listInputZ: <T extends z.ZodType>(t: T) => ListInputZ<T> =
+  createListInputZ;
 
 const holdsWhere = (value: unknown): boolean =>
   typeof value === "object" && value !== null && "where" in value;
