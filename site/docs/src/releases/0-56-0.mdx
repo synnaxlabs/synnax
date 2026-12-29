@@ -140,7 +140,11 @@ that are not included in a write call. This is useful if you do not care about t
 precise timestamp of each sample, or you want a single-source-of-truth when several
 clients are writing to the same channel (e.g., actuating valves on a schematic).
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "Auto-index is an option of the Python and TypeScript writers.",
+  }}
+>
 
   <Fragment slot="python">
 

@@ -249,6 +249,35 @@ class TestScaler:
         offline_pair_step(s, found)
         assert started(client) == []
 
+    def test_should_count_a_busy_runner_whose_job_still_looks_queued(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        s.step(
+            known={A, B},
+            status={A: BUSY, B: OFFLINE},
+            labels={A: LABELS, B: LABELS},
+            queued={POOL: 1},
+            found={"i-0aaa": instance("running"), "i-0bbb": instance("stopped")},
+            running=set(),
+        )
+        assert started(client) == []
+
+    def test_should_not_count_a_busy_runner_before_the_first_queue_read(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        s.step(
+            known={A, B},
+            status={A: BUSY, B: OFFLINE},
+            labels={A: LABELS, B: LABELS},
+            queued={POOL: 1},
+            found={"i-0aaa": instance("running"), "i-0bbb": instance("stopped")},
+            running=set(),
+            stops=False,
+        )
+        assert started(client) == [B]
+
     def test_should_return_the_booting_runners(self, client: Client) -> None:
         s = scaler(client)
         booting = instance("running") | {"launched": sy.TimeStamp.now()}
@@ -661,7 +690,7 @@ class TestScalerLog:
         found = {"i-0aaa": instance("stopped"), "i-0bbb": instance("stopped")}
         offline_pair_step(s, found)
         assert client.written("log")[0] == [
-            f"Ubuntu Build: 1 jobs queued, 0 runners idle or booting, "
+            f"Ubuntu Build: 1 jobs queued, 0 runners idle, booting, or taking a job, "
             f"2 instances offline, starting {A}"
         ]
 
@@ -679,8 +708,8 @@ class TestScalerLog:
         )
         assert client.written("log") == [
             [
-                "Ubuntu Build: 1 jobs queued, 0 runners idle or booting, "
-                "0 instances offline, none to start"
+                "Ubuntu Build: 1 jobs queued, 0 runners idle, booting, or taking a "
+                "job, 0 instances offline, none to start"
             ]
         ]
 
@@ -724,7 +753,7 @@ class TestScalerLog:
             running=set(),
         )
         assert client.written("log")[-1] == [
-            "Ubuntu Build: 1 jobs queued, 1 runners idle or booting, "
+            "Ubuntu Build: 1 jobs queued, 1 runners idle, booting, or taking a job, "
             "1 instances offline, none needed"
         ]
 
@@ -743,7 +772,7 @@ class TestScalerLog:
         )
         assert started(client) == []
         assert client.written("log")[-1] == [
-            "Ubuntu Build: 1 jobs queued, 0 runners idle or booting, "
+            "Ubuntu Build: 1 jobs queued, 0 runners idle, booting, or taking a job, "
             "1 instances offline, none ready to start"
         ]
 

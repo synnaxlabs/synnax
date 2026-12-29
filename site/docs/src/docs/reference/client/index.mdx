@@ -20,34 +20,34 @@ The clients connect to Synnax Desktop on the same computer, or to a Core in
 [quick start](/reference/client/quick-start).
 
 In code, samples move in series and frames. A series holds the samples of one channel. A
-frame holds one or more series, keyed by channel:
+frame holds one or more series, keyed by channel, and the time of their samples:
 
 <Diagram.Block
-  title="The index channel tank_time and the data channel tank_pressure each give a series. One frame holds both series, keyed by channel."
+  title="The channels tank_pressure and tank_temperature each give a series. One frame holds both series, keyed by channel."
   nodes={[
-    {
-      key: "time",
-      label: "tank_time",
-      caption: "index channel",
-      icon: Icon.Channel,
-      column: 0,
-    },
     {
       key: "pressure",
       label: "tank_pressure",
-      caption: "data channel",
+      caption: "channel",
       icon: Icon.Channel,
       column: 0,
     },
     {
-      key: "time-series",
+      key: "temperature",
+      label: "tank_temperature",
+      caption: "channel",
+      icon: Icon.Channel,
+      column: 0,
+    },
+    {
+      key: "pressure-series",
       label: "Series",
-      caption: "timestamps",
+      caption: "float32 values",
       icon: Icon.Value,
       column: 1,
     },
     {
-      key: "pressure-series",
+      key: "temperature-series",
       label: "Series",
       caption: "float32 values",
       icon: Icon.Value,
@@ -62,10 +62,10 @@ frame holds one or more series, keyed by channel:
     },
   ]}
   edges={[
-    { from: "time", to: "time-series" },
     { from: "pressure", to: "pressure-series" },
-    { from: "time-series", to: "frame" },
+    { from: "temperature", to: "temperature-series" },
     { from: "pressure-series", to: "frame" },
+    { from: "temperature-series", to: "frame" },
   ]}
 />
 
@@ -118,8 +118,8 @@ in the Core, a [calculated channel](/reference/channels/calculated) needs no cod
   a typed array.
 - [Frame](/reference/client/series-and-frames#frames) -> the series of one or more
   channels, keyed by channel.
-- [Time types](/reference/client/time-types) -> `TimeStamp`, `TimeSpan`, `TimeRange`,
-  and `Rate`, with nanosecond precision.
+- [Time types](/reference/client/time-types) -> `Timestamp` (`TimeStamp` in TypeScript),
+  `TimeSpan`, `TimeRange`, and `Rate`, with nanosecond precision.
 
 <Divider.Divider x />
 
@@ -170,12 +170,12 @@ in the fourth column. The last column shows where the tests connect to a Core:
 | Platform                 | System version      | Each pull request                  | Nightly                                   | With a Core |
 | ------------------------ | ------------------- | ---------------------------------- | ----------------------------------------- | ----------- |
 | Linux x86_64             | glibc 2.27 or later | Python 3.13, 3.14, 3.14t, and 3.15 | Python 3.15t                              | Yes         |
-| Linux aarch64            | glibc 2.27 or later | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | No          |
+| Linux aarch64            | glibc 2.27 or later | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | Yes         |
 | Linux x86_64 and aarch64 | musl 1.2 or later   | Python 3.13 and 3.15               | None                                      | No          |
 | macOS on Apple silicon   | 11 or later         | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | Yes         |
-| macOS on Intel           | 10.15 or later      | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | No          |
+| macOS on Intel           | 10.15 or later      | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | Yes         |
 | Windows x64              |                     | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | Yes         |
-| Windows ARM64            |                     | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | No          |
+| Windows ARM64            |                     | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | Yes         |
 
 The musl test is a short check on Alpine Linux that installs the client, and it does not
 run for a change to only the Core.
@@ -250,10 +250,10 @@ client on an Intel Mac.
 | Platform               | Each pull request                                                            | Nightly                                               | With a Core                   |
 | ---------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------- |
 | Linux x64              | Node.js 22, 24, and 26, Deno, Bun, Electron, three browsers, and web workers | The latest Deno, Bun, and Electron                    | All except Electron           |
-| Linux ARM64            | None                                                                         | Node.js 26 and three browsers                         | None                          |
+| Linux ARM64            | None                                                                         | Node.js 26 and three browsers                         | Node.js 26 and three browsers |
 | macOS on Apple silicon | None                                                                         | Node.js 22, 24, and 26, Deno, Bun, and three browsers | Node.js 26 and three browsers |
 | Windows x64            | None                                                                         | Node.js 22, 24, and 26, Deno, Bun, and three browsers | Node.js 26 and three browsers |
-| Windows ARM64          | None                                                                         | Node.js 26 and three browsers                         | None                          |
+| Windows ARM64          | None                                                                         | Node.js 26 and three browsers                         | Node.js 26 and three browsers |
 
 The Node.js tests include the oldest supported releases, 22.20 and 24.5. The Electron
 test on each pull request uses Electron 39. The browsers are Chromium, Firefox, and

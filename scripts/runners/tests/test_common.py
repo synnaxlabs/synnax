@@ -23,6 +23,8 @@ from common import (
 )
 from conftest import Client
 
+FLOAT = sy.DataType.FLOAT32
+
 
 def parse(*argv: str) -> argparse.Namespace:
     p = argparse.ArgumentParser()
@@ -61,6 +63,37 @@ class TestChannels:
         monkeypatch.setattr(client.channels, "set_expression", refuse)
         with pytest.raises(ChannelCreateError, match="calculated cost"):
             channels.calculated("cost", expression="return a + b")
+
+
+class TestTimed:
+    """Tests for creating channels that share their times."""
+
+    def test_should_create_the_channels_on_one_index(self) -> None:
+        client = Client()
+        channels = Channels(client=client, enabled=True)
+        channels.timed("t", channels={"a": FLOAT, "b": FLOAT})
+        stored = client.channels.stored
+        assert stored["t"].is_index
+        assert stored["t"].data_type == sy.DataType.TIMESTAMP
+        assert [stored[n].index for n in ("a", "b")] == [stored["t"].key] * 2
+
+    def test_should_keep_the_stored_index_for_a_new_channel(self) -> None:
+        client = Client()
+        Channels(client=client, enabled=True).timed("t", channels={"a": FLOAT})
+        key = client.channels.stored["t"].key
+        Channels(client=client, enabled=True).timed("t", channels={"b": FLOAT})
+        assert client.channels.stored["t"].key == key
+        assert client.channels.stored["b"].index == key
+
+    def test_should_create_nothing_without_channels(self) -> None:
+        client = Client()
+        Channels(client=client, enabled=True).timed("t", channels={})
+        assert client.channels.stored == {}
+
+    def test_should_create_nothing_while_disabled(self) -> None:
+        client = Client()
+        Channels(client=client, enabled=False).timed("t", channels={"a": FLOAT})
+        assert client.channels.stored == {}
 
 
 class TestConnectionArgs:

@@ -8,10 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import type { icd, Synnax } from "@synnaxlabs/client";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import { type record, uuid } from "@synnaxlabs/x";
 
-import { formatOf, type Formats } from "@/platform/icd/Formats";
+import {
+  type FormatForm,
+  formatOf,
+  type Formats,
+  removeReplies,
+} from "@/platform/icd/Formats";
 import { mostRead } from "@/platform/icd/read";
 
 /**
@@ -37,7 +42,12 @@ export const numberedName = (held: icd.Message[]): string => {
 export const createNumbered = (
   held: icd.Message[],
   payload: icd.Payload,
-): icd.Message => ({ key: uuid.create(), name: numberedName(held), payload });
+): icd.Message => ({
+  key: uuid.create(),
+  name: numberedName(held),
+  payload,
+  replies: [],
+});
 
 export interface AddHomeMessagesParams {
   client: Synnax;
@@ -71,7 +81,10 @@ export const addHomeMessages = async ({
   const home = mostRead(sources);
   if (home == null) {
     const messages = create([]);
-    const { key } = await client.icds.create({ name, messages });
+    const { key } = await client.icds.create(
+      { name, messages },
+      { renameIfTaken: true },
+    );
     return { icd: key, messages };
   }
   const form = formatOf(formats, home);
@@ -80,7 +93,7 @@ export const addHomeMessages = async ({
   form.batch(() => {
     let after = held.at(-1)?.key;
     for (const m of messages) {
-      form.insert(PICD.formPath.messages, m, after);
+      form.insert(ICD.formPath.messages, m, after);
       after = m.key;
     }
   });
@@ -113,5 +126,15 @@ export const removeMade = ({
   if (usedElsewhere || !made.has(message)) return;
   const form = formatOf(formats, key);
   const held = form.value().messages.find((m) => m.key === message);
-  if (held?.payload.fields.length === 0) form.remove(PICD.formPath.messages[message]);
+  if (held?.payload.fields.length === 0) removeMessage(form, message);
 };
+
+/**
+ * Removes a message from an ICD, through its form, and its key from the replies of each
+ * other message.
+ */
+export const removeMessage = (form: FormatForm, message: icd.MessageKey): void =>
+  form.batch(() => {
+    removeReplies(form, [message]);
+    form.remove(ICD.formPath.messages[message]);
+  });

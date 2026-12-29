@@ -16,6 +16,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { CSS } from "@/css";
 import { Lines } from "@/schematic/edge/common/lines";
 import type { Node } from "@/schematic/node";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -27,13 +28,11 @@ import { Input } from "@/schematic/node/general/input";
 import { Line } from "@/schematic/node/general/line";
 import { OffPageReference } from "@/schematic/node/general/offPageReference";
 import { Polygon } from "@/schematic/node/general/polygon";
+import { Readout } from "@/schematic/node/general/readout";
 import { Scale } from "@/schematic/node/general/scale";
 import { Select } from "@/schematic/node/general/select";
 import { Setpoint } from "@/schematic/node/general/setpoint";
-import { StateIndicator } from "@/schematic/node/general/stateIndicator";
-import { StringDisplay } from "@/schematic/node/general/stringDisplay";
 import { TextBox } from "@/schematic/node/general/textBox";
-import { Value } from "@/schematic/node/general/value";
 import { Cylinder } from "@/schematic/node/vessels/cylinder";
 import { Tank } from "@/schematic/node/vessels/tank";
 import { telemTest } from "@/telem/aether/testutil";
@@ -64,12 +63,10 @@ const REGISTRY = {
   ...stalenessTest.createRegistry(
     stringValue.StringValue.TYPE,
     stringValue.StringValue.z,
-    (s) => drawn.set("string value", s.color),
   ),
-  ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z, (s) => {
-    drawn.set("value text", s.color);
-    drawn.set("value fill", s.backgroundTelem.props);
-  }),
+  ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z, (s) =>
+    drawn.set("value text", s.color),
+  ),
   ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z, (s) => {
     drawn.set("scale level", s.color);
     drawn.set("scale axis", s.axisColor);
@@ -77,7 +74,13 @@ const REGISTRY = {
   }),
 };
 
-const NODE = { nodeKey: "n1", selected: false, onConfigChange: () => {} };
+const NODE = {
+  nodeKey: "n1",
+  name: "",
+  selected: false,
+  onNameChange: () => {},
+  onConfigChange: () => {},
+};
 
 /** Reads the color the primitive paints, from the DOM or the drawn Aether state. */
 type Painted = (root: HTMLElement) => unknown;
@@ -86,6 +89,11 @@ const symbolColor: Painted = (root) =>
   root
     .querySelector<HTMLElement>(`[style*="${Primitive.SYMBOL_COLOR}"]`)
     ?.style.getPropertyValue(Primitive.SYMBOL_COLOR);
+
+const readoutFill: Painted = (root) =>
+  root
+    .querySelector<HTMLElement>(`.${CSS.BE("readout", "reading")}`)
+    ?.style.getPropertyValue(CSS.variable("readout-fill"));
 
 const drew =
   (field: string): Painted =>
@@ -181,14 +189,10 @@ const ENTRIES: Array<[string, Entry]> = [
   ...symbolEntries(Setpoint.spec, schematic.setpointNodeConfigZ, [
     ["fill", "fillColor", symbolColor, symbolColor],
   ]),
-  ...symbolEntries(StringDisplay.spec, schematic.stringDisplayNodeConfigZ, [
-    ["text", "textColor", drew("string value"), textColor],
-    ["stroke", "strokeColor", symbolColor, symbolColor],
-  ]),
-  ...symbolEntries(Value.spec, schematic.valueNodeConfigZ, [
+  ...symbolEntries(Readout.spec, schematic.readoutNodeConfigZ, [
     ["text", "textColor", drew("value text"), textColor],
     ["stroke", "strokeColor", symbolColor, symbolColor],
-    ["fill", "fillColor", drew("value fill"), null],
+    ["fill", "fillColor", readoutFill, readoutFill],
   ]),
   ...symbolEntries(Scale.spec, schematic.scaleNodeConfigZ, [
     ["level", "levelColor", drew("scale level"), symbolColor],
@@ -201,7 +205,7 @@ const ENTRIES: Array<[string, Entry]> = [
   ]),
   ...symbolEntries(Box.spec, schematic.boxNodeConfigZ, [
     ["stroke", "strokeColor", symbolColor, symbolColor],
-    ["fill", "fillColor", tankFill, tankFill],
+    ["fill", "fillColor", svgFill, svgFill],
   ]),
   ...symbolEntries(Cylinder.spec, schematic.cylinderNodeConfigZ, [
     ["stroke", "strokeColor", symbolColor, symbolColor],
@@ -225,9 +229,6 @@ const ENTRIES: Array<[string, Entry]> = [
   ...symbolEntries(Select.spec, schematic.selectNodeConfigZ, [
     ["fill", "fillColor", symbolColor, symbolColor],
   ]),
-  ...symbolEntries(StateIndicator.spec, schematic.stateIndicatorNodeConfigZ, [
-    ["stroke", "strokeColor", symbolColor, symbolColor],
-  ]),
   ...symbolEntries(TextBox.spec, schematic.textBoxNodeConfigZ, [
     ["text", "textColor", symbolColor, symbolColor],
   ]),
@@ -240,7 +241,6 @@ const ENTRIES: Array<[string, Entry]> = [
       render: (strokeColor) => (
         <svg>
           <Lines.Drawing
-            drawOf={() => "tube"}
             lines={[
               {
                 key: "e1",
@@ -250,11 +250,10 @@ const ENTRIES: Array<[string, Entry]> = [
                 ],
                 bridges: [],
                 gaps: [],
-                variant: "pipe",
+                draw: "tube",
                 strokeWidth: 2,
                 width: Lines.tubeWidth(2),
                 color: strokeColor,
-                tubular: true,
                 labels: [],
               },
             ]}
@@ -273,6 +272,7 @@ describe("Schematic named colors", () => {
       client,
       additionalRegistry: REGISTRY,
       telemFactories: [new telemTest.TestFactory()],
+      controlled: true,
     });
   });
 

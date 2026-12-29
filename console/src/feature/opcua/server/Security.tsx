@@ -18,8 +18,10 @@ import type { ReactElement } from "react";
 
 import {
   DriverCertificate,
+  PinnedThumbprint,
   ServerCertificate,
 } from "@/feature/opcua/device/Certificate";
+import { NETWORK } from "@/feature/opcua/device/network";
 import type { CertificateInfo } from "@/feature/opcua/device/scan";
 import {
   SecurityPolicyWarning,
@@ -89,7 +91,7 @@ type TrustType = opcua.server.Trust["type"];
 
 const TRUST_DEFAULTS: Record<TrustType, opcua.server.Trust> = {
   first_use: { type: "first_use" },
-  pinned: { type: "pinned", certificate: "" },
+  pinned: { type: "pinned", certificate: "", unconfirmed: false },
   validation_disabled: { type: "validation_disabled" },
 };
 
@@ -111,6 +113,8 @@ export interface SecurityProps {
   offer: CertificateInfo | null;
   /** Pins the offered certificate and saves the server. */
   onTrust: (offer: CertificateInfo) => void;
+  /** Confirms the pinned certificate and saves the server. */
+  onConfirm: () => void;
   /** Why the server rejected the client certificate on the last test. */
   rejection: string | null;
 }
@@ -119,10 +123,11 @@ export interface SecurityProps {
 export const Security = ({
   offer,
   onTrust,
+  onConfirm,
   rejection,
 }: SecurityProps): ReactElement => {
   const security = Form.useFieldValue(SECURITY);
-  const name = Form.useFieldValue(path.name);
+  const name = Form.useFieldValue(path.name) || NETWORK.title;
   const rack = Form.useFieldValue(path.rack);
   const { set } = Form.useContext();
   if (security.mode === "none")
@@ -170,13 +175,23 @@ export const Security = ({
         {renderTrust}
       </Form.Field>
       {trust.type === "pinned" && (
-        <Certificate.Field
-          path={PINNED.certificate}
-          label="Server certificate"
-          defaultName={`${name} server certificate`}
-          rack={rack}
-          padHelpText={false}
-        />
+        <>
+          <Certificate.Field
+            path={PINNED.certificate}
+            label="Server certificate"
+            defaultName={`${name} server certificate`}
+            rack={rack}
+            padHelpText={false}
+            // A person who picks a certificate vouches for it.
+            onChange={() => set(PINNED.unconfirmed, false)}
+          />
+          <PinnedThumbprint
+            certificate={trust.certificate}
+            // An offer replaces the pinned certificate, so only it asks for trust.
+            unconfirmed={trust.unconfirmed && offer == null}
+            onTrust={onConfirm}
+          />
+        </>
       )}
       {trust.type !== "validation_disabled" && (
         <ServerCertificate

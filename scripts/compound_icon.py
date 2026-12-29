@@ -236,7 +236,7 @@ def _points(path: pathops.Path) -> list[tuple[float, float]]:
 
 
 def _format(path: pathops.Path) -> str:
-    pen = SVGPathPen(None, ntos=lambda v: f"{round(v, 2):g}")
+    pen = SVGPathPen(None, precision=2)
     path.draw(pen)
     return str(pen.getCommands())
 

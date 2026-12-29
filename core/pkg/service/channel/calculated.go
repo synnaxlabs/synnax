@@ -21,26 +21,24 @@ var errNoOutputs = errors.New(
 	"the channel service has no source of calculation outputs",
 )
 
-// calculatedFilters holds the filters of MatchCalculated for one Service. The Service
-// builds them once, so that a request allocates none.
-type calculatedFilters struct{ in, out gorp.Filter[Key, *Channel] }
-
 func newCalculatedFilters(
 	outputs func(context.Context, gorp.Snapshot) (Keys, error),
-) calculatedFilters {
+) filterPair {
 	in := gorp.MatchKeysFunc[Key, *Channel](func(ctx gorp.Context) ([]Key, error) {
 		if outputs == nil {
 			return nil, errNoOutputs
 		}
 		return outputs(ctx, ctx.Snapshot)
 	})
-	return calculatedFilters{in: in, out: gorp.Not(in)}
+	return filterPair{in: in, out: gorp.Not(in)}
 }
 
-func matchCalculated(r Retrieve) gorp.Filter[Key, *Channel] { return r.calculated.in }
+func matchCalculated(r Retrieve) gorp.Filter[Key, *Channel] {
+	return r.filters.calculated.in
+}
 
 func matchNotCalculated(r Retrieve) gorp.Filter[Key, *Channel] {
-	return r.calculated.out
+	return r.filters.calculated.out
 }
 
 // MatchCalculated returns a filter for the channels that calculations write when

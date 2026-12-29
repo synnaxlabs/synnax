@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group } from "@/group";
 import { statused } from "@/statused";
 import { createOf, reduceAll } from "@/udp/socket/actions";
 import {
@@ -57,7 +56,7 @@ export interface ClientConfig extends statused.Config {}
  * It throws a ValidationError if a socket is invalid, its rack does not exist, or
  * another socket holds its key.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -65,14 +64,6 @@ export class Client extends statused.Client<
   New,
   "sockets"
 > {
-  /**
-   * Builds requests that move sockets between groups. The group must sit under the rack
-   * of each one.
-   */
-  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
-    (key, acts) => this.dispatchRequest(key, acts),
-  );
-
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "udp_socket",

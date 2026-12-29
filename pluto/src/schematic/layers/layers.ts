@@ -9,7 +9,7 @@
 
 import { schematic } from "@synnaxlabs/client";
 
-import { Edge } from "@/schematic/edge";
+import { lineNameOf, nameOf } from "@/schematic/element";
 import { Group } from "@/schematic/group";
 import { Node } from "@/schematic/node";
 import { Order } from "@/schematic/order";
@@ -20,14 +20,6 @@ export const LINES = "lines";
 const linesKey = (group: string): string => `${LINES}:${group}`;
 
 const LINES_NAME = "Lines";
-const GROUP_NAME = Node.GroupBox.spec.name;
-// The name of a container that has no name of its own.
-const CONTAINER_NAME = "Container";
-
-// The name that a group box with no name of its own shows: Container for a container.
-const defaultNameOf = (config: Node.GroupBox.Config): string =>
-  config.wall == null ? GROUP_NAME : CONTAINER_NAME;
-const CUSTOM_NAME = "Custom symbol";
 
 /** Kind is what an item of the layers stands for. */
 export type Kind = "symbol" | "group" | "lines" | "line";
@@ -62,45 +54,7 @@ export interface Tree {
 /** Zone is where a drop lands: over the item, under it, or inside it on top. */
 export type Zone = "before" | "after" | "inside";
 
-const isBox = (config: schematic.NodeConfig | undefined): boolean =>
-  config?.variant === Node.GroupBox.VARIANT;
-
-/**
- * renameOf returns a function that gives the item a name, as the actions that set the
- * name of a group or the label of a symbol. A group or a container given its default
- * name keeps no name of its own.
- * @returns undefined when the item takes no name.
- */
-export const renameOf = (
-  key: string,
-  config: schematic.ElementConfig,
-): ((name: string) => schematic.Action[]) | undefined => {
-  if (config.variant === Node.GroupBox.VARIANT)
-    return (name) =>
-      schematic.setChanged({
-        key,
-        base: config,
-        next: { ...config, name: name === defaultNameOf(config) ? "" : name },
-      });
-  if (!Node.isConfig(config) || !("label" in config)) return undefined;
-  return (name) =>
-    schematic.setChanged({
-      key,
-      base: config,
-      next: { ...config, label: { ...config.label, label: name } },
-    });
-};
-
-const nameOf = (config: schematic.NodeConfig): string => {
-  if (config.variant === Node.GroupBox.VARIANT)
-    return config.name === "" ? defaultNameOf(config) : config.name;
-  if ("label" in config && config.label.label !== "") return config.label.label;
-  if (config.variant === "symbol")
-    return config.spec.type === "builtin"
-      ? (Node.builtinName(config.spec.name) ?? config.spec.name)
-      : CUSTOM_NAME;
-  return Node.resolveSpec(config.variant).name;
-};
+const { ancestorsOf, isAssembly, isConfig: isBox } = Node.GroupBox;
 
 export interface BuildParams {
   nodes: readonly schematic.Node[];
@@ -178,25 +132,19 @@ export const build = ({ nodes, edges }: BuildParams): Tree => {
       items.push({
         key: n.key,
         kind: isBox(n.config) ? "group" : "symbol",
-        name: nameOf(n.config),
+        name: nameOf(n),
         locked: n.locked,
         pinned: pinned.has(n.key),
       });
-  for (const e of edges) {
-    const source = byKey.get(e.source.node);
-    const target = byKey.get(e.target.node);
+  for (const e of edges)
     items.push({
       key: e.key,
       kind: "line",
-      name:
-        source == null || target == null
-          ? Edge.resolveSpec(e.config.variant).name
-          : `${nameOf(source.config)} to ${nameOf(target.config)}`,
+      name: lineNameOf(e, byKey.get(e.source.node), byKey.get(e.target.node)),
       locked: false,
       pinned: pinned.has(e.key),
       variant: e.config.variant,
     });
-  }
   return { tree, items };
 };
 
@@ -229,12 +177,9 @@ export const move = ({
   const parentOf = Group.buildParentOf(nodes);
   const pinned = Group.pinnedOf(nodes, []);
   const movingSet = new Set(moving);
-  const underMoving = (key: string): boolean => {
-    for (let p = parentOf.get(key); p != null; p = parentOf.get(p))
-      if (movingSet.has(p)) return true;
-    return false;
-  };
-  const units = moving.filter((k) => byKey.has(k) && !underMoving(k) && !pinned.has(k));
+  const units = moving.filter(
+    (k) => byKey.has(k) && !Group.isInsideAny(k, movingSet, parentOf) && !pinned.has(k),
+  );
   if (units.length === 0 || units.includes(target)) return [];
   if (target !== LINES && !byKey.has(target)) return [];
   if (zone === "inside" && !isBox(byKey.get(target)?.config)) return [];
@@ -243,15 +188,13 @@ export const move = ({
   if (dest != null) {
     if (pinned.has(dest)) return [];
     // Only Add accessory can attach a new part. Members can still change order.
-    const config = byKey.get(dest)?.config;
     if (
-      config?.variant === "group_box" &&
-      config.assembly &&
+      isAssembly(byKey.get(dest)?.config) &&
       units.some((k) => parentOf.get(k) !== dest)
     )
       return [];
+    if (movingSet.has(dest) || Group.isInsideAny(dest, movingSet, parentOf)) return [];
   }
-  for (let p = dest; p != null; p = parentOf.get(p)) if (movingSet.has(p)) return [];
 
   const children = Group.childrenOf(parentOf);
   const leaves = (key: string): string[] =>
@@ -288,13 +231,9 @@ export const move = ({
   else {
     // The tree lists a group with nothing to stack at the bottom of its level, so a
     // drop on it lands under the lowest item of the level.
-    let parent = parentOf.get(target);
-    let floor = placeOf(levelOf(parent));
-    while (floor.length === 0 && parent != null) {
-      parent = parentOf.get(parent);
-      floor = placeOf(levelOf(parent));
-    }
-    insert = restUnder(Math.min(...floor));
+    const levels = [...ancestorsOf(target, parentOf), undefined];
+    const floor = levels.map((l) => placeOf(levelOf(l))).find((l) => l.length > 0);
+    insert = restUnder(Math.min(...(floor ?? [])));
   }
   const next = [...rest.slice(0, insert), ...block, ...rest.slice(insert)];
 

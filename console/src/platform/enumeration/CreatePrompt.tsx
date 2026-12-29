@@ -16,6 +16,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Enumeration } from "@synnaxlabs/pluto";
 import { deep, uuid } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useState } from "react";
@@ -51,6 +52,7 @@ const Create = ({
       return next;
     });
   const [error, setError] = useState<string>();
+  const handleError = Status.useErrorHandler();
   const { updateAsync, variant } = Enumeration.useCreate();
   const loading = variant === "loading";
   Modals.useBusy(loading);
@@ -63,9 +65,9 @@ const Create = ({
     const trimmed = name.trim();
     if (trimmed === "") return setError("Name is required");
     const key = uuid.create();
-    void (async () => {
+    handleError(async () => {
       if ((await updateAsync({ key, name: trimmed, entries })) !== false) close(key);
-    })();
+    }, "Failed to create enumeration");
   };
   return (
     <Modal.Frame className={CSS.BE("enumeration", "create")}>

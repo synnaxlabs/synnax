@@ -84,6 +84,7 @@ export const Grouped = ({
   position,
   onPositionChange,
   nested = false,
+  className,
   ...rest
 }: GroupedProps): ReactElement | null => {
   const [pickerVisible, setPickerVisible] = useState(false);
@@ -97,6 +98,7 @@ export const Grouped = ({
       gap="small"
       background={background}
       className={CSS.cls(
+        className,
         CSS.B("legend-grouped"),
         nested && CSS.BM("legend-grouped", "nested"),
       )}
@@ -129,6 +131,7 @@ export const Grouped = ({
         const name = (
           <GroupName
             group={group}
+            nested={nested}
             onColorChange={onGroupColorChange}
             onVisibleChange={onGroupVisibleChange}
             onHoverChange={onHoverChange}
@@ -158,6 +161,7 @@ export const Grouped = ({
 
 interface GroupNameProps {
   group: GroupData;
+  nested: boolean;
   onColorChange?: GroupedProps["onGroupColorChange"];
   onVisibleChange?: GroupedProps["onGroupVisibleChange"];
   onHoverChange?: GroupedProps["onHoverChange"];
@@ -166,13 +170,14 @@ interface GroupNameProps {
 
 const GroupName = ({
   group: { key, name, color, visible, badge },
+  nested,
   onColorChange,
   onVisibleChange,
   onHoverChange,
   onColorPickerVisibleChange,
 }: GroupNameProps): ReactElement => {
   const hover = useHover(key, onHoverChange);
-  if (color == null && visible == null)
+  if (!nested && color == null && visible == null)
     return (
       <Text.Text level="small" color={9} weight={500} className={CSS.B("legend-name")}>
         {name}

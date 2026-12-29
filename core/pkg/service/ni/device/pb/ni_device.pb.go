@@ -99,37 +99,28 @@ func (TerminalConfig) EnumDescriptor() ([]byte, []int) {
 type AIChannelType int32
 
 const (
-	AIChannelType_AI_CHANNEL_TYPE_UNSPECIFIED                      AIChannelType = 0
-	AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE                       AIChannelType = 1
-	AIChannelType_AI_CHANNEL_TYPE_AI_ACCEL                         AIChannelType = 2
-	AIChannelType_AI_CHANNEL_TYPE_AI_BRIDGE                        AIChannelType = 3
-	AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT                       AIChannelType = 4
-	AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE            AIChannelType = 5
-	AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN    AIChannelType = 6
-	AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_IEPE                    AIChannelType = 7
-	AIChannelType_AI_CHANNEL_TYPE_AI_MICROPHONE                    AIChannelType = 8
-	AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE         AIChannelType = 9
-	AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN AIChannelType = 10
-	AIChannelType_AI_CHANNEL_TYPE_AI_RESISTANCE                    AIChannelType = 11
-	AIChannelType_AI_CHANNEL_TYPE_AI_RTD                           AIChannelType = 12
-	AIChannelType_AI_CHANNEL_TYPE_AI_STRAIN_GAUGE                  AIChannelType = 13
-	AIChannelType_AI_CHANNEL_TYPE_AI_TEMP_BUILTIN                  AIChannelType = 14
-	AIChannelType_AI_CHANNEL_TYPE_AI_THERMOCOUPLE                  AIChannelType = 15
-	AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE           AIChannelType = 16
-	AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN   AIChannelType = 17
-	AIChannelType_AI_CHANNEL_TYPE_AI_VELOCITY_IEPE                 AIChannelType = 18
-	AIChannelType_AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE       AIChannelType = 19
-	AIChannelType_AI_CHANNEL_TYPE_AI_ACCEL_CHARGE                  AIChannelType = 20
-	AIChannelType_AI_CHANNEL_TYPE_AI_CHARGE                        AIChannelType = 21
-	AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT_RMS                   AIChannelType = 22
-	AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL       AIChannelType = 23
-	AIChannelType_AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE                  AIChannelType = 24
-	AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL    AIChannelType = 25
-	AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_IEX                AIChannelType = 26
-	AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_VEX                AIChannelType = 27
-	AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL      AIChannelType = 28
-	AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_RMS                   AIChannelType = 29
-	AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT            AIChannelType = 30
+	AIChannelType_AI_CHANNEL_TYPE_UNSPECIFIED                AIChannelType = 0
+	AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE                 AIChannelType = 1
+	AIChannelType_AI_CHANNEL_TYPE_AI_ACCEL                   AIChannelType = 2
+	AIChannelType_AI_CHANNEL_TYPE_AI_BRIDGE                  AIChannelType = 3
+	AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT                 AIChannelType = 4
+	AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_IEPE              AIChannelType = 5
+	AIChannelType_AI_CHANNEL_TYPE_AI_MICROPHONE              AIChannelType = 6
+	AIChannelType_AI_CHANNEL_TYPE_AI_RESISTANCE              AIChannelType = 7
+	AIChannelType_AI_CHANNEL_TYPE_AI_RTD                     AIChannelType = 8
+	AIChannelType_AI_CHANNEL_TYPE_AI_STRAIN_GAUGE            AIChannelType = 9
+	AIChannelType_AI_CHANNEL_TYPE_AI_TEMP_BUILTIN            AIChannelType = 10
+	AIChannelType_AI_CHANNEL_TYPE_AI_THERMOCOUPLE            AIChannelType = 11
+	AIChannelType_AI_CHANNEL_TYPE_AI_VELOCITY_IEPE           AIChannelType = 12
+	AIChannelType_AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE AIChannelType = 13
+	AIChannelType_AI_CHANNEL_TYPE_AI_ACCEL_CHARGE            AIChannelType = 14
+	AIChannelType_AI_CHANNEL_TYPE_AI_CHARGE                  AIChannelType = 15
+	AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT_RMS             AIChannelType = 16
+	AIChannelType_AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE            AIChannelType = 17
+	AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_IEX          AIChannelType = 18
+	AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_VEX          AIChannelType = 19
+	AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_RMS             AIChannelType = 20
+	AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT      AIChannelType = 21
 )
 
 // Enum value maps for AIChannelType.
@@ -140,65 +131,47 @@ var (
 		2:  "AI_CHANNEL_TYPE_AI_ACCEL",
 		3:  "AI_CHANNEL_TYPE_AI_BRIDGE",
 		4:  "AI_CHANNEL_TYPE_AI_CURRENT",
-		5:  "AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE",
-		6:  "AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN",
-		7:  "AI_CHANNEL_TYPE_AI_FORCE_IEPE",
-		8:  "AI_CHANNEL_TYPE_AI_MICROPHONE",
-		9:  "AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE",
-		10: "AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN",
-		11: "AI_CHANNEL_TYPE_AI_RESISTANCE",
-		12: "AI_CHANNEL_TYPE_AI_RTD",
-		13: "AI_CHANNEL_TYPE_AI_STRAIN_GAUGE",
-		14: "AI_CHANNEL_TYPE_AI_TEMP_BUILTIN",
-		15: "AI_CHANNEL_TYPE_AI_THERMOCOUPLE",
-		16: "AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE",
-		17: "AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN",
-		18: "AI_CHANNEL_TYPE_AI_VELOCITY_IEPE",
-		19: "AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE",
-		20: "AI_CHANNEL_TYPE_AI_ACCEL_CHARGE",
-		21: "AI_CHANNEL_TYPE_AI_CHARGE",
-		22: "AI_CHANNEL_TYPE_AI_CURRENT_RMS",
-		23: "AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL",
-		24: "AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE",
-		25: "AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL",
-		26: "AI_CHANNEL_TYPE_AI_THERMISTOR_IEX",
-		27: "AI_CHANNEL_TYPE_AI_THERMISTOR_VEX",
-		28: "AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL",
-		29: "AI_CHANNEL_TYPE_AI_VOLTAGE_RMS",
-		30: "AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT",
+		5:  "AI_CHANNEL_TYPE_AI_FORCE_IEPE",
+		6:  "AI_CHANNEL_TYPE_AI_MICROPHONE",
+		7:  "AI_CHANNEL_TYPE_AI_RESISTANCE",
+		8:  "AI_CHANNEL_TYPE_AI_RTD",
+		9:  "AI_CHANNEL_TYPE_AI_STRAIN_GAUGE",
+		10: "AI_CHANNEL_TYPE_AI_TEMP_BUILTIN",
+		11: "AI_CHANNEL_TYPE_AI_THERMOCOUPLE",
+		12: "AI_CHANNEL_TYPE_AI_VELOCITY_IEPE",
+		13: "AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE",
+		14: "AI_CHANNEL_TYPE_AI_ACCEL_CHARGE",
+		15: "AI_CHANNEL_TYPE_AI_CHARGE",
+		16: "AI_CHANNEL_TYPE_AI_CURRENT_RMS",
+		17: "AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE",
+		18: "AI_CHANNEL_TYPE_AI_THERMISTOR_IEX",
+		19: "AI_CHANNEL_TYPE_AI_THERMISTOR_VEX",
+		20: "AI_CHANNEL_TYPE_AI_VOLTAGE_RMS",
+		21: "AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT",
 	}
 	AIChannelType_value = map[string]int32{
-		"AI_CHANNEL_TYPE_UNSPECIFIED":                      0,
-		"AI_CHANNEL_TYPE_AI_VOLTAGE":                       1,
-		"AI_CHANNEL_TYPE_AI_ACCEL":                         2,
-		"AI_CHANNEL_TYPE_AI_BRIDGE":                        3,
-		"AI_CHANNEL_TYPE_AI_CURRENT":                       4,
-		"AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE":            5,
-		"AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN":    6,
-		"AI_CHANNEL_TYPE_AI_FORCE_IEPE":                    7,
-		"AI_CHANNEL_TYPE_AI_MICROPHONE":                    8,
-		"AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE":         9,
-		"AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN": 10,
-		"AI_CHANNEL_TYPE_AI_RESISTANCE":                    11,
-		"AI_CHANNEL_TYPE_AI_RTD":                           12,
-		"AI_CHANNEL_TYPE_AI_STRAIN_GAUGE":                  13,
-		"AI_CHANNEL_TYPE_AI_TEMP_BUILTIN":                  14,
-		"AI_CHANNEL_TYPE_AI_THERMOCOUPLE":                  15,
-		"AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE":           16,
-		"AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN":   17,
-		"AI_CHANNEL_TYPE_AI_VELOCITY_IEPE":                 18,
-		"AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE":       19,
-		"AI_CHANNEL_TYPE_AI_ACCEL_CHARGE":                  20,
-		"AI_CHANNEL_TYPE_AI_CHARGE":                        21,
-		"AI_CHANNEL_TYPE_AI_CURRENT_RMS":                   22,
-		"AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL":       23,
-		"AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE":                  24,
-		"AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL":    25,
-		"AI_CHANNEL_TYPE_AI_THERMISTOR_IEX":                26,
-		"AI_CHANNEL_TYPE_AI_THERMISTOR_VEX":                27,
-		"AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL":      28,
-		"AI_CHANNEL_TYPE_AI_VOLTAGE_RMS":                   29,
-		"AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT":            30,
+		"AI_CHANNEL_TYPE_UNSPECIFIED":                0,
+		"AI_CHANNEL_TYPE_AI_VOLTAGE":                 1,
+		"AI_CHANNEL_TYPE_AI_ACCEL":                   2,
+		"AI_CHANNEL_TYPE_AI_BRIDGE":                  3,
+		"AI_CHANNEL_TYPE_AI_CURRENT":                 4,
+		"AI_CHANNEL_TYPE_AI_FORCE_IEPE":              5,
+		"AI_CHANNEL_TYPE_AI_MICROPHONE":              6,
+		"AI_CHANNEL_TYPE_AI_RESISTANCE":              7,
+		"AI_CHANNEL_TYPE_AI_RTD":                     8,
+		"AI_CHANNEL_TYPE_AI_STRAIN_GAUGE":            9,
+		"AI_CHANNEL_TYPE_AI_TEMP_BUILTIN":            10,
+		"AI_CHANNEL_TYPE_AI_THERMOCOUPLE":            11,
+		"AI_CHANNEL_TYPE_AI_VELOCITY_IEPE":           12,
+		"AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE": 13,
+		"AI_CHANNEL_TYPE_AI_ACCEL_CHARGE":            14,
+		"AI_CHANNEL_TYPE_AI_CHARGE":                  15,
+		"AI_CHANNEL_TYPE_AI_CURRENT_RMS":             16,
+		"AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE":            17,
+		"AI_CHANNEL_TYPE_AI_THERMISTOR_IEX":          18,
+		"AI_CHANNEL_TYPE_AI_THERMISTOR_VEX":          19,
+		"AI_CHANNEL_TYPE_AI_VOLTAGE_RMS":             20,
+		"AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT":      21,
 	}
 )
 
@@ -1007,8 +980,6 @@ func (x *Where) GetGrouped() bool {
 // AnalogInputPorts holds the channels that a device reads analog input into.
 type AnalogInputPorts struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// index is the index channel of the analog input channels.
-	Index *uint32 `protobuf:"varint,1,opt,name=index,proto3,oneof" json:"index,omitempty"`
 	// temperature is the channel that holds the built-in temperature of the device.
 	Temperature *uint32 `protobuf:"varint,2,opt,name=temperature,proto3,oneof" json:"temperature,omitempty"`
 	// channels maps a port number to the channel that holds its samples.
@@ -1047,13 +1018,6 @@ func (*AnalogInputPorts) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{8}
 }
 
-func (x *AnalogInputPorts) GetIndex() uint32 {
-	if x != nil && x.Index != nil {
-		return *x.Index
-	}
-	return 0
-}
-
 func (x *AnalogInputPorts) GetTemperature() uint32 {
 	if x != nil && x.Temperature != nil {
 		return *x.Temperature
@@ -1071,8 +1035,6 @@ func (x *AnalogInputPorts) GetChannels() map[uint32]uint32 {
 // AnalogOutputChannels holds the channels of one analog output port.
 type AnalogOutputChannels struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// state_index is the index channel of the state channel.
-	StateIndex *uint32 `protobuf:"varint,1,opt,name=state_index,json=stateIndex,proto3,oneof" json:"state_index,omitempty"`
 	// command is the channel that commands the port.
 	Command *uint32 `protobuf:"varint,2,opt,name=command,proto3,oneof" json:"command,omitempty"`
 	// state is the channel that holds the state of the port.
@@ -1111,13 +1073,6 @@ func (*AnalogOutputChannels) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{9}
 }
 
-func (x *AnalogOutputChannels) GetStateIndex() uint32 {
-	if x != nil && x.StateIndex != nil {
-		return *x.StateIndex
-	}
-	return 0
-}
-
 func (x *AnalogOutputChannels) GetCommand() uint32 {
 	if x != nil && x.Command != nil {
 		return *x.Command
@@ -1135,8 +1090,6 @@ func (x *AnalogOutputChannels) GetState() uint32 {
 // CounterInputChannels holds the channels of one counter input.
 type CounterInputChannels struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// index is the index channel of the counter.
-	Index *uint32 `protobuf:"varint,1,opt,name=index,proto3,oneof" json:"index,omitempty"`
 	// channel is the channel that holds the samples of the counter.
 	Channel       *uint32 `protobuf:"varint,2,opt,name=channel,proto3,oneof" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1173,13 +1126,6 @@ func (*CounterInputChannels) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *CounterInputChannels) GetIndex() uint32 {
-	if x != nil && x.Index != nil {
-		return *x.Index
-	}
-	return 0
-}
-
 func (x *CounterInputChannels) GetChannel() uint32 {
 	if x != nil && x.Channel != nil {
 		return *x.Channel
@@ -1190,8 +1136,6 @@ func (x *CounterInputChannels) GetChannel() uint32 {
 // DigitalInputChannels holds the channels of one digital input port.
 type DigitalInputChannels struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// index is the index channel of the port.
-	Index *uint32 `protobuf:"varint,1,opt,name=index,proto3,oneof" json:"index,omitempty"`
 	// lines maps a line number to the channel that holds its samples.
 	Lines         map[uint32]uint32 `protobuf:"bytes,2,rep,name=lines,proto3" json:"lines,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
@@ -1228,13 +1172,6 @@ func (*DigitalInputChannels) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *DigitalInputChannels) GetIndex() uint32 {
-	if x != nil && x.Index != nil {
-		return *x.Index
-	}
-	return 0
-}
-
 func (x *DigitalInputChannels) GetLines() map[uint32]uint32 {
 	if x != nil {
 		return x.Lines
@@ -1245,8 +1182,6 @@ func (x *DigitalInputChannels) GetLines() map[uint32]uint32 {
 // DigitalOutputChannels holds the channels of one digital output port.
 type DigitalOutputChannels struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// state_index is the index channel of the state channels.
-	StateIndex *uint32 `protobuf:"varint,1,opt,name=state_index,json=stateIndex,proto3,oneof" json:"state_index,omitempty"`
 	// lines maps a line number to the channels that write to it.
 	Lines         map[uint32]*pb2.CommandStatePair `protobuf:"bytes,2,rep,name=lines,proto3" json:"lines,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
@@ -1281,13 +1216,6 @@ func (x *DigitalOutputChannels) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DigitalOutputChannels.ProtoReflect.Descriptor instead.
 func (*DigitalOutputChannels) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{12}
-}
-
-func (x *DigitalOutputChannels) GetStateIndex() uint32 {
-	if x != nil && x.StateIndex != nil {
-		return *x.StateIndex
-	}
-	return 0
 }
 
 func (x *DigitalOutputChannels) GetLines() map[uint32]*pb2.CommandStatePair {
@@ -2012,7 +1940,7 @@ var File_core_pkg_service_ni_device_pb_ni_device_proto protoreflect.FileDescript
 
 const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\n" +
-	"-core/pkg/service/ni/device/pb/ni_device.proto\x12\x14service.ni_device.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x1dx/go/spatial/pb/spatial.proto\"\xa8\n" +
+	"-core/pkg/service/ni/device/pb/ni_device.proto\x12\x14service.ni_device.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x1dx/go/spatial/pb/spatial.proto\"\xae\n" +
 	"\n" +
 	"\x06Device\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
@@ -2053,7 +1981,7 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\t_hardwareB\r\n" +
 	"\v_identifierB\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_group\"@\n" +
+	"\x06_groupJ\x04\b\x12\x10\x13\"@\n" +
 	"\tWhereList\x123\n" +
 	"\x06values\x18\x01 \x03(\v2\x1b.service.ni_device.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -2070,7 +1998,7 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2!.service.ni_device.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xbb\x06\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xc1\x06\n" +
 	"\x05Where\x121\n" +
 	"\x03and\x18\x01 \x01(\v2\x1f.service.ni_device.pb.WhereListR\x03and\x12/\n" +
 	"\x02or\x18\x02 \x01(\v2\x1f.service.ni_device.pb.WhereListR\x02or\x122\n" +
@@ -2100,48 +2028,36 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\b_chassisB\t\n" +
 	"\a_nestedB\n" +
 	"\n" +
-	"\b_grouped\"\xfd\x01\n" +
-	"\x10AnalogInputPorts\x12\x19\n" +
-	"\x05index\x18\x01 \x01(\rH\x00R\x05index\x88\x01\x01\x12%\n" +
-	"\vtemperature\x18\x02 \x01(\rH\x01R\vtemperature\x88\x01\x01\x12P\n" +
+	"\b_groupedJ\x04\b\x0f\x10\x10\"\xde\x01\n" +
+	"\x10AnalogInputPorts\x12%\n" +
+	"\vtemperature\x18\x02 \x01(\rH\x00R\vtemperature\x88\x01\x01\x12P\n" +
 	"\bchannels\x18\x03 \x03(\v24.service.ni_device.pb.AnalogInputPorts.ChannelsEntryR\bchannels\x1a;\n" +
 	"\rChannelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01B\b\n" +
-	"\x06_indexB\x0e\n" +
-	"\f_temperature\"\x9c\x01\n" +
-	"\x14AnalogOutputChannels\x12$\n" +
-	"\vstate_index\x18\x01 \x01(\rH\x00R\n" +
-	"stateIndex\x88\x01\x01\x12\x1d\n" +
-	"\acommand\x18\x02 \x01(\rH\x01R\acommand\x88\x01\x01\x12\x19\n" +
-	"\x05state\x18\x03 \x01(\rH\x02R\x05state\x88\x01\x01B\x0e\n" +
-	"\f_state_indexB\n" +
+	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01B\x0e\n" +
+	"\f_temperatureJ\x04\b\x01\x10\x02\"l\n" +
+	"\x14AnalogOutputChannels\x12\x1d\n" +
+	"\acommand\x18\x02 \x01(\rH\x00R\acommand\x88\x01\x01\x12\x19\n" +
+	"\x05state\x18\x03 \x01(\rH\x01R\x05state\x88\x01\x01B\n" +
 	"\n" +
 	"\b_commandB\b\n" +
-	"\x06_state\"f\n" +
-	"\x14CounterInputChannels\x12\x19\n" +
-	"\x05index\x18\x01 \x01(\rH\x00R\x05index\x88\x01\x01\x12\x1d\n" +
-	"\achannel\x18\x02 \x01(\rH\x01R\achannel\x88\x01\x01B\b\n" +
-	"\x06_indexB\n" +
+	"\x06_stateJ\x04\b\x01\x10\x02\"G\n" +
+	"\x14CounterInputChannels\x12\x1d\n" +
+	"\achannel\x18\x02 \x01(\rH\x00R\achannel\x88\x01\x01B\n" +
 	"\n" +
-	"\b_channel\"\xc2\x01\n" +
-	"\x14DigitalInputChannels\x12\x19\n" +
-	"\x05index\x18\x01 \x01(\rH\x00R\x05index\x88\x01\x01\x12K\n" +
+	"\b_channelJ\x04\b\x01\x10\x02\"\xa3\x01\n" +
+	"\x14DigitalInputChannels\x12K\n" +
 	"\x05lines\x18\x02 \x03(\v25.service.ni_device.pb.DigitalInputChannels.LinesEntryR\x05lines\x1a8\n" +
 	"\n" +
 	"LinesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01B\b\n" +
-	"\x06_index\"\xfb\x01\n" +
-	"\x15DigitalOutputChannels\x12$\n" +
-	"\vstate_index\x18\x01 \x01(\rH\x00R\n" +
-	"stateIndex\x88\x01\x01\x12L\n" +
+	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01J\x04\b\x01\x10\x02\"\xcb\x01\n" +
+	"\x15DigitalOutputChannels\x12L\n" +
 	"\x05lines\x18\x02 \x03(\v26.service.ni_device.pb.DigitalOutputChannels.LinesEntryR\x05lines\x1a^\n" +
 	"\n" +
 	"LinesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12:\n" +
-	"\x05value\x18\x02 \x01(\v2$.service.channel.pb.CommandStatePairR\x05value:\x028\x01B\x0e\n" +
-	"\f_state_index\"Y\n" +
+	"\x05value\x18\x02 \x01(\v2$.service.channel.pb.CommandStatePairR\x05value:\x028\x01J\x04\b\x01\x10\x02\"Y\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x12\x1c\n" +
@@ -2227,40 +2143,31 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\x13TERMINAL_CONFIG_RSE\x10\x02\x12\x18\n" +
 	"\x14TERMINAL_CONFIG_NRSE\x10\x03\x12\x18\n" +
 	"\x14TERMINAL_CONFIG_DIFF\x10\x04\x12\x1f\n" +
-	"\x1bTERMINAL_CONFIG_PSEUDO_DIFF\x10\x05*\xd7\t\n" +
+	"\x1bTERMINAL_CONFIG_PSEUDO_DIFF\x10\x05*\xa1\x06\n" +
 	"\rAIChannelType\x12\x1f\n" +
 	"\x1bAI_CHANNEL_TYPE_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aAI_CHANNEL_TYPE_AI_VOLTAGE\x10\x01\x12\x1c\n" +
 	"\x18AI_CHANNEL_TYPE_AI_ACCEL\x10\x02\x12\x1d\n" +
 	"\x19AI_CHANNEL_TYPE_AI_BRIDGE\x10\x03\x12\x1e\n" +
-	"\x1aAI_CHANNEL_TYPE_AI_CURRENT\x10\x04\x12)\n" +
-	"%AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE\x10\x05\x121\n" +
-	"-AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN\x10\x06\x12!\n" +
-	"\x1dAI_CHANNEL_TYPE_AI_FORCE_IEPE\x10\a\x12!\n" +
-	"\x1dAI_CHANNEL_TYPE_AI_MICROPHONE\x10\b\x12,\n" +
-	"(AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE\x10\t\x124\n" +
-	"0AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN\x10\n" +
-	"\x12!\n" +
-	"\x1dAI_CHANNEL_TYPE_AI_RESISTANCE\x10\v\x12\x1a\n" +
-	"\x16AI_CHANNEL_TYPE_AI_RTD\x10\f\x12#\n" +
-	"\x1fAI_CHANNEL_TYPE_AI_STRAIN_GAUGE\x10\r\x12#\n" +
-	"\x1fAI_CHANNEL_TYPE_AI_TEMP_BUILTIN\x10\x0e\x12#\n" +
-	"\x1fAI_CHANNEL_TYPE_AI_THERMOCOUPLE\x10\x0f\x12*\n" +
-	"&AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE\x10\x10\x122\n" +
-	".AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN\x10\x11\x12$\n" +
-	" AI_CHANNEL_TYPE_AI_VELOCITY_IEPE\x10\x12\x12.\n" +
-	"*AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE\x10\x13\x12#\n" +
-	"\x1fAI_CHANNEL_TYPE_AI_ACCEL_CHARGE\x10\x14\x12\x1d\n" +
-	"\x19AI_CHANNEL_TYPE_AI_CHARGE\x10\x15\x12\"\n" +
-	"\x1eAI_CHANNEL_TYPE_AI_CURRENT_RMS\x10\x16\x12.\n" +
-	"*AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL\x10\x17\x12#\n" +
-	"\x1fAI_CHANNEL_TYPE_AI_FREQ_VOLTAGE\x10\x18\x121\n" +
-	"-AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL\x10\x19\x12%\n" +
-	"!AI_CHANNEL_TYPE_AI_THERMISTOR_IEX\x10\x1a\x12%\n" +
-	"!AI_CHANNEL_TYPE_AI_THERMISTOR_VEX\x10\x1b\x12/\n" +
-	"+AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL\x10\x1c\x12\"\n" +
-	"\x1eAI_CHANNEL_TYPE_AI_VOLTAGE_RMS\x10\x1d\x12)\n" +
-	"%AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT\x10\x1e*\x91\x01\n" +
+	"\x1aAI_CHANNEL_TYPE_AI_CURRENT\x10\x04\x12!\n" +
+	"\x1dAI_CHANNEL_TYPE_AI_FORCE_IEPE\x10\x05\x12!\n" +
+	"\x1dAI_CHANNEL_TYPE_AI_MICROPHONE\x10\x06\x12!\n" +
+	"\x1dAI_CHANNEL_TYPE_AI_RESISTANCE\x10\a\x12\x1a\n" +
+	"\x16AI_CHANNEL_TYPE_AI_RTD\x10\b\x12#\n" +
+	"\x1fAI_CHANNEL_TYPE_AI_STRAIN_GAUGE\x10\t\x12#\n" +
+	"\x1fAI_CHANNEL_TYPE_AI_TEMP_BUILTIN\x10\n" +
+	"\x12#\n" +
+	"\x1fAI_CHANNEL_TYPE_AI_THERMOCOUPLE\x10\v\x12$\n" +
+	" AI_CHANNEL_TYPE_AI_VELOCITY_IEPE\x10\f\x12.\n" +
+	"*AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE\x10\r\x12#\n" +
+	"\x1fAI_CHANNEL_TYPE_AI_ACCEL_CHARGE\x10\x0e\x12\x1d\n" +
+	"\x19AI_CHANNEL_TYPE_AI_CHARGE\x10\x0f\x12\"\n" +
+	"\x1eAI_CHANNEL_TYPE_AI_CURRENT_RMS\x10\x10\x12#\n" +
+	"\x1fAI_CHANNEL_TYPE_AI_FREQ_VOLTAGE\x10\x11\x12%\n" +
+	"!AI_CHANNEL_TYPE_AI_THERMISTOR_IEX\x10\x12\x12%\n" +
+	"!AI_CHANNEL_TYPE_AI_THERMISTOR_VEX\x10\x13\x12\"\n" +
+	"\x1eAI_CHANNEL_TYPE_AI_VOLTAGE_RMS\x10\x14\x12)\n" +
+	"%AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT\x10\x15*\x91\x01\n" +
 	"\rAOChannelType\x12\x1f\n" +
 	"\x1bAO_CHANNEL_TYPE_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aAO_CHANNEL_TYPE_AO_CURRENT\x10\x01\x12\x1f\n" +
@@ -2413,8 +2320,6 @@ func file_core_pkg_service_ni_device_pb_ni_device_proto_init() {
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[8].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[9].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[10].OneofWrappers = []any{}
-	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[11].OneofWrappers = []any{}
-	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[12].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[14].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[15].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[16].OneofWrappers = []any{}

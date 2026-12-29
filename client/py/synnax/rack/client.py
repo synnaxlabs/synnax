@@ -91,8 +91,13 @@ class Client:
             return res.racks[0]
         return res.racks
 
-    def delete(self, keys: list[Key]) -> None:
-        req = DeleteRequest[Key](keys=keys)
+    def delete(self, keys: Key | list[Key]) -> None:
+        """Deletes racks.
+
+        :param keys: The key of the rack to delete, or a list of keys.
+        :raises ValidationError: If a device or task still uses a rack.
+        """
+        req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/rack/delete", req, Empty)
 
     def rename(self, key: Key, name: str) -> None:
@@ -119,9 +124,7 @@ class Client:
             key=key, actions=normalize(actions)
         )
         self._client.send("/rack/dispatch", req, Empty)
-        self._embedded_racks = {
-            k: r for k, r in self._embedded_racks.items() if r.key != key
-        }
+        self._forget([key])
 
     def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
         """Moves racks into a group, or out of their group when group is None.
@@ -131,6 +134,12 @@ class Client:
         :raises ValidationError: If the group does not exist.
         """
         group_member.set_group(self._client, "/rack/dispatch", keys, group)
+        self._forget(normalize(keys))
+
+    def _forget(self, keys: list[Key]) -> None:
+        self._embedded_racks = {
+            k: r for k, r in self._embedded_racks.items() if r.key not in keys
+        }
 
     @overload
     def retrieve(self, key: Key, *, include_status: bool = ...) -> Rack: ...

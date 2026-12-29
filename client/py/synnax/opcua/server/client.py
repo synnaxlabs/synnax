@@ -33,6 +33,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     servers: list[Server]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -57,21 +58,30 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, servers: Server) -> Server: ...
+    def create(self, servers: Server, *, rename_if_taken: bool = ...) -> Server: ...
 
     @overload
-    def create(self, servers: list[Server]) -> list[Server]: ...
+    def create(
+        self, servers: list[Server], *, rename_if_taken: bool = ...
+    ) -> list[Server]: ...
 
-    def create(self, servers: Server | list[Server]) -> Server | list[Server]:
+    def create(
+        self, servers: Server | list[Server], *, rename_if_taken: bool = False
+    ) -> Server | list[Server]:
         """Creates servers. The Core gives each one a pending status.
 
         :param servers: The servers to create.
+        :param rename_if_taken: Whether a server whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The stored servers, without their statuses.
         :raises ValidationError: If a server is invalid or its key exists, or if its
             rack, password, or certificates do not exist.
         """
         is_single = not isinstance(servers, list)
-        req = _CreateRequest(servers=normalize(servers))
+        req = _CreateRequest(
+            servers=normalize(servers), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/opcua/server/create", req, _CreateResponse)
         return res.servers[0] if is_single else res.servers
 

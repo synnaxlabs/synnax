@@ -99,13 +99,14 @@ jobs:
         env:
           SYNNAX_INSECURE: true
           SYNNAX_MEM: true
+          SYNNAX_PASSWORD: synnax-test-password
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         with:
           name: synnax
           image: ${{ needs.core-image.outputs.image }}
           port: 9090
           token: ${{ github.token }}
-          variables: SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY
+          variables: SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY SYNNAX_PASSWORD
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm

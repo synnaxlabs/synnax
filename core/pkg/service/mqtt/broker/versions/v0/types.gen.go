@@ -22,6 +22,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
@@ -386,8 +387,6 @@ type PlainRead struct {
 	Message icd.MessageKey `json:"message" msgpack:"message"`
 	// Pointer is the JSON Pointer to the value in the message.
 	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
-	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
 	// Channel is the channel that holds the samples of the value.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 }
@@ -404,7 +403,6 @@ func (p PlainRead) Validate() error {
 	}
 	v.NonZero("message", p.Message)
 	v.Ternary("pointer", !validatePattern3.MatchString(string(p.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
-	v.NonZero("index", p.Index)
 	v.NonZero("channel", p.Channel)
 	return v.Error()
 }
@@ -419,8 +417,6 @@ type SparkplugRead struct {
 	Device string `json:"device" msgpack:"device"`
 	// Tag is the name of the tag.
 	Tag string `json:"tag" msgpack:"tag"`
-	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
 	// Channel is the channel that holds the samples of the tag.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 }
@@ -444,7 +440,6 @@ func (s SparkplugRead) Validate() error {
 	if s.Tag != "" {
 		v.Ternary("tag", !validatePattern0.MatchString(string(s.Tag)), "Tag must not be empty or hold NUL")
 	}
-	v.NonZero("index", s.Index)
 	v.NonZero("channel", s.Channel)
 	return v.Error()
 }
@@ -553,6 +548,8 @@ type WriteType string
 const (
 	// PlainWriteType binds a field of a message published to a topic to a channel.
 	PlainWriteType WriteType = "plain"
+	// MessageWriteType binds the whole message published to a topic to a channel.
+	MessageWriteType WriteType = "message"
 	// SparkplugWriteType binds a Sparkplug B tag to the channel whose commands write
 	// it.
 	SparkplugWriteType WriteType = "sparkplug"
@@ -585,6 +582,28 @@ func (p PlainWrite) Validate() error {
 	}
 	v.NonZero("field", p.Field)
 	v.NonZero("channel", p.Channel)
+	return v.Error()
+}
+
+// MessageWrite binds the whole message published to a topic to a channel.
+type MessageWrite struct {
+	// Topic is the topic to publish to. It holds no wildcards and no leading $.
+	Topic string `json:"topic" msgpack:"topic"`
+	// Channel is the channel whose commands set the whole message.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+}
+
+func (MessageWrite) isWriteVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (m MessageWrite) Validate() error {
+	v := validate.New()
+	v.NotEmptyString("topic", m.Topic)
+	if m.Topic != "" {
+		v.Ternary("topic", !validatePattern5.MatchString(string(m.Topic)), "Topic must not be empty, start with $, or hold +, #, or NUL")
+	}
+	v.NonZero("channel", m.Channel)
 	return v.Error()
 }
 
@@ -640,6 +659,11 @@ func (u Write) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type WriteType `json:"type"`
 			PlainWrite
 		}{Type: PlainWriteType, PlainWrite: v})
+	case MessageWrite:
+		return json.MarshalEncode(enc, struct {
+			Type WriteType `json:"type"`
+			MessageWrite
+		}{Type: MessageWriteType, MessageWrite: v})
 	case SparkplugWrite:
 		return json.MarshalEncode(enc, struct {
 			Type WriteType `json:"type"`
@@ -679,6 +703,15 @@ func (u *Write) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.PlainWrite
+	case MessageWriteType:
+		var v struct {
+			Type WriteType `json:"type"`
+			MessageWrite
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.MessageWrite
 	case SparkplugWriteType:
 		var v struct {
 			Type WriteType `json:"type"`
@@ -703,6 +736,8 @@ func (u Write) Type() WriteType {
 	switch u.Variant.(type) {
 	case PlainWrite:
 		return PlainWriteType
+	case MessageWrite:
+		return MessageWriteType
 	case SparkplugWrite:
 		return SparkplugWriteType
 	}
@@ -716,6 +751,8 @@ func (u Write) Validate() error {
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PlainWrite:
+		v.Exec(variant.Validate)
+	case MessageWrite:
 		v.Exec(variant.Validate)
 	case SparkplugWrite:
 		v.Exec(variant.Validate)
@@ -801,6 +838,8 @@ type Broker struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the broker sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the broker. Absent when the broker is global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

@@ -14,8 +14,7 @@ from typing import Any
 
 import synnax as sy
 
-from common import Channels
-from conftest import Client
+from conftest import Client, disabled_log
 from github import GitHub
 from jobs import (
     CUT_WINDOW,
@@ -27,7 +26,6 @@ from jobs import (
     step_events,
     view,
 )
-from log import Log
 
 LABELS = ["self-hosted", "ubuntu-test-bot"]
 CREATED = "2026-11-11T00:00:00Z"
@@ -115,11 +113,7 @@ class Held(Executor):
 
 
 def jobs(github: GitHub, *, client: Client, pool: Executor | None = None) -> Jobs:
-    log = Log(
-        client=client,
-        channels=Channels(client=client, enabled=False),
-        channel="log",
-    )
+    log = disabled_log(client)
     return Jobs(github=github, log=log, pool=pool or Held())
 
 

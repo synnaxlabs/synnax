@@ -97,7 +97,8 @@ type Listener = () => void;
 
 /** How far a component has progressed toward existing on the worker. `staged` means the
  * caller holds it but the worker has never heard of it; `queued` means it is attached
- * and waiting for the next flush; `live` means its create message has been sent. */
+ * and waiting for a flush to send its create, which waits for the create of its parent;
+ * `live` means its create message has been sent. */
 type Phase = "staged" | "queued" | "live";
 
 /** Worker component tracked by the store. Generic over its schema so
@@ -125,6 +126,9 @@ interface Entry<
   /** Invokes issued before the create message flushed. The worker cannot resolve a path
    * it has not seen, so they ride out immediately after it. */
   pendingInvokes: aether.MainInvokeRequest[];
+  /** The entry this one sits under, when this store staged it. Its create must reach
+   * the worker first. */
+  parent: Entry | null;
   invokeTimeout?: CrudeTimeSpan;
   /** The top-level keys each side changed after the create, kept only when the store
    * runs with `strictWriters`. */
@@ -150,14 +154,15 @@ export interface StageParams<
   /** Zod schema validating both `initialState` and worker-pushed state. */
   schema: StateSchema;
   initialState: z.input<StateSchema>;
-  /** Optional `Transferable`s included with the initial update message. */
-  initialTransfer?: Transferable[];
   /** Optional method-call schema; powers `methods` on the returned handle. */
   methodsSchema?: Methods;
   /** Timeout for async methods. Defaults to the store's timeout. */
   invokeTimeout?: CrudeTimeSpan;
   /** Ref to a callback fired on worker-pushed state changes only. */
   onReceiveRef?: { current: ((state: z.infer<StateSchema>) => void) | undefined };
+  /** Path of the enclosing component, as its {@link Handle.path}. When this store
+   * staged that component, this one's create waits for the parent's. */
+  parent?: readonly string[];
 }
 
 /** Per-component operations returned by {@link Store.stage}: typed setState, the
@@ -224,6 +229,15 @@ export class Store {
   private listeners: Map<string, Set<Listener>> = new Map();
   /** Entries attached since the last flush, in attach order. */
   private queued: Entry[] = [];
+  /** Queued entries whose parent the worker has not seen. A flush holds each one until
+   * its parent's create goes out. */
+  private held: Entry[] = [];
+  /** The entry behind each path that {@link stage} handed out, so a child staged under
+   * it finds its parent. Weak, so a render React discards drops its entry. */
+  private readonly staged = new WeakMap<readonly string[], Entry>();
+  /** Sends the held entries whose parent never attached, so the worker rejects them as
+   * loudly as any other orphan. */
+  private releaseTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly outbound: aether.Batcher<aether.MainMessage>;
   /** Active worker comms. {@link aether.NOOP_MAIN_COMMS} when `workerEnabled: false`
    * or between {@link dispose} and the next send (lazy re-attach). */
@@ -315,6 +329,9 @@ export class Store {
    * send lazily re-attaches via a fresh `Worker`. Idempotent. */
   dispose(): void {
     this.queued = [];
+    this.held = [];
+    if (this.releaseTimer != null) clearTimeout(this.releaseTimer);
+    this.releaseTimer = null;
     this.outbound.clear();
     if (this.worker === aether.NOOP_MAIN_COMMS) return;
     this.invokeTracker.abort(new Error("aether store disposed"));
@@ -361,22 +378,15 @@ export class Store {
   }
 
   /** Validates and parses `params` into a handle owned by the caller. The store keeps
-   * no reference and the worker is not told anything until {@link Handle.attach} runs,
-   * so a component staged by a render React discards is reclaimed with the caller's
-   * own reference. */
+   * only a weak reference and the worker is not told anything until
+   * {@link Handle.attach} runs, so a component staged by a render React discards is
+   * reclaimed with the caller's own reference. */
   stage<
     StateSchema extends z.ZodType<record.Unknown, record.Unknown>,
     Methods extends aether.MethodsSchema,
   >(params: StageParams<StateSchema, Methods>): Handle<StateSchema, Methods> {
-    const {
-      type,
-      path,
-      schema,
-      initialState,
-      initialTransfer = [],
-      methodsSchema,
-      invokeTimeout,
-    } = params;
+    const { type, path, schema, initialState, methodsSchema, invokeTimeout, parent } =
+      params;
     if (path.length === 0 || path[path.length - 1].length === 0)
       throw new ValidationError(
         `[aether.store] received empty path or leaf key when registering component of type ${type}`,
@@ -399,37 +409,62 @@ export class Store {
       controller: new AbortController(),
       phase: "staged",
       displaced: false,
-      transfer: [...initialTransfer],
+      transfer: [],
       pendingInvokes: [],
       invokeTimeout,
+      parent: parent == null ? null : (this.staged.get(parent) ?? null),
       writers:
         this.config.strictWriters === true
           ? { main: new Set(), worker: new Set() }
           : null,
     };
+    this.staged.set(path, entry);
     return this.buildHandle(entry, methodsSchema);
   }
 
   /** Appends the creates attached since the last flush, shallowest path first: React
    * runs layout effects children before parents, but the worker rejects a child whose
    * parent it has never seen, and an ancestor's path is always shorter than its
-   * descendant's. They land at the tail of the batch, so deletes buffered earlier in
+   * descendant's. A flush can still run before a parent attaches, because WebKit
+   * drains microtasks inside some DOM calls, such as `DOMParser`, in the middle of a
+   * commit. So a create whose parent this store staged and has not sent waits for the
+   * parent's flush. They land at the tail of the batch, so deletes buffered earlier in
    * the commit still lead and a re-parent tears down before it rebuilds. */
   private drainCreates(): void {
     if (this.queued.length === 0) return;
-    const queued = this.queued;
+    const queued = [...this.held, ...this.queued];
     this.queued = [];
+    this.held = [];
     queued.sort((a, b) => a.path.length - b.path.length);
     for (const entry of queued) {
       if (entry.phase !== "queued") continue;
-      entry.phase = "live";
-      const { path, state, type, transfer, pendingInvokes } = entry;
-      entry.transfer = [];
-      entry.pendingInvokes = [];
-      this.outbound.send({ variant: "update", path, state, type }, transfer);
-      for (const invoke of pendingInvokes) this.outbound.send(invoke);
-      this.listeners.get(pathID(path))?.forEach((l) => l());
+      const { parent } = entry;
+      // A displaced parent's successor holds its path, so the worker decides.
+      if (parent == null || parent.phase === "live" || parent.displaced)
+        this.sendCreate(entry);
+      else this.held.push(entry);
     }
+    if (this.held.length > 0 && this.releaseTimer == null)
+      this.releaseTimer = setTimeout(() => this.releaseHeld());
+  }
+
+  /** A commit attaches a parent in the same task as its children, so an entry still
+   * held once the task ends has a parent that never attached. */
+  private releaseHeld(): void {
+    this.releaseTimer = null;
+    const held = this.held;
+    this.held = [];
+    for (const entry of held) if (entry.phase === "queued") this.sendCreate(entry);
+  }
+
+  private sendCreate(entry: Entry): void {
+    entry.phase = "live";
+    const { path, state, type, transfer, pendingInvokes } = entry;
+    entry.transfer = [];
+    entry.pendingInvokes = [];
+    this.outbound.send({ variant: "update", path, state, type }, transfer);
+    for (const invoke of pendingInvokes) this.outbound.send(invoke);
+    this.listeners.get(pathID(path))?.forEach((l) => l());
   }
 
   private attachEntry(entry: Entry): void {
@@ -452,10 +487,11 @@ export class Store {
     const id = pathID(entry.path);
     if (entry.phase === "live")
       this.outbound.send({ variant: "delete", path: entry.path });
-    else {
-      const idx = this.queued.indexOf(entry);
-      if (idx !== -1) this.queued.splice(idx, 1);
-    }
+    else
+      for (const list of [this.queued, this.held]) {
+        const idx = list.indexOf(entry);
+        if (idx !== -1) list.splice(idx, 1);
+      }
     entry.phase = "staged";
     entry.controller.abort(
       new Error(displaced ? "Component re-registered" : "Component deleted"),
@@ -541,20 +577,20 @@ export class Store {
       if (entry.displaced) return;
       const prev = entry.state;
       const raw = state.resolve<z.input<StateSchema>, z.infer<StateSchema>>(next, prev);
-      entry.state = zod.parse(entry.schema, raw, { label: entry.type });
+      const parsed = zod.parse(entry.schema, raw, { label: entry.type });
+      const changed = aether.delta(prev, parsed);
+      if (Object.keys(changed).length === 0) return;
+      entry.state = parsed;
       // Before the create message flushes the worker has no component to update, so
       // the state rides along on that message instead and the transfer list merges
       // into it. Ownership of each Transferable still moves exactly once.
       if (entry.phase !== "live") entry.transfer.push(...transfer);
       else {
-        const changed = aether.delta(prev, entry.state);
-        if (Object.keys(changed).length > 0) {
-          this.recordWrites(entry, "main", changed);
-          this.outbound.send(
-            { variant: "update", path: entry.path, state: changed, type: entry.type },
-            transfer,
-          );
-        }
+        this.recordWrites(entry, "main", changed);
+        this.outbound.send(
+          { variant: "update", path: entry.path, state: changed, type: entry.type },
+          transfer,
+        );
       }
       this.listeners.get(id)?.forEach((l) => l());
     };

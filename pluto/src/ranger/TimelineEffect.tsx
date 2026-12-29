@@ -11,7 +11,12 @@ import type { ranger } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type CrudeTimeRange, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  type CrudeTimeRange,
+  TimeRange,
+  type TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { getStage, STAGE_ICONS, STAGE_NAMES } from "@/ranger/stage";
@@ -39,9 +44,7 @@ export const describeChanges = (
   const range = new TimeRange(crudeRange);
   const next = new TimeRange(crudeNext);
   const out: Change[] = [];
-  // A candidate of now can round up to the next float64, a fraction of a microsecond
-  // ahead, so the stages are read a microsecond late.
-  const now = TimeStamp.now().add(TimeSpan.MICROSECOND);
+  const now = TimeStamp.now();
   const from = getStage(range, now);
   const to = getStage(next, now);
   if (from !== to) out.push({ kind: "stage", from, to });
@@ -99,14 +102,13 @@ export const TimelineEffect = ({
             <Text.Text key={bound} level="small" status="warning" gap="small">
               Clears {bound}
               <Text.Text el="span" level="small" color={9}>
-                was {Input.formatInstant(before.nanoseconds, now, resolution)}
+                was {Input.formatInstant(before, now, resolution)}
               </Text.Text>
             </Text.Text>
           );
         return (
           <Text.Text key={bound} level="small" color={9}>
-            {VERBS[kind]} {bound} to{" "}
-            {Input.formatInstant(after.nanoseconds, now, resolution)}
+            {VERBS[kind]} {bound} to {Input.formatInstant(after, now, resolution)}
           </Text.Text>
         );
       })}

@@ -26,19 +26,14 @@ class LinePlotBreaks(ConsoleCase):
     """Test the breaks between the ranges of a line plot."""
 
     suffix: str
-    index_name: str
     data_name: str
     ranges: list[sy.Range]
 
     def setup(self) -> None:
         super().setup()
         self.suffix = random_name()
-        self.index_name = f"breaks_idx_{self.suffix}"
         self.data_name = f"breaks_data_{self.suffix}"
-        index = self.client.channels.create(name=self.index_name, is_index=True)
-        self.client.channels.create(
-            name=self.data_name, data_type=sy.DataType.FLOAT32, index=index.key
-        )
+        self.client.channels.create(name=self.data_name, data_type=sy.DataType.FLOAT32)
         first = sy.Timestamp.now() - RANGE_GAP * 3
         starts = [first, first + RANGE_GAP]
         self.ranges = []
@@ -54,7 +49,7 @@ class LinePlotBreaks(ConsoleCase):
     def teardown(self) -> None:
         try:
             self.client.ranges.delete([r.key for r in self.ranges])
-            self.client.channels.delete([self.data_name, self.index_name])
+            self.client.channels.delete(self.data_name)
         finally:
             super().teardown()
 
@@ -64,7 +59,7 @@ class LinePlotBreaks(ConsoleCase):
         end = start + RANGE_LENGTH
         timestamps = np.linspace(int(start), int(end), count, dtype=np.int64)
         values = np.sin(np.linspace(0, 4 * np.pi, count)).astype(np.float32)
-        self.client.write(start, {self.index_name: timestamps, self.data_name: values})
+        self.client.write(start, {"time": timestamps, self.data_name: values})
 
     def run(self) -> None:
         plot = self.console.pages.create(Plot, f"Line Plot Breaks {self.suffix}")

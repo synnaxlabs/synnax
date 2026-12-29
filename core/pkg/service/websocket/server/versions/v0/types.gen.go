@@ -22,6 +22,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	auth "github.com/synnaxlabs/synnax/pkg/service/http/auth/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
@@ -40,8 +41,6 @@ type Key = uuid.UUID
 
 // ReadChannels holds the channels that a deploy made for one message.
 type ReadChannels struct {
-	// Index is the index channel of the message's fields.
-	Index channel.Key `json:"index" msgpack:"index"`
 	// Channels maps the pointer of each JSON field, and the key of each other field, to
 	// the channel that holds it.
 	Channels map[string]channel.Key `json:"channels" msgpack:"channels"`
@@ -105,6 +104,8 @@ type Server struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the server sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the server. Absent when the server is global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

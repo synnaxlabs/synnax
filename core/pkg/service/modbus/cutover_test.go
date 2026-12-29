@@ -31,6 +31,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
@@ -119,6 +120,7 @@ var _ = Describe("Cutover", func() {
 			Status:  statuses,
 			Legacy:  devices,
 			Channel: channels,
+			Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: cdb})),
 		}))
 	}
 
@@ -216,6 +218,26 @@ var _ = Describe("Cutover", func() {
 			Expect(tcp.Address.Port).To(Equal(new(uint16(5020))))
 		})
 
+		DescribeTable("Should move a host that v0.62.1 opened",
+			func(ctx SpecContext, host, moved string) {
+				s := move(ctx, map[string]any{
+					"connection": map[string]any{"host": host, "port": 502},
+				})
+				tcp := variant[server.TCPConnection](s.Connection.Variant)
+				Expect(tcp.Address.Host).To(BeEquivalentTo(moved))
+			},
+			Entry("with leading zeros", "192.168.001.005", "192.168.1.5"),
+			Entry("with an underscore", "pump_plc", "pump_plc"),
+			Entry("with a final dot", "plc.local.", "plc.local."),
+			Entry("with an IPv6 zone", "fe80::1%eth0", "fe80::1%eth0"),
+		)
+
+		It("Should drop a host that can mean two addresses", func(ctx SpecContext) {
+			dropped(ctx, map[string]any{
+				"connection": map[string]any{"host": "192.168.1.010", "port": 502},
+			})
+		})
+
 		It("Should move a serial connection", func(ctx SpecContext) {
 			s := move(ctx, map[string]any{
 				"connection": map[string]any{
@@ -280,6 +302,43 @@ var _ = Describe("Cutover", func() {
 			Expect(got.Message).To(Equal("Connected"))
 		})
 
+		It("Should give a limit out of its range the nearest value", func(
+			ctx SpecContext,
+		) {
+			s := move(ctx, map[string]any{
+				"connection": map[string]any{
+					"host":       "10.0.0.5",
+					"port":       502,
+					"timeout_ms": 90_000,
+					"retries":    300,
+				},
+				"requests": map[string]any{
+					"max_registers": 0,
+					"max_gap":       70_000,
+					"delay_ms":      -1,
+				},
+			})
+			tcp := variant[server.TCPConnection](s.Connection.Variant)
+			Expect(tcp.Timeout).To(Equal(60 * telem.Second))
+			Expect(tcp.Retries).To(Equal(uint8(10)))
+			Expect(s.RequestPolicy.MaxReadRegisters).To(BeEquivalentTo(1))
+			Expect(s.RequestPolicy.MaxGap).To(BeEquivalentTo(125))
+			Expect(s.RequestPolicy.Delay).To(BeZero())
+			var all []status.Status[any]
+			Expect(statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, cdb)).
+				To(Succeed())
+			Expect(all).To(ContainElement(And(
+				HaveField("Message", "Changed limits in the update"),
+				HaveField("Description", And(
+					ContainSubstring("`timeout_ms` 90000 is now 60000"),
+					ContainSubstring("`retries` 300 is now 10"),
+					ContainSubstring("`max_registers` 0 is now 1"),
+					ContainSubstring("`max_gap` 70000 is now 125"),
+					ContainSubstring("`delay_ms` -1 is now 0"),
+				)),
+			)))
+		})
+
 		DescribeTable("Should drop a device", func(
 			ctx SpecContext,
 			props map[string]any,
@@ -316,20 +375,17 @@ var _ = Describe("Cutover", func() {
 			index = svcchannel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &index)
 			})).To(Succeed())
 			temp = svcchannel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: index.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
 			}
 			flag = svcchannel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.Uint8T,
-				LocalIndex: index.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Uint8T,
 			}
 			valve = svcchannel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
@@ -337,9 +393,8 @@ var _ = Describe("Cutover", func() {
 				Virtual:  true,
 			}
 			text = svcchannel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.StringT,
-				LocalIndex: index.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.StringT,
 			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
 				w := channels.NewWriter(tx)
@@ -362,14 +417,14 @@ var _ = Describe("Cutover", func() {
 			GinkgoHelper()
 			dev := create(ctx, "Modbus", map[string]any{
 				"connection": map[string]any{"host": "10.0.0.5", "port": 502},
-				"read":       map[string]any{"index": 0, "channels": read},
+				"read":       map[string]any{"index": index.Key(), "channels": read},
 				"write":      map[string]any{"channels": write},
 			})
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
 				for _, c := range cfgs {
 					var err error
 					switch c := c.(type) {
-					case modbus.ReadConfig:
+					case v3.ReadConfig:
 						var old v3.ReadConfig
 						old.Key, old.Device = uuid.New(), dev.Key
 						old.Channels = c.Channels
@@ -406,16 +461,16 @@ var _ = Describe("Cutover", func() {
 			return retrieve(ctx, open(ctx), dev)
 		}
 
-		readCfg := func(chs ...modbus.ReadChannelVariant) modbus.ReadConfig {
-			c := modbus.ReadConfig{}
+		readCfg := func(chs ...v3.ReadChannelVariant) v3.ReadConfig {
+			c := v3.ReadConfig{}
 			for _, ch := range chs {
-				c.Channels = append(c.Channels, modbus.ReadChannel{Variant: ch})
+				c.Channels = append(c.Channels, v3.ReadChannel{Variant: ch})
 			}
 			return c
 		}
 
-		base := func(address uint16) modbus.BaseReadChannel {
-			return modbus.BaseReadChannel{Key: uuid.New().String(), Address: address}
+		base := func(address uint16) v3.BaseReadChannel {
+			return v3.BaseReadChannel{Key: uuid.New().String(), Address: address}
 		}
 
 		It("Should move each kind of read and write", func(ctx SpecContext) {
@@ -432,7 +487,6 @@ var _ = Describe("Cutover", func() {
 					Location: server.Location{Variant: server.CoilLocation{
 						BaseLocation: server.BaseLocation{Address: 1},
 					}},
-					Index:   index.Key(),
 					Channel: flag.Key(),
 				},
 				server.Read{
@@ -445,7 +499,6 @@ var _ = Describe("Cutover", func() {
 							},
 						}},
 					}},
-					Index:   index.Key(),
 					Channel: temp.Key(),
 				},
 			))
@@ -461,6 +514,33 @@ var _ = Describe("Cutover", func() {
 				},
 				Channel: valve.Key(),
 			}))
+		})
+
+		It("Should drop the index that the device properties name", func(
+			ctx SpecContext,
+		) {
+			other := svcchannel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.TimestampT,
+			}
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &other)
+			})).To(Succeed())
+			moved := svcchannel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
+			}
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &moved)
+			})).To(Succeed())
+			s := bind(ctx, map[string]any{
+				"coil-input-1":                     flag.Key(),
+				"holding-register-input-4-float32": moved.Key(),
+			}, nil)
+			Expect(s.Reads).To(ConsistOf(
+				HaveField("Channel", flag.Key()),
+				HaveField("Channel", moved.Key()),
+			))
 		})
 
 		It("Should give a key with no data type the data type of its channel", func(
@@ -508,7 +588,7 @@ var _ = Describe("Cutover", func() {
 				s := bind(ctx,
 					map[string]any{"register-input-4": temp.Key()},
 					nil,
-					readCfg(modbus.InputRegisterReadChannel{
+					readCfg(v3.InputRegisterReadChannel{
 						BaseReadChannel: base(4),
 						DataType:        telem.Uint16T,
 					}),
@@ -808,6 +888,7 @@ var _ = Describe("Cutover", func() {
 				DB:     cdb,
 				Status: statuses,
 				Legacy: devices,
+				Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: cdb})),
 			})).Error().To(MatchError(ContainSubstring("channel")))
 		})
 
@@ -815,7 +896,7 @@ var _ = Describe("Cutover", func() {
 			s := bind(ctx,
 				map[string]any{"register-input-4-float32": temp.Key()},
 				nil,
-				readCfg(modbus.InputRegisterReadChannel{
+				readCfg(v3.InputRegisterReadChannel{
 					BaseReadChannel: base(4),
 					DataType:        telem.Float32T,
 					WordsSwapped:    new(true),
@@ -854,7 +935,7 @@ var _ = Describe("Cutover", func() {
 			ctx SpecContext,
 			disabled bool,
 		) {
-			ch := modbus.HoldingRegisterStringReadChannel{
+			ch := v3.HoldingRegisterStringReadChannel{
 				BaseReadChannel: base(6),
 				Length:          8,
 			}
@@ -870,6 +951,17 @@ var _ = Describe("Cutover", func() {
 			Entry("that is enabled", false),
 			Entry("that is disabled", true),
 		)
+
+		It("Should keep a read of a virtual channel", func(ctx SpecContext) {
+			s := bind(ctx, map[string]any{"coil-input-1": valve.Key()}, nil)
+			Expect(s.Reads).To(ConsistOf(server.Read{
+				Key: valve.Key().String(),
+				Location: server.Location{Variant: server.CoilLocation{
+					BaseLocation: server.BaseLocation{Address: 1},
+				}},
+				Channel: valve.Key(),
+			}))
+		})
 
 		DescribeTable(
 			"Should drop a binding",
@@ -887,9 +979,6 @@ var _ = Describe("Cutover", func() {
 			Entry("to a missing channel", func() map[string]any {
 				return map[string]any{"coil-input-1": 999999}
 			}),
-			Entry("that reads a channel with no index", func() map[string]any {
-				return map[string]any{"coil-input-1": valve.Key()}
-			}),
 			Entry("for a string with no task channel", func() map[string]any {
 				return map[string]any{"holding-register-input-1-string": flag.Key()}
 			}),
@@ -902,8 +991,8 @@ var _ = Describe("Cutover", func() {
 		)
 
 		It("Should drop a value whose task channels disagree", func(ctx SpecContext) {
-			value := func(swapped bool) modbus.HoldingRegisterReadChannel {
-				return modbus.HoldingRegisterReadChannel{
+			value := func(swapped bool) v3.HoldingRegisterReadChannel {
+				return v3.HoldingRegisterReadChannel{
 					BaseReadChannel: base(4),
 					DataType:        telem.Float32T,
 					BytesSwapped:    new(swapped),
@@ -921,7 +1010,7 @@ var _ = Describe("Cutover", func() {
 		It("Should prefer an enabled task channel over a disabled one", func(
 			ctx SpecContext,
 		) {
-			stale := modbus.HoldingRegisterReadChannel{
+			stale := v3.HoldingRegisterReadChannel{
 				BaseReadChannel: base(4),
 				DataType:        telem.Float32T,
 				BytesSwapped:    new(false),
@@ -942,7 +1031,7 @@ var _ = Describe("Cutover", func() {
 		})
 
 		It("Should take the swaps of a disabled task channel", func(ctx SpecContext) {
-			ch := modbus.InputRegisterReadChannel{
+			ch := v3.InputRegisterReadChannel{
 				BaseReadChannel: base(4),
 				DataType:        telem.Float32T,
 				WordsSwapped:    new(true),

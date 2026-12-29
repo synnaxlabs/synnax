@@ -58,15 +58,12 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   // the header.
   await page.evaluate(() => {
     for (const el of document.querySelectorAll<HTMLElement>(
-      ".console-range-overview__add",
+      ".console-record-page__add",
     ))
       el.style.setProperty("display", "none");
   });
 
-  await session.moveTo({ x: 800, y: 450 });
-
-  session.startRecording();
-  await session.hold(1500);
+  await capture.startShot(session);
 
   // Create the new label through the selector's "New label" option.
   await session.click(trigger, { text: true });
@@ -114,7 +111,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
 
   // The range holds a label now, so the selector opens from its add button. The
   // header of the range overview holds the label selector.
-  await session.zoom(page.locator(".console-range-overview__header").first());
+  await session.zoom(page.locator(".console-record-page__header").first());
   const labels = page.locator(".lyra-dialog__trigger").filter({ hasText: NEW_LABEL });
   await session.click(labels.locator("button:has(.lyra-icon--add)").first());
   await pick("Nominal");

@@ -20,7 +20,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { ICD as PICD, Synnax } from "@synnaxlabs/pluto";
 import { deep, payload, unique, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
@@ -58,7 +58,7 @@ import {
   type StartOffset,
 } from "@/feature/kafka/task/types";
 import { CSS } from "@/platform/css";
-import type { Device as PlatformDevice } from "@/platform/device";
+import type { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
@@ -217,14 +217,11 @@ const useMessageProps = (
   path: deep.Path<ReadRecord>,
   read: number,
 ): Omit<ICD.MessageSectionsProps, "format"> => {
-  const { index, bindings } = PForm.useFieldValue(path.messages[read]);
   const prefix = usePrefix(device.name, topic, path);
   return {
     path,
     read,
     prefix,
-    // A new index field keeps the channel of the old one.
-    indexChannel: bindings.find(({ field }) => field === index)?.channel ?? 0,
     sourceLabel: "Kafka timestamp",
   };
 };
@@ -310,8 +307,8 @@ const LastPayload = ({ name, recordKey, claimed, ...rest }: LastPayloadProps) =>
   />
 );
 
-interface FieldDetailsProps extends MessagePanelProps {
-  field: ICD.TreeField;
+interface FieldDetailsProps
+  extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {
   /** The listen of the record, when it listens. */
   lastPayload?: ICD.LastPayloadState;
 }
@@ -486,7 +483,7 @@ const writeAdditions = (
   }
   const messages = new Map(held.map((m) => [m.key, m]));
   return added.map((addition) => {
-    const { message, reused, appended = [], index, fields } = addition;
+    const { message, reused, appended = [], time, fields } = addition;
     if (reused !== true) return addition;
     const prior = messages.get(message.key);
     if (prior == null) return null;
@@ -495,11 +492,11 @@ const writeAdditions = (
     messages.set(message.key, now);
     if (placed.length === appended.length) return addition;
     const bound = (key: icd.FieldKey) =>
-      ICD.boundKey(ICD.jsonFields(now), appended, index, key);
+      ICD.boundKey(ICD.jsonFields(now), appended, time, key);
     return {
       ...addition,
       appended: placed,
-      index: index == null ? undefined : bound(index),
+      time: time == null ? undefined : bound(time),
       fields: fields.flatMap((key) => bound(key) ?? []),
     };
   });
@@ -525,14 +522,14 @@ const Records: FC<RecordsProps> = ({
   onExpand,
   made,
 }) => {
-  const client = PSynnax.use();
+  const client = Synnax.use();
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
   const formats = ICD.useFormats();
   const topics = PForm.useFieldValue(root.config.topics);
   const records = topics.flatMap((t) => t.records);
   const stored = storedOf(device);
-  const { dataTypes, bindDisabled } = ICD.Stored.useDataTypes(stored);
+  const { dataTypes, bindDisabled } = ICD.Stored.useChannels(stored);
   const treeRef = useRef<HTMLDivElement>(null);
   const pathOf = (record: string) =>
     recordPath(topicOf(ctx.get(root.config.topics).value, record), record);
@@ -632,11 +629,16 @@ const Records: FC<RecordsProps> = ({
         : uuid.create();
     const requests: batch.Request[] = [];
     if (enumerations.length > 0)
-      requests.push(client.enumerations.createRequest(enumerations));
+      requests.push(
+        client.enumerations.createRequest(enumerations, { renameIfTaken: true }),
+      );
     if (created != null) {
       const messages = homeless.map(({ message }) => message);
       requests.push(
-        client.icds.createRequest({ key: created, name: device.name, messages }),
+        client.icds.createRequest(
+          { key: created, name: device.name, messages },
+          { renameIfTaken: true },
+        ),
       );
     }
     for (const holder of holders) {
@@ -748,8 +750,8 @@ const Records: FC<RecordsProps> = ({
         const appended: icd.JSONField[] = [];
         format.batch(() => appended.push(...ICD.appendFields(format, held, fields)));
         const now = [...ICD.jsonFields(held), ...appended];
-        const bound = (key: icd.FieldKey, index?: icd.FieldKey) =>
-          ICD.boundKey(now, fields, index, key);
+        const bound = (key: icd.FieldKey, time?: icd.FieldKey) =>
+          ICD.boundKey(now, fields, time, key);
         for (const { record, read, fields: keys } of bindings) {
           const path = pathOf(record).messages[read].bindings;
           ctx.set(path, [
@@ -762,14 +764,14 @@ const Records: FC<RecordsProps> = ({
         }
         for (const { record, read } of reads) {
           const path = pathOf(record).messages;
-          const { index } = read;
+          const { time } = read;
           ctx.set(path, [
             ...ctx.get(path).value,
             {
               ...read,
-              index: index == null ? undefined : bound(index, index),
+              time: time == null ? undefined : bound(time, time),
               bindings: read.bindings.flatMap((binding) => {
-                const field = bound(binding.field, index);
+                const field = bound(binding.field, time);
                 return field == null ? [] : [{ ...binding, field }];
               }),
             },
@@ -889,6 +891,7 @@ const Records: FC<RecordsProps> = ({
         format={format}
         device={device}
         lastPayload={lastPayload}
+        scales={ICD.scalesOf(records)}
       />
     );
   } else if (rec != null && format != null && current?.kind === "message") {
@@ -1043,9 +1046,7 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
   return <ICD.Plans plans={reads}>{children}</ICD.Plans>;
 };
 
-const Content = ({
-  device,
-}: PlatformDevice.TaskFormContentProps<kafka.cluster.Cluster>) => {
+const Content = ({ device }: Device.TaskFormContentProps<kafka.cluster.Cluster>) => {
   const topics = PForm.useFieldValue(root.config.topics);
   const records = topics.flatMap((t) => t.records);
   const [selected, setSelected] = useState<string[]>(() =>
@@ -1131,7 +1132,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
 
 const useRedeployTooltip = () => {
   const topics = PForm.useFieldValue(root.config.topics);
-  return ICD.useRedeployTooltip(topics.flatMap((t) => t.records).map(({ icd }) => icd));
+  const records = topics.flatMap((t) => t.records);
+  return ICD.useRedeployTooltip(
+    records.map(({ icd }) => icd),
+    { scales: ICD.scalesOf(records) },
+  );
 };
 
 export const Read = Task.wrapForm({
@@ -1141,5 +1146,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: READ_TYPE,
   onConfigure,
+  inputs: ({ topics }) => ICD.readInputs(topics.flatMap(({ records }) => records)),
   useRedeployTooltip,
 });

@@ -163,25 +163,34 @@ describe("errors", () => {
       expect(result).toBeInstanceOf(TypeError);
     });
 
-    it("should wrap a string with the string as the message", () => {
-      const result = errors.fromUnknown("plain string");
-      expect(result).toBeInstanceOf(Error);
-      expect(result.message).toEqual('"plain string"');
-      expect(result.cause).toEqual("plain string");
-    });
-
-    it("should wrap a number using JSON.stringify for the message", () => {
-      const result = errors.fromUnknown(42);
-      expect(result).toBeInstanceOf(Error);
-      expect(result.message).toEqual("42");
-      expect(result.cause).toEqual(42);
-    });
-
-    it("should wrap an object using JSON.stringify for the message", () => {
-      const value = { foo: "bar", n: 1 };
+    it.each<[string, unknown, string]>([
+      [
+        "wrap a string with the string as the message",
+        "plain string",
+        '"plain string"',
+      ],
+      ["wrap a number using JSON.stringify for the message", 42, "42"],
+      [
+        "wrap an object using JSON.stringify for the message",
+        { foo: "bar", n: 1 },
+        '{"foo":"bar","n":1}',
+      ],
+      ["fall back to String() for a BigInt", 9007199254740993n, "9007199254740993"],
+      ["wrap null with a stringified message", null, "null"],
+      ["fall back to String() for undefined", undefined, "undefined"],
+      ["fall back to String() for a symbol", Symbol("sym"), "Symbol(sym)"],
+    ])("should %s", (_, value, message) => {
       const result = errors.fromUnknown(value);
       expect(result).toBeInstanceOf(Error);
-      expect(result.message).toEqual('{"foo":"bar","n":1}');
+      expect(result.message).toEqual(message);
+      expect(result.cause).toBe(value);
+    });
+
+    it("should fall back to String() for a function", () => {
+      const value = function named() {};
+      const result = errors.fromUnknown(value);
+      expect(result).toBeInstanceOf(Error);
+      expect(result.message).toEqual(String(value));
       expect(result.cause).toBe(value);
     });
 
@@ -192,44 +201,6 @@ describe("errors", () => {
       expect(result).toBeInstanceOf(Error);
       // Plain objects without a custom toString fall through to "[object Object]".
       expect(result.message).toEqual("[object Object]");
-      expect(result.cause).toBe(value);
-    });
-
-    it("should fall back to String() for a BigInt", () => {
-      const value = 9007199254740993n;
-      const result = errors.fromUnknown(value);
-      expect(result).toBeInstanceOf(Error);
-      expect(result.message).toEqual(String(value));
-      expect(result.cause).toBe(value);
-    });
-
-    it("should wrap null with a stringified message", () => {
-      const result = errors.fromUnknown(null);
-      expect(result).toBeInstanceOf(Error);
-      expect(result.message).toEqual("null");
-      expect(result.cause).toBeNull();
-    });
-
-    it("should fall back to String() for undefined (JSON.stringify returns undefined)", () => {
-      const result = errors.fromUnknown(undefined);
-      expect(result).toBeInstanceOf(Error);
-      expect(result.message).toEqual("undefined");
-      expect(result.cause).toBeUndefined();
-    });
-
-    it("should fall back to String() for a function (JSON.stringify returns undefined)", () => {
-      const value = function named() {};
-      const result = errors.fromUnknown(value);
-      expect(result).toBeInstanceOf(Error);
-      expect(result.message).toEqual(String(value));
-      expect(result.cause).toBe(value);
-    });
-
-    it("should fall back to String() for a symbol (JSON.stringify returns undefined)", () => {
-      const value = Symbol("sym");
-      const result = errors.fromUnknown(value);
-      expect(result).toBeInstanceOf(Error);
-      expect(result.message).toEqual("Symbol(sym)");
       expect(result.cause).toBe(value);
     });
   });

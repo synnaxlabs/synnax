@@ -119,8 +119,43 @@ export class PlanChangedError
   }
 }
 
+/**
+ * Raised when the Sift scan task of a rack refuses an upload. Its message holds the
+ * heading and the reason of the reply, as the Python client's error does.
+ */
+export class UploadRejectedError
+  extends /* @__PURE__ */ SynnaxError.sub("sift.upload_rejected")
+{
+  /** heading is the message of the reply, such as "Failed to upload to Sift". */
+  readonly heading: string;
+  /** description says why the scan task refused the upload. */
+  readonly description: string;
+  static readonly encodedSchema = z.object({
+    message: z.string(),
+    description: z.string(),
+  });
+
+  constructor(heading: string, description: string = "") {
+    super(description === "" ? heading : `${heading}: ${description}`);
+    this.heading = heading;
+    this.description = description;
+  }
+
+  /** @returns the heading and the reason of the reply as separate fields. */
+  toStatus(): { message: string; description: string } {
+    return { message: this.heading, description: this.description };
+  }
+}
+
 /** Raised by a keyed create while an earlier create with the same key still runs. */
 export class InProgressError extends SynnaxError.sub("idempotency.in_progress") {}
+
+/**
+ * Raised by a write that only stores samples while the disk of the Core is full. Write
+ * the samples again later. A writer that also streams goes on, and its `commitResult`
+ * says that samples were not saved.
+ */
+export class DiskFullError extends SynnaxError.sub("storage.full") {}
 
 /** AuthError is raised when an authentication error occurs. */
 export class AuthError extends /* @__PURE__ */ SynnaxError.sub("auth") {}
@@ -381,9 +416,21 @@ export class LicenseFingerprintError
 /** Raised when a channel would exceed the license's channel cap. */
 export class LicenseLimitError extends /* @__PURE__ */ LicenseError.sub("too_many") {}
 
+const belongsTo = (type: string, family: string): boolean =>
+  type === family || type.startsWith(`${family}.`);
+
+/** Whether a dispatch error from the Core means its transaction rolled back. */
+export const isRefusal = (error: Error): boolean =>
+  "type" in error &&
+  typeof error.type === "string" &&
+  errors.isTyped(error) &&
+  (belongsTo(error.type, ValidationError.TYPE) ||
+    belongsTo(error.type, QueryError.TYPE) ||
+    belongsTo(error.type, AccessDeniedError.TYPE));
+
 const decode = (payload: errors.Payload): Error | null => {
   if (!payload.type.startsWith(SynnaxError.TYPE)) return null;
-  if (payload.type.startsWith(ValidationError.TYPE)) {
+  if (belongsTo(payload.type, ValidationError.TYPE)) {
     if (payload.type === PathError.TYPE) return PathError.decode(payload);
     if (payload.type === TooLargeError.TYPE) return new TooLargeError(payload.data);
     if (payload.type === ProviderLinkedError.TYPE)
@@ -410,7 +457,7 @@ const decode = (payload: errors.Payload): Error | null => {
       return new ExpiredTokenError(payload.data);
     if (payload.type.startsWith(SessionEndedError.TYPE))
       return new SessionEndedError(payload.data);
-    if (payload.type.startsWith(AccessDeniedError.TYPE))
+    if (belongsTo(payload.type, AccessDeniedError.TYPE))
       return new AccessDeniedError(payload.data);
     if (payload.type.startsWith(BusyError.TYPE)) return new BusyError(payload.data);
     return new AuthError(payload.data);
@@ -419,12 +466,12 @@ const decode = (payload: errors.Payload): Error | null => {
   if (payload.type.startsWith(UnexpectedError.TYPE))
     return new UnexpectedError(payload.data);
 
-  if (payload.type.startsWith(QueryError.TYPE)) {
-    if (payload.type.startsWith(NotFoundError.TYPE))
+  if (belongsTo(payload.type, QueryError.TYPE)) {
+    if (belongsTo(payload.type, NotFoundError.TYPE))
       return new NotFoundError(payload.data);
-    if (payload.type.startsWith(MultipleFoundError.TYPE))
+    if (belongsTo(payload.type, MultipleFoundError.TYPE))
       return new MultipleFoundError(payload.data);
-    if (payload.type.startsWith(UnsupportedError.TYPE))
+    if (belongsTo(payload.type, UnsupportedError.TYPE))
       return new UnsupportedError(payload.data);
     return new QueryError(payload.data);
   }
@@ -436,7 +483,14 @@ const decode = (payload: errors.Payload): Error | null => {
   }
 
   if (payload.type === PlanChangedError.TYPE) return new PlanChangedError(payload.data);
+  if (payload.type === UploadRejectedError.TYPE) {
+    const { message, description } = UploadRejectedError.encodedSchema.parse(
+      JSON.parse(payload.data),
+    );
+    return new UploadRejectedError(message, description);
+  }
   if (payload.type === InProgressError.TYPE) return new InProgressError(payload.data);
+  if (payload.type === DiskFullError.TYPE) return new DiskFullError(payload.data);
   if (payload.type.startsWith(NotCachedError.TYPE))
     return new NotCachedError(payload.data);
 
@@ -471,6 +525,8 @@ const encode: errors.Encoder = (error) => {
   }
   if (error instanceof PlanChangedError)
     return { type: PlanChangedError.TYPE, data: error.plan };
+  if (error instanceof UploadRejectedError)
+    return { type: UploadRejectedError.TYPE, data: JSON.stringify(error.toStatus()) };
   return { type: error.type, data: error.message };
 };
 

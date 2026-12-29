@@ -13,6 +13,7 @@ import (
 	"context"
 
 	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -51,4 +52,18 @@ func OpenGroups(ctx context.Context, db *gorp.DB) *group.Service {
 		DB:        db,
 		NameRules: NameRules(),
 	}))
+}
+
+// Create creates ch through svc in a transaction of its own on db, and expects the
+// create to succeed.
+func Create(
+	ctx context.Context,
+	db *gorp.DB,
+	svc *channel.Service,
+	ch *channel.Channel,
+) {
+	ginkgo.GinkgoHelper()
+	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.NewWriter(tx).Create(ctx, ch)
+	})).To(gomega.Succeed())
 }

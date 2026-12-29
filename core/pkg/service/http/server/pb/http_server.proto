@@ -73,10 +73,8 @@ message Read {
   ReadRequest request = 2;
   // pointer is the JSON Pointer to the value in the response body.
   string pointer = 3;
-  // index is the index channel of the channel.
-  uint32 index = 4;
   // channel is the channel that holds the samples of the value.
-  uint32 channel = 5;
+  uint32 channel = 4;
 }
 
 // Write binds a request to the channel whose commands send it.
@@ -97,12 +95,13 @@ message StatusDetails {
   uint32 rack = 1;
   // server is the key of the server.
   string server = 2;
-  // connected is true when the server passed the last health check.
+  // connected is true when the server answered the last health check.
   bool connected = 3;
 }
 
 // Server is an HTTP server that a rack's Driver connects to.
 message Server {
+  reserved 15;
   // key uniquely identifies the server.
   string key = 1;
   // rack is the key of the rack whose Driver connects to the server.
@@ -166,6 +165,7 @@ message GroupKeyList {
 
 // Where is a filter that selects HTTP servers.
 message Where {
+  reserved 9;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

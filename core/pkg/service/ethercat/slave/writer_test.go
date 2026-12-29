@@ -16,12 +16,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -43,22 +42,16 @@ var _ = Describe("Writer", func() {
 		m          master.Master
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := channeltestutil.OpenGroups(ctx, db)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    node.Identity.HostKey,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
-		masters = MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		env := racktestutil.OpenServicesOn(ctx, db, node.Identity.HostKey)
+		groups := env.Group
+		stat = env.Status
+		rackSvc = env.Rack
+		masters = MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
 		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
-		svc = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
+		svc = MustOpen(slave.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
@@ -309,6 +302,108 @@ var _ = Describe("Writer", func() {
 			),
 		)
 
+		Describe("Channels that two bindings hold", func() {
+			withTwoOutputs := func() slave.Slave {
+				s := newSlave()
+				s.PDOs.Outputs = append(s.PDOs.Outputs, slave.OutputEntry{
+					Name:      "Output 2",
+					Index:     0x7000,
+					SubIndex:  2,
+					BitLength: 1,
+					DataType:  "uint8",
+					PDOIndex:  0x1600,
+				})
+				return s
+			}
+
+			DescribeTable(
+				"Should refuse a read or state channel that another binding holds",
+				func(ctx SpecContext, bind func(s *slave.Slave), message string) {
+					s := withTwoOutputs()
+					bind(&s)
+					Expect(w.Create(ctx, &s)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+					))
+				},
+				Entry(
+					"two reads of one channel",
+					func(s *slave.Slave) {
+						s.ReadBindings = []slave.ReadBinding{
+							{
+								Index:    0x6000,
+								SubIndex: 0x11,
+								Samples:  slave.SamplesRaw,
+								Channel:  chs[1],
+							},
+							{
+								Index:    0x6000,
+								SubIndex: 0x11,
+								Samples:  slave.SamplesScaled,
+								Channel:  chs[1],
+							},
+						}
+					},
+					"read_bindings.1: entry 0x6000:11 holds the channel of "+
+						"read_bindings.0 (entry 0x6000:11)",
+				),
+				Entry(
+					"two states of one channel",
+					func(s *slave.Slave) {
+						s.WriteBindings = []slave.WriteBinding{
+							{
+								Index:    0x7000,
+								SubIndex: 1,
+								Command:  chs[0],
+								State:    new(chs[2]),
+							},
+							{
+								Index:    0x7000,
+								SubIndex: 2,
+								Command:  chs[1],
+								State:    new(chs[2]),
+							},
+						}
+					},
+					"write_bindings.1: entry 0x7000:02 holds the channel of "+
+						"write_bindings.0 (entry 0x7000:01)",
+				),
+				Entry(
+					"one channel as a read and a state",
+					func(s *slave.Slave) {
+						s.ReadBindings = []slave.ReadBinding{{
+							Index:    0x6000,
+							SubIndex: 0x11,
+							Samples:  slave.SamplesRaw,
+							Channel:  chs[1],
+						}}
+						s.WriteBindings = []slave.WriteBinding{
+							{
+								Index:    0x7000,
+								SubIndex: 1,
+								Command:  chs[0],
+								State:    new(chs[1]),
+							},
+						}
+					},
+					"write_bindings.0: entry 0x7000:01 holds the channel of "+
+						"read_bindings.0 (entry 0x6000:11)",
+				),
+			)
+
+			It("Should accept one command channel for two outputs", func(
+				ctx SpecContext,
+			) {
+				s := withTwoOutputs()
+				s.WriteBindings = []slave.WriteBinding{
+					{Index: 0x7000, SubIndex: 1, Command: chs[0], State: new(chs[1])},
+					{Index: 0x7000, SubIndex: 2, Command: chs[0], State: new(chs[2])},
+				}
+				Expect(w.Create(ctx, &s)).To(Succeed())
+				Expect(retrieve(ctx, s.Key).WriteBindings).To(HaveLen(2))
+			})
+		})
+
 		It("Should refuse PDOs that drop a bound entry", func(ctx SpecContext) {
 			s := create(ctx)
 			Expect(w.Apply(ctx, s.Key, set("read_bindings", []slave.ReadBinding{
@@ -395,15 +490,15 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Channels", func() {
-		It("Should keep a channel that a slave binds from being deleted", func(
+		It("Should drop the binding of a deleted command channel", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
 			Expect(w.Apply(ctx, s.Key, set("write_bindings", []slave.WriteBinding{
 				{Index: 0x7000, SubIndex: 1, Command: chs[1]},
 			}))).To(Succeed())
-			Expect(channelSvc.NewWriter(tx).Delete(ctx, chs[1], false)).
-				To(MatchError(validate.ErrValidation))
+			Expect(channelSvc.NewWriter(tx).Delete(ctx, chs[1], false)).To(Succeed())
+			Expect(retrieve(ctx, s.Key).WriteBindings).To(BeEmpty())
 		})
 	})
 })

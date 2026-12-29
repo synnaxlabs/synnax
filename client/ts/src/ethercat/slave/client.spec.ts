@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ethercat } from "@/ethercat";
@@ -17,6 +18,7 @@ import { resource } from "@/resource";
 import {
   createTestClient,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -31,25 +33,25 @@ describe("EtherCAT slave", async () => {
   const createMaster = async (): Promise<ethercat.master.Master> =>
     await client.ethercat.masters.create({
       rack: rack.key,
-      name: "Bus",
+      name: uniqueName("Bus"),
       interface: `s${Math.random().toString(36).slice(2, 12)}`,
     });
   const master = await createMaster();
-  const base = {
+  const createBase = () => ({
     rack: rack.key,
-    name: "EL3102",
+    name: uniqueName("EL3102"),
     vendorId: 2,
     productCode: 203304018,
     revision: 1,
     master: master.key,
-  };
+  });
   const create = async (
     serial = 1,
     masterKey: ethercat.master.Key = master.key,
   ): Promise<ethercat.slave.Slave> =>
     await client.ethercat.slaves.create({
       rack: rack.key,
-      name: "EL3102",
+      name: uniqueName("EL3102"),
       serial,
       vendorId: 2,
       productCode: 203304018,
@@ -59,18 +61,19 @@ describe("EtherCAT slave", async () => {
 
   describe("create", () => {
     it("should apply a dispatch sent right after the create", async () => {
+      const name = uniqueName("Right after");
       const key = uuid.create();
       const created = client.ethercat.slaves.create(
-        { ...base, key, serial: 31 },
+        { ...createBase(), key, serial: 31 },
         { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
       );
       const renamed = client.ethercat.slaves.dispatch(
         key,
-        ethercat.slave.set({ path: ["name"], value: "Right after" }),
+        ethercat.slave.set({ path: ["name"], value: name }),
       );
       await created;
       await renamed;
-      expect((await client.ethercat.slaves.retrieve({ key })).name).toBe("Right after");
+      expect((await client.ethercat.slaves.retrieve({ key })).name).toBe(name);
     });
 
     it("should mint a key and store the slave", async () => {
@@ -82,15 +85,15 @@ describe("EtherCAT slave", async () => {
 
     it("should create several slaves", async () => {
       const slaves = await client.ethercat.slaves.create([
-        { ...base, serial: 11 },
-        { ...base, serial: 12 },
+        { ...createBase(), serial: 11 },
+        { ...createBase(), serial: 12 },
       ]);
       expect(slaves.map(({ serial }) => serial)).toEqual([11, 12]);
     });
 
     it("should reject a slave whose master does not exist", async () => {
       const key = uuid.create();
-      const missing = { ...base, key, master: uuid.create() };
+      const missing = { ...createBase(), key, master: uuid.create() };
       await expect(client.ethercat.slaves.create(missing)).rejects.toThrow(
         /does not exist/,
       );
@@ -116,7 +119,7 @@ describe("EtherCAT slave", async () => {
     };
 
     it("should cache the slave before the write commits", async () => {
-      const s = { ...base, key: uuid.create(), serial: 21 };
+      const s = { ...createBase(), key: uuid.create(), serial: 21 };
       let duringWrite: string | undefined;
       await client.ethercat.slaves.create(s, {
         onOptimistic: () => {
@@ -129,7 +132,7 @@ describe("EtherCAT slave", async () => {
     });
 
     it("should drop the optimistic slave when the write fails", async () => {
-      const s = { ...base, key: uuid.create(), serial: 22 };
+      const s = { ...createBase(), key: uuid.create(), serial: 22 };
       await expect(
         client.ethercat.slaves.create(s, { onOptimistic: fail }),
       ).rejects.toBe(WRITE_FAILED);
@@ -218,58 +221,56 @@ describe("EtherCAT slave", async () => {
     });
 
     it("should clear an optional field through a null set", async () => {
-      const index = await client.channels.create({
-        name: `ethercat_time_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
+      const switchedAt = TimeStamp.now();
       const s = await client.ethercat.slaves.create({
-        ...base,
+        ...createBase(),
         serial: 1,
-        readIndex: index.key,
+        switchedAt,
       });
-      expect(s.readIndex).toBe(index.key);
+      expect(s.switchedAt?.equals(switchedAt)).toBe(true);
       await client.ethercat.slaves.dispatch(
         s.key,
-        ethercat.slave.set({ path: ["read_index"], value: null }),
+        ethercat.slave.set({ path: ["switched_at"], value: null }),
       );
       expect(
-        expectLive(client.ethercat.slaves.watch(s.key).getCached()).readIndex,
+        expectLive(client.ethercat.slaves.watch(s.key).getCached()).switchedAt,
       ).toBeUndefined();
       expect(
-        (await client.ethercat.slaves.retrieve({ key: s.key })).readIndex,
+        (await client.ethercat.slaves.retrieve({ key: s.key })).switchedAt,
       ).toBeUndefined();
     });
 
     it("should keep edits to different fields from separate dispatches", async () => {
+      const name = uniqueName("Inlet");
       const s = await create();
       await client.ethercat.slaves.dispatch(
         s.key,
-        ethercat.slave.set({ path: ["name"], value: "Inlet" }),
+        ethercat.slave.set({ path: ["name"], value: name }),
       );
       await client.ethercat.slaves.dispatch(
         s.key,
         ethercat.slave.set({ path: ["disabled"], value: true }),
       );
       const retrieved = await client.ethercat.slaves.retrieve({ key: s.key });
-      expect(retrieved.name).toBe("Inlet");
+      expect(retrieved.name).toBe(name);
       expect(retrieved.disabled).toBe(true);
       expect(retrieved.serial).toBe(s.serial);
     });
 
     it("should deliver a dispatch to another client's cache", async () => {
+      const name = uniqueName("Remote");
       const created = await create();
       await other.ethercat.slaves.retrieve({ key: created.key });
       await waitForStreamLive(other.connection);
       await client.ethercat.slaves.dispatch(
         created.key,
-        ethercat.slave.set({ path: ["name"], value: "Remote" }),
+        ethercat.slave.set({ path: ["name"], value: name }),
       );
       await expect
         .poll(
           async () => (await other.ethercat.slaves.retrieve({ key: created.key })).name,
         )
-        .toBe("Remote");
+        .toBe(name);
     });
 
     it("should throw a ValidationError for an invalid result", async () => {
@@ -342,7 +343,11 @@ describe("EtherCAT slave", async () => {
   describe("resource search", () => {
     it("should drop a deleted slave from a subscribed search", async () => {
       const name = `s${Math.random().toString(36).slice(2, 12)}`;
-      const s = await client.ethercat.slaves.create({ ...base, name, serial: 21 });
+      const s = await client.ethercat.slaves.create({
+        ...createBase(),
+        name,
+        serial: 21,
+      });
       const types: resource.Type[] = ["ethercat_slave"];
       const list = await subscribeSearch(client, { searchTerm: name, types });
       const key = resource.idToString(ethercat.slave.resourceID(s.key));
@@ -351,6 +356,13 @@ describe("EtherCAT slave", async () => {
       await expect
         .poll(() => list.getCached()?.records.map((r) => r.key))
         .not.toContain(key);
+    });
+  });
+
+  describe("project", () => {
+    it("should move a slave into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.ethercat.slaves, key });
     });
   });
 });

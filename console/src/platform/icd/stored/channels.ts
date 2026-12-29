@@ -16,8 +16,8 @@ import type { Task } from "@/platform/task";
 /**
  * @returns the bindings of fields, each to the channel stored for it. A field gets no
  * channel when its stored channel is in written, as the Core refuses a channel that two
- * bindings write, or when it does not convert to the data type of the channel in
- * dataTypes. Adds the channels it binds to written.
+ * bindings write, or when it does not convert to the data type that dataTypes holds for
+ * the channel. Adds the channels it binds to written.
  */
 export const bindingsOf = (
   stored: Record<string, channel.Key>,
@@ -89,7 +89,7 @@ export const channels = (
   message: icd.MessageKey,
 ): Record<string, channel.Key> => {
   const claimed = new Set(
-    source.messages.slice(1).map((_, i) => of(stored, source, i + 1)),
+    source.messages.slice(1).map(({ message }) => stored[key(source.key, message)]),
   );
   const merged: Record<string, channel.Key> = {};
   for (const [at, props] of Object.entries(stored))

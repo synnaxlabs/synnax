@@ -15,13 +15,44 @@ import (
 	"context"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp/migrate"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v1"
+	"go.uber.org/zap"
 )
 
 // Migration lifts stored NI devices from v1 to v2. Each device has no hardware until
-// the Driver reads it.
-var Migration = migrate.NewEntry("v63_ni_device_hardware", MigrateDevice)
+// the Driver reads it. Of the ports that write into one channel, the device keeps the
+// first in port number order, and the migration logs each port it removes the channel
+// from.
+var Migration = migrate.NewInstrumentedEntry("v63_ni_device_hardware", migrateDevice)
+
+func migrateDevice(
+	ctx context.Context,
+	old v1.Device,
+	ins alamos.Instrumentation,
+) (Device, error) {
+	d, err := MigrateDevice(ctx, old)
+	if err != nil {
+		return Device{}, err
+	}
+	for _, pc := range DropRepeats(&d) {
+		LogDroppedRepeat(ins, d.Key.String(), d.Name, pc)
+	}
+	return d, nil
+}
+
+// LogDroppedRepeat logs that the device with key and name no longer holds the channel
+// of pc at its port, as another port writes into the channel.
+func LogDroppedRepeat(ins alamos.Instrumentation, key, name string, pc PortChannel) {
+	ins.L.Warn(
+		"dropped an NI port that repeats the channel of another port",
+		zap.String("key", key),
+		zap.String("name", name),
+		zap.String("port", pc.Port),
+		zap.Uint32("channel", uint32(pc.Channel)),
+	)
+}
 
 // MigrateDevice lifts a v1 device to v2. The empty serial or identifier that v1 stored
 // for simulated hardware or an unconfigured device becomes absent.

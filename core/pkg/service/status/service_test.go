@@ -486,8 +486,38 @@ var _ = Describe("Dispatch", Ordered, func() {
 				Expect(joined[1].Message).To(Equal("running"))
 			},
 		)
+
+		DescribeTable("Should give a status with no details their schema defaults",
+			func(ctx SpecContext, details any, expected pumpDetails) {
+				r := rack.Rack{Key: 65541, Name: "pump"}
+				Expect(racks.NewCreate().Entry(&r).Exec(ctx, db)).To(Succeed())
+				owner := r.ResourceID()
+				Expect(setStatus(ctx, &status.Status[any]{
+					Owner:   &owner,
+					Variant: status.VariantSuccess,
+					Message: "running",
+					Time:    telem.Now(),
+					Details: details,
+				})).To(Succeed())
+				joined := MustSucceed(
+					svc.Join[pumpDetails](ctx, db, []resource.ID{owner}),
+				)
+				Expect(joined).To(HaveExactElements(HaveField("Details", expected)))
+			},
+			Entry("when the writer set none", nil, pumpDetails{Mode: "idle"}),
+			Entry("and keep the details that the writer set",
+				map[string]any{"mode": "auto"}, pumpDetails{Mode: "auto"}),
+		)
 	})
 })
+
+// pumpDetails is a details type whose schema sets a default, as Oracle generates it.
+type pumpDetails struct {
+	Mode string `json:"mode"`
+}
+
+// SetDefaults sets the fields that have a default.
+func (d *pumpDetails) SetDefaults() { d.Mode = "idle" }
 
 // failOnceDB fails the first iterator that the DB opens, which is the scan that
 // populates the indexes of a table.
@@ -504,7 +534,7 @@ func (f *failOnceDB) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) 
 }
 
 var _ = Describe("Failed index population", func() {
-	It("Should find a status by name with a scan", func(ctx SpecContext) {
+	It("Should fail a retrieve by name", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(&failOnceDB{DB: memkv.New()}))
 		StartRun(db.Run)
 		svc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
@@ -517,17 +547,11 @@ var _ = Describe("Failed index population", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Set(ctx, &st)
 		})).To(Succeed())
-		key, multiple := MustSucceed2(
-			svc.SetByKeyOrName(ctx, "pump", "on", string(status.VariantSuccess)),
-		)
-		Expect(key).To(Equal("stored"))
-		Expect(multiple).To(BeFalse())
 		var matched []status.Status[any]
 		Expect(svc.NewRetrieve[any]().
 			Where(status.MatchNames[any]("pump")).
 			Entries(&matched).
-			Exec(ctx, db)).To(Succeed())
-		Expect(matched).To(HaveExactElements(HaveField("Message", "on")))
+			Exec(ctx, db)).To(MatchError(ContainSubstring("index failed to populate")))
 	})
 })
 

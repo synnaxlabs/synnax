@@ -29,10 +29,7 @@ x::json::json valid_server() {
 TEST(Where, RoundTrips) {
     const auto where = (Where{.name = "PLC"} && Where{.rack = 1}) ||
                        !Where{.name = "spare"};
-    x::json::Parser parser(where.to_json());
-    const auto parsed = Where::parse(parser);
-    ASSERT_NIL(parser.error());
-    ASSERT_EQ(parsed.to_json(), where.to_json());
+    const auto parsed = x::testutil::expect_json_round_trip(where);
     const auto &ors = parsed.or_.value();
     ASSERT_EQ(ors.size(), 2U);
     ASSERT_EQ(ors.at(0).and_.value().size(), 2U);
@@ -45,10 +42,7 @@ TEST(RetrieveRequest, RoundTrips) {
         Where{.name = "PLC"},
         RetrieveOptions{.search_term = "PL", .limit = 5, .include_status = true}
     );
-    x::json::Parser parser(req.to_json());
-    const auto parsed = RetrieveRequest::parse(parser);
-    ASSERT_NIL(parser.error());
-    ASSERT_EQ(parsed.to_json(), req.to_json());
+    const auto parsed = x::testutil::expect_json_round_trip(req);
     ASSERT_EQ(parsed.limit, 5U);
     ASSERT_TRUE(parsed.include_status);
 }
@@ -95,9 +89,7 @@ TEST(Server, RoundTrips) {
     whole_value.data_type = x::telem::NUMERIC_DATA_TYPE_FLOAT_32;
     whole_value.words_swapped = true;
     holding.value = whole_value;
-    server.reads.push_back(
-        Read{.key = "4", .location = holding, .index = 3, .channel = 4}
-    );
+    server.reads.push_back(Read{.key = "4", .location = holding, .channel = 4});
     HoldingRegisterWriteLocation bit;
     bit.address = 1;
     BitWriteValue bit_value;
@@ -115,7 +107,6 @@ TEST(Server, RoundTrips) {
     ASSERT_EQ(whole.words_swapped, true);
     ASSERT_FALSE(whole.bytes_swapped.has_value());
     ASSERT_EQ(parsed.reads.at(0).key, "4");
-    ASSERT_EQ(parsed.reads.at(0).index, 3);
     ASSERT_EQ(parsed.reads.at(0).channel, 4);
     const auto &write = std::get<HoldingRegisterWriteLocation>(
         parsed.writes.at(0).location
@@ -162,10 +153,10 @@ TEST(Server, RoundTripsProto) {
     DiscreteInputLocation discrete;
     discrete.address = 7;
     server.reads = {
-        Read{.key = "2", .location = holding, .index = 1, .channel = 2},
-        Read{.key = "3", .location = input, .index = 1, .channel = 3},
-        Read{.key = "4", .location = discrete, .index = 1, .channel = 4},
-        Read{.key = "5", .location = CoilLocation{}, .index = 1, .channel = 5},
+        Read{.key = "2", .location = holding, .channel = 2},
+        Read{.key = "3", .location = input, .channel = 3},
+        Read{.key = "4", .location = discrete, .channel = 4},
+        Read{.key = "5", .location = CoilLocation{}, .channel = 5},
     };
     BitWriteValue bit;
     bit.bit = 3;

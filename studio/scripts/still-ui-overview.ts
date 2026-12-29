@@ -24,7 +24,7 @@ export const driver = true;
 const TOOLBARS = {
   channel: "channel",
   range: "range",
-  workspace: "project",
+  workspace: "visualization",
   device: "device",
   task: "task",
   arc: "arc",
@@ -33,7 +33,6 @@ const TOOLBARS = {
 
 /** The tree item each toolbar still expands, by step key. */
 const EXPANDED: Partial<Record<string, string>> = {
-  workspace: "TPC",
   device: "Test stand DAQ",
 };
 

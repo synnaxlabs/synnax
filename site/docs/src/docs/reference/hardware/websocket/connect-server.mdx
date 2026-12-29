@@ -107,23 +107,24 @@ The client does not test the connection.
 
 ## Connection options
 
-| Console label    | Python field       | Default | Notes                                                                           |
-| ---------------- | ------------------ | ------- | ------------------------------------------------------------------------------- |
-| Host, Port       | `address`          |         | No scheme. An empty port is 443 for TLS and 80 for plain text.                  |
-| Path             | `path`             | None    | The path of the URL, such as `/stream`. An empty path is `/`.                   |
-| Query parameters | `query`            | None    | The names and values that the URL holds after `?`.                              |
-| Transport        | `transport`        | TLS     | `wss://` over TLS, `ws://` in plain text. See [TLS](#tls).                      |
-| Connect from     | `rack`             |         | The key of the rack that runs the Driver.                                       |
-| Authentication   | `auth`             | None    | See [authentication](#authentication).                                          |
-| Headers          | `headers`          | None    | In the **Advanced** section. See [headers](#headers).                           |
-| Max message size | `max_message_size` | 16 MiB  | In the **Advanced** section. See [maximum message size](#maximum-message-size). |
+| Field              | Default            | Notes                                                                                                |
+| ------------------ | ------------------ | ---------------------------------------------------------------------------------------------------- |
+| `address`          |                    | **Host** and **Port** in the Console. No scheme. An empty port is 443 for TLS and 80 for plain text. |
+| `path`             | `""`               | The path of the URL, such as `/stream`. An empty path is `/`.                                        |
+| `query`            | `[]`               | The names and values that the URL holds after `?`.                                                   |
+| `transport`        | `{"type": "tls"}`  | `wss://` over TLS, `ws://` in plain text. See [TLS](#tls).                                           |
+| `rack`             |                    | **Connect from** in the Console. The key of the rack that runs the Driver.                           |
+| `auth`             | `{"type": "none"}` | See [authentication](#authentication).                                                               |
+| `headers`          | `[]`               | In the **Advanced** section. See [headers](#headers).                                                |
+| `max_message_size` | 16 MiB             | In the **Advanced** section. See [maximum message size](#maximum-message-size).                      |
 
 In Python, `query` holds `x.http.QueryParam` values and `headers` holds `x.http.Header`
-values. TypeScript uses the same fields in camel case, such as `maxMessageSize`.
+values.
 
 All tasks on one server share one connection. The Driver sends a ping every 10 seconds.
 When no pong comes back in 10 seconds, or the connection drops, the Driver connects
-again, and waits up to 10 seconds between tries.
+again, and waits up to 1 second between tries. When the server refuses the connection,
+such as for a wrong password, the Driver waits up to 10 seconds between tries.
 
 <Divider.Divider x />
 
@@ -138,6 +139,10 @@ trust**:
   certificate authority. Select the certificate of the authority, or create one.
 - **No validation** -> the Driver accepts any certificate, such as a self-signed one.
   Use this only to troubleshoot.
+
+Unless you select **No validation**, the certificate of the server must list the host
+name or IP address of its URL as a subject alternative name. The Driver ignores the
+Common Name of the certificate.
 
 When the server requires a client certificate, turn on **Client certificate** and select
 a certificate that has a private key.
@@ -159,10 +164,11 @@ The Driver sends the credentials on the request that opens the connection. In th
 | None           | No credentials.                                                                                         |
 | Bearer token   | The **Token** in the header `Authorization: Bearer <token>`.                                            |
 | API key        | The **Key** in the **Header** or the query **Parameter** that you name. Select one in **Key location**. |
-| Basic          | The **Username** and **Password** in the `Authorization` header.                                        |
+| Basic          | The **Username**, and the **Password** if you set one, in the `Authorization` header.                   |
 
 In code, set `auth` to one of these types. `token`, `key`, and `password` are secret
-keys, not plain text. `username` is plain text.
+keys, not plain text. `username` is plain text. `password` is optional. With no
+password, the Driver sends the username with an empty password.
 
 | Console option     | Python type                      | Fields                 |
 | ------------------ | -------------------------------- | ---------------------- |
@@ -231,7 +237,16 @@ a size with a unit, such as `512 KiB`.
 
 ## Find and delete servers
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs>
+  <Fragment slot="console">
+
+In the [devices toolbar](/reference/hardware/devices#devices-toolbar), each server shows
+under the Driver that connects to it. Hover over its status dot to see its status.
+
+To delete servers, select them, right-click one, and select **Delete**. Then click
+**Delete** to confirm.
+
+  </Fragment>
   <Fragment slot="python">
 
 ```python
@@ -281,7 +296,9 @@ does not trust, or a server that refused the request to open the connection.
 6. If the server refuses the request with HTTP 401 or 403, check the
    [authentication](#authentication) settings.
 
-The task keeps running and connects again when the server is back.
+If you changed the connection,
+[redeploy the task](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task).
+If you did not, the task keeps running and connects again when the server is back.
 
 </Problem.Fix>
 </Problem.Item>

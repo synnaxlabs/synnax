@@ -29,8 +29,15 @@ export enum DataTypeCode {
   bytes = 14,
   json = 15,
   boolean = 16,
+  video = 17,
 }
 export const dataTypeCodeZ = z.enum(DataTypeCode);
+
+export enum VideoCodec {
+  h264 = 1,
+  h265 = 2,
+}
+export const videoCodecZ = z.enum(VideoCodec);
 
 export const DATA_TYPE_NAMES = [
   "float64",
@@ -49,6 +56,7 @@ export const DATA_TYPE_NAMES = [
   "string",
   "json",
   "bytes",
+  "video",
 ] as const;
 const dataTypeNameZSchema = z.enum(DATA_TYPE_NAMES);
 type DataTypeNameZSchema = typeof dataTypeNameZSchema;
@@ -131,7 +139,11 @@ const strideReductionZSchema = z.object({
 });
 type StrideReductionZSchema = typeof strideReductionZSchema;
 export interface StrideReductionZ extends StrideReductionZSchema {}
-/** StrideReduction keeps every factor-th sample of each series read. */
+/**
+ * StrideReduction keeps every factor-th sample of each series read. Of a calculation on
+ * a clock of its own, it keeps the first sample of the read and each factor-th one
+ * after it.
+ */
 export const strideReductionZ: StrideReductionZ = strideReductionZSchema;
 export interface StrideReduction extends z.infer<typeof strideReductionZ> {}
 

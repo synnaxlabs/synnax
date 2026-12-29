@@ -9,9 +9,10 @@
 
 import { filter } from "@synnaxlabs/x";
 
-import type { Key, Payload } from "@/channel/types.gen";
+import type { Key, Payload, Where } from "@/channel/types.gen";
 import type { Lines } from "@/channel/where.gen";
 import { group } from "@/group";
+import { project } from "@/project";
 
 /**
  * @returns the typed lines of a channel Where. The built-in line checks the keys that
@@ -20,14 +21,27 @@ import { group } from "@/group";
  */
 export const createLines = (builtins: () => Set<Key> | null): Lines => ({
   ...group.MEMBER_LINES,
+  ...project.MEMBER_LINES,
   get builtin() {
     const keys = builtins();
     if (keys == null) return null;
     return (ch: Payload, value: filter.Bool) =>
       filter.matchesSet(value, keys.has(ch.key));
   },
+  leaseholder: (ch, value) => filter.matchesSet(value, ch.leaseholder),
   virtual: (ch, value) => ch.virtual === value,
   calculated: (ch, value) => ch.calculated === value,
   path: null,
   within: null,
+  used: null,
+  devices: null,
 });
+
+/** @returns true if where has a line that depends on the records that use a channel. */
+export const checksUses = (where?: Where): boolean =>
+  where != null &&
+  (where.used != null ||
+    where.devices != null ||
+    where.and?.some(checksUses) === true ||
+    where.or?.some(checksUses) === true ||
+    checksUses(where.not));

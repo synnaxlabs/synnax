@@ -16,8 +16,9 @@ import type {
   InjectedRoute,
   InjectedType,
 } from "astro";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { CDN } from "./cdn";
 import { integration } from "./integration";
 
 describe("integration", () => {
@@ -93,6 +94,31 @@ describe("integration", () => {
       expect(limit("inter.woff2", Buffer.from(""))).toBe(false);
       expect(limit("inter.woff", Buffer.from(""))).toBe(false);
       expect(limit("logo.svg", Buffer.from(""))).toBeUndefined();
+    });
+  });
+
+  describe("image downloads", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    it("should retry a lost download until the build has its images", async () => {
+      vi.useFakeTimers();
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockRejectedValueOnce(new TypeError("fetch failed"))
+        .mockResolvedValueOnce(new Response("image"));
+      vi.stubGlobal("fetch", fetcher);
+      const warn = vi.fn();
+      const { hooks } = integration();
+      hooks["astro:build:start"]({ logger: { warn } });
+      const response = globalThis.fetch(`${CDN}/a.png`);
+      await vi.runAllTimersAsync();
+      expect(await (await response).text()).toBe("image");
+      expect(warn).toHaveBeenCalledOnce();
+      hooks["astro:build:generated"]();
+      expect(globalThis.fetch).toBe(fetcher);
     });
   });
 });

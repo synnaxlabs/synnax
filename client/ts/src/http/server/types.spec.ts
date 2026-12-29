@@ -42,7 +42,7 @@ describe("serverZ", () => {
   it("should apply the defaults of the requests of bindings", () => {
     const server = http.server.serverZ.parse({
       ...SERVER,
-      reads: [{ request: { path: "/now" }, pointer: "/t", index: 1, channel: 2 }],
+      reads: [{ request: { path: "/now" }, pointer: "/t", channel: 2 }],
       writes: [{ request: { path: "/valve" }, channel: 3 }],
     });
     expect(server.reads[0].request).toEqual({ method: "GET", path: "/now", query: [] });
@@ -68,7 +68,7 @@ describe("serverZ", () => {
   it("should give each binding its own key", () => {
     const server = http.server.serverZ.parse({
       ...SERVER,
-      reads: [{ request: {}, index: 1, channel: 2 }],
+      reads: [{ request: {}, channel: 2 }],
       writes: [{ request: {}, channel: 3 }],
     });
     expect(server.reads[0].key).not.toEqual("");
@@ -82,7 +82,7 @@ describe("serverZ", () => {
     ["port 0", { address: { host: "api.example.com", port: 0 } }],
     ["a timeout under 10 ms", { timeout: TimeSpan.milliseconds(9).nanoseconds }],
     ["more than 64 concurrent requests", { maxConcurrentRequests: 65 }],
-    ["a read with no index", { reads: [{ request: {}, index: 0, channel: 2 }] }],
+    ["a read with no channel", { reads: [{ request: {}, channel: 0 }] }],
     ["a write with no channel", { writes: [{ request: {}, channel: 0 }] }],
     ["a plaintext token", { auth: { type: "bearer", token: "hunter2" } }],
     ["an API key with no header", { auth: { type: "api_key_header", key: SECRET } }],

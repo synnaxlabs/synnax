@@ -20,6 +20,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 from synnax import (
     channel as channel_,
     group as group_,
+    project as project_,
     rack as rack_,
     status as status_,
 )
@@ -194,6 +195,7 @@ class Where(BaseModel):
         rack: Selects by rack.
         groups: Matches the servers in any of the given groups.
         grouped: Matches the servers in a group, or in no group when false.
+        projects: Matches the servers in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -206,8 +208,9 @@ class Where(BaseModel):
     rack: filter.Set[rack_.Key] | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("groups", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -226,6 +229,7 @@ WhereInput = TypedDict(
         "rack": filter.SetInput[rack_.Key],
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -417,13 +421,11 @@ class Read(BaseModel):
     Attributes:
         key: Uniquely identifies the binding within the server.
         location: Is the value that the channel holds.
-        index: Is the index channel of the channel.
         channel: Is the channel that holds the samples of the value.
     """
 
     key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     location: Location
-    index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
@@ -454,6 +456,7 @@ class Server(BaseModel):
         writes: Bind the values that write tasks write to their command channels.
         status: Is the current connection status of the server.
         group: Is the group the server sits in, if any.
+        project: Is the project that holds the server. Absent when the server is global.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -473,6 +476,7 @@ class Server(BaseModel):
     ] = Field(default_factory=list)
     status: Status | None = None
     group: group_.Key | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

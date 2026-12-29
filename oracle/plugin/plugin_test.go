@@ -33,6 +33,7 @@ var _ = Describe("Request", func() {
 			}
 		}
 		fields := func(r *plugin.Request) []resolution.Field {
+			GinkgoHelper()
 			form, ok := r.Resolutions.MustGet("auth.Session").
 				Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())

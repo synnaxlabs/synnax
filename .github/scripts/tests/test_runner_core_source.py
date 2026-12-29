@@ -7,21 +7,24 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import read_lines, stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "runner_core_source.sh"
 
 RUNS = "https://github.com/synnaxlabs/synnax/actions/runs"
 LINK = "https://artifacts.example.com/core.zip?sig=abc%3D&se=1"
+TEST = "synnax-core-windows 9"
+RELEASED = "synnax-core-tag-v0.62.0-windows 10"
+DESKTOP = "synnax-core-v0.62.0-windows 11"
 
-# Prints the artifact ids that the test gives, as the jq filter of the script would.
+# Prints the artifacts that the test gives, as the jq filter of the script would.
 GH = """#!/usr/bin/env bash
 echo "gh $1 $2 $3" >> "$LOG"
-cat "$IDS"
+cat "$CORES"
 """
 
 # Prints the redirect that the test gives, as curl does for its --write-out.
@@ -32,32 +35,26 @@ printf '%s' "$REDIRECT"
 
 
 def source(
-    tmp_path: Path, core: str, ids: tuple[int, ...] = (), redirect: str = LINK
+    tmp_path: Path, core: str, cores: tuple[str, ...] = (), redirect: str = LINK
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for name, body in (("gh", GH), ("curl", CURL)):
-        tool = bin_dir / name
-        tool.write_text(body)
-        tool.chmod(0o755)
-    ids_file = tmp_path / "ids"
-    ids_file.write_text("".join(f"{i}\n" for i in ids))
+    bin_dir = write_stubs(tmp_path / "bin", {"gh": GH, "curl": CURL})
+    cores_file = tmp_path / "cores"
+    cores_file.write_text("".join(f"{c}\n" for c in cores))
     log = tmp_path / "log"
     result = subprocess.run(
         [str(SCRIPT), core],
-        env={
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "LOG": str(log),
-            "IDS": str(ids_file),
-            "REDIRECT": redirect,
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-            "GH_TOKEN": "token",
-        },
+        env=stub_env(
+            bin_dir,
+            LOG=str(log),
+            CORES=str(cores_file),
+            REDIRECT=redirect,
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+            GH_TOKEN="token",
+        ),
         capture_output=True,
         text=True,
     )
-    calls = log.read_text().splitlines() if log.exists() else []
+    calls = read_lines(log)
     return result, calls
 
 
@@ -81,7 +78,7 @@ class TestRunnerCoreSource:
     def test_should_give_the_artifact_of_a_run_or_a_job(
         self, tmp_path: Path, url: str
     ) -> None:
-        result, calls = source(tmp_path, url, ids=(9,))
+        result, calls = source(tmp_path, url, cores=(TEST,))
         assert result.returncode == 0
         assert result.stdout.splitlines() == [f"Url={LINK}", "Version="]
         assert calls == [
@@ -90,17 +87,24 @@ class TestRunnerCoreSource:
             "/zip",
         ]
 
-    @pytest.mark.parametrize("ids", [(), (9, 10)])
-    def test_should_fail_unless_the_run_has_one_artifact(
-        self, tmp_path: Path, ids: tuple[int, ...]
+    def test_should_give_the_released_core_of_a_release_run(
+        self, tmp_path: Path
     ) -> None:
-        result, _ = source(tmp_path, f"{RUNS}/123", ids=ids)
+        result, calls = source(tmp_path, f"{RUNS}/123", cores=(TEST, RELEASED))
+        assert result.returncode == 0
+        assert calls[-1].endswith("/artifacts/10/zip")
+
+    @pytest.mark.parametrize("cores", [(), (TEST, DESKTOP)])
+    def test_should_fail_unless_the_run_has_one_artifact(
+        self, tmp_path: Path, cores: tuple[str, ...]
+    ) -> None:
+        result, _ = source(tmp_path, f"{RUNS}/123", cores=cores)
         assert result.returncode == 1
-        assert f"Run 123 has {len(ids)} Windows Core artifacts" in result.stderr
+        assert f"Run 123 has {len(cores)} Windows Core artifacts" in result.stderr
         assert result.stdout == ""
 
     def test_should_fail_without_a_download_link(self, tmp_path: Path) -> None:
-        result, _ = source(tmp_path, f"{RUNS}/123", ids=(9,), redirect="")
+        result, _ = source(tmp_path, f"{RUNS}/123", cores=(TEST,), redirect="")
         assert result.returncode == 1
         assert "no download link for artifact 9" in result.stderr
         assert result.stdout == ""

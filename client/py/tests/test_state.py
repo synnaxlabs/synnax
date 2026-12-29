@@ -27,7 +27,7 @@ def frame(ch: sy.channel.Payload, data: list[float]) -> sy.Frame:
 
 
 class TestState:
-    """Tests reading channel values from State by key, name and string key."""
+    """Tests reading channel values from State by key and by name."""
 
     @staticmethod
     def state() -> State:
@@ -43,9 +43,17 @@ class TestState:
         """Should return the series for a channel name."""
         assert self.state()["pressure"].to_numpy().tolist() == [1.5]
 
-    def test_by_numeric_string_key(self) -> None:
-        """Should read a numeric string as a channel key, not a name."""
-        assert self.state()["12"].to_numpy().tolist() == [1.5]
+    def test_digits_are_a_name(self) -> None:
+        """Should read a string of digits as a name, even beside a channel that has the
+        number as its key.
+        """
+        with pytest.raises(KeyError):
+            self.state()["12"]
+        state = State({PRESSURE.name: PRESSURE.key, "12": TEMPERATURE.key})
+        state.update(frame(PRESSURE, [1.5]))
+        state.update(frame(TEMPERATURE, [20.0]))
+        assert state["12"].to_numpy().tolist() == [20.0]
+        assert state[12].to_numpy().tolist() == [1.5]
 
     def test_by_attribute(self) -> None:
         """Should return the series for a channel name read as an attribute."""
@@ -63,6 +71,14 @@ class TestState:
         state.update(frame(TEMPERATURE, [20.0]))
         assert state["pressure"].to_numpy().tolist() == [1.5]
         assert state["temperature"].to_numpy().tolist() == [20.0]
+
+    def test_update_keeps_empty(self) -> None:
+        """Should keep the series of a channel when a later frame holds no samples of
+        it.
+        """
+        state = self.state()
+        state.update(frame(PRESSURE, []))
+        assert state["pressure"].to_numpy().tolist() == [1.5]
 
     def test_no_data(self) -> None:
         """Should raise a KeyError for a channel with no data yet."""
@@ -98,6 +114,16 @@ class TestState:
                 with pytest.raises(KeyError):
                     state["missing"]
         assert len(client.requests) == 1
+
+    def test_share_samples(self) -> None:
+        """Should read the samples of another state by its own paths."""
+        source = State({})
+        a = State({"pt_01": PRESSURE.key}, value=source.value)
+        b = State({"pt_01": TEMPERATURE.key}, value=source.value)
+        source.update(frame(PRESSURE, [1.5]))
+        source.update(frame(TEMPERATURE, [2.5]))
+        assert a["pt_01"].to_numpy().tolist() == [1.5]
+        assert b["pt_01"].to_numpy().tolist() == [2.5]
 
     def test_update_by_name(self) -> None:
         """Should store a frame entry keyed by name under the channel's key."""

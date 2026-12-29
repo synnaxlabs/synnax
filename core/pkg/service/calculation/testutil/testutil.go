@@ -27,7 +27,7 @@ type Calculation struct {
 	Expression string
 	// Operations are the operations of the calculation.
 	Operations []calculation.Operation
-	// Primary is the input that times the calculation. When nil, the Core picks one.
+	// Primary is the input that times the calculation, or nil for none.
 	Primary *channel.Key
 	// DataType is not read: the data type of Expression types the output.
 	DataType telem.DataType
@@ -114,21 +114,4 @@ func (c Creator) Apply(
 		_, err := c.Calculation.NewWriter(tx).Apply(ctx, calc.Key, acts...)
 		return err
 	})
-}
-
-// Indexes returns the index channel of each output, in the order of outputs.
-func (c Creator) Indexes(
-	ctx context.Context,
-	outputs []channel.Channel,
-) ([]channel.Channel, error) {
-	indexes := make([]channel.Channel, len(outputs))
-	for i, output := range outputs {
-		if err := c.Channel.NewRetrieve().
-			Where(channel.MatchKeys(output.Index())).
-			Entry(&indexes[i]).
-			Exec(ctx, c.DB); err != nil {
-			return nil, err
-		}
-	}
-	return indexes, nil
 }

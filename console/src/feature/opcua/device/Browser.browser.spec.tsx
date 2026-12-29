@@ -115,6 +115,25 @@ describe("Browser structures", () => {
     });
     await screen.findByText("TestMotor.Position.X");
   });
+
+  it("should show a node once when the root lists it twice", async () => {
+    const client = createTestClient();
+    const { scan, device: dev } = await createScannedDevice(client);
+    const { wrapper } = await createConsoleWrapper({ client });
+    // A server lists a node once for each hierarchical reference to it.
+    const root = await answerNextCommand(client, scan, {
+      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      data: { channels: [MOTOR, MOTOR] },
+    });
+    render(
+      <OPCUA.Device.Browser
+        target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+      />,
+      { wrapper },
+    );
+    await root.answered;
+    expect(await screen.findAllByText("TestMotor")).toHaveLength(1);
+  });
 });
 
 const variable = (name: string): OPCUA.Device.ScannedNode => ({
@@ -498,6 +517,43 @@ describe("Browser details", () => {
 });
 
 describe("Browser limits", () => {
+  it("should warn when the server lists a root node that has no usable ID", async () => {
+    const client = createTestClient();
+    const { scan, device: dev } = await createScannedDevice(client);
+    const description =
+      "Nodes left out because their identifiers are not valid UTF-8: 1.";
+    const root = await answerNextCommand(client, scan, {
+      type: "browse",
+      variant: "warning",
+      message: "Failed to list all nodes",
+      description,
+      data: { channels: [TANK] },
+    });
+    const { wrapper } = await createConsoleWrapper({ client });
+    let statuses: Status.NotificationSpec[] = [];
+    render(
+      <>
+        <OPCUA.Device.Browser
+          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+        />
+        <CaptureStatuses onStatuses={(s) => (statuses = s)} />
+      </>,
+      { wrapper },
+    );
+    await root.answered;
+    await screen.findByText("TankPressure");
+    await waitFor(() =>
+      expect(statuses).toEqual([
+        expect.objectContaining({
+          variant: "warning",
+          name: dev.name,
+          message: "Some nodes are missing",
+          description,
+        }),
+      ]),
+    );
+  });
+
   it("should warn only when the server lists more nodes than the Driver loads", async () => {
     const client = createTestClient();
     const { scan, device: dev } = await createScannedDevice(client);
@@ -536,5 +592,67 @@ describe("Browser limits", () => {
     await child.answered;
     await screen.findByText("TankLevel");
     expect(statuses).toHaveLength(1);
+  });
+
+  it("should count each node once in the warning", async () => {
+    const client = createTestClient();
+    const { scan, device: dev } = await createScannedDevice(client);
+    const root = await answerNextCommand(client, scan, {
+      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      data: { channels: [TANK, TANK, PUMP], truncated: true },
+    });
+    const { wrapper } = await createConsoleWrapper({ client });
+    let statuses: Status.NotificationSpec[] = [];
+    render(
+      <>
+        <OPCUA.Device.Browser
+          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+        />
+        <CaptureStatuses onStatuses={(s) => (statuses = s)} />
+      </>,
+      { wrapper },
+    );
+    await root.answered;
+    await waitFor(() =>
+      expect(statuses).toEqual([
+        expect.objectContaining({ message: "Showing the first 2 nodes" }),
+      ]),
+    );
+  });
+});
+
+describe("Browser shared nodes", () => {
+  it("should open the children of a shared node under the parent that opens it", async () => {
+    const { client, scan, container } = await renderBrowser();
+    const expand = async (name: string, index: number, channels: string[]) => {
+      const browse = await answerNextCommand(client, scan, {
+        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        data: { channels: channels.map(variable) },
+      });
+      await waitFor(() =>
+        expect(screen.getAllByText(name).length).toBeGreaterThan(index),
+      );
+      fireEvent.click(screen.getAllByText(name)[index]);
+      await browse.answered;
+    };
+    await expand("TankPressure", 0, ["Shared"]);
+    await expand("PumpSpeed", 0, ["Shared"]);
+    await expand("Shared", 0, ["Leaf"]);
+    await expand("Shared", 1, ["Leaf"]);
+    await expand("Leaf", 1, ["Deep"]);
+    await screen.findByText("Deep");
+    const rows = () =>
+      [...container.querySelectorAll("[draggable=true]")].map((r) => r.textContent);
+    await waitFor(() =>
+      expect(rows()).toEqual([
+        "TankPressure",
+        "Shared",
+        "Leaf",
+        "PumpSpeed",
+        "Shared",
+        "Leaf",
+        "Deep",
+      ]),
+    );
   });
 });

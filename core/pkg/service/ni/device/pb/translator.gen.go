@@ -619,10 +619,6 @@ func WheresFromPB(pbs []*Where) ([]device.Where, error) {
 // AnalogInputPortsToPB converts AnalogInputPorts to AnalogInputPorts.
 func AnalogInputPortsToPB(r device.AnalogInputPorts) (*AnalogInputPorts, error) {
 	pb := &AnalogInputPorts{}
-	if r.Index != nil {
-		v := uint32(*r.Index)
-		pb.Index = &v
-	}
 	if r.Temperature != nil {
 		v := uint32(*r.Temperature)
 		pb.Temperature = &v
@@ -646,10 +642,6 @@ func AnalogInputPortsFromPB(pb *AnalogInputPorts) (device.AnalogInputPorts, erro
 		return r, nil
 	}
 	defaults.Prefill(&r)
-	if pb.Index != nil {
-		v := channel.Key(*pb.Index)
-		r.Index = &v
-	}
 	if pb.Temperature != nil {
 		v := channel.Key(*pb.Temperature)
 		r.Temperature = &v
@@ -697,10 +689,6 @@ func AnalogInputPortsListFromPB(pbs []*AnalogInputPorts) ([]device.AnalogInputPo
 // AnalogOutputChannelsToPB converts AnalogOutputChannels to AnalogOutputChannels.
 func AnalogOutputChannelsToPB(r device.AnalogOutputChannels) (*AnalogOutputChannels, error) {
 	pb := &AnalogOutputChannels{}
-	if r.StateIndex != nil {
-		v := uint32(*r.StateIndex)
-		pb.StateIndex = &v
-	}
 	if r.Command != nil {
 		v := uint32(*r.Command)
 		pb.Command = &v
@@ -717,10 +705,6 @@ func AnalogOutputChannelsFromPB(pb *AnalogOutputChannels) (device.AnalogOutputCh
 	var r device.AnalogOutputChannels
 	if pb == nil {
 		return r, nil
-	}
-	if pb.StateIndex != nil {
-		v := channel.Key(*pb.StateIndex)
-		r.StateIndex = &v
 	}
 	if pb.Command != nil {
 		v := channel.Key(*pb.Command)
@@ -762,10 +746,6 @@ func AnalogOutputChannelsListFromPB(pbs []*AnalogOutputChannels) ([]device.Analo
 // CounterInputChannelsToPB converts CounterInputChannels to CounterInputChannels.
 func CounterInputChannelsToPB(r device.CounterInputChannels) (*CounterInputChannels, error) {
 	pb := &CounterInputChannels{}
-	if r.Index != nil {
-		v := uint32(*r.Index)
-		pb.Index = &v
-	}
 	if r.Channel != nil {
 		v := uint32(*r.Channel)
 		pb.Channel = &v
@@ -778,10 +758,6 @@ func CounterInputChannelsFromPB(pb *CounterInputChannels) (device.CounterInputCh
 	var r device.CounterInputChannels
 	if pb == nil {
 		return r, nil
-	}
-	if pb.Index != nil {
-		v := channel.Key(*pb.Index)
-		r.Index = &v
 	}
 	if pb.Channel != nil {
 		v := channel.Key(*pb.Channel)
@@ -819,10 +795,6 @@ func CounterInputChannelsListFromPB(pbs []*CounterInputChannels) ([]device.Count
 // DigitalInputChannelsToPB converts DigitalInputChannels to DigitalInputChannels.
 func DigitalInputChannelsToPB(r device.DigitalInputChannels) (*DigitalInputChannels, error) {
 	pb := &DigitalInputChannels{}
-	if r.Index != nil {
-		v := uint32(*r.Index)
-		pb.Index = &v
-	}
 	if r.Lines != nil {
 		pb.Lines = make(map[uint32]uint32, len(r.Lines))
 		for k, v := range r.Lines {
@@ -842,10 +814,6 @@ func DigitalInputChannelsFromPB(pb *DigitalInputChannels) (device.DigitalInputCh
 		return r, nil
 	}
 	defaults.Prefill(&r)
-	if pb.Index != nil {
-		v := channel.Key(*pb.Index)
-		r.Index = &v
-	}
 	if pb.Lines != nil {
 		r.Lines = make(map[uint8]channel.Key, len(pb.Lines))
 		for k, v := range pb.Lines {
@@ -889,10 +857,6 @@ func DigitalInputChannelsListFromPB(pbs []*DigitalInputChannels) ([]device.Digit
 // DigitalOutputChannelsToPB converts DigitalOutputChannels to DigitalOutputChannels.
 func DigitalOutputChannelsToPB(r device.DigitalOutputChannels) (*DigitalOutputChannels, error) {
 	pb := &DigitalOutputChannels{}
-	if r.StateIndex != nil {
-		v := uint32(*r.StateIndex)
-		pb.StateIndex = &v
-	}
 	if r.Lines != nil {
 		pb.Lines = make(map[uint32]*channelpb.CommandStatePair, len(r.Lines))
 		for k, v := range r.Lines {
@@ -916,10 +880,6 @@ func DigitalOutputChannelsFromPB(pb *DigitalOutputChannels) (device.DigitalOutpu
 		return r, nil
 	}
 	defaults.Prefill(&r)
-	if pb.StateIndex != nil {
-		v := channel.Key(*pb.StateIndex)
-		r.StateIndex = &v
-	}
 	if pb.Lines != nil {
 		r.Lines = make(map[uint8]channel.CommandStatePair, len(pb.Lines))
 		for k, v := range pb.Lines {
@@ -1735,18 +1695,10 @@ func AIChannelTypeToPB(v device.AIChannelType) (AIChannelType, error) {
 		return AIChannelType_AI_CHANNEL_TYPE_AI_BRIDGE, nil
 	case device.AIChannelTypeAICurrent:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT, nil
-	case device.AIChannelTypeAIForceBridgeTable:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE, nil
-	case device.AIChannelTypeAIForceBridgeTwoPointLin:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN, nil
 	case device.AIChannelTypeAIForceIEPE:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_IEPE, nil
 	case device.AIChannelTypeAIMicrophone:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_MICROPHONE, nil
-	case device.AIChannelTypeAIPressureBridgeTable:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE, nil
-	case device.AIChannelTypeAIPressureBridgeTwoPointLin:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN, nil
 	case device.AIChannelTypeAIResistance:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_RESISTANCE, nil
 	case device.AIChannelTypeAIRTD:
@@ -1757,10 +1709,6 @@ func AIChannelTypeToPB(v device.AIChannelType) (AIChannelType, error) {
 		return AIChannelType_AI_CHANNEL_TYPE_AI_TEMP_BUILTIN, nil
 	case device.AIChannelTypeAIThermocouple:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_THERMOCOUPLE, nil
-	case device.AIChannelTypeAITorqueBridgeTable:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE, nil
-	case device.AIChannelTypeAITorqueBridgeTwoPointLin:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN, nil
 	case device.AIChannelTypeAIVelocityIEPE:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_VELOCITY_IEPE, nil
 	case device.AIChannelTypeAIAccel4WireDCVoltage:
@@ -1771,18 +1719,12 @@ func AIChannelTypeToPB(v device.AIChannelType) (AIChannelType, error) {
 		return AIChannelType_AI_CHANNEL_TYPE_AI_CHARGE, nil
 	case device.AIChannelTypeAICurrentRMS:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT_RMS, nil
-	case device.AIChannelTypeAIForceBridgePolynomial:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL, nil
 	case device.AIChannelTypeAIFreqVoltage:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE, nil
-	case device.AIChannelTypeAIPressureBridgePolynomial:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL, nil
 	case device.AIChannelTypeAIThermistorIEx:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_IEX, nil
 	case device.AIChannelTypeAIThermistorVEx:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_VEX, nil
-	case device.AIChannelTypeAITorqueBridgePolynomial:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL, nil
 	case device.AIChannelTypeAIVoltageRMS:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_RMS, nil
 	case device.AIChannelTypeAIVoltageWithExcit:
@@ -1803,18 +1745,10 @@ func AIChannelTypeFromPB(v AIChannelType) (device.AIChannelType, error) {
 		return device.AIChannelTypeAIBridge, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT:
 		return device.AIChannelTypeAICurrent, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE:
-		return device.AIChannelTypeAIForceBridgeTable, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN:
-		return device.AIChannelTypeAIForceBridgeTwoPointLin, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_IEPE:
 		return device.AIChannelTypeAIForceIEPE, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_MICROPHONE:
 		return device.AIChannelTypeAIMicrophone, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE:
-		return device.AIChannelTypeAIPressureBridgeTable, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN:
-		return device.AIChannelTypeAIPressureBridgeTwoPointLin, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_RESISTANCE:
 		return device.AIChannelTypeAIResistance, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_RTD:
@@ -1825,10 +1759,6 @@ func AIChannelTypeFromPB(v AIChannelType) (device.AIChannelType, error) {
 		return device.AIChannelTypeAITempBuiltin, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_THERMOCOUPLE:
 		return device.AIChannelTypeAIThermocouple, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE:
-		return device.AIChannelTypeAITorqueBridgeTable, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN:
-		return device.AIChannelTypeAITorqueBridgeTwoPointLin, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_VELOCITY_IEPE:
 		return device.AIChannelTypeAIVelocityIEPE, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE:
@@ -1839,18 +1769,12 @@ func AIChannelTypeFromPB(v AIChannelType) (device.AIChannelType, error) {
 		return device.AIChannelTypeAICharge, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT_RMS:
 		return device.AIChannelTypeAICurrentRMS, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL:
-		return device.AIChannelTypeAIForceBridgePolynomial, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE:
 		return device.AIChannelTypeAIFreqVoltage, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL:
-		return device.AIChannelTypeAIPressureBridgePolynomial, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_IEX:
 		return device.AIChannelTypeAIThermistorIEx, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_VEX:
 		return device.AIChannelTypeAIThermistorVEx, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL:
-		return device.AIChannelTypeAITorqueBridgePolynomial, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_RMS:
 		return device.AIChannelTypeAIVoltageRMS, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT:

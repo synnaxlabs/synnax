@@ -67,7 +67,8 @@ class MQTTInvalidConfig(MQTTCase):
                 rack=rack.key,
                 name=f"{self.device_name} 2",
                 address=net.Address(host=MQTTSim.host, port=MQTTSim.port),
-            )
+            ),
+            rename_if_taken=True,
         )
         page = self.create_page(MQTTRead, prefix="MQTT Console Invalid")
         self.assert_device_required(page, label=BROKER_FIELD_LABEL)

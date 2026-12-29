@@ -38,7 +38,9 @@ export const useAddToNewPlot = (): ((
         create({
           name: relative ? `Compare ${names}` : `Plot for ${names}`,
           ranges: ranges.map(({ key }) => ({ variant: "key", key })),
-          axes: { x1: { key: "x1", timeMode } },
+          axes: {
+            x1: { key: "x1", kind: { type: "time", mode: timeMode ?? "absolute" } },
+          },
         });
       },
       relative ? "Failed to compare ranges" : "Failed to add ranges to plot",

@@ -149,12 +149,12 @@ kafka.cluster.ScramSha512Auth(username="synnax", password=password.key)
 
 ## Connection settings
 
-| Setting                              | Default   | Notes                                                     |
-| ------------------------------------ | --------- | --------------------------------------------------------- |
-| Host, Port <small>`brokers`</small>  |           | One row for each broker. A broker with no port uses 9092. |
-| Connect from <small>`rack`</small>   | Node 1    | The rack of the Core.                                     |
-| Transport <small>`transport`</small> | Plaintext | See [TLS](#tls).                                          |
-| Authentication <small>`auth`</small> | None      | See [authentication](#authentication).                    |
+| Field       | Default                 | Notes                                                                                           |
+| ----------- | ----------------------- | ----------------------------------------------------------------------------------------------- |
+| `brokers`   |                         | **Host** and **Port** in the Console. One row for each broker. A broker with no port uses 9092. |
+| `rack`      |                         | **Connect from** in the Console. The rack of the Core, "Node 1".                                |
+| `transport` | `{"type": "plaintext"}` | See [TLS](#tls).                                                                                |
+| `auth`      | `{"mechanism": "none"}` | See [authentication](#authentication).                                                          |
 
 <Divider.Divider x />
 
@@ -182,8 +182,8 @@ To change the brokers or the security settings, right-click the cluster and sele
 The Core cannot open a connection to a broker. The description says which address
 failed:
 
-- **Could not reach** -> the address of a broker in **Brokers** is wrong, or the network
-  of the Core cannot reach it.
+- **Could not reach** -> the **Host** or **Port** of a broker under **Connection** is
+  wrong, or the network of the Core cannot reach it.
 - **The cluster advertises broker** -> the Core reached the first broker, but not the
   address that the cluster gives for another broker.
 
@@ -255,7 +255,8 @@ the certificate, or replace the certificate of the broker.
 <Problem.Item message={"Certificate does not match the address"}>
 <Problem.Cause>
 
-The certificate of the broker does not name the address in **Brokers**.
+The certificate of the broker does not name the **Host** of the broker under
+**Connection**.
 
 </Problem.Cause>
 <Problem.Fix>

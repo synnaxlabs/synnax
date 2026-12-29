@@ -56,6 +56,7 @@ const encodeTestError = (err: errors.Typed): errors.Payload => {
 const decodeTestError = (encoded: errors.Payload): errors.Typed | null => {
   if (encoded.type !== "integration.error") return null;
   const [code, message] = encoded.data.split(",");
+  if (code == null || message == null) return null;
   return new MyCustomError(message, parseInt(code, 10));
 };
 
@@ -102,10 +103,8 @@ describe("websocket", () => {
       const myClient = new WebSocketClient({ endpoint, codec: new binary.JSONCodec() });
       let c = 0;
       myClient.use(async (md, next): Promise<Context> => {
-        if (md.params !== undefined) {
-          c++;
-          md.params.Test = "test";
-        }
+        c++;
+        md.params.Test = "test";
         return await next(md);
       });
       await myClient.stream("stream/middlewareCheck", messageSchema, messageSchema);
@@ -123,10 +122,8 @@ describe("websocket", () => {
 
 describe("unreachable server", () => {
   test("should throw Unreachable when nothing listens on the port", async () => {
-    const server = createServer();
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    await new Promise((resolve) => server.close(resolve));
+    // No server gets port 2 when it listens on port 0, so nothing takes it.
+    const port = 2;
     const endpoint = new url.URL({ host: "127.0.0.1", port });
     const c = new WebSocketClient({ endpoint, codec: binary.JSON_CODEC });
     const err = await c.stream("stream", messageSchema, messageSchema).then(
@@ -563,6 +560,18 @@ describe("local server", () => {
       ws.send(OPEN_ACK);
     };
 
+    // The client ages the stream from the keep-alive's send time, which comes before
+    // dial resolves. Returns that time.
+    const sendTimedKeepAliveFirst = async (): Promise<number> =>
+      await new Promise((resolve) => {
+        sendOpenAck = (ws) => {
+          const sent = performance.now();
+          sendKeepAlive(ws, sent);
+          ws.send(OPEN_ACK);
+          resolve(sent);
+        };
+      });
+
     test("should ask for the interval in the URL", async () => {
       await dial({}, undefined, { interval: TimeSpan.seconds(2) });
       const { req } = await connected;
@@ -570,15 +579,14 @@ describe("local server", () => {
     });
 
     test("should default the timeout to three intervals", async () => {
-      sendOpenAck = sendKeepAliveFirst;
+      const sent = sendTimedKeepAliveFirst();
       const stream = await dial({}, undefined, {
         interval: TimeSpan.milliseconds(100),
       });
-      const started = performance.now();
       await expect(stream.receive()).rejects.toThrow(
         "stream received no keep-alive for 300ms",
       );
-      expect(performance.now() - started).toBeGreaterThanOrEqual(250);
+      expect(performance.now() - (await sent)).toBeGreaterThanOrEqual(250);
     });
 
     test("should reject a timeout that is not longer than the interval", () => {
@@ -612,18 +620,22 @@ describe("local server", () => {
     });
 
     test("should fail a stalled stream with Unreachable", async () => {
-      sendOpenAck = sendKeepAliveFirst;
+      const sent = sendTimedKeepAliveFirst();
       const stream = await dial({}, undefined, keepAlive);
-      const started = performance.now();
+      const dialed = performance.now();
       await expect(stream.receive()).rejects.toSatisfy(
         (err) =>
           Unreachable.matches(err) &&
           err.message === `stream received no keep-alive for ${TIMEOUT.toString()}` &&
           err.url.port === (server.address() as AddressInfo).port,
       );
-      const elapsed = performance.now() - started;
-      expect(elapsed).toBeGreaterThanOrEqual(TIMEOUT.milliseconds - 50);
-      expect(elapsed).toBeLessThan(TIMEOUT.milliseconds + DETECT_MARGIN.milliseconds);
+      const failed = performance.now();
+      expect(failed - (await sent)).toBeGreaterThanOrEqual(TIMEOUT.milliseconds - 50);
+      // The client gets the keep-alive before dial resolves, so the deadline starts
+      // before dialed.
+      expect(failed - dialed).toBeLessThan(
+        TIMEOUT.milliseconds + DETECT_MARGIN.milliseconds,
+      );
       await expect(stream.send({ id: 0 })).rejects.toThrow(EOF);
     });
 

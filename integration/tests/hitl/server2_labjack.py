@@ -21,7 +21,7 @@ FIO4 to FIO7 | Nothing. A pull-up holds a floating line at 1.
 from collections.abc import Callable
 
 import synnax as sy
-from tests.driver.task import create_channel, create_index
+from framework.utils import create_channel
 from tests.hitl.labjack import (
     LabJackAnalogLoopback,
     LabJackAnalogRead,
@@ -97,7 +97,6 @@ class T7DigitalLoopback(_T7, LabJackDigitalRead):
 
     @classmethod
     def create_channels(cls, client: sy.Synnax) -> list[sy.labjack.ReadChannel]:
-        idx = create_index(client, f"{cls.prefix}_dio_loopback_in_time")
         return [
             sy.labjack.DigitalReadChannel(
                 port="FIO1",
@@ -105,30 +104,25 @@ class T7DigitalLoopback(_T7, LabJackDigitalRead):
                     client,
                     name=f"{cls.prefix}_dio_loopback_in",
                     data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
+                ).key,
             )
         ]
 
     def run(self) -> None:
         assert self.tsk is not None
         [input_key] = self._channel_keys(self.tsk)
-        cmd_idx = create_index(self.client, f"{self.prefix}_dio_loopback_cmd_time")
-        state_idx = create_index(self.client, f"{self.prefix}_dio_loopback_state_time")
         output = sy.labjack.DigitalWriteChannel(
             port="FIO0",
             cmd_channel=create_channel(
                 self.client,
                 name=f"{self.prefix}_dio_loopback_cmd",
                 data_type=sy.DataType.UINT8,
-                index=cmd_idx.key,
-            ),
+            ).key,
             state_channel=create_channel(
                 self.client,
                 name=f"{self.prefix}_dio_loopback_state",
                 data_type=sy.DataType.UINT8,
-                index=state_idx.key,
-            ),
+            ).key,
         )
         write = sy.labjack.WriteTask(
             name=f"{self.task_name} Write",

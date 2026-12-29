@@ -78,8 +78,8 @@ func requestPolicy() server.RequestPolicy {
 	}
 }
 
-// read binds a float32 holding register at address to channel under index.
-func read(address uint16, index, ch channel.Key) server.Read {
+// read binds a float32 holding register at address to channel.
+func read(address uint16, ch channel.Key) server.Read {
 	return server.Read{
 		Key: ch.String(),
 		Location: server.Location{Variant: server.HoldingRegisterLocation{
@@ -88,7 +88,6 @@ func read(address uint16, index, ch channel.Key) server.Read {
 				Variant: server.WholeValue{DataType: telem.NumericDataTypeFloat32},
 			},
 		}},
-		Index:   index,
 		Channel: ch,
 	}
 }

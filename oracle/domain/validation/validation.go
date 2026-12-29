@@ -195,6 +195,35 @@ func TypeMatches(chain []resolution.Type, lang string) *Match {
 	return nil
 }
 
+// WithMatch returns rules with m in place of its pattern rule, or rules when m is nil.
+func WithMatch(rules *Rules, m *Match) *Rules {
+	if m == nil {
+		return rules
+	}
+	out := *rules
+	out.Pattern, out.PatternMessage = &m.Pattern, nil
+	if m.Message != "" {
+		out.PatternMessage = &m.Message
+	}
+	return &out
+}
+
+// LangFieldRules returns the FieldRules of field, with the pattern rule that field sets
+// for lang in place of the portable one.
+func LangFieldRules(
+	field resolution.Field,
+	table *resolution.Table,
+	lang string,
+) *Rules {
+	return WithMatch(FieldRules(field, table), FieldMatches(field, table, lang))
+}
+
+// LangTypeRules returns the TypeRules of chain, with the first pattern rule that a type
+// of chain sets for lang in place of the portable one.
+func LangTypeRules(chain []resolution.Type, lang string) *Rules {
+	return WithMatch(TypeRules(chain), TypeMatches(chain, lang))
+}
+
 // FieldRules returns the rules that apply to field: its own rules merged with the
 // TypeRules of its type chain. Skip comes from the field alone.
 func FieldRules(field resolution.Field, table *resolution.Table) *Rules {

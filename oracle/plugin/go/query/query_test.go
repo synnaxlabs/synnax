@@ -866,6 +866,60 @@ var _ = Describe("Go Query Plugin", func() {
 					)
 			})
 
+			It("Should slice a fixed-size array field to match its elements", func() {
+				source := `
+					@go output "core/pkg/service/device"
+
+					Device struct {
+						key    uuid {
+							@key
+						}
+						ports  string[4] {
+							@filter
+						}
+						spares string[2]? {
+							@filter
+						}
+						@resource type "device"
+						@retrieve
+					}
+				`
+				resp := MustGenerate(source, "device", loader, p)
+				ExpectContent(resp, "retrieve.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"elems := e.Ports\n\t\t\treturn slices.Contains(elems[:], v), nil",
+						"return e.Spares != nil && slices.Contains((*e.Spares)[:], v), nil",
+					)
+			})
+
+			It(
+				"Should copy a union's fixed-size array base field before it slices it",
+				func() {
+					source := `
+					@go output "core/pkg/service/view"
+
+					Base struct {
+						key   uuid @key
+						ports string[4] @filter
+					}
+
+					View union on type extends Base {
+						first {
+							size int32
+						}
+						@retrieve
+					}
+				`
+					resp := MustGenerate(source, "view", loader, p)
+					ExpectContent(resp, "retrieve.gen.go").
+						ToBeValidGoSource().
+						ToContain(
+							"elems := e.Base().Ports\n\t\t\treturn slices.Contains(elems[:], v), nil",
+						)
+				},
+			)
+
 			It("Should generate a unique index that skips an absent value", func() {
 				source := `
 					@go output "core/pkg/service/device"
@@ -967,6 +1021,47 @@ var _ = Describe("Go Query Plugin", func() {
 				Entry("over bytes",
 					"data bytes { @index unique }",
 					"a unique index cannot hold the field data, which is not a string"),
+			)
+
+			DescribeTable("Should reject an index on a field that the codec omits",
+				func(field string) {
+					source := `
+						@go output "core/pkg/service/device"
+
+						Rack struct {
+							key uint32 @key
+							@resource type "rack"
+						}
+
+						Device struct {
+							key uuid {
+								@key
+							}
+							name string @search
+							` + field + `
+							@resource type "device"
+							@retrieve
+						}
+					`
+					req := MustGenerateRequest(source, "device", loader)
+					Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+						"device.Device: the codec omits field spare, so no index can " +
+							"read it from a stored entry",
+					)))
+				},
+				Entry("a @ref field", `spare uint32? {
+					@ref on_delete detach
+					@ref kind use
+					@go marshal omit
+				}`),
+				Entry("an @index field", `spare string {
+					@index sorted
+					@go marshal omit
+				}`),
+				Entry("a @search field", `spare string {
+					@search
+					@go marshal omit
+				}`),
 			)
 
 			It("Should reject a lookup index on an optional field", func() {
@@ -1815,6 +1910,48 @@ var _ = Describe("Go Query Plugin", func() {
 						)
 				},
 			)
+
+			It("Should sort by the members of an enum, then by text", func() {
+				source := `
+					@go output "core/pkg/service/event"
+
+					Level enum {
+						low  = "low"
+						high = "high"
+					}
+
+					Event struct {
+						key   uuid   { @key }
+						level Level  {
+							@filter scalar
+							@index {
+								sorted high low
+								then name
+							}
+						}
+						name  string { @index sorted }
+						@resource type "event"
+						@retrieve
+					}
+				`
+				resp := MustGenerate(source, "event", loader, p)
+				ExpectContent(resp, "retrieve.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"level *gorp.SortedIndex[uuid.UUID, *Event, string]",
+						"return levelKey(e.Level, e.Name)",
+						"func levelKey(value Level, name string) string {",
+						`rank := "\x02"`,
+						"case LevelHigh:\n\t\trank = \"\\x00\"",
+						"case LevelLow:\n\t\trank = \"\\x01\"",
+						"return rank + compare.TextKey(string(name))",
+						"return r.indexes.level.Ordered(dir)",
+						"func OrderByLevelAfter(\n\tdir gorp.Direction,\n\tvalue Level,"+
+							"\n\tname string,\n\tkey uuid.UUID,\n) Order {",
+						"levelKey(value, name),",
+					).
+					ToNotContain("r.indexes.level.Filter(")
+			})
 
 			It("Should sort a generic type over any", func() {
 				source := `

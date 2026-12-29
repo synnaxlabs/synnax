@@ -10,7 +10,6 @@
 package auth
 
 import (
-	"bytes"
 	"context"
 	"maps"
 	"runtime/pprof"
@@ -414,7 +413,7 @@ func (s *Service) LogIn(
 	if err != nil {
 		return Session{}, "", err
 	}
-	if err = s.Accepts(method); err != nil {
+	if err := s.Accepts(method); err != nil {
 		return Session{}, "", err
 	}
 	identity, err := s.cfg.Authenticators.get(method).Authenticate(ctx, proof)
@@ -425,7 +424,7 @@ func (s *Service) LogIn(
 		session Session
 		token   string
 	)
-	if err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 		// The proof check ran outside the write lock, since a check can be slow.
 		v, err := s.version(ctx, tx, identity.Credential)
 		if errors.Is(err, query.ErrNotFound) ||
@@ -463,7 +462,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 		current      bool
 		match, stale bool
 	)
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		if err := s.NewRetrieve().
 			Where(MatchKeys(key)).
 			Entry(&session).
@@ -482,14 +481,14 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 		return Session{}, err
 	}
 	if !current {
-		if err = s.logOut(ctx, key); err != nil {
+		if err := s.logOut(ctx, key); err != nil {
 			return Session{}, err
 		}
 		return Session{}, ErrInvalidToken
 	}
 	now := s.now()
 	if !s.see(key, session.LastActive, now) {
-		if err = s.logOut(ctx, key); err != nil {
+		if err := s.logOut(ctx, key); err != nil {
 			return Session{}, err
 		}
 		return Session{}, ErrExpiredToken
@@ -500,7 +499,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 		}
 	}
 	if time.Duration(now-session.LastActive) > s.cfg.IdleTimeout/4 {
-		if err = s.touch(ctx, map[SessionKey]telem.TimeStamp{key: now}); err != nil {
+		if err := s.touch(ctx, map[SessionKey]telem.TimeStamp{key: now}); err != nil {
 			return Session{}, err
 		}
 		session.LastActive = now
@@ -603,24 +602,19 @@ func (s *Service) Sweep(ctx context.Context) error {
 func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }
 
 // rehash stores and returns the current hash of secret for the session. It leaves the
-// session alone when its hash changed after the check.
+// session alone when its hash changed after the check, and returns [ErrInvalidToken]
+// when the session ended after the check.
 func (s *Service) rehash(
 	ctx context.Context,
 	key SessionKey,
 	checked, secret []byte,
 ) ([]byte, error) {
 	hash := HashSecret(secret)
-	return hash, s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return s.table.NewUpdate().
-			Where(gorp.MatchKeys[SessionKey, *Session](key)).
-			Change(func(_ gorp.Context, session *Session) *Session {
-				if bytes.Equal(session.Hash, checked) {
-					session.Hash = hash
-				}
-				return session
-			}).
-			Exec(ctx, tx)
-	})
+	return hash, Rehasher[SessionKey, *Session]{
+		Table: s.table,
+		Hash:  func(session *Session) *[]byte { return &session.Hash },
+		Gone:  ErrInvalidToken,
+	}.Rehash(ctx, s.cfg.DB, key, checked, hash)
 }
 
 func (s *Service) touch(
@@ -716,7 +710,7 @@ func (w Writer) open(ctx context.Context, identity Identity) (Session, string, e
 		return Session{}, "", err
 	}
 	session.Hash = hash
-	if err = w.svc.table.NewCreate().Entry(&session).Exec(ctx, w.tx); err != nil {
+	if err := w.svc.table.NewCreate().Entry(&session).Exec(ctx, w.tx); err != nil {
 		return Session{}, "", err
 	}
 	return session, token, nil

@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -38,22 +39,22 @@ var _ = Describe("Check: Valid and Error between the calls of a read", func() {
 					db := mustOpenDBOnFS(ctx, makeFS(), opts...)
 					idx, a, b := GenerateChannelKey(), GenerateChannelKey(),
 						GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
+					types := testutil.Types(
+						testutil.Channel{
 							Key:      idx,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
-						cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
-						cesium.Channel{Key: b, Index: idx, DataType: telem.Int64T},
-					)).To(Succeed())
+						testutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+						testutil.Channel{Key: b, Index: idx, DataType: telem.Int64T},
+					)
 					keys := []cesium.ChannelKey{idx, a, b}
 					for _, start := range []int{10, 20} {
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: keys,
 							Clock:    idx,
 							Start:    telem.TimeStamp(start) * telem.SecondTS,
+							Types:    types,
 						}))
 						for k := range 2 {
 							s := int64(start + 3*k)
@@ -197,13 +198,10 @@ var _ = Describe("Check: Valid and Error between the calls of a read", func() {
 					Expect(probed[1].frame).ToNot(BeEmpty())
 					Expect(probed[1].valid).To(BeTrue())
 				},
-				Entry("on the old layout", false),
-				Entry("on the old layout, with timed channels", true),
-				Entry("on the pointer log", false, cesium.WithPointerLog()),
+				Entry("on the pointer log", false),
 				Entry(
 					"on the pointer log, with timed channels",
 					true,
-					cesium.WithPointerLog(),
 				),
 			)
 		})

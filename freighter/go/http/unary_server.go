@@ -39,7 +39,7 @@ type unaryServerOptions struct {
 	requestDecoders []http.Decoder
 	// responseEncoders is the set of encoders the unary server will consider when
 	// resolving the response body codec from the Accept header.
-	responseEncoders []http.Encoder
+	responseEncoders []Encoder
 	// streaming writes the response through Encoder.EncodeStream as a chunked body
 	// instead of buffering it. See WithStreamingResponse.
 	streaming bool
@@ -59,7 +59,7 @@ func WithRequestDecoders(decoders ...http.Decoder) UnaryServerOption {
 
 // WithResponseEncoders overrides the set of encoders the unary server matches against
 // the request's Accept header. Errors are always JSON, whatever the encoders.
-func WithResponseEncoders(encoders ...http.Encoder) UnaryServerOption {
+func WithResponseEncoders(encoders ...Encoder) UnaryServerOption {
 	return func(o *unaryServerOptions) { o.responseEncoders = encoders }
 }
 
@@ -72,7 +72,7 @@ func WithResponseEncoders(encoders ...http.Encoder) UnaryServerOption {
 // every other body is written as is. Name only encoders whose output compression
 // meaningfully shrinks, since a body that does not compress pays CPU on both ends for
 // nothing.
-func WithStreamingResponse(compressed ...http.Encoder) UnaryServerOption {
+func WithStreamingResponse(compressed ...Encoder) UnaryServerOption {
 	return func(o *unaryServerOptions) {
 		o.streaming = true
 		o.compressed = set.New[string]()
@@ -85,7 +85,7 @@ func WithStreamingResponse(compressed ...http.Encoder) UnaryServerOption {
 func newUnaryServerOptions(opts []UnaryServerOption) unaryServerOptions {
 	so := unaryServerOptions{
 		requestDecoders:  []http.Decoder{json.Codec},
-		responseEncoders: []http.Encoder{json.Codec},
+		responseEncoders: []Encoder{jsonEncoder},
 	}
 	for _, opt := range opts {
 		opt(&so)
@@ -121,7 +121,7 @@ func (s *unaryServer[RQ, RS]) Report() alamos.Report {
 		),
 		"emittedContentTypes": lo.Map(
 			s.responseEncoders,
-			func(e http.Encoder, _ int) string {
+			func(e Encoder, _ int) string {
 				return e.ContentType()
 			},
 		),
@@ -177,7 +177,7 @@ func (s *unaryServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Req
 		s.stream(w, r, encoder, res)
 		return
 	}
-	s.write(w, encoder, res)
+	s.write(w, r, encoder, res)
 }
 
 // unaryCall is the finalizer of one unary request. One value holds what the request
@@ -282,7 +282,8 @@ func (s *unaryServer[RQ, RS]) discardBody(r *nethttp.Request, reading bool) {
 // so that the response carries its length.
 func (s *unaryServer[RQ, RS]) write(
 	w nethttp.ResponseWriter,
-	encoder http.Encoder,
+	r *nethttp.Request,
+	encoder Encoder,
 	v any,
 ) {
 	buf, ok := bufferPool.Get().(*bytes.Buffer)
@@ -293,7 +294,7 @@ func (s *unaryServer[RQ, RS]) write(
 		buf.Reset()
 		bufferPool.Put(buf)
 	}()
-	if err := encoder.EncodeStream(buf, v); err != nil {
+	if err := encoder.EncodeStream(r.Context(), buf, v); err != nil {
 		s.writeHTTPError(w, s.errs.Encode(err, false))
 		return
 	}
@@ -306,6 +307,9 @@ func (s *unaryServer[RQ, RS]) write(
 	}
 }
 
+// jsonEncoder is the response encoder of a route that names none.
+var jsonEncoder = NewEncoder(json.Codec)
+
 var bufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 
 // stream writes v as a chunked body, gzipping it when the route names encoder as
@@ -315,7 +319,7 @@ var bufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 func (s *unaryServer[RQ, RS]) stream(
 	w nethttp.ResponseWriter,
 	r *nethttp.Request,
-	encoder http.Encoder,
+	encoder Encoder,
 	v any,
 ) {
 	sw := &firstWriteWriter{Writer: w}
@@ -335,7 +339,7 @@ func (s *unaryServer[RQ, RS]) stream(
 		w.Header().Set(headerContentEncoding, gzipEncoding)
 		dst = gz
 	}
-	err := encoder.EncodeStream(dst, v)
+	err := encoder.EncodeStream(r.Context(), dst, v)
 	if gz != nil && err == nil {
 		err = gz.Close()
 	}

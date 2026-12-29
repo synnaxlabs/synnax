@@ -76,11 +76,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.click(picker.getByText("Library", { exact: true }), { zoom: false });
     await session.waitFor(picker.getByLabel(NAMED, { exact: true }));
     await session.click(picker.getByLabel(NAMED, { exact: true }), { zoom: false });
-    await session.moveTo(capture.NAV_PARK);
-    // The plots redraw at their new size on wall time, which virtual ticks outrun.
-    await session.settleWall(1500);
-    await session.settle(1200);
-    await session.still("window");
+    await capture.stillWindow(session);
   } finally {
     await client.close();
     await world.stop();

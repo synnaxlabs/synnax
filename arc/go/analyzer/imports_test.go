@@ -23,6 +23,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -190,7 +191,7 @@ var _ = Describe("Import Pass", func() {
 			prog := MustSucceed(parser.Parse(`import ()`))
 			ctx := context.NewRoot(bCtx, prog, root)
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		})
 
 		It(
@@ -240,7 +241,7 @@ var _ = Describe("Import Pass", func() {
 			`))
 				ctx := context.NewRoot(bCtx, prog, root)
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 	})

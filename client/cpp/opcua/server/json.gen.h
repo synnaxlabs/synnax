@@ -112,7 +112,6 @@ inline Read Read::parse(x::json::Parser parser) {
         .key = parser.field<std::string>("key"),
         .node = parser.required_field<std::string>("node"),
         .field = parser.field<std::string>("field", ""),
-        .index = parser.required_field<::synnax::channel::Key>("index"),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
     };
     if (!parser.field_has_err("node") && result.node.size() > 4096)
@@ -125,7 +124,6 @@ inline x::json::json Read::to_json() const {
     j["key"] = this->key;
     j["node"] = this->node;
     j["field"] = this->field;
-    j["index"] = this->index;
     j["channel"] = this->channel;
     return j;
 }
@@ -370,6 +368,7 @@ inline PinnedTrust PinnedTrust::parse(x::json::Parser parser) {
     result.certificate = parser.required_field<::synnax::certificate::Key>(
         "certificate"
     );
+    result.unconfirmed = parser.field<bool>("unconfirmed", false);
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -377,6 +376,7 @@ inline PinnedTrust PinnedTrust::parse(x::json::Parser parser) {
 inline x::json::json PinnedTrust::to_json() const {
     x::json::json j = x::json::json::object();
     j["certificate"] = this->certificate.to_json();
+    j["unconfirmed"] = this->unconfirmed;
     j["type"] = this->type;
     return j;
 }

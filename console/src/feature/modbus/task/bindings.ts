@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, modbus, type Synnax } from "@synnaxlabs/client";
-import { caseconv, DataType, id } from "@synnaxlabs/x";
+import { caseconv, DataType, id, map } from "@synnaxlabs/x";
 
 import type { Channel, ReadChannel, WriteChannel } from "@/feature/modbus/task/types";
 
@@ -69,20 +69,15 @@ const locationKey = (loc: AnyLocation): string => {
 };
 
 /**
- * @returns the channel that the server binds to the value a read task channel reads,
- * with the index if one is given, or zero for none.
+ * @returns the channels that the server binds to the value a read task channel reads,
+ * in the order of the reads. Two tasks can read one value into channels of their own.
  */
-export const readChannel = (
+export const readChannels = (
   { reads }: modbus.server.Server,
   ch: ReadChannel,
-  index?: channel.Key,
-): channel.Key => {
+): channel.Key[] => {
   const key = locationKey(readLocation(ch));
-  return (
-    reads.find(
-      (b) => locationKey(b.location) === key && (index == null || b.index === index),
-    )?.channel ?? 0
-  );
+  return reads.filter((b) => locationKey(b.location) === key).map((b) => b.channel);
 };
 
 /**
@@ -106,7 +101,7 @@ export const heldBy = (
 ): ((entry: Channel, key: channel.Key) => boolean) => {
   const held = new Map<channel.Key, string[]>();
   for (const c of holders)
-    if (c.channel !== 0) held.set(c.channel, [...(held.get(c.channel) ?? []), c.key]);
+    if (c.channel !== 0) map.getOrInsert(held, c.channel, () => []).push(c.key);
   return (entry, key) => held.get(key)?.some((k) => k !== entry.key) ?? false;
 };
 
@@ -151,21 +146,23 @@ interface Binding {
   channel: channel.Key;
 }
 
+const sameLocation = <B extends { location: AnyLocation }>(a: B, b: B): boolean =>
+  locationKey(a.location) === locationKey(b.location);
+
 // Returns the actions that bind each wanted binding in the list at path, in order. A
 // binding that the list already holds gives no action. Each wanted binding needs a key
 // that no other binding ever had. With a reused key, the Core would skip the insert, or
 // a remove from a stale copy would delete a newer binding.
-const stage = <B extends Binding>(
+const stage = <B extends Binding & { location: AnyLocation }>(
   path: "reads" | "writes",
   stored: B[],
   wanted: B[],
-  sameValue: (a: B, b: B) => boolean,
   conflicts: (a: B, b: B) => boolean,
 ): modbus.server.Action[] => {
   const actions: modbus.server.Action[] = [];
   let next = stored;
   for (const w of wanted) {
-    if (next.some((b) => b.channel === w.channel && sameValue(b, w))) continue;
+    if (next.some((b) => b.channel === w.channel && sameLocation(b, w))) continue;
     const replaced = next.filter((b) => b.channel === w.channel || conflicts(b, w));
     actions.push(
       ...replaced.map(({ key }) => modbus.server.remove({ path: [path], key })),
@@ -182,15 +179,13 @@ const stage = <B extends Binding>(
   return actions;
 };
 
-const sameRead = (a: modbus.server.Read, b: modbus.server.Read): boolean =>
-  a.index === b.index && locationKey(a.location) === locationKey(b.location);
-
 /**
  * Binds channels to their values on the server. A binding replaces the binding of the
- * same channel, a read binding of the same value and index, and a write binding that
- * sets one of its addresses. Sends nothing when the server already holds each binding.
- * @throws {ValidationError} if another deploy bound the channel, or the value, of a
- * binding since the server was read.
+ * same channel, and a write binding that sets one of its addresses. The reads of other
+ * channels stay, as other tasks can read the same value. Sends nothing when the server
+ * already holds each binding.
+ * @throws {ValidationError} if another deploy bound the channel of a binding, or an
+ * address of a write binding, since the server was read.
  */
 export const bind = async (
   client: Synnax,
@@ -202,14 +197,12 @@ export const bind = async (
       "reads",
       server.reads,
       reads.map((r) => ({ ...r, key: id.create() })),
-      sameRead,
-      sameRead,
+      () => false,
     ),
     ...stage(
       "writes",
       server.writes,
       writes.map((w) => ({ ...w, key: id.create() })),
-      (a, b) => locationKey(a.location) === locationKey(b.location),
       (a, b) => writesOverlap(a.location, b.location),
     ),
   ];

@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -94,14 +95,7 @@ func (f segReadHoldFile) ReadAt(p []byte, off int64) (int, error) {
 // function that stops and closes it once, which a DeferCleanup also calls.
 func waitCheckOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 	GinkgoHelper()
-	db := MustSucceed(cesium.Open(
-		ctx,
-		"",
-		cesium.WithFS(fs),
-		cesium.WithPointerLog(),
-		cesium.WithLogFileSize(minLogFileSize),
-		cesium.WithRandom(rand.NewPCG(1, 2)),
-	))
+	db := openDBOnFS(ctx, fs, cesium.WithRandom(rand.NewPCG(1, 2)))
 	stop := StartRun(db.Run)
 	closeDB := sync.OnceFunc(func() {
 		stop()
@@ -120,18 +114,14 @@ func waitCheckWrite(
 	seconds ...telem.TimeStamp,
 ) {
 	GinkgoHelper()
-	keys := []cesium.ChannelKey{index, key}
-	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: keys,
-		Clock:    index,
-		Start:    seconds[0] * telem.SecondTS,
-	}))
-	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-		telem.NewSeriesSecondsTSV(seconds...),
-		values,
-	}), nil))
-	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close(ctx)).To(Succeed())
+	Expect(commitOn(
+		ctx, db, index, seconds[0]*telem.SecondTS,
+		testutil.Types(withIndex(index, key, values.DataType)...),
+		telem.MultiFrame([]cesium.ChannelKey{index, key}, []telem.Series{
+			telem.NewSeriesSecondsTSV(seconds...),
+			values,
+		}),
+	)).To(Succeed())
 }
 
 // waitCheckDelete deletes the seconds from start to end from keys on a goroutine of its
@@ -144,7 +134,7 @@ func waitCheckDelete(
 ) <-chan error {
 	done := make(chan error, 1)
 	tr := telem.TimeRange{Start: start * telem.SecondTS, End: end * telem.SecondTS}
-	go func() { done <- db.DeleteTimeRange(ctx, keys, tr) }()
+	go func() { done <- db.DeleteTimeRange(ctx, keys, nil, tr) }()
 	return done
 }
 
@@ -189,18 +179,11 @@ var _ = Describe("Check: a delete in flight on a key", func() {
 		fs, hold = xfs.NewMem(), newSegReadHold()
 		db, closeDB = waitCheckOpen(ctx, segReadHoldFS{FS: fs, h: hold})
 		DeferCleanup(hold.unhold)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: idx2, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: other, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
 	})
 
 	DescribeTable("Should cut a key that a channel Delete and a create replaced while "+
 		"the delete waited as the new channel, or fail with channel not found",
-		func(ctx SpecContext, again cesium.Channel, values telem.Series) {
+		func(ctx SpecContext, again testutil.Channel, values telem.Series) {
 			waitCheckWrite(ctx, db, idx, other, telem.NewSeries([]int64{10, 11, 12}),
 				10, 11, 12)
 			// The first delete holds its claim of other at its first segment read.
@@ -214,8 +197,22 @@ var _ = Describe("Check: a delete in flight on a key", func() {
 				WithTimeout(200 * time.Millisecond).
 				ShouldNot(Receive())
 			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-			Eventually(func() error { return db.CreateChannel(ctx, again) }).
-				Should(Succeed())
+			Eventually(func() error {
+				w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{again.Index, data},
+					Clock:    again.Index,
+					Start:    13 * telem.SecondTS,
+					Types: testutil.Types(testutil.Channel{
+						Key:      again.Index,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					}, again),
+				})
+				if err != nil {
+					return err
+				}
+				return w.Close(ctx)
+			}).Should(Succeed())
 			waitCheckWrite(ctx, db, again.Index, data, values, 13, 14, 15, 16, 17)
 			Expect(second).ToNot(Receive())
 			hold.unhold()
@@ -234,12 +231,12 @@ var _ = Describe("Check: a delete in flight on a key", func() {
 		},
 		Entry(
 			"of another data type",
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int32T},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int32T},
 			telem.NewSeries([]int32{13, 14, 15, 16, 17}),
 		),
 		Entry(
 			"on another index",
-			cesium.Channel{Key: data, Index: idx2, DataType: telem.Int64T},
+			testutil.Channel{Key: data, Index: idx2, DataType: telem.Int64T},
 			telem.NewSeries([]int64{13, 14, 15, 16, 17}),
 		),
 	)

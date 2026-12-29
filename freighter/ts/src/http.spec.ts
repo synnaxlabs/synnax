@@ -73,6 +73,35 @@ const answering = (status: number, statusText: string, body: unknown): HTTPClien
   });
 
 describe("http", () => {
+  test.each([
+    ["decoded refusal", 400, { type: "unknown", data: "refused" }, true],
+    ["unreadable refusal", 400, {}, false],
+    ["gateway error", 502, { type: "unknown", data: "refused" }, false],
+    ["unreadable success", 200, { id: "invalid" }, false],
+  ] as const)(
+    "reports only a decoded response error after a %s",
+    async (_, status, body, reported) => {
+      const http = new HTTPClient({
+        endpoint: ENDPOINT,
+        codec: new binary.JSONCodec(),
+        connector: {
+          ...defaultConnector(),
+          fetch: async () => new Response(encodeJSON(body), { status }),
+        },
+      });
+      const unary = unaryWithBreaker(http, { maxRetries: 0 });
+      const onResponseError = vi.fn();
+      const err = await unary
+        .send("/echo", {}, messageZ, messageZ, undefined, onResponseError)
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(Error);
+      if (reported) {
+        expect(onResponseError).toHaveBeenCalledTimes(1);
+        expect(onResponseError.mock.calls[0]?.[0]).toBe(err);
+      } else expect(onResponseError).not.toHaveBeenCalled();
+    },
+  );
+
   test("echo", async () => {
     const response = await client.send(
       "/echo",
@@ -455,7 +484,7 @@ describe("http", () => {
   describe("browser fetch failures", () => {
     const browserFailure = (): TypeError => new TypeError("Failed to fetch");
 
-    const PLAIN = "Unreachable. The server may be down, or it may use TLS";
+    const PLAIN = "Unreachable. The server may be down, or it may use TLS.";
 
     const sendWith = (
       fetch: Connector["fetch"],
@@ -484,7 +513,7 @@ describe("http", () => {
       expect(err).toHaveProperty(
         "message",
         "Unreachable. The server may be down, may not use TLS, or the browser may not " +
-          "trust its certificate",
+          "trust its certificate.",
       );
     });
 
@@ -542,7 +571,7 @@ describe("http", () => {
     describe("when probes find the TLS setting of the target", () => {
       const CERTIFICATE =
         "Unreachable. The server may be down, may not use TLS, or the browser may " +
-        "not trust its certificate";
+        "not trust its certificate.";
 
       const respond = (type: string, status: number): FetchResponse => ({
         ok: status === 200,
@@ -712,7 +741,7 @@ describe("http", () => {
         expect(err).toHaveProperty(
           "message",
           "Unreachable. The page uses HTTPS, so the browser may block a connection " +
-            "without TLS. Connect with TLS, or load the page over HTTP",
+            "without TLS. Connect with TLS, or load the page over HTTP.",
         );
       });
 

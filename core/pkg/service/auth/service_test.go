@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -84,6 +85,7 @@ var _ = Describe("ServiceConfig", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		pw := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     secrettestutil.NewCipher(),
 			DB:         db,
 			WeakHashes: new(true),
 		}))
@@ -165,7 +167,7 @@ var _ = Describe("Service", func() {
 	)
 	logIn := func(ctx SpecContext) (auth.Session, string) {
 		GinkgoHelper()
-		return MustSucceed2(svc.LogIn(ctx, proof(username, "secret")))
+		return MustSucceed2(svc.LogIn(ctx, proof(username, "synnax-password")))
 	}
 	endSessions := func(ctx context.Context, keys ...auth.SessionKey) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -174,6 +176,7 @@ var _ = Describe("Service", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		pw = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     secrettestutil.NewCipher(),
 			DB:         db,
 			WeakHashes: new(true),
 		}))
@@ -185,7 +188,8 @@ var _ = Describe("Service", func() {
 		alice = subject()
 		username = uuid.New().String()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return pw.NewWriter(tx).Set(ctx, alice, username, hash(pw, "secret"))
+			return pw.NewWriter(tx).
+				Set(ctx, alice, username, hash(pw, "synnax-password"))
 		})).To(Succeed())
 	})
 	JustBeforeEach(func(ctx SpecContext) {
@@ -246,7 +250,7 @@ var _ = Describe("Service", func() {
 				authenticators = auth.Authenticators{APIKey: pw}
 			})
 			It("Should reject the proof", func(ctx SpecContext) {
-				Expect(svc.LogIn(ctx, proof(username, "secret"))).Error().
+				Expect(svc.LogIn(ctx, proof(username, "synnax-password"))).Error().
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring("not accepted")),
@@ -317,6 +321,25 @@ var _ = Describe("Service", func() {
 					To(MatchError(auth.ErrInvalidToken))
 				Expect(storedHash(ctx)).To(Equal(legacy))
 			})
+			It(
+				"Should reject the token of a session that ends before its new hash",
+				func(
+					ctx SpecContext,
+				) {
+					// Authenticate reads the time after its read and before the new
+					// hash.
+					// The clock read of the service calls this, so the offset keeps
+					// a failure on this line.
+					onNow = func() {
+						onNow = nil
+						ExpectWithOffset(0, endSessions(ctx, session.Key)).To(Succeed())
+					}
+					Expect(svc.Authenticate(ctx, token)).Error().
+						To(MatchError(auth.ErrInvalidToken))
+					Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
+						Exists(ctx, db)).To(BeFalse())
+				},
+			)
 		})
 		It("Should end a session whose method is turned off", func(ctx SpecContext) {
 			other := DeferClose(gorp.Wrap(memkv.New()))
@@ -331,12 +354,13 @@ var _ = Describe("Service", func() {
 			u := user.User{Key: uuid.New(), Name: "subject"}
 			Expect(otherUsers.NewCreate().Entry(&u).Exec(ctx, other)).To(Succeed())
 			otherPw := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				Cipher:     secrettestutil.NewCipher(),
 				DB:         other,
 				WeakHashes: new(true),
 			}))
 			Expect(other.WithTx(ctx, func(tx gorp.Tx) error {
 				return otherPw.NewWriter(tx).
-					Set(ctx, u.ResourceID(), username, hash(otherPw, "secret"))
+					Set(ctx, u.ResourceID(), username, hash(otherPw, "synnax-password"))
 			})).To(Succeed())
 			on := MustSucceed(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: other,
@@ -344,7 +368,9 @@ var _ = Describe("Service", func() {
 					Password: otherPw,
 				},
 			}))
-			session, token := MustSucceed2(on.LogIn(ctx, proof(username, "secret")))
+			session, token := MustSucceed2(
+				on.LogIn(ctx, proof(username, "synnax-password")),
+			)
 			Expect(on.Close()).To(Succeed())
 			off := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: other,
@@ -398,10 +424,12 @@ var _ = Describe("Service", func() {
 					DB:    db,
 					Clock: clock,
 				}))
-				expires := telem.NewTimeStamp(clock.Now().Add(idle))
+				expiry := apikey.Expiry{
+					Variant: apikey.LifetimeExpiry{Value: telem.TimeSpan(idle)},
+				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					k, token, err := keys.NewWriter(tx).
-						Create(ctx, alice, "ci", expires)
+						Create(ctx, alice, "ci", expiry)
 					key, keyToken = k.Key, token
 					return err
 				})).To(Succeed())
@@ -427,12 +455,12 @@ var _ = Describe("Service", func() {
 				},
 				Entry("when the password changes", func(context.Context) auth.Proof {
 					race = func(ctx context.Context) {
-						changed := hash(pw, "changed")
+						changed := hash(pw, "changed-password")
 						inTx(ctx, func(tx gorp.Tx) error {
 							return pw.NewWriter(tx).SetHash(ctx, alice, changed)
 						})
 					}
-					return proof(username, "secret")
+					return proof(username, "synnax-password")
 				}),
 				Entry("when the API key is deleted", func(context.Context) auth.Proof {
 					race = func(ctx context.Context) {
@@ -443,8 +471,8 @@ var _ = Describe("Service", func() {
 					return keyProof(keyToken)
 				}),
 				Entry("when the API key rotates", func(context.Context) auth.Proof {
+					// in the clock tick that created the key
 					race = func(ctx context.Context) {
-						clock.Advance(time.Minute)
 						inTx(ctx, func(tx gorp.Tx) error {
 							_, _, err := keys.NewWriter(tx).Rotate(ctx, key, keyToken)
 							return err
@@ -462,7 +490,7 @@ var _ = Describe("Service", func() {
 			"Should reject a session written back after its password changed",
 			func(ctx SpecContext) {
 				session, token := logIn(ctx)
-				changed := hash(pw, "changed")
+				changed := hash(pw, "changed-password")
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := pw.NewWriter(tx).SetHash(
 						ctx,
@@ -529,9 +557,11 @@ var _ = Describe("Service", func() {
 				session, token := logIn(ctx)
 				clock.Advance(idle / 2)
 				// Authenticate reads the time after its read and before its write.
+				// The clock read of the service calls this, so the offset keeps a
+				// failure on this line.
 				onNow = func() {
 					onNow = nil
-					Expect(endSessions(ctx, session.Key)).To(Succeed())
+					ExpectWithOffset(0, endSessions(ctx, session.Key)).To(Succeed())
 				}
 				MustSucceed(svc.Authenticate(ctx, token))
 				Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
@@ -601,7 +631,7 @@ var _ = Describe("Service", func() {
 				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
 				defer release()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					changed := hash(pw, "changed")
+					changed := hash(pw, "changed-password")
 					return pw.NewWriter(tx).SetHash(ctx, alice, changed)
 				})).
 					To(Succeed())
@@ -619,11 +649,13 @@ var _ = Describe("Service", func() {
 				authenticators.APIKey = keys
 			})
 			It("Should end its sessions once the key expires", func(ctx SpecContext) {
-				expires := telem.NewTimeStamp(clock.Now().Add(idle / 2))
+				expiry := apikey.Expiry{
+					Variant: apikey.LifetimeExpiry{Value: telem.TimeSpan(idle / 2)},
+				}
 				var token string
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					_, token, err = keys.NewWriter(tx).
-						Create(ctx, alice, "expiring", expires)
+						Create(ctx, alice, "expiring", expiry)
 					return err
 				})).To(Succeed())
 				session, sessionToken := MustSucceed2(svc.LogIn(ctx, auth.Proof{
@@ -753,7 +785,7 @@ var _ = Describe("Service", func() {
 			ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
 			defer release()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				changed := hash(pw, "changed")
+				changed := hash(pw, "changed-password")
 				return pw.NewWriter(tx).SetHash(ctx, alice, changed)
 			})).To(Succeed())
 			Consistently(ended).ShouldNot(BeClosed())
@@ -863,15 +895,20 @@ var _ = Describe("Service", func() {
 					bob := subject()
 					bobName := uuid.New().String()
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return pw.NewWriter(tx).Set(ctx, bob, bobName, hash(pw, "p"))
+						return pw.NewWriter(tx).
+							Set(ctx, bob, bobName, hash(pw, "synnax-password"))
 					})).To(Succeed())
-					_, bobToken := MustSucceed2(svc.LogIn(ctx, proof(bobName, "p")))
+					_, bobToken := MustSucceed2(
+						svc.LogIn(ctx, proof(bobName, "synnax-password")),
+					)
 					deleteSubject(ctx, alice)
 					Expect(svc.Authenticate(ctx, token)).Error().
 						To(MatchError(auth.ErrInvalidToken))
 					Expect(svc.NewRetrieve().Where(auth.MatchSubjects(session.Subject)).
 						Exists(ctx, db)).To(BeFalse())
-					Expect(pw.Authenticate(ctx, proof(username, "secret"))).Error().
+					Expect(
+						pw.Authenticate(ctx, proof(username, "synnax-password")),
+					).Error().
 						To(MatchError(auth.ErrInvalidCredentials))
 					MustSucceed(svc.Authenticate(ctx, bobToken))
 				},
@@ -909,10 +946,11 @@ var _ = Describe("Service", func() {
 				a, aToken := logIn(ctx)
 				bob, bobName := subject(), uuid.New().String()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return pw.NewWriter(tx).Set(ctx, bob, bobName, hash(pw, "secret"))
+					return pw.NewWriter(tx).
+						Set(ctx, bob, bobName, hash(pw, "synnax-password"))
 				})).To(Succeed())
 				b, bToken := MustSucceed2(
-					svc.LogIn(ctx, proof(bobName, "secret")),
+					svc.LogIn(ctx, proof(bobName, "synnax-password")),
 				)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).RevokeCredential(
@@ -941,7 +979,7 @@ var _ = Describe("Service", func() {
 			) {
 				first, firstToken := logIn(ctx)
 				_, secondToken := logIn(ctx)
-				changed := hash(pw, "changed")
+				changed := hash(pw, "changed-password")
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := pw.NewWriter(tx).
 						SetHash(ctx, alice, changed); err != nil {
@@ -982,7 +1020,7 @@ var _ = Describe("Service", func() {
 						session auth.Session
 						token   string
 					)
-					changed := hash(pw, "changed")
+					changed := hash(pw, "changed-password")
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						if err := pw.NewWriter(tx).SetHash(
 							ctx,

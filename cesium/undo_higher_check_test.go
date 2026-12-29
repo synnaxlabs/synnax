@@ -12,41 +12,24 @@ package cesium_test
 import (
 	"fmt"
 	"math/rand/v2"
-	"path"
+	"os"
 	"slices"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
-	"github.com/synnaxlabs/x/set"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Check: an undo after an earlier undo with a higher identity", func() {
-	// undone returns the bytes of each undone file in fs.
-	undone := func(fs xfs.FS) map[string][]byte {
-		GinkgoHelper()
-		out := map[string][]byte{}
-		var walk func(dir string)
-		walk = func(dir string) {
-			for _, info := range MustSucceed(fs.List(dir)) {
-				name := path.Join(dir, info.Name())
-				if info.IsDir() {
-					walk(name)
-				} else if strings.HasSuffix(name, ".undone") {
-					out[name] = MustSucceed(xfs.ReadFile(fs, name))
-				}
-			}
-		}
-		walk("")
-		return out
-	}
-	suffixOf := func(name string) string { return name[len(name)-24:] }
 	// identity returns the identity of a database that opens with the random source
 	// PCG(seed, 2).
 	identity := func(seed uint64) uint64 {
@@ -79,22 +62,16 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 		GinkgoHelper()
 		root := xfs.NewMem()
 		fs, backup := MustSucceed(root.Sub("db")), MustSucceed(root.Sub("backup"))
-		db := openDBOnFS(ctx, fs)
-		Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
-		writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
-		Expect(db.Close(ctx)).To(Succeed())
+		writeOldSamples(fs)
 		backUpMeta(fs, backup)
 		convert := func(u undo) {
 			GinkgoHelper()
-			for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
-				Expect(fs.Remove(file)).To(Succeed())
-			}
+			putBack := takeOldMeta(fs)
 			// The smallest log switches, and writes the next head, after the fewest
 			// commits.
 			db := openDBOnFS(
 				ctx,
 				fs,
-				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(u.seed, 2)),
 				cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 				cesium.WithLogFileSize(
@@ -102,13 +79,14 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 				),
 			)
 			stop := StartRun(db.Run)
-			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 			keys := []cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key}
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    metaIndexCh.Key,
 				Start:    u.start * telem.SecondTS,
+				Types:    testutil.Types(metaIndexCh, metaDataCh),
 			}))
+			nextLog := awaitNextLog(fs, 1)
 			for i := 0; i == 0 || !MustSucceed(fs.Exists(u.head)); i++ {
 				Expect(i).To(BeNumerically("<", 1_000_000))
 				at := u.start + telem.TimeStamp(i*3)
@@ -117,16 +95,26 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 					telem.NewSeriesV(1.0, 2.0, 3.0),
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
+				// A Commit does not log, so the loop syncs each time the writer asks.
+				select {
+				case <-w.SyncDue():
+					Expect(w.Sync(ctx)).To(Succeed())
+				default:
+				}
+				if switchedTo(fs, nextLog) {
+					nextLog = awaitNextLog(fs, nextLog)
+				}
 			}
 			Expect(w.Close(ctx)).To(Succeed())
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
+			putBack()
 		}
 		for _, u := range earlier {
 			convert(u)
 			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 		}
-		first := undone(fs)
+		first := undoneIn(fs)
 		convert(last)
 		return fs, backup, first
 	}
@@ -141,34 +129,22 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 		slices.Sort(heads)
 		return heads[len(heads)-1]
 	}
-	// suffix checks that each file of the earlier undos keeps its bytes, that every
-	// other undone file has one suffix that no earlier file has, and that the old
-	// layout opens. It returns the suffix.
-	suffix := func(ctx SpecContext, fs xfs.FS, first map[string][]byte) string {
+	// expectSuffix expects each file of the earlier undos to keep its bytes, every
+	// other undone file to have the suffix want, and the old layout to open.
+	expectSuffix := func(
+		ctx SpecContext,
+		fs xfs.FS,
+		first map[string][]byte,
+		want string,
+	) {
 		GinkgoHelper()
-		after := undone(fs)
-		earlier := set.New[string]()
-		for name, b := range first {
-			Expect(after).To(HaveKeyWithValue(name, b), name)
-			earlier.Add(suffixOf(name))
+		expectBytes(fs, first)
+		last := lo.OmitByKeys(undoneIn(fs), lo.Keys(first))
+		Expect(last).ToNot(BeEmpty())
+		for file := range last {
+			Expect(file).To(HaveSuffix(want))
 		}
-		by := map[string][]string{}
-		for name := range after {
-			if _, ok := first[name]; !ok {
-				by[suffixOf(name)] = append(by[suffixOf(name)], name)
-			}
-		}
-		Expect(by).To(HaveLen(1))
-		var s string
-		for k := range by {
-			s = k
-		}
-		Expect(earlier).ToNot(HaveKey(s))
-		db := openDBOnFS(ctx, fs)
-		frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
-		Expect(frame.Len()).To(BeEquivalentTo(3))
-		Expect(db.Close(ctx)).To(Succeed())
-		return s
+		expectOldSamples(ctx, fs)
 	}
 	// crashAt returns the rename that a crash cuts short: the first, the second, the
 	// first in the root, the newest head, or the first of the second channel.
@@ -202,6 +178,11 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 			want:    own,
 		},
 		{
+			name:    "an earlier undo of the same identity",
+			earlier: []undo{{10, "0000000000000001.head", 1}},
+			want:    next,
+		},
+		{
 			name: "an earlier undo of the same identity, then an unrelated higher one",
 			earlier: []undo{
 				{10, "0000000000000001.head", 1},
@@ -223,22 +204,32 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 			It("Should take one suffix", func(ctx SpecContext) {
 				fs, backup, first := build(ctx, st.earlier, last)
 				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
-				Expect(suffix(ctx, fs, first)).To(Equal(st.want))
+				expectSuffix(ctx, fs, first, st.want)
 			})
 
 			DescribeTable(
 				"Should take the same suffix again after a crash in the renames",
 				func(ctx SpecContext, at crashAt) {
 					fs, backup, first := build(ctx, st.earlier, last)
-					n, crashed := 0, false
-					Expect(cesium.RestoreMeta(
-						higherCrashFS{FS: fs, crash: at(fs), n: &n, crashed: &crashed},
-						backup,
-						"orphans",
-					)).To(MatchError(errHigherCrash))
-					Expect(crashed).To(BeTrue())
+					errCrash := errors.New("crash")
+					crash, n := at(fs), 0
+					disk := Intercept(fs)
+					var rule *Rule
+					rule = disk.Add(func(c *Call) bool {
+						return c.Op == OpRename &&
+							layoutFile.MatchString(c.Path)
+					}, func(c *Call, next func() error) error {
+						if crash(c.Path, n) {
+							rule.Stop()
+							return errCrash
+						}
+						n++
+						return next()
+					})
+					Expect(cesium.RestoreMeta(disk, backup, "orphans")).
+						To(MatchError(errCrash))
 					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
-					Expect(suffix(ctx, fs, first)).To(Equal(st.want))
+					expectSuffix(ctx, fs, first, st.want)
 				},
 				Entry("at the first rename", firstRename),
 				Entry("at the second rename", secondRename),
@@ -263,38 +254,35 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 				kept := segments[len(segments)-1]
 				Expect(fs.Rename(kept, kept+st.want)).To(Succeed())
 				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
-				Expect(suffix(ctx, fs, first)).To(Equal(st.want))
+				expectSuffix(ctx, fs, first, st.want)
 			})
 		})
 	}
 })
 
-var errHigherCrash = errors.New("crash")
-
-// higherCrashFS fails the first rename to an undone name that crash names, as a crash
-// before that rename would. n counts the renames to undone names before it.
-type higherCrashFS struct {
-	xfs.FS
-	crash   func(from string, n int) bool
-	n       *int
-	crashed *bool
-}
-
-func (f higherCrashFS) Rename(from, to string) error {
-	if strings.HasSuffix(to, ".undone") {
-		if !*f.crashed && f.crash(from, *f.n) {
-			*f.crashed = true
-			return errHigherCrash
+// awaitNextLog waits until fs holds the whole file of the log after live, which the
+// database makes in the background, and returns its generation. Without that file the
+// live log cannot switch, and refuses a commit once it is full.
+func awaitNextLog(fs xfs.FS, live uint64) uint64 {
+	GinkgoHelper()
+	size := MustSucceed(fs.Stat(log.Name(live))).Size()
+	Eventually(func() (int64, error) {
+		info, err := fs.Stat(log.Name(live + 1))
+		if err != nil {
+			return 0, err
 		}
-		*f.n++
-	}
-	return f.FS.Rename(from, to)
+		return info.Size(), nil
+	}).Should(Equal(size))
+	return live + 1
 }
 
-func (f higherCrashFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return higherCrashFS{FS: sub, crash: f.crash, n: f.n, crashed: f.crashed}, nil
+// switchedTo reports whether the log of generation is live: its file is all zeros until
+// the switch writes its header.
+func switchedTo(fs xfs.FS, generation uint64) bool {
+	GinkgoHelper()
+	f := MustSucceed(fs.Open(log.Name(generation), os.O_RDONLY))
+	defer func() { Expect(f.Close()).To(Succeed()) }()
+	header := make([]byte, log.HeaderSize)
+	MustSucceed(f.ReadAt(header, 0))
+	return MustBeOK(log.HeaderDB(header)) != 0
 }

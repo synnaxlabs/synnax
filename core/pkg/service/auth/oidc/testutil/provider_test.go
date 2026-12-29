@@ -11,6 +11,7 @@ package testutil_test
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -28,26 +29,36 @@ var _ = Describe("Provider", func() {
 		p = testutil.NewProvider()
 		DeferCleanup(p.Close)
 	})
-	redeem := func(form url.Values) (int, map[string]any) {
+	post := func(form url.Values) *http.Response {
 		GinkgoHelper()
-		res := MustSucceed(http.Post(
+		return MustSucceed(http.Post(
 			p.Issuer()+"/token",
 			"application/x-www-form-urlencoded",
 			strings.NewReader(form.Encode()),
 		))
-		defer func() { Expect(res.Body.Close()).To(Succeed()) }()
+	}
+	get := func(path string) *http.Response {
+		GinkgoHelper()
+		return MustSucceed(http.Get(p.Issuer() + path))
+	}
+	redeem := func(form url.Values) (int, map[string]any) {
+		GinkgoHelper()
+		res := post(form)
+		data := MustSucceed(io.ReadAll(res.Body))
+		Expect(res.Body.Close()).To(Succeed())
 		var body map[string]any
-		Expect(json.NewDecoder(res.Body).Decode(&body)).To(Succeed())
+		Expect(json.Unmarshal(data, &body)).To(Succeed())
 		return res.StatusCode, body
 	}
 	// claims verifies the ID token of a token response against the provider's
 	// published keys and returns its claims.
 	claims := func(body map[string]any) map[string]any {
 		GinkgoHelper()
-		res := MustSucceed(http.Get(p.Issuer() + "/keys"))
-		defer func() { Expect(res.Body.Close()).To(Succeed()) }()
+		res := get("/keys")
+		data := MustSucceed(io.ReadAll(res.Body))
+		Expect(res.Body.Close()).To(Succeed())
 		var keys jose.JSONWebKeySet
-		Expect(json.NewDecoder(res.Body).Decode(&keys)).To(Succeed())
+		Expect(json.Unmarshal(data, &keys)).To(Succeed())
 		idToken, ok := body["id_token"].(string)
 		Expect(ok).To(BeTrue())
 		signed := MustSucceed(jose.ParseSignedCompact(
@@ -61,10 +72,11 @@ var _ = Describe("Provider", func() {
 		return c
 	}
 	It("Should serve a discovery document for its issuer", func() {
-		res := MustSucceed(http.Get(p.Issuer() + "/.well-known/openid-configuration"))
-		defer func() { Expect(res.Body.Close()).To(Succeed()) }()
+		res := get("/.well-known/openid-configuration")
+		data := MustSucceed(io.ReadAll(res.Body))
+		Expect(res.Body.Close()).To(Succeed())
 		var doc map[string]any
-		Expect(json.NewDecoder(res.Body).Decode(&doc)).To(Succeed())
+		Expect(json.Unmarshal(data, &doc)).To(Succeed())
 		Expect(doc).To(HaveKeyWithValue("issuer", p.Issuer()))
 		Expect(doc).To(HaveKeyWithValue("token_endpoint", p.Issuer()+"/token"))
 	})

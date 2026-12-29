@@ -13,7 +13,7 @@ import {
   NotFoundError,
   panel,
   ranger,
-  type Synnax as Client,
+  type Synnax,
   view,
 } from "@synnaxlabs/client";
 import { createTestClient, rejectRequests } from "@synnaxlabs/client/testutil";
@@ -39,7 +39,12 @@ import { createTestLabel } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import { createPlannedTestRange, createTestRange } from "@/platform/range/testutil";
-import { createTabWrapper, openFilterProperty } from "@/platform/view/testutil";
+import {
+  createTabWrapper,
+  expectNarrowToolbar,
+  openFilterProperty,
+  openSortMenu,
+} from "@/platform/view/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import {
@@ -55,7 +60,6 @@ import {
   renderLazy,
   resolveFocusedTab,
   selectRange,
-  selectTestProject,
   type TestStore,
   uniqueToken,
 } from "@/testutil";
@@ -108,7 +112,7 @@ const createLaggingClock = (lag: TimeSpan): LaggingClock => {
 
 /** Renders the explorer in a tab. */
 const renderExplorer = async (
-  as: Client = client,
+  as: Synnax = client,
   { core, shown, width, clock }: RenderOptions = {},
 ): Promise<TestStore> => {
   const { wrapper, store } = await createTabWrapper({
@@ -378,6 +382,40 @@ describe("range/explorer/Explorer", () => {
       expect(screen.getByRole("button", { name: "last 7 days" })).toBeTruthy();
     });
 
+    /** Types a time into the From or To field of the time filter. */
+    const setBound = async (
+      time: HTMLElement,
+      name: string,
+      value: TimeStamp,
+    ): Promise<void> => {
+      fireEvent.click(within(time).getByRole("button", { name }));
+      const field = await waitFor(() => {
+        const el = document.activeElement;
+        if (!(el instanceof HTMLInputElement)) throw new Error("no open editor");
+        return el;
+      });
+      fireEvent.change(field, { target: { value: localMinute(value) } });
+      fireEvent.keyDown(field, { key: "Enter" });
+    };
+
+    it.each([
+      { name: "From", offset: TimeSpan.days(2), start: TimeSpan.ZERO },
+      { name: "To", offset: TimeSpan.days(-60), start: TimeSpan.days(-7) },
+    ])(
+      "should keep a $name outside the last week as the first edit of the filter",
+      async ({ name, offset, start }) => {
+        const date = new Date(TimeStamp.now().add(offset).date());
+        date.setSeconds(0, 0);
+        const typed = new TimeStamp(date);
+        await renderExplorer();
+        const time = await openFilterProperty("Time");
+        await setBound(time, name, typed);
+        const from = typed.add(start);
+        const shown = new TimeRange(from, from.add(TimeSpan.days(7))).toPrettyString();
+        expect(await screen.findByRole("button", { name: shown })).toBeTruthy();
+      },
+    );
+
     it("should keep the ranges in a custom time range and show it in its chip", async () => {
       const token = uniqueToken();
       // The editor reads minutes, so the bounds fall on whole minutes.
@@ -393,18 +431,11 @@ describe("range/explorer/Explorer", () => {
       await search(token);
       await findItem(outside.name);
       const time = await openFilterProperty("Time");
-      const setBound = async (name: string, value: TimeStamp): Promise<void> => {
-        fireEvent.click(within(time).getByRole("button", { name }));
-        const field = await waitFor(() => {
-          const el = document.activeElement;
-          if (!(el instanceof HTMLInputElement)) throw new Error("no open editor");
-          return el;
-        });
-        fireEvent.change(field, { target: { value: localMinute(value) } });
-        fireEvent.keyDown(field, { key: "Enter" });
-      };
-      await setBound("From", from);
-      await setBound("To", to);
+      await setBound(time, "From", from);
+      await setBound(time, "To", to);
+      await setBound(time, "To", from.sub(TimeSpan.hours(1)));
+      expect(await screen.findByText("End must not be before the start")).toBeTruthy();
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Escape" });
       await waitFor(() => {
         expect(screen.queryByRole("listitem", { name: outside.name })).toBeNull();
         expect(itemOf(inside.name)).toBeTruthy();
@@ -601,7 +632,6 @@ describe("range/explorer/Explorer", () => {
     it("should open the overview of the range", async () => {
       const rng = await createRange(uniqueName("open"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await openMenuOf(rng);
       fireEvent.click(await menuItem("Open"));
       const tab = await resolveFocusedTab(store, client);
@@ -719,10 +749,61 @@ describe("range/explorer/Explorer", () => {
       );
     });
 
+    it("should take a deleted range out of the selection", async () => {
+      const token = uniqueToken();
+      const kept = await createRange(`${token} kept`);
+      const gone = await createRange(`${token} gone`);
+      await renderExplorer();
+      await search(token);
+      await findSearchedItem(kept.name, token);
+      await findSearchedItem(gone.name, token);
+      fireEvent.click(checkboxOf(kept.name));
+      fireEvent.click(checkboxOf(gone.name));
+      await screen.findByText("2 selected");
+      await client.ranges.delete(gone.key);
+      await screen.findByText("1 selected");
+      expect(checkboxOf(kept.name).checked).toBe(true);
+    });
+
+    it("should act on a selected range that is scrolled out of the list", async () => {
+      const writeText = stubClipboardWriteText();
+      const token = uniqueToken();
+      // Ended long ago, so the ranges never crowd those that specs in parallel read.
+      const start = TimeStamp.now().sub(TimeSpan.days(365));
+      const ranges = await client.ranges.create(
+        Array.from({ length: 60 }, (_, i) => ({
+          name: `${token} ${i}`,
+          timeRange: new TimeRange(
+            start.add(TimeSpan.seconds(i)),
+            start.add(TimeSpan.hours(1)),
+          ),
+        })),
+      );
+      onTestFinished(async () => await client.ranges.delete(ranges.map((r) => r.key)));
+      const [newest, oldest] = [ranges[59].name, ranges[0].name];
+      await renderExplorer();
+      await search(token);
+      await findSearchedItem(newest, token);
+      fireEvent.click(checkboxOf(newest));
+      const list = screen.getByRole("list", { name: "Ranges" });
+      await waitFor(() => {
+        list.scrollTop = list.scrollHeight;
+        itemOf(oldest);
+      });
+      expect(screen.queryByRole("listitem", { name: newest })).toBeNull();
+      fireEvent.click(checkboxOf(oldest));
+      await screen.findByText("2 selected");
+      await openContextMenu(() => itemOf(oldest));
+      const copy = await openSubmenu("Copy");
+      fireEvent.click(within(copy).getByRole("menuitem", { name: "Names" }));
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(`${newest}\n${oldest}`),
+      );
+    });
+
     it("should open a new line plot of the range on Plot", async () => {
       const rng = await createRange(uniqueName("plotted"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await openMenuOf(rng);
       fireEvent.click(await menuItem("Plot"));
       const tab = await resolveFocusedTab(
@@ -733,7 +814,7 @@ describe("range/explorer/Explorer", () => {
           t.resource.type === lineplot.TYPE_RESOURCE_ID.type,
       );
       if (tab.variant !== "resource") throw new Error("focused tab is not a resource");
-      const plot = await client.lineplots.retrieve({ key: tab.resource.key });
+      const plot = await client.linePlots.retrieve({ key: tab.resource.key });
       expect(plot.name).toBe(`Plot for ${rng.name}`);
       expect(plot.ranges).toEqual([
         expect.objectContaining({ variant: "key", key: rng.key }),
@@ -744,7 +825,6 @@ describe("range/explorer/Explorer", () => {
       const shown = await createRange(uniqueName("shown"));
       const added = await createRange(uniqueName("added"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await openMenuOf(shown);
       fireEvent.click(await menuItem("Plot"));
       const tab = await resolveFocusedTab(
@@ -769,7 +849,7 @@ describe("range/explorer/Explorer", () => {
         await within(addedPlots).findByRole("menuitem", { name: plotName }),
       );
       await waitFor(async () => {
-        const plot = await client.lineplots.retrieve({ key: tab.resource.key });
+        const plot = await client.linePlots.retrieve({ key: tab.resource.key });
         expect(plot.ranges).toEqual([
           expect.objectContaining({ variant: "key", key: shown.key }),
           expect.objectContaining({ variant: "key", key: added.key }),
@@ -862,7 +942,6 @@ describe("range/explorer/Explorer", () => {
     it("should open the overview of the range on a plain click", async () => {
       const rng = await createRange(uniqueName("click"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await search(rng.name);
       fireEvent.click(await findItem(rng.name));
       const tab = await resolveFocusedTab(store, client);
@@ -878,7 +957,6 @@ describe("range/explorer/Explorer", () => {
     ])("should select the range without opening it on a %s click", async (_, key) => {
       const rng = await createRange(uniqueName("modifier"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await search(rng.name);
       const before = focusedTabs(store);
       fireEvent.click(await findItem(rng.name), key);
@@ -889,7 +967,6 @@ describe("range/explorer/Explorer", () => {
     it("should select the range without opening it on a click of its checkbox", async () => {
       const rng = await createRange(uniqueName("checkbox"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await search(rng.name);
       await findItem(rng.name);
       const before = focusedTabs(store);
@@ -1090,6 +1167,22 @@ describe("range/explorer/Explorer", () => {
     });
   });
 
+  describe("sort", () => {
+    it("should center the icons of the filter and the sort in a narrow pane", async () => {
+      await renderExplorer(client, { width: "270px" });
+      await expectNarrowToolbar();
+    });
+
+    it("should offer the three sorts of ranges", async () => {
+      await renderExplorer();
+      expect(await openSortMenu("Newest first")).toEqual([
+        "Newest first",
+        "Oldest first",
+        "Name",
+      ]);
+    });
+  });
+
   describe("stored view", () => {
     it("should save the sort and the layout to the view", async () => {
       const stored = await client.views.create({
@@ -1110,7 +1203,7 @@ describe("range/explorer/Explorer", () => {
 
   describe("permissions", () => {
     /** @returns a client whose subject may read views but not update them. */
-    const createReader = async (): Promise<Client> =>
+    const createReader = async (): Promise<Synnax> =>
       await createTestClientWithGrants(client, {
         retrieve: [
           ranger.TYPE_RESOURCE_ID,

@@ -19,6 +19,7 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	chassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -26,17 +27,13 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^[^,:/]*$")
-
-var validatePattern1 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
+var validatePattern0 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
 // Key uniquely identifies an NI device.
 type Key = v1.Key
 
 // AnalogInputPorts holds the channels that a device reads analog input into.
 type AnalogInputPorts struct {
-	// Index is the index channel of the analog input channels.
-	Index *channel.Key `json:"index,omitzero" msgpack:"index,omitempty"`
 	// Temperature is the channel that holds the built-in temperature of the device.
 	Temperature *channel.Key `json:"temperature,omitzero" msgpack:"temperature,omitempty"`
 	// Channels maps a port number to the channel that holds its samples.
@@ -45,8 +42,6 @@ type AnalogInputPorts struct {
 
 // AnalogOutputChannels holds the channels of one analog output port.
 type AnalogOutputChannels struct {
-	// StateIndex is the index channel of the state channel.
-	StateIndex *channel.Key `json:"state_index,omitzero" msgpack:"state_index,omitempty"`
 	// Command is the channel that commands the port.
 	Command *channel.Key `json:"command,omitzero" msgpack:"command,omitempty"`
 	// State is the channel that holds the state of the port.
@@ -55,24 +50,18 @@ type AnalogOutputChannels struct {
 
 // CounterInputChannels holds the channels of one counter input.
 type CounterInputChannels struct {
-	// Index is the index channel of the counter.
-	Index *channel.Key `json:"index,omitzero" msgpack:"index,omitempty"`
 	// Channel is the channel that holds the samples of the counter.
 	Channel *channel.Key `json:"channel,omitzero" msgpack:"channel,omitempty"`
 }
 
 // DigitalInputChannels holds the channels of one digital input port.
 type DigitalInputChannels struct {
-	// Index is the index channel of the port.
-	Index *channel.Key `json:"index,omitzero" msgpack:"index,omitempty"`
 	// Lines maps a line number to the channel that holds its samples.
 	Lines map[uint8]channel.Key `json:"lines" msgpack:"lines"`
 }
 
 // DigitalOutputChannels holds the channels of one digital output port.
 type DigitalOutputChannels struct {
-	// StateIndex is the index channel of the state channels.
-	StateIndex *channel.Key `json:"state_index,omitzero" msgpack:"state_index,omitempty"`
 	// Lines maps a line number to the channels that write to it.
 	Lines map[uint8]channel.CommandStatePair `json:"lines" msgpack:"lines"`
 }
@@ -133,43 +122,34 @@ func (t TerminalConfig) IsValid() bool {
 type AIChannelType string
 
 const (
-	AIChannelTypeAIVoltage                   AIChannelType = "ai_voltage"
-	AIChannelTypeAIAccel                     AIChannelType = "ai_accel"
-	AIChannelTypeAIBridge                    AIChannelType = "ai_bridge"
-	AIChannelTypeAICurrent                   AIChannelType = "ai_current"
-	AIChannelTypeAIForceBridgeTable          AIChannelType = "ai_force_bridge_table"
-	AIChannelTypeAIForceBridgeTwoPointLin    AIChannelType = "ai_force_bridge_two_point_lin"
-	AIChannelTypeAIForceIEPE                 AIChannelType = "ai_force_iepe"
-	AIChannelTypeAIMicrophone                AIChannelType = "ai_microphone"
-	AIChannelTypeAIPressureBridgeTable       AIChannelType = "ai_pressure_bridge_table"
-	AIChannelTypeAIPressureBridgeTwoPointLin AIChannelType = "ai_pressure_bridge_two_point_lin"
-	AIChannelTypeAIResistance                AIChannelType = "ai_resistance"
-	AIChannelTypeAIRTD                       AIChannelType = "ai_rtd"
-	AIChannelTypeAIStrainGauge               AIChannelType = "ai_strain_gauge"
-	AIChannelTypeAITempBuiltin               AIChannelType = "ai_temp_builtin"
-	AIChannelTypeAIThermocouple              AIChannelType = "ai_thermocouple"
-	AIChannelTypeAITorqueBridgeTable         AIChannelType = "ai_torque_bridge_table"
-	AIChannelTypeAITorqueBridgeTwoPointLin   AIChannelType = "ai_torque_bridge_two_point_lin"
-	AIChannelTypeAIVelocityIEPE              AIChannelType = "ai_velocity_iepe"
-	AIChannelTypeAIAccel4WireDCVoltage       AIChannelType = "ai_accel_4_wire_dc_voltage"
-	AIChannelTypeAIAccelCharge               AIChannelType = "ai_accel_charge"
-	AIChannelTypeAICharge                    AIChannelType = "ai_charge"
-	AIChannelTypeAICurrentRMS                AIChannelType = "ai_current_rms"
-	AIChannelTypeAIForceBridgePolynomial     AIChannelType = "ai_force_bridge_polynomial"
-	AIChannelTypeAIFreqVoltage               AIChannelType = "ai_freq_voltage"
-	AIChannelTypeAIPressureBridgePolynomial  AIChannelType = "ai_pressure_bridge_polynomial"
-	AIChannelTypeAIThermistorIEx             AIChannelType = "ai_thermistor_iex"
-	AIChannelTypeAIThermistorVEx             AIChannelType = "ai_thermistor_vex"
-	AIChannelTypeAITorqueBridgePolynomial    AIChannelType = "ai_torque_bridge_polynomial"
-	AIChannelTypeAIVoltageRMS                AIChannelType = "ai_voltage_rms"
-	AIChannelTypeAIVoltageWithExcit          AIChannelType = "ai_voltage_with_excit"
+	AIChannelTypeAIVoltage             AIChannelType = "ai_voltage"
+	AIChannelTypeAIAccel               AIChannelType = "ai_accel"
+	AIChannelTypeAIBridge              AIChannelType = "ai_bridge"
+	AIChannelTypeAICurrent             AIChannelType = "ai_current"
+	AIChannelTypeAIForceIEPE           AIChannelType = "ai_force_iepe"
+	AIChannelTypeAIMicrophone          AIChannelType = "ai_microphone"
+	AIChannelTypeAIResistance          AIChannelType = "ai_resistance"
+	AIChannelTypeAIRTD                 AIChannelType = "ai_rtd"
+	AIChannelTypeAIStrainGauge         AIChannelType = "ai_strain_gauge"
+	AIChannelTypeAITempBuiltin         AIChannelType = "ai_temp_builtin"
+	AIChannelTypeAIThermocouple        AIChannelType = "ai_thermocouple"
+	AIChannelTypeAIVelocityIEPE        AIChannelType = "ai_velocity_iepe"
+	AIChannelTypeAIAccel4WireDCVoltage AIChannelType = "ai_accel_4_wire_dc_voltage"
+	AIChannelTypeAIAccelCharge         AIChannelType = "ai_accel_charge"
+	AIChannelTypeAICharge              AIChannelType = "ai_charge"
+	AIChannelTypeAICurrentRMS          AIChannelType = "ai_current_rms"
+	AIChannelTypeAIFreqVoltage         AIChannelType = "ai_freq_voltage"
+	AIChannelTypeAIThermistorIEx       AIChannelType = "ai_thermistor_iex"
+	AIChannelTypeAIThermistorVEx       AIChannelType = "ai_thermistor_vex"
+	AIChannelTypeAIVoltageRMS          AIChannelType = "ai_voltage_rms"
+	AIChannelTypeAIVoltageWithExcit    AIChannelType = "ai_voltage_with_excit"
 )
 
 // IsValid reports whether a is one of the defined AIChannelType
 // values.
 func (a AIChannelType) IsValid() bool {
 	switch a {
-	case AIChannelTypeAIVoltage, AIChannelTypeAIAccel, AIChannelTypeAIBridge, AIChannelTypeAICurrent, AIChannelTypeAIForceBridgeTable, AIChannelTypeAIForceBridgeTwoPointLin, AIChannelTypeAIForceIEPE, AIChannelTypeAIMicrophone, AIChannelTypeAIPressureBridgeTable, AIChannelTypeAIPressureBridgeTwoPointLin, AIChannelTypeAIResistance, AIChannelTypeAIRTD, AIChannelTypeAIStrainGauge, AIChannelTypeAITempBuiltin, AIChannelTypeAIThermocouple, AIChannelTypeAITorqueBridgeTable, AIChannelTypeAITorqueBridgeTwoPointLin, AIChannelTypeAIVelocityIEPE, AIChannelTypeAIAccel4WireDCVoltage, AIChannelTypeAIAccelCharge, AIChannelTypeAICharge, AIChannelTypeAICurrentRMS, AIChannelTypeAIForceBridgePolynomial, AIChannelTypeAIFreqVoltage, AIChannelTypeAIPressureBridgePolynomial, AIChannelTypeAIThermistorIEx, AIChannelTypeAIThermistorVEx, AIChannelTypeAITorqueBridgePolynomial, AIChannelTypeAIVoltageRMS, AIChannelTypeAIVoltageWithExcit:
+	case AIChannelTypeAIVoltage, AIChannelTypeAIAccel, AIChannelTypeAIBridge, AIChannelTypeAICurrent, AIChannelTypeAIForceIEPE, AIChannelTypeAIMicrophone, AIChannelTypeAIResistance, AIChannelTypeAIRTD, AIChannelTypeAIStrainGauge, AIChannelTypeAITempBuiltin, AIChannelTypeAIThermocouple, AIChannelTypeAIVelocityIEPE, AIChannelTypeAIAccel4WireDCVoltage, AIChannelTypeAIAccelCharge, AIChannelTypeAICharge, AIChannelTypeAICurrentRMS, AIChannelTypeAIFreqVoltage, AIChannelTypeAIThermistorIEx, AIChannelTypeAIThermistorVEx, AIChannelTypeAIVoltageRMS, AIChannelTypeAIVoltageWithExcit:
 		return true
 	default:
 		return false
@@ -419,6 +399,9 @@ type Device struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the device sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the device. Absent when the device is global. A
+	// device in a chassis of a project is always in that project.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -430,10 +413,9 @@ func (d Device) Validate() error {
 		v.NotEmptyString("serial", *d.Serial)
 	}
 	v.NotEmptyString("resource_name", d.ResourceName)
-	v.Ternary("alias", !validatePattern0.MatchString(string(d.Alias)), "Alias must not contain a comma, a colon, or a slash")
 	v.NotEmptyString("model", d.Model)
 	if d.Identifier != nil {
-		v.Ternary("identifier", !validatePattern1.MatchString(string(*d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+		v.Ternary("identifier", !validatePattern0.MatchString(string(*d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
 	}
 	if d.Hardware != nil {
 		v.Exec(func() error { return validate.PathedError(d.Hardware.Validate(), "hardware") })

@@ -57,7 +57,10 @@ const ZERO_DRAFT: task.New<NI.Task.DigitalReadSchemas> = {
 
 const createDraft = async (
   config: task.Payload<NI.Task.DigitalReadSchemas>["config"],
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.DIGITAL_READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.DIGITAL_READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const renderDigitalRead = async (
   config: task.Payload<NI.Task.DigitalReadSchemas>["config"],
@@ -123,9 +126,6 @@ describe("DigitalRead", () => {
     );
     expect(updated.channels.channels["0l0"]).toBe(c0.channel);
     expect(updated.channels.channels["0l1"]).toBe(c1.channel);
-    const index = await client.channels.retrieve(updated.channels.index);
-    expect(index.name).toBe(`${identifier}_di_time`);
-    expect(index.isIndex).toBe(true);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {

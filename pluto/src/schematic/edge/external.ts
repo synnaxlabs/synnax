@@ -11,3 +11,4 @@ export * from "@/schematic/edge/common";
 export * from "@/schematic/edge/Preview";
 export * from "@/schematic/edge/registry";
 export * from "@/schematic/edge/spec";
+export { changeVariant, VARIANTS } from "@/schematic/edge/variants";

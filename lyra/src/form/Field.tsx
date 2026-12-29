@@ -13,6 +13,7 @@ import {
   primitive,
   type record,
   strings,
+  type StringTimeStamp,
   type TimeSpan,
 } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
@@ -205,10 +206,16 @@ export const CheckboxField = ({
   </Field>
 );
 
-export type DateTimeFieldProps = BuiltFieldProps<number, number, Input.DateTimeProps>;
-export const buildDateTimeField = fieldBuilder<number, number, Input.DateTimeProps>(
-  Input.DateTime,
-);
+export type DateTimeFieldProps = BuiltFieldProps<
+  StringTimeStamp,
+  StringTimeStamp,
+  Input.DateTimeProps
+>;
+export const buildDateTimeField = fieldBuilder<
+  StringTimeStamp,
+  StringTimeStamp,
+  Input.DateTimeProps
+>(Input.DateTime);
 export const DateTimeField = buildDateTimeField({ inputProps: {} });
 
 export interface TimeSpanFieldProps extends BuiltFieldProps<
@@ -240,9 +247,9 @@ export const TimeSpanField = ({
   const name = label ?? strings.toSentence(deep.element(String(path), -1));
   const check = (span: TimeSpan): string | null => {
     if (bounds?.lower != null && span.lessThan(bounds.lower))
-      return `${name} must be ${Input.formatTimeSpan(bounds.lower)} or more`;
+      return `${name} must be ${bounds.lower.toString()} or more`;
     if (bounds?.upper != null && span.greaterThan(bounds.upper))
-      return `${name} must be ${Input.formatTimeSpan(bounds.upper)} or less`;
+      return `${name} must be ${bounds.upper.toString()} or less`;
     return null;
   };
   return (

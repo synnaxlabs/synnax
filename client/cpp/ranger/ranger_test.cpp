@@ -24,6 +24,7 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "core/pkg/service/ranger/pb/ranger.pb.h"
+#include "core/pkg/transport/grpc/ranger/ranger.pb.h"
 
 namespace synnax::ranger {
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): one seed per suite,
@@ -331,6 +332,7 @@ TEST(RangerTests, testRetrieveSearchTerm) {
         x::telem::Timestamp(20)
     );
     const auto range = ASSERT_NIL_P(client.ranges.create(name, tr));
+    // cspell:ignore zqxv
     const auto other = ASSERT_NIL_P(client.ranges.create("zqxv", tr));
     const auto only_match = [&] {
         const auto [got, err] = client.ranges.retrieve(Where{}, {.search_term = name});
@@ -589,5 +591,17 @@ TEST(RangerTimeoutTests, SendsWithoutDeadline) {
         ASSERT_EQ(deadlines.size(), 1);
         EXPECT_FALSE(deadlines[0].has_value());
     }
+}
+
+/// @brief it should refuse an action with text that is not valid UTF-8.
+TEST(RangerTests, testDispatchRefusesInvalidUTF8) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.ranges.dispatch(
+            x::uuid::create(),
+            {set(SetPayload{.path = {"name"}, .value = "\xFF"})}
+        ),
+        x::errors::VALIDATION
+    );
 }
 }

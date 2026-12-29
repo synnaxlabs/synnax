@@ -10,6 +10,7 @@
 import {
   type channel,
   DataType,
+  DisconnectedError,
   lineplot,
   query,
   type ranger,
@@ -17,11 +18,11 @@ import {
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import {
   box,
   color,
   type location,
-  primitive,
   resolveWindow,
   TimeRange,
   TimeSpan,
@@ -63,6 +64,7 @@ import {
   useTitle,
   useUndo,
   useXAxis,
+  useXAxisChannel,
   useXAxisKeys,
   useYAxis,
   useYAxisKeys,
@@ -87,7 +89,6 @@ const AXIS_LOCATIONS: Record<lineplot.AxisKey, location.Outer> = {
   y3: "left",
   y4: "right",
   x1: "bottom",
-  x2: "top",
 };
 
 const LOCATION_ICONS: Record<location.Outer, Icon.ReactElement> = {
@@ -167,6 +168,7 @@ export const UNPLOTTABLE_DATA_TYPES = [
   DataType.STRING,
   DataType.JSON,
   DataType.BYTES,
+  DataType.VIDEO,
   DataType.UUID,
 ];
 
@@ -177,17 +179,8 @@ interface ChannelDrop {
   canDrop: Haul.CanDrop;
 }
 
-// A drop cannot wait for a fetch, so the check reads each data type from the cache. A
-// channel that the cache does not hold passes.
 const useChannelDrop = (): ChannelDrop => {
-  const client = Synnax.use();
-  const filter = (items: Haul.Item[]): Channel.HaulItem[] =>
-    Channel.filterHaulItems(items).filter(({ key }) => {
-      const ch = client?.channels.watch(key).getCached();
-      return (
-        !query.isLive(ch) || !UNPLOTTABLE_DATA_TYPES.some((t) => t.equals(ch.dataType))
-      );
-    });
+  const filter = Channel.useHaulFilter(UNPLOTTABLE_DATA_TYPES);
   return { filter, canDrop: ({ items }) => filter(items).length > 0 };
 };
 
@@ -197,8 +190,8 @@ const orRange =
     canDrop(state) || Ranger.canDropHaulItem(state);
 
 /** @returns whether an x axis draws each range from its zero. */
-export const isRelative = ({ type, timeMode }: lineplot.Axis): boolean =>
-  type === "time" && timeMode === "relative";
+export const isRelative = ({ kind }: lineplot.XAxis): boolean =>
+  kind.type === "time" && kind.mode === "relative";
 
 /** A range that a line plot shows. */
 export interface RangeSpec {
@@ -207,7 +200,10 @@ export interface RangeSpec {
   window: Window;
   /** The name of the range on a relative x axis. Defaults to key. */
   label?: string;
-  /** The color of each line of the range on a relative x axis. */
+  /**
+   * The color of each line of the range on a relative x axis that draws two or more
+   * ranges. Otherwise, and with no color, each line keeps its own color.
+   */
   color?: color.Crude;
   /**
    * The time that a relative x axis draws at zero. A range with no zero does not draw
@@ -235,6 +231,8 @@ interface Hover {
 
 interface HoverContextValue {
   hover: Hover | null;
+  /** Whether a relative x axis draws at most one range, so channels are told apart. */
+  byChannel?: boolean;
   hiddenRanges?: Set<string>;
   hiddenTraces?: Set<string>;
 }
@@ -265,19 +263,21 @@ const LOADING_MIN_SPAN = Number(TimeSpan.minutes(1).valueOf());
 
 const createTelemetry = (
   window: Window,
-  xChannel: channel.Key,
+  xChannel: channel.Key | undefined,
   yChannel: channel.Key,
   aggregation: lineplot.Aggregation,
 ) => {
-  const hasX = primitive.isNonZero(xChannel);
   const props = {
     window,
-    xChannel,
+    xChannel: xChannel ?? 0,
     aggregation,
   };
   const y = { ...props, channel: yChannel };
   return {
-    x: hasX ? telem.channelData({ ...props, channel: xChannel }) : telem.timeOf(y),
+    x:
+      xChannel != null
+        ? telem.channelData({ ...props, channel: xChannel })
+        : telem.timeOf(y),
     y: telem.channelData(y),
   };
 };
@@ -285,7 +285,7 @@ const createTelemetry = (
 // Line draws a stored line as one trace per range the plot shows. On an absolute x axis
 // the traces are styled alike and split the time between them, and only the first has
 // a legend entry, under the stored line's key. On a relative axis each trace takes its
-// range's color and has its own legend entry under the range.
+// range's color, if any, and has its own legend entry under the range.
 const Line = ({
   pKey,
   lineKey,
@@ -294,7 +294,8 @@ const Line = ({
   visible = true,
 }: LineProps): ReactElement => {
   const line = useLine({ key: pKey, lineKey });
-  const { hover, hiddenRanges, hiddenTraces } = use(HoverContext);
+  const xChannel = useXAxisChannel({ key: pKey, axisKey: "x1" });
+  const { hover, byChannel, hiddenRanges, hiddenTraces } = use(HoverContext);
   if (!relative) {
     const hovered = hover?.line === line.key;
     return (
@@ -303,6 +304,7 @@ const Line = ({
           <Trace
             key={i}
             line={line}
+            xChannel={xChannel}
             window={range.window}
             aetherKey={i === 0 ? line.key : `${line.key}/${i}`}
             group={line.key}
@@ -329,11 +331,14 @@ const Line = ({
           hover != null &&
           hover.range === range.key &&
           (hover.line == null || hover.line === line.key);
+        const dimmed =
+          hover != null && (byChannel === true ? !hovered : hover.range !== range.key);
         const c = color.construct(range.color ?? line.color);
         return (
           <Trace
             key={key}
             line={line}
+            xChannel={xChannel}
             window={range.window}
             aetherKey={key}
             legend
@@ -343,7 +348,7 @@ const Line = ({
             tooltipGroup={line.key}
             tooltipLabel={range.label ?? range.key}
             color={c}
-            opacity={hover != null && hover.range !== range.key ? DIMMED_OPACITY : 1}
+            opacity={dimmed ? DIMMED_OPACITY : 1}
             raised={hovered}
           />
         );
@@ -354,6 +359,7 @@ const Line = ({
 
 interface TraceProps {
   line: DerivedLine;
+  xChannel: channel.Key | undefined;
   window: Window;
   aetherKey: string;
   legend: boolean;
@@ -370,6 +376,7 @@ interface TraceProps {
 
 const Trace = ({
   line,
+  xChannel,
   window,
   aetherKey,
   legend,
@@ -385,7 +392,7 @@ const Trace = ({
 }: TraceProps): ReactElement => {
   const { key, aggregation, detail, ...rest } = line;
   // JSX takes the rest object, so the compiler counts reads from it as changing later.
-  const { xChannel, yChannel, strokeWidth } = line;
+  const { yChannel, strokeWidth } = line;
   const telemetry = createTelemetry(window, xChannel, yChannel, aggregation);
   return (
     <BaseLine
@@ -459,17 +466,22 @@ const Legend = ({
   const legend = useLegend({ key });
   const handlePositionChange = (position: typeof legend.position) =>
     editable && dispatch({ key, actions: [lineplot.setLegendPosition({ position })] });
-  const handleLineColorChange = (lineKey: string, color: color.Color) =>
-    editable &&
+  // On a relative axis each entry is a line of one range, and the color and the label
+  // are the line's.
+  const parseLine = (entryKey: string): string | undefined =>
+    ranges == null ? entryKey : parseTraceKey(entryKey, ranges)?.line;
+  const handleLineColorChange = (entryKey: string, color: color.Color) => {
+    const line = parseLine(entryKey);
+    if (!editable || line == null) return;
     dispatch({
       key,
       actions: [
-        lineplot.setLineColor({ key: lineKey, color: { type: "fixed", value: color } }),
+        lineplot.setLineColor({ key: line, color: { type: "fixed", value: color } }),
       ],
     });
-  // On a relative axis each entry is a line of one range, and the label is the line's.
+  };
   const handleLineLabelChange = (entryKey: string, label: string) => {
-    const line = ranges == null ? entryKey : parseTraceKey(entryKey, ranges)?.line;
+    const line = parseLine(entryKey);
     if (!editable || line == null) return;
     dispatch({ key, actions: [lineplot.setLineLabel({ key: line, label })] });
   };
@@ -636,9 +648,12 @@ const XAxis = ({
   rangeProviderProps,
 }: XAxisProps): ReactElement => {
   const edit = useEdit(key, editable);
+  const client = Synnax.use();
+  const handleError = Status.useErrorHandler();
   const channelDrop = useChannelDrop();
   const canDrop = orRange(channelDrop.canDrop);
   const plotRanges = useRanges({ key });
+  const axis = useXAxis({ key, axisKey });
   const dropProps = Haul.useDropTarget({
     type: "lineplot_x_axis",
     canDrop,
@@ -646,16 +661,27 @@ const XAxis = ({
       // An X axis has one channel, so only the first dropped channel applies.
       const channels = channelDrop.filter(items).slice(0, 1);
       const ranges = newRanges(Ranger.filterHaulItems(items), plotRanges);
-      const setChannel = channels.map(({ key }) =>
-        lineplot.setXChannel({ axisKey, channel: key }),
-      );
-      return edit([...setChannel, ...addRanges(ranges)])
-        ? [...channels, ...ranges]
-        : [];
+      if (channels.length === 0)
+        return edit(addRanges(ranges)) ? [...channels, ...ranges] : [];
+      if (!editable) return [];
+      // The kind of the axis follows the data type of the channel, so a channel that
+      // is not in the cache is fetched before the dispatch.
+      const setX = (ch: { key: channel.Key; dataType: DataType }) =>
+        edit([
+          lineplot.setXChannel(lineplot.xChannelPayload(ch, axis.kind)),
+          ...addRanges(ranges),
+        ]);
+      const cached = client?.channels.watch(channels[0].key).getCached();
+      if (query.isLive(cached)) setX(cached);
+      else
+        handleError(async () => {
+          if (client == null) throw new DisconnectedError();
+          setX(await client.channels.retrieve(channels[0].key));
+        }, "Failed to set the x channel");
+      return [...channels, ...ranges];
     },
   });
-  const axis = useXAxis({ key, axisKey });
-  const { key: _, timeMode: __, ...axisConfig } = axis;
+  const { key: _, kind: __, ...axisConfig } = axis;
   const relative = isRelative(axis);
   const yAxes = useYAxisKeys({ key });
   const handleLabelChange = (label: string) =>
@@ -664,7 +690,7 @@ const XAxis = ({
     <BaseXAxis
       {...axisConfig}
       {...dropProps}
-      type={relative ? "relative" : axisConfig.type}
+      type={relative ? "relative" : axis.kind.type === "time" ? "time" : "linear"}
       location={AXIS_LOCATIONS[axisKey]}
       axisKey={axisKey}
       showGrid={axisKey === "x1"}
@@ -822,6 +848,11 @@ const parseHover = (
   return hover;
 };
 
+// isCompared returns whether two or more ranges draw on a relative axis. A hidden range
+// counts, so an eye recolors no line.
+const isCompared = (ranges: RangeSpec[]): boolean =>
+  ranges.filter((r) => r.zero != null).length > 1;
+
 const legendRanges = (ranges: RangeSpec[]): BaseLegendProps["ranges"] =>
   ranges.map((r) => ({
     key: r.key,
@@ -849,7 +880,7 @@ const fetchingMessage = (ranges: RangeSpec[] | undefined): string | undefined =>
 
 export const LinePlot = ({
   editable = true,
-  ranges = [],
+  ranges: propsRanges = [],
   enableTooltip = true,
   enableMeasure = false,
   measureMode,
@@ -874,6 +905,11 @@ export const LinePlot = ({
   const xAxisKeys = useXAxisKeys({ key });
   const x1 = useXAxis({ key, axisKey: "x1" });
   const relative = isRelative(x1);
+  // With no ranges to compare, the color and the hover tell the channels apart.
+  const byChannel = relative && !isCompared(propsRanges);
+  const ranges = byChannel
+    ? propsRanges.map((r) => ({ ...r, color: undefined }))
+    : propsRanges;
   const viewportRef = useViewportReset({ key, relative });
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const handleTooltipHover = (found: tooltip.Hovered | null): void => {
@@ -902,7 +938,7 @@ export const LinePlot = ({
       tracksPointer={enableTooltip || enableMeasure}
       {...rest}
     >
-      <HoverContext value={{ hover, hiddenRanges, hiddenTraces }}>
+      <HoverContext value={{ hover, byChannel, hiddenRanges, hiddenTraces }}>
         {xAxisKeys.map((xAxisKey) => (
           <XAxis
             key={xAxisKey}

@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -88,11 +87,6 @@ func (ss *StreamServer[RQ, RS]) BindHandler(handler func(
 	defer ss.mu.Unlock()
 	ss.handler = handler
 }
-
-// Address returns where the server is reachable on its Network. It is empty for a
-// server built by NewStreamPair. Callers need it when they let Network.StreamServer
-// assign an address instead of naming one.
-func (ss *StreamServer[RQ, RS]) Address() address.Address { return ss.address }
 
 func (ss *StreamServer[RQ, RS]) boundHandler() func(
 	context.Context,
@@ -252,24 +246,24 @@ func (ss *ServerStream[RQ, RS]) Send(res RS) error {
 }
 
 // Receive implements the freighter.ServerStream interface.
-func (ss *ServerStream[RQ, RS]) Receive() (RQ, error) {
+func (ss *ServerStream[RQ, RS]) Receive() (zero RQ, _ error) {
 	if ss.receiveErr != nil {
-		return types.Zero[RQ](), ss.receiveErr
+		return zero, ss.receiveErr
 	}
 	// A buffered request would otherwise win the race against an earlier cancel.
 	if ss.ctx.Err() != nil {
-		return types.Zero[RQ](), ss.ctx.Err()
+		return zero, ss.ctx.Err()
 	}
 	select {
 	case <-ss.ctx.Done():
-		return types.Zero[RQ](), ss.ctx.Err()
+		return zero, ss.ctx.Err()
 	case <-ss.serverClosed:
-		return types.Zero[RQ](), freighter.ErrStreamClosed
+		return zero, freighter.ErrStreamClosed
 	case msg := <-ss.requests:
 		// Any error message means the Stream should die.
 		if msg.err.Type != errors.TypeEmpty {
 			ss.receiveErr = ss.errs.Decode(msg.err)
-			return types.Zero[RQ](), ss.receiveErr
+			return zero, ss.receiveErr
 		}
 		return msg.payload, nil
 	}
@@ -333,24 +327,24 @@ func (cs *ClientStream[RQ, RS]) Send(req RQ) error {
 }
 
 // Receive implements the freighter.ClientStream interface.
-func (cs *ClientStream[RQ, RS]) Receive() (RS, error) {
+func (cs *ClientStream[RQ, RS]) Receive() (zero RS, _ error) {
 	if cs.receiveErr != nil {
-		return types.Zero[RS](), cs.receiveErr
+		return zero, cs.receiveErr
 	}
 	// A buffered response would otherwise win the race against an earlier cancel.
 	if cs.ctx.Err() != nil {
-		return types.Zero[RS](), cs.ctx.Err()
+		return zero, cs.ctx.Err()
 	}
 	select {
 	case <-cs.ctx.Done():
-		return types.Zero[RS](), cs.ctx.Err()
+		return zero, cs.ctx.Err()
 	case msg := <-cs.responses:
 		// A message with an error is the close of the server, so Receive needs no case
 		// for serverClosed.
 		if msg.err.Type != errors.TypeEmpty {
 			cs.receiveErr = cs.errs.Decode(msg.err)
 			cs.receiveFailed.Store(true)
-			return types.Zero[RS](), cs.receiveErr
+			return zero, cs.receiveErr
 		}
 		return msg.payload, nil
 	}

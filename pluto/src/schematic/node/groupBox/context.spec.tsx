@@ -13,13 +13,14 @@ import { describe, expect, it } from "vitest";
 
 import { GroupBox } from "@/schematic/node/groupBox";
 
-const MEMBERS = new Map([
-  ["outer", ["middle", "valve"]],
-  ["middle", ["inner"]],
+const PARENTS = new Map([
+  ["middle", "outer"],
+  ["valve", "outer"],
+  ["inner", "middle"],
 ]);
 
 const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-  <GroupBox.MembersProvider value={MEMBERS}>{children}</GroupBox.MembersProvider>
+  <GroupBox.Parents.Context value={PARENTS}>{children}</GroupBox.Parents.Context>
 );
 
 describe("GroupBox.useDepth", () => {
@@ -32,5 +33,31 @@ describe("GroupBox.useDepth", () => {
   ])("should count the group boxes that hold %s", (key, depth) => {
     const { result } = renderHook(() => GroupBox.useDepth(key), { wrapper: Wrapper });
     expect(result.current).toBe(depth);
+  });
+});
+
+describe("GroupBox.useMembers", () => {
+  it.each([
+    ["outer", ["middle", "valve"]],
+    ["middle", ["inner"]],
+    ["alone", []],
+  ])("should give the nodes that %s holds itself", (key, members) => {
+    const { result } = renderHook(() => GroupBox.useMembers(key), { wrapper: Wrapper });
+    expect(result.current).toEqual(members);
+  });
+});
+
+describe("GroupBox.ancestorsOf", () => {
+  it("should give the group boxes that hold a key, innermost first", () => {
+    expect(GroupBox.ancestorsOf("inner", PARENTS)).toEqual(["middle", "outer"]);
+    expect(GroupBox.ancestorsOf("outer", PARENTS)).toEqual([]);
+  });
+
+  it("should end when two group boxes hold each other", () => {
+    const parents = new Map([
+      ["a", "b"],
+      ["b", "a"],
+    ]);
+    expect(GroupBox.ancestorsOf("a", parents)).toContain("b");
   });
 });

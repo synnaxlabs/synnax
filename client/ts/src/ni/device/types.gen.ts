@@ -15,6 +15,7 @@ import * as z from "zod";
 import { channel } from "@/channel";
 import { group } from "@/group";
 import { niChassis } from "@/ni/chassis";
+import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
@@ -37,30 +38,21 @@ export const AI_CHANNEL_TYPES = [
   "ai_accel",
   "ai_bridge",
   "ai_current",
-  "ai_force_bridge_table",
-  "ai_force_bridge_two_point_lin",
   "ai_force_iepe",
   "ai_microphone",
-  "ai_pressure_bridge_table",
-  "ai_pressure_bridge_two_point_lin",
   "ai_resistance",
   "ai_rtd",
   "ai_strain_gauge",
   "ai_temp_builtin",
   "ai_thermocouple",
-  "ai_torque_bridge_table",
-  "ai_torque_bridge_two_point_lin",
   "ai_velocity_iepe",
   "ai_accel_4_wire_dc_voltage",
   "ai_accel_charge",
   "ai_charge",
   "ai_current_rms",
-  "ai_force_bridge_polynomial",
   "ai_freq_voltage",
-  "ai_pressure_bridge_polynomial",
   "ai_thermistor_iex",
   "ai_thermistor_vex",
-  "ai_torque_bridge_polynomial",
   "ai_voltage_rms",
   "ai_voltage_with_excit",
 ] as const;
@@ -103,8 +95,6 @@ export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 const analogInputPortsZSchema = z.object({
-  /** index is the index channel of the analog input channels. */
-  index: zod.nullToUndefined(channel.keyZ),
   /** temperature is the channel that holds the built-in temperature of the device. */
   temperature: zod.nullToUndefined(channel.keyZ),
   /** channels maps a port number to the channel that holds its samples. */
@@ -116,8 +106,6 @@ export interface AnalogInputPortsZ extends AnalogInputPortsZSchema {}
 export const analogInputPortsZ: AnalogInputPortsZ = analogInputPortsZSchema;
 export interface AnalogInputPorts extends z.infer<typeof analogInputPortsZ> {}
 const analogOutputChannelsZSchema = z.object({
-  /** stateIndex is the index channel of the state channel. */
-  stateIndex: zod.nullToUndefined(channel.keyZ),
   /** command is the channel that commands the port. */
   command: zod.nullToUndefined(channel.keyZ),
   /** state is the channel that holds the state of the port. */
@@ -129,8 +117,6 @@ export interface AnalogOutputChannelsZ extends AnalogOutputChannelsZSchema {}
 export const analogOutputChannelsZ: AnalogOutputChannelsZ = analogOutputChannelsZSchema;
 export interface AnalogOutputChannels extends z.infer<typeof analogOutputChannelsZ> {}
 const counterInputChannelsZSchema = z.object({
-  /** index is the index channel of the counter. */
-  index: zod.nullToUndefined(channel.keyZ),
   /** channel is the channel that holds the samples of the counter. */
   channel: zod.nullToUndefined(channel.keyZ),
 });
@@ -140,8 +126,6 @@ export interface CounterInputChannelsZ extends CounterInputChannelsZSchema {}
 export const counterInputChannelsZ: CounterInputChannelsZ = counterInputChannelsZSchema;
 export interface CounterInputChannels extends z.infer<typeof counterInputChannelsZ> {}
 const digitalInputChannelsZSchema = z.object({
-  /** index is the index channel of the port. */
-  index: zod.nullToUndefined(channel.keyZ),
   /** lines maps a line number to the channel that holds its samples. */
   lines: z.record(zod.uint8, channel.keyZ).default(() => ({})),
 });
@@ -151,8 +135,6 @@ export interface DigitalInputChannelsZ extends DigitalInputChannelsZSchema {}
 export const digitalInputChannelsZ: DigitalInputChannelsZ = digitalInputChannelsZSchema;
 export interface DigitalInputChannels extends z.infer<typeof digitalInputChannelsZ> {}
 const digitalOutputChannelsZSchema = z.object({
-  /** stateIndex is the index channel of the state channels. */
-  stateIndex: zod.nullToUndefined(channel.keyZ),
   /** lines maps a line number to the channels that write to it. */
   lines: z.record(zod.uint8, channel.commandStatePairZ).default(() => ({})),
 });
@@ -342,6 +324,7 @@ export type Where = {
   nested?: boolean;
   groups?: group.Key[];
   grouped?: boolean;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -367,6 +350,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     groups: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the devices in a group, or in no group when false. */
     grouped: z.boolean().optional(),
+    /** projects matches the devices in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -485,6 +470,11 @@ const deviceZSchema = z.object({
   status: statusZ.optional(),
   /** group is the group the device sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
+  /**
+   * project is the project that holds the device. Absent when the device is global. A
+   * device in a chassis of a project is always in that project.
+   */
+  project: zod.nullToUndefined(project.keyZ),
 });
 type DeviceZSchema = typeof deviceZSchema;
 export interface DeviceZ extends DeviceZSchema {}

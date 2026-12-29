@@ -116,7 +116,9 @@ func (r *ReadConfig) SetDefaults() {
 func (r ReadConfig) Validate() error {
 	v := validate.New()
 	v.GreaterThan("sample_rate", r.SampleRate, 0)
+	v.LessThanEq("sample_rate", r.SampleRate, 1000000000)
 	v.GreaterThanEq("stream_rate", r.StreamRate, 0)
+	v.LessThanEq("stream_rate", r.StreamRate, 1000000000)
 	return v.Error()
 }
 
@@ -146,6 +148,7 @@ func (s *ScanConfig) SetDefaults() {
 func (s ScanConfig) Validate() error {
 	v := validate.New()
 	v.GreaterThan("rate", s.Rate, 0)
+	v.LessThanEq("rate", s.Rate, 1000000000)
 	return v.Error()
 }
 

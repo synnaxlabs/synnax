@@ -7,12 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type label, ranger, type Synnax as Client } from "@synnaxlabs/client";
+import { type label, ranger, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { Analytics } from "@/platform/analytics";
@@ -44,7 +51,7 @@ const client = createTestClient();
 /** Renders the menu of the ranges and waits for their items to load. */
 const renderMenu = async (
   ranges: ranger.Range[],
-  { as = client, analytics }: { as?: Client; analytics?: Analytics.Sink } = {},
+  { as = client, analytics }: { as?: Synnax; analytics?: Analytics.Sink } = {},
 ): Promise<TestStore> => {
   const { wrapper: base, store } = await createConsoleWrapper({ client: as });
   const wrapper = analytics == null ? base : wrapWithSink(base, analytics);
@@ -447,8 +454,7 @@ describe("Range.ContextMenu", () => {
       await waitFor(async () => {
         for (const r of ranges) expect(await parentOf(r)).toBe(created.key);
       });
-      // The form holds times as floats, which round off nanoseconds.
-      expect(created.timeRange.equals(spanOf(ranges), TimeSpan.MICROSECOND)).toBe(true);
+      expect(created.timeRange.equals(spanOf(ranges))).toBe(true);
       expect(await parentOf(created)).toBe(top.key);
     });
 
@@ -565,7 +571,7 @@ describe("Range.ContextMenu", () => {
   });
 
   describe("download", () => {
-    it("should open the CSV dialog on the time range of every range", async () => {
+    it("should open the download dialog on the time range of every range", async () => {
       const at = (month: number) =>
         new TimeRange(
           new TimeStamp(new Date(2020, month, 5, 12)),
@@ -576,9 +582,36 @@ describe("Range.ContextMenu", () => {
         await createTestRange(client, { name: uniqueName("csv"), timeRange: at(2) }),
       ];
       await renderMenu(ranges);
-      fireEvent.click(screen.getByRole("menuitem", { name: "Download as CSV" }));
-      await screen.findByText("Download data for 2 ranges as CSV");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Download data" }));
+      await screen.findByText("Download data for 2 ranges");
       expect(document.body.textContent).toMatch(/Mar 5, 2020.*Jul 5, 2020/);
+    });
+  });
+
+  describe("delete data", () => {
+    it("should open the dialog on the time of the range", async () => {
+      const rng = await createTestRange(client);
+      await renderMenu([rng]);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Delete data" }));
+      const dialog = await screen.findByRole("dialog");
+      const picker = await within(dialog).findByRole("button", {
+        name: `Range ${rng.name}`,
+      });
+      expect(picker).toBeTruthy();
+    });
+
+    it("should not offer to delete the data of two ranges at once", async () => {
+      const [one, a, b] = await Promise.all([
+        createTestRange(client),
+        createTestRange(client),
+        createTestRange(client),
+      ]);
+      await renderMenu([one]);
+      expect(await screen.findByRole("menuitem", { name: "Delete data" })).toBeTruthy();
+      cleanup();
+      await renderMenu([a, b]);
+      await screen.findByRole("menuitem", { name: "Compare" });
+      expect(screen.queryByRole("menuitem", { name: "Delete data" })).toBeNull();
     });
   });
 
@@ -598,9 +631,9 @@ describe("Range.ContextMenu", () => {
       const tab = await resolveFocusedTab(store, client);
       if (tab.variant !== "resource") throw new Error("expected a resource tab");
       await waitFor(async () => {
-        const plot = await client.lineplots.retrieve(tab.resource.key);
+        const plot = await client.linePlots.retrieve(tab.resource.key);
         expect(plot.name).toEqual(`Compare ${a.name} and ${b.name}`);
-        expect(plot.axes.x1.timeMode).toEqual("relative");
+        expect(plot.axes.x1.kind).toEqual({ type: "time", mode: "relative" });
         expect(plot.ranges).toEqual([
           expect.objectContaining({ variant: "key", key: a.key }),
           expect.objectContaining({ variant: "key", key: b.key }),

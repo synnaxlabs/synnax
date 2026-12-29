@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -57,41 +58,25 @@ var _ = Describe("Check: a Delete during the orphan pass", func() {
 		func(ctx SpecContext) {
 			open := func(fs xfs.FS) *cesium.DB {
 				GinkgoHelper()
-				return MustSucceed(cesium.Open(
-					ctx,
-					"",
-					cesium.WithFS(fs),
-					cesium.WithPointerLog(),
-					cesium.WithLogFileSize(minLogFileSize),
-					cesium.WithRandom(rand.NewPCG(1, 2)),
-				))
+				return openDBOnFS(ctx, fs, cesium.WithRandom(rand.NewPCG(1, 2)))
 			}
 			disk := MustSucceed(fault.New(fault.Config{}))
 			keys := []cesium.ChannelKey{1, 2, 3}
 			db := open(disk)
 			stop := GoRun(ctx, db.Run)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key: 1, IsIndex: true, DataType: telem.TimestampT,
-				},
-				cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
-				cesium.Channel{
-					Key: 3, Index: 1, DataType: telem.Int64T,
-				},
+			Expect(commitOn(
+				ctx, db, 1, 10*telem.SecondTS,
+				testutil.Types(
+					testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+					testutil.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+					testutil.Channel{Key: 3, Index: 1, DataType: telem.Int64T},
+				),
+				telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV[int64](1, 2),
+					telem.NewSeriesV[int64](3, 4),
+				}),
 			)).To(Succeed())
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    1,
-				Start:    10 * telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11),
-				telem.NewSeriesV[int64](1, 2),
-				telem.NewSeriesV[int64](3, 4),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
 			Expect(stop()).To(Succeed())
 			Expect(db.Close(ctx)).To(Succeed())
 			gate := orphanGateFS{

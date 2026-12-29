@@ -44,7 +44,7 @@ NOT_CHECKS = ("OK", "Fail fast", "Wake the shepherd")
 # job>", and a pattern must match one whole part, so "ESLint config / Test" is no lint.
 STABLE = re.compile(
     r"(lint|stylelint|integration lint|format|copyright|oracle codegen|exports"
-    r"|dead code|knip|suppressions|buildifier|github actions)( \(.*\))?",
+    r"|dead code|knip|suppressions|release notes|buildifier|github actions)( \(.*\))?",
     re.IGNORECASE,
 )
 POLL = 15

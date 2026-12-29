@@ -7,18 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 from collections import deque
 
-import matplotlib
-
-matplotlib.use("Agg")  # Use non-interactive backend
-import matplotlib.pyplot as plt
 import numpy as np
 
 import synnax as sy
 from tests.latency.latency import Latency
-from x import get_machine_info, get_memory_info
 
 
 class BenchReport(Latency):
@@ -68,84 +62,6 @@ class BenchReport(Latency):
         p90 = np.percentile(times_ms, 90)
         p95 = np.percentile(times_ms, 95)
         p99 = np.percentile(times_ms, 99)
-
-        machine_name = get_machine_info()
-        memory_info = get_memory_info()
-        machine_desc = f"Machine: {machine_name}"
-        if memory_info:
-            machine_desc += f", {memory_info}"
-        core_version = self.report_client.connectivity.state.node_version
-
-        fig = plt.figure(figsize=(12, 10))
-        gs = fig.add_gridspec(2, 2, height_ratios=[2, 1])
-        ax1 = fig.add_subplot(gs[0, :])  # Top row, full width
-        ax2 = fig.add_subplot(gs[1, 0])  # Bottom left
-        ax3 = fig.add_subplot(gs[1, 1])  # Bottom right
-
-        plt.suptitle("Echo Benchmark Results", fontsize=14, y=0.98)
-        plt.figtext(
-            0.1,
-            0.92,
-            f"{machine_desc} | Platform Version: {core_version} | Config: "
-            "LL-PP-C500-R1-50-R2-10",
-            fontsize=10,
-            ha="left",
-        )
-
-        # Top plot: Latency over time with percentiles
-        ax1.plot(times_ms, label="Latency", alpha=0.6)
-        ax1.axhline(y=float(p90), color="r", linestyle="--", label=f"P90: {p90:.2f}ms")
-        ax1.axhline(y=float(p95), color="g", linestyle="--", label=f"P95: {p95:.2f}ms")
-        ax1.axhline(y=float(p99), color="b", linestyle="--", label=f"P99: {p99:.2f}ms")
-        ax1.set_title("Latency Over Time")
-        ax1.set_xlabel("Sample Number")
-        ax1.set_ylabel("Latency (ms)")
-        ax1.grid(True, alpha=0.3)
-        ax1.legend()
-
-        # Bottom left plot: Jitter over time
-        ax2.plot(consecutive_differences, label="Jitter", color="purple", alpha=0.6)
-        ax2.axhline(
-            y=float(average_jitter),
-            color="r",
-            linestyle="--",
-            label=f"Avg Jitter: {average_jitter:.2f}ms",
-        )
-        ax2.set_title("Jitter Over Time")
-        ax2.set_xlabel("Sample Number")
-        ax2.set_ylabel("Jitter (ms)")
-        ax2.grid(True, alpha=0.3)
-        ax2.legend()
-
-        # Bottom right plot: Histograms
-        ax3.hist(times_ms, bins=30, alpha=0.5, color="blue", label="Latency")
-        ax3_twin = ax3.twinx()  # Create a twin axis for the jitter histogram
-        ax3_twin.hist(
-            consecutive_differences, bins=30, alpha=0.5, color="purple", label="Jitter"
-        )
-
-        ax3.set_yscale("log")
-        ax3_twin.set_yscale("log")
-
-        ax3.set_title("Distribution of Latency and Jitter (Log Scale)")
-        ax3.set_xlabel("Time (ms)")
-        ax3.set_ylabel("Frequency (Latency)", color="blue")
-        ax3_twin.set_ylabel("Frequency (Jitter)", color="purple")
-
-        lines1, labels1 = ax3.get_legend_handles_labels()
-        lines2, labels2 = ax3_twin.get_legend_handles_labels()
-        ax3.legend(lines1 + lines2, labels1 + labels2, loc="upper right")
-
-        plt.tight_layout()
-        plt.subplots_adjust(top=0.85)  # Make room for the title and description
-
-        os.makedirs("tests/results", exist_ok=True)
-        plt.savefig("tests/results/bench_load.png", dpi=300, bbox_inches="tight")
-        self.log(
-            "Saved benchmark plot to: "
-            f"{os.path.abspath('tests/results/bench_load.png')}"
-        )
-        plt.close(fig)
 
         # Two to four times the worst nightly CI values on the Ubuntu and Windows bots.
         limits_ms = {

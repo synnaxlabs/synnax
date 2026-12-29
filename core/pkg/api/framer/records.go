@@ -33,10 +33,10 @@ type recordFilter struct {
 	confluence.AbstractLinear[StreamerResponse, StreamerResponse]
 	subject resource.ID
 	service *Service
-	// held holds each policy that the subject's roles held at a check since the stream
+	// held holds each policy that the subject's role held at a check since the stream
 	// opened.
 	held set.Set[resource.ID]
-	// policies are the policies of the subject's roles at the last check.
+	// policies are the policies of the subject's role at the last check.
 	policies []policy.Policy
 	// missedRequested sets whether a change of access sends a missed marker.
 	missedRequested bool
@@ -68,7 +68,7 @@ func (s *recordFilter) Flow(ctx signal.Context, opts ...confluence.Option) {
 
 // filter passes res on. It reads the policies of the subject again for each frame that
 // holds record samples, so a policy change applies from the next such frame. The delete
-// of a policy that the subject's roles held at any such check is also sent, because the
+// of a policy that the subject's role held at any such check is also sent, because the
 // delete removes what let the subject read it. A frame left with no samples is not
 // sent. When the policies grant other access than at the last check, filter then passes
 // a missed marker to a stream that asked for one, since the stream did not carry the
@@ -90,7 +90,7 @@ func (s *recordFilter) filter(ctx context.Context, res StreamerResponse) error {
 		gone   bool
 	)
 	for key, sr := range res.Frame.Entries() {
-		if record, ok := s.service.records[key]; ok {
+		if record, ok := s.service.cfg.Records[key]; ok {
 			keep := allowed
 			if record.Deleted {
 				keep = deleted
@@ -127,8 +127,8 @@ func (s *recordFilter) filter(ctx context.Context, res StreamerResponse) error {
 // or a gone check can hide a change on any of them, and record channels store no
 // samples.
 func (s *recordFilter) missedRanges() map[channel.Key]telem.TimeRange {
-	ranges := make(map[channel.Key]telem.TimeRange, len(s.service.records))
-	for key := range s.service.records {
+	ranges := make(map[channel.Key]telem.TimeRange, len(s.service.cfg.Records))
+	for key := range s.service.cfg.Records {
 		ranges[key] = telem.TimeRange{}
 	}
 	return ranges
@@ -140,8 +140,8 @@ func (s *recordFilter) allowed(
 	ctx context.Context,
 ) (func(resource.ID) bool, bool, error) {
 	var policies []policy.Policy
-	if err := s.service.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		policies, err = s.service.access.NewEnforcer(snap).Policies(ctx, s.subject)
+	if err := s.service.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		policies, err = s.service.cfg.RBAC.NewEnforcer(snap).Policies(ctx, s.subject)
 		return err
 	}); err != nil {
 		return nil, false, err
@@ -160,7 +160,7 @@ func (s *recordFilter) allowed(
 
 func (s *recordFilter) carriesRecords(fr Frame) bool {
 	for key := range fr.Keys() {
-		if _, ok := s.service.records[key]; ok {
+		if _, ok := s.service.cfg.Records[key]; ok {
 			return true
 		}
 	}

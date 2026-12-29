@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from synnax import (
     channel as channel_,
     group as group_,
+    project as project_,
     rack as rack_,
     status as status_,
 )
@@ -48,25 +49,9 @@ AI_CHANNEL_TYPE_AI_BRIDGE: Literal["ai_bridge"] = "ai_bridge"
 
 AI_CHANNEL_TYPE_AI_CURRENT: Literal["ai_current"] = "ai_current"
 
-AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE: Literal["ai_force_bridge_table"] = (
-    "ai_force_bridge_table"
-)
-
-AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN: Literal[
-    "ai_force_bridge_two_point_lin"
-] = "ai_force_bridge_two_point_lin"
-
 AI_CHANNEL_TYPE_AI_FORCE_IEPE: Literal["ai_force_iepe"] = "ai_force_iepe"
 
 AI_CHANNEL_TYPE_AI_MICROPHONE: Literal["ai_microphone"] = "ai_microphone"
-
-AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE: Literal["ai_pressure_bridge_table"] = (
-    "ai_pressure_bridge_table"
-)
-
-AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN: Literal[
-    "ai_pressure_bridge_two_point_lin"
-] = "ai_pressure_bridge_two_point_lin"
 
 AI_CHANNEL_TYPE_AI_RESISTANCE: Literal["ai_resistance"] = "ai_resistance"
 
@@ -77,14 +62,6 @@ AI_CHANNEL_TYPE_AI_STRAIN_GAUGE: Literal["ai_strain_gauge"] = "ai_strain_gauge"
 AI_CHANNEL_TYPE_AI_TEMP_BUILTIN: Literal["ai_temp_builtin"] = "ai_temp_builtin"
 
 AI_CHANNEL_TYPE_AI_THERMOCOUPLE: Literal["ai_thermocouple"] = "ai_thermocouple"
-
-AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE: Literal["ai_torque_bridge_table"] = (
-    "ai_torque_bridge_table"
-)
-
-AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN: Literal[
-    "ai_torque_bridge_two_point_lin"
-] = "ai_torque_bridge_two_point_lin"
 
 AI_CHANNEL_TYPE_AI_VELOCITY_IEPE: Literal["ai_velocity_iepe"] = "ai_velocity_iepe"
 
@@ -98,23 +75,11 @@ AI_CHANNEL_TYPE_AI_CHARGE: Literal["ai_charge"] = "ai_charge"
 
 AI_CHANNEL_TYPE_AI_CURRENT_RMS: Literal["ai_current_rms"] = "ai_current_rms"
 
-AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL: Literal["ai_force_bridge_polynomial"] = (
-    "ai_force_bridge_polynomial"
-)
-
 AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE: Literal["ai_freq_voltage"] = "ai_freq_voltage"
-
-AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL: Literal[
-    "ai_pressure_bridge_polynomial"
-] = "ai_pressure_bridge_polynomial"
 
 AI_CHANNEL_TYPE_AI_THERMISTOR_IEX: Literal["ai_thermistor_iex"] = "ai_thermistor_iex"
 
 AI_CHANNEL_TYPE_AI_THERMISTOR_VEX: Literal["ai_thermistor_vex"] = "ai_thermistor_vex"
-
-AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL: Literal["ai_torque_bridge_polynomial"] = (
-    "ai_torque_bridge_polynomial"
-)
 
 AI_CHANNEL_TYPE_AI_VOLTAGE_RMS: Literal["ai_voltage_rms"] = "ai_voltage_rms"
 
@@ -128,30 +93,21 @@ AIChannelType = Literal[
     "ai_accel",
     "ai_bridge",
     "ai_current",
-    "ai_force_bridge_table",
-    "ai_force_bridge_two_point_lin",
     "ai_force_iepe",
     "ai_microphone",
-    "ai_pressure_bridge_table",
-    "ai_pressure_bridge_two_point_lin",
     "ai_resistance",
     "ai_rtd",
     "ai_strain_gauge",
     "ai_temp_builtin",
     "ai_thermocouple",
-    "ai_torque_bridge_table",
-    "ai_torque_bridge_two_point_lin",
     "ai_velocity_iepe",
     "ai_accel_4_wire_dc_voltage",
     "ai_accel_charge",
     "ai_charge",
     "ai_current_rms",
-    "ai_force_bridge_polynomial",
     "ai_freq_voltage",
-    "ai_pressure_bridge_polynomial",
     "ai_thermistor_iex",
     "ai_thermistor_vex",
-    "ai_torque_bridge_polynomial",
     "ai_voltage_rms",
     "ai_voltage_with_excit",
 ]
@@ -218,12 +174,10 @@ class AnalogInputPorts(BaseModel):
     """Holds the channels that a device reads analog input into.
 
     Attributes:
-        index: Is the index channel of the analog input channels.
         temperature: Is the channel that holds the built-in temperature of the device.
         channels: Maps a port number to the channel that holds its samples.
     """
 
-    index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     temperature: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     channels: dict[
         Annotated[int, Field(ge=0, le=65535)],
@@ -235,12 +189,10 @@ class AnalogOutputChannels(BaseModel):
     """Holds the channels of one analog output port.
 
     Attributes:
-        state_index: Is the index channel of the state channel.
         command: Is the channel that commands the port.
         state: Is the channel that holds the state of the port.
     """
 
-    state_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     command: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     state: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
 
@@ -249,11 +201,9 @@ class CounterInputChannels(BaseModel):
     """Holds the channels of one counter input.
 
     Attributes:
-        index: Is the index channel of the counter.
         channel: Is the channel that holds the samples of the counter.
     """
 
-    index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
 
 
@@ -261,11 +211,9 @@ class DigitalInputChannels(BaseModel):
     """Holds the channels of one digital input port.
 
     Attributes:
-        index: Is the index channel of the port.
         lines: Maps a line number to the channel that holds its samples.
     """
 
-    index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     lines: dict[
         Annotated[int, Field(ge=0, le=255)],
         Annotated[channel_.Key, Field(ge=0, le=4294967295)],
@@ -276,11 +224,9 @@ class DigitalOutputChannels(BaseModel):
     """Holds the channels of one digital output port.
 
     Attributes:
-        state_index: Is the index channel of the state channels.
         lines: Maps a line number to the channels that write to it.
     """
 
-    state_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     lines: dict[Annotated[int, Field(ge=0, le=255)], channel_.CommandStatePair] = Field(
         default_factory=dict
     )
@@ -378,6 +324,7 @@ class Where(BaseModel):
         nested: Matches the devices in a chassis, or standalone devices when false.
         groups: Matches the devices in any of the given groups.
         grouped: Matches the devices in a group, or in no group when false.
+        projects: Matches the devices in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -396,8 +343,9 @@ class Where(BaseModel):
     nested: bool | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("groups", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -422,6 +370,7 @@ WhereInput = TypedDict(
         "nested": bool,
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -604,6 +553,8 @@ class Device(BaseModel):
         digital_output: Maps a digital port number to its output channels.
         status: Is the current operational status of the device.
         group: Is the group the device sits in, if any.
+        project: Is the project that holds the device. Absent when the device is global.
+            A device in a chassis of a project is always in that project.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -631,6 +582,7 @@ class Device(BaseModel):
     ] = Field(default_factory=dict)
     status: Status | None = None
     group: group_.Key | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

@@ -24,7 +24,14 @@
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/data_type.h"
 
-#include "arc/go/types/pb/types.pb.h"
+namespace arc::types::pb {
+class Channels;
+class Dimensions;
+class FunctionProperties;
+class Param;
+class Type;
+class Unit;
+}
 
 namespace arc::types {
 
@@ -60,6 +67,7 @@ enum class Kind : std::uint8_t {
     Stage = 21,
     VarRef = 22,
     Bool = 23,
+    Struct = 24,
 };
 
 enum class ChanDirection : std::uint8_t {

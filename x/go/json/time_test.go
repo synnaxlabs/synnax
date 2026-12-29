@@ -44,6 +44,7 @@ var _ = Describe("TimeFormat", func() {
 
 	Describe("Encoder", func() {
 		encode := func(ts telem.TimeStamp, format payload.TimeFormat) string {
+			GinkgoHelper()
 			enc := MustSucceed(xjson.NewEncoder(
 				xjson.Field{DataType: telem.TimestampT, TimeFormat: format},
 			))

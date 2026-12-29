@@ -69,23 +69,30 @@ func (r writeResolver) resolve(
 		return nil, err
 	}
 	return func(ctx context.Context, tx gorp.Tx) error {
-		err := r.enumerations.NewWriter(tx).CreateMany(ctx, in.Pending())
+		err := r.enumerations.NewWriter(tx).
+			WithRenameIfTaken(true).
+			CreateMany(ctx, in.Pending())
 		if err != nil {
 			return err
 		}
-		return r.icds.NewWriter(tx).Create(ctx, &ic)
+		return r.icds.NewWriter(tx).WithRenameIfTaken(true).Create(ctx, &ic)
 	}, nil
 }
 
 // hash writes to h the payload of the ICD message that each enabled plain target of cfg
-// sends, so an edit to the format of one changes the config hash of the task.
+// sends, and the data type of each channel that it binds, so an edit to the format of
+// one or a change to the data type of a channel changes the config hash of the task.
 func (r writeResolver) hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *WriteConfig,
 	h *content.Hash,
 ) error {
-	return r.writes.Hash(ctx, snap, h, writesOf(cfg))
+	writes := writesOf(cfg)
+	if err := r.writes.Hash(ctx, snap, h, writes); err != nil {
+		return err
+	}
+	return r.writes.HashChannels(ctx, snap, h, writes)
 }
 
 // checkReferences checks each enabled plain target of cfg against its ICD and its
@@ -137,7 +144,7 @@ func writesOf(cfg *WriteConfig) []write.Write {
 	for i, tg := range cfg.Targets {
 		if t, ok := tg.Variant.(PlainWriteTarget); ok && !t.Disabled {
 			w := write.Write{
-				Path:    []string{"targets", strconv.Itoa(i)},
+				Path:    []string{"targets", strconv.Itoa(i), "message"},
 				ICD:     t.ICD,
 				Message: t.Message,
 			}

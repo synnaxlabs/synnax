@@ -46,13 +46,15 @@ var _ = Describe("LinePlot", func() {
 			lp := v11.LinePlot{Lines: []v11.Line{{}}, Rules: []v11.Rule{{}}}
 			lp = defaults.Fill(lp)
 			Expect(lp.Title.Level).To(Equal(text.LevelH4))
-			Expect(lp.Axes.X1.Key).To(Equal(v11.AxisKeyX1))
+			Expect(lp.Axes.X1.Key).To(Equal(v11.XAxisKeyX1))
 			Expect(lp.Axes.X1.TickSpacing).To(Equal(75.0))
 			Expect(lp.Lines[0].StrokeWidth).To(Equal(2.0))
 			Expect(lp.Lines[0].Aggregation).To(Equal(v11.AggregationMinMax))
 			Expect(lp.Lines[0].Detail).To(Equal(v11.DetailMedium))
 			Expect(lp.Rules[0].LineWidth).To(Equal(1.0))
-			Expect(lp.Axes.X1.TimeMode).To(BeNil())
+			Expect(lp.Axes.X1.Kind).To(Equal(v11.XAxisKind{
+				Variant: v11.TimeXAxisKind{Mode: v11.TimeModeAbsolute},
+			}))
 		})
 	})
 

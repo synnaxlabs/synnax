@@ -24,7 +24,9 @@ class TestLicenseClient:
     def test_retrieve(self, client: sy.Synnax) -> None:
         """Should report the Core's license state and host fingerprint."""
         info = client.license.retrieve()
-        assert all(re.fullmatch(r"[0-9a-f]{64}", h) for h in info.fingerprint)
+        assert all(re.fullmatch(r"(2:)?[0-9a-f]{64}", h) for h in info.fingerprint)
+        pbkdf2 = [h for h in info.fingerprint if h.startswith("2:")]
+        assert len(pbkdf2) == len(info.fingerprint) - len(pbkdf2)
         assert (info.license is None) == (info.state == "missing")
 
     def test_activate_invalid_key(self, client: sy.Synnax) -> None:

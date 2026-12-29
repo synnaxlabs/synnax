@@ -12,7 +12,9 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
-from synnax import group as group_, project as project_
+from synnax import channel as channel_, group as group_, project as project_
+from synnax.channel.retrieve import Retriever
+from synnax.exceptions import NotFoundError
 from synnax.group import member as group_member
 from synnax.lineplot import actions_gen
 from synnax.lineplot.types_gen import (
@@ -20,9 +22,13 @@ from synnax.lineplot.types_gen import (
     LinePlot,
     RetrieveRequest,
     RetrieveResponse,
+    TimeXAxisKind,
+    ValueXAxisKind,
     Where,
     WhereInput,
+    XAxisKind,
 )
+from synnax.telem import DataType
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
@@ -30,6 +36,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     line_plots: list[LinePlot]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -42,18 +49,36 @@ class Client:
     """
 
     _client: UnaryClient
+    _channels: Retriever
 
-    def __init__(self, client: UnaryClient) -> None:
+    def __init__(self, client: UnaryClient, channels: Retriever) -> None:
         self._client = client
+        self._channels = channels
 
     @overload
-    def create(self, *, name: str, project: project_.Key) -> LinePlot: ...
+    def create(
+        self,
+        *,
+        name: str,
+        project: project_.Key,
+        rename_if_taken: bool = ...,
+    ) -> LinePlot: ...
 
     @overload
-    def create(self, line_plots: LinePlot) -> LinePlot: ...
+    def create(
+        self,
+        line_plots: LinePlot,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> LinePlot: ...
 
     @overload
-    def create(self, line_plots: list[LinePlot]) -> list[LinePlot]: ...
+    def create(
+        self,
+        line_plots: list[LinePlot],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[LinePlot]: ...
 
     def create(
         self,
@@ -61,6 +86,7 @@ class Client:
         *,
         name: str = "",
         project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> LinePlot | list[LinePlot]:
         """Create one or more line plots.
 
@@ -70,6 +96,9 @@ class Client:
         :param name: The name of the line plot to create when ``line_plots`` is omitted.
         :param project: The key of the project that holds the line plot when
             ``line_plots`` is omitted.
+        :param rename_if_taken: Whether a line plot whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created line plot, or a list of created line plots when
             ``line_plots`` is a list.
         :raises ValidationError: If a line plot does not belong to a project.
@@ -77,7 +106,9 @@ class Client:
         is_single = not isinstance(line_plots, list)
         if line_plots is None:
             line_plots = LinePlot(name=name, project=project)
-        req = _CreateRequest(line_plots=normalize(line_plots))
+        req = _CreateRequest(
+            line_plots=normalize(line_plots), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/lineplot/create", req, _CreateResponse)
         return res.line_plots[0] if is_single else res.line_plots
 
@@ -191,6 +222,37 @@ class Client:
             key=key, actions=normalize(actions)
         )
         self._client.send("/lineplot/dispatch", req, Empty)
+
+    def set_x_channel(self, key: Key, channel: channel_.Key | None = None) -> None:
+        """Plot the lines of a line plot against a channel, or against time when the
+        channel is None. A timestamp channel plots against time in the time mode the
+        plot has, or absolute time when the plot does not plot against time. Any other
+        channel plots against its values. A change of the channel or of what the plot
+        plots against returns the x-axis bounds to auto.
+
+        :param key: The key of the line plot.
+        :param channel: The key of the x channel, or None to plot against time.
+        :raises NotFoundError: If no channel has the key.
+        """
+        kind: XAxisKind | None = None
+        if channel is not None:
+            found = self._channels.retrieve(channel)
+            if len(found) == 0:
+                raise NotFoundError(f"Channel {channel} not found")
+            if found[0].data_type != DataType.TIMESTAMP:
+                kind = ValueXAxisKind()
+        if kind is None:
+            # Only a time kind carries state of the plot: its time mode.
+            current = self.retrieve(key=key).axes.x1.kind
+            kind = (
+                TimeXAxisKind(mode=current.mode)
+                if isinstance(current, TimeXAxisKind)
+                else TimeXAxisKind()
+            )
+        action = actions_gen.set_x_channel(
+            actions_gen.SetXChannelPayload(channel=channel, kind=kind)
+        )
+        self.dispatch(key, action)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Delete one or more line plots by key.

@@ -7,14 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
 import { dragNode } from "@/feature/opcua/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import {
   answerNextCommand,
   awaitEditableForm,
@@ -37,7 +36,6 @@ const createReadChannel = (): OPCUA.Task.ReadChannel => {
     nodeName,
     channel: 0,
     disabled: false,
-    isIndex: false,
     dataType: "float32",
     name: "",
     field: "",
@@ -54,7 +52,7 @@ const createServer = async (rack: number, endpoint: string) =>
 const createDraft = async (device: string, channels: OPCUA.Task.ReadChannel[]) =>
   await client.tasks.create(
     {
-      name: "OPC UA read task",
+      name: uniqueName("OPC UA read task"),
       type: OPCUA.Task.READ_TYPE,
       config: { ...OPCUA.Task.READ_SCHEMAS.config.parse({}), device, channels },
     },
@@ -93,14 +91,12 @@ describe("Read with typed servers", () => {
     const keys = first.config.channels.map(({ channel }) => channel);
     keys.forEach((key) => expect(key).not.toBe(0));
     const { reads } = await client.opcua.servers.retrieve({ key: server.key });
-    const { index } = await client.channels.retrieve(keys[0]);
     expect(reads).toEqual(
       expect.arrayContaining(
         channels.map(({ nodeId }, i) => ({
           key: String(keys[i]),
           node: nodeId,
           field: "",
-          index,
           channel: keys[i],
         })),
       ),

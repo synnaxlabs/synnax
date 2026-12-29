@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <vector>
@@ -59,6 +60,11 @@ const dc::OpMode DC_SECOND{
     .assign_activate = 0x0700,
     .sync0_cycle = 1000000000,
 };
+
+/// @brief an SII PDO category with one TxPDO, 0x1A00, with entry 0x6000:01
+/// (INTEGER16).
+const std::vector<uint8_t> ONE_TX_PDO =
+    {8, 0, 0x00, 0x1A, 1, 3, 0, 0, 0, 0, 0x00, 0x60, 1, 0, 0x03, 16, 0, 0};
 }
 
 class SOEMMasterTest : public ::testing::Test {
@@ -147,6 +153,27 @@ protected:
         slave.Ibits = 32;
         slave.Obits = 16;
         this->add_slave(slave);
+    }
+
+    /// @brief adds a slave in PRE-OP that lists CoE.
+    void add_coe_slave() {
+        MockSlaveInfo slave;
+        slave.state = EC_STATE_PRE_OP;
+        slave.mbx_proto = ECT_MBXPROT_COE;
+        this->add_slave(slave);
+    }
+
+    /// @brief writes category to the SII of the first slave as its PDO category of
+    /// type.
+    void set_sii_pdos(
+        const std::vector<uint8_t> &category,
+        const uint16_t type = ECT_SII_PDO
+    ) {
+        constexpr uint16_t start = 0x40;
+        auto &slave = this->mock->slave_infos[0];
+        slave.sii_categories = {{type, start}};
+        for (size_t i = 0; i < category.size(); ++i)
+            slave.sii_bytes[start + i] = category[i];
     }
 
     void initialize_with_slave() {
@@ -242,12 +269,24 @@ protected:
         return this->activation.err;
     }
 
-    /// @brief runs one supervisor pass: check(), then recover().
-    /// @returns what check() returns.
+    /// @brief runs check() and recover() as the supervisor does, until it waits.
+    /// @returns what the first check() returns.
     std::vector<slave::Health> supervise() {
         auto health = this->master->check(this->brk);
-        this->master->recover(this->brk);
+        while (this->master->recover(this->brk))
+            this->master->check(this->brk);
         return health;
+    }
+
+    /// @brief activates the master with count slaves and puts each in state.
+    void activate_slaves_in(const size_t count, const uint16_t state) {
+        for (size_t i = 0; i < count; ++i)
+            this->add_default_slave();
+        ASSERT_NIL_P(this->master->scan());
+        this->activate_master();
+        for (auto &info: this->mock->slave_infos)
+            info.state = state;
+        this->mock->written_slaves.clear();
     }
 
     /// @brief runs supervise() while a bus cycle exchanges process data.
@@ -736,6 +775,43 @@ TEST_F(SOEMMasterTest, CoEDiscoveryReadsTheNamesOfASlaveWithUnknownModules) {
     EXPECT_EQ(slaves[1].properties.input_pdos[0].data_type, x::telem::INT16_T);
 }
 
+/// @brief it should share the names of a model whose slaves list the most modules that
+/// an object can hold.
+TEST_F(SOEMMasterTest, CoEDiscoveryReadsTheNamesOnceForTheMostModules) {
+    this->add_slave(create_named_slave(1));
+    this->add_slave(create_named_slave(1));
+    const std::vector<uint32_t> modules(254, 0x1001);
+    set_modules(this->mock->slave_infos[0], modules);
+    set_modules(this->mock->slave_infos[1], modules);
+    this->mock->slave_infos[0].oe_entries = {{{0x6000, 1}, {"Status", 0x0006}}};
+
+    const auto slaves = ASSERT_NIL_P(this->master->scan());
+
+    ASSERT_EQ(slaves.size(), 2);
+    ASSERT_EQ(slaves[1].properties.input_pdos.size(), 1);
+    EXPECT_EQ(slaves[1].properties.input_pdos[0].name, "Status");
+}
+
+/// @brief it should treat the modules of a slave as unknown when the slave counts more
+/// than an object can hold.
+TEST_F(SOEMMasterTest, CoEDiscoveryRefusesAModuleCountAboveTheMaximum) {
+    this->add_slave(create_named_slave(1));
+    this->add_slave(create_named_slave(1));
+    for (auto &slave: this->mock->slave_infos) {
+        set_modules(slave, std::vector<uint32_t>(255, 0x1001));
+        slave.sdo_objects[{0xF050, 0}] = 1000;
+    }
+    this->mock->slave_infos[0].oe_entries = {{{0x6000, 1}, {"Status", 0x0006}}};
+    this->mock->slave_infos[1].oe_entries = {{{0x6000, 1}, {"Value", 0x0003}}};
+
+    const auto slaves = ASSERT_NIL_P(this->master->scan());
+
+    ASSERT_EQ(slaves.size(), 2);
+    ASSERT_EQ(slaves[1].properties.input_pdos.size(), 1);
+    EXPECT_EQ(slaves[1].properties.input_pdos[0].name, "Value");
+    EXPECT_EQ(slaves[1].properties.input_pdos[0].data_type, x::telem::INT16_T);
+}
+
 /// @brief it should give each slave of a model the synchronization modes that it read
 /// from the SII of the first one.
 TEST_F(SOEMMasterTest, ScanReadsTheOpModesOfAModelOnce) {
@@ -799,17 +875,8 @@ TEST_F(SOEMMasterTest, CoEDiscoveryWaitsForPreOp) {
 /// @brief it should read the PDOs of a CoE slave from its SII when the slave has no
 /// sync manager type object, as SOEM then maps it from its SII.
 TEST_F(SOEMMasterTest, CoEDiscoveryReadsTheSIIWithoutSyncManagerTypes) {
-    MockSlaveInfo slave;
-    slave.state = EC_STATE_PRE_OP;
-    slave.mbx_proto = ECT_MBXPROT_COE;
-    this->add_slave(slave);
-    constexpr uint16_t start = 0x40;
-    this->mock->slave_infos[0].sii_categories = {{ECT_SII_PDO, start}};
-    // One TxPDO, 0x1A00, with entry 0x6000:01 (INTEGER16).
-    const std::vector<uint8_t> category =
-        {8, 0, 0x00, 0x1A, 1, 3, 0, 0, 0, 0, 0x00, 0x60, 1, 0, 0x03, 16, 0, 0};
-    for (size_t i = 0; i < category.size(); ++i)
-        this->mock->slave_infos[0].sii_bytes[start + i] = category[i];
+    this->add_coe_slave();
+    this->set_sii_pdos(ONE_TX_PDO);
 
     const auto slaves = ASSERT_NIL_P(this->master->scan());
 
@@ -822,17 +889,9 @@ TEST_F(SOEMMasterTest, CoEDiscoveryReadsTheSIIWithoutSyncManagerTypes) {
 /// manager count, as SOEM maps the slave from its SII, and keep the error of the CoE
 /// read.
 TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenTheSyncManagerCountFails) {
-    MockSlaveInfo slave;
-    slave.state = EC_STATE_PRE_OP;
-    slave.mbx_proto = ECT_MBXPROT_COE;
-    this->add_slave(slave);
+    this->add_coe_slave();
     this->mock->slave_infos[0].sdo_read_aborts = {{{0x1C00, 0}, 0x06010000}};
-    constexpr uint16_t start = 0x40;
-    this->mock->slave_infos[0].sii_categories = {{ECT_SII_PDO, start}};
-    const std::vector<uint8_t> category =
-        {8, 0, 0x00, 0x1A, 1, 3, 0, 0, 0, 0, 0x00, 0x60, 1, 0, 0x03, 16, 0, 0};
-    for (size_t i = 0; i < category.size(); ++i)
-        this->mock->slave_infos[0].sii_bytes[start + i] = category[i];
+    this->set_sii_pdos(ONE_TX_PDO);
 
     const auto slaves = ASSERT_NIL_P(this->master->scan());
 
@@ -848,10 +907,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenTheSyncManagerCountFails
 /// @brief it should report why a CoE slave failed to give its sync manager count when
 /// its SII lists no PDOs either.
 TEST_F(SOEMMasterTest, CoEDiscoveryReportsAFailedReadWithoutSIIPDOs) {
-    MockSlaveInfo slave;
-    slave.state = EC_STATE_PRE_OP;
-    slave.mbx_proto = ECT_MBXPROT_COE;
-    this->add_slave(slave);
+    this->add_coe_slave();
     this->mock->slave_infos[0].sdo_read_aborts = {{{0x1C00, 0}, 0x06010000}};
 
     const auto slaves = ASSERT_NIL_P(this->master->scan());
@@ -867,10 +923,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryReportsAFailedReadWithoutSIIPDOs) {
 /// @brief it should read the PDOs in the SII of a CoE slave whose failed reads leave no
 /// CoE PDOs, as SOEM maps the slave from its SII.
 TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenItReadsNoCoEPDO) {
-    MockSlaveInfo slave;
-    slave.state = EC_STATE_PRE_OP;
-    slave.mbx_proto = ECT_MBXPROT_COE;
-    this->add_slave(slave);
+    this->add_coe_slave();
     this->mock->slave_infos[0].sdo_objects = {
         {{0x1C00, 0}, 4},
         {{0x1C00, 3}, 3},
@@ -879,12 +932,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenItReadsNoCoEPDO) {
         {{ECT_SDO_TXPDOASSIGN, 0}, 1},
         {{ECT_SDO_TXPDOASSIGN, 1}, 0x1A00},
     };
-    constexpr uint16_t start = 0x40;
-    this->mock->slave_infos[0].sii_categories = {{ECT_SII_PDO, start}};
-    const std::vector<uint8_t> category =
-        {8, 0, 0x00, 0x1A, 1, 3, 0, 0, 0, 0, 0x00, 0x60, 1, 0, 0x03, 16, 0, 0};
-    for (size_t i = 0; i < category.size(); ++i)
-        this->mock->slave_infos[0].sii_bytes[start + i] = category[i];
+    this->set_sii_pdos(ONE_TX_PDO);
 
     const auto slaves = ASSERT_NIL_P(this->master->scan());
 
@@ -900,10 +948,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenItReadsNoCoEPDO) {
 /// @brief it should keep the CoE PDOs it reads around a failed read, without the PDOs
 /// in the SII, as SOEM does.
 TEST_F(SOEMMasterTest, CoEDiscoveryKeepsTheCoEPDOsAroundAFailedRead) {
-    MockSlaveInfo slave;
-    slave.state = EC_STATE_PRE_OP;
-    slave.mbx_proto = ECT_MBXPROT_COE;
-    this->add_slave(slave);
+    this->add_coe_slave();
     this->mock->slave_infos[0].sdo_objects = {
         {{0x1C00, 0}, 4},
         {{0x1C00, 3}, 3},
@@ -916,12 +961,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryKeepsTheCoEPDOsAroundAFailedRead) {
     this->mock->slave_infos[0].sdo_read_aborts = {
         {{ECT_SDO_TXPDOASSIGN, 0}, 0x06010000}
     };
-    constexpr uint16_t start = 0x40;
-    this->mock->slave_infos[0].sii_categories = {{ECT_SII_PDO, start}};
-    const std::vector<uint8_t> category =
-        {8, 0, 0x00, 0x1A, 1, 3, 0, 0, 0, 0, 0x00, 0x60, 1, 0, 0x03, 16, 0, 0};
-    for (size_t i = 0; i < category.size(); ++i)
-        this->mock->slave_infos[0].sii_bytes[start + i] = category[i];
+    this->set_sii_pdos(ONE_TX_PDO);
 
     const auto slaves = ASSERT_NIL_P(this->master->scan());
 
@@ -939,10 +979,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryKeepsTheCoEPDOsAroundAFailedRead) {
 /// PDO assign object while its other sync managers have assigned PDOs, as SOEM leaves
 /// the fixed sync manager unmapped.
 TEST_F(SOEMMasterTest, CoEDiscoveryRejectsAFixedSyncManagerNextToAnAssignedOne) {
-    MockSlaveInfo slave;
-    slave.state = EC_STATE_PRE_OP;
-    slave.mbx_proto = ECT_MBXPROT_COE;
-    this->add_slave(slave);
+    this->add_coe_slave();
     this->mock->slave_infos[0].sdo_objects = {
         {{0x1C00, 0}, 4},
         {{0x1C00, 3}, 3},
@@ -952,13 +989,11 @@ TEST_F(SOEMMasterTest, CoEDiscoveryRejectsAFixedSyncManagerNextToAnAssignedOne) 
         {{0x1A00, 0}, 1},
         {{0x1A00, 1}, 0x60000110},
     };
-    constexpr uint16_t start = 0x40;
-    this->mock->slave_infos[0].sii_categories = {{ECT_SII_PDO + 1, start}};
     // One RxPDO, 0x1600 on SM2, with entry 0x7000:01 (INTEGER16).
-    const std::vector<uint8_t> category =
-        {8, 0, 0x00, 0x16, 1, 2, 0, 0, 0, 0, 0x00, 0x70, 1, 0, 0x03, 16, 0, 0};
-    for (size_t i = 0; i < category.size(); ++i)
-        this->mock->slave_infos[0].sii_bytes[start + i] = category[i];
+    this->set_sii_pdos(
+        {8, 0, 0x00, 0x16, 1, 2, 0, 0, 0, 0, 0x00, 0x70, 1, 0, 0x03, 16, 0, 0},
+        ECT_SII_PDO + 1
+    );
 
     const auto slaves = ASSERT_NIL_P(this->master->scan());
 
@@ -975,10 +1010,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryRejectsAFixedSyncManagerNextToAnAssignedOne) 
 /// @brief it should keep the assigned PDOs of a CoE slave when its SII lists no PDOs on
 /// the sync manager that has no PDO assign object.
 TEST_F(SOEMMasterTest, CoEDiscoveryKeepsAFixedSyncManagerWithNoPDOs) {
-    MockSlaveInfo slave;
-    slave.state = EC_STATE_PRE_OP;
-    slave.mbx_proto = ECT_MBXPROT_COE;
-    this->add_slave(slave);
+    this->add_coe_slave();
     this->mock->slave_infos[0].sdo_objects = {
         {{0x1C00, 0}, 4},
         {{0x1C00, 3}, 3},
@@ -1001,13 +1033,7 @@ TEST_F(SOEMMasterTest, SIIDiscoveryGivesTheEEPROMBackToTheSlave) {
     MockSlaveInfo slave;
     slave.state = EC_STATE_PRE_OP;
     this->add_slave(slave);
-    constexpr uint16_t start = 0x40;
-    this->mock->slave_infos[0].sii_categories = {{ECT_SII_PDO, start}};
-    // One TxPDO, 0x1A00, with entry 0x6000:01 (INTEGER16).
-    const std::vector<uint8_t> category =
-        {8, 0, 0x00, 0x1A, 1, 3, 0, 0, 0, 0, 0x00, 0x60, 1, 0, 0x03, 16, 0, 0};
-    for (size_t i = 0; i < category.size(); ++i)
-        this->mock->slave_infos[0].sii_bytes[start + i] = category[i];
+    this->set_sii_pdos(ONE_TX_PDO);
 
     ASSERT_NIL_P(this->master->scan());
 
@@ -2773,6 +2799,54 @@ TEST_F(SOEMMasterTest, CheckTakesNoRecoveryStep) {
     EXPECT_EQ(this->master->check(this->brk)[0].state, slave::State::SAFE_OP);
 }
 
+/// @brief it should rebuild one slave in each call, in turn, and ask for a check after
+/// each one.
+TEST_F(SOEMMasterTest, RecoverRebuildsOneSlaveInEachCall) {
+    this->activate_slaves_in(3, EC_STATE_INIT);
+    for (const std::vector<uint16_t> &rebuilt:
+         {std::vector<uint16_t>{1}, {1, 2}, {1, 2, 3}}) {
+        this->master->check(this->brk);
+        EXPECT_TRUE(this->master->recover(this->brk));
+        EXPECT_EQ(this->mock->reconfigured_slaves, rebuilt);
+    }
+    this->master->check(this->brk);
+    EXPECT_FALSE(this->master->recover(this->brk));
+    EXPECT_TRUE(this->mock->written_slaves.empty());
+    this->master->check(this->brk);
+    EXPECT_FALSE(this->master->recover(this->brk));
+    EXPECT_EQ(this->mock->written_slaves, (std::vector<uint16_t>{1, 2, 3}));
+}
+
+/// @brief it should ask each slave in SAFE-OP for OP first, and rebuild another slave
+/// only in the next call, after the caller had time to see them in OP.
+TEST_F(SOEMMasterTest, RecoverRequestsOpBeforeARebuildBlocks) {
+    this->activate_slaves_in(3, EC_STATE_SAFE_OP);
+    this->mock->slave_infos[1].state = EC_STATE_INIT;
+    this->master->check(this->brk);
+    EXPECT_FALSE(this->master->recover(this->brk));
+    EXPECT_EQ(this->mock->written_slaves, (std::vector<uint16_t>{1, 3}));
+    EXPECT_TRUE(this->mock->reconfigured_slaves.empty());
+    const auto health = this->master->check(this->brk);
+    EXPECT_EQ(health[0].state, slave::State::OP);
+    EXPECT_EQ(health[2].state, slave::State::OP);
+    EXPECT_TRUE(this->master->recover(this->brk));
+    EXPECT_EQ(this->mock->reconfigured_slaves, std::vector<uint16_t>{2});
+}
+
+/// @brief it should give each slave its step when the steps of the others fail.
+TEST_F(SOEMMasterTest, RecoverTakesTheStepOfEachSlaveWhenTheOthersFail) {
+    this->activate_slaves_in(3, EC_STATE_INIT);
+    this->mock->reset_return = 0;
+    this->supervise();
+    std::vector<uint16_t> tried;
+    for (const auto &pos: this->mock->reset_slaves | std::views::keys)
+        tried.push_back(pos);
+    EXPECT_EQ(tried, (std::vector<uint16_t>{1, 2, 3}));
+    this->mock->reset_return = 1;
+    this->supervise();
+    EXPECT_EQ(this->mock->reconfigured_slaves, (std::vector<uint16_t>{1, 2, 3}));
+}
+
 /// @brief it should report a slave in SAFE_OP with an error as faulted and acknowledge
 /// the error.
 TEST_F(SOEMMasterTest, CheckAcknowledgesSafeOpError) {
@@ -2993,6 +3067,9 @@ TEST_F(SOEMMasterTest, CheckRestoresTheReferenceClockFromTheNextDCSlave) {
     this->mock->register_values[{1, 0x0918}] = 2'000;
     this->mock->register_values[{2, 0x0918}] = 1'000'000;
     this->mock->register_values[{2, 0x0920}] = 9'000'000'000;
+    // The first pass acknowledges the error of slave 2, and the second rebuilds
+    // slave 1.
+    this->supervise_while_cycling();
     this->supervise_while_cycling();
     const std::vector<RegisterWrite> expected = {
         {.slave = 1, .address = 0x0980, .value = 0, .size = 1, .mapped = true},

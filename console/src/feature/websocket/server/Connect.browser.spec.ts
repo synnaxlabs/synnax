@@ -8,14 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { type secret, websocket } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { WebSocket } from "@/feature/websocket";
 import { createTestSink } from "@/platform/analytics/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
@@ -63,6 +62,11 @@ describe("WebSocket.Server.useConnectModal", () => {
     expect(screen.getByDisplayValue("temps")).toBeTruthy();
     expect(screen.getByDisplayValue("graphql-transport-ws")).toBeTruthy();
     expect(screen.getByDisplayValue("65536")).toBeTruthy();
+  });
+
+  it("should start the cursor on the name", async () => {
+    await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
+    expect(await screen.findByLabelText("Name")).toHaveFocus();
   });
 
   it("should create a server with the trimmed host and report it", async () => {
@@ -252,10 +256,8 @@ describe("WebSocket.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
-    // The form holds its default values until the stored server loads over them.
-    await screen.findByDisplayValue(server.name);
     commitFieldInput(
-      screen.getByDisplayValue<HTMLInputElement>(String(16 * 1024 * 1024)),
+      await screen.findByDisplayValue<HTMLInputElement>(String(16 * 1024 * 1024)),
       "512 KiB",
     );
     await screen.findByDisplayValue("524288");

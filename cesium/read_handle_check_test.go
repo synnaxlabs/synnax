@@ -32,13 +32,11 @@ var _ = Describe("Check: the read handles of a deleted key", func() {
 				ctx,
 				"",
 				cesium.WithFS(faulty),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithFileSizeCap(1),
 			))
 			stop := StartRun(db.Run)
-			createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 			breakWrite(ctx, db, 10, 11)
 			breakWrite(ctx, db, 20, 21)
 			Expect(breakSegments(faulty)).To(HaveLen(2))
@@ -49,17 +47,7 @@ var _ = Describe("Check: the read handles of a deleted key", func() {
 			// Commits of the index make the log cover the Delete, so the engine
 			// removes each segment of the key.
 			for s := telem.TimeStamp(30); s < 34; s++ {
-				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: []cesium.ChannelKey{breakIdx},
-					Clock:    breakIdx,
-					Start:    s * telem.SecondTS,
-				}))
-				MustSucceed2(w.Write(ctx, telem.MultiFrame(
-					[]cesium.ChannelKey{breakIdx},
-					[]telem.Series{telem.NewSeriesSecondsTSV(s)},
-				), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close(ctx)).To(Succeed())
+				breakWriteIdx(ctx, db, s)
 			}
 			Eventually(faulty.Exists).
 				WithArguments(strconv.Itoa(int(breakData))).

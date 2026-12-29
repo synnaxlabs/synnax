@@ -80,7 +80,12 @@ export const LAYOUT: Submenu[] = [
       { native: "Cut" },
       { native: "Copy" },
       { native: "Paste" },
+      { native: "PasteAndMatchStyle" },
+      { native: "Delete" },
       { native: "SelectAll" },
+      SEPARATOR,
+      { native: "StartDictation" },
+      { native: "EmojiAndSymbols" },
     ],
   },
   {

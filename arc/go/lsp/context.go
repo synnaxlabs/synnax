@@ -11,6 +11,7 @@ package lsp
 
 import (
 	"slices"
+	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
@@ -90,7 +91,7 @@ func findInputParen(tokens []antlr.Token) *inputParenResult {
 
 func tokensAdjacent(a, b antlr.Token) bool {
 	return a.GetLine() == b.GetLine() &&
-		a.GetColumn()+len(a.GetText()) == b.GetColumn()
+		a.GetColumn()+utf8.RuneCountInString(a.GetText()) == b.GetColumn()
 }
 
 func DetectCompletionContext(
@@ -98,10 +99,13 @@ func DetectCompletionContext(
 	pos protocol.Position,
 	cfg parser.Config,
 ) CompletionContext {
-	if isPositionInComment(content, pos, cfg) {
+	tokens := tokenizeContent(content, cfg)
+	if isPositionInComment(tokens, pos) {
 		return ContextComment
 	}
-	tokens := tokenizeContent(content, cfg)
+	if inQuotedPath(tokens, pos) {
+		return ContextNone
+	}
 	tokensBeforeCursor := getTokensBeforeCursor(tokens, pos)
 	if len(tokensBeforeCursor) == 0 {
 		return ContextStatementStart
@@ -147,15 +151,22 @@ func DetectCompletionContext(
 	return ContextUnknown
 }
 
-func isPositionInComment(
-	content string,
-	pos protocol.Position,
-	cfg parser.Config,
-) bool {
-	allTokens := tokenizeContent(content, cfg)
+// inQuotedPath reports whether pos is inside the quotes of a channel path. An item
+// there would put quotes inside the quotes.
+func inQuotedPath(tokens []antlr.Token, pos protocol.Position) bool {
+	return slices.ContainsFunc(tokens, func(t antlr.Token) bool {
+		if t.GetTokenType() != parser.ArcLexerCHANNEL_PATH {
+			return false
+		}
+		r := tokenRange(t)
+		return holds(r, pos) && pos.Character > r.Start.Character
+	})
+}
+
+func isPositionInComment(tokens []antlr.Token, pos protocol.Position) bool {
 	line := int(pos.Line) + 1
 	col := int(pos.Character)
-	for _, t := range allTokens {
+	for _, t := range tokens {
 		tokenType := t.GetTokenType()
 		if tokenType != parser.ArcLexerSINGLE_LINE_COMMENT &&
 			tokenType != parser.ArcLexerMULTI_LINE_COMMENT {
@@ -214,7 +225,7 @@ func getTokensBeforeCursor(tokens []antlr.Token, pos protocol.Position) []antlr.
 	for _, t := range visibleTokens(tokens) {
 		tokenLine := t.GetLine()
 		tokenCol := t.GetColumn()
-		tokenLen := len(t.GetText())
+		tokenLen := utf8.RuneCountInString(t.GetText())
 
 		if tokenLine > line || (tokenLine == line && tokenCol >= col) {
 			break
@@ -583,6 +594,7 @@ func isStatementStartContext(
 			parser.ArcLexerRPAREN,
 			parser.ArcLexerRBRACKET,
 			parser.ArcLexerIDENTIFIER,
+			parser.ArcLexerCHANNEL_PATH,
 			parser.ArcLexerINTEGER_LITERAL,
 			parser.ArcLexerFLOAT_LITERAL,
 			parser.ArcLexerSTR_LITERAL,
@@ -645,9 +657,12 @@ func extractAuthorityExistingChannels(
 	// Collect identifiers inside the block — these are channel names in entries
 	// like `valve 100`.
 	var existing []string
-	for i := parenIdx + 1; i < len(tokensBeforeCursor); i++ {
-		if tokensBeforeCursor[i].GetTokenType() == parser.ArcLexerIDENTIFIER {
-			existing = append(existing, tokensBeforeCursor[i].GetText())
+	for _, t := range tokensBeforeCursor[parenIdx+1:] {
+		switch t.GetTokenType() {
+		case parser.ArcLexerIDENTIFIER:
+			existing = append(existing, t.GetText())
+		case parser.ArcLexerCHANNEL_PATH:
+			existing = append(existing, parser.QuotedName(t.GetText()).String())
 		}
 	}
 	return existing

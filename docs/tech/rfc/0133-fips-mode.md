@@ -17,7 +17,7 @@ modules that NIST validated under FIPS 140-3. Every customer gets the same progr
 The Core uses the Go Cryptographic Module v1.26.0 (certificate 5581). The Driver moves
 from BoringSSL and Mbed TLS to OpenSSL, and uses the OpenSSL FIPS provider 3.5.9
 (certificate 5586) or the module of Red Hat Enterprise Linux 9 (certificate 5573). The
-desktop Console uses the AWS-LC FIPS module through aws-lc-rs.
+desktop Console uses the same OpenSSL FIPS provider 3.5.9.
 
 ## 1 Motivation
 
@@ -123,25 +123,32 @@ CNSA 2.0 (golang/go#79406).
 ### 2.4 Passwords
 
 Both modes store PBKDF2 with HMAC-SHA-512, 220,000 iterations, a 16-byte salt, and a
-64-byte output. That count is OWASP's minimum now; the code has the earlier 210,000. A
-password converts at the user's next login, as today.
+64-byte output. That count is OWASP's minimum now; the code uses 220,000, and a hash
+with the earlier 210,000 converts too. A password converts at the user's next login, as
+today.
 
 Argon2id resists graphics cards better, so each stored hash is also encrypted with
 AES-256-GCM, as NIST SP 800-63B-4 recommends. Argon2id inside PBKDF2 would run an
 algorithm that is not approved on a real password.
 
 - **Key**: A random data key of its own, stored encrypted under the secrets key, as
-  `openCipher` does for secrets (`core/pkg/service/secret/encryption.go:138`). The
+  `openCipher` does for secrets (`core/pkg/service/secret/encryption.go:152`). The
   password's key is the associated data.
 - **Limit**: The secrets key is in the data folder by default, so a copy of the whole
   folder has only PBKDF2. The docs tell customers to move it with `--secrets-key-file`.
 - **Migration**: It encrypts every stored hash, Argon2id and bcrypt included.
 - **Rehash**: `rehash` compares the stored ciphertext, so it never overwrites a password
   that changed during the login (`core/pkg/service/auth/password/service.go:282`).
-- **Lost secrets key**: `--reset-secrets-key` starts the Core with a new key. It deletes
-  the stored secrets and clears each password hash, but keeps each password record, so
+- **Lost secrets key**: `--reset-secrets-key` starts the Core with a new key. It clears
+  the value of each stored secret and each password hash, but keeps each record, so
   `ProvisionRoot` finds the root user and sets its password from the start settings
-  (`core/pkg/service/user/root.go:29`). The root user sets the others.
+  (`core/pkg/service/user/root.go:29`), or a generated one when they have none. The root
+  user sets the others. A delete of the secrets would fail, since devices name them
+  through `gorp.Restrict` references. A rack that reads a cleared secret gets an error
+  that names it and says to set it again. The reset runs only when the key cannot open
+  `sy_secret_data_key` or `sy_password_data_key`; else the flag does nothing and the
+  Core logs a warning to remove it. Without the flag, a mismatch refuses start with an
+  error that names it.
 
 ### 2.5 License keys
 
@@ -177,7 +184,7 @@ OpenSSL. Linux and Windows are not proven yet.
 
 OpenSSL refuses a certificate whose name holds invalid UTF-8, so the Driver reports that
 cause. FIPS mode needs its own group list, because OpenSSL rejects a whole list that
-holds X25519 (`freighter/cpp/grpc/grpc.h:45`).
+holds X25519 (`freighter/cpp/grpc/grpc.h:49`).
 
 | Computer                           | Module in FIPS mode                      |
 | ---------------------------------- | ---------------------------------------- |
@@ -194,14 +201,30 @@ does not start the Driver there.
 The shipped module is one library file, built from the 3.5.9 source as its security
 policy says, and then frozen. The rest of OpenSSL still gets updates. The policy
 requires `openssl fipsinstall` on each computer, which checks the module and writes
-`fipsmodule.cnf`:
+`fipsmodule.cnf`.
 
-- **Embedded Driver**: The Core extracts the module and the setup tool beside the Driver
-  and runs the setup. Several Cores can share the folder, so file names hold a hash of
-  the module, and each file is written under a temporary name and renamed, as
-  `extractBinary` does (`core/pkg/driver/driver.go:1089`). The setup runs again when the
-  checksum does not match. The cleanup of old binaries treats the files as one set.
+Users download one file for the Driver, so the Driver holds both the module and the
+setup command, and no setup tool ships as a file. The setup command is OpenSSL's own
+code for `openssl fipsinstall`, unchanged and linked into the Driver as the hidden
+command `driver openssl fipsinstall`. It adds about 0.1 MB. It always ends its process,
+so the Driver runs it as a second process, with absolute paths and with `OPENSSL_CONF`
+set to an empty file.
+
+- **Unpacking**: In FIPS mode, the Driver writes the module to disk and runs the setup.
+  Several Drivers can share the folder. OpenSSL finds a provider by its file name, so
+  the module and its `fipsmodule.cnf` get a folder of their own, and the folder name
+  holds a hash of the module. On Windows, the folder also holds the `vcruntime140.dll`
+  that the module needs. Each file is written under a temporary name and renamed, as
+  `extractBinary` does (`core/pkg/driver/driver.go:1106`). The setup runs again when the
+  checksum does not match. The cleanup of old binaries removes the folder as one.
+- **Loading on Windows**: Windows does not search the folder of `fips.dll` for the DLLs
+  that it needs, so phase 18 must load `vcruntime140.dll` by its full path first.
 - **Standalone Driver**: `install_service` runs the setup (`driver/daemon/daemon.h`).
+- **Open question for an assessor**: The policy names the `openssl` program. It does not
+  say whether another program with the same code may run the setup, or whether that code
+  may be newer than the module (3.5.10 for the 3.5.9 module today). An assessor must
+  confirm both. If another program may not, the Driver embeds the `openssl` program,
+  unpacks it beside the module, and runs that.
 
 The Driver ignores system OpenSSL settings, and exits when the module is missing or
 fails its self-test.
@@ -214,9 +237,21 @@ reaches a Core through the webview's TLS unless the Core uses `cnsa2`
 (`console/src/session/core/params.ts:33`). On Windows that TLS is Chromium's BoringSSL,
 which does not run in FIPS mode.
 
-- **Module**: Every Console build turns on the `fips` feature of aws-lc-rs, so both
-  modes use the AWS-LC FIPS module. It includes ML-KEM-1024, so `cnsa2` still works. The
-  build pins the newest module version that has a NIST certificate.
+- **Module**: Every Console build uses the OpenSSL FIPS provider 3.5.9 of phase 17 in
+  both modes and drops aws-lc-rs. TLS goes through `rustls-openssl`. The SHA-512 and
+  ML-DSA-87 check of update statements (`console/src-tauri/src/release/statement.rs`)
+  moves to the `openssl` crate, since the module has both. NIST tested the module on
+  Windows, macOS, Ubuntu, and Debian. On other Linux, Red Hat included, the Console logs
+  the same line as the Driver. The AWS-LC FIPS module (certificates 5595 and 5596) was
+  tested only on Amazon Linux 2023. The provider has ML-KEM-1024, so `cnsa2` still
+  works. The Console bundles the module and the setup tool, and runs the setup into its
+  app data folder when the checksum does not match. The proxy starts before the
+  single-instance check (`console/src-tauri/src/main.rs:45`), so two Console processes
+  can run the setup at once: as in the Driver, a folder name holds a hash of the module,
+  and each file is written under a temporary name and renamed. Like the Driver, the
+  Console links its own OpenSSL 3.5 statically (the `vendored` feature of
+  `openssl-sys`), loads the provider from its app data folder, and ignores system
+  OpenSSL settings, so a system OpenSSL 3.0 or Red Hat's module never takes its place.
 - **Webview crypto**: The login challenge and its random values
   (`console/src/platform/core/oidc.ts:28`) move to a Rust command in both modes. The
   desktop Console keeps tokens in the system keychain, so it has no other WebCrypto use.
@@ -256,7 +291,8 @@ cryptography of the user's browser, Python, or Node, which we do not choose.
   validated module", because NIST does not let a product call itself validated.
 
 No assessor has seen this design. The second start in §2.1, the overlay in §2.3, the
-setup that the Core runs in §2.7, and the Console's proxy in §2.8 need that review.
+setup that the Driver runs in §2.7, and the Console's proxy and setup in §2.8 need that
+review.
 
 ### 2.10 Warnings
 
@@ -279,38 +315,39 @@ releases after phase 3. Phases 8 to 10, 14 to 17, and 27 to 29 can merge at any 
 Phases 14 to 16 each run the Driver's tests on Windows and Linux, and measure the cost
 on the real Driver, before they merge. Phase 14 moves every user of BoringSSL at once,
 and Mbed TLS does not clash with OpenSSL, so no binary links two libraries with the same
-names. The weekly OSV scan checks each Bazel module in `security_osv.py`: phase 14 adds
-OpenSSL to it, phase 16 removes BoringSSL, and phase 17 adds the FIPS module.
+names. Phase 15 removes Mbed TLS, since its last users move to OpenSSL there. The weekly
+OSV scan checks each Bazel module in `security_osv.py`: phase 14 adds OpenSSL to it,
+phase 16 removes BoringSSL, and phase 17 adds the FIPS module.
 
-| Phase | Scope                                             | Touches                                                                                                                                                                                                                                                                                      | Depends on    |
-| ----- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| 1     | Update Go to 1.27.5                               | `core/Dockerfile`, `core/go.mod`, `x/go/go.mod`, `alamos/go/go.mod`, `arc/go/go.mod`, `cesium/go.mod`, `freighter/go/go.mod`, `freighter/integration/go.mod`, `freighter/integration/Dockerfile`, `infra/agent-runner/provision.sh`, `x/go/exports/testdata`, `gorp/go.mod`, `oracle/go.mod` | -             |
-| 2     | Encrypt stored password hashes                    | `core/pkg/service/auth/password`, `core/pkg/service/secret`, `core/pkg/service/layer.go`                                                                                                                                                                                                     | -             |
-| 3     | Store passwords with PBKDF2 in both modes         | `core/pkg/service/auth/password`, `site/docs/src/docs/reference/enterprise`                                                                                                                                                                                                                  | 2             |
-| 4     | Recover from a lost secrets key                   | `core/cmd/start`, `core/pkg/service/secret`, `core/pkg/service/auth/password`                                                                                                                                                                                                                | 2             |
-| 5     | Bind license keys with a PBKDF2 fingerprint       | `core/pkg/service/license`, `site/portal/src`                                                                                                                                                                                                                                                | -             |
-| 6     | Tell an unset `--fips` from `false`               | `core/cmd/start`, `core/cmd/service`                                                                                                                                                                                                                                                         | -             |
-| 7     | Warn about what FIPS mode will refuse             | `core/cmd/start`, `core/pkg/security`, `core/pkg/service`                                                                                                                                                                                                                                    | 3, 5, 6       |
-| 8     | Sign releases with Ed25519 as well                | `.github/workflows/build.synnax.yaml`, `.github/workflows/release.yaml`, `.github/actions/publish-updater-manifest`, `core/pkg/release`, `docs/tech/rfc/0125-hybrid-release-signatures.md`                                                                                                   | -             |
-| 9     | Build the Core with the validated Go module       | `core/main.go`, `core/docker-build.sh`, `.github/workflows`                                                                                                                                                                                                                                  | 1             |
-| 10    | Limit TLS 1.3 suites with a build overlay         | `core/pkg/security`, `core/docker-build.sh`, `.github/workflows`                                                                                                                                                                                                                             | 9             |
-| 11    | Start the Core in FIPS mode on Linux and macOS    | `core/cmd/start`, `core/cmd/service`, `core/pkg/service/license`, `core/pkg/release`                                                                                                                                                                                                         | 3, 5, 7, 8, 9 |
-| 12    | Start the Core in FIPS mode on Windows            | `core/cmd/start`, `core/cmd/start_windows.go`, `core/cmd/service`                                                                                                                                                                                                                            | 11            |
-| 13    | Run the crypto specs in FIPS mode                 | `.github/workflows/test.go.yaml`, `core/pkg/security`, `core/pkg/server`, `.golangci.yaml`                                                                                                                                                                                                   | 10, 11        |
-| 14    | Move gRPC, curl, and cpp-httplib to OpenSSL       | `MODULE.bazel`, `.bazelrc`, `patches`, `freighter/cpp`, `vendor/registry/modules/cpp-httplib`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                                                                                               | -             |
-| 15    | Move open62541 in the Driver to OpenSSL           | `vendor/open62541`, `x/cpp/x509`, `MODULE.bazel`                                                                                                                                                                                                                                             | 14            |
-| 16    | Remove BoringSSL and Mbed TLS from the Driver     | `MODULE.bazel`, `.bazelrc`, `patches`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                                                                                                                                                       | 14, 15        |
-| 17    | Build and ship the OpenSSL FIPS module            | `MODULE.bazel`, `.github/workflows/build.synnax.yaml`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                                                                                                                                       | 16            |
-| 18    | Start the Driver in FIPS mode                     | `driver/cmd`, `driver/daemon`, `freighter/cpp/grpc`                                                                                                                                                                                                                                          | 7, 17         |
-| 19    | Run the embedded Driver in FIPS mode              | `core/pkg/driver`                                                                                                                                                                                                                                                                            | 11, 18        |
-| 20    | Use the module of Red Hat Enterprise Linux 9      | `driver/cmd`, `driver/daemon`                                                                                                                                                                                                                                                                | 18            |
-| 21    | Refuse old OPC UA policies and MD5 in FIPS mode   | `driver/opcua`, `driver/http`                                                                                                                                                                                                                                                                | 18            |
-| 22    | Report the FIPS state of the Core and the Driver  | `core/pkg/api/connectivity`, `schemas/synnax/rack.oracle`, `driver/rack`                                                                                                                                                                                                                     | 19, 20, 21    |
-| 23    | Turn on FIPS mode from the operating system       | `core/cmd/start`                                                                                                                                                                                                                                                                             | 7, 12, 22     |
-| 24    | Document FIPS mode                                | `site/docs/src/docs/reference/enterprise`                                                                                                                                                                                                                                                    | 22, 23        |
-| 25    | Refuse X25519 alone, ChaCha20, and short RSA keys | `core/pkg/security`, `freighter/cpp/grpc`                                                                                                                                                                                                                                                    | 7, 10         |
-| 26    | Refuse old hashes and license keys in both modes  | `core/pkg/service/auth/password`, `core/pkg/service/license`                                                                                                                                                                                                                                 | 3, 5          |
-| 27    | Build the Console with the AWS-LC FIPS module     | `console/src-tauri/Cargo.toml`, `.github/workflows/build.tauri.yaml`                                                                                                                                                                                                                         | -             |
-| 28    | Move the Console's WebCrypto uses to Rust         | `console/src-tauri/src`, `console/src/platform/core`                                                                                                                                                                                                                                         | 27            |
-| 29    | Remove the Console's other unvalidated crypto     | `console/src-tauri/src/keychain.rs`, `console/src-tauri/src/release.rs`, `console/src-tauri/Cargo.toml`                                                                                                                                                                                      | 8, 27         |
-| 30    | Send all Console traffic through the TLS proxy    | `console/src-tauri/src/tls_proxy.rs`, `console/src/session/core`, `console/src/platform/core`, `console/src/platform/shell`, `console/src/feature/auth`, `console/src/app/analytics`                                                                                                         | 22, 28, 29    |
+| Phase | Scope                                                        | Touches                                                                                                                                                                                                                                                                                      | Depends on    |
+| ----- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| 1     | Update Go to 1.27.5                                          | `core/Dockerfile`, `core/go.mod`, `x/go/go.mod`, `alamos/go/go.mod`, `arc/go/go.mod`, `cesium/go.mod`, `freighter/go/go.mod`, `freighter/integration/go.mod`, `freighter/integration/Dockerfile`, `infra/agent-runner/provision.sh`, `x/go/exports/testdata`, `gorp/go.mod`, `oracle/go.mod` | -             |
+| 2     | Encrypt stored password hashes                               | `core/pkg/service/auth/password`, `core/pkg/service/secret`, `core/pkg/service/layer.go`                                                                                                                                                                                                     | -             |
+| 3     | Store passwords with PBKDF2 in both modes                    | `core/pkg/service/auth/password`, `site/docs/src/docs/reference/enterprise`                                                                                                                                                                                                                  | 2             |
+| 4     | Recover from a lost secrets key                              | `core/cmd/start`, `core/pkg/service/secret`, `core/pkg/service/auth/password`                                                                                                                                                                                                                | 2             |
+| 5     | Bind license keys with a PBKDF2 fingerprint                  | `core/pkg/service/license`, `site/portal/src`                                                                                                                                                                                                                                                | -             |
+| 6     | Tell an unset `--fips` from `false`                          | `core/cmd/start`, `core/cmd/service`                                                                                                                                                                                                                                                         | -             |
+| 7     | Warn about what FIPS mode will refuse                        | `core/cmd/start`, `core/pkg/security`, `core/pkg/service`                                                                                                                                                                                                                                    | 3, 5, 6       |
+| 8     | Sign releases with Ed25519 as well                           | `.github/workflows/build.synnax.yaml`, `.github/workflows/release.yaml`, `.github/actions/publish-updater-manifest`, `core/pkg/release`, `docs/tech/rfc/0125-hybrid-release-signatures.md`                                                                                                   | -             |
+| 9     | Build the Core with the validated Go module                  | `core/main.go`, `core/docker-build.sh`, `.github/workflows`                                                                                                                                                                                                                                  | 1             |
+| 10    | Limit TLS 1.3 suites with a build overlay                    | `core/pkg/security`, `core/docker-build.sh`, `.github/workflows`                                                                                                                                                                                                                             | 9             |
+| 11    | Start the Core in FIPS mode on Linux and macOS               | `core/cmd/start`, `core/cmd/service`, `core/pkg/service/license`, `core/pkg/release`                                                                                                                                                                                                         | 3, 5, 7, 8, 9 |
+| 12    | Start the Core in FIPS mode on Windows                       | `core/cmd/start`, `core/cmd/start_windows.go`, `core/cmd/service`                                                                                                                                                                                                                            | 11            |
+| 13    | Run the crypto specs in FIPS mode                            | `.github/workflows/test.go.yaml`, `core/pkg/security`, `core/pkg/server`, `.golangci.yaml`                                                                                                                                                                                                   | 10, 11        |
+| 14    | Move gRPC, curl, and cpp-httplib to OpenSSL                  | `MODULE.bazel`, `.bazelrc`, `patches`, `freighter/cpp`, `vendor/registry/modules/cpp-httplib`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                                                                                               | -             |
+| 15    | Move open62541 in the Driver to OpenSSL, and remove Mbed TLS | `vendor/open62541`, `x/cpp/x509`, `MODULE.bazel`, `.bazelrc`                                                                                                                                                                                                                                 | 14            |
+| 16    | Remove BoringSSL from the Driver                             | `MODULE.bazel`, `.bazelrc`, `patches`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                                                                                                                                                       | 14, 15        |
+| 17    | Build and ship the OpenSSL FIPS module                       | `MODULE.bazel`, `vendor/openssl_fips.bzl`, `driver/fips`, `x/cpp/process`, `.github/workflows/build.openssl-fips.yaml`, `.github/workflows/release.openssl-fips.yaml`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                       | 16            |
+| 18    | Start the Driver in FIPS mode                                | `driver/fips`, `driver/cmd`, `driver/daemon`, `freighter/cpp/grpc`                                                                                                                                                                                                                           | 7, 17         |
+| 19    | Run the embedded Driver in FIPS mode                         | `core/pkg/driver`                                                                                                                                                                                                                                                                            | 11, 18        |
+| 20    | Use the module of Red Hat Enterprise Linux 9                 | `driver/cmd`, `driver/daemon`                                                                                                                                                                                                                                                                | 18            |
+| 21    | Refuse old OPC UA policies and MD5 in FIPS mode              | `driver/opcua`, `driver/http`                                                                                                                                                                                                                                                                | 18            |
+| 22    | Report the FIPS state of the Core and the Driver             | `core/pkg/api/connectivity`, `schemas/synnax/rack.oracle`, `driver/rack`                                                                                                                                                                                                                     | 19, 20, 21    |
+| 23    | Turn on FIPS mode from the operating system                  | `core/cmd/start`                                                                                                                                                                                                                                                                             | 7, 12, 22     |
+| 24    | Document FIPS mode                                           | `site/docs/src/docs/reference/enterprise`                                                                                                                                                                                                                                                    | 22, 23        |
+| 25    | Refuse X25519 alone, ChaCha20, and short RSA keys            | `core/pkg/security`, `freighter/cpp/grpc`                                                                                                                                                                                                                                                    | 7, 10         |
+| 26    | Refuse old hashes and license keys in both modes             | `core/pkg/service/auth/password`, `core/pkg/service/license`                                                                                                                                                                                                                                 | 3, 5          |
+| 27    | Build the Console with the OpenSSL FIPS module               | `console/src-tauri/Cargo.toml`, `console/src-tauri/build.rs`, `console/src-tauri/src/tls_proxy.rs`, `console/src-tauri/src/release`, `console/src-tauri/tauri.conf.json`, `.github/workflows/build.synnax.yaml`, `.github/workflows/build.tauri.yaml`, `.github/workflows/ci.yaml`           | 17            |
+| 28    | Move the Console's WebCrypto uses to Rust                    | `console/src-tauri/src`, `console/src/platform/core`                                                                                                                                                                                                                                         | 27            |
+| 29    | Remove the Console's other unvalidated crypto                | `console/src-tauri/src/keychain.rs`, `console/src-tauri/src/release.rs`, `console/src-tauri/Cargo.toml`                                                                                                                                                                                      | 8, 27         |
+| 30    | Send all Console traffic through the TLS proxy               | `console/src-tauri/src/tls_proxy.rs`, `console/src/session/core`, `console/src/platform/core`, `console/src/platform/shell`, `console/src/feature/auth`, `console/src/app/analytics`                                                                                                         | 22, 28, 29    |

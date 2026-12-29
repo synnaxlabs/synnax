@@ -22,7 +22,6 @@ const paramsZ = z.object({
   host: z.string(),
   port: z.union([z.number(), z.string()]),
   username: z.string().default(""),
-  password: z.string().default(""),
   secure: z.boolean().default(false),
 });
 

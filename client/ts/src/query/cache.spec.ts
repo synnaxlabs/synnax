@@ -521,7 +521,7 @@ describe("Cache", () => {
       const cache = makeEngine();
       const table = cache.createTable<string, Doc>({ name: "docs", fetch });
       const retrieved = table.retrieve(["k1"]);
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      await expect.poll(() => fetch).toHaveBeenCalledTimes(1);
       name = "fresh";
       await cache.ensureStreaming();
       release();

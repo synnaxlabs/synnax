@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { group } from "@/group";
+import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
@@ -63,8 +64,6 @@ export interface LineZ extends LineZSchema {}
 export const lineZ: LineZ = lineZSchema;
 export interface Line extends z.infer<typeof lineZ> {}
 const readChannelsZSchema = z.object({
-  /** index is the index channel of the message's fields. */
-  index: channel.keyZ.default(0),
   /**
    * channels maps the pointer of each JSON field, and the key of each other field, to
    * the channel that holds it.
@@ -120,6 +119,7 @@ export type Where = {
   rack?: filter.Set<typeof rack.keyZ>;
   groups?: group.Key[];
   grouped?: boolean;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -133,6 +133,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     groups: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the ports in a group, or in no group when false. */
     grouped: z.boolean().optional(),
+    /** projects matches the ports in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -194,6 +196,8 @@ const portZSchema = z.object({
   status: statusZ.optional(),
   /** group is the group the port sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
+  /** project is the project that holds the port. Absent when the port is global. */
+  project: zod.nullToUndefined(project.keyZ),
 });
 type PortZSchema = typeof portZSchema;
 export interface PortZ extends PortZSchema {}

@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
@@ -109,7 +110,7 @@ var _ = Describe("Format String Analyzer Diagnostics", func() {
 	expectSuccess := func(specCtx SpecContext, code string) {
 		GinkgoHelper()
 		diags := analyze(specCtx, code)
-		Expect(diags.Ok()).To(BeTrue(), diags.String())
+		Expect(diags).To(HaveNoDiagnostics())
 	}
 
 	wrap := func(body string) string {
@@ -149,7 +150,7 @@ trig -> f()`
 
 	Describe("Placeholder expression parse errors (parser.ParseExpression)", func() {
 		DescribeTable(
-			"rejects unparseable placeholder bodies",
+			"rejects unparsable placeholder bodies",
 			func(specCtx SpecContext, body, errSubstr string) {
 				d := expectError(specCtx, wrap(`    log = `+body), errSubstr)
 				Expect(d.Code).To(Equal(codes.InvalidStringLiteral.Code))
@@ -317,7 +318,7 @@ trig -> f()`
 		ast := MustSucceed(parser.Parse(code))
 		ctx := acontext.NewRoot(specCtx, ast, fmtResolver())
 		analyzer.AnalyzeProgram(ctx)
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		Expect(ctx.FmtStrings).To(HaveLen(1))
 		var starts [][2]int
 		for _, segments := range ctx.FmtStrings {
@@ -404,50 +405,17 @@ trig -> f()`
 	})
 
 	Describe("Multiple ':' in placeholder (last ':' is the spec separator)", func() {
-		It(
-			"treats the rightmost ':' in `{x:y:d}` as the spec separator (i32)",
-			func(specCtx SpecContext) {
-				expectSuccess(specCtx, wrap(`    x i32 := 10
-    y i32 := 3
-    log = `+`f"{x:y:d}"`))
-			},
-		)
-
-		It(
-			"treats the rightmost ':' in `{x:y:.2f}` as the spec separator (f64)",
-			func(specCtx SpecContext) {
-				expectSuccess(specCtx, wrap(`    x f64 := 1.0
-    y f64 := 0.5
-    log = `+`f"{x:y:.2f}"`))
-			},
-		)
-
-		It(
-			"treats the rightmost ':' in three-':' bodies as the spec separator",
-			func(specCtx SpecContext) {
-				expectSuccess(specCtx, wrap(`    a i32 := 7
-    b i32 := 3
-    c i32 := 2
-    log = `+`f"{a:b:c:d}"`))
-			},
-		)
-
-		It(
-			"rejects when the rightmost ':' produces an invalid spec, regardless of earlier ':'",
-			func(specCtx SpecContext) {
+		DescribeTable(
+			"Should reject the expression before the rightmost ':'",
+			func(specCtx SpecContext, placeholder string) {
 				expectError(specCtx, wrap(`    x i32 := 10
     y i32 := 3
-    log = `+`f"{x:y:z}"`), "invalid format spec")
+    z i32 := 2
+    log = f"`+placeholder+`"`), "invalid placeholder expression")
 			},
-		)
-
-		It(
-			"rejects when the rightmost ':' splits a spec invalid for the resulting expression type",
-			func(specCtx SpecContext) {
-				expectError(specCtx, wrap(`    x i32 := 10
-    y i32 := 3
-    log = `+`f"{x:y:f}"`), "invalid format spec")
-			},
+			Entry("a valid spec", "{x:y:d}"),
+			Entry("three ':'", "{x:y:z:d}"),
+			Entry("an invalid spec", "{x:y:z}"),
 		)
 
 		It(
@@ -457,6 +425,20 @@ trig -> f()`
     y i32 := 3
     log = `+`f"{x:y}"`), `invalid format spec "y"`)
 			},
+		)
+	})
+
+	Describe("Trailing input in a placeholder", func() {
+		DescribeTable(
+			"Should reject an expression with input after it",
+			func(specCtx SpecContext, placeholder string) {
+				expectError(specCtx, wrap(`    x i32 := 10
+    y i32 := 3
+    log = f"`+placeholder+`"`), "invalid placeholder expression")
+			},
+			Entry("a second name", "{x y}"),
+			Entry("a comma", "{x, y}"),
+			Entry("a close paren", "{x)}"),
 		)
 	})
 

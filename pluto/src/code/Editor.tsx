@@ -95,6 +95,16 @@ export interface EditorHandle {
   setValue: (next: string) => void;
 }
 
+/** A span of the document that the language server gives a semantic type. */
+export interface SemanticToken {
+  /** The type from the legend of the language server, such as "channel". */
+  type: string;
+  /** The text of the document that the token covers. */
+  text: string;
+  /** The offset in the document of the first character of the token. */
+  offset: number;
+}
+
 interface UseProps {
   initialValue?: string;
   onValueChange?: (value: string) => void;
@@ -124,6 +134,13 @@ interface UseProps {
   /** autoFocus places the cursor in the editor once it is created. Read when the editor
    * is created. */
   autoFocus?: boolean;
+  /**
+   * Called with the semantic tokens of the document, and the text they cover, when the
+   * editor opens, when a language server registers, and each time the server says that
+   * its tokens changed. A change of text alone gives no call: the server says that its
+   * tokens changed once it has analyzed the new text.
+   */
+  onSemanticTokensChange?: (tokens: SemanticToken[], text: string) => void;
 }
 
 const PLACEHOLDER_RANGE: Monaco.IRange = {
@@ -176,37 +193,6 @@ const focusNextFrame: EditorExtension = (editor) => {
   const frame = requestAnimationFrame(() => editor.focus());
   return { dispose: () => cancelAnimationFrame(frame) };
 };
-
-// The text of the source and code that Monaco's hover gives a marker's row.
-const hoverDetail = ({ source = "", code }: Monaco.editor.IMarker): string | null => {
-  if (code == null) return null;
-  return typeof code === "string" ? `${source}(${code})` : `${source}${code.value}`;
-};
-
-// Monaco's hover gives a marker row no severity, only the text of its source and code.
-// A row with no code counts as an error. The most severe row colors every row.
-const tagHoverSeverity =
-  (mon: Pick<typeof Monaco, "editor" | "MarkerSeverity">): EditorExtension =>
-  (editor) => {
-    const widgets = editor.getDomNode()?.querySelector(".overflowingContentWidgets");
-    if (widgets == null) throw new Error("monaco hover container not found");
-    const tag = () => {
-      const model = editor.getModel();
-      const rows = widgets.querySelectorAll<HTMLElement>(".marker.hover-contents");
-      if (model == null || rows.length === 0) return;
-      const markers = mon.editor.getModelMarkers({ resource: model.uri });
-      const severities = Array.from(rows, (row) => {
-        const detail = row.children[1]?.textContent;
-        const marker = markers.find((m) => hoverDetail(m) === detail);
-        return marker?.severity ?? mon.MarkerSeverity.Error;
-      });
-      const severity = mon.MarkerSeverity[Math.max(...severities)].toLowerCase();
-      rows.forEach((row) => (row.dataset.severity = severity));
-    };
-    const observer = new MutationObserver(tag);
-    observer.observe(widgets, { childList: true, subtree: true });
-    return { dispose: () => observer.disconnect() };
-  };
 
 interface UseReturn {
   containerRef: RefObject<HTMLDivElement | null>;
@@ -325,27 +311,26 @@ const useRenameAvailable = (
         setRenameable(false);
         return;
       }
-      void (async () => {
-        try {
-          const features = await featuresPromise;
-          if (ctrl.signal.aborted) return;
-          if (features == null) return setRenameable(false);
-          const available = await checkRenameAvailable(
-            monaco,
-            features,
-            model,
-            position,
-            ctrl.signal,
-          );
-          if (!ctrl.signal.aborted) setRenameable(available);
-        } catch (err) {
-          // An abandoned check cancels its provider token, so only a live failure
-          // is worth reporting.
-          if (ctrl.signal.aborted) return;
-          setRenameable(false);
-          console.error("failed to check rename availability", err);
-        }
-      })();
+      const check = async (): Promise<void> => {
+        const features = await featuresPromise;
+        if (ctrl.signal.aborted) return;
+        if (features == null) return setRenameable(false);
+        const available = await checkRenameAvailable(
+          monaco,
+          features,
+          model,
+          position,
+          ctrl.signal,
+        );
+        if (!ctrl.signal.aborted) setRenameable(available);
+      };
+      check().catch((err: unknown) => {
+        // An abandoned check cancels its provider token, so only a live failure is
+        // worth reporting.
+        if (ctrl.signal.aborted) return;
+        setRenameable(false);
+        console.error("failed to check rename availability", err);
+      });
     };
     const debounced = scheduler.debounce(run, RENAME_CHECK_DEBOUNCE);
     const cursorDispose = editor.onDidChangeCursorPosition(debounced);
@@ -357,6 +342,135 @@ const useRenameAvailable = (
     };
   }, [editor, monaco]);
   return renameable;
+};
+
+const SEMANTIC_TOKENS_DEBOUNCE = TimeSpan.milliseconds(250);
+
+// Each token is five numbers: the line from the last token, the start from the last
+// token on the same line, the length, the type in the legend, and the modifiers.
+const decodeSemanticTokens = (
+  model: Monaco.editor.ITextModel,
+  data: Uint32Array,
+  types: string[],
+): SemanticToken[] => {
+  const tokens: SemanticToken[] = [];
+  let line = 0;
+  let start = 0;
+  for (let i = 0; i + 4 < data.length; i += 5) {
+    const deltaLine = data[i];
+    line += deltaLine;
+    start = deltaLine === 0 ? start + data[i + 1] : data[i + 1];
+    const type = types[data[i + 3]];
+    if (type == null) continue;
+    const range = {
+      startLineNumber: line + 1,
+      startColumn: start + 1,
+      endLineNumber: line + 1,
+      endColumn: start + 1 + data[i + 2],
+    };
+    const text = model.getValueInRange(range);
+    const offset = model.getOffsetAt({ lineNumber: line + 1, column: start + 1 });
+    tokens.push({ type, text, offset });
+  }
+  return tokens;
+};
+
+const readSemanticTokens = async (
+  monaco: typeof Monaco,
+  features: ILanguageFeaturesService,
+  model: Monaco.editor.ITextModel,
+  signal: AbortSignal,
+): Promise<SemanticToken[] | null> => {
+  const [provider] = features.documentSemanticTokensProvider.ordered(model);
+  if (provider == null) return null;
+  const tokenSource = new monaco.CancellationTokenSource();
+  signal.addEventListener("abort", () => tokenSource.cancel(), { once: true });
+  try {
+    const result = await provider.provideDocumentSemanticTokens(
+      model,
+      null,
+      tokenSource.token,
+    );
+    if (result == null) return null;
+    provider.releaseDocumentSemanticTokens(result.resultId);
+    if (signal.aborted || !("data" in result)) return null;
+    return decodeSemanticTokens(model, result.data, provider.getLegend().tokenTypes);
+  } finally {
+    tokenSource.dispose();
+  }
+};
+
+// A read of a document that the user moves on from cancels its provider token, so only
+// a live failure is worth reporting.
+const reportSemanticTokens = async (
+  featuresPromise: Promise<ILanguageFeaturesService | null>,
+  monaco: typeof Monaco,
+  model: Monaco.editor.ITextModel,
+  signal: AbortSignal,
+  onChange: RefObject<((tokens: SemanticToken[], text: string) => void) | undefined>,
+): Promise<void> => {
+  try {
+    const features = await featuresPromise;
+    if (features == null || signal.aborted) return;
+    const text = model.getValue();
+    const tokens = await readSemanticTokens(monaco, features, model, signal);
+    if (tokens == null || signal.aborted || model.getValue() !== text) return;
+    onChange.current?.(tokens, text);
+  } catch (err) {
+    if (!signal.aborted) console.error("failed to read semantic tokens", err);
+  }
+};
+
+// useSemanticTokens reads no tokens on a change of text. A server can lex the new text
+// but type its tokens from the last analysis, and it says the tokens changed only once
+// it has analyzed the latest text.
+const useSemanticTokens = (
+  editor: Monaco.editor.IStandaloneCodeEditor | null,
+  monaco: typeof Monaco | null,
+  onChange: RefObject<((tokens: SemanticToken[], text: string) => void) | undefined>,
+  enabled: boolean,
+): void => {
+  useEffect(() => {
+    if (!enabled || editor == null || monaco == null) return;
+    const featuresPromise = resolveLanguageFeatures();
+    let abort: AbortController | null = null;
+    const run = () => {
+      abort?.abort();
+      const ctrl = new AbortController();
+      abort = ctrl;
+      const model = editor.getModel();
+      if (model == null) return;
+      void reportSemanticTokens(featuresPromise, monaco, model, ctrl.signal, onChange);
+    };
+    const debounced = scheduler.debounce(run, SEMANTIC_TOKENS_DEBOUNCE);
+    let disposed = false;
+    let registryDispose: Monaco.IDisposable | null = null;
+    let providerDisposes: Monaco.IDisposable[] = [];
+    const watchProviders = (features: ILanguageFeaturesService): void => {
+      providerDisposes.forEach((d) => d.dispose());
+      const model = editor.getModel();
+      if (model == null) return;
+      providerDisposes = features.documentSemanticTokensProvider
+        .ordered(model)
+        .flatMap((provider) => provider.onDidChange?.(run) ?? []);
+    };
+    void featuresPromise.then((features) => {
+      if (features == null || disposed) return;
+      watchProviders(features);
+      registryDispose = features.documentSemanticTokensProvider.onDidChange(() => {
+        watchProviders(features);
+        debounced();
+      });
+    });
+    run();
+    return () => {
+      disposed = true;
+      debounced.cancel();
+      abort?.abort();
+      registryDispose?.dispose();
+      providerDisposes.forEach((d) => d.dispose());
+    };
+  }, [editor, monaco, enabled]);
 };
 
 const use = ({
@@ -373,6 +487,7 @@ const use = ({
   extensions,
   placeholder,
   autoFocus = false,
+  onSemanticTokensChange,
 }: UseProps): UseReturn => {
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -390,6 +505,13 @@ const use = ({
     null,
   );
   const cursorRenameable = useRenameAvailable(editor, monaco);
+  const onSemanticTokensChangeRef = useSyncedRef(onSemanticTokensChange);
+  useSemanticTokens(
+    editor,
+    monaco,
+    onSemanticTokensChangeRef,
+    onSemanticTokensChange != null,
+  );
 
   const [customURI] = useState(() =>
     createCustomURI(isBlock, isModule, stored, resource),
@@ -431,7 +553,7 @@ const use = ({
       }),
     );
 
-    const builtins: EditorExtension[] = [tagHoverSeverity(monaco)];
+    const builtins: EditorExtension[] = [];
     if (placeholderRef.current != null)
       builtins.push(renderPlaceholder(placeholderRef.current, monaco));
     if (autoFocusRef.current) builtins.push(focusNextFrame);
@@ -506,6 +628,7 @@ const EditorInternal = ({
   extensions,
   placeholder,
   autoFocus,
+  onSemanticTokensChange,
   background = 1,
   extraMenuItems,
   ...rest
@@ -525,6 +648,7 @@ const EditorInternal = ({
     extensions,
     placeholder,
     autoFocus,
+    onSemanticTokensChange,
   });
   useImperativeHandle(ref, () => handle, [handle]);
   const dropProps = useDropChannels(editorRef);

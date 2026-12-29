@@ -27,15 +27,12 @@ TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
 EXT=""
 case "$TRIPLE" in *windows*) EXT=".exe" ;; esac
 
-TAGS=""
-if [ -f "$CORE_DIR/pkg/driver/assets/driver$EXT" ]; then
-    TAGS="driver"
-else
+if [ ! -f "$CORE_DIR/pkg/driver/assets/driver$EXT" ]; then
     echo "No Driver binary in core/pkg/driver/assets: building a Core without a Driver."
 fi
 
 mkdir -p "$BINARIES_DIR"
 OUT="$BINARIES_DIR/synnax-core-$TRIPLE$EXT"
 echo "Building the Core sidecar..."
-(cd "$CORE_DIR" && go build -tags "$TAGS" -o "$OUT" .)
+(cd "$CORE_DIR" && ./go.sh build -o "$OUT" .)
 echo "✓ Core sidecar installed to $OUT"

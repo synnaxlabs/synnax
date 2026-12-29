@@ -7,8 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import dataclasses
-import socket
 
 import synnax as sy
 from framework import cores, drivers
@@ -35,17 +33,22 @@ sequence main() {{
 {START} => main()
 """
 
+READY = "core_restart_ready"
+READY_ECHO = "core_restart_ready_echo"
+COMMAND = "core_restart_command"
+ECHO = "core_restart_echo"
+
+ECHO_SOURCE = f"""
+{READY} -> {READY_ECHO}
+{COMMAND} -> {ECHO}
+"""
+
 HIGH = 1.0
 LOW = 0.0
 CORE_UP_TIMEOUT = 60 * sy.TimeSpan.SECOND
 STATUS_TIMEOUT = 30 * sy.TimeSpan.SECOND
 VENT_TIMEOUT = 30 * sy.TimeSpan.SECOND
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("localhost", 0))
-        return int(s.getsockname()[1])
+ECHO_TIMEOUT = 10 * sy.TimeSpan.SECOND
 
 
 class CoreRestart(TestCase):
@@ -56,6 +59,12 @@ class CoreRestart(TestCase):
     The test runs a Core and a Driver of its own, so the shared Core is never
     restarted."""
 
+    _specs = (
+        (START, sy.DataType.UINT8),
+        (PRESSURE, sy.DataType.FLOAT64),
+        (HELD, sy.DataType.UINT8),
+        (VENTED, sy.DataType.UINT8),
+    )
     _core: cores.Process | None = None
     _driver: drivers.Process | None = None
 
@@ -65,22 +74,12 @@ class CoreRestart(TestCase):
         if core_binary is None or driver_binary is None:
             self.skip("needs --core-binary and --driver-binary")
         self.set_manual_timeout(240)
-        connection = dataclasses.replace(
-            self.synnax_connection,
-            server_address="localhost",
-            port=_free_port(),
-            secure=False,
-            ca_cert=None,
-        )
-        self._core = cores.Process(
+        self._core = cores.start_isolated(
             binary=core_binary,
-            core=cores.Core(
-                connection=connection, log_path=self.results_dir / "core.log"
-            ),
-            persisted=True,
-            driver_disabled=True,
+            login=self.synnax_connection,
+            log_path=self.results_dir / "core.log",
         )
-        self._core.wait_ready()
+        connection = self._core.core.connection
         self._driver = drivers.Process(
             binary=driver_binary,
             connection=connection,
@@ -88,15 +87,7 @@ class CoreRestart(TestCase):
         )
         self._scratch = connection.create_client()
         self._rack = self._wait_for_driver(since=sy.Timestamp(0))
-        create_virtual_channels(
-            self._scratch,
-            [
-                (START, sy.DataType.UINT8),
-                (PRESSURE, sy.DataType.FLOAT64),
-                (HELD, sy.DataType.UINT8),
-                (VENTED, sy.DataType.UINT8),
-            ],
-        )
+        create_virtual_channels(self._scratch, list(self._specs))
 
     def _wait_for_driver(self, since: sy.Timestamp) -> sy.Rack:
         """Return the rack of the standalone Driver once it reports itself running
@@ -153,14 +144,30 @@ class CoreRestart(TestCase):
         if sy.poll(running, timeout=STATUS_TIMEOUT, interval=0.1) is None:
             self.fail("the Arc task did not start")
 
-    def run(self) -> None:
-        assert self._core is not None
+    def _start_arc(self, name: str, source: str) -> sy.task.Task:
         arc = self._scratch.arcs.create(
-            name="core_restart", text=sy.Text(raw=ARC_SOURCE), mode="text"
+            name=name, text=sy.Text(raw=source), mode="text"
         )
         task = self._scratch.arcs.update_task(arc.key, rack=self._rack.key)
         assert task is not None
         self._start(task)
+        return task
+
+    def _restart_core(self) -> sy.Timestamp:
+        """Restart the Core and wait for the Driver to reconnect. Return the time
+        before the Core stopped."""
+        assert self._core is not None
+        self.log("Restarting the Core")
+        stopped = sy.Timestamp.now()
+        self._core.restart()
+        restarted = sy.Timestamp.now()
+        self._scratch = self._core.core.connection.create_client()
+        self._wait_for_driver(since=restarted)
+        self.log("The Driver reconnected")
+        return stopped
+
+    def run(self) -> None:
+        task = self._start_arc("core_restart", ARC_SOURCE)
 
         self.log("Entering the hold stage with the pressure high")
         with self._scratch.open_streamer([HELD, VENTED]) as streamer:
@@ -175,13 +182,7 @@ class CoreRestart(TestCase):
                 w.write({START: 1})
                 self._read_until(streamer, HELD, STATUS_TIMEOUT)
 
-        self.log("Restarting the Core")
-        stopped = sy.Timestamp.now()
-        self._core.restart()
-        restarted = sy.Timestamp.now()
-        self._scratch = self._core.core.connection.create_client()
-        self._wait_for_driver(since=restarted)
-        self.log("The Driver reconnected")
+        stopped = self._restart_core()
         self._expect_running(task.key, since=stopped)
 
         self.log("Dropping the pressure, which only the hold stage reads")
@@ -230,3 +231,50 @@ class CoreRestart(TestCase):
                     cores.stop([self._core])
         finally:
             super().teardown()
+
+
+class CoreRestartCommands(CoreRestart):
+    """A running Arc under a standalone Driver acts on each command of a virtual
+    channel after its Core restarted, the first one included (SY-8221)."""
+
+    _specs = (
+        (READY, sy.DataType.UINT8),
+        (READY_ECHO, sy.DataType.UINT8),
+        (COMMAND, sy.DataType.INT64),
+        (ECHO, sy.DataType.INT64),
+    )
+
+    def run(self) -> None:
+        task = self._start_arc("core_restart_commands", ECHO_SOURCE)
+        self._expect_echoes(list(range(1, 11)), "before the restart")
+        stopped = self._restart_core()
+        self._expect_running(task.key, since=stopped)
+        self._expect_echoes(list(range(101, 111)), "after the restart")
+
+    def _expect_echoes(self, commands: list[int], when: str) -> None:
+        """Fail unless the Arc copies each of commands, written by one new writer, in
+        order. The commands wait until the Arc copies a value of READY, so that it
+        reads from the Core."""
+        with self._scratch.open_streamer([READY_ECHO, ECHO]) as streamer:
+            with self._scratch.open_writer(
+                start=sy.Timestamp.now(), channels=[READY, COMMAND]
+            ) as w:
+                timer = sy.Timer()
+                while True:
+                    w.write({READY: 1})
+                    frame = streamer.read(timeout=0.2)
+                    if frame is not None and READY_ECHO in frame:
+                        break
+                    if timer.elapsed() > STATUS_TIMEOUT:
+                        self.fail(f"the Arc read nothing from the Core {when}")
+                for command in commands:
+                    w.write({COMMAND: command})
+                echoes: list[int] = []
+                timer = sy.Timer()
+                while len(echoes) < len(commands) and timer.elapsed() < ECHO_TIMEOUT:
+                    frame = streamer.read(timeout=0.2)
+                    if frame is not None and ECHO in frame:
+                        echoes += frame[ECHO].to_numpy().tolist()
+        self.log(f"The Arc copied {echoes} {when}")
+        if echoes != commands:
+            self.fail(f"the Arc copied {echoes} of the commands {commands} {when}")

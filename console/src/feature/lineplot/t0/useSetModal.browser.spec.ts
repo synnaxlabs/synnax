@@ -14,8 +14,9 @@ import { describe, expect, it } from "vitest";
 import { T0 } from "@/feature/lineplot/t0";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 
-const RANGE = new TimeRange(TimeStamp.seconds(100), TimeStamp.seconds(200));
-const VALUE = Number(RANGE.start.add(TimeSpan.seconds(5)).valueOf());
+const START = new TimeStamp(1_734_567_890_123_456_789n);
+const RANGE = new TimeRange(START, START.add(TimeSpan.seconds(10)));
+const VALUE = START.add(TimeSpan.seconds(5));
 
 const openSetT0 = async () => {
   const handle = await renderModalOpener(T0.useSetModal, [
@@ -29,12 +30,22 @@ describe("T0.useSetModal", () => {
   it("should return the T0 on save", async () => {
     const { result } = await openSetT0();
     fireEvent.click(findButton("Save"));
-    await expect(result()).resolves.toBe(VALUE);
+    expect((await result())?.valueOf()).toBe(VALUE.valueOf());
   });
 
   it("should return nothing on cancel", async () => {
     const { result } = await openSetT0();
     fireEvent.click(findButton("Cancel"));
     await expect(result()).resolves.toBeNull();
+  });
+
+  it("should keep the nanoseconds of the T0 the user picks", async () => {
+    const { result } = await openSetT0();
+    const trigger = document.querySelector(".lyra-time-editor__trigger");
+    if (trigger == null) throw new Error("no time editor trigger");
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByText("Parent start"));
+    fireEvent.click(findButton("Save"));
+    expect((await result())?.valueOf()).toBe(START.valueOf());
   });
 });

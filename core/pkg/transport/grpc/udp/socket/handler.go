@@ -19,8 +19,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/udp/socket/pb"
 	socketpb "github.com/synnaxlabs/synnax/pkg/service/udp/socket/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 )
 
 type (
@@ -54,10 +54,7 @@ func (createRequestTranslator) Backward(
 ) (socket.CreateRequest, error) {
 	sockets, err := socketpb.SocketsFromPB(req.Sockets)
 	if err != nil {
-		return socket.CreateRequest{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, err.Error()),
-			"sockets",
-		)
+		return socket.CreateRequest{}, common.Invalid(err, "sockets")
 	}
 	return socket.CreateRequest{Sockets: sockets}, nil
 }

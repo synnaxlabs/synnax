@@ -14,7 +14,7 @@ import warnings
 from contextvars import ContextVar
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from freighter import (
     AsyncMiddleware,
@@ -26,7 +26,7 @@ from freighter import (
     UnaryClient,
 )
 from synnax import resource
-from synnax.auth import apikey, password, session
+from synnax.auth import apikey, oidc, password, session
 from synnax.auth.types_gen import APIKeyProof, PasswordProof, Proof, Session
 from synnax.exceptions import (
     AuthError,
@@ -36,6 +36,7 @@ from synnax.exceptions import (
     SessionEnded,
 )
 from synnax.user.types_gen import User
+from x.sensitive import SensitiveModel
 
 _API_KEY_PREFIX = "syk_"
 
@@ -61,12 +62,12 @@ class _MethodsResponse(BaseModel):
     methods: list[str]
 
 
-class _SessionCreateRequest(BaseModel):
-    proof: Proof
+class _SessionCreateRequest(SensitiveModel):
+    proof: Proof = Field(repr=False)
 
 
-class _SessionCreateResponse(BaseModel):
-    token: str
+class _SessionCreateResponse(SensitiveModel):
+    token: str = Field(repr=False)
     session: Session
     user: User | None = None
 
@@ -76,12 +77,12 @@ class _SessionRenewResponse(BaseModel):
     user: User | None = None
 
 
-class _APIKeyRotateRequest(BaseModel):
-    token: str
+class _APIKeyRotateRequest(SensitiveModel):
+    token: str = Field(repr=False)
 
 
-class _APIKeyRotateResponse(BaseModel):
-    token: str
+class _APIKeyRotateResponse(SensitiveModel):
+    token: str = Field(repr=False)
     key: apikey.APIKey
 
 
@@ -125,6 +126,7 @@ class Client:
         # the changes that set them were lost.
         self._unanswered: list[str] = []
         self.api_keys = apikey.Client(transport)
+        self.oidc = oidc.Client(transport)
         self.sessions = session.Client(transport)
         self.passwords = password.Client(
             transport,
@@ -159,8 +161,8 @@ class Client:
         except AuthError:
             if not isinstance(self.proof, PasswordProof):
                 raise
-            for i, password in enumerate(self._unanswered):
-                proof = self.proof.model_copy(update={"password": password})
+            for i, candidate in enumerate(self._unanswered):
+                proof = self.proof.model_copy(update={"password": candidate})
                 try:
                     res = self._prove(proof)
                 except Busy:

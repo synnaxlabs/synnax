@@ -18,7 +18,9 @@ import {
 } from "react";
 
 /** Land adds a node in the view of a schematic's canvas, and selects it. */
-export type Land = (node: Pick<schematic.Node, "key" | "config" | "parent">) => void;
+export type Land = (
+  node: Pick<schematic.Node, "key" | "name" | "config" | "parent">,
+) => void;
 
 /** Registry holds the land function of each schematic that shows on a canvas. */
 export interface Registry {

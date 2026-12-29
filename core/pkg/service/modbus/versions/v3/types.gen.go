@@ -31,10 +31,10 @@ type RegisterValue struct {
 	// DataType is the data type the register contents are interpreted as.
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
 	// BytesSwapped is true when the byte order within each 16-bit word is swapped. When
-	// absent, the device's byte order applies.
+	// absent, the bytes_swapped of the server connection applies.
 	BytesSwapped *bool `json:"bytes_swapped,omitzero" msgpack:"bytes_swapped,omitempty"`
 	// WordsSwapped is true when the word order of multi-register values is swapped.
-	// When absent, the device's word order applies.
+	// When absent, the words_swapped of the server connection applies.
 	WordsSwapped *bool `json:"words_swapped,omitzero" msgpack:"words_swapped,omitempty"`
 }
 
@@ -62,7 +62,7 @@ type RegisterString struct {
 	// Length is the number of characters, two to each register.
 	Length uint16 `json:"length" msgpack:"length"`
 	// BytesSwapped is true when the two characters of each register are swapped. When
-	// absent, the device's byte order applies.
+	// absent, the bytes_swapped of the server connection applies.
 	BytesSwapped *bool `json:"bytes_swapped,omitzero" msgpack:"bytes_swapped,omitempty"`
 }
 

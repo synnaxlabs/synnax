@@ -102,7 +102,7 @@ class Plot(ConsolePage):
         :returns: The CSV file contents as a string.
         """
         self.layout.show_visualization_toolbar()
-        click_past(self.page.get_by_role("button", name="Download as CSV", exact=True))
+        click_past(self.page.get_by_role("button", name="Download data", exact=True))
 
         self.page.get_by_text("Download data for").wait_for(
             state="visible", timeout=5000

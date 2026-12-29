@@ -401,6 +401,11 @@
     .console-schematic-file-drop {
         border: none;
         border-radius: 0;
+
+        /* The canvas and the empty card are opaque, so the highlight draws over them. */
+        &[data-droppable]::before {
+            z-index: 1;
+        }
     }
 
     .console-schematic-file-drop-overlay {

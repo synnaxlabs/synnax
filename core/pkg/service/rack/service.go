@@ -56,6 +56,9 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DriverRole role.Key
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// HealthCheckInterval specifies the interval at which the rack service will check
 	// that it has received a status update from a rack.
@@ -65,13 +68,13 @@ type ServiceConfig struct {
 	// Now returns the current time. It is used by the rack health monitor to decide
 	// whether a rack has gone stale.
 	//
-	// [OPTIONAL - defaults to telem.Now]
+	// [OPTIONAL] - Defaults to telem.Now.
 	Now func() telem.TimeStamp
 	// EmbeddedDriverDisabled is true when the embedded Driver does not run. The Core
 	// then creates no rack for it. A stored rack stays with no integrations, can be
 	// deleted, and passes a disabled status to its tasks and devices.
 	//
-	// [OPTIONAL - defaults to false]
+	// [OPTIONAL] - Defaults to false.
 	EmbeddedDriverDisabled bool
 }
 
@@ -244,7 +247,7 @@ func (s *Service) retrieveEmbedded(
 	switch {
 	case err == nil:
 		q = q.Where(MatchKeys(Key(binary.LittleEndian.Uint32(b))))
-		if err = closer.Close(); err != nil {
+		if err := closer.Close(); err != nil {
 			return r, err
 		}
 	case errors.Is(err, query.ErrNotFound):
@@ -279,16 +282,16 @@ func (s *Service) RetrieveOrCreateEmbedded(
 			if r, err = Reduce(Rack{Name: name, Embedded: true}, acts...); err != nil {
 				return err
 			}
-			if err = w.Create(ctx, &r); err != nil {
+			if err := w.Create(ctx, &r); err != nil {
 				return err
 			}
 		case err != nil:
 			return err
 		case len(acts) > 0:
-			if err = w.Apply(ctx, r.Key, acts...); err != nil {
+			if err := w.Apply(ctx, r.Key, acts...); err != nil {
 				return err
 			}
-			if err = s.NewRetrieve().
+			if err := s.NewRetrieve().
 				Where(MatchKeys(r.Key)).
 				Entry(&r).
 				Exec(ctx, tx); err != nil {

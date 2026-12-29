@@ -285,6 +285,19 @@ TEST(TestAuth, LoginSendsPasswordProof) {
     ASSERT_EQ(create->requests[0].proof().password(), "seldon");
 }
 
+/// @brief it should fail every login and request with the error it was given in place
+/// of a proof.
+TEST(TestAuth, FailsWithoutProof) {
+    const x::errors::Error err(x::errors::VALIDATION, "no credentials");
+    const auto mw = std::make_shared<Middleware>(err);
+    ASSERT_OCCURRED_AS(mw->authenticate(), x::errors::VALIDATION);
+    auto mock_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
+    mock_client.use(mw);
+    auto v = 1;
+    ASSERT_OCCURRED_AS_P(mock_client.send("", v), x::errors::VALIDATION);
+    ASSERT_NIL(mw->log_out());
+}
+
 /// @brief it should log in with an API key proof.
 TEST(TestAuth, LoginSendsAPIKeyProof) {
     auto mock_create_client = login_client();
@@ -461,6 +474,11 @@ TEST(TestAuth, LogoutAfterSessionEnded) {
     ASSERT_TRUE(mw->current_session().key.is_nil());
 }
 
+// Middleware::delete_sessions is deprecated, but keeps its specs until its removal.
+#ifdef __GNUC__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
 /// @brief it should keep its own session when ending another one.
 TEST(TestAuth, DeleteOtherSession) {
     auto mock_create_client = login_client();
@@ -484,6 +502,9 @@ TEST(TestAuth, DeleteOwnSession) {
     ASSERT_NIL(mw->delete_sessions({mw->current_session().key}));
     ASSERT_TRUE(mw->current_session().key.is_nil());
 }
+#ifdef __GNUC__
+#pragma GCC diagnostic pop
+#endif
 
 /// @brief it should reject a session whose key is not a UUID and log in again on the
 /// next request.

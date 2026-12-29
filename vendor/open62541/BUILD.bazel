@@ -14,7 +14,7 @@ load("@rules_python//python:py_library.bzl", "py_library")
 load(":codegen.bzl", "generate")
 
 # Builds open62541 with the options its CMake build gets from -DUA_NAMESPACE_ZERO=FULL
-# and -DUA_ENABLE_ENCRYPTION=MBEDTLS. Each glob exclude is a source that CMake leaves
+# and -DUA_ENABLE_ENCRYPTION=OPENSSL. Each glob exclude is a source that CMake leaves
 # out for a disabled option or another platform. On an upgrade, compare OPTIONS and the
 # sources with the CMake build of the new version.
 
@@ -25,7 +25,7 @@ OPTIONS = [
     "UA_ENABLE_DIAGNOSTICS",
     "UA_ENABLE_DISCOVERY",
     "UA_ENABLE_DISCOVERY_SEMAPHORE",
-    "UA_ENABLE_ENCRYPTION_MBEDTLS",
+    "UA_ENABLE_ENCRYPTION_OPENSSL",
     "UA_ENABLE_HISTORIZING",
     "UA_ENABLE_JSON_ENCODING",
     "UA_ENABLE_METHODCALLS",
@@ -252,8 +252,8 @@ cc_library(
             "open62541/plugins/*.c",
             "open62541/plugins/crypto/*.c",
             "open62541/plugins/crypto/*.h",
-            "open62541/plugins/crypto/mbedtls/*.c",
-            "open62541/plugins/crypto/mbedtls/*.h",
+            "open62541/plugins/crypto/openssl/*.c",
+            "open62541/plugins/crypto/openssl/*.h",
             "open62541/plugins/historydata/*.c",
             "open62541/src/**/*.c",
             "open62541/src/**/*.h",
@@ -332,7 +332,7 @@ cc_library(
         "//conditions:default": [],
     }),
     visibility = ["//visibility:public"],
-    deps = ["@mbedtls"],
+    deps = ["@openssl//:crypto"],
 )
 
 cc_test(

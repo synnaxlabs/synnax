@@ -10,7 +10,7 @@
 from dataclasses import dataclass
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channel
+from framework.utils import create_channel, create_virtual_channel
 from tests.arc.arc import ArcCase
 
 ARC_SERIES_INDEX_SOURCE = """
@@ -143,8 +143,8 @@ class SeriesIndex(ArcCase):
         create_virtual_channel(
             self.client, "series_wide_idx", data_type=sy.DataType.INT64
         )
-        create_indexed_pair(self.client, "series_read_out")
-        create_indexed_pair(self.client, "series_wide_out")
+        create_channel(self.client, "series_read_out", data_type=sy.DataType.FLOAT64)
+        create_channel(self.client, "series_wide_out", data_type=sy.DataType.FLOAT64)
         for name, data_type in (
             ("u8", sy.DataType.UINT8),
             ("u32", sy.DataType.UINT32),
@@ -153,9 +153,11 @@ class SeriesIndex(ArcCase):
             create_virtual_channel(
                 self.client, f"series_{name}_idx", data_type=data_type
             )
-            create_indexed_pair(self.client, f"series_{name}_out")
-        create_indexed_pair(self.client, "series_write_out")
-        create_indexed_pair(self.client, "series_flag_out", data_type=sy.DataType.UINT8)
+            create_channel(
+                self.client, f"series_{name}_out", data_type=sy.DataType.FLOAT64
+            )
+        create_channel(self.client, "series_write_out", data_type=sy.DataType.FLOAT64)
+        create_channel(self.client, "series_flag_out", data_type=sy.DataType.UINT8)
         super().setup()
 
     def _expect_out_of_bounds(self, case: IndexCase, last: float | None) -> None:

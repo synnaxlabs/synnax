@@ -521,6 +521,8 @@ describe("set", () => {
         false,
       ],
       ["a key on an empty list", { items: [] }, "items.y", false],
+      ["a field of a number", { a: 5 }, "a.b", false],
+      ["a field of a string", { a: "x" }, "a.b.c", false],
     ];
     it.each(cases)("should be %s: %#", (_, obj, path, expected) => {
       expect(deep.canSet(obj, path)).toBe(expected);

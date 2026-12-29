@@ -85,6 +85,21 @@ class _EchoHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+class _EchoServer(HTTPServer):
+    @override
+    def handle_error(self, request: object, client_address: object) -> None:
+        # pytest reports an error that reaches threading.excepthook with its full
+        # traceback. The default handler prints to stderr, which pytest can stop
+        # capturing in the middle of the traceback.
+        exc = sys.exception()
+        assert exc is not None
+        threading.excepthook(
+            threading.ExceptHookArgs(
+                (type(exc), exc, exc.__traceback__, threading.current_thread())
+            )
+        )
+
+
 async def _open_ack(ws: async_server.ServerConnection) -> None:
     await ws.send(JSONCodec().encode(Message[Empty](type="open", payload=Empty())))
     await ws.recv()
@@ -118,7 +133,7 @@ def server_ctx(certs: tuple[Path, Path]) -> ssl.SSLContext:
 def tls_endpoints(server_ctx: ssl.SSLContext) -> Iterator[tuple[URL, URL]]:
     """Serves HTTP and WebSocket endpoints with a certificate that the certs fixture
     signs. Yields the HTTP URL, then the WebSocket URL."""
-    http = HTTPServer((_HOST, 0), _EchoHandler)
+    http = _EchoServer((_HOST, 0), _EchoHandler)
     http.socket = server_ctx.wrap_socket(http.socket, server_side=True)
     threading.Thread(target=http.serve_forever, args=(0.01,), daemon=True).start()
     # The sync websockets server drops some TLS 1.3 handshakes.

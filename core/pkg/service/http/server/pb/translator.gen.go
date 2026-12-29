@@ -315,7 +315,6 @@ func ReadToPB(r server.Read) (*Read, error) {
 	pb := &Read{
 		Key:     r.Key,
 		Pointer: r.Pointer,
-		Index:   uint32(r.Index),
 		Channel: uint32(r.Channel),
 		Request: requestVal,
 	}
@@ -341,7 +340,6 @@ func ReadFromPB(pb *Read) (server.Read, error) {
 	}
 	r.Key = pb.Key
 	r.Pointer = pb.Pointer
-	r.Index = channel.Key(pb.Index)
 	r.Channel = channel.Key(pb.Channel)
 	defaults.FillGroups(&r)
 	return r, nil

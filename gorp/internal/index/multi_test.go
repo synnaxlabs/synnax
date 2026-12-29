@@ -441,6 +441,16 @@ var _ = Describe("Multi", func() {
 		})
 	})
 
+	Describe("CommittingValue", func() {
+		It("Should count only values in the committing scope", func() {
+			m.Stage(txn, 3, []string{"c"})
+			Expect(m.CommittingValue("c")).To(BeFalse())
+			txn.committing = true
+			Expect(m.CommittingValue("c")).To(BeTrue())
+			Expect(m.CommittingValue("b")).To(BeFalse())
+		})
+	})
+
 	Describe("CommittingValues", func() {
 		It("Should return the values that a scope in its commit maps to a key", func() {
 			m.Stage(txn, 3, []string{"c", "a"})

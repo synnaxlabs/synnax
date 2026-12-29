@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { status } from "@synnaxlabs/client";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 // The controls toggle only renders on macOS/Windows, so pin the OS to keep its
 // assertions deterministic across host platforms (Linux CI included).
@@ -19,7 +20,7 @@ await vi.hoisted(async () => {
 });
 
 import { Bar } from "@/app/nav/bar";
-import { renderBar, withActiveProject } from "@/app/nav/bar/testutil";
+import { client, renderBar, withActiveProject } from "@/app/nav/bar/testutil";
 import { Session } from "@/session";
 import type { TestStore } from "@/testutil";
 
@@ -27,10 +28,35 @@ const bottom = (store: TestStore) =>
   store.getState()[Session.Nav.SLICE_NAME].windows[MAIN_WINDOW]?.bottom;
 
 describe("app/nav/bar/Top", () => {
-  it("should render the authenticated user from the live client", async () => {
+  it("should show the initials of the authenticated user from the live client", async () => {
     await renderBar(<Bar.Top />, withActiveProject());
-    expect(await screen.findByText("synnax", {})).toBeDefined();
+    expect(await screen.findByText("SY")).toBeDefined();
   });
+
+  it.each([
+    ["main", false],
+    ["secondary", true],
+  ])(
+    "should say that data is not saved while the disk is full in a %s window",
+    async (_, secondary) => {
+      const key = "storage_fault/disk_full";
+      onTestFinished(async () => {
+        await client.statuses.delete([key]);
+      });
+      await renderBar(<Bar.Top secondary={secondary} />, withActiveProject());
+      await client.statuses.set(
+        status.create({
+          key,
+          variant: "error",
+          message: "Data is not being saved",
+          description: "The disk is full.",
+        }),
+      );
+      expect(await screen.findByText("Not saving")).toBeTruthy();
+      await client.statuses.delete([key]);
+      await waitFor(() => expect(screen.queryByText("Not saving")).toBeNull());
+    },
+  );
 
   describe("secondary", () => {
     it("should not render the project selector", async () => {

@@ -35,7 +35,7 @@ const SYMBOLS: Record<string, (props: SymbolProps) => ReactElement> = {
       {...schematic.buttonNodeConfigZ.parse({
         ...props,
         variant: "button",
-        label: { label: "Text" },
+        label: { text: "Text" },
       })}
     />
   ),
@@ -105,7 +105,7 @@ describe("symbol text scale", () => {
       const send = [...container.querySelectorAll("button")].find(
         (b) => b.textContent === "Set",
       );
-      const field = container.querySelector(".pluto-symbol-field__control");
+      const field = container.querySelector(".pluto-command-field__control");
       if (send == null || field == null) throw new Error("expected a field with Set");
       const control = getComputedStyle(field);
       const button = getComputedStyle(send);
@@ -169,7 +169,7 @@ describe("symbol text scale", () => {
         <Primitive.Readout size={size} value="100.0" />,
       );
       const readout = container.querySelector<HTMLElement>(
-        ".pluto-symbol-field__readout",
+        ".pluto-symbol-readout-tray",
       );
       const value = readout?.querySelector("p, h3, h4, small");
       if (readout == null || value == null) throw new Error("expected a readout");

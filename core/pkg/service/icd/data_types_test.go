@@ -80,13 +80,13 @@ func caseName(format string, c dataTypeCase) string {
 }
 
 // checkRead returns the error of a read of the field of c into a channel of its data
-// type. When indexed is true, the field is also the index of the read.
+// type. When timed is true, the field is also the time field of the read.
 func checkRead(
 	ctx context.Context,
 	t dataTypeTable,
 	format string,
 	c dataTypeCase,
-	indexed bool,
+	timed bool,
 ) error {
 	GinkgoHelper()
 	p, key := payloadOf(t, format, c)
@@ -95,8 +95,8 @@ func checkRead(
 		b.DataType = &c.DataType
 	}
 	rm := icd.ReadMessage{Message: uuid.New(), Bindings: []icd.ReadBinding{b}}
-	if indexed {
-		rm.Index = &key
+	if timed {
+		rm.Time = &key
 	}
 	msg := icd.Message{Key: rm.Message, Name: "message", Payload: p}
 	ic := icd.ICD{Key: uuid.New(), Name: "ICD", Messages: []icd.Message{msg}}
@@ -202,7 +202,7 @@ var _ = Describe("Data types", func() {
 		defaults,
 	)
 
-	DescribeTable("Should index a read on a field only when the table accepts it",
+	DescribeTable("Should time a read by a field only when the table accepts it",
 		func(ctx SpecContext, format string, c dataTypeCase) {
 			c.DataType = telem.TimestampT
 			err := checkRead(ctx, t, format, c, true)
@@ -212,7 +212,7 @@ var _ = Describe("Data types", func() {
 			}
 			Expect(err).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("index: the index field value ")),
+				MatchError(ContainSubstring("time: the time field value ")),
 			))
 		},
 		indexes,

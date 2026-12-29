@@ -197,25 +197,25 @@ needs internet access to `events.pagerduty.com`. The task follows the standard
 
 ## Task options
 
-| Console label | Python field  | Default | Notes                                                                 |
-| ------------- | ------------- | ------- | --------------------------------------------------------------------- |
-| Routing key   | `routing_key` | -       | The secret that holds the 32-character Events API v2 integration key. |
-| Connect from  | -             | -       | The Driver of the Core, such as **Node 1**. The Core runs the task.   |
-| Auto start    | `auto_start`  | Off     | Starts the task when you configure it.                                |
-| Alerts        | `alerts`      | -       | At least one alert must be enabled.                                   |
+| Field         | Default | Notes                                                                                                              |
+| ------------- | ------- | ------------------------------------------------------------------------------------------------------------------ |
+| `routing_key` |         | The secret that holds the 32-character Events API v2 integration key.                                              |
+| `rack`        |         | **Connect from** in the Console. The Driver of the Core, such as **Node 1**. When unset, the clients use the Core. |
+| `auto_start`  | `false` | Starts the task when you configure it.                                                                             |
+| `alerts`      | `[]`    | At least one alert must be enabled.                                                                                |
 
 <Divider.Divider x />
 
 ## Alert reference
 
-| Console label           | Python field      | Default | Notes                                                                 |
-| ----------------------- | ----------------- | ------- | --------------------------------------------------------------------- |
-| Status                  | `status`          | -       | The key of the status to watch.                                       |
-| Enabled check box       | `disabled`        | Checked | A disabled alert is left out of the task.                             |
-| Treat error as critical | `errors_critical` | Off     | Sends **Error** as `critical` instead of `error`.                     |
-| Component               | `component`       | Empty   | The part of the system, such as `"engine-1"`.                         |
-| Group                   | `group`           | Empty   | A group of components, such as `"engines"`.                           |
-| Class                   | `class_`          | Empty   | The kind of event, such as `"engine-failure"`. `class` in TypeScript. |
+| Field             | Default | Notes                                                                 |
+| ----------------- | ------- | --------------------------------------------------------------------- |
+| `status`          |         | The key of the status to watch.                                       |
+| `disabled`        | `false` | **Enabled** in the Console. A disabled alert is left out of the task. |
+| `errors_critical` | `false` | Sends **Error** as `critical` instead of `error`.                     |
+| `component`       | `""`    | The part of the system, such as `"engine-1"`.                         |
+| `group`           | `""`    | A group of components, such as `"engines"`.                           |
+| `class_`          | `""`    | The kind of event, such as `"engine-failure"`. `class` in TypeScript. |
 
 <Divider.Divider x />
 

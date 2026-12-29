@@ -10,15 +10,14 @@
 package can
 
 import (
+	"cmp"
 	"context"
-	"encoding/json/v2"
 	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
-	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -35,16 +34,23 @@ type legacyFD struct {
 	DataBitrate uint32 `json:"data_bitrate"`
 }
 
+// legacyRead is a frozen copy of the channels that a deploy made for one message of a
+// legacy CAN device. The bus does not keep the index channel of the message, which each
+// channel record holds.
+type legacyRead struct {
+	Channels map[string]channel.Key `json:"channels"`
+}
+
 // legacyProperties is a frozen copy of the properties of a CAN device in the legacy
 // device table. The fields hold the defaults of the Console before they decode.
 type legacyProperties struct {
-	Backend    string                      `json:"backend"`
-	Port       string                      `json:"port"`
-	Bitrate    uint32                      `json:"bitrate"`
-	FD         *legacyFD                   `json:"fd"`
-	ListenOnly bool                        `json:"listen_only"`
-	Read       map[string]bus.ReadChannels `json:"read"`
-	Write      map[string]channel.Key      `json:"write"`
+	Backend    string                 `json:"backend"`
+	Port       string                 `json:"port"`
+	Bitrate    uint32                 `json:"bitrate"`
+	FD         *legacyFD              `json:"fd"`
+	ListenOnly bool                   `json:"listen_only"`
+	Read       map[string]legacyRead  `json:"read"`
+	Write      map[string]channel.Key `json:"write"`
 }
 
 func newLegacyProperties() legacyProperties {
@@ -73,15 +79,18 @@ func legacyMigration(cfg ServiceConfig, buses *canbus.Service) gorp.Migration {
 			).Exec(ctx, tx); err != nil {
 				return err
 			}
+			var renames device.Renames
 			for _, d := range rows {
-				if err := moveDevice(ctx, tx, ins, cfg, buses, d); err != nil {
+				if err := moveDevice(
+					ctx, tx, ins, cfg, buses, d, &renames,
+				); err != nil {
 					return err
 				}
 				if err := cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}
-			return nil
+			return renames.Report(ctx, tx, ins, cfg.Status)
 		},
 	)
 }
@@ -93,21 +102,17 @@ func moveDevice(
 	cfg ServiceConfig,
 	buses *canbus.Service,
 	d device.Device,
+	renames *device.Renames,
 ) error {
 	key, err := uuid.Parse(d.Key)
 	if err != nil {
-		device.Drop(ins, d, errors.Wrap(err, "the device key is not a UUID").Error())
-		return nil
+		return device.Drop(
+			ctx, tx, ins, cfg.Status, d, "the device key is not a UUID",
+		)
 	}
 	p := newLegacyProperties()
-	b, err := json.Marshal(d.Properties)
-	if err == nil {
-		err = json.Unmarshal(b, &p)
-	}
-	if err != nil {
-		reason := errors.Wrap(err, "properties do not decode").Error()
-		device.Drop(ins, d, reason)
-		return nil
+	if err = device.Decode(d, &p); err != nil {
+		return device.Drop(ctx, tx, ins, cfg.Status, d, err.Error())
 	}
 	next := newBus(key, d, p)
 	dropped, err := buses.DropDangling(ctx, tx, &next)
@@ -121,13 +126,15 @@ func moveDevice(
 			zap.String("name", d.Name),
 		)
 	}
-	if err = buses.NewWriter(tx).Create(ctx, &next); err != nil {
+	if err = buses.NewWriter(tx).
+		WithRenameIfTaken(true).
+		Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		device.Drop(ins, d, err.Error())
-		return nil
+		return device.Drop(ctx, tx, ins, cfg.Status, d, err.Error())
 	}
+	renames.Add(next.ResourceID(), d.Name, next.Name)
 	if d.Group != nil {
 		ins.L.Warn(
 			"a CAN device left its group because typed devices have no groups",
@@ -160,15 +167,12 @@ func newBus(key canbus.Key, d device.Device, p legacyProperties) canbus.Bus {
 		ListenOnly: p.ListenOnly,
 	}
 	if p.FD != nil {
-		next.Fd = &canbus.FD{DataBitrate: p.FD.DataBitrate}
-		if next.Fd.DataBitrate == 0 {
-			next.Fd.DataBitrate = defaultDataBitrate
-		}
+		next.Fd = &canbus.FD{DataBitrate: cmp.Or(p.FD.DataBitrate, defaultDataBitrate)}
 	}
 	if len(p.Read) > 0 {
 		next.Reads = make(map[string]canbus.ReadChannels, len(p.Read))
 		for k, r := range p.Read {
-			next.Reads[k] = canbus.ReadChannels{Index: r.Index, Channels: r.Channels}
+			next.Reads[k] = canbus.ReadChannels{Channels: r.Channels}
 		}
 	}
 	if len(p.Write) > 0 {

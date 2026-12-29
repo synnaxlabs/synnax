@@ -114,9 +114,7 @@ func (p *Plugin) generateFile(
 		data.Actions = append(data.Actions, ad)
 	}
 
-	if len(data.Actions) > 0 {
-		mgr.AddExternal("github.com/synnaxlabs/x/union")
-	}
+	mgr.AddExternal("github.com/synnaxlabs/x/union")
 
 	var buf bytes.Buffer
 	if err := fileTemplate.Execute(&buf, &data); err != nil {

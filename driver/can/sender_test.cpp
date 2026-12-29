@@ -111,7 +111,9 @@ struct Bus {
         props.key = x::uuid::create();
         props.adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"};
         Sessions sessions(Session::Config{.backend = this->backend});
-        const auto open = write_opener(ASSERT_NIL_P(sessions.acquire(props)));
+        const auto open = write_opener(
+            ASSERT_NIL_P(sessions.acquire(props, testutil::NO_REPORT))
+        );
         this->t = ASSERT_NIL_P(open());
     }
 

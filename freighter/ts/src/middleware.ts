@@ -59,8 +59,9 @@ export class MiddlewareCollector {
     const next =
       (i: number): Next =>
       async (md: Context): Promise<Context> => {
-        if (i === this.middleware.length) return await finalizer(md);
-        return await this.middleware[i](md, next(i + 1));
+        const middleware = this.middleware[i];
+        if (middleware == null) return await finalizer(md);
+        return await middleware(md, next(i + 1));
       };
     return await next(0)(ctx);
   }

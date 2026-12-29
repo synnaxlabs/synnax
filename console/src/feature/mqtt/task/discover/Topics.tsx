@@ -490,6 +490,7 @@ const TopicValues = ({
         );
     }
     return {
+      key: shape.key,
       title:
         shapes.length > 1 || note != null || control != null
           ? titleOf(shape)
@@ -500,7 +501,7 @@ const TopicValues = ({
       values: shape.leaves.map((l): ICD.Picker.Value => {
         let lock: ICD.Picker.Lock | undefined;
         if (block != null) lock = block.lock;
-        else if (l.pointer === locked) lock = ICD.Picker.INDEX;
+        else if (l.pointer === locked) lock = ICD.Picker.TIME;
         else if (own?.pointers.has(l.pointer) === true) lock = ICD.Picker.TAKEN;
         const notes =
           shape === sent

@@ -22,10 +22,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
   const link = sampleLink(page);
   await session.waitFor(link, 1800);
-  await session.moveTo(capture.PARK);
-
-  session.startRecording();
-  await session.hold(1800);
+  await capture.startShot(session, { at: capture.PARK, hold: 1800 });
   await session.zoom(page.locator(".console-project-splash__list").first());
   await session.hold(800);
   await session.click(link, { zoom: false });

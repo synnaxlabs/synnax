@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
@@ -62,19 +61,27 @@ func generateChain(host string) (rootPEM, chainPEM, keyPEM []byte) {
 			KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
 		}
 	}
-	rootKey := MustSucceed(rsa.GenerateKey(rand.Reader, testutil.SmallKeySize))
+	newKey := func() *rsa.PrivateKey {
+		GinkgoHelper()
+		key, ok := MustSucceed(
+			cert.KeyAlgorithmRSA.GenerateKey(testutil.SmallKeySize),
+		).(*rsa.PrivateKey)
+		Expect(ok).To(BeTrue())
+		return key
+	}
+	rootKey := newKey()
 	rootT := template(1, "Test Root", true)
 	rootDER := MustSucceed(
 		x509.CreateCertificate(rand.Reader, rootT, rootT, &rootKey.PublicKey, rootKey),
 	)
 	root := MustSucceed(x509.ParseCertificate(rootDER))
-	interKey := MustSucceed(rsa.GenerateKey(rand.Reader, testutil.SmallKeySize))
+	interKey := newKey()
 	interT := template(2, "Test Intermediate", true)
 	interDER := MustSucceed(
 		x509.CreateCertificate(rand.Reader, interT, root, &interKey.PublicKey, rootKey),
 	)
 	inter := MustSucceed(x509.ParseCertificate(interDER))
-	leafKey := MustSucceed(rsa.GenerateKey(rand.Reader, testutil.SmallKeySize))
+	leafKey := newKey()
 	leafT := template(3, "Test Leaf", false)
 	leafT.DNSNames = []string{host}
 	leafDER := MustSucceed(
@@ -100,6 +107,10 @@ func writeFile(fs xfs.FS, path string, data []byte) {
 	Expect(f.Close()).To(Succeed())
 }
 
+// invalidCert matches cert.ErrInvalid. MatchError uses the standard errors.Is, which
+// does not see a mark.
+func invalidCert(err error) bool { return errors.Is(err, cert.ErrInvalid) }
+
 var _ = Describe("OtelProvider", func() {
 	Describe("Secure", func() {
 		Describe("TLS Properties", func() {
@@ -118,23 +129,18 @@ var _ = Describe("OtelProvider", func() {
 				Expect(config).ToNot(BeNil())
 				Expect(config.GetCertificate).ToNot(BeNil())
 				c := MustSucceed(config.GetCertificate(&tls.ClientHelloInfo{}))
-				Expect(c.Certificate).To(HaveLen(1))
-				Expect(config.GetClientCertificate).ToNot(BeNil())
-				c = MustSucceed(
-					config.GetClientCertificate(&tls.CertificateRequestInfo{}),
-				)
-				Expect(c.Certificate).To(HaveLen(1))
+				Expect(c.Certificate).To(HaveLen(2))
 				Expect(config.RootCAs).ToNot(BeNil())
 				Expect(config.ClientAuth).To(Equal(tls.NoClientCert))
 				Expect(config.MinVersion).To(Equal(uint16(tls.VersionTLS13)))
 				Expect(config.ClientCAs).ToNot(BeNil())
 			})
-			It("Should return an error if the node certificate is not found", func() {
-				fs := xfs.NewMem()
-				Expect(security.NewProvider(security.ProviderConfig{
-					FS:       fs,
+			It("Should not need a node certificate", func() {
+				prov := MustSucceed(security.NewProvider(security.ProviderConfig{
+					FS:       xfs.NewMem(),
 					Insecure: new(false),
-				})).Error().To(MatchError(os.ErrNotExist))
+				}))
+				Expect(prov.TLSConfigFor(errSource{})).ToNot(BeNil())
 			})
 		})
 		Describe("VerifyCertHost", func() {
@@ -162,9 +168,10 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
-				Expect(
-					prov.VerifyCertHost(src, "other-host"),
-				).To(MatchError(ContainSubstring("not other-host")))
+				Expect(prov.VerifyCertHost(src, "other-host")).To(And(
+					MatchError(ContainSubstring("not other-host")),
+					MatchError(invalidCert, "cert.ErrInvalid"),
+				))
 			})
 			It("Should accept a certificate an unrelated CA signed", func() {
 				fs := xfs.NewMem()
@@ -261,11 +268,12 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
-				Expect(
-					prov.VerifyCertTrustAnchors(foreign),
-				).To(MatchError(ContainSubstring(
-					"certificate signed by unknown authority",
-				)))
+				Expect(prov.VerifyCertTrustAnchors(foreign)).To(And(
+					MatchError(ContainSubstring(
+						"certificate signed by unknown authority",
+					)),
+					MatchError(invalidCert, "cert.ErrInvalid"),
+				))
 			})
 			It("Should verify a chain through a presented intermediate", func() {
 				fs := xfs.NewMem()
@@ -293,7 +301,7 @@ var _ = Describe("OtelProvider", func() {
 							FS:           fs,
 							KeySize:      testutil.SmallKeySize,
 							KeyAlgorithm: a,
-							Hosts:        []address.Address{"localhost"},
+							Hosts:        []string{"localhost"},
 						}))
 					}
 					Expect(newFactory(caAlgorithm).CreateCAPair()).To(Succeed())

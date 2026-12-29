@@ -14,18 +14,19 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { modbusServer } from "@/modbus/server";
+import { scale } from "@/scale";
 import { task } from "@/task";
 const registerValueZSchema = z.object({
   /** dataType is the data type the register contents are interpreted as. */
   dataType: z.string().default("uint16"),
   /**
    * bytesSwapped is true when the byte order within each 16-bit word is swapped. When
-   * absent, the device's byte order applies.
+   * absent, the bytes_swapped of the server connection applies.
    */
   bytesSwapped: zod.nullToUndefined(z.boolean()),
   /**
    * wordsSwapped is true when the word order of multi-register values is swapped. When
-   * absent, the device's word order applies.
+   * absent, the words_swapped of the server connection applies.
    */
   wordsSwapped: zod.nullToUndefined(z.boolean()),
 });
@@ -88,7 +89,7 @@ const registerStringZSchema = z.object({
   length: zod.uint16.min(1).max(250),
   /**
    * bytesSwapped is true when the two characters of each register are swapped. When
-   * absent, the device's byte order applies.
+   * absent, the bytes_swapped of the server connection applies.
    */
   bytesSwapped: zod.nullToUndefined(z.boolean()),
 });
@@ -197,6 +198,13 @@ const holdingRegisterReadChannelZSchema = baseReadChannelZ
   .extend(registerValueZ.shape)
   .extend({
     type: z.literal("holding_register"),
+    /**
+     * scale is the key of the scale that turns the reading into the value of the channel,
+     * if any.
+     */
+    scale: zod.nullToUndefined(scale.keyZ),
+    /** raw says where the task saves the readings, if it does. */
+    raw: zod.nullToUndefined(scale.rawReadingsZ),
   });
 type HoldingRegisterReadChannelZSchema = typeof holdingRegisterReadChannelZSchema;
 export interface HoldingRegisterReadChannelZ extends HoldingRegisterReadChannelZSchema {}
@@ -213,6 +221,13 @@ const inputRegisterReadChannelZSchema = baseReadChannelZ
   .extend(registerValueZ.shape)
   .extend({
     type: z.literal("input_register"),
+    /**
+     * scale is the key of the scale that turns the reading into the value of the channel,
+     * if any.
+     */
+    scale: zod.nullToUndefined(scale.keyZ),
+    /** raw says where the task saves the readings, if it does. */
+    raw: zod.nullToUndefined(scale.rawReadingsZ),
   });
 type InputRegisterReadChannelZSchema = typeof inputRegisterReadChannelZSchema;
 export interface InputRegisterReadChannelZ extends InputRegisterReadChannelZSchema {}
@@ -348,10 +363,23 @@ export interface WriteConfigZ extends WriteConfigZSchema {}
 export const writeConfigZ: WriteConfigZ = writeConfigZSchema;
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
-const readConfigZSchema = task.readConfigZ.extend({
-  device: zod.nullToUndefined(modbusServer.keyZ),
-  channels: readChannelZ.array().default(() => []),
-});
+const readConfigZSchema = task.readConfigZ
+  .extend({
+    device: zod.nullToUndefined(modbusServer.keyZ),
+    channels: readChannelZ.array().default(() => []),
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      error:
+        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+    },
+  );
 type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}
 export const readConfigZ: ReadConfigZ = readConfigZSchema;

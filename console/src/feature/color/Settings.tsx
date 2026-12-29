@@ -22,9 +22,10 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Color as PColor, Flux, Group } from "@synnaxlabs/pluto";
+import { Access, Color, Flux, Group } from "@synnaxlabs/pluto";
 import {
   array,
   color as xcolor,
@@ -72,15 +73,16 @@ const PaletteName = ({
 }: PaletteNameProps): ReactElement => {
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
+  const handleError = Status.useErrorHandler();
   const handleSave = (): void => {
     const trimmed = name.trim();
     if (trimmed === "" || saving) return;
     setSaving(true);
-    void (async () => {
+    handleError(async () => {
       const saved = await onSave(trimmed);
       setSaving(false);
       if (saved) onClose();
-    })();
+    }, "Failed to save palette");
   };
   const handleKeyDown = (e: KeyboardEvent): void => {
     if (e.key === "Enter") {
@@ -218,7 +220,7 @@ const PaletteHeading = ({
   </div>
 );
 
-const path = PColor.formPath;
+const path = Color.formPath;
 
 /** @returns whether a stored built-in differs from its shipped name or values. */
 const edited = (stored: color.Named, shipped: color.Named): boolean =>
@@ -264,7 +266,7 @@ const placeBefore = (
   palette: color.Named[],
   dragged: color.Key,
   target: color.Key,
-): PColor.MoveParams[] => {
+): Color.MoveParams[] => {
   const others = array.removeKeyed(palette, dragged);
   const i = others.findIndex((c) => c.key === target);
   const next = others[i].position;
@@ -280,15 +282,25 @@ const placeBefore = (
   );
 };
 
-const Item = (props: List.ItemProps<color.Key>): ReactElement => (
-  <PColor.Editor itemKey={props.itemKey}>
-    <ItemContent {...props} />
-  </PColor.Editor>
-);
+// The list drops a deleted color only at its next frame, and a render before then
+// must not mount the form of that color.
+const Item = (props: List.ItemProps<color.Key>): ReactElement | null => {
+  const named = List.useItem<color.Key, color.Named>(props.itemKey);
+  const tombstone = Color.useTombstone({ key: props.itemKey });
+  if (named == null || tombstone != null) return null;
+  return (
+    <Color.Editor itemKey={props.itemKey}>
+      <ItemContent {...props} named={named} />
+    </Color.Editor>
+  );
+};
 
-const ItemContent = (props: List.ItemProps<color.Key>): ReactElement | null => {
+interface ItemContentProps extends List.ItemProps<color.Key> {
+  named: color.Named;
+}
+
+const ItemContent = ({ named, ...props }: ItemContentProps): ReactElement => {
   const { itemKey } = props;
-  const named = List.useItem<color.Key, color.Named>(itemKey);
   const { shipped, move } = use(Context);
   const name = Form.useField<string>(path.name);
   const { get } = Form.useContext();
@@ -308,7 +320,6 @@ const ItemContent = (props: List.ItemProps<color.Key>): ReactElement | null => {
       return items;
     },
   });
-  if (named == null) return null;
   const builtin = shipped.get(itemKey);
   const handleDragStart = (event: DragEvent): void =>
     startDrag({
@@ -361,17 +372,17 @@ const ItemContent = (props: List.ItemProps<color.Key>): ReactElement | null => {
           </Flex.Box>
         </List.Cell>
         <List.Cell>
-          <PColor.LightInput disabled={!canUpdate} />
+          <Color.LightInput disabled={!canUpdate} />
         </List.Cell>
         <List.Cell>
-          <PColor.DarkInput disabled={!canUpdate} />
+          <Color.DarkInput disabled={!canUpdate} />
         </List.Cell>
       </List.Cells>
     </Select.Item>
   );
 };
 
-const createPath = PColor.createFormPath;
+const createPath = Color.createFormPath;
 
 const NEW_PREFIX = "new:";
 
@@ -417,7 +428,7 @@ const NewColorForm = ({
   onCreated,
   onClose,
 }: NewColorFormProps): ReactElement => {
-  const { form, save, variant } = PColor.useCreateForm({
+  const { form, save, variant } = Color.useCreateForm({
     query: null,
     initialValues: { name: "", light, ...(group === "" ? {} : { group }) },
     beforeValidate: ({ set }) => set(createPath.position, position()),
@@ -431,7 +442,7 @@ const NewColorForm = ({
   };
   return (
     <Collection.CreateProvider close={onClose} creating={onCreated} created={onCreated}>
-      <Form.Form<typeof PColor.createFormSchema> {...form}>
+      <Form.Form<typeof Color.createFormSchema> {...form}>
         <div className={CSS.BE("color-settings", "form")}>
           <span className={CSS.BE("color-settings", "form-check")} />
           <List.Cells>
@@ -446,7 +457,7 @@ const NewColorForm = ({
               </Form.Field>
             </List.Cell>
             <List.Cell>
-              <PColor.LightInput />
+              <Color.LightInput />
             </List.Cell>
             <List.Cell>
               <Flex.Box x align="center" justify="between">
@@ -486,7 +497,7 @@ interface NewPaletteProps {
 
 const NewPalette = ({ onCreated }: NewPaletteProps): ReactElement => {
   const { close } = Collection.useCreate();
-  const { updateAsync } = PColor.useCreatePalette();
+  const { updateAsync } = Color.useCreatePalette();
   const handleSave = async (name: string): Promise<boolean> => {
     const key = uuid.create();
     const created = await updateAsync({ key, name });
@@ -519,7 +530,7 @@ const PaletteMenu = ({ palette }: PaletteMenuProps): ReactElement => {
     description:
       colors.length === 0 ? undefined : `${also} This action cannot be undone.`,
   });
-  const { update: remove } = PColor.useDeletePalette({
+  const { update: remove } = Color.useDeletePalette({
     beforeUpdate: async () => await confirm({ name: palettes.get(palette) ?? "" }),
   });
   return (
@@ -548,10 +559,10 @@ const ColorsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const canDelete = Access.useDeleteGranted(ids);
   const deletable = colors.filter((c) => !shipped.has(c.key));
   const confirm = Modals.useConfirmDelete({ type: "Color", icon: "Swatches" });
-  const { update: remove } = PColor.useDelete({
+  const { update: remove } = Color.useDelete({
     beforeUpdate: async () => await confirm(deletable),
   });
-  const { update: restore } = PColor.useRestore();
+  const { update: restore } = Color.useRestore();
   const single = colors.length === 1 ? colors[0] : undefined;
   const restorable = colors.flatMap((c) => {
     const s = shipped.get(c.key);
@@ -603,10 +614,10 @@ export const Settings = (): ReactElement => {
     query: {},
     pageSize: 1000,
   });
-  const records = PColor.useResultList({});
-  const builtins = PColor.useResultBuiltins({});
+  const records = Color.useResultList({});
+  const builtins = Color.useResultBuiltins({});
   const groups = Group.useResultList({ where: { scope: { eq: "color" } } });
-  const { update: moveColor } = PColor.useMove();
+  const { update: moveColor } = Color.useMove();
   const canCreate = Access.useCreateGranted(color.TYPE_RESOURCE_ID);
   const canCreatePalette = Access.useCreateGranted(group.TYPE_RESOURCE_ID);
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());

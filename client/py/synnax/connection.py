@@ -307,6 +307,7 @@ class Checker:
                 else:
                     self._state.client_server_compatible = True
                 self._state.status = "connected"
+                self._state.error = None
                 self._state.message = f"Connected to {self._name or 'cluster'}"
                 self._state.cluster_key = res.cluster_key
                 self._state.node_version = res.node_version

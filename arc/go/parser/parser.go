@@ -47,14 +47,14 @@ import (
 // Config carries per-parse language settings. Adding a field threads a new setting
 // through every parse and analysis path without changing call signatures.
 type Config struct {
-	// AllowDashedNames permits '-' inside identifiers so "sensor-1" lexes as one token.
-	// Off by default; enable only when Core runs with channel-name validation disabled.
+	// AllowDashedNames permits '-' inside identifiers so "sensor-1" lexes as one token,
+	// as a v0.62 Core with channel name validation off did. Only the upgrade of the
+	// text of such a Core sets it.
 	AllowDashedNames bool
 }
 
 // ConfigOf returns the effective config from a variadic list: the last entry, or the
-// zero Config when none is given. The zero Config means validation-on (dashed names
-// off), so omitting it preserves the default behavior.
+// zero Config when none is given.
 func ConfigOf(cfgs ...Config) Config {
 	if len(cfgs) == 0 {
 		return Config{}
@@ -279,7 +279,7 @@ func parseWithContext[T any](
 	var (
 		lexer              = newLexer(source, cfg, bodyStart)
 		tokens antlr.Lexer = lexer
-		errLis             = &errorListener{Diagnostics: diag, cfg: cfg}
+		errLis             = &errorListener{Diagnostics: diag}
 		lexLis             = errLis
 	)
 	if position != nil {
@@ -296,10 +296,12 @@ func parseWithContext[T any](
 	if exceeded := checkNesting(stream); exceeded != nil {
 		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
-	if gaps := parenGaps(stream.GetAllTokens()); len(gaps) > 0 {
+	all := stream.GetAllTokens()
+	if gaps := append(parenGaps(all), braceGaps(all)...); len(gaps) > 0 {
 		return zeroT, &gaps
 	}
 	markCallParens(stream.GetAllTokens())
+	MarkStructBraces(stream.GetAllTokens())
 	limit := &depthLimit{}
 	result, exceeded, ok := parseFast(stream, limit, parseFn)
 	if !ok {
@@ -308,6 +310,18 @@ func parseWithContext[T any](
 	}
 	if exceeded != nil {
 		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+	}
+	// Only the program rule ends at EOF, so the parse of any other rule can stop before
+	// the end of source.
+	if next := stream.LT(1); diag.Ok() && next.GetTokenType() != antlr.TokenEOF {
+		errLis.SyntaxError(
+			nil,
+			next,
+			next.GetLine(),
+			next.GetColumn(),
+			"extraneous input '"+next.GetText()+"' expecting <EOF>",
+			nil,
+		)
 	}
 	if !diag.Ok() {
 		return zeroT, diag
@@ -389,7 +403,6 @@ type errorListener struct {
 	// position, when set, maps a line and column the lexer counts to the enclosing
 	// source.
 	position func(line, column int) (int, int)
-	cfg      Config
 }
 
 // positionedTokens gives each token the position of its first rune in an enclosing
@@ -441,7 +454,7 @@ func (e *errorListener) SyntaxError(
 	if e.position != nil {
 		line, column = e.position(line, column)
 	}
-	d := codes.Syntax.Atf(nil, "%s", msg).WithRange(
+	d := codes.Syntax.Atf(nil, "%s", trimExpected(msg)).WithRange(
 		protocol.Position{Line: uint32(line - 1), Character: uint32(column)},
 		protocol.Position{Line: uint32(line - 1), Character: uint32(column + 1)},
 	)
@@ -451,8 +464,22 @@ func (e *errorListener) SyntaxError(
 	e.Add(d)
 }
 
-// pathHint returns the rename hint for the dotted name around the offending token when
-// Arc cannot read one of its segments, such as a folder named a keyword.
+// maxExpected is the most expected tokens that a syntax error lists.
+const maxExpected = 3
+
+// trimExpected removes the set of expected tokens from an ANTLR message when it has
+// more than maxExpected. Such a set names most of the grammar and hides the problem.
+func trimExpected(msg string) string {
+	at := strings.LastIndex(msg, " expecting {")
+	if at < 0 || strings.Count(msg[at:], ", ") < maxExpected {
+		return msg
+	}
+	return msg[:at]
+}
+
+// pathHint returns the hint to quote the dotted name around the offending token when
+// Arc does not lex one of its segments as an identifier, such as a folder named a
+// keyword.
 func (e *errorListener) pathHint(recognizer antlr.Recognizer, offending any) string {
 	p, isParser := recognizer.(antlr.Parser)
 	t, isToken := offending.(antlr.Token)
@@ -475,8 +502,10 @@ func (e *errorListener) pathHint(recognizer antlr.Recognizer, offending any) str
 	if !strings.Contains(path, ".") {
 		return ""
 	}
-	hint, _ := UnreadableHint(path, e.cfg)
-	return hint
+	if ChannelText(path, func(string) bool { return false }) == path {
+		return ""
+	}
+	return QuoteHint(path)
 }
 
 // continuesPath reports whether next continues a dotted name at prev: a word and a dot
@@ -565,28 +594,44 @@ func parenGaps(tokens []antlr.Token) diagnostics.Diagnostics {
 		if !body && before != ArcLexerFUNC && name.GetLine() != paren.GetLine() {
 			continue
 		}
-		gap := protocol.Range{
-			Start: protocol.Position{
-				Line: uint32(name.GetLine() - 1),
-				Character: uint32(
-					name.GetColumn() + utf8.RuneCountInString(name.GetText()),
-				),
-			},
-			End: protocol.Position{
-				Line:      uint32(paren.GetLine() - 1),
-				Character: uint32(paren.GetColumn()),
-			},
-		}
-		d := codes.ParenSpacing.At(nil).WithRange(gap.Start, gap.End)
-		text := name.GetInputStream().GetText(name.GetStop()+1, paren.GetStart()-1)
-		if strings.TrimSpace(text) == "" {
-			d = d.WithEdits(
-				"Remove the space before `(`",
-				protocol.TextEdit{Range: gap},
-			)
-		}
-		gaps = append(gaps, d)
+		gaps = append(gaps, gapError(codes.ParenSpacing, name, paren))
 	}
+	return gaps
+}
+
+// gapError returns the error of kind for the gap between name and the bracket open.
+func gapError(kind diagnostics.Kind, name, open antlr.Token) diagnostics.Diagnostic {
+	gap := protocol.Range{
+		Start: protocol.Position{
+			Line: uint32(name.GetLine() - 1),
+			Character: uint32(
+				name.GetColumn() + utf8.RuneCountInString(name.GetText()),
+			),
+		},
+		End: protocol.Position{
+			Line:      uint32(open.GetLine() - 1),
+			Character: uint32(open.GetColumn()),
+		},
+	}
+	d := kind.At(nil).WithRange(gap.Start, gap.End)
+	text := name.GetInputStream().GetText(name.GetStop()+1, open.GetStart()-1)
+	if strings.TrimSpace(text) == "" {
+		d = d.WithEdits(
+			"Remove the space before `"+open.GetText()+"`",
+			protocol.TextEdit{Range: gap},
+		)
+	}
+	return d
+}
+
+// braceGaps returns an error for each struct value with a gap before its '{'.
+func braceGaps(tokens []antlr.Token) diagnostics.Diagnostics {
+	var gaps diagnostics.Diagnostics
+	structBraces(tokens, func(name antlr.Token, brace int) {
+		if name.GetStop()+1 != tokens[brace].GetStart() {
+			gaps = append(gaps, gapError(codes.BraceSpacing, name, tokens[brace]))
+		}
+	})
 	return gaps
 }
 
@@ -627,10 +672,65 @@ func endsOperand(back [2]int) bool {
 		return back[0] == ArcLexerDOT
 	case ArcLexerRPAREN, ArcLexerRBRACKET, ArcLexerINTEGER_LITERAL,
 		ArcLexerFLOAT_LITERAL, ArcLexerSTR_LITERAL, ArcLexerSTR_LITERAL_MULTI,
-		ArcLexerTRUE, ArcLexerFALSE:
+		ArcLexerCHANNEL_PATH, ArcLexerTRUE, ArcLexerFALSE:
 		return true
 	}
 	return false
+}
+
+// MarkStructBraces gives the '{' of each struct value in tokens the type STRUCT_LBRACE.
+func MarkStructBraces(tokens []antlr.Token) {
+	structBraces(tokens, func(_ antlr.Token, i int) {
+		brace := tokens[i]
+		marked := antlr.CommonTokenFactoryDEFAULT.Create(
+			brace.GetSource(),
+			ArcParserSTRUCT_LBRACE,
+			"",
+			brace.GetChannel(),
+			brace.GetStart(),
+			brace.GetStop(),
+			brace.GetLine(),
+			brace.GetColumn(),
+		)
+		marked.SetTokenIndex(brace.GetTokenIndex())
+		tokens[i] = marked
+	})
+}
+
+// structBraces gives visit the name and the index of the '{' of each struct value.
+func structBraces(tokens []antlr.Token, visit func(name antlr.Token, brace int)) {
+	visible := make([]int, 0, len(tokens))
+	for i, t := range tokens {
+		if t.GetChannel() == antlr.TokenDefaultChannel {
+			visible = append(visible, i)
+		}
+	}
+	isType := func(i, tokenType int) bool {
+		return i >= 0 && i < len(visible) &&
+			tokens[visible[i]].GetTokenType() == tokenType
+	}
+	for i := range visible {
+		forHead := isType(i-2, ArcLexerFOR) ||
+			(isType(i-2, ArcLexerCOMMA) && isType(i-4, ArcLexerFOR))
+		declares := (isType(i, ArcLexerDECLARE) && !forHead) ||
+			isType(i, ArcLexerSTATE_DECLARE)
+		argument := isType(i, ArcLexerLPAREN) || isType(i, ArcParserCALL_LPAREN) ||
+			isType(i, ArcLexerCOMMA) || isType(i, ArcLexerASSIGN)
+		returns := isType(i, ArcLexerRETURN)
+		if (!declares && !argument && !returns) || !isType(i+1, ArcLexerIDENTIFIER) {
+			continue
+		}
+		name := i + 1
+		for isType(name+1, ArcLexerDOT) && isType(name+2, ArcLexerIDENTIFIER) {
+			name += 2
+		}
+		brace := tokens[visible[min(name+1, len(visible)-1)]]
+		if !isType(name+1, ArcLexerLBRACE) ||
+			brace.GetLine() != tokens[visible[name]].GetLine() {
+			continue
+		}
+		visit(tokens[visible[name]], visible[name+1])
+	}
 }
 
 // FmtSegment is one piece of a format string: literal text, or a placeholder.

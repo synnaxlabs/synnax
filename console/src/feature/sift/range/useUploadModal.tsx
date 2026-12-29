@@ -9,38 +9,28 @@
 
 import "@/feature/sift/range/UploadModal.css";
 
-import {
-  channel,
-  DisconnectedError,
-  type ranger,
-  type sift,
-  type status,
-  TimeRange,
-  TimeSpan,
-} from "@synnaxlabs/client";
+import { channel, type ranger, type sift } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
-import type { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, Synnax } from "@synnaxlabs/pluto";
 import { type CrudeTimeRange, deep } from "@synnaxlabs/x";
 import { useState } from "react";
 import * as z from "zod";
 
 import { Asset } from "@/feature/sift/asset";
+import { Channels } from "@/feature/sift/channels";
 import { Environment } from "@/feature/sift/environment";
+import { type Rejection, useQueueUpload } from "@/feature/sift/range/useQueueUpload";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Task } from "@/platform/task";
-
-const UPLOAD_TIMEOUT = TimeSpan.seconds(15);
 
 // The environment select sets rack, which the upload does not read.
 const formSchema = z.object({
@@ -61,72 +51,19 @@ export interface UploadModalParams {
   source: ranger.Key | CrudeTimeRange;
 }
 
-// Sift stores only persisted data channels. The Core sends each index on its own.
-const CHANNEL_QUERY: Channel.ListQuery = {
-  where: {
-    virtual: false,
-    isIndex: { eq: false },
-    builtin: { eq: false },
-  },
-};
-
-const CHANNEL_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
-  placeholder: "Select channels to upload",
-};
-
-// Case conversion drops the JSON form of a TimeRange, so the span goes as bare values.
-const encodeTimeRange = (tr: CrudeTimeRange) => {
-  const { start, end } = new TimeRange(tr);
-  return { start: start.valueOf(), end: end.valueOf() };
-};
-
 interface UploadButtonProps extends UploadModalParams {
   onUploaded: () => void;
-  onRejection: (rejection: status.Status | null) => void;
+  onRejection: (rejection: Rejection | null) => void;
 }
 
 const UploadButton = ({ name, source, onUploaded, onRejection }: UploadButtonProps) => {
-  const client = Synnax.use();
-  const handleError = Status.useAsyncErrorHandler();
-  const addStatus = Status.useAdder();
+  const { queue, pending } = useQueueUpload();
   const { get, validate } = Form.useContext();
-  const [pending, setPending] = useState(false);
   const handleClick = async (): Promise<void> => {
     if (!validate()) return;
     onRejection(null);
-    setPending(true);
-    await handleError(
-      async () => {
-        if (client == null) throw new DisconnectedError();
-        const { device, asset, channels } = get(path.config).value;
-        const data =
-          typeof source === "string"
-            ? { range: source }
-            : { timeRange: encodeTimeRange(source) };
-        const env = await client.sift.environments.retrieve({ key: device });
-        const scanTask = await client.tasks.retrieve({
-          type: Environment.SCAN_TYPE,
-          rack: env.rack,
-          one: true,
-          schemas: Environment.SCAN_SCHEMAS,
-        });
-        const res = await scanTask.executeCommandSync({
-          type: Environment.UPLOAD_COMMAND_TYPE,
-          timeout: UPLOAD_TIMEOUT,
-          args: { environment: device, channels, asset, ...data },
-        });
-        // The reply of the scan task notifies a rejection on its own.
-        if (res.variant === "error") return onRejection(res);
-        addStatus({
-          variant: "success",
-          name,
-          message: "Queued upload to Sift",
-        });
-        onUploaded();
-      },
-      { message: "Failed to upload to Sift", name },
-    );
-    setPending(false);
+    const config = get(path.config).value;
+    await queue({ ...config, name, source, onQueued: onUploaded, onRejection });
   };
   return (
     <Button.Button
@@ -150,41 +87,32 @@ const UploadForm = ({ name, source, close, device }: UploadFormProps) => {
     schema: formSchema,
     values: { rack: 0, config: { device, asset: "", channels: [] } },
   });
-  const [rejection, setRejection] = useState<status.Status | null>(null);
+  const [rejection, setRejection] = useState<Rejection | null>(null);
   return (
     <Form.Form<typeof formSchema> {...form}>
       <Modal.Frame className={CSS.B("sift-upload")}>
         <Modal.Header icon={<Icon.Logo.Sift />}>
           {typeof source === "string" ? RANGE_HEADER : SPAN_HEADER}
         </Modal.Header>
-        <Modal.Body gap="large">
-          <Flex.Box y gap="tiny">
-            <Text.Text level="h3" weight={450}>
-              Upload {name} to Sift
-            </Text.Text>
-            {typeof source !== "string" && (
-              <Telem.Text.TimeRange>{source}</Telem.Text.TimeRange>
-            )}
-          </Flex.Box>
-          <Flex.Box x gap="large">
-            <Asset.Destination
-              path={path.config.asset}
-              environmentPath={path.config.device}
-              grow
-            />
-          </Flex.Box>
-          <Form.Field path={path.config.channels} label="Channels" required>
-            {({ value, onChange }) => (
-              <Channel.SelectMultiple
-                value={value}
-                onChange={onChange}
-                query={CHANNEL_QUERY}
-                triggerProps={CHANNEL_TRIGGER_PROPS}
-                full="x"
+        <Modals.Cards>
+          <Channels.Field path={path.config.channels} />
+          <Flex.Box y gap="huge" className={CSS.BE("sift-upload", "destination")}>
+            <Flex.Box y gap="tiny">
+              <Text.Text level="h3" weight={450}>
+                Upload {name} to Sift
+              </Text.Text>
+              {typeof source !== "string" && (
+                <Telem.Text.TimeRange>{source}</Telem.Text.TimeRange>
+              )}
+            </Flex.Box>
+            <Flex.Box y gap="large">
+              <Asset.Destination
+                path={path.config.asset}
+                environmentPath={path.config.device}
               />
-            )}
-          </Form.Field>
-        </Modal.Body>
+            </Flex.Box>
+          </Flex.Box>
+        </Modals.Cards>
         <Modal.Footer>
           {rejection != null && (
             <Nav.Bar.Start>

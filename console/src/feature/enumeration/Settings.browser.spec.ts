@@ -30,11 +30,11 @@ import {
 import { findButton } from "@/platform/modals/testutil";
 import {
   awaitGranted,
-  awaitOptionCount,
   awaitTextEditingElement,
   clickAndSettle,
   commitTextEdit,
   openContextMenu,
+  searchList,
 } from "@/testutil";
 
 // Chromium and WebKit can run at once against one Core, so each edits its own built-in.
@@ -103,14 +103,21 @@ describe("Enumeration.Settings", () => {
     );
   });
 
+  it("should keep the gutter of the entries left of the name", async () => {
+    const { name } = await createEnumeration();
+    await renderEnumerations();
+    await searchList(client, "Search enumerations", name);
+    const entries = await openEntries(name);
+    const title = within(screen.getByRole("option", { name })).getByText(name);
+    const leftOf = (el: Element): number => el.getBoundingClientRect().left;
+    expect(leftOf(within(entries).getByRole("table"))).toBeLessThan(leftOf(title));
+  });
+
   it("should list a new enumeration first before the Core answers", async () => {
     const prefix = uniqueName("order");
     await client.enumerations.create({ name: `${prefix}-a` });
     await renderEnumerations();
-    fireEvent.change(screen.getByPlaceholderText("Search enumerations"), {
-      target: { value: prefix },
-    });
-    await awaitOptionCount(1);
+    await searchList(client, "Search enumerations", prefix);
     const { release } = holdResponses(client, "/enumeration/create");
     await clickAndSettle("Create enumeration");
     const created = `${prefix}-z`;

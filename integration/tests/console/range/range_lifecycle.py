@@ -9,7 +9,7 @@
 
 import random
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from playwright.sync_api import expect
 
@@ -96,7 +96,7 @@ class RangeLifecycle(ConsoleCase):
         self.test_change_times_in_overview()
         self.test_change_stage_in_overview()
         self.test_set_planned_end_in_overview()
-        self.test_move_start_past_end_in_overview()
+        self.test_postpone_range_in_overview()
         self.test_add_label_in_overview()
         self.test_remove_label_in_overview()
         self.test_rename_range_from_tab()
@@ -249,22 +249,19 @@ class RangeLifecycle(ConsoleCase):
             year=2024, month=1, day=2, hour=0, minute=0, second=0
         )
 
-        # The overview form autosaves on a debounce, so poll until the last
-        # edit reaches the server before asserting.
+        # The overview edits in local time. The form autosaves on a debounce, so poll
+        # until the last edit reaches the server before asserting.
+        start = sy.Timestamp(datetime(2024, 1, 1).astimezone())
+        end = sy.Timestamp(datetime(2024, 1, 2).astimezone())
         rng = self.wait_for_range(
-            self.labeled_range_name,
-            done=lambda r: sy.Timestamp(r.time_range.end).datetime(UTC).day == 2,
+            self.labeled_range_name, done=lambda r: r.time_range.end == end
         )
-        start_utc = sy.Timestamp(rng.time_range.start).datetime(UTC)
-        end_utc = sy.Timestamp(rng.time_range.end).datetime(UTC)
-        assert start_utc.year == 2024, (
-            f"Start year should be 2024, got {start_utc.year}"
+        assert rng.time_range.start == start, (
+            f"Start should be {start}, got {rng.time_range.start}"
         )
-        assert start_utc.month == 1, (
-            f"Start month should be January, got {start_utc.month}"
+        assert rng.time_range.end == end, (
+            f"End should be {end}, got {rng.time_range.end}"
         )
-        assert start_utc.day == 1, f"Start day should be 1, got {start_utc.day}"
-        assert end_utc.day == 2, f"End day should be 2, got {end_utc.day}"
 
         self.log("Verifying time sync to Ranges Toolbar")
         self.console.ranges.favorite(self.labeled_range_name)
@@ -376,13 +373,20 @@ class RangeLifecycle(ConsoleCase):
         assert rng.time_range.start == start, "Setting the end should keep the start"
         self.assert_range_spans_now(self.timeline_range_name)
 
-    def test_move_start_past_end_in_overview(self) -> None:
-        """Test that moving the start past the end drags the end with it."""
+    def test_postpone_range_in_overview(self) -> None:
+        """Test moving a range past its old end by moving the end first, since the
+        overview refuses a start after the end."""
         assert self.timeline_range_name is not None
-        self.log("Testing: Move start past end in overview")
-        before = self.client.ranges.retrieve(name=self.timeline_range_name)
-        duration = int(before.time_range.end) - int(before.time_range.start)
-
+        self.log("Testing: Postpone range in overview")
+        end = _local_days_from_now(3)
+        self.console.ranges.overview.set_end_time(
+            end.year,
+            end.month,
+            end.day,
+            hour=end.hour,
+            minute=end.minute,
+            second=end.second,
+        )
         start = _local_days_from_now(2)
         self.console.ranges.overview.set_start_time(
             start.year,
@@ -400,10 +404,8 @@ class RangeLifecycle(ConsoleCase):
         assert rng.time_range.start == expected, (
             f"Start should be {expected}, got {rng.time_range.start}"
         )
-        moved = int(rng.time_range.end) - int(rng.time_range.start)
-        # The Console holds instants as float64, which is exact only to the microsecond.
-        assert abs(moved - duration) < int(sy.TimeSpan.MICROSECOND), (
-            f"The drag should keep the duration {duration}, got {moved}"
+        assert rng.time_range.end == sy.Timestamp(end), (
+            f"Setting the start should keep the end, got {rng.time_range.end}"
         )
 
     def test_add_label_in_overview(self) -> None:
@@ -508,14 +510,16 @@ class RangeLifecycle(ConsoleCase):
         self.log("Testing: Download CSV")
         self.open_labeled_overview()
 
-        channel = "sy_node_1_metrics_time"
+        channel = "sy_node_1_metrics_cpu_percentage"
         csv_content = self.console.ranges.overview.download_csv(
             self.labeled_range_name, channel=channel
         )
 
         assert csv_content, "CSV content should not be empty"
         lines = csv_content.strip().split("\n")
-        assert lines[0] == "time", f"CSV should hold one time column: {lines[0]}"
+        assert lines[0] == f"time,{channel}", (
+            f"CSV should hold the time and the channel: {lines[0]}"
+        )
         assert len(lines) > 1, "CSV should have header and data rows"
 
     def test_rename_range(self) -> None:

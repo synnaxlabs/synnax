@@ -25,7 +25,7 @@ client = sy.Synnax()
 
 # We can just specify the names of the channels we'd like to stream from. These channels
 # were created by running the `stream_write.py`` script.
-channels = ["stream_write_time", "stream_write_data_1", "stream_write_data_2"]
+channels = ["stream_write_data_1", "stream_write_data_2"]
 
 
 async def run() -> None:
@@ -33,7 +33,8 @@ async def run() -> None:
     # automatically close the streamer after we're done reading.
     async with await client.open_async_streamer(channels) as streamer:
         # Loop through the frames in the streamer. Each iteration will block until a new
-        # frame is available, then we'll print out the frame of data.
+        # frame is available, then we'll print out the frame of data. The frame also
+        # holds the time of each sample.
         async for frame in streamer:
             print(frame)
 

@@ -16,12 +16,7 @@ import type { ReactElement } from "react";
 
 import { Category } from "@/feature/schematic/category";
 import { linesOf, LineStyleSection } from "@/feature/schematic/toolbar/LineSections";
-import {
-  declaresTab,
-  Reach,
-  type TabProps,
-  useChange,
-} from "@/feature/schematic/toolbar/tab";
+import { declaresTab, type TabProps, useChange } from "@/feature/schematic/toolbar/tab";
 import { MultiEdit } from "@/platform/multiedit";
 
 type Config = Schematic.ElementConfig;
@@ -65,15 +60,12 @@ const gridValvesOf = (configs: Map<string, Config>): GridValve[] =>
 
 interface Container {
   key: string;
-  config: schematic.GroupBoxNodeConfig;
-  wall: schematic.Wall;
+  config: Schematic.Node.GroupBox.Container;
 }
 
 const containersOf = (configs: Map<string, Config>): Container[] =>
   [...configs].flatMap(([key, config]) =>
-    config.variant === Schematic.Node.GroupBox.VARIANT && config.wall != null
-      ? [{ key, config, wall: config.wall }]
-      : [],
+    Schematic.Node.GroupBox.isContainer(config) ? [{ key, config }] : [],
   );
 
 /**
@@ -87,11 +79,10 @@ const outerContainerOf = (
 ): Container | null => {
   const containers = containersOf(configs);
   const keys = new Set(containers.map(({ key }) => key));
-  const outer = containers.filter(({ key }) => {
-    for (let p = parentOf.get(key); p != null; p = parentOf.get(p))
-      if (keys.has(p)) return false;
-    return true;
-  });
+  const outer = containers.filter(
+    ({ key }) =>
+      !Schematic.Node.GroupBox.ancestorsOf(key, parentOf).some((p) => keys.has(p)),
+  );
   return outer.length === 1 ? outer[0] : null;
 };
 
@@ -147,21 +138,22 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const mainValues = mainColors
     .flatMap(({ field, of }) => of().colors(field, (c) => fallbackOf(field, c)))
     .map((v, _, all) => ({ ...v, fallback: all[0].fallback }));
+  const colorConfigs = filter(configs, (c) => c.variant !== "vacuum");
   const secondary = SECONDARY_COLORS.map(([field, label]) => ({
     field,
     label,
-    sel: over((c) => Category.mainColorOf(c) !== field),
+    sel: over((c) => c.variant !== "vacuum" && Category.mainColorOf(c) !== field),
   })).filter(({ field, sel }) => sel.has(field));
-  const refs = colorRefsOf(configs);
+  const refs = colorRefsOf(colorConfigs);
   const hasColors = mainColors.length > 0 || secondary.length > 0 || refs.length > 0;
-  const colored = [...configs.values()].filter(colorsOf).length;
+  const colored = [...colorConfigs.values()].filter(colorsOf).length;
 
   const joined = over(
     (c) =>
       (c.variant === "tank" || c.variant === "symbol") && Schematic.Node.takesEnds(c),
   );
   const ends = joined.values("ends");
-  const fitted = Schematic.useFittedCoils();
+  const fitted = Schematic.Node.Coil.useFitted();
   const scalable = [...configs].flatMap(([key, base]) =>
     "scale" in base && Schematic.takesStyle(base, "scale", fitted.has(key))
       ? [{ key, base }]
@@ -174,26 +166,26 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       scalable.map(({ key, base }) => ({
         key,
         base,
-        next: { ...base, scale: Schematic.Node.Form.clampScale(base, value) },
+        next: { ...base, scale: Schematic.Node.clampScale(base, value) },
       })),
     );
   };
   const lines = linesOf(configs);
   const valves = gridValvesOf(configs);
+  const changeSymbol = Schematic.useChangeSymbol();
   const parentOf = Schematic.useParentOf();
   const container = outerContainerOf(configs, parentOf);
   const handleWall = ({ key, config }: Container, wall: schematic.Wall): void =>
     handleChange([{ key, base: config, next: { ...config, wall } }]);
   // A pick sets one part of each valve, and each keeps its other part.
   const handleValve = (change: Partial<Schematic.Node.Valves.Pair>): void =>
-    handleChange(
-      valves.map(({ key, config, name }) => ({
+    changeSymbol(
+      valves.map(({ key, name }) => ({
         key,
-        base: config,
-        next: Schematic.Node.changeBuiltin(
-          config,
-          Schematic.Node.Valves.pick(name, change),
-        ),
+        input: {
+          variant: "symbol",
+          spec: { type: "builtin", name: Schematic.Node.Valves.pick(name, change) },
+        },
       })),
     );
 
@@ -203,7 +195,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
         <Form.Section title="Container">
           <Schematic.Node.GroupBox.WallFields
             key={container.key}
-            value={container.wall}
+            value={container.config.wall}
             onChange={(wall) => handleWall(container, wall)}
           />
         </Form.Section>
@@ -211,12 +203,12 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       <Schematic.Node.DimensionFields
         configs={configs}
         onChange={handleChange}
-        reach={(count) => <Reach count={count} total={total} />}
+        reach={(count) => <MultiEdit.Reach count={count} total={total} />}
       />
       {valves.length > 0 && (
         <Form.Section
           title="Valve"
-          actions={<Reach count={valves.length} total={total} />}
+          actions={<MultiEdit.Reach count={valves.length} total={total} />}
         >
           <Schematic.Node.Valves.Fields
             pairs={valves.map((v) => v.pair)}
@@ -225,7 +217,9 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
         </Form.Section>
       )}
       {hasColors && (
-        <MultiEdit.ColorsSection actions={<Reach count={colored} total={total} />}>
+        <MultiEdit.ColorsSection
+          actions={<MultiEdit.Reach count={colored} total={total} />}
+        >
           {mainColors.length > 0 && (
             <MultiEdit.ColorField
               label="Color"
@@ -247,11 +241,11 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       {scalable.length > 0 && (
         <Form.Section
           title="Symbol size"
-          actions={<Reach count={scalable.length} total={total} />}
+          actions={<MultiEdit.Reach count={scalable.length} total={total} />}
         >
           <Input.Item label="Scale" align="start" padHelpText={false}>
             <Input.Numeric
-              bounds={Schematic.Node.Form.scaleBounds(scalable.map(({ base }) => base))}
+              bounds={Schematic.Node.scaleBounds(scalable.map(({ base }) => base))}
               endContent="%"
               value={scale == null ? undefined : Math.round(scale * 100)}
               placeholder="Mixed"
@@ -263,7 +257,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       {ends.length > 0 && (
         <Form.Section
           title="Pipe ends"
-          actions={<Reach count={ends.length} total={total} />}
+          actions={<MultiEdit.Reach count={ends.length} total={total} />}
         >
           <Input.Item label="Ends" align="start" padHelpText={false}>
             <Schematic.Ends.Select
@@ -275,13 +269,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
           </Input.Item>
         </Form.Section>
       )}
-      {lines.size > 0 && (
-        <LineStyleSection
-          configs={lines}
-          onChange={handleChange}
-          note={<Reach count={lines.size} total={total} />}
-        />
-      )}
+      {lines.size > 0 && <LineStyleSection configs={lines} total={total} />}
     </Form.Sections>
   );
 };

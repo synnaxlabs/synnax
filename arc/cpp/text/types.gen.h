@@ -19,7 +19,10 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
-#include "arc/go/text/pb/text.pb.h"
+namespace arc::text::pb {
+class Document;
+class Text;
+}
 
 namespace arc::text {
 

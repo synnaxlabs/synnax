@@ -41,7 +41,7 @@ var _ = Describe("Validation Rules", func() {
 		`
 			resp := MustGenerate(source, "item", loader, p)
 			ExpectContent(resp, "types.gen.ts").
-				ToContain(`.regex(/^[a-z]+$/, "must be lowercase letters")`)
+				ToContain(`.regex(/^[a-z]+$/u, "must be lowercase letters")`)
 		},
 	)
 
@@ -57,7 +57,7 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").
-			ToContain(`.regex(/^[a-z]+$/)`)
+			ToContain(`.regex(/^[a-z]+$/u)`)
 	})
 
 	It(
@@ -282,29 +282,90 @@ var _ = Describe("Validation Rules", func() {
 		Entry(
 			"optional field",
 			`path string? @validate { pattern "^a/b$" }`,
-			`.regex(/^a\/b$/)`,
+			`.regex(/^a\/b$/u)`,
 		),
 		Entry(
 			"pattern with a message",
 			`path string? @validate { pattern "^[/]a/b$" "must be a path" }`,
-			`.regex(/^[\/]a\/b$/, "must be a path")`,
+			`.regex(/^[\/]a\/b$/u, "must be a path")`,
 		),
 		Entry(
 			"required field",
 			"path string @validate {\n required\n pattern \"^a/b$\"\n}",
-			`.refine((v) => /^a\/b$/.test(v)`,
+			`.refine((v) => /^a\/b$/u.test(v)`,
 		),
 		Entry(
 			"slash that the pattern already escapes",
 			`path string? @validate { pattern "^a\\/b$" }`,
-			`.regex(/^a\/b$/)`,
+			`.regex(/^a\/b$/u)`,
 		),
 		Entry(
 			"line feed and carriage return",
 			`path string? @validate { pattern "^a\nb[\r]$" }`,
-			`.regex(/^a\nb[\r]$/)`,
+			`.regex(/^a\nb[\r]$/u)`,
 		),
 	)
+
+	It("Should emit a TypeScript pattern in place of the portable one", func() {
+		resp := MustGenerate(`
+			@ts output "out"
+
+			Name = string { @ts validate pattern "^\\p{L}+$" "letters only" }
+
+			Item struct {
+				slug string? {
+					@ts validate pattern "^[^\\p{Z}\u200C/]+$"
+					@py validate pattern "^py$"
+				}
+				name Name
+			}
+		`, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`.regex(/^[^\p{Z}\u{200C}\/]+$/u)`,
+			`.regex(/^\p{L}+$/u, "letters only")`,
+		).ToNotContain("^py$")
+	})
+
+	It("Should emit a TypeScript pattern of a type with a ts type override", func() {
+		resp := MustGenerate(`
+			@ts output "out"
+
+			Base string { @ts validate pattern "^\\p{L}+$" }
+			Name Base { @ts type "string" }
+		`, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(`.regex(/^\p{L}+$/u)`)
+	})
+
+	It("Should leave a base's pattern to the schema of a hand-written type", func() {
+		resp := MustGenerate(`
+			@ts output "out"
+
+			Base = string { @ts validate pattern "^\\p{L}+$" }
+			Name Base {
+				@ts hand
+				@ts include "out/name"
+			}
+
+			Item struct { name Name }
+		`, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").
+			ToContain(`.regex(/^\p{L}+$/u)`, "name: nameZ,")
+	})
+
+	It("Should restate a field that changes its TypeScript pattern", func() {
+		resp := MustGenerate(`
+			@ts output "out"
+
+			Parent struct {
+				name string { @ts validate pattern "^a" }
+			}
+
+			Child struct extends Parent {
+				name string? { @ts validate pattern "^ab" }
+			}
+		`, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(`.regex(/^ab/u)`)
+	})
 
 	It("Should emit min/max for number fields", func() {
 		source := `
@@ -633,6 +694,32 @@ var _ = Describe("Validation Rules", func() {
 			Expect(
 				content,
 			).To(ContainSubstring(`m: midZ.prefault({ inner: { tags: ["a", "b"] } }),`))
+		},
+	)
+
+	It(
+		"Should bind a generic struct's type arguments in a struct default",
+		func() {
+			source := `
+			@ts output "out"
+
+			Level enum {
+				low  = "low"
+				high = "high"
+			}
+
+			Box struct<T> {
+				value T
+			}
+
+			Item struct {
+				b Box<Level> = { value = high }
+			}
+		`
+			resp := MustGenerate(source, "item", loader, p)
+			Expect(MustContentOf(resp, "types.gen.ts")).To(
+				ContainSubstring(`b: boxZ(levelZ).prefault({ value: "high" }),`),
+			)
 		},
 	)
 
@@ -995,7 +1082,7 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(
-			`host: z.string().min(1, "Host is required").check(zod.maxLength(253, { label: "Host", when: zod.filled })).refine((v) => /^[a-z]+$/.test(v), { error: "must be lowercase letters", when: zod.filled })`,
+			`host: z.string().min(1, "Host is required").check(zod.maxLength(253, { label: "Host", when: zod.filled })).refine((v) => /^[a-z]+$/u.test(v), { error: "must be lowercase letters", when: zod.filled })`,
 		)
 	})
 
@@ -1012,7 +1099,7 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(
-			`host: z.string().min(1, "Host is required").refine((v) => /^[a-z]+$/.test(v), { error: "must be lowercase letters", when: zod.filled })`,
+			`host: z.string().min(1, "Host is required").refine((v) => /^[a-z]+$/u.test(v), { error: "must be lowercase letters", when: zod.filled })`,
 		)
 	})
 
@@ -1047,7 +1134,7 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(
-			`slug: z.string().min(1, "Slug is required").refine((v) => /^[a-z]+$/.test(v), { error: "must match ^[a-z]+$", when: zod.filled })`,
+			`slug: z.string().min(1, "Slug is required").refine((v) => /^[a-z]+$/u.test(v), { error: "must match ^[a-z]+$", when: zod.filled })`,
 		)
 	})
 
@@ -1098,9 +1185,54 @@ var _ = Describe("Validation Rules", func() {
 		resp := MustGenerate(source, "range", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(
 			`.refine((v) => v.lower < v.upper, { path: ["lower"], `+
-				`message: "must be less than upper" })`,
+				`error: "must be less than upper" })`,
 			`.refine((v) => v.lower < v.upper, { path: ["lower"], `+
-				`message: "lower must be below upper" })`,
+				`error: "lower must be below upper" })`,
+		)
+	})
+
+	It("Should refine a struct with a max_samples_per_read rule", func() {
+		source := `
+			@ts output "out"
+
+			Chan struct {
+				disabled bool = false
+				enabled  bool = false
+			}
+
+			Cfg struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels unless disabled
+			}
+
+			On struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels if enabled
+			}
+
+			All struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`.refine((v) => v.streamRate <= 0 || Math.floor(v.sampleRate / v.streamRate) * `+
+				`Math.max(v.channels.filter((c) => !c.disabled).length, 1) <= 100, `+
+				`{ path: ["sampleRate"], error: "must be at most 100 times the stream `+
+				`rate, divided by the number of channels that are not disabled, or by 1 `+
+				`when there are none" })`,
+			`Math.max(v.channels.filter((c) => c.enabled).length, 1) <= 100`,
+			`Math.max(v.channels.length, 1) <= 100`,
 		)
 	})
 

@@ -159,8 +159,12 @@ class Master final : public master::Master {
     /// @brief whether a recover() that finds a slave out of OP waits for
     /// release_recover().
     bool recover_held{false};
-    /// @brief whether a recover() waits for release_recover().
-    bool recovering{false};
+    /// @brief the only slave that recover_held holds, or nullopt for each one.
+    std::optional<uint16_t> held_position;
+    /// @brief the first slave that the next recover() of the round can act on.
+    uint16_t next_recovery{0};
+    /// @brief the slave whose recovery waits for release_recover().
+    std::optional<uint16_t> recovering;
     /// @brief the slaves that the latest check() reported out of OP.
     std::set<uint16_t> checked_out;
     /// @brief whether an activate() is blocked now.
@@ -325,15 +329,23 @@ public:
 
     /// @brief makes a recover() that finds a slave out of OP wait for
     /// release_recover().
-    void hold_recover() {
+    /// @param position the only slave whose recovery waits, or nullopt for each one. A
+    /// later call moves the hold.
+    void hold_recover(const std::optional<uint16_t> position = std::nullopt) {
         std::lock_guard lock(this->recover_mu);
         this->recover_held = true;
+        this->held_position = position;
+        this->recover_cv.notify_all();
     }
 
     /// @brief waits until a recover() waits after hold_recover().
-    void wait_until_recovering() {
+    /// @param position the slave whose recovery must wait, or nullopt for any.
+    void wait_until_recovering(const std::optional<uint16_t> position = std::nullopt) {
         std::unique_lock lock(this->recover_mu);
-        this->recover_cv.wait(lock, [this] { return this->recovering; });
+        this->recover_cv.wait(lock, [&] {
+            return this->recovering &&
+                   this->recovering == position.value_or(*this->recovering);
+        });
     }
 
     /// @brief lets the recover() that hold_recover() holds go on.
@@ -947,38 +959,48 @@ public:
         return health;
     }
 
-    /// @brief brings each slave that the latest check() reported out of OP to OP, as a
-    /// recovery step acts on the states that check() read. Skips a lost slave, a slave
-    /// with a failed clock restore or startup, and a slave that
-    /// set_slave_transition_failure() keeps from OP. After hold_recover(), waits for
-    /// release_recover() first when there is such a slave.
-    void recover(const x::breaker::Breaker &breaker) override {
-        bool out = false;
+    /// @brief brings the next slave of the round that the latest check() reported out
+    /// of OP to OP, as a recovery step acts on the states that check() read. Skips a
+    /// lost slave, a slave with a failed clock restore or startup, and a slave that
+    /// set_slave_transition_failure() keeps from OP. First waits for release_recover()
+    /// on each slave that hold_recover() holds, also on one that it then skips.
+    /// @returns true when it brought a slave to OP and another one is still to come, or
+    /// false at the end of the round.
+    bool recover(const x::breaker::Breaker &breaker) override {
+        std::set<uint16_t> out;
         {
             std::lock_guard lock(this->mu);
-            out = !this->checked_out.empty();
+            out = this->checked_out;
         }
-        if (out) {
-            std::unique_lock lock(this->recover_mu);
-            this->recovering = this->recover_held;
-            this->recover_cv.notify_all();
-            this->recover_cv.wait(lock, [this] { return !this->recover_held; });
-            this->recovering = false;
-        }
-        std::lock_guard lock(this->mu);
-        for (auto &slave: this->slave_list) {
-            const auto pos = slave.properties.position;
+        for (const auto pos: out) {
+            if (pos < this->next_recovery) continue;
+            {
+                std::unique_lock lock(this->recover_mu);
+                const auto free = [&] {
+                    return !this->recover_held ||
+                           this->held_position.value_or(pos) != pos;
+                };
+                if (!free()) this->recovering = pos;
+                this->recover_cv.notify_all();
+                this->recover_cv.wait(lock, free);
+                this->recovering.reset();
+            }
+            std::lock_guard lock(this->mu);
             const auto blocked = this->state_transition_failures.find(pos);
-            if (!this->checked_out.contains(pos) || !this->on_bus(pos) ||
-                this->lost_slaves.contains(pos) ||
+            if (!this->on_bus(pos) || this->lost_slaves.contains(pos) ||
                 this->dc_restore_errors.contains(pos) ||
                 this->startup_errors.contains(pos) || !breaker.running() ||
                 (blocked != this->state_transition_failures.end() &&
                  blocked->second == slave::State::OP))
                 continue;
-            slave.status.state = slave::State::OP;
+            this->slave(pos).status.state = slave::State::OP;
             this->faults.erase(pos);
+            const bool more = pos != *out.rbegin();
+            this->next_recovery = more ? pos + 1 : 0;
+            return more;
         }
+        this->next_recovery = 0;
+        return false;
     }
 
     /// @brief records the write, sets each object it names until one that fail_write()

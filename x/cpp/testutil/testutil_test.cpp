@@ -304,6 +304,92 @@ TEST(Eventually, FalseFailsOnTimeout) {
     );
 }
 
+/// @brief a clock whose time moves only when an eventual assertion sleeps on it, or
+/// when a spec calls advance.
+class FakeClock {
+public:
+    std::chrono::steady_clock::time_point time;
+    /// @brief the time that the next sleep takes in place of its interval.
+    std::chrono::milliseconds next_stall{0};
+
+    void advance(const std::chrono::milliseconds d) { this->time += d; }
+
+    [[nodiscard]] Clock clock() {
+        return Clock{
+            .now = [this] { return this->time; },
+            .sleep =
+                [this](const std::chrono::milliseconds d) {
+                    this->advance(this->next_stall > d ? this->next_stall : d);
+                    this->next_stall = std::chrono::milliseconds{0};
+                },
+        };
+    }
+};
+
+constexpr std::chrono::milliseconds TIMEOUT{100};
+constexpr std::chrono::milliseconds STALL = std::chrono::seconds(2);
+
+/// @brief it should pass when the condition holds a few polls after the process
+/// stalled past the timeout.
+TEST(Eventually, IgnoresTimeStalledInASleep) {
+    FakeClock fake;
+    int polls = 0;
+    const auto result = eventually(
+        [&] {
+            ++polls;
+            if (polls == 10) fake.next_stall = STALL;
+            return polls == 13;
+        },
+        [] { return "timed out"; },
+        TIMEOUT,
+        TICK,
+        fake.clock()
+    );
+    EXPECT_TRUE(result) << result.message();
+    EXPECT_EQ(polls, 13);
+}
+
+/// @brief it should still fail near the timeout after a stall when the condition
+/// never holds.
+TEST(Eventually, FailsAfterAStallWhenConditionNeverHolds) {
+    FakeClock fake;
+    const auto start = fake.time;
+    int polls = 0;
+    const auto result = eventually(
+        [&] {
+            if (++polls == 10) fake.next_stall = STALL;
+            return false;
+        },
+        [] { return "timed out"; },
+        TIMEOUT,
+        TICK,
+        fake.clock()
+    );
+    EXPECT_FALSE(result);
+    EXPECT_EQ(std::string(result.message()), "timed out");
+    EXPECT_GE(fake.time - start, STALL + TIMEOUT - MAX_SLEEP_OVERSHOOT - TICK);
+    EXPECT_LE(fake.time - start, STALL + TIMEOUT);
+}
+
+/// @brief it should count all the time that a slow condition takes.
+TEST(Eventually, CountsTimeInSlowCondition) {
+    FakeClock fake;
+    int polls = 0;
+    const auto result = eventually(
+        [&] {
+            ++polls;
+            fake.advance(STALL);
+            return false;
+        },
+        [] { return "timed out"; },
+        TIMEOUT,
+        TICK,
+        fake.clock()
+    );
+    EXPECT_FALSE(result);
+    EXPECT_EQ(polls, 1);
+}
+
 /// @brief ASSERT_NIL should only evaluate its expression once.
 /// Regression test for double-evaluation bug.
 TEST_F(XTestTest, TestAssertNilSingleEvaluation) {

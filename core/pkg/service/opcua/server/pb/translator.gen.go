@@ -200,7 +200,6 @@ func ReadToPB(r server.Read) (*Read, error) {
 		Key:     r.Key,
 		Node:    r.Node,
 		Field:   r.Field,
-		Index:   uint32(r.Index),
 		Channel: uint32(r.Channel),
 	}
 	return pb, nil
@@ -219,7 +218,6 @@ func ReadFromPB(pb *Read) (server.Read, error) {
 	r.Key = pb.Key
 	r.Node = pb.Node
 	r.Field = pb.Field
-	r.Index = channel.Key(pb.Index)
 	r.Channel = channel.Key(pb.Channel)
 	defaults.FillGroups(&r)
 	return r, nil
@@ -942,22 +940,29 @@ func FirstUseTrustsFromPB(pbs []*TrustFirstUsePayload) ([]server.FirstUseTrust, 
 // PinnedTrustToPB converts PinnedTrust to TrustPinnedPayload.
 func PinnedTrustToPB(r server.PinnedTrust) (*TrustPinnedPayload, error) {
 	pb := &TrustPinnedPayload{
+		Unconfirmed: r.Unconfirmed,
 		Certificate: r.Certificate.String(),
 	}
 	return pb, nil
 }
 
 // PinnedTrustFromPB converts TrustPinnedPayload to PinnedTrust.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func PinnedTrustFromPB(pb *TrustPinnedPayload) (server.PinnedTrust, error) {
 	var r server.PinnedTrust
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Certificate, err = uuid.Parse(pb.Certificate)
 	if err != nil {
 		return server.PinnedTrust{}, err
 	}
+	r.Unconfirmed = pb.Unconfirmed
+	defaults.FillGroups(&r)
 	return r, nil
 }
 
@@ -1233,7 +1238,6 @@ func ReadUnresolvedToPB(r server.ReadUnresolved) (*UnresolvedReadPayload, error)
 		Key:     r.Key,
 		Node:    r.Node,
 		Field:   r.Field,
-		Index:   uint32(r.Index),
 		Channel: uint32(r.Channel),
 	}
 	return pb, nil
@@ -1252,7 +1256,6 @@ func ReadUnresolvedFromPB(pb *UnresolvedReadPayload) (server.ReadUnresolved, err
 	r.Key = pb.Key
 	r.Node = pb.Node
 	r.Field = pb.Field
-	r.Index = channel.Key(pb.Index)
 	r.Channel = channel.Key(pb.Channel)
 	defaults.FillGroups(&r)
 	return r, nil

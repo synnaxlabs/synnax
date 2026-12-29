@@ -27,7 +27,8 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential } from "@synnaxlabs/pluto";
-import { type ReactElement, useState } from "react";
+import type { StringTimeStamp } from "@synnaxlabs/x";
+import { type ReactElement, useRef, useState } from "react";
 
 import { Code } from "@/platform/code";
 import { Expiry } from "@/platform/credential/apikey/expiry";
@@ -79,11 +80,11 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const [picked, setExpiry] = useState<Expiry.Expiry | null>(null);
   const expiry =
     picked != null && allowed.includes(picked) ? picked : Expiry.preselect(max);
-  const [pickedCustom, setCustom] = useState<number | null>(null);
-  const custom = pickedCustom ?? Number(Expiry.preselectCustom(opened, max).valueOf());
+  const [pickedCustom, setCustom] = useState<StringTimeStamp | null>(null);
+  const custom = pickedCustom ?? String(Expiry.preselectCustom(opened, max).valueOf());
   const query = { subject };
   const refreshKeys = Credential.APIKey.useRefresh();
-  const { update, variant } = Credential.APIKey.useCreate({
+  const { updateAsync, variant } = Credential.APIKey.useCreate({
     afterSuccess: ({ data }) => {
       refreshKeys(query);
       onCreated(data);
@@ -105,9 +106,21 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
     : tooLate
       ? `Expiry must be at most ${max?.toString()} from now`
       : undefined;
+  // One key press can run both the field's handler and the submit command, before a
+  // render shows the create as loading.
+  const creating = useRef(false);
+  const create = async (): Promise<void> => {
+    await updateAsync({
+      subject,
+      name: name.trim(),
+      expiry: Expiry.resolve(expiry, customAt),
+    });
+    creating.current = false;
+  };
   const handleCreate = (): void => {
-    if (!loaded || empty || customError != null) return;
-    update({ subject, name: name.trim(), expiry: Expiry.resolve(expiry, customAt) });
+    if (creating.current || !loaded || empty || customError != null) return;
+    creating.current = true;
+    void create();
   };
   return (
     <>

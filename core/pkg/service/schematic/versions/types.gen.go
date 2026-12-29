@@ -64,6 +64,10 @@ const (
 	// CapillaryEdgeConfigType is the configuration for capillary edges, the filled
 	// tubes that join a remote seal or thermal bulb to its instrument.
 	CapillaryEdgeConfigType EdgeConfigType = v14.CapillaryEdgeConfigType
+	// VacuumEdgeConfigType is the configuration for vacuum lines.
+	VacuumEdgeConfigType EdgeConfigType = v14.VacuumEdgeConfigType
+	// PowerEdgeConfigType is the configuration for power lines.
+	PowerEdgeConfigType EdgeConfigType = v14.PowerEdgeConfigType
 )
 
 // PipeEdgeConfig is the configuration for pipe edges.
@@ -95,6 +99,12 @@ type HoseEdgeConfig = v14.HoseEdgeConfig
 // join a remote seal or thermal bulb to its instrument.
 type CapillaryEdgeConfig = v14.CapillaryEdgeConfig
 
+// VacuumEdgeConfig is the configuration for vacuum lines.
+type VacuumEdgeConfig = v14.VacuumEdgeConfig
+
+// PowerEdgeConfig is the configuration for power lines.
+type PowerEdgeConfig = v14.PowerEdgeConfig
+
 // FlexAlignment is a flex alignment for laid-out content.
 type FlexAlignment = v14.FlexAlignment
 
@@ -125,28 +135,18 @@ const (
 	ComponentSizeHuge ComponentSize = v14.ComponentSizeHuge
 )
 
-// ButtonMode is the actuation behavior of a button: fire writes once on click,
-// momentary writes on press and clears on release, and pulse writes a one-cycle pulse.
-type ButtonMode = v14.ButtonMode
-
-const (
-	// ButtonModeFire writes once on click.
-	ButtonModeFire ButtonMode = v14.ButtonModeFire
-	// ButtonModeMomentary writes on press and clears on release.
-	ButtonModeMomentary ButtonMode = v14.ButtonModeMomentary
-	// ButtonModePulse writes a one-cycle pulse.
-	ButtonModePulse ButtonMode = v14.ButtonModePulse
-)
-
 // LabelConfig is the text label configuration shared by schematic symbols.
 type LabelConfig = v14.LabelConfig
 
 // LabeledConfig is the base configuration for any symbol that carries a label.
 type LabeledConfig = v14.LabeledConfig
 
-// ControlStateConfig is the control authority and state display configuration for
-// actuated symbols.
+// ControlStateConfig is the display configuration of the control state of a symbol.
 type ControlStateConfig = v14.ControlStateConfig
+
+// ReadoutConfig is the configuration of the readout that shows a symbol's state, beside
+// the symbol. ReadoutNodeConfig is the readout that stands alone.
+type ReadoutConfig = v14.ReadoutConfig
 
 // NodeConfig is the configuration of one node. The variant selects the symbol rendered
 // for the node and the fields that accompany it.
@@ -182,15 +182,11 @@ const (
 	ScaleNodeConfigType NodeConfigType = v14.ScaleNodeConfigType
 	// SetpointNodeConfigType is the configuration for numeric setpoint symbols.
 	SetpointNodeConfigType NodeConfigType = v14.SetpointNodeConfigType
-	// StateIndicatorNodeConfigType is the configuration for multi-state indicator
-	// symbols.
-	StateIndicatorNodeConfigType NodeConfigType = v14.StateIndicatorNodeConfigType
-	// StringDisplayNodeConfigType is the configuration for live string display symbols.
-	StringDisplayNodeConfigType NodeConfigType = v14.StringDisplayNodeConfigType
 	// TextBoxNodeConfigType is the configuration for text box annotation symbols.
 	TextBoxNodeConfigType NodeConfigType = v14.TextBoxNodeConfigType
-	// ValueNodeConfigType is the configuration for live telemetry value symbols.
-	ValueNodeConfigType NodeConfigType = v14.ValueNodeConfigType
+	// ReadoutNodeConfigType is the configuration for a symbol that shows a channel.
+	// ReadoutConfig is the readout of a symbol node.
+	ReadoutNodeConfigType NodeConfigType = v14.ReadoutNodeConfigType
 	// CylinderNodeConfigType is the configuration for cylinder vessel symbols.
 	CylinderNodeConfigType NodeConfigType = v14.CylinderNodeConfigType
 	// TankNodeConfigType is the configuration for tank vessel symbols.
@@ -235,17 +231,12 @@ type ScaleNodeConfig = v14.ScaleNodeConfig
 // SetpointNodeConfig is the configuration for numeric setpoint symbols.
 type SetpointNodeConfig = v14.SetpointNodeConfig
 
-// StateIndicatorNodeConfig is the configuration for multi-state indicator symbols.
-type StateIndicatorNodeConfig = v14.StateIndicatorNodeConfig
-
-// StringDisplayNodeConfig is the configuration for live string display symbols.
-type StringDisplayNodeConfig = v14.StringDisplayNodeConfig
-
 // TextBoxNodeConfig is the configuration for text box annotation symbols.
 type TextBoxNodeConfig = v14.TextBoxNodeConfig
 
-// ValueNodeConfig is the configuration for live telemetry value symbols.
-type ValueNodeConfig = v14.ValueNodeConfig
+// ReadoutNodeConfig is the configuration for a symbol that shows a channel.
+// ReadoutConfig is the readout of a symbol node.
+type ReadoutNodeConfig = v14.ReadoutNodeConfig
 
 // CylinderNodeConfig is the configuration for cylinder vessel symbols.
 type CylinderNodeConfig = v14.CylinderNodeConfig
@@ -286,21 +277,13 @@ const (
 // Page identifies a page an off-page reference links to.
 type Page = v14.Page
 
-// StalenessConfig is the staleness detection shared by every symbol that reads a
-// channel.
-type StalenessConfig = v14.StalenessConfig
-
-// NumericTelemConfig is the numeric read and formatting shared by symbols that display
-// a channel's value as a number.
-type NumericTelemConfig = v14.NumericTelemConfig
-
 // ScaledConfig is the base configuration for any symbol drawn at a scale multiplier.
 type ScaledConfig = v14.ScaledConfig
 
 // FormatConfig is how a node shows a number.
 type FormatConfig = v14.FormatConfig
 
-// StateBinding is how one node reads one state of its symbol.
+// StateBinding is how a node or line reads one state.
 type StateBinding = v14.StateBinding
 
 // Source is where a state reads its value.
@@ -421,3 +404,51 @@ const (
 	// crosses it gets a flag that names the next system.
 	WallKindScope WallKind = v14.WallKindScope
 )
+
+// ItemKind names an item that sits around a symbol.
+type ItemKind = v14.ItemKind
+
+const (
+	// ItemKindLabel is the label.
+	ItemKindLabel ItemKind = v14.ItemKindLabel
+	// ItemKindReadout is the readout of the symbol's state.
+	ItemKindReadout ItemKind = v14.ItemKindReadout
+	// ItemKindControl is the control state.
+	ItemKindControl ItemKind = v14.ItemKindControl
+)
+
+// SideAlign is where the items of a side line up along it.
+type SideAlign = v14.SideAlign
+
+const (
+	// SideAlignStart aligns content to the start.
+	SideAlignStart SideAlign = v14.SideAlignStart
+	// SideAlignCenter aligns content to the center.
+	SideAlignCenter SideAlign = v14.SideAlignCenter
+	// SideAlignEnd aligns content to the end.
+	SideAlignEnd SideAlign = v14.SideAlignEnd
+)
+
+// PlacedItem places one item around a symbol.
+type PlacedItem = v14.PlacedItem
+
+// SideLayout lays out the items on one side of a symbol.
+type SideLayout = v14.SideLayout
+
+// Places is where the label, the readout, and the control state of a symbol sit.
+type Places = v14.Places
+
+// ButtonSymbolConfig is a button on a schematic.
+type ButtonSymbolConfig = v14.ButtonSymbolConfig
+
+// InputSymbolConfig is a field on a schematic that sends the text a person types.
+type InputSymbolConfig = v14.InputSymbolConfig
+
+// SelectSymbolConfig is a list on a schematic to pick a value from.
+type SelectSymbolConfig = v14.SelectSymbolConfig
+
+// SetpointSymbolConfig is a number on a schematic that a person sets.
+type SetpointSymbolConfig = v14.SetpointSymbolConfig
+
+// GaugeSymbolConfig is a gauge on a schematic.
+type GaugeSymbolConfig = v14.GaugeSymbolConfig
