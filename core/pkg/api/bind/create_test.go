@@ -654,7 +654,7 @@ var _ = Describe("Create of a credential", func() {
 			ctx freighter.Context,
 			next freighter.Next,
 		) (freighter.Context, error) {
-			ctx.Set("Subject", u.ResourceID())
+			ctx.Set("Session", auth.Session{Subject: u.ResourceID()})
 			ctx.Set(idempotency.Header, key)
 			return next(ctx)
 		}))
