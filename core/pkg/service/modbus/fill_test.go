@@ -199,6 +199,16 @@ var _ = Describe(
 			)).To(Equal(append([]svcchannel.Key(numbers), text)))
 		})
 
+		It("Should give an input the channel of the newer of two keys", func(
+			ctx SpecContext,
+		) {
+			dev := store(ctx, map[string]any{
+				"coil-input-1": numbers[0], "coil_input_1": numbers[1],
+			}, nil)
+			Expect(read(ctx, dev, v3.CoilReadChannel{BaseReadChannel: base(1, 0)})).
+				To(Equal([]svcchannel.Key{numbers[0]}))
+		})
+
 		It("Should give an input the channel of an older key with no data type", func(
 			ctx SpecContext,
 		) {
