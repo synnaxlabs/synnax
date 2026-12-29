@@ -173,13 +173,13 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 		)).To(Equal([]channel.Key{float[0], float[1], float[2]}))
 	})
 
-	It("Should not give the channel of a node whose ID is the snake case of another",
+	It("Should give neither of two nodes the channel of the snake case that they share",
 		func(ctx SpecContext) {
 			dev := store(ctx, nodes(map[string]any{"NS=2;S=tank_level": float[0]}), nil)
 			other := putRead(ctx, dev, entry("NS=2;S=tank_level", 0))
 			Expect(read(ctx, dev, entry("NS=2;S=tankLevel", 0))).
 				To(Equal([]channel.Key{0}))
-			Expect(readConfig(ctx, other).Channels[0].Channel).To(Equal(float[0]))
+			Expect(readConfig(ctx, other).Channels[0].Channel).To(BeZero())
 		})
 
 	It("Should give a field of a structure its channel", func(ctx SpecContext) {

@@ -97,16 +97,18 @@ func (f Filler) TakeOutput(
 
 // Mapped returns the value that stored, a map of a stored device, holds for address, or
 // the zero value. The Python client stored an address as it is, and the Console its
-// snake case. That form stands for address only when own, the addresses that the tasks
-// of the device name, does not hold it.
+// snake case. own holds the addresses that the tasks of the device name. When two of
+// them have the same snake case, the value under it belongs to neither.
 func Mapped[V any](stored map[string]V, own set.Set[string], address string) V {
-	if v, ok := stored[address]; ok {
+	changed := legacy.CamelToSnake(address)
+	if v, ok := stored[address]; ok && address != changed {
 		return v
 	}
-	changed := legacy.CamelToSnake(address)
-	if own.Contains(changed) {
-		var none V
-		return none
+	for other := range own {
+		if other != address && legacy.CamelToSnake(other) == changed {
+			var none V
+			return none
+		}
 	}
 	return stored[changed]
 }
