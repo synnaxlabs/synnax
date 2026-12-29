@@ -809,7 +809,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					ChunkSize: 1,
 				}))
 				Expect(iter.SeekFirst()).To(BeTrue())
-				var values []float32
+				values := make([]float32, 0, 5)
 				for range 7 {
 					// A span with no sample returns false, and the next one goes on.
 					iter.Next(2 * telem.Second)
