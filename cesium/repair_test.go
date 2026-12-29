@@ -44,7 +44,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
-	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -5360,7 +5359,7 @@ var _ = Describe("Repair", func() {
 	})
 
 	Describe("The channel file of a key whose index lost every segment", func() {
-		var disk *fstestutil.Interceptor
+		var disk *Interceptor
 		// Only the channel file, which the conversion writes, still names the index of
 		// data after this.
 		BeforeEach(func(ctx SpecContext) {
@@ -5393,12 +5392,12 @@ var _ = Describe("Repair", func() {
 			})
 			breakCommits(0, 1)
 			Expect(fs.Remove(segmentPath(idx, segmentIDs(idx)[0]))).To(Succeed())
-			disk = fstestutil.Intercept(fs)
+			disk = Intercept(fs)
 			fs = disk
 		})
 
 		It("Should be read again when its first read is wrong", func(ctx SpecContext) {
-			file := at("/"+names.Channel, fstestutil.OpRead, fstestutil.OpReadAt)
+			file := at("/"+names.Channel, OpRead, OpReadAt)
 			flipReads(disk, file, 0xFF)
 			// The repair knows the clock of the segment, but finds none of its stamps.
 			Expect(MustSucceed(repair(ctx, yes)).Unrecovered).To(ConsistOf(SatisfyAll(
@@ -5409,8 +5408,8 @@ var _ = Describe("Repair", func() {
 
 		It("Should fail the repair when it cannot be opened", func(ctx SpecContext) {
 			disk.Add(
-				at("/"+names.Channel, fstestutil.OpOpen),
-				func(*fstestutil.Call, func() error) error { return syscall.EIO },
+				at("/"+names.Channel, OpOpen),
+				func(*Call, func() error) error { return syscall.EIO },
 			)
 			Expect(repair(ctx, yes)).Error().To(MatchError(syscall.EIO))
 		})
