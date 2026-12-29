@@ -15,9 +15,14 @@ import pytest
 from pydantic import BaseModel
 
 import synnax as sy
+from alamos import NOOP
+from freighter import UnaryClient
 from freighter.mock import MockUnaryClient
 from synnax import git, resource, secret
+from synnax.exceptions import create_registry
 from synnax.git import remote, unit
+from synnax.transport import Transport
+from tests.http_core import HTTPCore
 from x.testutil import assert_eventually
 
 # Nothing listens on this port, so each fetch ends at once with an error.
@@ -64,6 +69,45 @@ class _GitClient(MockUnaryClient):
     ) -> RS:
         self.sent.append((target, req.model_dump(mode="json", exclude_none=True)))
         return res_t.model_validate(self.res)
+
+
+def git_client(client: UnaryClient) -> git.Client:
+    return git.Client(client=client, no_read_timeout=client)
+
+
+@pytest.mark.git
+def test_slow_host() -> None:
+    """Should wait longer than the read timeout for a request that can wait for the Git
+    host, and send each one once.
+    """
+    core = HTTPCore()
+    try:
+        transport = Transport(
+            url=core.url,
+            instrumentation=NOOP,
+            registry=create_registry(),
+            read_timeout=0.1,
+            replayable=lambda _target, _params: True,
+        )
+        client = git.Client(
+            client=transport.unary, no_read_timeout=transport.no_read_timeout
+        )
+        core.delay = 0.3
+        core.replies = [
+            (200, '{"units": []}'),
+            (200, f'{{"commit": "{COMMIT}"}}'),
+            (200, '{"push": {"type": "up_to_date"}}'),
+        ]
+        assert client.changes.retrieve() == []
+        assert client.commit("Change the colors") == COMMIT
+        assert client.push() == remote.UpToDatePush()
+        assert [path.removeprefix("/api/v1") for path, _ in core.sent] == [
+            "/git/change/retrieve",
+            "/git/commit",
+            "/git/push",
+        ]
+    finally:
+        core.close()
 
 
 @pytest.mark.git
@@ -151,7 +195,7 @@ class TestGitRemote:
     def test_push(self, push: remote.Push) -> None:
         """Should return what became of the push."""
         client = _GitClient({"push": push.model_dump(mode="json")})
-        assert git.Client(client=client).push() == push
+        assert git_client(client).push() == push
         assert client.sent == [("/git/push", {})]
 
     def test_changes(self) -> None:
@@ -174,20 +218,20 @@ class TestGitRemote:
             ),
         ]
         client = _GitClient({"units": [u.model_dump(mode="json") for u in units]})
-        assert git.Client(client=client).changes.retrieve() == units
+        assert git_client(client).changes.retrieve() == units
         assert client.sent == [("/git/change/retrieve", {})]
 
     def test_commit_global(self) -> None:
         """Should commit the Global tier when no project is given."""
         client = _GitClient({"commit": COMMIT})
-        assert git.Client(client=client).commit("Change the colors") == COMMIT
+        assert git_client(client).commit("Change the colors") == COMMIT
         assert client.sent == [("/git/commit", {"message": "Change the colors"})]
 
     @pytest.mark.parametrize("paths", [[EVENTS], []])
     def test_commit_paths(self, paths: list[str]) -> None:
         """Should send the given files of a project, also when there are none."""
         client = _GitClient({"commit": COMMIT})
-        git.Client(client=client).commit("Change the rig", project=PROJECT, paths=paths)
+        git_client(client).commit("Change the rig", project=PROJECT, paths=paths)
         assert client.sent == [
             (
                 "/git/commit",

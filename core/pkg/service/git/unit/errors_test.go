@@ -19,18 +19,17 @@ import (
 
 var _ = Describe("ErrorProvider", func() {
 	codec := errors.NewCodec(unit.ErrorProvider(), validate.ErrorProvider())
-	It("Should round trip ErrPullFirst ahead of the validation provider", func() {
-		err := errors.Wrap(unit.ErrPullFirst, "Git has another change of a.json")
-		pld := codec.Encode(err, false)
-		Expect(pld).To(Equal(errors.Payload{
+	It("Should round trip pull first ahead of the validation provider", func() {
+		pld := errors.Payload{
 			Type: "sy.validation.pull_first",
 			Data: "Git has another change of a.json: pull first",
-		}))
-		Expect(codec.Decode(pld)).To(SatisfyAll(
-			MatchError(unit.ErrPullFirst),
+		}
+		err := codec.Decode(pld)
+		Expect(err).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(err.Error()),
+			MatchError(ContainSubstring(pld.Data)),
 		))
+		Expect(codec.Encode(err, false)).To(Equal(pld))
 	})
 	It("Should leave other errors to the next provider", func() {
 		Expect(codec.Encode(validate.ErrValidation, false).Type).

@@ -349,9 +349,9 @@ await client.git.commit("Raise the pressure limit", { project: stand3.key });
 </Client.Tabs>
 
 To commit only some files, give their `paths`. When you leave `paths` out, the commit
-takes each added and changed file. A removed file stays in the repository until you name
-its path. A record that you rename or move can show as an added file and a removed one,
-so name both paths.
+takes each added and changed file, and fails when you do not have access to one of them.
+A removed file stays in the repository until you name its path. A record that you rename
+or move can show as an added file and a removed one, so name both paths.
 
 When `conflict` is true, the repository also has a newer change of the file. A commit of
 that file fails and stores nothing. Apply the newer files to the project first, then

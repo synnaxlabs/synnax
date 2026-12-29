@@ -9,6 +9,7 @@
 
 import contextlib
 import functools
+import socket
 import ssl
 import sys
 import time
@@ -19,6 +20,7 @@ from typing import Any, Self, override
 import truststore
 from pydantic import BaseModel, SerializeAsAny
 from urllib3 import Retry, Timeout
+from urllib3.connection import HTTPConnection
 from urllib3.exceptions import ConnectTimeoutError, MaxRetryError, ProxyError
 from urllib3.response import BaseHTTPResponse
 
@@ -53,6 +55,15 @@ from x.net import host_port
 # long because websockets stops reading pongs while a paused reader's queue is full.
 _PING_INTERVAL = 30
 _PING_TIMEOUT = 180
+# Probes a connection with no traffic for a minute, and ends it two minutes later when
+# nothing answers. Else a request with no read timeout waits forever on a dead network.
+# Each platform has only some of the names: macOS calls the idle time TCP_KEEPALIVE.
+_TCP_KEEP_ALIVE = (
+    ("TCP_KEEPIDLE", 60),
+    ("TCP_KEEPALIVE", 60),
+    ("TCP_KEEPINTVL", 30),
+    ("TCP_KEEPCNT", 4),
+)
 # The shortest keep-alive interval that the Core accepts.
 _MIN_KEEP_ALIVE = TimeSpan.SECOND
 # The first OpenSSL release that offers the hybrid X25519MLKEM768 key exchange group.
@@ -230,6 +241,19 @@ def _unreachable_middleware(url: URL) -> Middleware:
 # The wait before each retry of a connection that did not open, as in the TypeScript
 # client.
 _CONNECT_INTERVAL = TimeSpan.SECOND
+
+
+def _socket_options() -> list[tuple[int, int, int]]:
+    """Returns the options of each HTTP connection."""
+    return [
+        *HTTPConnection.default_socket_options,
+        (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
+        *(
+            (socket.IPPROTO_TCP, getattr(socket, name), value)
+            for name, value in _TCP_KEEP_ALIVE
+            if hasattr(socket, name)
+        ),
+    ]
 
 
 class _ConnectRetry(Retry):
@@ -446,6 +470,7 @@ class Transport:
             ssl_context=ssl_context,
             timeout=Timeout(connect=open_timeout.seconds, read=read_timeout.seconds),
             retries=_ConnectRetry(total=max_retries, sleep=sleep),
+            socket_options=_socket_options(),
         )
         self.unary = _ReplayingUnaryClient(http, replayable, max_retries, sleep)
         self.file_transport = http

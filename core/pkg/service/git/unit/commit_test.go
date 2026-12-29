@@ -325,7 +325,7 @@ var _ = Describe("The changes of the Core", func() {
 			conflict.Conflict = true
 			Expect(changes(ctx, all)).To(Equal([]unit.FileChange{conflict}))
 			Expect(tryCommit(ctx, ofRig(), all)).Error().
-				To(MatchError(unit.ErrPullFirst))
+				To(MatchError(ContainSubstring("pull first")))
 		})
 
 		It("Should refuse a tree of a newer format", func(ctx SpecContext) {
@@ -584,8 +584,8 @@ var _ = Describe("The changes of the Core", func() {
 			createLog(ctx, "Spare", nil)
 			before := head(ctx)
 			Expect(tryCommit(ctx, ofRig(), all)).Error().To(SatisfyAll(
-				MatchError(unit.ErrPullFirst),
 				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("pull first")),
 				MatchError(ContainSubstring(alarms+", "+events)),
 			))
 			Expect(head(ctx)).To(Equal(before))
@@ -719,6 +719,16 @@ var _ = Describe("The changes of the Core", func() {
 		It("Should commit nothing for an empty list of paths", func(ctx SpecContext) {
 			hash := commit(ctx, events)
 			Expect(commit(ctx, []string{}...)).To(Equal(hash))
+		})
+
+		It("Should make no first commit for an empty list of paths", func(
+			ctx SpecContext,
+		) {
+			Expect(tryCommit(ctx, ofRig([]string{}...), all)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("the first commit needs a file")),
+			))
+			Expect(e.Git.NewReader(e.db).Heads(ctx)).To(BeEmpty())
 		})
 
 		It("Should refuse a path with no change", func(ctx SpecContext) {

@@ -114,7 +114,7 @@ class HTTPClient(MiddlewareCollector):
     _codec: Codec
     _registry: Registry
     _retries: Retry | None
-    _timeout: PoolTimeout | None
+    _timeout: PoolTimeout | float
 
     def __init__(
         self,
@@ -123,6 +123,7 @@ class HTTPClient(MiddlewareCollector):
         codec: Codec,
         registry: Registry,
         ssl_context: ssl.SSLContext | None = None,
+        timeout: PoolTimeout | float | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -132,6 +133,8 @@ class HTTPClient(MiddlewareCollector):
         :param registry: Decodes the errors that the server returns.
         :param ssl_context: The TLS context that verifies the server. The client uses
             HTTPS when set and plain HTTP when None.
+        :param timeout: Limits each request. None is the default of the socket module,
+            which sets no limit.
 
         The client connects through the proxy that freighter.proxy.resolve picks for
         url, and sends the credentials in the proxy URL.
@@ -143,7 +146,7 @@ class HTTPClient(MiddlewareCollector):
         self._codec = codec
         self._registry = registry
         self._retries = None
-        self._timeout = None
+        self._timeout = PoolTimeout() if timeout is None else timeout
         proxy = resolve(url, secure=ssl_context is not None)
         if proxy is None:
             self._pool = PoolManager(ssl_context=ssl_context, **kwargs)
@@ -370,10 +373,6 @@ class HTTPClient(MiddlewareCollector):
             )
         out_ctx = Context(protocol=self._endpoint.protocol, target=url, role="client")
         headers = {"Content-Type": content_type, "Accept": accept, **ctx.params}
-        # urllib3 reads a timeout of None as no limit, not as the default of the pool.
-        limit: dict[str, Any] = (
-            {} if self._timeout is None else {"timeout": self._timeout}
-        )
         try:
             http_res = self._pool.request(
                 method="POST",
@@ -382,7 +381,7 @@ class HTTPClient(MiddlewareCollector):
                 body=body,
                 preload_content=preload_content,
                 retries=self._retries if retries is None else retries,
-                **limit,
+                timeout=self._timeout,
             )
         except MaxRetryError as e:
             raise Unreachable(target=url, message=str(e.reason or "Unreachable")) from e
