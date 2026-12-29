@@ -204,15 +204,16 @@ var _ = Describe("Writer", func() {
 		})
 		It("Should stop the old password from logging in", func(ctx SpecContext) {
 			clearHashes(ctx)
-			Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().
+			Expect(svc.Authenticate(ctx, proof(name, "synnax-password"))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should log in once the password is set again", func(ctx SpecContext) {
 			clearHashes(ctx)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Set(ctx, alice, name, hash(svc, "q"))
+				return svc.NewWriter(tx).
+					Set(ctx, alice, name, hash(svc, "changed-password"))
 			})).To(Succeed())
-			Expect(svc.Authenticate(ctx, proof(name, "q"))).Error().
+			Expect(svc.Authenticate(ctx, proof(name, "changed-password"))).Error().
 				ToNot(HaveOccurred())
 		})
 	})
