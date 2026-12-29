@@ -260,12 +260,7 @@ var _ = Describe("Picked clocks", func() {
 		key cesium.ChannelKey,
 	) []int64 {
 		GinkgoHelper()
-		read := MustSucceed(db.Read(ctx, tr, key)).Get(key)
-		out := make([]int64, 0, read.Len())
-		for _, s := range read.Series {
-			out = append(out, s.Unmarshal[int64]()...)
-		}
-		return out
+		return int64s(MustSucceed(db.Read(ctx, tr, key)), key)
 	}
 
 	It("Should keep one clock for 200 short writers of the same keys", func(
