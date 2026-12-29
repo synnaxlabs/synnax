@@ -142,18 +142,7 @@ func checkUnionDefaultConstructible(c *analysisCtx) {
 		if !ok {
 			return
 		}
-		payload, _, ok := resolution.Dealias(uv.Variant.Type, c.table)
-		if !ok {
-			return
-		}
-		own := resolution.UnifiedFields(payload, c.table)
-		fields := resolution.UnifiedVariantFields(uv.Type, uv.Variant, c.table)
-		for _, vf := range fields {
-			if restated, ok := lo.Find(own, func(o resolution.Field) bool {
-				return o.Name == vf.Name
-			}); ok {
-				vf = resolution.MergeOverrideField(vf, restated)
-			}
+		for _, vf := range variantFields(uv.Type, uv.Variant, c.table) {
 			if constructible(vf) {
 				continue
 			}
@@ -172,16 +161,44 @@ func checkUnionDefaultConstructible(c *analysisCtx) {
 	})
 }
 
+// variantFields returns the fields of variant, a variant of union. A field of a union
+// base that the variant restates is as the variant restates it.
+func variantFields(
+	union resolution.Type,
+	variant resolution.UnionVariant,
+	table *resolution.Table,
+) []resolution.Field {
+	fields := resolution.UnifiedVariantFields(union, variant, table)
+	payload, ref, ok := resolution.Dealias(variant.Type, table)
+	if !ok {
+		return fields
+	}
+	own := lo.KeyBy(
+		resolution.UnifiedFields(payload, table),
+		func(field resolution.Field) string { return field.Name },
+	)
+	args := resolution.TypeArgMap(resolution.TypeParams(payload.Form), ref.TypeArgs)
+	return lo.Map(fields, func(field resolution.Field, _ int) resolution.Field {
+		restated, ok := own[field.Name]
+		if !ok {
+			return field
+		}
+		restated.Type = resolution.SubstituteTypeRef(restated.Type, args)
+		return resolution.MergeOverrideField(field, restated)
+	})
+}
+
 // constructible reports whether a default value can leave f unset.
 func constructible(f resolution.Field) bool { return f.Default != nil || f.Optional }
 
 // checkLiteralDefaults enforces that an array or struct literal in a field's own
 // default fits the field's type. A struct literal sets only fields that the type
 // declares, each once, and leaves out none that is required and has no default, except
-// that {} is the empty value of any struct. A fixed-size array has all its elements.
-// Each value has the kind of its type. The generators do not report a literal that does
-// not fit: Go drops the default, and TypeScript writes it as it stands. The check
-// passes a value whose type is a type parameter, a map, a record, or bytes, and a
+// that {} is the empty value of any struct. A union variant that the literal names
+// alone has no such field. A fixed-size array has all its elements. Each value has the
+// kind of its type. The generators do not report a literal that does not fit: Go drops
+// the default, and TypeScript writes it as it stands. The check does not read the
+// entries of a map or a record, a value whose type is a type parameter or bytes, or a
 // default that a struct inherits.
 func checkLiteralDefaults(c *analysisCtx) {
 	forEachDefaultedField(c, func(typ resolution.Type, f resolution.Field) {
@@ -238,9 +255,12 @@ func (l literal) check(
 			return
 		}
 	case resolution.ValueKindIdent:
-		if _, ok := validation.ResolveUnionVariant(
+		if uv, ok := validation.ResolveUnionVariant(
 			val.IdentValue, ref, l.c.table,
 		); ok {
+			l.checkRequired(
+				uv.Type.Name, variantFields(uv.Type, uv.Variant, l.c.table), nil,
+			)
 			return
 		}
 	case resolution.ValueKindString,
@@ -299,21 +319,30 @@ func (l literal) checkFields(
 		}
 		l.check(fv.Name, field.Type, fv.Value)
 	}
-	if len(seen) == 0 {
-		return true
-	}
-	for _, field := range fields {
-		if !seen.Contains(field.Name) && !constructible(field) {
-			l.report(fmt.Sprintf(
-				"leaves out %q, which %s requires", field.Name, resolved.Name,
-			))
-		}
+	if len(seen) > 0 {
+		l.checkRequired(resolved.Name, fields, seen)
 	}
 	return true
 }
 
-// mismatch returns the name of the type of ref when that type cannot hold val, and
-// false when it can or when the check does not know.
+// checkRequired reports each of fields, the fields of the type named typ, that is
+// required, has no default, and is not in seen.
+func (l literal) checkRequired(
+	typ string,
+	fields []resolution.Field,
+	seen set.Set[string],
+) {
+	for _, field := range fields {
+		if !seen.Contains(field.Name) && !constructible(field) {
+			l.report(fmt.Sprintf(
+				"leaves out %q, which %s requires", field.Name, typ,
+			))
+		}
+	}
+}
+
+// mismatch describes the type of ref when that type cannot hold val. It returns false
+// when the type can hold val or when the check does not know.
 func (l literal) mismatch(
 	ref resolution.TypeRef,
 	val resolution.ExpressionValue,
@@ -342,8 +371,19 @@ func (l literal) mismatch(
 	case resolution.StructForm, resolution.UnionForm:
 		return resolved.Name, true
 	}
+	switch kind, _ := resolution.CollectionKind(ref, l.c.table); kind {
+	case "Array":
+		return "an array", val.Kind != resolution.ValueKindArray
+	case "Map":
+		return "a map", val.Kind != resolution.ValueKindStruct
+	case "record":
+		return "a record", val.Kind != resolution.ValueKindStruct
+	}
 	primitive := resolution.PrimitiveBase(ref, l.c.table)
 	switch {
+	case primitive == "uuid" && val.Kind == resolution.ValueKindInt:
+		// 0 is the zero UUID.
+		return primitive, val.IntValue != 0
 	case resolution.IsStringPrimitive(primitive):
 		return primitive, val.Kind != resolution.ValueKindString
 	case primitive == "bool":
@@ -361,9 +401,9 @@ func (l literal) mismatch(
 func describeValue(val resolution.ExpressionValue) string {
 	switch val.Kind {
 	case resolution.ValueKindArray:
-		return "a list"
+		return "an array"
 	case resolution.ValueKindStruct:
-		return "an object"
+		return "a struct"
 	case resolution.ValueKindIdent:
 		return "the name " + val.IdentValue
 	case resolution.ValueKindString:
@@ -413,7 +453,7 @@ func literalFields(
 		if !ok {
 			return nil, false
 		}
-		return resolution.UnifiedVariantFields(resolved, variant, table), true
+		return variantFields(resolved, variant, table), true
 	}
 	return nil, false
 }
