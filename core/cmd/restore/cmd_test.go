@@ -153,9 +153,9 @@ var _ = Describe("Restore", func() {
 		Entry(
 			"with a key file that does not exist",
 			func() []string {
-				return []string{backup, "--yes", "--secrets-key-file", keyFile + "x"}
+				return []string{backup, "--yes", "--secrets-key-file", keyFile + ".no"}
 			},
-			"old.keyx",
+			"old.key.no",
 		),
 		Entry(
 			"with a file that holds no key",
