@@ -6775,8 +6775,8 @@ Node union on variant {
 			),
 			Entry(
 				"an unknown enum member",
-				"Item struct {\n\tu Unit = { symbol = \"N\", kind = forse }\n}",
-				`has the name forse for "kind", whose type is Kind`,
+				"Item struct {\n\tu Unit = { symbol = \"N\", kind = mass }\n}",
+				`has the name mass for "kind", whose type is Kind`,
 			),
 			Entry(
 				"text for a number",
