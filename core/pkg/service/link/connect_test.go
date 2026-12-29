@@ -1575,6 +1575,21 @@ var _ = Describe("ErrorProvider", func() {
 			errors.Payload{Type: "sy.link.release", Data: "Core A runs 0.64.0"}),
 	)
 
+	DescribeTable("Should tell a link with no connection from other causes",
+		func(err error, isDisconnected bool) {
+			Expect(link.IsDisconnected(err)).To(Equal(isDisconnected))
+		},
+		Entry("no connection", errors.Wrap(link.ErrDown, "Core A"), true),
+		Entry("a refused key", codec.Decode(errors.Payload{
+			Type: "sy.link.down", Data: "Core A refused the key",
+		}), false),
+		Entry("another release", codec.Decode(errors.Payload{
+			Type: "sy.link.release", Data: "Core A runs 0.64.0",
+		}), false),
+		Entry("an error of the other Core", validate.ErrValidation, false),
+		Entry("no error", nil, false),
+	)
+
 	It("Should leave other errors to other providers", func() {
 		Expect(codec.Encode(validate.ErrValidation, false).Type).
 			ToNot(HavePrefix("sy.link"))

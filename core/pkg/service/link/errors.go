@@ -60,6 +60,14 @@ func newReleaseError(name, theirs, ours string) error {
 		ours + ": the two Cores run releases that do not work together")}
 }
 
+// IsDisconnected reports whether err is an ErrDown only because the link has no
+// connection. It is false for a cause that needs a person, such as a refused key.
+func IsDisconnected(err error) bool {
+	_, isCaused := errors.AsType[unsentError](err)
+	_, isRelease := errors.AsType[releaseError](err)
+	return errors.Is(err, ErrDown) && !isCaused && !isRelease
+}
+
 // openedError is why a link that was open ended. The other Core was on then, so only a
 // goodbye makes the link shut down.
 type openedError struct{ error }
