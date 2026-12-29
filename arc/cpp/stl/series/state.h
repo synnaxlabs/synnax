@@ -17,6 +17,10 @@
 
 namespace arc::stl::series {
 
+/// @brief the most bytes by which the series that a node gives in one cycle can pass
+/// the series that it takes.
+constexpr size_t MAX_BYTES = size_t{64} << 20;
+
 /// Transient handle store for series created during a single execution cycle.
 /// Handles are uint32_t keys that WASM code uses to reference series objects.
 class State {

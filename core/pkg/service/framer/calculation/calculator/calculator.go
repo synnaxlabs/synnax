@@ -585,6 +585,7 @@ func openGuest(
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       cs.strings,
+		Series:        cs.series,
 		Channels:      cs.channel,
 		NodeKeySetter: statefulMod,
 		BatchCapacity: wasm.DefaultBatchCapacity,

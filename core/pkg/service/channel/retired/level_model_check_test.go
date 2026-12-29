@@ -256,6 +256,7 @@ func (p *levelProgram) open(
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       text,
+		Series:        samples,
 		Channels:      p.state,
 		NodeKeySetter: statefulH,
 		BatchCapacity: wasm.DefaultBatchCapacity,

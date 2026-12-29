@@ -721,6 +721,43 @@ pressure > 500.0 -> select() -> {
 }
 ```
 
+### Series in flows
+
+An edge can carry a series of any element type. Each value of the edge is one whole
+series, so a func whose trigger input is a series runs one time for each value:
+
+```arc
+func window() {v f64} series f64 {
+    last series f64 $= [0.0, 0.0, 0.0]
+    last[0] = last[1]
+    last[1] = last[2]
+    last[2] = v
+    return last
+}
+
+func peak() {s series f64} f64 {
+    top := s[0]
+    for v := s {
+        if v > top {
+            top = v
+        }
+    }
+    return top
+}
+
+sensor -> window() -> peak() -> highest
+```
+
+- The element type and its unit must match the input. A func that takes one value does
+  not run for each element: `window() -> scale()` with `scale() {v f64}` is an error.
+- An empty series is a value. The func runs and gets `[]`.
+- Each reader has its own series. A write to an element does not change what another
+  reader gets.
+- A series is not a condition. It cannot trigger `=>`, and a step of a sequence cannot
+  end with it.
+- The series that a func gives in one cycle can pass those that it takes by at most 64
+  MiB.
+
 ### Cycle detection
 
 Flow graphs must be acyclic within each scope:

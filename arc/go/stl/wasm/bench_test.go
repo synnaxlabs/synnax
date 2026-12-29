@@ -193,6 +193,7 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       stringsState,
+		Series:        seriesState,
 		Channels:      channelState,
 		NodeKeySetter: statefulMod,
 		BatchCapacity: wasm.DefaultBatchCapacity,

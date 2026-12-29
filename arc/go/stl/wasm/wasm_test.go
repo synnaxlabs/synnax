@@ -30,6 +30,7 @@ import (
 	stlerrors "github.com/synnaxlabs/arc/stl/errors"
 	stlmath "github.com/synnaxlabs/arc/stl/math"
 	"github.com/synnaxlabs/arc/stl/series"
+	stlseries "github.com/synnaxlabs/arc/stl/series"
 	"github.com/synnaxlabs/arc/stl/stateful"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/stl/testutil"
@@ -174,6 +175,7 @@ func newProgramHarness(
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       stringsState,
+		Series:        seriesState,
 		Channels:      channelState,
 		NodeKeySetter: statefulMod,
 		BatchCapacity: wasm.DefaultBatchCapacity,
@@ -2426,6 +2428,47 @@ stage {
 		)
 	})
 
+	Describe("Series outputs", func() {
+		// stateful returns the graph of a function that gives the same series of 1 MiB
+		// for each sample. The series stays in a stateful variable, so only the output
+		// holds a copy for each sample.
+		stateful := func() arc.Graph {
+			return stringInputGraph("hold", types.Series(types.String()), `{
+				held series str $= [""]
+				if held[0] == "" {
+					out := "a"
+					for i := range(20) {
+						out = out + out
+					}
+					held = [out]
+				}
+				return held
+			}`, "s")
+		}
+
+		It("Should give one sample for each series", func(ctx SpecContext) {
+			h := newHarness(ctx, stateful(), nil)
+			DeferCleanup(h.Close)
+			h.SetInput("src_s", 0, telem.NewSeriesV("a", "b"), stamps(2))
+			h.Execute(ctx, "hold")
+			Expect(h.Errors()).To(BeEmpty())
+			out := h.Output("hold", 0)
+			Expect(out.DataType).To(Equal(telem.BytesT))
+			Expect(out.Len()).To(Equal(int64(2)))
+		})
+
+		It("Should fail a cycle whose series outputs pass its series inputs by more "+
+			"than MaxBytes", func(ctx SpecContext) {
+			h := newHarness(ctx, stateful(), nil)
+			DeferCleanup(h.Close)
+			values := make([]string, 65)
+			h.SetInput("src_s", 0, telem.NewSeriesV(values...), stamps(65))
+			h.Execute(ctx, "hold")
+			Expect(h.Errors()).To(HaveExactElements(MatchError(stlseries.ErrLimit)))
+			Expect(h.Output("hold", 0).Len()).To(BeZero())
+		})
+	})
+
 	Describe("Named String Output Memory Layout", func() {
 		It(
 			"Should compute correct memory offsets for string outputs in graph nodes",
@@ -3478,15 +3521,26 @@ stage {
 			Entry(
 				"strings",
 				&wasm.Module{
+					Series:        series.NewProgramState(),
 					Channels:      channels.NewProgramState(nil, nil),
 					BatchCapacity: wasm.DefaultBatchCapacity,
 				},
 				"strings: must be non-nil",
 			),
 			Entry(
+				"series",
+				&wasm.Module{
+					Strings:       stlstrings.NewProgramState(),
+					Channels:      channels.NewProgramState(nil, nil),
+					BatchCapacity: wasm.DefaultBatchCapacity,
+				},
+				"series: must be non-nil",
+			),
+			Entry(
 				"channels",
 				&wasm.Module{
 					Strings:       stlstrings.NewProgramState(),
+					Series:        series.NewProgramState(),
 					BatchCapacity: wasm.DefaultBatchCapacity,
 				},
 				"channels: must be non-nil",

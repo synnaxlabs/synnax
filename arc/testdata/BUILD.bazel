@@ -12,3 +12,9 @@ filegroup(
     srcs = ["host_functions.json"],
     visibility = ["//arc/cpp/runtime:__pkg__"],
 )
+
+filegroup(
+    name = "flow_series",
+    srcs = ["flow_series.json"],
+    visibility = ["//arc/cpp/runtime:__pkg__"],
+)
