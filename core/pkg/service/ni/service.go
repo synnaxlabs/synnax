@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	xconfig "github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
@@ -334,6 +335,9 @@ func (s *Service) analogWriteServiceConfig(
 				ctx, snap, cfg.Instrumentation, name, list, analogOutputs(c),
 			)
 		},
+		ImportEntry: taskversions.ImportReplaced(
+			cfg.Status, cfg.Instrumentation, analogOutputsOf, disableAnalogOutput,
+		),
 		ValidateEntry: (*AnalogWriteConfig).Validate,
 	}
 }
@@ -472,7 +476,11 @@ func (s *Service) digitalWriteServiceConfig(
 				return ch.Device, ch.Disabled
 			},
 		),
-		HashedTables:  device.HashedTables(),
+		HashedTables: device.HashedTables(),
+		ImportEntry: taskversions.ImportReplaced(
+			cfg.Status, cfg.Instrumentation, digitalOutputsOf,
+			func(c *DigitalWriteConfig, i int) { c.Channels[i].Disabled = true },
+		),
 		ValidateEntry: (*DigitalWriteConfig).Validate,
 	}
 }

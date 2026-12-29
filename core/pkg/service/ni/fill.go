@@ -150,6 +150,41 @@ func disableReplaced(
 	)
 }
 
+// analogOutputsOf returns the outputs of c. One that generates its own signal has no
+// command.
+func analogOutputsOf(c *AnalogWriteConfig) []taskversions.Output {
+	outputs := make([]taskversions.Output, len(c.Channels))
+	for i, ch := range c.Channels {
+		if commanded, ok := commandedOf(ch); ok {
+			base := ch.Base()
+			outputs[i] = taskversions.Output{
+				Name:     fmt.Sprintf("ao%d", base.Port),
+				Command:  commanded.CmdChannel,
+				Disabled: base.Disabled,
+			}
+		}
+	}
+	return outputs
+}
+
+func disableAnalogOutput(c *AnalogWriteConfig, i int) {
+	base := c.Channels[i].Base()
+	base.Disabled = true
+	c.Channels[i].SetBase(base)
+}
+
+func digitalOutputsOf(c *DigitalWriteConfig) []taskversions.Output {
+	outputs := make([]taskversions.Output, len(c.Channels))
+	for i, ch := range c.Channels {
+		outputs[i] = taskversions.Output{
+			Name:     lineAddress(ch.Port, ch.Line),
+			Command:  ch.CmdChannel,
+			Disabled: ch.Disabled,
+		}
+	}
+	return outputs
+}
+
 // fieldsOf returns a copy of the struct in variant whose fields can be set.
 func fieldsOf(variant any) reflect.Value {
 	v := reflect.New(reflect.TypeOf(variant)).Elem()

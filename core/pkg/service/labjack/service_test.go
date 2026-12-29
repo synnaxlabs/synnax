@@ -13,12 +13,15 @@ import (
 	"context"
 	"encoding/json/v2"
 	"math/rand/v2"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -29,9 +32,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -654,6 +659,49 @@ var _ = Describe("Service", func() {
 			},
 			Entry("a v2 export", v2.Version),
 			Entry("a current export", versions.Latest),
+		)
+
+		DescribeTable("Should import the outputs that share a command", func(
+			ctx SpecContext, version imex.Version, disabled bool, reports int,
+		) {
+			channels := MustSucceed(
+				channeltestutil.CreateVirtual(ctx, db, channelSvc, 3),
+			)
+			output := func(kind, port string, state channel.Key) map[string]any {
+				return map[string]any{
+					"type": kind, "key": port, "port": port,
+					"cmd_channel": channels[0], "state_channel": state,
+				}
+			}
+			decoded := MustSucceed(svc.Write.Decode(ctx, version, msgpack.EncodedJSON{
+				"channels": []any{
+					output("analog", "DAC0", channels[1]),
+					output("digital", "DIO4", channels[2]),
+				},
+			}))
+			name := "Valves " + uuid.New().String()
+			var out msgpack.EncodedJSON
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				out, err = decoded.Import(ctx, tx, name, imex.ImportOptions{
+					Allows: func(access.Action, resource.ID) bool { return true },
+				})
+				return err
+			})).To(Succeed())
+			Expect(out["channels"]).To(HaveExactElements(
+				HaveKeyWithValue("disabled", disabled),
+				HaveKeyWithValue("disabled", false),
+			))
+			var all []status.Status[any]
+			Expect(
+				statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, db),
+			).To(Succeed())
+			Expect(lo.Filter(all, func(s status.Status[any], _ int) bool {
+				return s.Name == name &&
+					strings.Contains(s.Description, "disabled: DAC0.")
+			})).To(HaveLen(reports))
+		},
+			Entry("from v0.62", v3.Version, true, 1),
+			Entry("from this version", versions.Latest, false, 0),
 		)
 
 		DescribeTable(
