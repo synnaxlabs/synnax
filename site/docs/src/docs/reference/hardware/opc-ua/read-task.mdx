@@ -58,7 +58,7 @@ type, so it also accepts `NS=2;S=Tank1.Pressure`.
 4. Drag the variables to read into **Channels**. You can select more than one.
 5. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a channel for each node, named from the browse name of the node. To
+The Core creates a channel for each node, named from the browse name of the node. To
 choose a name, edit the name of the channel before you start.
 
 <Video id="hardware/opc-ua/read-task" label="Create and start an OPC UA read task" />
@@ -308,19 +308,19 @@ server accepts in one request, the Driver splits each read into smaller requests
 
 | Field       | Default     | Notes                                                                                                 |
 | ----------- | ----------- | ----------------------------------------------------------------------------------------------------- |
-| `name`      | `""`        | The name of the channel that the Console creates.                                                     |
+| `name`      | `""`        | The name of the channel that the Core creates.                                                        |
 | `channel`   |             | The key of the channel that records the values.                                                       |
 | `node_id`   |             | See [node IDs](#node-ids).                                                                            |
 | `field`     | `""`        | The field of a structure node. See [structure fields](#read-structure-fields).                        |
 | `node_name` | `""`        | The browse name, or the folder path. Names the channel when the name is empty.                        |
-| `data_type` | `"float32"` | The data type of the channel that the Console creates.                                                |
+| `data_type` | `"float32"` | The data type of the channel that the Core creates.                                                   |
 | `scale`     |             | The key of a [scale](/reference/hardware/scales) for a number node. Absent writes the value as it is. |
 | `raw`       |             | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.           |
 | `disabled`  | `false`     | **Enabled** in the Console. A disabled channel is not read.                                           |
 
 ### Data types
 
-The Console creates each channel with the data type of its node:
+The Core creates each channel with the data type of its node:
 
 | OPC UA type | Synnax data type |
 | ----------- | ---------------- |

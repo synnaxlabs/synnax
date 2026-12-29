@@ -81,14 +81,13 @@ first.
 
 The Core creates the channels and names them after the identifier of the module and the
 name of the entry, such as `ai1_Value` for a module with the identifier `ai1`. If the
-module has more than one entry with that name, the Console adds the PDO name, or the
+module has more than one entry with that name, the Core adds the PDO name, or the
 address when the module gives no PDO name, such as `ai1_Value_3101_02`. The name of a
 [scaled](#scaled-entries) channel ends in `_scaled`.
 
-When you start the task, the Console uses channels that already exist where it can. It
-uses a channel with the default name that a deleted device left, when no other module
-records into it. Otherwise, a channel name that is in use stops the deploy with an
-[error](#troubleshooting).
+When you start the task, each entry with no channel gets a new one. If another channel
+has the name, the Core adds a number to the new name. To use a channel that exists,
+select it.
 
 Starting or stopping a task does not restart the network. The other tasks on the port
 keep running.
@@ -257,7 +256,7 @@ A task from an earlier release can also hold an `unresolved` channel
 ### Scaled entries
 
 An entry channel can use a [scale](/reference/hardware/scales) to turn its raw value
-into engineering units. The Console creates a `float64` channel for it, apart from the
+into engineering units. The Core creates a `float64` channel for it, apart from the
 channel of the same entry with no scale, and its name ends in `_scaled`.
 
 Some Dewesoft modules send raw counts. The Driver turns them into
@@ -406,8 +405,8 @@ A calibrated channel writes float values, but its Synnax channel holds integers.
 </Problem.Cause>
 <Problem.Fix>
 
-Configure the task in the Console again. The Console creates a `float64` channel. In
-code, use a `float32` or `float64` channel.
+Configure the task in the Console again. The Core creates a `float64` channel. In code,
+use a `float32` or `float64` channel.
 
 </Problem.Fix>
 </Problem.Item>
