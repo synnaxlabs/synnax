@@ -40,7 +40,7 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
     }
     let builder =
         WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html#window".into()))
-            .title("Synnax Core")
+            .title("Synnax Core Manager")
             .inner_size(WIDTH, HEIGHT)
             .resizable(false)
             .maximizable(false)

@@ -40,8 +40,8 @@ export const ZERO: Box = Object.freeze({
 });
 
 /**
- * A box centered at (0,0) with a width and height of 1, and rooted in the bottom left.
- * Pixel space is typically rooted in the top left.
+ * A box from (0,0) to (1,1), rooted in the bottom left. Pixel space is typically rooted
+ * in the top left.
  */
 export const DECIMAL: Box = Object.freeze({
   one: xy.ZERO,
@@ -218,7 +218,7 @@ export const dim = (
   return signed ? dim : Math.abs(dim);
 };
 
-/** @returns the pont corresponding to the given corner of the box. */
+/** @returns the point at the given location of the box. */
 export const xyLoc = (b: Crude, l: location.XY): xy.XY => {
   const b_ = asBox(b);
   return {
@@ -250,8 +250,8 @@ export const width = (b: Crude): number => dim(b, "x");
 export const height = (b: Crude): number => dim(b, "y");
 
 /**
- * @returns the signed width of the box, which will be negative if the x value of the
- * first coordinate is less than the x value of the second coordinate.
+ * @returns the signed width of the box, which is negative if the x value of the first
+ * coordinate is greater than the x value of the second coordinate.
  */
 export const signedWidth = (b: Crude): number => {
   const b_ = asBox(b);
@@ -259,8 +259,8 @@ export const signedWidth = (b: Crude): number => {
 };
 
 /**
- * @returns the signed height of the box, which will be negative if the y value of the
- * first coordinate is less than the y value of the second coordinate.
+ * @returns the signed height of the box, which is negative if the y value of the first
+ * coordinate is greater than the y value of the second coordinate.
  */
 export const signedHeight = (b: Crude): number => {
   const b_ = asBox(b);
@@ -301,9 +301,8 @@ const y = (b: Crude): number => {
 export const root = (b: Crude): xy.XY => ({ x: x(b), y: y(b) });
 
 /**
- * @returns the bounds of the box along the x axis i.e. if the box root is top left,
- * the lower bound is the x coordinate of the left side of the box and the upper bound
- * is the x coordinate of the right side of the box.
+ * @returns the x coordinates of the box, whatever corner it roots in: the lower bound
+ * is the x coordinate of its first point, and the upper bound is that of its second.
  * @param b - The box to get the bounds of.
  */
 export const xBounds = (b: Crude): bounds.Bounds => {
@@ -312,9 +311,8 @@ export const xBounds = (b: Crude): bounds.Bounds => {
 };
 
 /**
- * @returns the bounds of the box along the y axis i.e. if the box root is top left,
- * the lower bound is the y coordinate of the top side of the box and the upper bound
- * is the y coordinate of the bottom side of the box.
+ * @returns the y coordinates of the box, whatever corner it roots in: the lower bound
+ * is the y coordinate of its first point, and the upper bound is that of its second.
  * @param b - The box to get the bounds of.
  */
 export const yBounds = (b: Crude): bounds.Bounds => {
@@ -458,9 +456,11 @@ export const truncate = (b: Crude, precision: number): Box => {
  * to define it from a different corner.
  *
  * @example
- * const b = box.construct(0, 0, 10, 10, location.BOTTOM_LEFT, location.TOP_LEFT);
- * // b is now a box rooted in the top left corner with it's first coordinate at
- * // (0, 10) and it's second coordinate at (10, 0).
+ * const b = box.constructWithAlternateRoot(
+ *   0, 0, 10, 10, location.BOTTOM_LEFT, location.TOP_LEFT,
+ * );
+ * // b is now a box rooted in the top left corner with its first coordinate at
+ * // (0, -10) and its second coordinate at (10, 0).
  *
  * @param x - The x coordinate of the first point.
  * @param y - The y coordinate of the first point.

@@ -51,3 +51,63 @@ var _ = Describe("IsLocal", func() {
 		Entry("that is no address", netip.Addr{}),
 	)
 })
+
+var _ = Describe("InterfaceAddresses", func() {
+	It("Should give each address of the interface that has the address", func() {
+		for _, i := range MustSucceed(stdnet.Interfaces()) {
+			addresses := MustSucceed(i.Addrs())
+			own := make([]netip.Addr, 0, len(addresses))
+			for _, a := range addresses {
+				network, ok := a.(*stdnet.IPNet)
+				Expect(ok).To(BeTrue())
+				own = append(own, MustBeOK(netip.AddrFromSlice(network.IP)).Unmap())
+			}
+			for _, ip := range own {
+				Expect(net.InterfaceAddresses(ip.WithZone(i.Name))).
+					To(ContainElements(own), ip.String())
+				By("Ignoring the form of an IPv4 address")
+				Expect(net.InterfaceAddresses(netip.AddrFrom16(ip.As16()))).
+					To(ContainElements(own), ip.String())
+			}
+		}
+	})
+
+	It("Should give nothing for the zone of another interface", func() {
+		Expect(net.InterfaceAddresses(netip.MustParseAddr("::1%none"))).To(BeEmpty())
+	})
+
+	It("Should give nothing for an address of another computer", func() {
+		Expect(net.InterfaceAddresses(netip.MustParseAddr("192.0.2.1"))).To(BeEmpty())
+	})
+})
+
+var _ = Describe("NeighborAddresses", func() {
+	It("Should give each address of the interface on the network", func() {
+		for _, i := range MustSucceed(stdnet.Interfaces()) {
+			for _, a := range MustSucceed(i.Addrs()) {
+				network, ok := a.(*stdnet.IPNet)
+				Expect(ok).To(BeTrue())
+				own := MustBeOK(netip.AddrFromSlice(network.IP)).Unmap()
+				first := MustBeOK(
+					netip.AddrFromSlice(network.IP.Mask(network.Mask)),
+				).Unmap()
+				for _, ip := range []netip.Addr{
+					first,
+					first.WithZone(i.Name),
+					netip.AddrFrom16(first.As16()),
+				} {
+					Expect(net.NeighborAddresses(ip)).
+						To(ContainElement(own), "%s of %s", ip, network)
+				}
+			}
+		}
+	})
+
+	It("Should give nothing for the zone of another interface", func() {
+		Expect(net.NeighborAddresses(netip.MustParseAddr("::1%none"))).To(BeEmpty())
+	})
+
+	It("Should give nothing for an address behind a router", func() {
+		Expect(net.NeighborAddresses(netip.MustParseAddr("192.0.2.1"))).To(BeEmpty())
+	})
+})

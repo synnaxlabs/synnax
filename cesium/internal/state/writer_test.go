@@ -2315,27 +2315,34 @@ var _ = Describe("Writer", func() {
 				}
 			}
 
-			It("Should keep a commit of a bounded writer waiting until the delete "+
-				"ends, then refuse it when its stamps are gone", func() {
-				data = open(dataWriter(true))
-				id = MustSucceed(data.NewSegment(6))
-				committed := make(chan error, 1)
-				go func() {
-					_, err := data.Commit(
-						nil,
-						commit(2, n, 1, 110, 120, slot(id, 16)),
-					)
-					committed <- err
-				}()
-				Consistently(committed, 50*time.Millisecond).ShouldNot(Receive())
-				tombstone()
-				Eventually(committed).Should(Receive(SatisfyAll(
-					MatchError(index.ErrDiscontinuous),
-					MatchError(ContainSubstring("finds no stored stamps of clock 5")),
-				)))
-				_, visible := s.Channel(6).At(0)
-				Expect(visible).To(BeFalse())
-			})
+			DescribeTable("Should keep a commit of a bounded writer waiting until the "+
+				"delete ends, then refuse it when its stamps are gone",
+				func(sample uint32, first, last int64) {
+					data = open(dataWriter(true))
+					id = MustSucceed(data.NewSegment(6))
+					committed := make(chan error, 1)
+					go func() {
+						_, err := data.Commit(
+							nil,
+							commit(2, n, sample, first, last, slot(id, 16)),
+						)
+						committed <- err
+					}()
+					Consistently(committed, 50*time.Millisecond).ShouldNot(Receive())
+					tombstone()
+					Eventually(committed).Should(Receive(SatisfyAll(
+						MatchError(index.ErrDiscontinuous),
+						MatchError(
+							ContainSubstring("finds no stored stamps of clock 5"),
+						),
+					)))
+					_, visible := s.Channel(6).At(0)
+					Expect(visible).To(BeFalse())
+				},
+				Entry("for both of its stamps", uint32(1), int64(110), int64(120)),
+				Entry("for the last of its stamps alone", uint32(0), int64(100),
+					int64(110)),
+			)
 
 			It("Should wait to open a writer that is not bounded until the delete "+
 				"ends", func(ctx SpecContext) {
@@ -2736,6 +2743,39 @@ var _ = Describe("Writer", func() {
 				MatchError(query.ErrNotFound),
 				MatchError(ContainSubstring("key 5 has a delete intent")),
 			))
+		})
+
+		It("Should free the time before a kept stretch at the first commit on a "+
+			"regained clock", func(ctx SpecContext) {
+			w := open(clockWriter(50, false, 5, 6))
+			five, six := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
+			n := MustSucceed(w.NewAlignment())
+			c := commit(2, n, 0, 60, 70, slot(five, 16), slot(six, 16))
+			Expect(w.Commit(nil, c)).Error().To(Succeed())
+			durable(create(five, 5, 5), create(six, 6, 5), c)
+			to := inheriting(80, 9, 5)
+			Expect(w.MoveTo(ctx, to, []uint32{5})).To(BeTrue())
+			seal := MustSucceed(w.Seal(5))
+			durable(&seal)
+			Expect(to.Close()).To(Succeed())
+
+			between := open(clockWriter(100, false, 5))
+			five = MustSucceed(between.NewSegment(5))
+			n = MustSucceed(between.NewAlignment())
+			c = commit(3, n, 0, 100, 120, slot(five, 24))
+			Expect(between.Commit(nil, c)).Error().To(Succeed())
+			durable(create(five, 5, 5), c)
+			Expect(between.CloseKeeping(
+				state.Stretch{Number: n, Next: 3, Last: 120, Step: 10},
+			)).To(Succeed())
+
+			Expect(w.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+			MustBeOK(MustSucceed2(w.Continue(130, 1)))
+			Expect(w.Commit(
+				nil, commit(1, n, 3, 130, 130, slot(six, 24), slot(five, 32)),
+			)).Error().To(Succeed())
+			Expect(open(clockWriter(80, true, 9, 6)).Close()).To(Succeed())
+			Expect(w.Close()).To(Succeed())
 		})
 	})
 
