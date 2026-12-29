@@ -777,8 +777,7 @@ func (p *Plugin) processFieldForTranslation(
 	pbName := protocGoName(field.Name)
 
 	isOptional := field.Optional
-	isOptionalStruct := isOptional &&
-		isMessageType(field.Type, data.table)
+	isOptionalStruct := isOptional && isMessageType(field.Type, data.table)
 	isOptionalEnum := isOptional && isEnumType(field.Type, data.table)
 
 	forwardExpr, backwardExpr, backwardCast, hasError, hasBackwardError := p.generateFieldConversion(
@@ -1413,8 +1412,7 @@ func (p *Plugin) processGenericFieldForTranslation(
 		field,
 		data,
 	)
-	isOptionalStruct := isOptional &&
-		isMessageType(typeRef, data.table)
+	isOptionalStruct := isOptional && isMessageType(typeRef, data.table)
 
 	fd := fieldTranslatorData{
 		GoName:           goName,
@@ -1683,12 +1681,11 @@ func (p *Plugin) namedTypeConversion(
 	switch form := target.Form.(type) {
 	case resolution.UnionForm:
 		prefix, name := p.resolveUnionTranslatorName(target, data)
+		deref := ""
 		if field.Optional {
-			return fmt.Sprintf("%s%sToPB(*%s)", prefix, name, goFieldName),
-				fmt.Sprintf("%s%sFromPB(%s)", prefix, name, pbFieldName),
-				"", true, true
+			deref = "*"
 		}
-		return fmt.Sprintf("%s%sToPB(%s)", prefix, name, goFieldName),
+		return fmt.Sprintf("%s%sToPB(%s%s)", prefix, name, deref, goFieldName),
 			fmt.Sprintf("%s%sFromPB(%s)", prefix, name, pbFieldName),
 			"", true, true
 	case resolution.StructForm:
@@ -2955,28 +2952,20 @@ func dealiasPrimitive(
 	return targetRef
 }
 
-// isUnionType reports whether the type reference resolves to a discriminated union.
-func isUnionType(typeRef resolution.TypeRef, table *resolution.Table) bool {
-	resolved, _, ok := resolution.Dealias(typeRef, table)
-	if !ok {
-		return false
-	}
-	_, isUnion := resolved.Form.(resolution.UnionForm)
-	return isUnion
-}
-
 // isMessageType reports whether proto holds a value of typeRef as a message: a struct,
 // a union, or a distinct type over a struct.
 func isMessageType(typeRef resolution.TypeRef, table *resolution.Table) bool {
-	if isStructType(typeRef, table) || isUnionType(typeRef, table) {
-		return true
-	}
 	resolved, _, ok := resolution.Dealias(typeRef, table)
 	if !ok {
 		return false
 	}
-	form, isDistinct := resolved.Form.(resolution.DistinctForm)
-	return isDistinct && isStructType(form.Base, table)
+	switch form := resolved.Form.(type) {
+	case resolution.StructForm, resolution.UnionForm:
+		return true
+	case resolution.DistinctForm:
+		return isStructType(form.Base, table)
+	}
+	return false
 }
 
 func isStructType(typeRef resolution.TypeRef, table *resolution.Table) bool {

@@ -537,11 +537,7 @@ func generateRequestFile(
 ) ([]byte, error) {
 	target, _, ok := resolution.Dealias(where.Filter.Target, req.Resolutions)
 	if !ok {
-		return nil, errors.Newf(
-			"filter %s: unknown target %s",
-			where.QualifiedName,
-			where.Filter.Target.Name,
-		)
+		return nil, failf(where, "unknown target %s", where.Filter.Target.Name)
 	}
 	pkg := naming.DerivePackageName(requestPath)
 	data := requestData{Manager: imports.NewManager(), Package: pkg}
@@ -650,18 +646,15 @@ func addImports(data templateData, repoRoot string) {
 	}
 	data.AddExternal("strconv")
 	internal("validate", "x/go/validate")
-	hasText := lo.SomeBy(data.Lines, func(l lineData) bool { return l.Text })
-	hasBare := lo.SomeBy(data.Lines, func(l lineData) bool { return !l.Typed })
-	needsMatch := hasText || lo.SomeBy(data.Lines, func(l lineData) bool {
-		return len(l.Comparisons()) > 0
-	})
-	if hasBare {
+	if lo.SomeBy(data.Lines, func(l lineData) bool { return !l.Typed }) {
 		internal("filter", "x/go/filter")
 	}
 	if lo.SomeBy(data.Lines, lineData.checksEnum) {
 		internal("errors", "x/go/errors")
 	}
-	if needsMatch {
+	if lo.SomeBy(data.Lines, func(l lineData) bool {
+		return l.Text || len(l.Comparisons()) > 0
+	}) {
 		internal("gorp", "gorp")
 	}
 }
