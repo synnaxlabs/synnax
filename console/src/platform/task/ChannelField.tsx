@@ -18,7 +18,7 @@ import type { ReactElement } from "react";
 
 import {
   useChannelSlot,
-  useHeldChannels,
+  useOtherChannels,
   usePlannedChannelName,
 } from "@/platform/task/channelSlots";
 import { useKey } from "@/platform/task/useKey";
@@ -58,7 +58,7 @@ export const ChannelSelect = ({
   const value = Form.useFieldValue(path);
   const taskKey = useKey();
   const slot = useChannelSlot(path);
-  const held = useHeldChannels();
+  const held = useOtherChannels(path);
   const handleChange = (next: channel.Key | null): void => {
     if (next == null || next === value) return;
     // One edit, so an undo brings back the channel with its raw readings.
