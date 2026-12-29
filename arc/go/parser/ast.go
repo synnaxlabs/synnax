@@ -310,6 +310,23 @@ func StructValueOf(expr IExpressionContext) IStructValueContext {
 	return postfix.PrimaryExpression().StructValue()
 }
 
+// StructVariableOf returns the declaration of the variable that holds the struct value
+// of field, or nil when no variable holds it.
+func StructVariableOf(field IStructFieldValueContext) ILocalVariableContext {
+	value := field.GetParent()
+	for node := value; node != nil; node = node.GetParent() {
+		local, ok := node.(ILocalVariableContext)
+		if !ok {
+			continue
+		}
+		if held := StructValueOf(local.Expression()); held != nil && held == value {
+			return local
+		}
+		return nil
+	}
+	return nil
+}
+
 // GetPrimaryExpression extracts the primary expression from an expression that has no
 // operators. Returns nil if the expression contains any binary or unary operators.
 func GetPrimaryExpression(expr IExpressionContext) IPrimaryExpressionContext {

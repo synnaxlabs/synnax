@@ -319,6 +319,15 @@ func inferVarKind(ctx context.Context[parser.IVariableDeclarationContext]) {
 		bindStatefulInit(ctx, sym, expr)
 		return
 	}
+	inferValueKind(ctx, sym, expr)
+}
+
+// inferValueKind classifies the `:=` variable sym from its initializer expr.
+func inferValueKind[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	sym *symbol.Symbol,
+	expr parser.IExpressionContext,
+) {
 	// Channel read/write and folded initializers already carry their value.
 	if sym.SourceID != nil || sym.Type.Kind == types.KindChan {
 		return
@@ -348,13 +357,11 @@ func inferVarKind(ctx context.Context[parser.IVariableDeclarationContext]) {
 	}
 	// A complex initializer that reads channels is reactive: retype it as a
 	// read-only channel. One that reads none is computed once per scope entry.
-	if local != nil {
-		flow.AnalyzeSingleExpression(ctx.Child(expr))
-		flow.BindOutput(ctx, expr, sym.Type)
-		if synth, serr := ctx.Scope.Root().GetChildByParserRule(expr); serr == nil &&
-			len(synth.Channels.Read) > 0 {
-			sym.Type = types.ReadChan(sym.Type)
-		}
+	flow.AnalyzeSingleExpression(ctx.Child(expr))
+	flow.BindOutput(ctx, expr, sym.Type)
+	if synth, serr := ctx.Scope.Root().GetChildByParserRule(expr); serr == nil &&
+		len(synth.Channels.Read) > 0 {
+		sym.Type = types.ReadChan(sym.Type)
 	}
 }
 
@@ -452,11 +459,11 @@ func PromoteChannelReadLocals[T antlr.ParserRuleContext](ctx context.Context[T])
 			if !ok || c.Kind != symbol.KindFunction {
 				continue
 			}
-			decl, ok := expr.GetParent().(parser.ILocalVariableContext)
-			if !ok {
+			name := declaredName(expr)
+			if name == "" {
 				continue
 			}
-			sym, err := c.Resolve(ctx, decl.IDENTIFIER().GetText())
+			sym, err := c.Resolve(ctx, name)
 			if err != nil || !sym.IsComputed() || !synthReadsChannel(ctx, c, expr) {
 				continue
 			}
@@ -464,6 +471,22 @@ func PromoteChannelReadLocals[T antlr.ParserRuleContext](ctx context.Context[T])
 			changed = true
 		}
 	}
+}
+
+// declaredName returns the name of the `:=` variable, or of the field of a struct
+// variable, that expr initializes, and "" when it initializes neither.
+func declaredName(expr parser.IExpressionContext) string {
+	switch parent := expr.GetParent().(type) {
+	case parser.ILocalVariableContext:
+		return parent.IDENTIFIER().GetText()
+	case parser.IStructFieldValueContext:
+		if variable := parser.StructVariableOf(parent); variable != nil {
+			return symbol.FieldName(
+				variable.IDENTIFIER().GetText(), parent.IDENTIFIER().GetText(),
+			)
+		}
+	}
+	return ""
 }
 
 // synthReadsChannel reports whether synth's expression reads a channel directly,
