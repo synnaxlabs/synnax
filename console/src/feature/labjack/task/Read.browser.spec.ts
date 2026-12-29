@@ -33,6 +33,7 @@ import {
   awaitEditableForm,
   awaitTare,
   clickDeploy,
+  clickFailedDeploy,
   createWithHook,
   deployAndAwaitTask,
   expectRedeployTooltip,
@@ -1129,6 +1130,23 @@ describe("Read channel field", () => {
     const second = await createDraft(client, config);
     await renderRead({ client, taskKey: second.key });
     expect(await findChannelListItem(`${dev.identifier}_AIN0_2`)).toBeTruthy();
+  });
+
+  it("should mark the input whose name the Core refuses, and make nothing", async () => {
+    const good = uniqueName("lj_good");
+    const { draft, container } = await openField([
+      createAnalogReadChannel("AIN0", { name: good }),
+      createAnalogReadChannel("AIN1", { name: "tank.pressure" }),
+    ]);
+    await clickFailedDeploy(container);
+    fireEvent.click(await findChannelListItem("AIN1"));
+    expect(await screen.findByText(/cannot contain/)).toBeTruthy();
+    expect((await readConfig(draft.key)).channels.map((c) => c.channel)).toEqual([
+      0, 0,
+    ]);
+    expect(await client.channels.retrieve({ where: { name: { eq: good } } })).toEqual(
+      [],
+    );
   });
 
   it("should keep the channels of a task that deploys again", async () => {
