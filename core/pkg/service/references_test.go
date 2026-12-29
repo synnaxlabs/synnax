@@ -37,7 +37,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -657,48 +656,6 @@ var _ = Describe("References", Ordered, func() {
 					Exec(ctx, tx)
 				return gorp.FormatKey(br.Key), err
 			}, false, true),
-		)
-
-		DescribeTable("Should refuse deleting the channel of a record's read",
-			func(
-				ctx SpecContext,
-				create func(
-					ctx SpecContext,
-					tx gorp.Tx,
-					state channel.Key,
-				) (gorp.Target, error),
-			) {
-				_, state, _ := createBindingChannels(ctx)
-				var holder gorp.Target
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-					holder, err = create(ctx, tx, state.Key())
-					return err
-				})).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
-				})).To(MatchError(gorp.RestrictError{
-					Target:    gorp.NewTarget("channel", state.Key()),
-					Holder:    holder,
-					Reference: "reads.channel",
-				}))
-			},
-			Entry("RTSP camera", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				state channel.Key,
-			) (gorp.Target, error) {
-				var c camera.Camera
-				c.SetDefaults()
-				c.Key = uuid.New()
-				c.Rack = layer.Rack.EmbeddedKey
-				c.Name = "Test Stand Camera"
-				c.Address.Host = "camera.example.com"
-				c.Reads = []camera.Read{{Key: "live", Path: "/live", Channel: state}}
-				err := gorp.NewCreate[camera.Key, *camera.Camera]().
-					Entry(&c).
-					Exec(ctx, tx)
-				return gorp.NewTarget("rtsp_camera", c.Key), err
-			}),
 		)
 
 		It("Should drop the read of a deleted channel from a Kafka cluster", func(

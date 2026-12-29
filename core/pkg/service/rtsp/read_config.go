@@ -15,22 +15,36 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// checkReferences returns a validation error when the camera of c binds its path to a
-// channel that checkVideo refuses. A path that the camera does not bind passes, because
-// a client binds it at the first deploy.
+// checkReferences returns a validation error when checkVideo refuses the channel of c.
+// A config with no channel passes, because a deploy gives it one.
 func (s *Service) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	c *ReadConfig,
 ) error {
-	if c.Device == nil {
+	if c.Channel == 0 {
 		return nil
+	}
+	return checkChannel(ctx, snap, s.channels, c.Channel)
+}
+
+// readSlots returns the channel that holds the frames of c.
+func (s *Service) readSlots(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c *ReadConfig,
+) ([]config.Slot, error) {
+	if c.Device == nil {
+		return nil, validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "choose a camera"), "device",
+		)
 	}
 	var cam camera.Camera
 	err := s.Cameras.NewRetrieve().
@@ -38,34 +52,45 @@ func (s *Service) checkReferences(
 		Entry(&cam).
 		Exec(ctx, snap)
 	if errors.Is(err, query.ErrNotFound) {
-		return nil
+		return nil, validate.PathedError(
+			validate.Errorf("camera %s does not exist", *c.Device), "device",
+		)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	key := streamChannel(cam, c.Path)
-	if key == 0 {
-		return nil
+	if c.Path == "" {
+		return nil, validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "enter the path of a stream"), "path",
+		)
 	}
+	return []config.Slot{{
+		Name:      channel.EscapeName(cam.Name) + "_video",
+		Entry:     c.Path,
+		DataType:  telem.VideoT,
+		Accepts:   []telem.DataType{telem.VideoT},
+		Path:      []string{"channel"},
+		Position:  []string{"channel"},
+		Channel:   c.Channel,
+		Exclusive: true,
+	}}, nil
+}
+
+// checkChannel returns a validation error when checkVideo refuses the channel with key.
+func checkChannel(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	channels *channel.Service,
+	key channel.Key,
+) error {
 	var ch channel.Channel
-	if err := s.channels.NewRetrieve().
+	if err := channels.NewRetrieve().
 		Where(channel.MatchKeys(key)).
 		Entry(&ch).
 		Exec(ctx, snap); err != nil {
 		return err
 	}
 	return checkVideo(ch)
-}
-
-// streamChannel returns the key of the channel that c binds the stream at path to, or
-// zero when it binds none.
-func streamChannel(c camera.Camera, path string) channel.Key {
-	for _, r := range c.Reads {
-		if r.Path == path {
-			return r.Channel
-		}
-	}
-	return 0
 }
 
 // checkVideo returns a validation error when ch does not hold video, or does not store
@@ -84,5 +109,5 @@ func checkVideo(ch channel.Channel) error {
 			ch.Name,
 		)
 	}
-	return validate.PathedError(err, "path")
+	return validate.PathedError(err, "channel")
 }
