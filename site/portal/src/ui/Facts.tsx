@@ -36,7 +36,7 @@ export const Fact = ({ label, value, code = false }: FactProps): ReactElement =>
         {value}
       </Text.Text>
     ) : (
-      <Text.Text level="h5" weight={500} color={11} overflow="fade">
+      <Text.Text level="h5" el="p" weight={500} color={11} overflow="fade">
         {value}
       </Text.Text>
     )}

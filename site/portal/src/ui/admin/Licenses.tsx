@@ -62,8 +62,9 @@ export const Licenses = ({
         <Empty icon={<Icon.Access />} message="No licenses issued yet" />
       ) : (
         <>
-          <Flex.Box x justify="between" align="center" gap="medium" full="x">
+          <Flex.Box x justify="between" align="center" gap="medium" full="x" wrap>
             <Input.Text
+              aria-label="Search licenses"
               value={search}
               onChange={setSearch}
               onKeyDown={(e) => {
@@ -78,7 +79,7 @@ export const Licenses = ({
               }
               className="portal-search"
             />
-            <Flex.Box x align="center" gap="medium">
+            <Flex.Box x align="center" gap="medium" wrap>
               <Text.Text level="small" color={9}>
                 {strings.count(page.total, "license")}
               </Text.Text>
