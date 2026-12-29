@@ -1,0 +1,57 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { link, secret, Synnax, user } from "@synnaxlabs/client";
+
+/** Creates a link that never connects, with a secret that deleteMade finds. */
+export const createIdleLink = async (
+  client: Synnax,
+  name: string,
+): Promise<link.Link> => {
+  const secret = await client.secrets.create({
+    name: `${name} API key`,
+    source: "stored",
+    value: "key",
+  });
+  return await client.links.create({
+    name,
+    route: { type: "dial", address: { host: "central.example.com" } },
+    secret: secret.key,
+  });
+};
+
+/** What connecting two Cores makes. */
+export interface Made {
+  links: link.Link[];
+  secrets: secret.Secret[];
+  users: user.User[];
+}
+
+/** Retrieves what connecting Cores of the given names made on the Core of client. */
+export const retrieveMade = async (client: Synnax, names: string[]): Promise<Made> => {
+  const [links, secrets, users] = await Promise.all([
+    client.links.retrieve({}),
+    client.secrets.retrieve({}),
+    client.users.retrieve({}),
+  ]);
+  return {
+    links: links.filter((l) => names.includes(l.name)),
+    secrets: secrets.filter((s) => names.some((n) => s.name === `${n} API key`)),
+    users: users.filter((u) => names.includes(u.name)),
+  };
+};
+
+/** Deletes what connecting Cores of the given names made on the Core of client. */
+export const deleteMade = async (client: Synnax, names: string[]): Promise<void> => {
+  const { links, secrets, users } = await retrieveMade(client, names);
+  // A Core keeps the secret and the user of a link.
+  await client.links.delete(links.map((l) => l.key));
+  await client.secrets.delete(secrets.map((s) => s.key));
+  await client.users.delete(users.map((u) => u.key));
+};

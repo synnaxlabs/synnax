@@ -14,6 +14,7 @@ export * from "@/platform/modals/factory";
 export { useBusy, useDismiss, usePending, useUnsaved } from "@/platform/modals/Modal";
 export * from "@/platform/modals/Stack";
 export {
+  ConfirmCheckbox,
   ConfirmLayout,
   type ConfirmParams,
   useConfirm,

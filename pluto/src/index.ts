@@ -28,6 +28,7 @@ export { JSON } from "@/json";
 export { Label } from "@/label";
 export { License } from "@/license";
 export { LinePlot } from "@/lineplot";
+export { Link } from "@/link";
 export { Location } from "@/location";
 export { Log } from "@/log";
 export { Mosaic } from "@/mosaic";
