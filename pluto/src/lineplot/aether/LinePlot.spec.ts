@@ -1130,6 +1130,70 @@ describe("LinePlot against a Core", () => {
       await writer.close();
     }
   });
+
+  it("should keep the samples of a zoom that the live window leaves", async () => {
+    const data = await newStoredChannel(synnax, DataType.FLOAT32);
+    const { plot, render, xBounds, find, setViewport } = mount({
+      channel: data.key,
+      window: dynamicWindow(TimeSpan.milliseconds(500)),
+    });
+    await expect
+      .poll(
+        () => {
+          render();
+          return plot.state.loading;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(false);
+    const step = TimeSpan.milliseconds(1).valueOf();
+    let next = TimeStamp.now().valueOf();
+    const writer = await synnax.openWriter({
+      start: new TimeStamp(next),
+      channels: [data.key],
+    });
+    // Writes 100 samples at 1 kHz until the live window reaches the time until.
+    const writeTo = async (until: number): Promise<void> => {
+      await expect
+        .poll(
+          async () => {
+            const first = next;
+            const times = BigInt64Array.from(
+              { length: 100 },
+              (_, i) => first + BigInt(i) * step,
+            );
+            next += 100n * step;
+            const values = Float32Array.from(times, (_, i) => Math.sin(i / 10));
+            await writer.write({ time: times, [data.key]: values });
+            render();
+            return xBounds().upper;
+          },
+          { timeout: 20_000, interval: 100 },
+        )
+        .toBeGreaterThan(until);
+    };
+    const span = Number(TimeSpan.milliseconds(500).valueOf());
+    try {
+      await writeTo(Number(next) + 2 * span);
+      render();
+      const zoom = { lower: 0.2, upper: 0.6 };
+      const before = plot.getXBounds(zoom).x1;
+      setViewport(box.construct(0.2, 0, 0.4, 1));
+      render();
+      await writeTo(before.upper + 4 * span);
+      expect(xBounds().lower).toBeGreaterThan(before.upper);
+      const targets = [0.1, 0.4, 0.6, 0.9].map(
+        (f) => before.lower + f * (before.upper - before.lower),
+      );
+      await expect
+        .poll(() => Math.max(...gaps(find, targets)), { timeout: 10_000 })
+        .toBeLessThan(Number(TimeSpan.milliseconds(20).valueOf()));
+      // The box of the zoom still holds the same times.
+      expect(plot.getXBounds(zoom).x1).toEqual(before);
+    } finally {
+      await writer.close();
+    }
+  });
 });
 
 describe("LinePlot with raised lines", () => {
