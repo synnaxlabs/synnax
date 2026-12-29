@@ -10,6 +10,7 @@
 package server_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -71,21 +72,6 @@ var _ = Describe("Service", func() {
 			Entry(&s).
 			Exec(ctx, db)).To(Succeed())
 		return s
-	}
-	createChannels := func(ctx SpecContext, count int) channel.Keys {
-		GinkgoHelper()
-		chs := make([]channel.Channel, count)
-		for i := range chs {
-			chs[i] = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Float64T,
-				Virtual:  true,
-			}
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).CreateMany(ctx, &chs)
-		})).To(Succeed())
-		return channel.KeysFromChannels(chs)
 	}
 	createServer := func(ctx SpecContext, overrides ...func(*server.Server)) server.Server {
 		GinkgoHelper()
@@ -251,6 +237,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, serverType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := newServer()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apiserver.CreateRequest{
+				Servers:       []server.Server{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Servers[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
@@ -354,7 +358,7 @@ var _ = Describe("Service", func() {
 		}
 
 		It("Should rename the server and keep its reads", func(ctx SpecContext) {
-			chs := createChannels(ctx, 2)
+			chs := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
 			s := createServer(ctx, func(s *server.Server) {
 				s.Reads = []server.Read{
 					{
@@ -378,7 +382,7 @@ var _ = Describe("Service", func() {
 		It(
 			"Should set the writes and return the normalized requests",
 			func(ctx SpecContext) {
-				ch := createChannels(ctx, 1)[0]
+				ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))[0]
 				s := createServer(ctx)
 				grantWrites(ctx, s.Rack)
 				testutil.GrantRetrieve(ctx, db, svc, u, channel.ResourceID(ch))

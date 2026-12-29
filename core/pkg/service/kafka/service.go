@@ -88,6 +88,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -182,24 +185,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ins:          cfg.Instrumentation,
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
-			DB:               cfg.DB,
-			References:       writeConfigReferences(),
-			Instrumentation:  cfg.Instrumentation,
-			Type:             WriteTaskType,
-			Ladder:           versions.WriteConfigLadder,
-			Migrations:       []gorp.Migration{v1.WriteMigration},
-			SetEntryKey:      (*WriteConfig).SetKey,
-			PatchEntry:       (*WriteConfig).Patch,
-			HashEntry:        (*WriteConfig).HashContent,
-			HashReferences:   s.writes.hash,
-			CheckReferences:  s.writes.checkReferences,
-			DetachReferences: s.writes.detachReferences,
-			HashedTables:     hashedTables(),
-			ResolveEntry:     s.writes.resolve,
-			InlineReads:      inlineReads,
-			ValidateEntry:    (*WriteConfig).Validate,
-		},
+		ctx, writeServiceConfig(cfg, s.writes),
 	); !ok(err, s.Write) {
 		return nil, err
 	}
@@ -221,6 +207,33 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
+// writeServiceConfig returns the config of the store of write tasks, whose references
+// writes resolves.
+func writeServiceConfig(
+	cfg ServiceConfig,
+	writes writeResolver,
+) config.ServiceConfig[WriteConfig, *WriteConfig] {
+	return config.ServiceConfig[WriteConfig, *WriteConfig]{
+		DB:               cfg.DB,
+		References:       writeConfigReferences(),
+		Points:           writePoints,
+		Instrumentation:  cfg.Instrumentation,
+		Type:             WriteTaskType,
+		Ladder:           versions.WriteConfigLadder,
+		Migrations:       []gorp.Migration{v1.WriteMigration},
+		SetEntryKey:      (*WriteConfig).SetKey,
+		PatchEntry:       (*WriteConfig).Patch,
+		HashEntry:        (*WriteConfig).HashContent,
+		HashReferences:   writes.hash,
+		CheckReferences:  writes.checkReferences,
+		DetachReferences: writes.detachReferences,
+		HashedTables:     hashedTables(),
+		ResolveEntry:     writes.resolve,
+		InlineReads:      inlineReads,
+		ValidateEntry:    (*WriteConfig).Validate,
+	}
+}
+
 // readServiceConfig returns the config of the read task config service, which resolves
 // records with resolver.
 func readServiceConfig(
@@ -230,6 +243,7 @@ func readServiceConfig(
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:               cfg.DB,
 		References:       readConfigReferences(),
+		Points:           readPoints,
 		Instrumentation:  cfg.Instrumentation,
 		Type:             ReadTaskType,
 		Ladder:           versions.ReadConfigLadder,

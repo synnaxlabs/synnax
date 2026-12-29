@@ -38,16 +38,18 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.ReadConfig{
-				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				AutoStart: false,
-				Device:    new(camera.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
-				Path:      "test_4",
+				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				AutoStart:          false,
+				DataSavingDisabled: true,
+				Device:             new(camera.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+				Path:               "test_5",
 			}),
 			Entry("zero values", v0.ReadConfig{
-				Key:       uuid.Nil(),
-				AutoStart: false,
-				Device:    nil,
-				Path:      "",
+				Key:                uuid.Nil(),
+				AutoStart:          false,
+				DataSavingDisabled: false,
+				Device:             nil,
+				Path:               "",
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -86,10 +88,11 @@ var _ = Describe("Codec", func() {
 
 func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 	seed := v0.ReadConfig{
-		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		AutoStart: false,
-		Device:    new(camera.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
-		Path:      "test_4",
+		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		AutoStart:          false,
+		DataSavingDisabled: true,
+		Device:             new(camera.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+		Path:               "test_5",
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -130,10 +133,11 @@ func BenchmarkEncodeDecodeScanConfig(b *testing.B) {
 func FuzzDecodeReadConfig(f *testing.F) {
 	{
 		seed := v0.ReadConfig{
-			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			AutoStart: false,
-			Device:    new(camera.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
-			Path:      "test_4",
+			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			AutoStart:          false,
+			DataSavingDisabled: true,
+			Device:             new(camera.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			Path:               "test_5",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -143,10 +147,11 @@ func FuzzDecodeReadConfig(f *testing.F) {
 	}
 	{
 		seed := v0.ReadConfig{
-			Key:       uuid.Nil(),
-			AutoStart: false,
-			Device:    nil,
-			Path:      "",
+			Key:                uuid.Nil(),
+			AutoStart:          false,
+			DataSavingDisabled: false,
+			Device:             nil,
+			Path:               "",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -48,6 +48,7 @@ const Content = ({ device: camera }: ContentProps): ReactElement => {
   const [planned] = Task.useChannelPlans([{ name, reads: camera.reads }], (planner) => [
     planner.claim(name),
   ]);
+  const savingDisabled = PForm.useFieldValue(path.config.dataSavingDisabled);
   return (
     <PForm.Sections className={CSS.B("rtsp-read")}>
       <PForm.Section title="Stream">
@@ -57,7 +58,15 @@ const Content = ({ device: camera }: ContentProps): ReactElement => {
           required
           helpText="The manual of the camera lists the path of each stream. Use an H.264 stream with a keyframe every 2 s or less."
         />
-        <Input.Item label="Channel" padHelpText={false}>
+        <Input.Item
+          label="Channel"
+          padHelpText={false}
+          helpText={
+            savingDisabled
+              ? undefined
+              : "Saving 10 Mbit/s of video fills about 108 GB a day."
+          }
+        >
           <Task.ChannelName channel={bound ?? 0} defaultName={planned ?? name} />
         </Input.Item>
       </PForm.Section>
@@ -80,11 +89,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   const name = await Task.planChannels(client, (planner) =>
     planner.claim(newChannelName(camera)),
   );
-  const created = await client.channels.create({
-    name,
-    dataType: DataType.VIDEO,
-    virtual: true,
-  });
+  const created = await client.channels.create({ name, dataType: DataType.VIDEO });
   try {
     await client.rtsp.cameras.dispatch(
       camera.key,

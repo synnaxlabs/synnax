@@ -23,13 +23,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/testutil"
 )
 
 // NewBinder opens a bind.Service that checks access through the task holders and RBAC
-// of svc, the held tables of the API, and the mirror tables of channels.
+// of svc, the held tables of the API, and the mirror tables of channels and Git.
 func NewBinder(db *gorp.DB, svc *service.Layer) *bind.Service {
 	ginkgo.GinkgoHelper()
 	return testutil.MustSucceed(bind.NewService(bind.ServiceConfig{
@@ -38,7 +39,7 @@ func NewBinder(db *gorp.DB, svc *service.Layer) *bind.Service {
 		DB:                db,
 		RBAC:              svc.RBAC,
 		Held:              apiauth.HeldTables(),
-		Mirrors:           channel.MirrorTables(),
+		Mirrors:           append(channel.MirrorTables(), git.MirrorTables()...),
 	}))
 }
 

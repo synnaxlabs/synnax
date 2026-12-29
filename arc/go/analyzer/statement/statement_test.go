@@ -113,6 +113,7 @@ var _ = Describe("Statement", func() {
 				Entry("i8 type minimum", `x i8 := -128`, int8(-128)),
 				Entry("i16 type minimum", `x i16 := -32768`, int16(-32768)),
 				Entry("i32 type minimum", `x i32 := -2147483648`, int32(-2147483648)),
+				Entry("i64 double negation", `x i64 := --5`, int64(5)),
 			)
 
 			It(
@@ -3741,6 +3742,53 @@ var _ = Describe("A variable that is a step", func() {
 	})
 })
 
+var _ = Describe("A series expression of only literals", func() {
+	analyze := func(bCtx SpecContext, source string) context.Context[parser.IProgramContext] {
+		GinkgoHelper()
+		ctx := context.NewRoot(bCtx, MustSucceed(parser.Parse(source)), NewRoot(nil))
+		analyzer.AnalyzeProgram(ctx)
+		return ctx
+	}
+
+	DescribeTable("Should take the concrete element type of its target",
+		func(bCtx SpecContext, source string) {
+			Expect(analyze(bCtx, source).Diagnostics).To(HaveNoDiagnostics())
+		},
+		Entry("a declaration", "func f() {\n s series i64 := [1] + 1\n}"),
+		Entry("a stateful declaration", "func f() {\n s series i64 $= [1] + 1\n}"),
+		Entry("an integer into a float series",
+			"func f() {\n s series f32 := [1] * 2\n}"),
+		Entry("a float into a float series",
+			"func f() {\n s series f32 := 1.5 + [1]\n}"),
+		Entry("a whole float into an integer series",
+			"func f() {\n s series i64 := [1.0] + 1\n}"),
+		Entry("a negation", "func f() {\n s series i64 := -[1]\n}"),
+		Entry("parentheses", "func f() {\n s series i64 := ([1])\n}"),
+		Entry("a return", "func f() series i64 {\n return [1] + 1\n}"),
+		Entry("a write to a channel of series",
+			"func f(c chan series f64) {\n c = [1] + 1\n}"),
+	)
+
+	DescribeTable("Should report a target that it does not fit",
+		func(bCtx SpecContext, body, message string) {
+			ctx := analyze(bCtx, "func f() {\n"+body+"\n}")
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.TypeMismatch.Code))
+			Expect(d.Message).To(Equal("type mismatch: " + message))
+		},
+		Entry("a float into an integer series", "s series i64 := [1] + 1.5",
+			"cannot assign series float to 's' (type series i64)"),
+		Entry("a number into a string series", "s series str := [1] + 1",
+			"cannot assign series integer to 's' (type series str)"),
+		Entry("a series into a scalar", "s i64 := [1] + 1",
+			"cannot assign series integer to 's' (type i64)"),
+		Entry("an untyped empty series in the expression",
+			"y := []\n s series f64 := 1 + y",
+			"cannot assign series integer to 's' (type series f64)"),
+	)
+})
+
 var _ = Describe("A variable that declares its stage or sequence", func() {
 	analyze := func(
 		bCtx SpecContext,
@@ -3837,4 +3885,57 @@ var _ = Describe("A variable that declares its stage or sequence", func() {
 			codes.BodyDeclaration.Code,
 			"a function cannot declare a stage or sequence"),
 	)
+})
+
+var _ = Describe("A write of a scalar to a series or a series to a scalar", func() {
+	DescribeTable("Should report a type mismatch",
+		func(bCtx SpecContext, body, message string) {
+			ctx := context.NewRoot(
+				bCtx,
+				MustSucceed(parser.Parse("func f() {\n"+body+"\n}")),
+				NewRoot(nil),
+			)
+			analyzer.AnalyzeProgram(ctx)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.TypeMismatch.Code))
+			Expect(d.Message).To(Equal("type mismatch: " + message))
+		},
+		Entry("a literal declared as a series",
+			"s series i64 := 5",
+			"cannot assign integer to 's' (type series i64)"),
+		Entry("a literal declared as a stateful series",
+			"s series f64 $= 1.5",
+			"cannot assign float to 's' (type series f64)"),
+		Entry("a series added to a literal variable",
+			"x := 5\n x += [1, 2]",
+			"cannot use series integer in compound assignment to integer"),
+		Entry("a series variable added to a literal variable",
+			"s series i64 := [1]\n x := 5\n x += s",
+			"cannot use series i64 in compound assignment to integer"),
+		Entry("a series assigned to an element",
+			"s := [1]\n s[0] = [2]",
+			"cannot assign series integer to series element of type integer"),
+		Entry("a series added to an element",
+			"s := [1]\n s[0] += [2]",
+			"cannot use series integer in compound assignment to series element "+
+				"of type integer"),
+		Entry("a series of series added to a series",
+			"s := [1]\n s += [[2]]",
+			"cannot use series series integer in compound assignment to series "+
+				"integer"),
+	)
+
+	It("Should report a literal returned as a series", func(bCtx SpecContext) {
+		ctx := context.NewRoot(
+			bCtx,
+			MustSucceed(parser.Parse("func f() series i64 {\n return 5\n}")),
+			NewRoot(nil),
+		)
+		analyzer.AnalyzeProgram(ctx)
+		Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+		Expect((*ctx.Diagnostics)[0].Message).To(Equal(
+			"type mismatch: cannot return integer from 'f': expected series i64",
+		))
+	})
 })

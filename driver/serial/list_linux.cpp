@@ -52,18 +52,20 @@ std::pair<std::vector<Entry>, x::errors::Error>
 list(const fs::path &sys, const fs::path &dev) {
     std::error_code ec;
     std::map<std::string, std::string> links;
-    for (const auto &link: fs::directory_iterator(dev / "serial" / "by-id", ec)) {
+    const auto by_id = dev / "serial" / "by-id";
+    for (const auto &link: fs::directory_iterator(by_id, ec)) {
         std::error_code target_ec;
         const auto target = fs::canonical(link.path(), target_ec);
         if (!target_ec)
             links.try_emplace(target.filename().string(), link.path().string());
     }
     if (ec && ec != std::errc::no_such_file_or_directory)
-        return {{}, translate("failed to list serial ports", ec)};
+        return {{}, translate("failed to read " + by_id.string(), ec)};
     const auto root = fs::canonical(sys, ec);
-    if (ec) return {{}, translate("failed to list serial ports", ec)};
+    if (ec) return {{}, translate("failed to read " + sys.string(), ec)};
     std::vector<Entry> entries;
-    for (const auto &tty: fs::directory_iterator(root / "class" / "tty", ec)) {
+    const auto ttys = root / "class" / "tty";
+    for (const auto &tty: fs::directory_iterator(ttys, ec)) {
         std::error_code device_ec;
         const auto device = fs::canonical(tty.path() / "device", device_ec);
         if (device_ec || empty_uart(tty.path())) continue;
@@ -76,7 +78,7 @@ list(const fs::path &sys, const fs::path &dev) {
             .description = product(root, device),
         });
     }
-    if (ec) return {{}, translate("failed to list serial ports", ec)};
+    if (ec) return {{}, translate("failed to read " + ttys.string(), ec)};
     std::ranges::sort(entries, {}, &Entry::path);
     return {std::move(entries), x::errors::NIL};
 }

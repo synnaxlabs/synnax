@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 import { channel } from "@/channel";
 import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
+import { lineplot } from "@/lineplot";
 import { project } from "@/project";
 import { query } from "@/query";
 import type { resource } from "@/resource";
@@ -406,6 +407,23 @@ describe("Group", () => {
         group.resourceID(parent.key),
       );
     });
+    it("should move a line plot under a group of its project", async () => {
+      const proj = await client.projects.create({ name: `project-${id.create()}` });
+      const [g, plot] = await Promise.all([
+        client.groups.create({
+          name: `group-${id.create()}`,
+          parent: project.resourceID(proj.key),
+        }),
+        client.linePlots.create({ project: proj.key, name: "Burn" }),
+      ]);
+      await client.batch.send(
+        client.groups.moveRequests(
+          [lineplot.resourceID(plot.key)],
+          group.resourceID(g.key),
+        ),
+      );
+      expect((await client.linePlots.retrieve(plot.key)).group).toEqual(g.key);
+    });
     it("should move records out of their group when the parent is not a group", async () => {
       const [g, ch] = await Promise.all([createTopLevel(), newVirtualChannel(client)]);
       await client.batch.send(client.channels.setGroupRequest(ch.key, g.key));
@@ -452,7 +470,10 @@ describe("Group", () => {
       );
     });
     it("should move a named color into a palette", async () => {
-      const g = await client.groups.create({ name: "palette", scope: "color" });
+      const g = await client.groups.create({
+        name: `palette-${id.create()}`,
+        scope: "color",
+      });
       const c = await client.colors.create({
         name: `color-${id.create()}`,
         light: "#00ff00",

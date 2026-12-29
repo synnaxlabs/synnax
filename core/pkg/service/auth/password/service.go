@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password/versions"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -157,6 +158,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 // Close closes the service and releases its resources.
 func (s *Service) Close() error { return s.table.Close() }
 
+// Observe returns an observable that notifies on each committed change to the stored
+// passwords.
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Password]] {
+	return s.table.Observe()
+}
+
 // NewRetrieve opens a query for stored passwords.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{gorp: s.table.NewRetrieve(), indexes: s.indexes}
@@ -172,11 +179,12 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 // return [auth.ErrInvalidCredentials]. A hash made by an algorithm the service does not
 // accept also fails with it, and names the algorithm. A password whose hash is not
 // current, or has weaker parameters than a current hash, is stored again with the
-// current algorithm. When too many checks run at once and none ends within the
-// configured wait, Authenticate returns [auth.ErrBusy]. A stored hash that the cipher
-// cannot decrypt is corrupt, as a malformed hash is: Authenticate returns an error that
-// is not [auth.ErrInvalidCredentials], so a caller does not take it for a wrong
-// password.
+// current algorithm. A password whose hash a reset of the secrets key cleared fails
+// with [auth.ErrInvalidCredentials]. When too many checks run at once and none ends
+// within the configured wait, Authenticate returns [auth.ErrBusy]. A stored hash that
+// the cipher cannot decrypt is corrupt, as a malformed hash is: Authenticate returns
+// an error that is not [auth.ErrInvalidCredentials], so a caller does not take it for a
+// wrong password.
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -221,11 +229,11 @@ func (s *Service) verify(
 		p, err = s.Find(ctx, snap, creds.Username)
 		return err
 	})
-	found := err == nil
 	if err != nil && !errors.Is(err, query.ErrNotFound) {
 		return Password{}, nil, nil, err
 	}
-	if !found {
+	// A reset of the secrets key clears the hash and keeps the record.
+	if err != nil || len(p.Hash) == 0 {
 		return Password{}, nil, nil, errors.Combine(
 			auth.ErrInvalidCredentials,
 			s.checkPads(nil, creds.Password),
@@ -376,11 +384,18 @@ func (h Hash) check(stored Password) error {
 	)
 }
 
-// Hash hashes plaintext with the current algorithm. It returns a validation error when
-// plaintext is empty.
+// Hash hashes plaintext, a password to set, with the current algorithm. It returns a
+// validation error that names the limit when plaintext breaks a limit of [Plaintext],
+// and one that says so when plaintext is a common password.
 func (s *Service) Hash(plaintext string) (Hash, error) {
-	if plaintext == "" {
-		return Hash{}, errors.Wrap(validate.ErrValidation, "password: required")
+	if err := (Plaintext{Password: plaintext}).Validate(); err != nil {
+		return Hash{}, err
+	}
+	if isCommon(plaintext) {
+		return Hash{}, validate.PathedError(
+			validate.Errorf("is too common, use a different one"),
+			"password",
+		)
 	}
 	return Hash{value: s.current.hash(plaintext)}, nil
 }
@@ -454,8 +469,9 @@ func (s *Service) rehash(
 }
 
 // Unapproved returns the user name of each stored password whose hash FIPS mode
-// refuses: every hash that is not PBKDF2. It skips each password that it cannot
-// decrypt, and returns their errors joined.
+// refuses: every hash that is not PBKDF2. It skips each password whose hash a reset of
+// the secrets key cleared. It also skips each password that it cannot decrypt, and
+// returns their errors joined.
 func (s *Service) Unapproved(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -469,6 +485,9 @@ func (s *Service) Unapproved(
 		errs  []error
 	)
 	for _, p := range stored {
+		if len(p.Hash) == 0 {
+			continue
+		}
 		hash, err := s.open(p)
 		if err != nil {
 			errs = append(errs, err)

@@ -176,6 +176,12 @@ export interface FrameRef {
    * values. It is the inverse of getXBounds.
    */
   getXPositions: (values: bounds.Bounds) => Promise<lineplot.AxesBounds>;
+  /**
+   * Returns the box across the current home view that holds the times on x1 of a
+   * viewport that onViewportChange gave. Store that box, as the space of a viewport
+   * lasts only as long as the plot is mounted.
+   */
+  getHomeViewport: (viewport: box.Box) => Promise<box.Box>;
   /** Zooms to x, in decimal space, like ContextValue.toggleZoom. */
   toggleZoom: ContextValue["toggleZoom"];
   /** Opens or closes every break of x1, with the same times kept in view. */
@@ -291,9 +297,16 @@ export const Frame = ({
 
   // One resize handler serves the container and the plotting region. The container
   // resizes only when the plotting region does, so this saves an observer.
+  const reportedRef = useRef<box.Box>(box.ZERO);
   const handleResize = (next: box.Box) => {
+    reportedRef.current = next;
     if (visible) setRegion(next);
   };
+  // A resize while hidden reports no new box when the plot shows. A hidden plot with no
+  // area resizes again when it shows.
+  useEffect(() => {
+    if (visible && !box.areaIsZero(reportedRef.current)) setRegion(reportedRef.current);
+  }, [visible]);
 
   // The plot sizes the tracks inside the container: the frame less the entries that
   // main sizes, such as the title.
@@ -338,10 +351,14 @@ export const Frame = ({
     onZoomedChange?.(key);
   };
 
-  const applyViewport = (args: Viewport.UseEvent) => {
+  const applyViewport = (args: Viewport.UseEvent, reset = false) => {
     if (changesView(args)) {
       appliedRef.current = args.box;
-      setState((prev) => ({ ...prev, viewport: args.box }));
+      setState((prev) => ({
+        ...prev,
+        viewport: args.box,
+        resets: reset ? prev.resets + 1 : prev.resets,
+      }));
     }
     viewportHandlers.current.forEach((_, handler) => handler(args));
   };
@@ -389,7 +406,13 @@ export const Frame = ({
   ): Promise<boolean> => {
     const { change, history, selection } = await requestBreaks(action);
     if (change == null) return false;
-    setState((prev) => ({ ...prev, openBreaks: change.openBreaks }));
+    // The view moves in the same update, as its box holds the same times only with the
+    // new breaks.
+    setState((prev) => ({
+      ...prev,
+      openBreaks: change.openBreaks,
+      viewport: moveView ? change.viewport : prev.viewport,
+    }));
     if (zoomHistory.current === history)
       zoomHistory.current = history.map((v, i) => ({ ...v, viewport: change.held[i] }));
     // A selection made during the await holds its own times.
@@ -462,7 +485,8 @@ export const Frame = ({
     // Any other finished event, a click or a cancel too, dismisses the selection.
     else if (changesView(args) || args.stage === "end") selectionRef.current = box.ZERO;
     if (args.mode === "zoomReset") closeBreaks();
-    applyViewport(args);
+    // A zoom that starts is the initial view of the viewport. A gesture only ends one.
+    applyViewport(args, args.mode === "zoomReset" || args.stage === "start");
     onViewportChange?.(args);
   };
 
@@ -553,10 +577,11 @@ export const Frame = ({
     () => ({
       getXBounds: methods.getXBounds,
       getXPositions: methods.getXPositions,
+      getHomeViewport: methods.getHomeViewport,
       toggleZoom: (key, x) => toggleZoomRef.current(key, x),
       setAllBreaks: (open) => setAllBreaksRef.current(open),
     }),
-    [methods.getXBounds, methods.getXPositions],
+    [methods.getXBounds, methods.getXPositions, methods.getHomeViewport],
   );
 
   const id = `line-plot-${aetherKey}`;

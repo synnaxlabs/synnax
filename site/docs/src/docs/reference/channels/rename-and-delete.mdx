@@ -24,8 +24,8 @@ remove it and all of its data.
 
 Right-click the channel in the channels toolbar and select **Rename**. Type the new name
 and press **Enter**. When the rename changes other records, such as the text of an Arc
-automation, a dialog lists them. Click **Rename** to apply the change. To change the
-description or the data type at the same time, select **Edit channel** instead.
+automation, a dialog lists them. Click **Rename** to apply the change. You can also
+rename the channel on its page: right-click it and select **Open**.
 
 <Video id="client/channels/rename" label="Rename a channel in the channels toolbar" />
 
@@ -204,8 +204,9 @@ matches no channel throws no error.
   writes. Remove the channel from the task, or delete the task, first. The Console can
   do this in the delete dialog. See
   [the error](/reference/channels/reference#task-uses-channel).
-- **Open channels** -> Synnax does not delete a channel while a writer or a reader has
-  it open. Stop the tasks and scripts that use the channel first.
+- **Open writers** -> Synnax does not delete a channel while a writer has it open. Stop
+  the tasks and scripts that write to the channel first. A read of the channel does not
+  stop the delete.
 - **Arc and calculated channels** -> Synnax does not check Arc automations or calculated
   channels before a delete. After the delete, they fail or show an error, so update them
   first.

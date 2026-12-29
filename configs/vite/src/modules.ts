@@ -50,14 +50,17 @@ export const moduleExports = (
 export const packageExports = (root: string): Record<string, ExportEntry | string> =>
   moduleExports(discoverModules(root), existsSync(path.join(root, "static")));
 
+// The folders whose entries only this workspace imports.
+const UNPUBLISHED = new Set(["internal", "testutil"]);
+
 /**
  * The `publishConfig.exports` map for a package with the given `exports`: every entry
- * except the test utilities under `./testutil`, which need Vitest and never publish.
+ * except those under an `internal` or a `testutil` folder, which never publish.
  */
 export const publishedExports = <V>(exports: Record<string, V>): Record<string, V> =>
   Object.fromEntries(
     Object.entries(exports).filter(
-      ([key]) => key !== "./testutil" && !key.startsWith("./testutil/"),
+      ([key]) => !key.split("/").some((part) => UNPUBLISHED.has(part)),
     ),
   );
 
@@ -78,7 +81,7 @@ export const checkExports = (
 };
 
 /**
- * Throws when a published package has `./testutil` exports and its
+ * Throws when a published package has exports that never publish and its
  * `publishConfig.exports` is not {@link publishedExports} of its exports. A private
  * package never publishes, so it passes.
  */
@@ -92,6 +95,6 @@ export const checkPublishedExports = (root: string): void => {
     return;
   throw new Error(
     `package.json publishConfig.exports in ${root} must equal its exports without ` +
-      "the ./testutil entries.",
+      "the internal and testutil entries.",
   );
 };

@@ -16,16 +16,29 @@ import { Native } from "@/native";
 import { pretend, pretendSnapshot, pretendUpdate } from "@/native/testutil";
 import { Panel } from "@/panel";
 
-const renderPanel = async (snapshot: Core.Snapshot) => {
+const renderPanel = async (
+  snapshot: Core.Snapshot,
+  overrides?: Partial<Native.Bridge>,
+) => {
   await page.viewport(280, 600);
   return await renderThemed(
-    <Native.Provider bridge={pretend(snapshot)}>
+    <Native.Provider bridge={pretend(snapshot, overrides)}>
       <Panel />
     </Native.Provider>,
   );
 };
 
 describe("Panel", () => {
+  it.each([
+    ["draw its border and corners on macOS", "macos", true],
+    ["leave its border and corners to Windows", "windows", false],
+  ] as const)("should %s", async (_, platform, draws) => {
+    const { getByRole } = await renderPanel(pretendSnapshot(), { platform });
+    const style = getComputedStyle(getByRole("menu").element());
+    expect(parseFloat(style.borderTopWidth) > 0).toBe(draws);
+    expect(parseFloat(style.borderTopLeftRadius) > 0).toBe(draws);
+  });
+
   it("should cut a long error at one line", async () => {
     const failWith = (message: string): Core.Snapshot =>
       pretendSnapshot("failed", { state: { cause: { type: "other", message } } });
@@ -39,16 +52,47 @@ describe("Panel", () => {
     expect(line.right).toBeLessThan(window.innerWidth);
   });
 
-  it("should keep the words of an update that waits inside the panel", async () => {
-    const { getByText } = await renderPanel(
+  it("should keep the shield of an update that waits inside the panel", async () => {
+    const { getByRole, getByText } = await renderPanel(
       pretendSnapshot("running", {
         snapshot: { update: pretendUpdate({ to: "0.64.10", phase: "waiting" }) },
       }),
+      { platform: "windows" },
     );
-    // The word at the end of another item stands where this one must stand.
-    const { right } = getByText("Core keeps running").element().getBoundingClientRect();
-    const end = getByText("Waiting").element().getBoundingClientRect();
-    expect(end.right).toBeCloseTo(right, 0);
+    const item = getByRole("menuitem", { name: /^Cancel update/ });
+    const shield = item
+      .getByLabelText("Needs an administrator")
+      .element()
+      .getBoundingClientRect();
+    const { right } = item.element().getBoundingClientRect();
+    expect(shield.right).toBeLessThan(right);
+    expect(shield.width).toBeCloseTo(shield.height, 0);
+    const waiting = getByText("Waiting").element().getBoundingClientRect();
+    expect(shield.left).toBeGreaterThan(waiting.right);
+  });
+
+  it("should show all of what to do about a full disk", async () => {
+    const { getByRole, getByText } = await renderPanel(
+      pretendSnapshot("running", { state: { diskFull: true } }),
+    );
+    const text = getByText(/^The disk that holds/).element();
+    expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+    expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight);
+    const panel = getByRole("menu").element();
+    expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+  });
+
+  it("should show the copy button of the address under the pointer", async () => {
+    const { getByText, container } = await renderPanel(pretendSnapshot());
+    const tools = container.querySelector(".manager-reveal__tools");
+    if (tools == null) throw new Error("the address has no copy button");
+    await getByText(/^Synnax Core/).hover();
+    await expect.poll(() => getComputedStyle(tools).opacity).toBe("0");
+    const address = getByText("test-cell-2:9090");
+    const { left } = address.element().getBoundingClientRect();
+    await address.hover();
+    await expect.poll(() => getComputedStyle(tools).opacity).toBe("1");
+    expect(address.element().getBoundingClientRect().left).toBe(left);
   });
 
   it("should line up the recordings with its items", async () => {

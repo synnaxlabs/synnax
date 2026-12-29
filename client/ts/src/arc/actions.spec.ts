@@ -108,6 +108,22 @@ describe("arc reducer", () => {
     });
   });
 
+  describe("set and remove of the project", () => {
+    it("should move the Arc into the project", () => {
+      const project = uuid.create();
+      const next = apply(empty(), arc.set({ path: ["project"], value: project }));
+      expect(next.project).toEqual(project);
+    });
+    it("should make the Arc Core-wide", () => {
+      const project = uuid.create();
+      const next = apply(
+        { ...empty(), project },
+        arc.remove({ path: [], key: "project" }),
+      );
+      expect(next.project).toBeUndefined();
+    });
+  });
+
   describe("setNode", () => {
     it("should append the node when no node has the same key", () => {
       const state = empty({ nodes: [node("n1", 0, 0)] });
@@ -496,6 +512,17 @@ describe("arc reducer inverses", () => {
         }),
         [arc.removeEdge({ key: "ab" })],
       );
+    });
+  });
+
+  describe("compact", () => {
+    it("should keep the last move of each node, and every other action", () => {
+      const move = (key: string, x: number) =>
+        arc.setNodePosition({ key, position: { x, y: 0 } });
+      const remove = arc.removeNode({ key: "c" });
+      expect(
+        arc.compact([move("a", 1), move("b", 1), remove, move("a", 2), move("b", 2)]),
+      ).toEqual([remove, move("a", 2), move("b", 2)]);
     });
   });
 

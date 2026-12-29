@@ -2,9 +2,9 @@
 
 ## Code blocks
 
-- Code to copy uses the colors of the docs site: keywords `--editor-token-keyword`,
-  strings `--pluto-secondary-m1`, functions `--pluto-primary-z`, and comments
-  `--pluto-gray-l7`.
+- Code to copy in the Console colors keywords `--editor-token-keyword`, strings
+  `--pluto-secondary-m1`, functions `--pluto-primary-z`, and comments `--pluto-gray-l7`.
+  The docs site sets darker colors in `site/common/src/base.css`.
 - The copy button sits at the top right, centered on the first line. A one-line block
   centers its line in the box.
 
@@ -23,5 +23,6 @@
 
 - A preview of code, such as an Arc program in the search palette, takes the colors of
   its editor and sits in the box of a code block.
-- A short pane cuts the code, never the box. Cut code fades at the edge, and the block
-  shows the total ("14 lines"), never "N more lines".
+- Long lines wrap. A preview never scrolls or fades sideways.
+- A short pane cuts the code, never the box. Cut code fades at the bottom, and the
+  corner of the box shows the total ("14 lines"), never "N more lines".

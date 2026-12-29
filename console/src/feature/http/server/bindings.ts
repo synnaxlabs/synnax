@@ -77,17 +77,17 @@ export const writeAddress = (method: string, path: string): string =>
 
 /**
  * @returns the command channel that the server stores for each field of a request, by
- * the address of the request and the field, joined by #.
+ * the address of the request and the field, joined by #. A channel that sets the whole
+ * message has the key of an empty field.
  */
 export const storedWrites = ({
   writes,
 }: Pick<http.server.Server, "writes">): Record<string, channel.Key> =>
   Object.fromEntries(
-    writes.flatMap(({ request, field, channel }) =>
-      field == null
-        ? []
-        : [[`${writeAddress(request.method, request.path)}#${field}`, channel]],
-    ),
+    writes.map(({ request, field, channel }) => [
+      `${writeAddress(request.method, request.path)}#${field ?? ""}`,
+      channel,
+    ]),
   );
 
 const readValue = ({ request, pointer, channel }: http.server.Read): string =>

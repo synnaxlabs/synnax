@@ -158,6 +158,7 @@ one shared behavior, and it stays in the status service (§4.2).
 | UDP         | `udp.Socket`       | `udp_socket`       | connected  |
 | CAN         | `can.Bus`          | `can_bus`          | connected  |
 | WebSocket   | `websocket.Server` | `websocket_server` | connected  |
+| Logix       | `logix.Controller` | `logix_controller` | connected  |
 
 An `ni.Device` is a module in a chassis or a standalone USB or PCIe device; the two
 differ only in whether `chassis` is set. A chassis carries identity only: no task

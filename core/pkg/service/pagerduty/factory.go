@@ -46,6 +46,9 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Sender EventSender
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 

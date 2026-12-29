@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -112,7 +113,15 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			if err != nil {
 				return err
 			}
-			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, overrides: overrides}
+			var renames device.Renames
+			m := move{
+				cfg:       cfg,
+				svc:       s,
+				tx:        tx,
+				ins:       ins,
+				overrides: overrides,
+				renames:   &renames,
+			}
 			for _, d := range rows {
 				if err := m.run(ctx, d); err != nil {
 					return err
@@ -121,7 +130,7 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 					return err
 				}
 			}
-			return nil
+			return renames.Report(ctx, tx, ins, cfg.Status)
 		},
 	)
 }
@@ -132,6 +141,7 @@ type move struct {
 	tx        gorp.Tx
 	ins       alamos.Instrumentation
 	overrides map[server.Key]map[location]overrideSet
+	renames   *device.Renames
 }
 
 func (m move) run(ctx context.Context, d device.Device) error {
@@ -148,7 +158,9 @@ func (m move) run(ctx context.Context, d device.Device) error {
 		); err != nil {
 			return err
 		}
-		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next)
+		err = m.svc.Servers.NewWriter(m.tx).
+			WithRenameIfTaken(true).
+			Create(ctx, &next)
 		if err != nil && !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
@@ -159,6 +171,8 @@ func (m move) run(ctx context.Context, d device.Device) error {
 	if reason != "" {
 		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, reason)
 	}
+	m.renames.Add(next.ResourceID(), d.Name, next.Name)
+	d.Name = next.Name
 	if len(changes) > 0 {
 		if err := device.Report(
 			ctx, m.tx, m.cfg.Status, d, "Changed limits in the update", fmt.Sprintf(
@@ -224,7 +238,7 @@ func newServer(d device.Device, p legacyProperties) (server.Server, string) {
 		tcp := server.TCPConnection{
 			BaseConnection: base,
 			Address:        net.Address{Host: host},
-			UnitID:         unitID(c.UnitID, 255),
+			UnitID:         lo.FromPtrOr(c.UnitID, 255),
 		}
 		if c.Port != defaultPort {
 			tcp.Address.Port = new(c.Port)
@@ -237,17 +251,10 @@ func newServer(d device.Device, p legacyProperties) (server.Server, string) {
 			BaudRate:       server.BaudRate(c.BaudRate),
 			Parity:         server.Parity(c.Parity),
 			StopBits:       server.StopBits(c.StopBits),
-			UnitID:         unitID(c.UnitID, 1),
+			UnitID:         lo.FromPtrOr(c.UnitID, 1),
 		}
 	default:
 		return next, "the transport is unknown"
 	}
 	return next, ""
-}
-
-func unitID(id *uint8, def uint8) uint8 {
-	if id == nil {
-		return def
-	}
-	return *id
 }

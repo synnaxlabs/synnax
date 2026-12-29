@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/oracle/domain/key"
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/domain/resource"
+	"github.com/synnaxlabs/oracle/domain/sensitive"
 	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
@@ -1293,6 +1294,9 @@ func isFieldUnchanged(parent, child resolution.Field) bool {
 	if hasPreserveKeys(parent) != hasPreserveKeys(child) {
 		return false
 	}
+	if sensitive.IsField(parent) != sensitive.IsField(child) {
+		return false
+	}
 	if domain.GetStringFromField(parent, "ts", "pick") !=
 		domain.GetStringFromField(child, "ts", "pick") {
 		return false
@@ -1379,6 +1383,9 @@ func isOnlyOptionalityChange(parent, child resolution.Field) bool {
 	if hasPreserveKeys(parent) != hasPreserveKeys(child) {
 		return false
 	}
+	if sensitive.IsField(parent) != sensitive.IsField(child) {
+		return false
+	}
 	return sameRules(parent, child) && sameBaseType(parent.Type, child.Type)
 }
 
@@ -1390,11 +1397,6 @@ func isArrayTypeRef(r resolution.TypeRef) bool {
 // renders as a tuple.
 func isListTypeRef(r resolution.TypeRef) bool {
 	return isArrayTypeRef(r) && r.ArraySize == nil
-}
-
-// isSensitive reports whether the values of field must not show in a parse error.
-func isSensitive(field resolution.Field) bool {
-	return hasTSExpression(field, "sensitive", "no_sensitive")
 }
 
 func hasPreserveCase(field resolution.Field) bool {
@@ -1750,7 +1752,9 @@ var typeParamMappings = map[string]typeParamMapping{
 	"int32":     {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"int64":     {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint8":     {zodType: "z.ZodNumber", zodValue: "z.number()"},
+	"uint12":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint16":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
+	"uint20":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint32":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint64":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"float32":   {zodType: "z.ZodNumber", zodValue: "z.number()"},
@@ -2312,7 +2316,7 @@ func wrapMarks(fd *fieldData, field resolution.Field, data *templateData) {
 	}{
 		{hasPreserveCase(field), "caseconv", "caseconv.preserveCase(%s)"},
 		{hasPreserveKeys(field), "caseconv", "caseconv.preserveKeys(%s)"},
-		{isSensitive(field), "zod", "zod.sensitive(%s)"},
+		{sensitive.IsField(field), "zod", "zod.sensitive(%s)"},
 	} {
 		if !m.on {
 			continue
@@ -4019,22 +4023,11 @@ type resourceData struct {
 }
 
 func primitiveZeroValue(primitive string) string {
-	switch primitive {
-	case "uuid", "string":
-		return `""`
-	case "bool":
-		return "false"
-	case "int8",
-		"int16",
-		"int32",
-		"int64",
-		"uint8",
-		"uint16",
-		"uint32",
-		"uint64",
-		"float32",
-		"float64":
+	switch primitiveToTS(primitive) {
+	case "number":
 		return "0"
+	case "boolean":
+		return "false"
 	default:
 		return `""`
 	}

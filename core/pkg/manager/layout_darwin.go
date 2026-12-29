@@ -14,10 +14,13 @@ package manager
 import "path/filepath"
 
 const (
-	bundle      = "Synnax Core.app"
+	bundle      = "Synnax Core Manager.app"
 	programPath = bundle + "/Contents/MacOS/synnax-manager"
 	versionPath = bundle + "/Contents/Resources/version"
 )
+
+// parts are the files and folders at the top of the archive.
+var parts = [...]string{bundle}
 
 // System returns the tool of this computer. serviceDir is the folder of the Core
 // service, which only root can change.

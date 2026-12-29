@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type mqtt, rack, type Synnax, task } from "@synnaxlabs/client";
+import { startRackHeartbeat } from "@synnaxlabs/client/testutil";
 import { TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen, within } from "@testing-library/react";
@@ -15,7 +16,6 @@ import { onTestFinished } from "vitest";
 
 import { Broker } from "@/feature/mqtt/broker";
 import { bindingsOf, type StoredProperties } from "@/feature/mqtt/task/stored";
-import { startRackHeartbeat } from "@/platform/device/testutil";
 import { awaitCommand, clickListButton } from "@/platform/task/testutil";
 
 export interface CreateBrokerOptions {
@@ -65,7 +65,7 @@ export const openScanner = async (
   const rck = await client.racks.retrieve({ key: rackKey });
   onTestFinished(await startRackHeartbeat(client, rck));
   const scanTask = await rck.createTask({
-    name: "MQTT scanner",
+    name: uniqueName("MQTT scanner"),
     type: Broker.SCAN_TYPE,
     config: {},
   });

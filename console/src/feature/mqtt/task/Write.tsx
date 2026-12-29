@@ -15,7 +15,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { ICD as PICD, Synnax } from "@synnaxlabs/pluto";
 import { deep, id, payload, unique } from "@synnaxlabs/x";
 import {
   type Dispatch,
@@ -60,7 +60,7 @@ import {
 } from "@/feature/mqtt/task/types";
 import { wrapForm } from "@/feature/mqtt/task/wrapForm";
 import { CSS } from "@/platform/css";
-import type { Device as PlatformDevice } from "@/platform/device";
+import type { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
@@ -398,7 +398,7 @@ const Targets = ({
   created,
   onCreate,
 }: TargetsProps) => {
-  const client = PSynnax.use();
+  const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const formats = ICD.useFormats();
   const list = PForm.useFieldListUtils(root.config.targets);
@@ -552,7 +552,7 @@ const Targets = ({
   );
 };
 
-const Content = ({ device }: PlatformDevice.TaskFormContentProps<StoredBroker>) => {
+const Content = ({ device }: Device.TaskFormContentProps<StoredBroker>) => {
   const targets = PForm.useFieldValue(root.config.targets);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>(() =>

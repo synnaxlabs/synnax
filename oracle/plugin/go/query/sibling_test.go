@@ -31,7 +31,22 @@ var _ = Describe("@group namespaced", func() {
 				channel = "channel"
 				device  = "device"
 				group   = "group"
+				project = "project"
 				rack    = "rack"
+			}
+		`)
+		loader.Add("schemas/project", `
+			@go output "core/pkg/service/project"
+
+			Key = uuid
+
+			Project struct {
+				key  Key {
+					@key
+				}
+				name string
+
+				@resource type "project"
 			}
 		`)
 		loader.Add("schemas/group", `
@@ -91,6 +106,66 @@ var _ = Describe("@group namespaced", func() {
 				"i.sibling,",
 			)
 	})
+
+	DescribeTable(
+		"Should place a record in its group, or else in its project",
+		func(
+			groupType, projectType, place string,
+		) {
+			resp := MustGenerate(`
+			import "schemas/group"
+			import "schemas/project"
+
+			@go output "core/pkg/service/channel"
+
+			Channel struct {
+				key     uint32 {
+					@key
+				}
+				name    string
+				group   `+groupType+` {
+					@group scope channel
+					@group namespaced
+					@group tiered
+				}
+				project `+projectType+`
+
+				@resource type "channel"
+				@retrieve
+			}
+		`, "channel", loader, p)
+			ExpectContent(resp, "retrieve.gen.go").
+				ToBeValidGoSource().
+				ToContain("var s group.Sibling\n" + place + "\t\t\t\ts.Name = e.Name\n")
+		},
+		Entry(
+			"that is optional",
+			"group.Key?",
+			"project.Key?",
+			`				if e.Group != nil {
+					s.Parent = *e.Group
+				}
+				if e.Group == nil && e.Project != nil {
+					s.Project = *e.Project
+				}
+`,
+		),
+		Entry(
+			"that each record has",
+			"group.Key?",
+			"project.Key",
+			`				if e.Group != nil {
+					s.Parent = *e.Group
+				}
+				if e.Group == nil {
+					s.Project = e.Project
+				}
+`,
+		),
+		Entry("which never places a record that is always in a group",
+			"group.Key", "project.Key?", `				s.Parent = e.Group
+`),
+	)
 
 	It("Should take the space from the scope, not the resource type", func() {
 		resp := MustGenerate(`

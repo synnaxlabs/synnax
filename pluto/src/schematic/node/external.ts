@@ -10,10 +10,10 @@
 export {
   ALIASES,
   BUILTINS,
-  flangeFaced,
-  frameOf,
-  labelInside,
-  mounted,
+  clampScale,
+  definitionOf,
+  mountOf,
+  scaleBounds,
 } from "@/schematic/node/builtins";
 export * from "@/schematic/node/common/border";
 export * from "@/schematic/node/common/control";
@@ -21,6 +21,7 @@ export * from "@/schematic/node/common/custom";
 export * from "@/schematic/node/common/form";
 export * from "@/schematic/node/common/grid";
 export * from "@/schematic/node/common/handle";
+export * from "@/schematic/node/common/indicator";
 export * from "@/schematic/node/common/label";
 export * from "@/schematic/node/common/orientation";
 export * from "@/schematic/node/common/places";
@@ -38,8 +39,16 @@ export {
   type DimensionKey,
   dimensionsOf,
 } from "@/schematic/node/symbol/dimensions";
+export {
+  beginEdit,
+  type Edit,
+  type Measurement,
+  measurementsOf,
+} from "@/schematic/node/symbol/measurements";
 export * from "@/schematic/node/Thumbnail";
+export * from "@/schematic/node/useCommandChannels";
 export * from "@/schematic/node/valves";
+export { Coil } from "@/schematic/node/vessels/coil";
 export { Junction, JUNCTION_SIZE } from "@/schematic/node/vessels/Junction";
 export { Tank } from "@/schematic/node/vessels/tank";
 export { vesselBox } from "@/schematic/node/vessels/tank/shape";

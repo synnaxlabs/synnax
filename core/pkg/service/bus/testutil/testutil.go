@@ -25,10 +25,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -85,6 +87,9 @@ func OpenServices(ctx context.Context, node disttestutil.Node) Services {
 		DB:          s.DB,
 		ImEx:        imex.NewService(),
 		Enumeration: s.Enumeration,
+		Scale: testutil.MustOpen(
+			scale.OpenService(ctx, scale.ServiceConfig{DB: s.DB}),
+		),
 	}))
 	roles := testutil.MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: s.DB}))
 	s.Rack = testutil.MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -115,7 +120,7 @@ func DescribeService[R, W any, PR bus.TaskConfig[R], PW bus.TaskConfig[W]](
 			sp.svc = open(ctx, sp.s)
 			sp.ic = icd.ICD{Name: "Pump"}
 			gomega.Expect(sp.s.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return sp.s.ICD.NewWriter(tx).Create(ctx, &sp.ic)
+				return icdtestutil.Create(ctx, tx, sp.s.ICD, &sp.ic)
 			})).To(gomega.Succeed())
 		})
 		sp.itStores()

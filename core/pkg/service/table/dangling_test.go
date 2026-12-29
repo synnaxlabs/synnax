@@ -51,7 +51,7 @@ var _ = Describe("DanglingMigration", func() {
 		}))
 		const kept, cleared channel.Key = 1<<20 | 3, 1<<20 | 4
 		row := table.Row{Key: "r0", Size: 30}
-		tbl := table.Table{Key: uuid.New(), Name: "imported"}
+		tbl := defaults.Fill(table.Table{Key: uuid.New(), Name: "imported"})
 		for i, k := range []channel.Key{kept, cleared} {
 			tbl.Columns = append(tbl.Columns, table.Column{
 				Key:  []string{"c0", "c1"}[i],

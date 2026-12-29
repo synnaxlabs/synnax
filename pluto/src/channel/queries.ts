@@ -39,6 +39,7 @@ import {
   type RetrieveMultipleQuery,
   type RetrieveQuery,
 } from "@/channel/aether/queries";
+import { expressionRefusal } from "@/channel/expressionRefusal";
 import { resolveIcon } from "@/channel/resolveIcon";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
@@ -136,8 +137,16 @@ export const ZERO_FORM_VALUES: z.infer<typeof formSchema> = {
   description: "",
 };
 
-export const { use, useResult, useEnsure, createSelector, createResultSelector } =
-  Flux.createRetrieve<RetrieveQuery, channel.Channel>(retrieveDefinition);
+export const {
+  use,
+  useResult,
+  useEnsure,
+  useTombstone,
+  createSelector,
+  createResultSelector,
+} = Flux.createRetrieve<RetrieveQuery, channel.Channel>(retrieveDefinition);
+
+export const useName = createSelector(({ name }) => name);
 
 export const useResultName = createResultSelector(({ name }) => name);
 
@@ -424,6 +433,8 @@ export const useCalculatedForm = Flux.createForm<
   schema: calculatedFormSchema,
   initialValues: ZERO_CALCULATED_FORM_VALUES,
   isNew,
+  refusalText: (path, message) =>
+    path === String(calculatedFormPath.expression) ? expressionRefusal(message) : null,
   retrieve: retrieveCalculatedFormValues,
   getCached: ({ client, query: { key } }) => cachedCalculatedFormValues(client, key),
   update: updateCalculatedForm,

@@ -62,7 +62,9 @@ const ZERO_DRAFT: task.New<MQTT.Task.WriteSchemas> = {
 };
 
 const createDraft = async (client: Synnax, config: mqtt.WriteConfig) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, MQTT.Task.WRITE_SCHEMAS);
+  await client.tasks.create({ ...ZERO_DRAFT, config }, MQTT.Task.WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 /**
  * Creates an ICD that holds one message with a float field at /value, and a plain
@@ -570,13 +572,16 @@ describe("MQTT Write form", () => {
       );
     });
 
-    it("should add nothing when the prompt holds only spaces", async () => {
+    it("should not add a topic of only spaces", async () => {
       const { ic, target } = await createFormatTarget([
         createField("setpoint", "float"),
       ]);
       const { draft } = await renderWrite([target]);
       fireEvent.change(await promptTopic(), { target: { value: "   " } });
-      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      const add = screen.getByRole("button", { name: "Add" });
+      expect(add.getAttribute("aria-disabled")).toBe("true");
+      // The prompt opens over the dialog, so its close button comes last.
+      fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
       await waitFor(() => expect(screen.queryByPlaceholderText("Topic")).toBeNull());
       expect((await client.icds.retrieve({ key: ic.key })).messages).toHaveLength(1);
       expect(await retrieveTargets(draft.key)).toHaveLength(1);
@@ -1725,7 +1730,8 @@ describe("MQTT Write form", () => {
         );
       });
 
-      it("should offer to put a field on a channel when the last field on one leaves the message", async () => {
+      /** Renders a target that puts setpoint on a channel and fixes mode to "auto". */
+      const renderFixedMode = async () => {
         const setpoint = createField("setpoint", "float");
         const mode = createField("mode", "string");
         const { target } = await createFormatTarget([setpoint, mode]);
@@ -1745,6 +1751,11 @@ describe("MQTT Write form", () => {
             },
           },
         ]);
+        return { setpoint, mode, target, draft };
+      };
+
+      it("should offer to put a field on a channel when the last field on one leaves the message", async () => {
+        const { setpoint, mode, target, draft } = await renderFixedMode();
         await fieldGroup(mode.name);
         await removeField(client, messageOf(target), setpoint);
         fireEvent.click(
@@ -1760,25 +1771,7 @@ describe("MQTT Write form", () => {
       });
 
       it("should keep a fixed value that stops suiting its kind, and say that the task cannot start", async () => {
-        const setpoint = createField("setpoint", "float");
-        const mode = createField("mode", "string");
-        const { target } = await createFormatTarget([setpoint, mode]);
-        const { draft } = await renderWrite([
-          {
-            ...target,
-            message: {
-              ...target.message,
-              bindings: [
-                { type: "channel", field: setpoint.key, channel: 0 },
-                {
-                  type: "value",
-                  field: mode.key,
-                  value: { type: "string", value: "auto" },
-                },
-              ],
-            },
-          },
-        ]);
+        const { setpoint, mode, target, draft } = await renderFixedMode();
         await fieldGroup(mode.name);
         await retype(client, messageOf(target), mode, "float");
         await screen.findByText("Task cannot start");
@@ -1793,25 +1786,7 @@ describe("MQTT Write form", () => {
       });
 
       it("should let the user reset a fixed value that stops suiting its kind", async () => {
-        const setpoint = createField("setpoint", "float");
-        const mode = createField("mode", "string");
-        const { target } = await createFormatTarget([setpoint, mode]);
-        const { draft } = await renderWrite([
-          {
-            ...target,
-            message: {
-              ...target.message,
-              bindings: [
-                { type: "channel", field: setpoint.key, channel: 0 },
-                {
-                  type: "value",
-                  field: mode.key,
-                  value: { type: "string", value: "auto" },
-                },
-              ],
-            },
-          },
-        ]);
+        const { setpoint, mode, target, draft } = await renderFixedMode();
         const group = await fieldGroup(mode.name);
         await retype(client, messageOf(target), mode, "float");
         await screen.findByText("Task cannot start");

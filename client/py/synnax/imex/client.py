@@ -37,6 +37,7 @@ class Client:
         *,
         parent: resource.ID | None = None,
         group: group.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> resource.ID:
         """Imports the resource at source and returns its new resource ID.
 
@@ -50,11 +51,14 @@ class Client:
             relationship in a single transaction, so a parenting failure rolls the
             import back. Symbols take no parent.
         :param group: the group to put the imported resource in, if any.
+        :param rename_if_taken: whether a resource whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: the new resource's resource ID.
         :raises TooLargeError: If the client, the Core or a proxy refuses the file
             because of its size.
         """
-        params: dict[str, str] = {}
+        params: dict[str, object] = {"rename_if_taken": rename_if_taken}
         if parent is not None:
             params["parent"] = str(parent)
         if group is not None:

@@ -19,6 +19,7 @@ import (
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
@@ -418,6 +419,8 @@ type Bus struct {
 	Writes map[string]WriteChannel `json:"writes" msgpack:"writes"`
 	// Status is the current status of the bus.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Project is the project that holds the bus. Absent when the bus is global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

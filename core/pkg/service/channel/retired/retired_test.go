@@ -129,6 +129,8 @@ var _ = Describe("Held", func() {
 		Entry("a write and an entry of another channel",
 			"authority (50 ai_0 200)\ntrig -> valve", ai0, valve),
 		Entry("a write under a default", "authority 50\ntrig -> 'rig.ai 1'", ai1),
+		Entry("a write by a call of write with no input names",
+			"authority 50\ntrig -> write(ai_0)", ai0),
 		Entry("a call for one channel",
 			"cmd -> control.set_authority(value=5, channel=ai_0)", ai0),
 		Entry("a call for every channel beside the write of a function",
@@ -856,7 +858,7 @@ var _ = Describe("Convert", func() {
 		Expect(res.Stops).To(BeEmpty())
 		Expect(res.Reads).To(HaveLen(1))
 		Expect(res.Limits).To(ConsistOf(retired.Limit{
-			Line: 3, Column: 14, User: daq.Users[0], Level: 50,
+			Line: 4, Column: 14, User: daq.Users[0], Level: 50,
 		}))
 		Expect(compile(ctx, res.Program.Sources[0].Text)).To(Succeed())
 	})
@@ -944,6 +946,9 @@ var _ = Describe("Convert", func() {
 		),
 		Entry("by a path in quotes",
 			"stamp_in -> 'rig.daq time'", "stamp_in -> 'rig.daq extra'", spaced),
+		Entry("by a call of write with no input names",
+			"stamp_in -> write(daq_time)", "stamp_in -> write(daq_time_extra)",
+			daqTime),
 		Entry("in a stage that commands a valve",
 			"func f() {\n    daq_time = stamp_in\n}\n\nsequence {\n    stage {\n"+
 				"        trig -> f()\n        trig -> valve\n    }\n}",
@@ -1027,10 +1032,109 @@ var _ = Describe("Convert", func() {
 			"import time\n\nstamp_in -> daq_time\ntrig -> ai_0\n" +
 				"time.of('rig.ai 1') -> feed_time",
 		))
-		Expect(res.Stops).To(HaveLen(1))
-		Expect(res.Reads).To(HaveLen(1))
+		Expect(res.Stops).To(ConsistOf(HaveField("Line", 3)))
+		Expect(res.Reads).To(ConsistOf(HaveField("Line", 5)))
+		Expect(retired.Description(res)).
+			To(HavePrefix("`daq_time` is gone. Remove line 3, which writes it."))
 		Expect(compile(ctx, res.Program.Sources[0].Text)).
 			To(MatchError(ContainSubstring("daq_time")))
+	})
+
+	It("Should name the lines of sites below a call that it splits", func(
+		ctx SpecContext,
+	) {
+		const text = "import control\n\ntrig -> 'rig.ai 1'\nstage hold() {\n" +
+			"    control.set_authority(value=5, channel=daq_time)\n}\n" +
+			"stamp_in -> daq_time\ntrig -> ai_0\ndaq_time -> feed_time"
+		res := MustSucceed(retired.Convert(ctx, program(text), facts()))
+		Expect(res.Program.Sources[0].Text).To(Equal(
+			"import time\nimport control\n\ntrig -> 'rig.ai 1'\nstage hold() {\n" +
+				"    control.set_authority(value=5, channel=ai_0)\n" +
+				"    control.set_authority(value=5, channel='rig.ai 1')\n}\n" +
+				"stamp_in -> daq_time\ntrig -> ai_0\n" +
+				"time.of('rig.ai 1') -> feed_time",
+		))
+		Expect(res.Stops).To(ConsistOf(HaveField("Line", 9)))
+		Expect(res.Reads).To(ConsistOf(HaveField("Line", 11)))
+		Expect(retired.Description(res)).
+			To(HavePrefix("`daq_time` is gone. Remove line 9, which writes it."))
+	})
+
+	It("Should name the line of a site that stays below a line that it removes",
+		func(ctx SpecContext) {
+			const text = "import control\n\ntrig -> 'rig.ai 1'\nstage hold() {\n" +
+				"    control.set_authority(value=5, channel='rig.daq time')\n}\n" +
+				"'rig.daq time' -> feed_time\nfunc f(c chan i64 ns) {\n" +
+				"    stamp_in = c\n}\ntrig -> f(c=daq_time)"
+			f := facts()
+			stays := daq
+			stays.Stays, stays.Extra = true, "daq_time_2"
+			f.Channels[daqTime] = stays
+			res := MustSucceed(retired.Convert(ctx, program(text), f))
+			Expect(res.Program.Sources[0].Text).To(Equal(
+				"import time\nimport control\n\ntrig -> 'rig.ai 1'\nstage hold() {\n" +
+					"    control.set_authority(value=5, channel='rig.ai 1')\n}\n" +
+					"time.of('rig.ai 1') -> feed_time\nfunc f(c chan i64 ns) {\n" +
+					"    stamp_in = c\n}\ntrig -> f(c=daq_time_2)",
+			))
+			Expect(res.Reads).To(ConsistOf(HaveField("Line", 8)))
+			Expect(res.Stays).To(ConsistOf(HaveField("Line", 12)))
+			Expect(retired.Description(res)).
+				To(HaveSuffix("On line 12, it reads `daq_time_2`, the new name of " +
+					"`daq_time`. That channel no longer gets the times of `ai_0` and " +
+					"`rig.ai 1`, only those that a task or an Arc writes to it."))
+		})
+
+	It("Should name the entry of another text that a module can raise", func(
+		ctx SpecContext,
+	) {
+		f := facts()
+		delete(f.Channels, spaced)
+		res := MustSucceed(retired.Convert(ctx, retired.Program{
+			Sources: []channelv1.Source{
+				{
+					Text: "authority (50 ai_0 200)\ntrig -> ai_0",
+					Form: channelv1.FormProgram,
+				},
+				{
+					Text: "import rig.valves\n\ntrig -> valves.open()\n" +
+						"daq_time -> stamp_in",
+					Form: channelv1.FormProgram,
+				},
+			},
+		}, f))
+		Expect(res.Program.Sources[1].Text).To(HavePrefix("import time\n"))
+		Expect(res.Limits).To(ConsistOf(retired.Limit{
+			Source: 0, Line: 1, Column: 14,
+			User: daq.Users[0], Level: 50, Imported: true,
+		}))
+	})
+
+	It("Should name the moved entry of another text that a module can raise", func(
+		ctx SpecContext,
+	) {
+		f := facts()
+		delete(f.Channels, spaced)
+		res := MustSucceed(retired.Convert(ctx, retired.Program{
+			Sources: []channelv1.Source{
+				{
+					Text: "authority (50 ai_0 200)\ntrig -> ai_0\n" +
+						"daq_time -> feed_time",
+					Form: channelv1.FormProgram,
+				},
+				{
+					Text: "import rig.valves\n\ntrig -> valves.open()\n" +
+						"daq_time -> stamp_in",
+					Form: channelv1.FormProgram,
+				},
+			},
+		}, f))
+		Expect(res.Program.Sources[0].Text).
+			To(HavePrefix("import time\n\nauthority (50 ai_0 50)\n"))
+		Expect(res.Limits).To(ConsistOf(retired.Limit{
+			Source: 0, Line: 3, Column: 14,
+			User: daq.Users[0], Level: 50, Imported: true,
+		}))
 	})
 
 	It("Should name a function that takes the channel", func(ctx SpecContext) {

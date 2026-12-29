@@ -35,10 +35,23 @@ beforeAll(async () => {
 describe("policy", () => {
   describe("retrieve", () => {
     it("should retrieve the policies of a subject's role", async () => {
-      const r = await client.access.roles.create({ name: "holder", description: "" });
+      const r = await client.access.roles.create({
+        name: `holder ${id.create()}`,
+        description: "",
+      });
       const [held, other] = await client.access.policies.create([
-        { role: r.key, name: "held", objects: [], actions: ["retrieve"] },
-        { role: owner.key, name: "other", objects: [], actions: ["retrieve"] },
+        {
+          role: r.key,
+          name: `held ${id.create()}`,
+          objects: [],
+          actions: ["retrieve"],
+        },
+        {
+          role: owner.key,
+          name: `other ${id.create()}`,
+          objects: [],
+          actions: ["retrieve"],
+        },
       ]);
       const u = await client.users.create({
         name: "test",
@@ -58,7 +71,7 @@ describe("policy", () => {
     it("should filter by internal flag when retrieving policies", async () => {
       const created = await client.access.policies.create({
         role: owner.key,
-        name: "test-non-internal",
+        name: `test-non-internal ${id.create()}`,
         objects: [],
         actions: ["retrieve"],
       });
@@ -84,7 +97,7 @@ describe("policy", () => {
       const r = await client.access.roles.create({ name: `role-${id.create()}` });
       const held = await client.access.policies.create({
         role: r.key,
-        name: "held",
+        name: `held ${id.create()}`,
         objects: [],
         actions: ["retrieve"],
       });
@@ -96,7 +109,7 @@ describe("policy", () => {
       await expect(
         client.access.policies.create({
           role: uuid.create(),
-          name: "orphan",
+          name: `orphan ${id.create()}`,
           objects: [],
           actions: ["retrieve"],
         }),
@@ -108,7 +121,7 @@ describe("policy", () => {
     const createOwnerPolicy = async () =>
       await client.access.policies.create({
         role: owner.key,
-        name: "test",
+        name: `test ${id.create()}`,
         objects: [],
         actions: ["retrieve"],
       });
@@ -146,7 +159,7 @@ describe("policy", () => {
       ]);
       await userClient.access.policies.create({
         role: owner.key,
-        name: "test",
+        name: `test ${id.create()}`,
         objects: [],
         actions: ["retrieve"],
       });
@@ -161,7 +174,7 @@ describe("policy", () => {
       await expect(
         userClient.access.policies.create({
           role: owner.key,
-          name: "test",
+          name: `test ${id.create()}`,
           objects: [],
           actions: ["retrieve"],
         }),

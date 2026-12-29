@@ -32,10 +32,7 @@ type Conn struct{ net.Conn }
 // standard input of the command. The caller must call Answer.
 func Open(id string, in io.Reader) (*Conn, error) {
 	if id != StdinID {
-		return nil, errors.Mark(
-			errors.Newf("the ID of the connection is %s", StdinID),
-			validate.ErrValidation,
-		)
+		return nil, validate.Errorf("the ID of the connection is %s", StdinID)
 	}
 	f, ok := in.(*os.File)
 	if !ok {
@@ -49,8 +46,9 @@ func Open(id string, in io.Reader) (*Conn, error) {
 }
 
 // Answer writes the answer for result, the error of the command, and closes the
-// connection.
-func (c *Conn) Answer(result error) error {
+// connection. After a success, the answer holds data, which is empty for a command that
+// returns none.
+func (c *Conn) Answer(data []byte, result error) error {
 	err := c.SetWriteDeadline(time.Now().Add(writeTimeout))
-	return errors.Combine(errors.Combine(err, Write(c, result)), c.Close())
+	return errors.Combine(errors.Combine(err, Write(c, data, result)), c.Close())
 }

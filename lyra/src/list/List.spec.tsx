@@ -15,6 +15,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { Button } from "@/button";
 import { Component } from "@/component";
 import { List } from "@/list";
+import { renderKeyItem } from "@/list/testutil";
 import { createRenderCounter, mockGeometry } from "@/testutil";
 
 const removalObservers = new Set<RemovalResizeObserver>();
@@ -64,13 +65,7 @@ describe("List", () => {
           const result = render(
             <List.Frame data={["1", "2", "3"]} virtual={context.virtual}>
               <List.Scroll>
-                <List.Items>
-                  {({ key, ...rest }: List.ItemProps<string>) => (
-                    <List.Item key={key} {...rest}>
-                      {key}
-                    </List.Item>
-                  )}
-                </List.Items>
+                <List.Items>{renderKeyItem}</List.Items>
               </List.Scroll>
             </List.Frame>,
           );
@@ -310,13 +305,7 @@ describe("List", () => {
       render(
         <List.Frame data={DATA} virtual itemHeight={ITEM_HEIGHT} overscan={overscan}>
           <List.Scroll>
-            <List.Items>
-              {({ key, ...rest }: List.ItemProps<string>) => (
-                <List.Item key={key} {...rest}>
-                  {key}
-                </List.Item>
-              )}
-            </List.Items>
+            <List.Items>{renderKeyItem}</List.Items>
           </List.Scroll>
         </List.Frame>,
       );
@@ -421,13 +410,7 @@ describe("List", () => {
           onFetchMore={onFetchMore}
         >
           <List.Scroll>
-            <List.Items>
-              {({ key, ...rest }: List.ItemProps<string>) => (
-                <List.Item key={key} {...rest}>
-                  {key}
-                </List.Item>
-              )}
-            </List.Items>
+            <List.Items>{renderKeyItem}</List.Items>
           </List.Scroll>
         </List.Frame>
       );
@@ -571,13 +554,7 @@ describe("List", () => {
           <List.Frame data={DATA} virtual itemHeight={ITEM_HEIGHT}>
             <Reader />
             <List.Scroll>
-              <List.Items>
-                {({ key, ...rest }: List.ItemProps<string>) => (
-                  <List.Item key={key} {...rest}>
-                    {key}
-                  </List.Item>
-                )}
-              </List.Items>
+              <List.Items>{renderKeyItem}</List.Items>
             </List.Scroll>
           </List.Frame>,
         );
@@ -848,7 +825,7 @@ describe("List", () => {
         </List.Frame>,
       );
       act(() => scrollToIndex?.(2));
-      expect(scrolled).toEqual(["2"]);
+      expect(scrolled).toEqual(["3"]);
     });
   });
 
@@ -857,13 +834,7 @@ describe("List", () => {
       render(
         <List.Frame data={["1"]}>
           <List.Scroll animateHeight={animateHeight}>
-            <List.Items>
-              {({ key, ...rest }: List.ItemProps<string>) => (
-                <List.Item key={key} {...rest}>
-                  {key}
-                </List.Item>
-              )}
-            </List.Items>
+            <List.Items>{renderKeyItem}</List.Items>
           </List.Scroll>
         </List.Frame>,
       )

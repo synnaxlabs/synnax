@@ -36,7 +36,7 @@ describe("Project.importBundle", () => {
     const imported = Session.Project.selectSelected(store.getState());
     expect(imported).not.toEqual(src.key);
     const proj = await client.projects.retrieve(imported);
-    expect(proj.name).toEqual(src.name);
+    expect(proj.name).toEqual(`${src.name} (1)`);
     const logs = await client.logs.retrieve({ projects: [imported] });
     expect(logs.map(({ name }) => name)).toEqual(["Metrics"]);
   });

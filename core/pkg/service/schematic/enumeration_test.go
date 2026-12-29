@@ -32,7 +32,7 @@ var _ = Describe("Enumeration references", func() {
 	)
 	createEnumeration := func(ctx SpecContext, name string) enumeration.Enumeration {
 		GinkgoHelper()
-		created := []enumeration.Enumeration{{Name: name}}
+		created := []enumeration.Enumeration{{Name: name, Project: &proj.Key}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return enumSvc.NewWriter(tx).CreateMany(ctx, created)
 		})).To(Succeed())
@@ -59,7 +59,7 @@ var _ = Describe("Enumeration references", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		used = createEnumeration(ctx, "Breaker")
-		other = createEnumeration(ctx, "Valve")
+		other = createEnumeration(ctx, "Vent")
 		diagram = schematic.Schematic{
 			Name:    "enumerations",
 			Project: &proj.Key,
@@ -201,7 +201,10 @@ func importSchematic(
 	var res schematic.Schematic
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		id, err := imexSvc.Import(
-			ctx, tx, env, imex.ImportOptions{Parent: proj.ResourceID()},
+			ctx, tx, env, imex.ImportOptions{
+				Parent:        proj.ResourceID(),
+				RenameIfTaken: true,
+			},
 		)
 		if err != nil {
 			return err

@@ -17,6 +17,8 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -40,9 +42,11 @@ type Retrieve struct {
 type indexes struct {
 	name          *gorp.SortedIndex[Key, *Bus, string]
 	rack          *gorp.KeyReference[Key, *Bus, rack.Key]
+	project       *gorp.KeyReference[Key, *Bus, project.Key]
 	readsChannels *gorp.KeyReference[Key, *Bus, channel.Key]
 	writesChannel *gorp.KeyReference[Key, *Bus, channel.Key]
 	search        *gorp.SearchIndex[Key, *Bus]
+	sibling       *gorp.UniqueIndex[Key, *Bus, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -70,6 +74,32 @@ func newIndexes() indexes {
 			) error {
 				if t, ok := to[e.Rack]; ok {
 					e.Rack = t
+				}
+				return nil
+			},
+		}),
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Bus, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Owner:    true,
+			Targets: func(e *Bus) []project.Key {
+				if e.Project == nil {
+					return nil
+				}
+				return []project.Key{*e.Project}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Bus,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
+					}
 				}
 				return nil
 			},
@@ -179,6 +209,29 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex("device", siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Bus records.
+func siblingOf(e *Bus) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Bus],
+) group.NamedTable[Key, *Bus] {
+	return group.NamedTable[Key, *Bus]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Bus, name string) { e.Name = name },
 	}
 }
 
@@ -188,6 +241,7 @@ func (i indexes) all() []gorp.Index[Key, *Bus] {
 	return []gorp.Index[Key, *Bus]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 
@@ -196,6 +250,7 @@ func (i indexes) all() []gorp.Index[Key, *Bus] {
 func (i indexes) references() []gorp.Reference[Key, *Bus] {
 	return []gorp.Reference[Key, *Bus]{
 		i.rack,
+		i.project,
 		i.readsChannels,
 		i.writesChannel,
 	}
@@ -317,6 +372,23 @@ func MatchNames(vals ...string) Filter {
 				return want.Contains(e.Name), nil
 			}),
 		)
+	}
+}
+
+// MatchProjects returns a filter for buses
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Bus] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for buses whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Bus] {
+		return r.indexes.project.FilterHolding(has)
 	}
 }
 

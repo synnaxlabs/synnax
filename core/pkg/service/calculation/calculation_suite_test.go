@@ -78,6 +78,5 @@ func openCalculations(
 	return MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channels,
-		Framer:  node.Framer,
 	}))
 }

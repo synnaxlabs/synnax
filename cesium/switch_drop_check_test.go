@@ -126,24 +126,17 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 			releaseSteps()
 			frames.unhold()
 		})
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{idx, data},
-			Clock:    idx,
-			Start:    telem.SecondTS,
-			Types: testutil.Types(
-				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		Expect(commitOn(
+			ctx, db, idx, telem.SecondTS,
+			testutil.Types(withIndex(idx, data, telem.Int64T)...),
+			telem.MultiFrame(
+				[]cesium.ChannelKey{idx, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					telem.NewSeriesV[int64](1, 2, 3),
+				},
 			),
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{idx, data},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(1, 2, 3),
-				telem.NewSeriesV[int64](1, 2, 3),
-			},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		)).To(Succeed())
 
 		// The removal of data asks the state for the claims, then waits in the sync of
 		// the directory, before it logs the Drop.

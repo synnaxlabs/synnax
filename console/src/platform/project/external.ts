@@ -8,4 +8,3 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/project/useCreateModal";
-export * from "@/platform/project/useMaybeChange";

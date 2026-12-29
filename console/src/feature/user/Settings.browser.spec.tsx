@@ -39,7 +39,7 @@ import {
 
 const client = createTestClient();
 
-const PASSWORD = "password123";
+const PASSWORD = "synnax-password";
 
 interface Login {
   u: user.User;
@@ -129,7 +129,7 @@ describe("User.ProfileSettings", () => {
   it("should change the logged-in user's password", async () => {
     const { username, as } = await logInAs("Engineer");
     await renderAs(as, <User.ProfileSettings />);
-    const next = "changed123";
+    const next = "changed-password";
     await type("Current password", PASSWORD);
     await type("New password", next);
     await act(async () => {
@@ -158,7 +158,7 @@ describe("User.ProfileSettings", () => {
       const { as } = await logInAs("Engineer");
       const messages = await renderCapturing(as);
       await type("Current password", "not-the-password");
-      await type("New password", "changed123");
+      await type("New password", "changed-password");
       const button = findButton("Set password");
       const { top } = button.getBoundingClientRect();
       fireEvent.click(button);
@@ -173,14 +173,36 @@ describe("User.ProfileSettings", () => {
       expect(await screen.findByText("Successfully changed password")).toBeTruthy();
     });
 
+    it("should check the length of the new password only", async () => {
+      const { as } = await logInAs("Engineer");
+      await renderAs(as, <User.ProfileSettings />);
+      const wrong = "Current password is wrong";
+      const short = "Password must be at least 15 characters long";
+      await type("Current password", "short");
+      await type("New password", "changed-password");
+      expect(screen.queryAllByText(short)).toEqual([]);
+      fireEvent.click(findButton("Set password"));
+      expect(await screen.findByText(wrong)).toBeTruthy();
+      await type("New password", "short");
+      expect(screen.queryAllByText(short)).not.toEqual([]);
+      expect(screen.queryByText(wrong)).not.toBeNull();
+      await type("New password", "changed-password");
+      expect(screen.queryAllByText(short)).toEqual([]);
+      expect(screen.queryByText(wrong)).not.toBeNull();
+      await type("New password", "short");
+      await type("Current password", PASSWORD);
+      expect(screen.queryByText(wrong)).toBeNull();
+      expect(screen.queryAllByText(short)).not.toEqual([]);
+    });
+
     it("should notify when the session ended and its login fails", async () => {
       const { u, as } = await logInAs("Engineer");
       const messages = await renderCapturing(as);
-      await type("Current password", "changed123");
-      await type("New password", "changed456");
+      await type("Current password", "changed-password");
+      await type("New password", "another-password");
       await client.auth.passwords.set({
         subject: user.resourceID(u.key),
-        password: "changed123",
+        password: "changed-password",
       });
       fireEvent.click(findButton("Set password"));
       await waitFor(() => expect(messages()).toContain("Failed to set password"));
@@ -190,7 +212,7 @@ describe("User.ProfileSettings", () => {
     it("should ask for a missing current password at the field", async () => {
       const { as } = await logInAs("Engineer");
       const messages = await renderCapturing(as);
-      await type("New password", "changed123");
+      await type("New password", "changed-password");
       fireEvent.click(findButton("Set password"));
       expect(await screen.findByText("Current password is required")).toBeTruthy();
       expect(messages()).toEqual([]);

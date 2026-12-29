@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -195,8 +194,8 @@ var _ = Describe("Stopper", func() {
 			ctx SpecContext,
 		) {
 			holders := make(chan string, 10)
-			disconnect := node.Control.OnChange(
-				func(_ context.Context, u control.Update) {
+			disconnect := node.Framer.OnControlUpdate(
+				func(_ context.Context, u framer.ControlUpdate) {
 					for _, t := range u.Transfers {
 						if t.To == nil {
 							continue

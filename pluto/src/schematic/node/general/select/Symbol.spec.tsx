@@ -10,13 +10,13 @@
 import { schematic } from "@synnaxlabs/client";
 import { createTestClient, newVirtualChannel } from "@synnaxlabs/client/testutil";
 import type { Component } from "@synnaxlabs/lyra/component";
-import { sleep, TimeSpan } from "@synnaxlabs/x";
-import { act, waitFor } from "@testing-library/react";
+import { waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Lens } from "@/schematic/lens";
+import { fakeRest, settleAfter } from "@/schematic/lens/testutil";
 import { readoutTag, renderNode } from "@/schematic/node/fieldtest";
 import { Select } from "@/schematic/node/general/select";
 import { telemTest } from "@/telem/aether/testutil";
@@ -33,6 +33,7 @@ const Wrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: { ...stateIndicator.REGISTRY, ...setpoint.REGISTRY },
   telemFactories: [new telemTest.TestFactory()],
+  controlled: true,
   renderContext: canvasTest.record(),
 });
 
@@ -72,17 +73,18 @@ const StaleWrapper = createSynnaxWrapper({
     ),
   },
   telemFactories: [new telemTest.TestFactory()],
+  controlled: true,
   renderContext: canvasTest.record(),
 });
 
-describe("Select.Symbol under the active lens", () => {
+describe("Select.Symbol with a live state", () => {
+  fakeRest();
+
   const client = createTestClient();
   const Probe = (): ReactElement => <output>{String(Lens.useFaded(NODE_KEY))}</output>;
 
-  it.each([
-    ["keep a reading on an entry that is marked abnormal", 2, false],
-    ["fade a reading on an entry that is not", 1, true],
-  ])("should %s", async (_, sample, faded) => {
+  /** Renders a select under the active lens, and sends it a sample. */
+  const renderSample = async (sample: number) => {
     const { key: enumeration } = await createEnumeration(client, [
       createEntry("Primed", 1),
       createEntry("Fault", 2, { abnormal: true }),
@@ -93,9 +95,10 @@ describe("Select.Symbol under the active lens", () => {
       client,
       additionalRegistry: { ...stateIndicator.REGISTRY, ...setpoint.REGISTRY },
       telemFactories: [factory],
+      controlled: true,
       renderContext: canvasTest.record(),
     });
-    const { getByText } = renderNode(
+    const result = renderNode(
       ({ children }) => (
         <LiveWrapper>
           <Lens.Provider lens="active">
@@ -108,20 +111,34 @@ describe("Select.Symbol under the active lens", () => {
     );
     await waitFor(() => expect(sources.has(stateChannel)).toBe(true));
     // A select fades one second after its first sample ends the wait for data.
-    await act(async () => {
-      sources.get(stateChannel)?.setValue(sample);
-      await sleep.sleep(TimeSpan.milliseconds(1500));
-    });
+    await settleAfter(() => sources.get(stateChannel)?.setValue(sample));
+    return result;
+  };
+
+  it.each([
+    ["keep a reading on an entry that is marked abnormal", 2, false],
+    ["fade a reading on an entry that is not", 1, true],
+    ["keep a reading that names no entry", 3, false],
+  ])("should %s under the active lens", async (_, sample, faded) => {
+    const { getByText } = await renderSample(sample);
     getByText(String(faded));
+  });
+
+  it.each([
+    ["show", 3, 1],
+    ["not show", 1, 0],
+  ])("should %s the unknown badge for the value %i", async (_, sample, count) => {
+    const { queryAllByRole } = await renderSample(sample);
+    expect(queryAllByRole("img", { name: "Unknown" })).toHaveLength(count);
   });
 });
 
 describe("Select.Symbol staleness", () => {
-  it("should show the stale indicator on the corner of the body", async () => {
+  it("should show the stale indicator beside its body without a name", async () => {
     const { findByRole } = renderNode(StaleWrapper, createNode());
     const indicator = await findByRole("img", { name: "Stale" });
     expect(
-      indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
+      indicator.closest(".pluto-drag-handle > .pluto-node-indicator"),
     ).not.toBeNull();
   });
 });

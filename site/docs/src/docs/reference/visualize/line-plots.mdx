@@ -70,7 +70,10 @@ field to open the range picker:
   - a start until now, such as `since 8am`.
   - a start alone, such as `1h ago` or `yesterday 1pm`, to show the hour after it. The
     hour stops at now.
-  - a day, week, or month, such as `last friday` or `last week`, to show all of it.
+  - an hour, day, week, or month, such as `this hour`, `last friday`, or `last week`, to
+    show all of it. `last night`, `this weekend`, `q1 2026`, and `first week of june`
+    work too. A morning starts at 06:00, an afternoon at 12:00, and an evening at 18:00.
+    A night is from 18:00 to 06:00.
 - **A range** -> click a range to show its data. The list holds every range, newest
   first, and the search field finds a range by name. You can also drag a range from the
   ranges toolbar onto the field.
@@ -163,13 +166,17 @@ In relative time:
 
 - **The x-axis** shows the time from zero, such as `T+12.5 s`. Time before the zero
   shows as `T-`.
-- **Each range has one color** for all of its channels. The plot uses the color of the
-  range when it is clearly different from the other colors on the plot, else a new
-  color. Click the swatch beside a range name in the legend to change the color on this
-  plot. The range keeps its own color.
+- **With two or more ranges, each range has one color** for all of its channels. The
+  plot uses the color of the range when it is clearly different from the other colors on
+  the plot, else a new color. Click the swatch beside a range name in the legend to
+  change the color on this plot. The range keeps its own color.
+- **With one range, each channel has its own color**, as in absolute time. Click the
+  swatch beside a channel in the legend to change it. A live span does not count as a
+  range, and a hidden range does.
 - **The legend** lists each range name above its channels. Hover over a channel to draw
   its line on top and dim the other ranges. Hover over a range name to do this for all
-  of its channels.
+  of its channels. With one range, a hover over a channel dims the other channels, and a
+  hover over the range name dims nothing.
 - **The tooltip** shows the time from zero. It groups the values by channel, puts the
   highest value first, and shows the line under the cursor in bold.
 - **A live span** has no fixed start, so it does not show. The legend lists it with
@@ -261,6 +268,10 @@ The buttons in the top right of the plot set what a drag does: **Zoom** (<Icon.Z
 
 On macOS, use **Cmd** for **Ctrl** and **Option** for **Alt**. Press **Esc** to cancel a
 drag. To reset the zoom, you can also click <Icon.Expand />.
+
+When you zoom or pan a live plot, it follows the newest data only while the newest data
+is in view. If it is not in view, the plot stays on the times that you chose, and new
+data keeps recording. To follow the newest data again, reset the zoom or pan back to it.
 
 To stop a live plot from moving, click <Icon.Pause /> or press **H**. Click <Icon.Play
 /> or press **H** again to resume. When you resume, the plot resets its zoom.
@@ -450,8 +461,9 @@ The time range has no data for the channels.
 <Problem.Body>
 <Problem.Cause>
 
-No new samples arrive. A live plot moves only when new samples arrive, and it stays on
-the newest samples that the channels hold.
+No new samples arrive, or the newest data is not in view. A live plot moves only when
+new samples arrive. A plot that you zoomed or panned away from the newest data stays on
+its times.
 
 </Problem.Cause>
 <Problem.Fix>

@@ -108,24 +108,20 @@ class ReadFrameAdapter:
     def apply(self, channels: ReadChannels) -> None:
         """Replaces the channels of the adapter without blocking."""
         lookups, found, fetched = channels.lookups, channels.found, channels.fetched
-        new_keys = [ch.key for ch in fetched]
+        self.keys = [ch.key for ch in fetched]
         # The Core counts every update that carries keys, and both sides must agree on
         # the sequence number of each codec state.
-        if len(new_keys) > 0:
+        if len(self.keys) > 0:
             self.codec.update(
-                keys=new_keys, data_types=[ch.data_type for ch in fetched]
+                keys=self.keys, data_types=[ch.data_type for ch in fetched]
             )
         self._names = {ch.key: ch.name for ch in fetched}
         self._columns = {ch.key: ref for ch, ref in zip(found, lookups, strict=True)}
         self._by_name = any(isinstance(col, str) for col in self._columns.values())
-        self.keys = [ch.key for ch in fetched]
         self._rank = {}
         for i, key in enumerate(self.keys):
             self._rank.setdefault(key, i)
-            self._rank.setdefault(self._column(key), i)
-
-    def _column(self, key: channel.Key) -> channel.Key | str:
-        return self._columns[key]
+            self._rank.setdefault(self._columns[key], i)
 
     def adapt(self, fr: Frame) -> Frame:
         """Sorts the frame's series into the order of the requested channels, and
@@ -141,7 +137,7 @@ class ReadFrameAdapter:
         )
         times = [s for k, s in fr.items() if s.clock != 0 and s.clock == k]
         fr.channels = [
-            self._column(k) if self._by_name and isinstance(k, channel.Key) else k
+            self._columns[k] if self._by_name and isinstance(k, channel.Key) else k
             for k, _ in items
         ]
         fr.series = [s for _, s in items]
@@ -355,10 +351,7 @@ class WriteFrameAdapter:
     def adapt_dict_keys(
         self, data: dict[channel.Payload | channel.Key | str, Any]
     ) -> dict[channel.Key, Any]:
-        out = {}
-        for k in data:
-            out[self.adapt_to_key(self._record_label(k))] = data[k]
-        return out
+        return {self.adapt_to_key(self._record_label(k)): v for k, v in data.items()}
 
     @property
     def keys(self) -> list[channel.Key]:
@@ -446,8 +439,7 @@ class WriteFrameAdapter:
         lookup = channel.record_lookup(label)
         if isinstance(lookup, str):
             return lookup
-        named = self._adapter.get(label)
-        if named is None:
+        if label not in self._adapter:
             return lookup
         self._check_label(label)
         return label
@@ -663,10 +655,10 @@ class WriteFrameAdapter:
                 )
             channels: list[channel.Key | str] = []
             o_series: list[Series] = []
-            for i, ch in enumerate(channels_or_data):
+            for ch, s in zip(channels_or_data, series_list, strict=True):
                 key = self._column(ch)
                 channels.append(key)
-                o_series.append(self._series(key, series_list[i]))
+                o_series.append(self._series(key, s))
 
             return Frame(channels, o_series)
 
