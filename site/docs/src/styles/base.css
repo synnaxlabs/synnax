@@ -96,6 +96,17 @@ html {
     }
 }
 
+/* Every blue of the light palette is too faint as text on a tint or a chip of code. */
+@media (prefers-color-scheme: light) {
+    :root {
+        --pluto-primary-text: color-mix(
+            in srgb,
+            var(--pluto-primary-m1) 85%,
+            var(--pluto-gray-l11)
+        );
+    }
+}
+
 /* Responsive typography */
 @media (width <= 800px) {
     :root {

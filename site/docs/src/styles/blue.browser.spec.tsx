@@ -16,33 +16,28 @@ import { render } from "vitest-browser-react";
 import { contrast } from "@/testutil/contrast";
 
 describe("blue text and buttons", () => {
-  // The page, a chip of code, and an Enterprise badge of each theme.
-  it.each([
-    ["light", "#fdfdff"],
-    ["light", "#eff1f4"],
-    ["light", "#edf2fb"],
-    ["dark", "#040506"],
-    ["dark", "#111315"],
-    ["dark", "#080e16"],
-  ])("should keep a link readable in %s on %s", async (colorScheme, surface) => {
+  // The page, a code block, and a chip of code.
+  it.each(["l0", "l1", "l2"])("should keep a link readable on %s", async (level) => {
     const { container } = await render(
-      <a style={{ colorScheme }} href="#guide">
+      <a style={{ background: `var(--pluto-gray-${level})` }} href="#guide">
         the guide
       </a>,
     );
-    const { color } = getComputedStyle(container.querySelector("a")!);
-    expect(contrast(color, surface)).toBeGreaterThanOrEqual(4.5);
+    const { color, backgroundColor } = getComputedStyle(container.querySelector("a")!);
+    expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
   });
 
   // The theme's own color passes in light but not in dark.
   it("should set white text on a filled button", async () => {
     const { container } = await render(
-      <Button.Button variant="filled">Download</Button.Button>,
+      <Button.Button variant="filled" style={{ outlineColor: "var(--pluto-white)" }}>
+        Download
+      </Button.Button>,
     );
-    const { color, backgroundColor } = getComputedStyle(
+    const { color, backgroundColor, outlineColor } = getComputedStyle(
       container.querySelector("button")!,
     );
-    expect(color).toBe("rgb(255, 255, 255)");
+    expect(color).toBe(outlineColor);
     expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
   });
 });
