@@ -35,8 +35,6 @@ import (
 var (
 	controllerType = resource.ID{Type: resource.TypeLogixController}
 	statusType     = resource.ID{Type: resource.TypeStatus}
-	// channelType lets a user bind any channel, which a write needs to use it.
-	channelType = resource.ID{Type: resource.TypeChannel}
 )
 
 var _ = Describe("Service", func() {

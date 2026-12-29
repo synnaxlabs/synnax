@@ -251,7 +251,7 @@ var _ = Describe("Service", func() {
 			t := createRead(ctx, c.Rack, rtsp.ReadConfig{
 				Device: &c.Key, Path: livePath + "?pwd=x", Channel: ch.Key(),
 			})
-			Expect(svc.RTSP.Read.Points(ctx, db, uuid.UUID(t.Key))).
+			Expect(svc.RTSP.Read.Points(ctx, db, t.Key)).
 				To(Equal([]config.Point{{
 					Channel: ch.Key(),
 					Device:  camera.ResourceID(c.Key),
@@ -269,7 +269,7 @@ var _ = Describe("Service", func() {
 			t := createRead(ctx, c.Rack, rtsp.ReadConfig{
 				Device: &c.Key, Path: livePath, Channel: ch.Key(),
 			})
-			Expect(svc.RTSP.Read.Slots(ctx, db, uuid.UUID(t.Key))).
+			Expect(svc.RTSP.Read.Slots(ctx, db, t.Key)).
 				To(Equal([]config.Slot{{
 					Name:     "Pad_Camera_2_video",
 					DataType: telem.VideoT,
@@ -286,7 +286,7 @@ var _ = Describe("Service", func() {
 				cfg := rtsp.ReadConfig{Device: &c.Key, Path: livePath}
 				edit(&cfg)
 				t := createRead(ctx, c.Rack, cfg)
-				Expect(svc.RTSP.Read.Slots(ctx, db, uuid.UUID(t.Key))).Error().
+				Expect(svc.RTSP.Read.Slots(ctx, db, t.Key)).Error().
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring(message)),
