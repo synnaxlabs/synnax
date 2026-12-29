@@ -68,6 +68,15 @@ describe("range/overview", () => {
       );
     });
 
+    it("should keep the name when the edit leaves only spaces", async () => {
+      const rng = await createTestRange(client);
+      await renderOverview(rng.key);
+      const name = await screen.findByDisplayValue(rng.name);
+      fireEvent.change(name, { target: { value: "   " } });
+      fireEvent.blur(name);
+      expect(name).toHaveProperty("value", rng.name);
+    });
+
     it("should add a picked label to the range", async () => {
       const rng = await createTestRange(client);
       const lbl = await createTestLabel(client, {
