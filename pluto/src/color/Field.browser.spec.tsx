@@ -548,6 +548,18 @@ describe("Color.Field", () => {
         });
       });
 
+      it("should show a taken palette name under the name field", async () => {
+        const { palette } = await createInPalette();
+        const { result } = await renderField();
+        openPicker(result);
+        fireEvent.click(await screen.findByRole("button", { name: "Create palette" }));
+        enterPaletteName(palette.name);
+        expect(
+          await screen.findByText(`A palette named ${palette.name} already exists`),
+        ).toBeTruthy();
+        expect(screen.getByPlaceholderText("Palette name")).toBeTruthy();
+      });
+
       it("should keep the picker open and focus Create palette on Escape", async () => {
         await createInPalette();
         const { result } = await renderField();

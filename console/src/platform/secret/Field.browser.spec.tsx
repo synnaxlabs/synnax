@@ -267,6 +267,21 @@ describe("Secret.Field", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("shows a taken name under the name field of the create dialog", async () => {
+    const existing = await createSecret(client, created);
+    const { onChange } = await renderField();
+    await openCreate("Select a secret");
+    fireEvent.change(await screen.findByLabelText("Secret name"), {
+      target: { value: existing.name },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Value"), {
+      target: { value: "hunter2" },
+    });
+    fireEvent.click(findButton("Create"));
+    await screen.findByText(`A secret named ${existing.name} already exists`);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("opens the create dialog named after the search", async () => {
     await renderField();
     await open("Select a secret");

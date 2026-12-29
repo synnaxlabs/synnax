@@ -236,46 +236,53 @@ describe("queries", () => {
     });
   });
 
-  describe("useCreate", () => {
-    it("should create a stored secret", async () => {
-      let created: secret.Secret | undefined;
-      const { result } = renderHook(
+  describe("useCreateForm", () => {
+    const path = Secret.createFormPath;
+
+    const renderCreateForm = (name: string, value = "hunter2") =>
+      renderHook(
         () =>
-          Secret.useCreate({
-            afterSuccess: ({ data }) => {
-              created = data;
-            },
+          Secret.useCreateForm({
+            query: null,
+            initialValues: { ...Secret.ZERO_CREATE_FORM_VALUES, name, value },
           }),
         { wrapper },
-      );
+      ).result;
+
+    it("should create a stored secret with the trimmed name", async () => {
       const name = `new secret ${id.create()}`;
+      const result = renderCreateForm(` ${name} `);
       await act(async () => {
-        await result.current.updateAsync({
-          name,
-          source: "stored",
-          value: "hunter2",
-        });
+        expect(await result.current.saveAsync()).toBe(true);
       });
-      assert(created != null);
-      expect(created).toMatchObject({ name, source: "stored" });
-      expect(await client.secrets.retrieve(created.key)).toEqual(created);
+      const { key } = result.current.form.value();
+      assert(key != null);
+      expect(await client.secrets.retrieve(key)).toMatchObject({
+        name,
+        source: "stored",
+      });
     });
 
-    it("should refuse a key that exists", async () => {
-      const original = await createSecret("existing");
-      const { result } = renderHook(() => Secret.useCreate(), { wrapper });
+    it("should create nothing for a name that another secret has", async () => {
+      const existing = await createSecret(`taken ${id.create()}`);
+      const result = renderCreateForm(existing.name);
       await act(async () => {
-        await result.current.updateAsync({
-          key: original.key,
-          name: "renamed",
-          source: "stored",
-          value: "correct horse",
-        });
+        expect(await result.current.saveAsync()).toBe(false);
       });
-      expect(result.current.variant).toEqual("error");
-      expect(await client.secrets.retrieve(original.key)).toMatchObject({
-        name: original.name,
+      expect(result.current.form.value().key).toBeUndefined();
+    });
+
+    it("should refuse a blank name and an empty value", () => {
+      const result = renderCreateForm("  ", "");
+      act(() => {
+        expect(result.current.form.validate()).toBe(false);
       });
+      expect(result.current.form.get(path.name).status.message).toBe(
+        "Name is required",
+      );
+      expect(result.current.form.get(path.value).status.message).toBe(
+        "Value is required",
+      );
     });
   });
 

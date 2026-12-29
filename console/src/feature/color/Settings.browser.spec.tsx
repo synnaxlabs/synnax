@@ -22,7 +22,7 @@ import {
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { server } from "vitest/browser";
+import { server, userEvent } from "vitest/browser";
 
 import { Color } from "@/feature/color";
 import { Modals } from "@/platform/modals";
@@ -134,6 +134,24 @@ describe("Color.Settings", () => {
     });
     await waitFor(() => expect(screen.queryAllByRole("option")).toHaveLength(0));
     expect(screen.getAllByText("Auto").map(treatment)).toEqual(["prose"]);
+  });
+
+  it("should show a taken palette name at the name field until it changes", async () => {
+    const { name } = await createPalette();
+    await renderColors();
+    await clickAndSettle("Create palette");
+    const field = await screen.findByLabelText("Palette name");
+    fireEvent.change(field, { target: { value: name } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
+    await act(async () => await userEvent.hover(field));
+    expect(
+      await screen.findByText(`A palette named ${name} already exists`),
+    ).toBeTruthy();
+    fireEvent.change(field, { target: { value: uniqueName("palette") } });
+    expect(field.getAttribute("aria-invalid")).toBeNull();
   });
 
   it("should put new colors at the start of a palette in the order typed", async () => {

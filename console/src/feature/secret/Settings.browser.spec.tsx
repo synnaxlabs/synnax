@@ -29,6 +29,7 @@ import {
 } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { PagerDuty } from "@/feature/pagerduty";
 import { Secret } from "@/feature/secret";
@@ -172,6 +173,24 @@ describe("Secret.Secrets", () => {
     createdSecrets.push(created.key);
     expect(created.source).toBe("stored");
     await screen.findByText(name);
+  });
+
+  it("shows a taken name at the name field", async () => {
+    const existing = await createSecret(client, createdSecrets);
+    await renderSecrets();
+    fireEvent.click(await screen.findByText("Create secret"));
+    const field = await screen.findByLabelText("Secret name");
+    fireEvent.change(field, { target: { value: existing.name } });
+    fireEvent.change(screen.getByPlaceholderText("Value"), {
+      target: { value: "hunter2" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
+    await act(async () => await userEvent.hover(field));
+    await screen.findByText(`A secret named ${existing.name} already exists`);
+    expect(await retrieveByName(existing.name)).toHaveLength(1);
   });
 
   it("renames a secret through the inline editor", async () => {
