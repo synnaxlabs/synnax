@@ -75,8 +75,8 @@ type Unit struct {
 	// Kind is the quantity that the unit measures.
 	Kind Kind `json:"kind" msgpack:"kind"`
 	// Factor and divisor give the size of the unit in the base unit of its kind, which
-	// is factor / divisor. The two keep the exact definition of the unit, such as 5 and
-	// 9 for °F. Both are above zero.
+	// is factor / divisor, such as 5 / 9 for °F. Both are above zero. They are whole
+	// numbers, which a float holds exactly, except in a unit with π.
 	Factor float64 `json:"factor" msgpack:"factor"`
 	// Divisor divides the factor.
 	Divisor float64 `json:"divisor" msgpack:"divisor"`
