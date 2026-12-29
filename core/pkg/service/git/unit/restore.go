@@ -67,10 +67,9 @@ type Restorable struct {
 // or no project of r, when it lacks a commit and cannot fetch it, and when the commit
 // has no tree or no folder of the project. It returns a validation error for no commit
 // and for a folder that is not the one of a unit. It returns an error wrapping
-// access.ErrDenied when readable refuses a project that last applied from the Folder of
-// r, or one with the name in its project file, unless the unit itself last applied from
-// there. A refused project that had the folder before, and now has another folder and
-// another name, causes no denial.
+// access.ErrDenied when no project that readable allows last applied from the folder of
+// the project. Only a caller who can retrieve every project, for whom readable allows
+// the zero key, can restore such a folder.
 func (s *Service) ReadRestore(
 	ctx context.Context,
 	r Restore,
@@ -172,8 +171,8 @@ func (s *Service) locate(
 }
 
 // findRestore sets the last commit of out, the unit of r. When r names a project and no
-// folder, it also finds the folder of the project in files. Else it returns a denial
-// for the folder of a project that readable refuses.
+// folder, it also finds the folder of the project in files. It returns a denial for a
+// folder that readable does not let the caller read.
 func (s *Service) findRestore(
 	ctx context.Context,
 	r Restore,
@@ -206,13 +205,7 @@ func (s *Service) findRestore(
 				out.Last = &c
 			}
 		}
-		isOwn := out.Last != nil && out.Last.Path == out.Path
-		if r.Folder == nil || out.Path == "" || isOwn {
-			return nil
-		}
-		return s.checkFolder(ctx, snap, session.UnitQuery{
-			Path: out.Path, Projects: files.names(out.Path),
-		}, readable)
+		return last.checkRead(out.Path, readable)
 	})
 }
 

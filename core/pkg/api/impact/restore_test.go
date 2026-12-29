@@ -450,8 +450,7 @@ var _ = Describe("Restore", func() {
 			follow(ctx)
 			push(ctx)
 			// The branch had a tree before the push, so only a pull gives the Global
-			// tier
-			// its first commit.
+			// tier its first commit.
 			MustSucceed(svc.PullApplyHandler(binder)(
 				AuthedCtx(ctx, u), apiimpact.PullApplyRequest{},
 			))

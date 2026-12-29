@@ -15,7 +15,6 @@ import (
 	"path"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
@@ -66,8 +65,9 @@ type Pulled struct {
 // that is not on the branch, for a folder that holds no project, and for two folders
 // that name one project. It returns impact.PlanChangedError when the branch holds the
 // last commit of the unit after the one of p, since a pull never goes back. It returns
-// an error wrapping access.ErrDenied when p has the Path of a project that readable
-// refuses, unless the unit itself last applied from there.
+// an error wrapping access.ErrDenied when no project that readable allows last applied
+// from the folder to pull. Only a caller who can retrieve every project, for whom
+// readable allows the zero key, can pull such a folder.
 func (s *Service) ReadPull(
 	ctx context.Context,
 	p Pull,
@@ -193,21 +193,22 @@ func (s *Service) findPull(
 ) (out Pulled, err error) {
 	q := session.UnitQuery{Path: p.Path, Projects: files.names(p.Path), Pick: p.Project}
 	err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		last, err := s.readLastCommits(ctx, snap)
+		if err != nil {
+			return err
+		}
 		if p.Project != nil && q.Path == "" {
-			if q.Path, err = s.findFolder(ctx, snap, *p.Project, files); err != nil {
+			q.Path, err = s.findFolder(ctx, snap, *p.Project, last, files)
+			if err != nil {
 				return err
 			}
+		}
+		if err = last.checkRead(q.Path, readable); err != nil {
+			return err
 		}
 		found, err := s.cfg.Applier.Find(ctx, snap, q, readable)
 		if err != nil {
 			return err
-		}
-		// The files of the folder that the unit last applied from are its own.
-		isOwn := found.Commit != nil && found.Commit.Path == p.Path
-		if p.Path != "" && !isOwn {
-			if err = s.checkFolder(ctx, snap, q, readable); err != nil {
-				return err
-			}
 		}
 		out = Pulled{
 			Path:       q.Path,
@@ -220,50 +221,16 @@ func (s *Service) findPull(
 	return out, err
 }
 
-// checkFolder returns a denial when the folder of q belongs to a project that readable
-// refuses: one that last applied from it, or that has the name in its file. The Core
-// supplies the files, so a pull that passed over the project would show them.
-func (s *Service) checkFolder(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	q session.UnitQuery,
-	readable func(project.Key) bool,
-) error {
-	denied := errors.Wrapf(
-		access.ErrDenied,
-		"%s belongs to a project that the caller cannot retrieve", q.Path,
-	)
-	last, err := s.readLastCommits(ctx, snap)
-	if err != nil {
-		return err
-	}
-	for _, c := range last.commits {
-		if c.Project != nil && c.Path == q.Path && !readable(*c.Project) {
-			return denied
-		}
-	}
-	q.Pick = nil
-	hidden, err := s.cfg.Applier.Find(
-		ctx, snap, q, func(k project.Key) bool { return !readable(k) },
-	)
-	if err != nil || hidden.Project == nil {
-		return err
-	}
-	return denied
-}
-
-// findFolder returns the folder of the project key in files.
+// findFolder returns the folder of the project key in files. last are the commits that
+// snap holds.
 func (s *Service) findFolder(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key project.Key,
+	last lastCommits,
 	files tree,
 ) (string, error) {
 	p, err := s.projectOf(ctx, snap, &key)
-	if err != nil {
-		return "", err
-	}
-	last, err := s.readLastCommits(ctx, snap)
 	if err != nil {
 		return "", err
 	}

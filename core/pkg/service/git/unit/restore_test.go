@@ -11,6 +11,7 @@ package unit_test
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -57,6 +58,10 @@ var _ = Describe("ReadRestore", func() {
 			return e.Project.NewWriter(tx).Create(ctx, &p)
 		})
 		return &p.Key
+	}
+	// only allows the projects of keys, as a role with rights on single projects does.
+	only := func(keys ...project.Key) func(project.Key) bool {
+		return func(k project.Key) bool { return slices.Contains(keys, k) }
 	}
 	read := func(ctx context.Context, r unit.Restore) (unit.Restorable, error) {
 		return svc.ReadRestore(ctx, r, func(project.Key) bool { return true })
@@ -136,45 +141,69 @@ var _ = Describe("ReadRestore", func() {
 			)
 		})
 
-		DescribeTable("Should fail when it belongs to another, hidden project",
-			func(ctx SpecContext, name string, applied, picks bool) {
-				hidden, stand := create(ctx, "Rig"), create(ctx, "Stand")
+		DescribeTable(
+			"Should fail when no project of the caller applied from it",
+			func(ctx SpecContext, name string, applied bool, r unit.Restore, picks bool) {
+				hidden, own := create(ctx, "Rig"), create(ctx, "Stand")
 				e.follow(ctx, "")
-				old := e.push(ctx, "main", "", files{
+				r.Commit = e.push(ctx, "main", "", files{
 					format: "{}", rig + "/project.json": header(name),
 				})
 				if applied {
-					e.apply(ctx, hidden, old, rig)
+					e.apply(ctx, hidden, r.Commit, rig)
 				}
-				r := unit.Restore{Folder: new(rig), Commit: old}
 				if picks {
-					r.Project = stand
+					r.Project = own
 				}
-				Expect(svc.ReadRestore(ctx, r, func(k project.Key) bool {
-					return k != *hidden
-				})).Error().To(SatisfyAll(
+				Expect(svc.ReadRestore(ctx, r, only(*own))).Error().To(SatisfyAll(
 					MatchError(access.ErrDenied),
 					Not(MatchError(ContainSubstring(hidden.String()))),
 				))
+				Expect(read(ctx, r)).To(HaveField("Path", rig))
 			},
-			Entry("that applied from it, for a new project", "Rig", true, false),
-			Entry("that applied from it, for another project", "Rig", true, true),
-			Entry("with its name, for another project", "Rig", false, true),
-			Entry("that applied from it, with a name of its own", "Stand", true, false),
+			Entry("but a hidden one did, for a new project",
+				"Rig", true, unit.Restore{Folder: new(rig)}, false),
+			Entry("but a hidden one did, for another project",
+				"Rig", true, unit.Restore{Folder: new(rig)}, true),
+			Entry("and it has the name of a hidden one",
+				"Rig", false, unit.Restore{Folder: new(rig)}, true),
+			Entry("and the restore finds it by the name of theirs",
+				"Stand", false, unit.Restore{}, true),
 		)
+
+		It("Should fail for the old folder of a hidden project", func(
+			ctx SpecContext,
+		) {
+			hidden, own := create(ctx, "Rig"), create(ctx, "Stand")
+			e.follow(ctx, "")
+			old := e.push(ctx, "main", "", files{
+				format: "{}", rig + "/project.json": header("Pump"),
+			})
+			moved := e.push(ctx, "main", old, files{
+				format: "{}", "projects/valve/project.json": header("Rig"),
+			})
+			e.apply(ctx, hidden, moved, "projects/valve")
+			for _, p := range []*project.Key{nil, own} {
+				Expect(svc.ReadRestore(
+					ctx,
+					unit.Restore{Project: p, Folder: new(rig), Commit: old},
+					only(*own),
+				)).Error().To(MatchError(access.ErrDenied))
+			}
+		})
 
 		It("Should be the one that also applied from it as a hidden one did", func(
 			ctx SpecContext,
 		) {
-			hidden, stand := create(ctx, "Rig"), create(ctx, "Stand")
+			hidden, own := create(ctx, "Rig"), create(ctx, "Stand")
 			e.follow(ctx, "")
 			old := e.push(ctx, "main", "", rigTree(""))
 			e.apply(ctx, hidden, old, rig)
-			e.apply(ctx, stand, old, rig)
+			e.apply(ctx, own, old, rig)
 			Expect(svc.ReadRestore(
 				ctx,
-				unit.Restore{Project: stand, Folder: new(rig), Commit: old},
-				func(k project.Key) bool { return k != *hidden },
+				unit.Restore{Project: own, Folder: new(rig), Commit: old},
+				only(*own),
 			)).To(HaveField("Path", rig))
 		})
 	})
