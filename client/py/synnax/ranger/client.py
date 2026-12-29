@@ -709,6 +709,7 @@ class Client:
         not_: WhereInput = ...,
         where: Where | None = ...,
         search_term: str = ...,
+        origin_core: UUID | None = ...,
         one: bool = ...,
     ) -> Range: ...
 
@@ -731,6 +732,7 @@ class Client:
         not_: WhereInput = ...,
         where: Where | None = ...,
         search_term: str = ...,
+        origin_core: UUID | None = ...,
         one: bool = ...,
     ) -> Range: ...
 
@@ -757,6 +759,7 @@ class Client:
         overlaps_with: CrudeTimeRange | None = ...,
         has_labels: list[label.Key] | None = ...,
         search_term: str = ...,
+        origin_core: UUID | None = ...,
         one: Literal[True],
     ) -> Range: ...
 
@@ -783,6 +786,7 @@ class Client:
         overlaps_with: CrudeTimeRange | None = ...,
         has_labels: list[label.Key] | None = ...,
         search_term: str = ...,
+        origin_core: UUID | None = ...,
         limit: int | None = ...,
         order: Order | None = ...,
         after: Cursor | None = ...,
@@ -799,6 +803,7 @@ class Client:
         overlaps_with: CrudeTimeRange | None = None,
         has_labels: list[label.Key] | None = None,
         search_term: str = "",
+        origin_core: UUID | None = None,
         limit: int | None = None,
         order: Order | None = None,
         after: Cursor | None = None,
@@ -834,6 +839,8 @@ class Client:
         :param overlaps_with: Keeps ranges whose time range overlaps this one.
         :param has_labels: Keeps ranges that have one of these labels.
         :param search_term: A fuzzy search term matched against range names.
+        :param origin_core: Keeps only the ranges that were copied from one Core, by its
+            cluster key.
         :param limit: The maximum number of ranges to retrieve.
         :param order: The order of the ranges. Defaults to no set order.
         :param after: Retrieves the ranges past this position in the order: the key of
@@ -860,6 +867,7 @@ class Client:
         req = RetrieveRequest(
             where=request_where(Where, filter.merge(where, flat), fields),
             search_term=search_term,
+            origin_core=origin_core,
             limit=limit,
             order=order,
             after=after,

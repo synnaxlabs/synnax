@@ -528,10 +528,13 @@ export class Client extends query.Retriever<
         // A matching channel whose uses the client does not hold fetches the query
         // again, as does a channel that a built-in line checks before the built-in keys
         // arrive.
-        matches: (ch, query) =>
-          serverComputed(lines, query.where)
+        matches: (ch, query) => {
+          if (query.originCore != null && ch.origin?.core !== query.originCore)
+            return false;
+          return serverComputed(lines, query.where)
             ? null
-            : uses.match(ch, query, matches(lines, ch, query.where)),
+            : uses.match(ch, query, matches(lines, ch, query.where));
+        },
         serverComputed: (query) => serverComputed(lasting, query.where),
         triggers: [uses.trigger, ...paths.triggers],
       },

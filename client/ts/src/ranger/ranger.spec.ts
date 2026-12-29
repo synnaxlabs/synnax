@@ -17,7 +17,7 @@ import {
   TimeStamp,
   uuid,
 } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { NotCachedError, NotFoundError, type Synnax, ValidationError } from "@/index";
 import { query } from "@/query";
@@ -827,6 +827,22 @@ describe("range", () => {
         name: `optimistic-${id.create()}`,
         timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
       });
+
+    it("should add only the copies from a Core to a list of its copies", async () => {
+      const originCore = uuid.create();
+      const list = client.ranges.watch({ originCore });
+      onTestFinished(list.onChange(() => {}));
+      expect((await list.retrieve()).records).toEqual([]);
+      await createRange();
+      const copy = await client.ranges.create({
+        name: `copy-${id.create()}`,
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        origin: originCore,
+      });
+      await expect
+        .poll(() => list.getCached()?.records.map((r) => r.key))
+        .toEqual([copy.key]);
+    });
 
     describe("delete", () => {
       it("should drop the range from the cache before the write commits", async () => {

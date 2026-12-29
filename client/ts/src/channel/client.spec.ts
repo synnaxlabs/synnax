@@ -1419,12 +1419,28 @@ describe("channel.Client", () => {
       expect(channels.store.get(CREATED_KEY)?.concurrency).toEqual(concurrency);
     });
 
-    it("should cache the origin of a channel that another Core sent", async () => {
+    it("should cache the origin of a channel that is a copy", async () => {
       const { stream, channels } = await createStreamedClient();
       const origin = { core: G1, channel: 7 };
       stream.push(createdFrame(1, { ...CREATED, origin }));
       await expect.poll(() => channels.store.get(CREATED_KEY)?.origin).toEqual(origin);
       expect(channels.store.get(CREATED_KEY)?.payload.origin).toEqual(origin);
+    });
+
+    it("should add only the copies from a Core to a list of its copies", async () => {
+      const { stream, channels } = await createStreamedClient({
+        retrieve: async () => [],
+      });
+      const watch = channels.watch({ originCore: G1 });
+      onTestFinished(watch.onChange(() => {}));
+      expect((await watch.retrieve()).records).toEqual([]);
+      const key = channel.keyZ.parse((3 << 20) | 8);
+      const origin = { core: G1, channel: 7 };
+      stream.push(createdFrame(1, CREATED));
+      stream.push(createdFrame(2, { ...CREATED, key, name: "copy", origin }));
+      await expect
+        .poll(() => watch.getCached()?.records.map((c) => c.key))
+        .toEqual([key]);
     });
 
     it("should cache a channel whose stored form holds the internal flag of a 0.62 Core", async () => {
