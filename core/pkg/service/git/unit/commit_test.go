@@ -309,6 +309,55 @@ var _ = Describe("The changes of the Core", func() {
 			Expect(changes(ctx, all)).To(BeEmpty())
 		})
 
+		It("Should not list a file that an unpushed commit removed", func(
+			ctx SpecContext,
+		) {
+			createLog(ctx, "Alarms", nil)
+			commit(ctx)
+			push(ctx)
+			remove(ctx)
+			commit(ctx, events)
+			theirs(ctx, func(f files) {
+				f[alarms] = strings.Replace(f[alarms], "false", "true", 1)
+			})
+			Expect(changes(ctx, all)).To(BeEmpty())
+		})
+
+		// A push then sends the commits of the Core to a branch of their own, and that
+		// branch does not have the change to the alarms.
+		It("Should compare with the own commits when both changed one file", func(
+			ctx SpecContext,
+		) {
+			alarm := createLog(ctx, "Alarms", nil)
+			commit(ctx)
+			push(ctx)
+			edit(ctx)
+			commit(ctx)
+			theirs(ctx, func(f files) {
+				f[events] = strings.Replace(f[events], "Events", "Feed", 1)
+				f[alarms] = strings.Replace(f[alarms], "false", "true", 1)
+			})
+			Expect(changes(ctx, all)).To(BeEmpty())
+			record = alarm
+			edit(ctx)
+			conflict := changeOf(alarms, unit.ChangeKindChanged, alarm.ResourceID())
+			conflict.Conflict = true
+			Expect(changes(ctx, all)).To(Equal([]unit.FileChange{conflict}))
+		})
+
+		It("Should mark a change when the Core lacks the last applied commit", func(
+			ctx SpecContext,
+		) {
+			commit(ctx)
+			push(ctx)
+			e.apply(ctx, &rig.Key, strings.Repeat("a", 40), folder)
+			Expect(changes(ctx, all)).To(BeEmpty())
+			edit(ctx)
+			conflict := changeOf(events, unit.ChangeKindChanged, record.ResourceID())
+			conflict.Conflict = true
+			Expect(changes(ctx, all)).To(Equal([]unit.FileChange{conflict}))
+		})
+
 		It("Should mark a file that differs before the first commit", func(
 			ctx SpecContext,
 		) {
@@ -357,6 +406,17 @@ var _ = Describe("The changes of the Core", func() {
 					changeOf(events, unit.ChangeKindChanged, record.ResourceID()),
 				}},
 			))
+		})
+
+		It("Should list the projects by their names", func(ctx SpecContext) {
+			want := []project.Key{rig.Key}
+			for _, name := range []string{"Pump", "Heater", "Chiller", "Bench"} {
+				want = append([]project.Key{createProject(ctx, name).Key}, want...)
+			}
+			got := MustSucceed(svc.Changes(ctx, all))
+			Expect(lo.FilterMap(got, func(c unit.Changes, _ int) (project.Key, bool) {
+				return lo.FromPtr(c.Project), c.Project != nil
+			})).To(Equal(want))
 		})
 
 		It("Should leave out what the person cannot retrieve", func(ctx SpecContext) {
