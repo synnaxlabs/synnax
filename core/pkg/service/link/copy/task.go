@@ -145,9 +145,10 @@ func (t *copyTask) run(ctx context.Context) error {
 		return err
 	}
 	there := &there{
-		link: t.factoryCfg.Link, key: t.cfg.Link, here: t.factoryCfg.ClusterKey,
+		Core: remote.NewCore(t.factoryCfg.Link, t.cfg.Link),
+		here: t.factoryCfg.ClusterKey,
 	}
-	defer there.close()
+	defer there.Close()
 	defer t.factoryCfg.DB.Observe().OnChange(t.onCommit)()
 	for {
 		if err := t.copyTo(ctx, there, l.Name); !errors.Is(err, errChanged) {
@@ -190,10 +191,8 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	core := remote.NewCore(t.factoryCfg.Link, t.cfg.Link)
-	defer core.Close()
 	defer t.ranges.Start(ctx, ranges.Target{
-		Core: core, ClusterKey: to.cluster, Name: name, Task: t.task,
+		Core: there.Core, ClusterKey: to.cluster, Name: name, Task: t.task,
 		Link: t.cfg.Link, From: t.cfg.From,
 	})()
 	e, err := engine.New(engine.Config{
@@ -283,7 +282,7 @@ func (t *copyTask) prepare(
 	there *there,
 	name string,
 ) (target, error) {
-	cluster, err := there.cluster(ctx)
+	cluster, err := there.ClusterKey(ctx)
 	if err != nil {
 		return target{}, err
 	}
@@ -335,7 +334,7 @@ func (t *copyTask) copiesOf(
 	there *there,
 	to target,
 ) (map[channel.Key]writer.Copy, error) {
-	cluster, err := there.cluster(ctx)
+	cluster, err := there.ClusterKey(ctx)
 	if err != nil {
 		return nil, err
 	}

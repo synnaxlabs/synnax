@@ -67,7 +67,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
-	// RetrieveRequest selects the pairs of the range in Range, or of those in Ranges. It
+	// RetrieveRequest selects the pairs of the range in Range, or of those in Ranges.
+	// It
 	// must have one of the two.
 	RetrieveRequest struct {
 		// Keys are the keys of the pairs. Empty selects every pair of the range.
@@ -84,7 +85,7 @@ type (
 
 var _ bind.Named = RetrieveRequest{}
 
-// Named implements bind.Named. It names the range that holds the pairs.
+// Named implements bind.Named. It names the ranges that hold the pairs.
 func (r RetrieveRequest) Named() []resource.ID {
 	return lo.Map(r.ranges(), func(key ranger.Key, _ int) resource.ID {
 		return ranger.ResourceID(key)
@@ -96,7 +97,6 @@ func (r RetrieveRequest) ranges() []ranger.Key {
 		return r.Ranges
 	}
 	return append([]ranger.Key{r.Range}, r.Ranges...)
-}
 }
 
 // Retrieve returns the pairs that the request selects. It returns a not-found error

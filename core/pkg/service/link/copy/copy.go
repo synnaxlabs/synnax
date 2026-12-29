@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/ranges"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
@@ -326,9 +327,11 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 		Exec(ctx, f.cfg.DB); err != nil {
 		return Plan{}, err
 	}
-	there := &there{link: f.cfg.Link, key: cfg.Link, here: f.cfg.ClusterKey}
-	defer there.close()
-	cluster, err := there.cluster(ctx)
+	there := &there{
+		Core: remote.NewCore(f.cfg.Link, cfg.Link), here: f.cfg.ClusterKey,
+	}
+	defer there.Close()
+	cluster, err := there.ClusterKey(ctx)
 	if err != nil {
 		return Plan{}, err
 	}
