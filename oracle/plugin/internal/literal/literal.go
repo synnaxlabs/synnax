@@ -57,8 +57,7 @@ func isHexDigit(c byte) bool {
 }
 
 // TSString renders s as a double-quoted TypeScript string literal. It writes a
-// character
-// above U+FFFF as a surrogate pair, because JavaScript has no \U escape.
+// character above U+FFFF as a surrogate pair, because JavaScript has no \U escape.
 func TSString(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')

@@ -27,9 +27,8 @@ import (
 )
 
 // ambiguous holds the names that the shared list leaves out, because people use each
-// for
-// two units: ton for 1,000 kg and for 2,000 lb, the others for powers of 1,000 and of
-// 1,024 bytes.
+// for two units: ton for 1,000 kg and for 2,000 lb, the others for powers of 1,000 and
+// of 1,024 bytes.
 var ambiguous = []string{"ton", "KB", "MB", "GB"}
 
 // registryEntries returns one entry per unit name in the source of the registry, so a
