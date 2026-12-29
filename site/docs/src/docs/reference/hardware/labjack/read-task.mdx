@@ -67,16 +67,17 @@ Mux80 holds a group of them: `X3` holds `AIN48` to `AIN71`, `X4` holds `AIN72` t
    **Port** grid.
 5. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates the channels. For a device with the identifier `lj1`, the channel
-for `AIN0` is `lj1_AIN0`. To use a different name, enter it in the channel list before
-you start the task.
+The Core creates the channels. For a device with the identifier `lj1`, the channel for
+`AIN0` is `lj1_AIN0`. To use a different name, enter it in the channel list before you
+start the task.
 
 <Video id="hardware/labjack/read-task" label="Create and start a LabJack read task" />
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -106,7 +107,8 @@ For a thermocouple on a T7 or a T8, use
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose the name of a channel, create it first.
 
 ```typescript
 import { labjack } from "@synnaxlabs/client";
