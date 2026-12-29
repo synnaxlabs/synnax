@@ -66,7 +66,8 @@ choose a name, edit the name of the channel before you start.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create a channel for each node first.
+When the task starts, the Core creates each channel that an entry leaves out. To choose
+the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -91,7 +92,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create a channel for each node first.
+When the task starts, the Core creates each channel that an entry leaves out. To choose
+the name of a channel, create it first.
 
 ```typescript
 import { opcua } from "@synnaxlabs/client";
@@ -423,20 +425,6 @@ The task lost the connection to the server. It tries again until the server answ
 
 Check the
 [server connection](/reference/hardware/opc-ua/connect-server#troubleshooting).
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"A channel that you cannot see reads ..."}>
-<Problem.Cause>
-
-The server reads the node into a channel that your account cannot see, such as a channel
-of another task. The deploy does not take the node from that channel.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Ask a user who can see the channel to unbind it from the node or to deploy the task.
 
 </Problem.Fix>
 </Problem.Item>

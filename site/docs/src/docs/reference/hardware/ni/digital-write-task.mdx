@@ -47,8 +47,8 @@ stops right after it starts, with an error that names the running task.
    each channel. A new channel copies the device of the selected channel.
 5. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates the channels. For a device with the identifier `dev1`, port 0, line
-0 gives the command channel `dev1_do_0_0_cmd` and the state channel `dev1_do_0_0_state`.
+The Core creates the channels. For a device with the identifier `dev1`, port 0, line 0
+gives the command channel `dev1_do_0_0_cmd` and the state channel `dev1_do_0_0_state`.
 
 <Video
   id="hardware/ni/digital-write-task"
@@ -58,7 +58,8 @@ The Console creates the channels. For a device with the identifier `dev1`, port 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When the task starts, the Core creates each channel that an entry leaves out. To choose
+the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -87,7 +88,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first, as in the Python example.
+When the task starts, the Core creates each channel that an entry leaves out. To choose
+the name of a channel, create it first, as in the Python example.
 
 ```typescript
 import { ni } from "@synnaxlabs/client";

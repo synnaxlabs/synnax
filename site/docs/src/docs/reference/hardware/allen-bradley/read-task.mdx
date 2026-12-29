@@ -71,7 +71,7 @@ it adds a channel for each one.
 You can also click **Add channel**, enter the **Tag**, and select its **Data type**. Use
 this for one bit of an integer, such as `Faults.4`, which the browser does not list.
 
-The Console creates the channels and names each one after its tag, such as
+The Core creates the channels and names each one after its tag, such as
 `Main_Pump_Speed`. When you read the same tag in another task, both tasks use the same
 channel.
 
@@ -82,7 +82,8 @@ its next deploy. Samples that are already stored keep their data type.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When the task starts, the Core creates each channel that an entry leaves out. To choose
+the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -109,7 +110,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first.
+When the task starts, the Core creates each channel that an entry leaves out. To choose
+the name of a channel, create it first.
 
 ```typescript
 import { logix } from "@synnaxlabs/client";
@@ -154,14 +156,14 @@ await task.start();
 
 ## Channel options
 
-| Field       | Default     | Notes                                                                                                                                                                                                                 |
-| ----------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tag`       |             | The [name of the tag](#tag-names).                                                                                                                                                                                    |
-| `data_type` | `"float32"` | The data type of the channel that the Console creates for the tag: `boolean`, `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, or `float64`. A channel that exists keeps its own. |
-| `channel`   |             | The key of the channel that records the value.                                                                                                                                                                        |
-| `scale`     |             | The key of a [scale](/reference/hardware/scales) for a number tag. Absent writes the value as it is.                                                                                                                  |
-| `raw`       |             | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.                                                                                                                           |
-| `disabled`  | `false`     | Leaves the channel out of the task.                                                                                                                                                                                   |
+| Field       | Default     | Notes                                                                                                                                                                                                              |
+| ----------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tag`       |             | The [name of the tag](#tag-names).                                                                                                                                                                                 |
+| `data_type` | `"float32"` | The data type of the channel that the Core creates for the tag: `boolean`, `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, or `float64`. A channel that exists keeps its own. |
+| `channel`   |             | The key of the channel that records the value.                                                                                                                                                                     |
+| `scale`     |             | The key of a [scale](/reference/hardware/scales) for a number tag. Absent writes the value as it is.                                                                                                               |
+| `raw`       |             | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.                                                                                                                        |
+| `disabled`  | `false`     | Leaves the channel out of the task.                                                                                                                                                                                |
 
 <Divider.Divider x />
 
