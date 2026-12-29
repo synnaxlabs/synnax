@@ -398,14 +398,17 @@ var _ = Describe("Writer time groups", func() {
 				Keys:  channel.Keys{c.Key()},
 				Start: 11 * telem.SecondTS,
 			}, []channel.Channel{c})
-			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(SatisfyAll(
+			var err error
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(&err))
+			// The API layer names the channels of the error that ends a stream.
+			Expect(l.Channel.NameErrors(ctx, err, nil)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(HavePrefix(
 					"channel %q: writer starts at 1970-01-01T00:00:11Z, inside its "+
 						"stored data from 1970-01-01T00:00:10Z to 1970-01-01T00:00:12Z",
 					c.Name,
 				)),
-			)))
+			))
 		})
 	})
 
