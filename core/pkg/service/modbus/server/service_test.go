@@ -35,10 +35,10 @@ import (
 
 var _ = Describe("Service", func() {
 	var (
-		stat       *status.Service
-		rackSvc    *rack.Service
-		svc        *server.Service
-		tx         gorp.Tx
+		stat    *status.Service
+		rackSvc *rack.Service
+		svc     *server.Service
+		tx      gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
 		env := racktestutil.OpenServicesOn(ctx, db, node.Identity.HostKey)
@@ -184,7 +184,6 @@ var _ = Describe("Service", func() {
 				ContainSubstring("connection.address.host"),
 			))
 		})
-
 
 		DescribeTable("Should accept a host",
 			func(ctx SpecContext, host string) {

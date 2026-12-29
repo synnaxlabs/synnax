@@ -55,17 +55,17 @@ type (
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	dispatchRequestTranslator  struct{}
-	deleteRequestTranslator    struct{}
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	dispatchRequestTranslator struct{}
+	deleteRequestTranslator   struct{}
 )
 
 var (
-	_ grpc.BackwardTranslator[server.CreateRequest, *CreateRequest]      = createRequestTranslator{}
-	_ grpc.ForwardTranslator[server.CreateResponse, *CreateResponse]     = createResponseTranslator{}
-	_ grpc.BackwardTranslator[server.DispatchRequest, *DispatchRequest]  = dispatchRequestTranslator{}
-	_ grpc.BackwardTranslator[server.DeleteRequest, *DeleteRequest]      = deleteRequestTranslator{}
+	_ grpc.BackwardTranslator[server.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.ForwardTranslator[server.CreateResponse, *CreateResponse]    = createResponseTranslator{}
+	_ grpc.BackwardTranslator[server.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
+	_ grpc.BackwardTranslator[server.DeleteRequest, *DeleteRequest]     = deleteRequestTranslator{}
 )
 
 func (createRequestTranslator) Backward(

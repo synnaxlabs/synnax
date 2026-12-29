@@ -151,8 +151,6 @@ var _ = Describe("Server", func() {
 			"policy",
 		),
 
-
-
 		Entry(
 			"a channel lifetime that is not a whole number of milliseconds",
 			func(s *v0.Server) {
@@ -206,7 +204,5 @@ var _ = Describe("Server", func() {
 			},
 			"certificate",
 		),
-
-
 	)
 })

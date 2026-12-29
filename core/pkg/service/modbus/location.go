@@ -38,29 +38,29 @@ const (
 type place string
 
 const (
-	coilInput            place = "coil-input"
-	discreteInput        place = "discrete-input"
-	holdingRegisterInput place = "holding-register-input"
-	holdingBitInput      place = "holding-register-bit-input"
-	inputRegisterInput   place = "register-input"
-	inputBitInput        place = "register-bit-input"
-	coilOutput           place = "coil-output"
-	holdingRegisterOutput   place = "holding-register-output"
-	holdingBitOutput     place = "holding-register-bit-output"
+	coilInput             place = "coil-input"
+	discreteInput         place = "discrete-input"
+	holdingRegisterInput  place = "holding-register-input"
+	holdingBitInput       place = "holding-register-bit-input"
+	inputRegisterInput    place = "register-input"
+	inputBitInput         place = "register-bit-input"
+	coilOutput            place = "coil-output"
+	holdingRegisterOutput place = "holding-register-output"
+	holdingBitOutput      place = "holding-register-bit-output"
 )
 
 // places maps each place to the form of its values. A string is also at the place of a
 // whole register.
 var places = map[place]form{
-	coilInput:            singleForm,
-	discreteInput:        singleForm,
-	holdingRegisterInput: wholeForm,
-	holdingBitInput:      bitForm,
-	inputRegisterInput:   wholeForm,
-	inputBitInput:        bitForm,
-	coilOutput:           singleForm,
-	holdingRegisterOutput:   wholeForm,
-	holdingBitOutput:     bitForm,
+	coilInput:             singleForm,
+	discreteInput:         singleForm,
+	holdingRegisterInput:  wholeForm,
+	holdingBitInput:       bitForm,
+	inputRegisterInput:    wholeForm,
+	inputBitInput:         bitForm,
+	coilOutput:            singleForm,
+	holdingRegisterOutput: wholeForm,
+	holdingBitOutput:      bitForm,
 }
 
 // location is a comparable form of the value that an entry reads or writes.

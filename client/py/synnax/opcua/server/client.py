@@ -45,10 +45,6 @@ class _DispatchRequest(BaseModel):
     actions: list[actions_gen.Action]
 
 
-class _DispatchResponse(BaseModel):
-    actions: list[actions_gen.Action] | None = None
-
-
 class Client:
     """Creates, retrieves, dispatches to, and deletes OPC UA servers."""
 

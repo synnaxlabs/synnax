@@ -104,10 +104,9 @@ public:
     /// survive. An empty list does nothing and returns no error.
     /// @param key the key of the server.
     /// @param actions the actions to apply, in order.
-    /// @returns the actions that the Core added: a set of the stored reads or writes
-    /// when it stored a node ID in another form. The error matches NOT_FOUND when no
-    /// server has the key, or VALIDATION when the server cannot hold an action.
-    [[nodiscard]] std::pair<std::vector<Action>, x::errors::Error>
+    /// @returns NOT_FOUND if no server has the key, or VALIDATION if the server cannot
+    /// hold an action.
+    [[nodiscard]] x::errors::Error
     dispatch(const Key &key, const std::vector<Action> &actions) const;
 
     /// @brief deletes the servers with the given keys.

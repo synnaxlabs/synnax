@@ -34,10 +34,10 @@ import (
 
 var _ = Describe("Service", func() {
 	var (
-		stat       *status.Service
-		rackSvc    *rack.Service
-		svc        *controller.Service
-		tx         gorp.Tx
+		stat    *status.Service
+		rackSvc *rack.Service
+		svc     *controller.Service
+		tx      gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
 		env := racktestutil.OpenServicesOn(ctx, db, node.Identity.HostKey)

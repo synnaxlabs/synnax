@@ -101,4 +101,3 @@ func whole(dt telem.NumericDataType) server.WholeWriteValue {
 func bit(b uint8) server.BitWriteValue {
 	return server.BitWriteValue{Bit: b}
 }
-

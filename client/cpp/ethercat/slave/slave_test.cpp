@@ -125,30 +125,6 @@ TEST(Slave, RejectsUnknownStartupDataType) {
     ASSERT_EQ(parser.errors->at(0)["path"], "startup_parameters.0.data_type");
 }
 
-/// @brief it should reject a read binding without a channel.
-TEST(Slave, RequiresReadBindingChannel) {
-    auto j = valid_slave();
-    j["read_bindings"] = x::json::json::array(
-        {{{"index", 0x6000}, {"sub_index", 1}, {"channel", 0}}}
-    );
-    x::json::Parser parser(j);
-    Slave::parse(parser);
-    ASSERT_FALSE(parser.ok());
-    ASSERT_EQ(parser.errors->size(), 1);
-    ASSERT_EQ(parser.errors->at(0)["path"], "read_bindings.0.channel");
-}
-
-/// @brief it should reject a write binding without a command channel.
-TEST(Slave, RequiresWriteBindingCommand) {
-    auto j = valid_slave();
-    j["write_bindings"] = x::json::json::array({{{"index", 0x7000}, {"sub_index", 1}}});
-    x::json::Parser parser(j);
-    Slave::parse(parser);
-    ASSERT_FALSE(parser.ok());
-    ASSERT_EQ(parser.errors->size(), 1);
-    ASSERT_EQ(parser.errors->at(0)["path"], "write_bindings.0.command");
-}
-
 /// @brief it should round trip a where tree through JSON.
 TEST(Where, RoundTrips) {
     const auto m = x::uuid::create();

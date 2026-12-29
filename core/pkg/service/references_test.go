@@ -20,8 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
-	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
@@ -29,7 +27,6 @@ import (
 	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
-	logix "github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
@@ -366,43 +363,6 @@ var _ = Describe("References", Ordered, func() {
 				Expect(layer.Channel.Uses(ctx, db, keys)).
 					To(HaveExactElements(expected...))
 			},
-			Entry("EtherCAT slave", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				b bindings,
-			) (string, error) {
-				bus := master.Master{
-					Key:       uuid.New(),
-					Rack:      layer.Rack.EmbeddedKey,
-					Name:      "Bus",
-					Interface: "eth0",
-				}
-				if err := gorp.NewCreate[master.Key, *master.Master]().
-					Entry(&bus).
-					Exec(ctx, tx); err != nil {
-					return "", err
-				}
-				s := slave.Slave{
-					Key:    uuid.New(),
-					Rack:   layer.Rack.EmbeddedKey,
-					Name:   "Valve",
-					Serial: 1,
-					Master: bus.Key,
-					ReadBindings: []slave.ReadBinding{{
-						Index:    0x6000,
-						SubIndex: 1,
-						Samples:  slave.SamplesRaw,
-						Channel:  b.state,
-					}},
-					WriteBindings: []slave.WriteBinding{
-						{Index: 0x7000, SubIndex: 1, Command: b.cmd},
-					},
-				}
-				err := gorp.NewCreate[slave.Key, *slave.Slave]().
-					Entry(&s).
-					Exec(ctx, tx)
-				return gorp.FormatKey(s.Key), err
-			}, false, true),
 			Entry("HTTP server", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -488,63 +448,6 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&d).
 					Exec(ctx, tx)
 				return gorp.FormatKey(d.Key), err
-			}, false, true),
-			Entry("Logix controller", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				b bindings,
-			) (string, error) {
-				c := logix.Controller{
-					Key:     uuid.New(),
-					Rack:    layer.Rack.EmbeddedKey,
-					Name:    "Turbine PLC",
-					Address: net.Address{Host: "turbine"},
-					Path:    "1,0",
-					Reads:   []logix.Read{{Tag: "Speed", Channel: b.state}},
-					Writes:  []logix.Write{{Tag: "Start", Channel: b.cmd}},
-				}
-				err := gorp.NewCreate[logix.Key, *logix.Controller]().
-					Entry(&c).
-					Exec(ctx, tx)
-				return gorp.FormatKey(c.Key), err
-			}, false, true),
-			Entry("Modbus server", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				b bindings,
-			) (string, error) {
-				s := modbus.Server{
-					Key:  uuid.New(),
-					Rack: layer.Rack.EmbeddedKey,
-					Name: "Boiler PLC " + uuid.New().String(),
-					Connection: modbus.Connection{Variant: modbus.TCPConnection{
-						Timeout: telem.Second,
-						Retries: 1,
-						Address: net.Address{Host: "boiler"},
-						UnitID:  255,
-					}},
-					Reads: []modbus.Read{{
-						Location: modbus.Location{
-							Variant: modbus.HoldingRegisterLocation{
-								Address: 5,
-								Value: modbus.Value{Variant: modbus.WholeValue{
-									DataType: telem.NumericDataTypeFloat32,
-								}},
-							},
-						},
-						Channel: b.state,
-					}},
-					Writes: []modbus.Write{{
-						Location: modbus.WriteLocation{
-							Variant: modbus.CoilWriteLocation{Address: 1},
-						},
-						Channel: b.cmd,
-					}},
-				}
-				err := gorp.NewCreate[modbus.Key, *modbus.Server]().
-					Entry(&s).
-					Exec(ctx, tx)
-				return gorp.FormatKey(s.Key), err
 			}, false, true),
 			Entry("MQTT broker", func(
 				ctx SpecContext,

@@ -63,4 +63,3 @@ func newController(r rack.Key) controller.Controller {
 		Path:    "1,0",
 	}
 }
-

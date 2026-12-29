@@ -405,7 +405,9 @@ var _ = Describe("Cutover", func() {
 				Entry(&c).
 				Exec(ctx, cdb)).To(Succeed())
 			Expect(c.Channels).To(HaveLen(1))
-			ch := variant[modbus.HoldingRegisterStringReadChannel](c.Channels[0].Variant)
+			ch := variant[modbus.HoldingRegisterStringReadChannel](
+				c.Channels[0].Variant,
+			)
 			Expect(ch.Channel).To(Equal(text.Key()))
 			Expect(ch.Length).To(BeEquivalentTo(8))
 			Expect(ch.BytesSwapped).To(Equal(new(true)))

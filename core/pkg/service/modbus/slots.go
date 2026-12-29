@@ -82,7 +82,14 @@ func (s *Service) readSlots(
 		}
 		base := ch.Base()
 		in := slot(
-			srv, i, base.Key, base.Name, readAddress(ch), base.Channel, loc, base.Disabled,
+			srv,
+			i,
+			base.Key,
+			base.Name,
+			readAddress(ch),
+			base.Channel,
+			loc,
+			base.Disabled,
 		)
 		in.Exclusive = true
 		var (
@@ -124,7 +131,14 @@ func (s *Service) writeSlots(
 		}
 		base := ch.Base()
 		out := slot(
-			srv, i, base.Key, base.Name, writeAddress(ch), base.Channel, loc, base.Disabled,
+			srv,
+			i,
+			base.Key,
+			base.Name,
+			writeAddress(ch),
+			base.Channel,
+			loc,
+			base.Disabled,
 		)
 		if base.Name == "" {
 			out.Name += "_cmd"
