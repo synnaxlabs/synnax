@@ -882,3 +882,78 @@ var _ = Describe("BindOutput", func() {
 		Entry("with a concrete output", "x + x", true),
 	)
 })
+
+var _ = Describe("Struct fields in an expression", func() {
+	const declarations = `
+struct tank {
+    pt    chan f32,
+    out   chan i64,
+    limit f32,
+}
+
+func level(t tank) f32 {
+    return t.pt + t.limit
+}
+
+func over(t tank, by f32) f32 {
+    return t.limit + by
+}
+
+func base() f32 {
+    return 1
+}
+`
+	inSequence := func(flow string) string {
+		return "sequence fill(t tank) {\n    stage open {\n        " + flow +
+			"\n    }\n}"
+	}
+	DescribeTable("Should give an expression the fields that it takes of a struct",
+		func(bCtx SpecContext, body string, want []string) {
+			prog := MustSucceed(parser.Parse(declarations + body))
+			ctx := context.NewRoot(bCtx, prog, NewRoot(nil))
+			analyzer.AnalyzeProgram(ctx)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			fn := MustSucceed(ctx.Scope.Resolve(ctx, "expression_0"))
+			inputs := make([]string, 0, len(want))
+			for _, input := range fn.Type.Inputs {
+				inputs = append(inputs, input.Name)
+			}
+			Expect(inputs).To(Equal(want))
+		},
+		Entry(
+			"the fields that it names",
+			inSequence("i64(t.pt + t.limit) -> t.out"),
+			[]string{"t.pt", "t.limit"},
+		),
+		Entry(
+			"each field of a function that takes the struct",
+			inSequence("i64(level(t)) -> t.out"),
+			[]string{"t.pt", "t.limit"},
+		),
+		Entry(
+			"the one field of a function that takes the struct",
+			inSequence("i64(over(t, 1)) -> t.out"),
+			[]string{"t.limit"},
+		),
+		Entry(
+			"the fields of two functions that take the struct",
+			inSequence("i64(level(t) + over(t, 1)) -> t.out"),
+			[]string{"t.pt", "t.limit"},
+		),
+		Entry(
+			"the fields of a function that takes the struct in parentheses",
+			inSequence("i64(level((t))) -> t.out"),
+			[]string{"t.pt", "t.limit"},
+		),
+		Entry(
+			"the fields of a function beside a call with no argument",
+			inSequence("i64(level(t) + base()) -> t.out"),
+			[]string{"t.pt", "t.limit"},
+		),
+		Entry(
+			"the fields of a function in a stage with a struct parameter",
+			"stage hold(t tank) {\n    i64(level(t)) -> t.out\n}",
+			[]string{"t.pt", "t.limit"},
+		),
+	)
+})

@@ -236,6 +236,7 @@ ginkgohelper
 ginkgosuite
 gitdir
 githubcli
+gitlinks
 globex
 glog
 glpat
@@ -461,6 +462,7 @@ opcuatls
 operationlimits
 opfs
 orientable
+ossl
 overlayable
 overrange
 owrite
@@ -613,6 +615,8 @@ splitn
 spsc
 srcs
 stageless
+startf
+startupinfoexw
 statefuls
 statused
 statusv
@@ -760,6 +764,7 @@ uuidjson
 uuidt
 valtype
 vcan
+vcruntime
 vdisk
 versionless
 vhdx
@@ -771,6 +776,7 @@ vxcan
 wago
 warningf
 wazero
+wcsnicmp
 wdac
 webglcontextlost
 webglcontextrestored
