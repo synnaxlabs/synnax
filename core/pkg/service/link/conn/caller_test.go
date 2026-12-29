@@ -12,6 +12,7 @@ package conn_test
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -40,6 +41,8 @@ type core struct {
 	// used and served get why the connection ended.
 	used, served chan error
 }
+
+func unchanged(ctx context.Context) context.Context { return ctx }
 
 // startCore serves handler behind a Listener with no connection.
 func startCore(handler http.Handler) *core {
@@ -70,7 +73,7 @@ func startCore(handler http.Handler) *core {
 func (c *core) connect(calling, serving *conn.Conn) {
 	GinkgoHelper()
 	go func() { c.used <- c.caller.Use(calling, func() error { return nil }) }()
-	go func() { c.served <- c.lis.Serve(serving) }()
+	go func() { c.served <- c.lis.Serve(serving, unchanged) }()
 	Eventually(func() error {
 		_, err := c.post(context.Background(), "/ping")
 		return err
@@ -275,10 +278,31 @@ var _ = Describe("Caller and Listener", func() {
 		Entry("the Core that answered calls", false),
 	)
 
+	It("Should serve each request on the context of its connection", func(
+		ctx SpecContext,
+	) {
+		type userKey struct{}
+		c := startCore(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer GinkgoRecover()
+			MustSucceed(fmt.Fprint(w, r.Context().Value(userKey{})))
+		}))
+		dialed, accepted, _ := open(ctx, conn.DialConfig{})
+		go func() { c.used <- c.caller.Use(dialed, func() error { return nil }) }()
+		go func() {
+			c.served <- c.lis.Serve(accepted,
+				func(ctx context.Context) context.Context {
+					return context.WithValue(ctx, userKey{}, "Core A")
+				},
+			)
+		}()
+		Eventually(func() (string, error) { return c.post(ctx, "/user") }).
+			Should(Equal("Core A"))
+	})
+
 	It("Should call up once requests can go out", func(ctx SpecContext) {
 		c := startCore(http.HandlerFunc(echo))
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
-		go func() { c.served <- c.lis.Serve(accepted) }()
+		go func() { c.served <- c.lis.Serve(accepted, unchanged) }()
 		var answer string
 		up := func() (err error) {
 			answer, err = c.post(ctx, "/ping")
@@ -292,7 +316,7 @@ var _ = Describe("Caller and Listener", func() {
 	It("Should end the connection when up fails", func(ctx SpecContext) {
 		c := startCore(http.HandlerFunc(echo))
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
-		go func() { c.served <- c.lis.Serve(accepted) }()
+		go func() { c.served <- c.lis.Serve(accepted, unchanged) }()
 		refused := errors.New("refused")
 		Expect(c.caller.Use(dialed, func() error { return refused })).
 			To(MatchError(refused))
@@ -305,7 +329,7 @@ var _ = Describe("Caller and Listener", func() {
 	) {
 		c := startCore(http.HandlerFunc(echo))
 		dialed, accepted, l := open(ctx, conn.DialConfig{})
-		go func() { c.served <- c.lis.Serve(accepted) }()
+		go func() { c.served <- c.lis.Serve(accepted, unchanged) }()
 		unanswered := errors.New("no answer")
 		Expect(c.caller.Use(dialed, func() error {
 			l.isHeld.Store(true)
@@ -331,7 +355,7 @@ var _ = Describe("Caller and Listener", func() {
 
 			By("saying it again to a Core that connects later")
 			calling, serving, _ = open(ctx, conn.DialConfig{})
-			go func() { c.served <- c.lis.Serve(serving) }()
+			go func() { c.served <- c.lis.Serve(serving, unchanged) }()
 			Expect(c.caller.Use(calling, func() error {
 				_, err := c.post(ctx, "/ping")
 				return err
@@ -366,7 +390,7 @@ var _ = Describe("Caller and Listener", func() {
 		serving := DeferClose(MustSucceed(
 			conn.Dial(ctx, dialConfig(serveUpgrade(returnBeats))),
 		))
-		go func() { c.served <- c.lis.Serve(serving) }()
+		go func() { c.served <- c.lis.Serve(serving, unchanged) }()
 		go c.lis.Leave()
 		Eventually(c.served).WithTimeout(5 * maxAge).
 			Should(Receive(MatchError(net.ErrClosed)))
@@ -377,7 +401,7 @@ var _ = Describe("Caller and Listener", func() {
 		c.lis.Leave()
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
 		Expect(accepted.Close()).To(Succeed())
-		Expect(c.lis.Serve(accepted)).To(MatchError(net.ErrClosed))
+		Expect(c.lis.Serve(accepted, unchanged)).To(MatchError(net.ErrClosed))
 		Expect(dialed.Close()).To(Succeed())
 		c.lis.Leave()
 	})

@@ -404,6 +404,22 @@ func (s *Service) Accepts(method Method) error {
 	return nil
 }
 
+type subjectKey struct{}
+
+// WithSubject returns a ctx on which the Service accepts only subject.
+// [Service.LogIn] and [Service.Authenticate] refuse every other identity, and end none
+// of its sessions.
+func WithSubject(ctx context.Context, subject resource.ID) context.Context {
+	return context.WithValue(ctx, subjectKey{}, subject)
+}
+
+const otherSubject = "this connection is for another user"
+
+func accepts(ctx context.Context, subject resource.ID) bool {
+	only, ok := ctx.Value(subjectKey{}).(resource.ID)
+	return !ok || only != (resource.ID{})
+}
+
 // LogIn checks the proof with the authenticator for its method and opens a session for
 // the identity it proves, narrowed to scope when it is not nil. It returns the session
 // and its token, which is shown once. A proof for a method with no authenticator is a
@@ -424,6 +440,9 @@ func (s *Service) LogIn(
 	identity, err := s.cfg.Authenticators.get(method).Authenticate(ctx, proof)
 	if err != nil {
 		return Session{}, "", err
+	}
+	if !accepts(ctx, identity.Subject) {
+		return Session{}, "", errors.Wrap(ErrInvalidCredentials, otherSubject)
 	}
 	var (
 		session Session
@@ -479,6 +498,9 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 		}
 		if match, stale = MatchSecret(session.Hash, secret); !match {
 			return ErrInvalidToken
+		}
+		if !accepts(ctx, session.Subject) {
+			return errors.Wrap(ErrInvalidToken, otherSubject)
 		}
 		current, err = s.current(ctx, snap, session)
 		return err

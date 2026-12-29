@@ -451,6 +451,39 @@ var _ = Describe("Service", func() {
 			}),
 		)
 	})
+	Describe("WithSubject", func() {
+		It("Should accept a login and a token of the subject", func(ctx SpecContext) {
+			only := auth.WithSubject(ctx, alice)
+			session, token := MustSucceed2(
+				svc.LogIn(only, proof(username, "secret"), nil),
+			)
+			Expect(session.Subject).To(Equal(alice))
+			Expect(svc.Authenticate(only, token)).To(Equal(session))
+		})
+		It("Should refuse a login of someone else", func(ctx SpecContext) {
+			session, token, err := svc.LogIn(
+				auth.WithSubject(ctx, subject()), proof(username, "secret"), nil,
+			)
+			Expect(err).To(SatisfyAll(
+				MatchError(auth.ErrInvalidCredentials),
+				MatchError(ContainSubstring("this connection is for another user")),
+			))
+			Expect(session).To(BeZero())
+			Expect(token).To(BeEmpty())
+			Expect(svc.NewRetrieve().Where(auth.MatchSubjects(alice)).
+				Exists(ctx, db)).To(BeFalse())
+		})
+		It("Should refuse a token of someone else and keep its session",
+			func(ctx SpecContext) {
+				session, token := logIn(ctx)
+				Expect(svc.Authenticate(auth.WithSubject(ctx, subject()), token)).
+					Error().To(SatisfyAll(
+					MatchError(auth.ErrInvalidToken),
+					MatchError(ContainSubstring("this connection is for another user")),
+				))
+				Expect(svc.Authenticate(ctx, token)).To(Equal(session))
+			})
+	})
 	Describe("Methods", func() {
 		BeforeEach(func() { authenticators.APIKey = pw })
 		It("Should list the accepted methods in order", func() {

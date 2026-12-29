@@ -118,6 +118,9 @@ type BranchRouting struct {
 	// connections that it hands to each Branch after this one. A Branch sets Matchers
 	// or SettingsMatchers.
 	SettingsMatchers []SettingsMatcher
+	// SkipsConnections is true for a Branch that does not give its handlers the
+	// ConnContext of a connection. The Connections of Config never reach it.
+	SkipsConnections bool
 	// Policy determines how this branch should be served depending on the current
 	// security configuration of the server.
 	Policy RoutingPolicy

@@ -30,9 +30,11 @@ import (
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/status"
 )
 
 // carriedConn is a connection that another one carries.
@@ -236,8 +238,8 @@ var _ = Describe("Connections", func() {
 		Entry("HTTP/1 on a Core that does not", false, false),
 	)
 
-	DescribeTable("Should serve gRPC like on a connection of a Listener",
-		func(ctx SpecContext, usesTLS bool) {
+	DescribeTable("Should refuse gRPC, which gets no ConnContext",
+		func(ctx SpecContext, usesTLS bool, code codes.Code) {
 			lis := given(usesTLS)
 			conn := MustSucceed(grpc.NewClient(
 				"passthrough:///core",
@@ -249,12 +251,12 @@ var _ = Describe("Connections", func() {
 				),
 			))
 			DeferCleanup(conn.Close)
-			res := MustSucceed(healthpb.NewHealthClient(conn).
-				Check(ctx, &healthpb.HealthCheckRequest{}))
-			Expect(res.Status).To(Equal(healthpb.HealthCheckResponse_SERVING))
+			Expect(healthpb.NewHealthClient(conn).
+				Check(ctx, &healthpb.HealthCheckRequest{})).Error().
+				To(WithTransform(status.Code, Equal(code)))
 		},
-		Entry("on a Core that uses TLS", true),
-		Entry("on a Core that does not", false),
+		Entry("on a Core that uses TLS", true, codes.Unimplemented),
+		Entry("on a Core that does not", false, codes.Unavailable),
 	)
 
 	It("Should close a connection without TLS on a Core that uses TLS", func(

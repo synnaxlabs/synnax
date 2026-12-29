@@ -14,6 +14,7 @@ import (
 	"net"
 	"sync"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/x/errors"
@@ -37,7 +38,10 @@ func (s *Server) serveConnections(sCtx signal.Context) {
 		mux = newMux(tlsOnlyListener{Listener: lis, ins: s.Instrumentation})
 		kind = connKindNoHandshake
 	}
-	s.startBranches(sCtx, s.Listeners[0], mux, kind)
+	branches := lo.Reject(s.Branches, func(b Branch, _ int) bool {
+		return b.Routing().SkipsConnections
+	})
+	s.startBranches(sCtx, branches, s.Listeners[0], mux, kind)
 	given, cancel := signal.WithCancel(
 		context.WithoutCancel(sCtx),
 		signal.WithInstrumentation(s.Instrumentation),
