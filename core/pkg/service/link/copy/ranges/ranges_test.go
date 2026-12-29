@@ -42,6 +42,13 @@ import (
 
 const arrival = 20 * time.Second
 
+// statusKey is the key of the status that holds the progress to a Core.
+func statusKey(
+	there uuid.UUID,
+) status.Key {
+	return "link_copy_ranges:" + there.String()
+}
+
 // bench is a Core whose ranges a task copies to another Core.
 type bench struct {
 	here, there testutil.Core
@@ -246,7 +253,7 @@ func pairsOf(
 func (b *bench) progress(ctx context.Context) (status.Status[ranges.Details], error) {
 	var s status.Status[ranges.Details]
 	err := b.here.Status.NewRetrieve[ranges.Details]().
-		Where(status.MatchKeys[ranges.Details](ranges.StatusKey(b.there.ClusterKey))).
+		Where(status.MatchKeys[ranges.Details](statusKey(b.there.ClusterKey))).
 		Entry(&s).
 		Exec(ctx, b.here.DB)
 	return s, err
@@ -702,7 +709,7 @@ var _ = Describe("Ranges", func() {
 				stop()
 				inTx(ctx, b.here, func(tx gorp.Tx) error {
 					return b.here.Status.NewWriter(tx).
-						Delete(ctx, ranges.StatusKey(b.there.ClusterKey))
+						Delete(ctx, statusKey(b.there.ClusterKey))
 				})
 				b.start(ctx, 0)
 				b.held(ctx, r.Key)
@@ -717,7 +724,7 @@ var _ = Describe("Ranges", func() {
 		It("Should save many changes about once a second", func(ctx SpecContext) {
 			b.proxy.Cut()
 			var saves atomic.Int64
-			key := ranges.StatusKey(b.there.ClusterKey)
+			key := statusKey(b.there.ClusterKey)
 			DeferCleanup(b.here.DB.Observe().OnChange(
 				func(_ context.Context, c gorp.Commit) {
 					for _, ch := range c.Changes {
@@ -809,7 +816,7 @@ var _ = Describe("Ranges", func() {
 				Eventually(func() (string, error) {
 					var s status.Status[ranges.Details]
 					err := b.here.Status.NewRetrieve[ranges.Details]().
-						Where(status.MatchKeys[ranges.Details](ranges.StatusKey(expected))).
+						Where(status.MatchKeys[ranges.Details](statusKey(expected))).
 						Entry(&s).
 						Exec(ctx, b.here.DB)
 					return s.Description, err
@@ -846,11 +853,4 @@ var _ = Describe("Config", func() {
 			c.ClusterKey = uuid.Nil()
 		}, "cluster_key"),
 	)
-})
-
-var _ = Describe("StatusKey", func() {
-	It("Should name the other Core", func() {
-		key := uuid.New()
-		Expect(ranges.StatusKey(key)).To(Equal("link_copy_ranges:" + key.String()))
-	})
 })

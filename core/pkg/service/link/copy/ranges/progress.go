@@ -314,6 +314,13 @@ func (p *progress) settle(b *batch, refused map[ranger.Key]refusal, sent bool) {
 		return
 	}
 	p.sending = nil
+	for key, why := range refused {
+		// A change here during the pass sends the range again.
+		if p.doubted.Contains(key) && !p.changed.Contains(key) {
+			p.refused[key] = why
+		}
+		p.doubted.Add(key)
+	}
 	for key := range b.added {
 		if _, isRefused := refused[key]; isRefused || !sent {
 			p.added.Add(key)
@@ -328,12 +335,6 @@ func (p *progress) settle(b *batch, refused map[ranger.Key]refusal, sent bool) {
 		} else {
 			p.doubted.Remove(key)
 		}
-	}
-	for key, why := range refused {
-		if p.doubted.Contains(key) {
-			p.refused[key] = why
-		}
-		p.doubted.Add(key)
 	}
 	p.markLocked()
 }
@@ -398,7 +399,7 @@ func (p *progress) walk(ctx context.Context) (more bool, err error) {
 // isHeld reports whether snap holds the status of the progress.
 func (p *progress) isHeld(ctx context.Context, snap gorp.Snapshot) (bool, error) {
 	return p.cfg.Status.NewRetrieve[Details]().
-		Where(status.MatchKeys[Details](StatusKey(p.there))).
+		Where(status.MatchKeys[Details](statusKey(p.there))).
 		Exists(ctx, snap)
 }
 
@@ -469,7 +470,7 @@ func (p *progress) statusLocked() status.Status[Details] {
 		changed.Remove(key)
 	}
 	s := status.Status[Details]{
-		Key:         StatusKey(p.there),
+		Key:         statusKey(p.there),
 		Name:        p.taskName,
 		Variant:     status.VariantInfo,
 		Message:     messagePrefix + p.name,

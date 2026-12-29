@@ -46,10 +46,10 @@ const keyPrefix = "link_copy_ranges:"
 // the last save.
 const saveInterval = time.Second
 
-// StatusKey returns the key of the status that holds the progress of the ranges to the
+// statusKey returns the key of the status that holds the progress of the ranges to the
 // Core with cluster key there. Deleting the status while the task is stopped makes the
 // task ask for each range again, also for those that a person deleted there.
-func StatusKey(there uuid.UUID) status.Key { return keyPrefix + there.String() }
+func statusKey(there uuid.UUID) status.Key { return keyPrefix + there.String() }
 
 // Config is the configuration of a Registry.
 type Config struct {
