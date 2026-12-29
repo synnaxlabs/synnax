@@ -11,6 +11,7 @@ package session_test
 
 import (
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"maps"
 	"slices"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
@@ -40,6 +42,9 @@ var _ = Describe("Applier.Compare", func() {
 		feed   group.Group
 		record log.Log
 		tree   map[string]string
+		// units is the unit to compare, and folder its folder in tree.
+		units  session.Units
+		folder string
 	)
 	createLog := func(ctx SpecContext, name string, in *group.Key) log.Log {
 		GinkgoHelper()
@@ -51,10 +56,7 @@ var _ = Describe("Applier.Compare", func() {
 	}
 	export := func(ctx SpecContext) []session.TreeFile {
 		GinkgoHelper()
-		files := MustSucceed(c.applier().Export(ctx, c.db, session.Units{
-			Projects: []project.Key{stand.Key},
-		}, nil))
-		return files
+		return MustSucceed(c.applier().Export(ctx, c.db, units, nil))
 	}
 	// file returns the file of the record id in the Core.
 	file := func(ctx SpecContext, id resource.ID) *session.TreeFile {
@@ -83,7 +85,7 @@ var _ = Describe("Applier.Compare", func() {
 		GinkgoHelper()
 		out := make(map[string]session.Compared)
 		for _, f := range MustSucceed(c.applier().Compare(
-			ctx, export(ctx), strings.TrimSuffix(root, "/"), tree,
+			ctx, export(ctx), folder, tree,
 		)) {
 			if !f.Equal {
 				out[f.Path] = f
@@ -128,12 +130,14 @@ var _ = Describe("Applier.Compare", func() {
 			Name: "Feed", Parent: new(stand.ResourceID()),
 		})
 		record = createLog(ctx, "Events", &feed.Key)
+		units = session.Units{Projects: []project.Key{stand.Key}}
+		folder = strings.TrimSuffix(root, "/")
 		tree = texts(ctx)
 	})
 
 	It("Should find each file of an export equal", func(ctx SpecContext) {
 		Expect(c.applier().Compare(
-			ctx, export(ctx), strings.TrimSuffix(root, "/"), tree,
+			ctx, export(ctx), folder, tree,
 		)).To(HaveExactElements(
 			session.Compared{
 				Path:   events,
@@ -256,6 +260,35 @@ var _ = Describe("Applier.Compare", func() {
 		Expect(changed(ctx)).To(BeEmpty())
 	})
 
+	It("Should remove the name of a folder that its directory has", func(
+		ctx SpecContext,
+	) {
+		c.write(ctx, func(tx gorp.Tx) error {
+			return c.Group.NewWriter(tx).Rename(ctx, feed.Key, "feed")
+		})
+		files := changed(ctx)
+		Expect(files).To(HaveLen(1))
+		Expect(
+			files[events].Remove,
+		).To(HaveExactElements(root + "logs/feed/folder.json"))
+		commit(files)
+		Expect(changed(ctx)).To(BeEmpty())
+	})
+
+	It("Should name a new folder", func(ctx SpecContext) {
+		spare := c.createGroup(ctx, group.Group{
+			Name: "Spare", Parent: new(stand.ResourceID()),
+		})
+		createLog(ctx, "Alarms", &spare.Key)
+		files := changed(ctx)
+		Expect(files).To(HaveLen(1))
+		Expect(files[root+"logs/spare/alarms.json"].Write).To(HaveKeyWithValue(
+			root+"logs/spare/folder.json", ContainSubstring(`"Spare"`),
+		))
+		commit(files)
+		Expect(changed(ctx)).To(BeEmpty())
+	})
+
 	It("Should name the project again in its folder", func(ctx SpecContext) {
 		c.write(ctx, func(tx gorp.Tx) error {
 			return c.Project.NewWriter(tx).Rename(ctx, stand.Key, "Stand 9")
@@ -276,6 +309,27 @@ var _ = Describe("Applier.Compare", func() {
 		Expect(changed(ctx)).To(BeEmpty())
 	})
 
+	It("Should write over a project file that no apply reads", func(ctx SpecContext) {
+		tree[root+"project.json"] = "<<<<<<< ours"
+		hideTimestamps(ctx)
+		files := changed(ctx)
+		Expect(slices.Collect(maps.Keys(files))).
+			To(ConsistOf(events, root+"project.json"))
+		commit(files)
+		Expect(changed(ctx)).To(BeEmpty())
+	})
+
+	It("Should keep one file of a changed record that two have", func(ctx SpecContext) {
+		tree[root+"logs/feed/copy.json"] = tree[events]
+		hideTimestamps(ctx)
+		files := changed(ctx)
+		Expect(slices.Collect(maps.Keys(files))).To(HaveExactElements(events))
+		Expect(files[events].Remove).
+			To(HaveExactElements(root + "logs/feed/copy.json"))
+		commit(files)
+		Expect(changed(ctx)).To(BeEmpty())
+	})
+
 	It("Should remove a second file with one record", func(ctx SpecContext) {
 		tree[root+"logs/feed/copy.json"] = tree[events]
 		Expect(
@@ -285,6 +339,69 @@ var _ = Describe("Applier.Compare", func() {
 			Exists: true,
 			Remove: []string{root + "logs/feed/copy.json"},
 		}))
+	})
+
+	// A built-in color is the same record in any folder, and one file holds each color
+	// of a folder.
+	Describe("A built-in color", func() {
+		const (
+			series = "colors/series/colors.json"
+			others = "colors/colors.json"
+		)
+		BeforeEach(func(ctx SpecContext) {
+			c.createColor(ctx, "Hot", nil, nil)
+			units, folder = session.Units{Global: true}, ""
+			tree = texts(ctx)
+			Expect(tree).To(SatisfyAll(HaveKey(series), HaveKey(others)))
+			Expect(changed(ctx)).To(BeEmpty())
+		})
+
+		It("Should go back from the file of other colors and leave that file", func(
+			ctx SpecContext,
+		) {
+			type list struct {
+				Version int              `json:"version"`
+				Type    string           `json:"type"`
+				Colors  []jsontext.Value `json:"colors"`
+			}
+			var from, to list
+			Expect(json.Unmarshal([]byte(tree[series]), &from)).To(Succeed())
+			Expect(json.Unmarshal([]byte(tree[others]), &to)).To(Succeed())
+			to.Colors = append(to.Colors, from.Colors[0])
+			from.Colors = from.Colors[1:]
+			tree[series] = string(MustSucceed(json.Marshal(from)))
+			tree[others] = string(MustSucceed(json.Marshal(to)))
+			files := changed(ctx)
+			Expect(slices.Collect(maps.Keys(files))).To(ConsistOf(series, others))
+			Expect(files[series].Remove).To(BeEmpty())
+			Expect(files[others].Remove).To(BeEmpty())
+			commit(files)
+			Expect(changed(ctx)).To(BeEmpty())
+		})
+
+		It("Should go back from a folder that a person made", func(ctx SpecContext) {
+			mine := "colors/mine/colors.json"
+			move(series, mine)
+			files := changed(ctx)
+			Expect(slices.Collect(maps.Keys(files))).To(HaveExactElements(series))
+			Expect(files[series].Exists).To(BeFalse())
+			Expect(files[series].Remove).To(HaveExactElements(mine))
+			commit(files)
+			Expect(changed(ctx)).To(BeEmpty())
+		})
+
+		It("Should keep its file when its folder has a new name", func(
+			ctx SpecContext,
+		) {
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Group.NewWriter(tx).Rename(ctx, color.SeriesPalette, "SERIES")
+			})
+			files := changed(ctx)
+			Expect(slices.Collect(maps.Keys(files))).To(HaveExactElements(series))
+			Expect(files[series].Remove).To(BeEmpty())
+			commit(files)
+			Expect(changed(ctx)).To(BeEmpty())
+		})
 	})
 
 	Describe("An Arc program", func() {
