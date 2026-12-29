@@ -653,8 +653,13 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 		DiskReserve:          b.cfg.diskReserve,
 		ErrorHandler:         b.faults.Handle,
 		ClearHandler:         b.faults.Clear,
-		SpaceHandler: func(space storage.Space) {
-			b.cfg.Reporter.Disk(installation.Disk(space))
+		SpaceHandler: func(telemetry telem.Size, disk storage.DiskSpace) {
+			b.cfg.Reporter.Disk(installation.Disk{
+				Telemetry: telemetry,
+				Free:      disk.Free,
+				Total:     disk.Size,
+				Reserve:   disk.Reserve,
+			})
 		},
 		ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
 			keys, err := b.clockLease.Take(ctx, n)

@@ -173,9 +173,7 @@ func (c *Copy) checkRoom(size telem.Size) error {
 	if err != nil {
 		return errors.Wrapf(err, "failed to read the free space of %s", c.cfg.To)
 	}
-	reserve := telem.Size(
-		diskReserve(LayerConfig{DiskReserve: c.cfg.DiskReserve}, usage),
-	)
+	reserve := telem.Size(diskReserve(c.cfg.DiskReserve, usage))
 	free := telem.Size(usage.AvailBytes)
 	if need := size + reserve; free < need {
 		return validate.Errorf(
