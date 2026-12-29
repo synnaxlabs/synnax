@@ -10798,7 +10798,7 @@ TEST_F(ForwarderSpoolTest, SpoolsOnlyTheHeldChannelsOfASplitFrame) {
              .max_frame_size = 1}
         );
         ASSERT_NIL(forwarder.opened());
-        ASSERT_NIL(forwarder.write(fr, {.kept = fr.keep(held), .checked = true}));
+        ASSERT_NIL(forwarder.write(fr, {.checked = true, .kept = fr.keep(held)}));
         server->await_started(1);
         server->lose();
         ASSERT_NIL(forwarder.close());
