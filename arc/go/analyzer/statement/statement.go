@@ -66,6 +66,8 @@ func Analyze(ctx context.Context[parser.IStatementContext]) {
 		analyzeReturnStatement(ctx.Child(ctx.AST.ReturnStatement()))
 	case ctx.AST.Assignment() != nil:
 		analyzeAssignment(ctx.Child(ctx.AST.Assignment()))
+	case ctx.AST.ARROW() != nil:
+		analyzeArrowWrite(ctx)
 	case ctx.AST.Expression() != nil:
 		expression.Analyze(ctx.Child(ctx.AST.Expression()))
 	}
@@ -1458,14 +1460,52 @@ func analyzeExprReadReassignment(
 	sym.Reassigned = true
 }
 
-func analyzeChannelAssignment(
-	ctx context.Context[parser.IAssignmentContext],
-	channelSym *symbol.Symbol,
-) {
-	if !atypes.CheckChannel(ctx, channelSym) ||
-		!atypes.CheckWritable(ctx, channelSym) {
+// analyzeArrowWrite checks the statement `value -> target`, which writes a channel.
+func analyzeArrowWrite(ctx context.Context[parser.IStatementContext]) {
+	expr, id, ok := parser.ChannelWrite(ctx.AST)
+	// The parser reports an arrow with no target.
+	if !ok || expr == nil || id == nil {
 		return
 	}
+	target := parser.IdentifierName(id)
+	at := ctx.Child(id)
+	sym, err := ctx.ResolveName(target)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, id))
+		return
+	}
+	if !checkTarget(at, sym, target) {
+		return
+	}
+	if sym.Type.Kind == types.KindChan &&
+		(sym.Kind != symbol.KindVariable || sym.SourceID != nil) {
+		if atypes.CheckChannel(at, sym) && atypes.CheckWritable(at, sym) {
+			analyzeChannelWrite(ctx, sym, target, expr)
+		}
+		return
+	}
+	diag := codes.AssignmentTarget.Atf(
+		id, "cannot write to '%s' with '->': it is not a channel", target,
+	)
+	switch sym.Kind {
+	case symbol.KindVariable, symbol.KindStatefulVariable, symbol.KindInput,
+		symbol.KindOutput:
+		assign := target.Text() + " = " + parser.GetExpressionText(expr)
+		diag = diag.WithEdits(
+			"Change to `"+assign+"`", formatter.Replace(ctx.AST, assign),
+		)
+	}
+	ctx.Diagnostics.Add(diag)
+}
+
+// analyzeChannelWrite records that the function around ctx writes the channel of
+// channelSym, which target names, and checks the type of the value expr.
+func analyzeChannelWrite[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	channelSym *symbol.Symbol,
+	target parser.Name,
+	expr parser.IExpressionContext,
+) {
 	// Validate we're in a function context (channel writes only allowed in imperative
 	// context)
 	fn, fnErr := ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
@@ -1482,10 +1522,7 @@ func analyzeChannelAssignment(
 		fn.Channels.Write[writeID] = channelSym.Name
 	}
 
-	// Track this as a channel write in the function
-
 	// Analyze and type-check the expression
-	expr := ctx.AST.Expression()
 	if expr == nil {
 		return
 	}
@@ -1509,7 +1546,7 @@ func analyzeChannelAssignment(
 			return codes.TypeMismatch.Atf(
 				ctx.AST, "type mismatch: cannot write %s to channel '%s' (type %s)",
 				exprType,
-				parser.AssignmentName(ctx.AST).String(),
+				target,
 				chanValueType,
 			)
 		},
@@ -1910,6 +1947,52 @@ func checkUnits[ASTNode antlr.ParserRuleContext](
 	})
 }
 
+// checkTarget reports whether a statement can assign to or write varScope, which target
+// names, and adds a diagnostic when it cannot.
+func checkTarget[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	varScope *symbol.Symbol,
+	target parser.Name,
+) bool {
+	name := target.String()
+
+	// The declaration of a struct variable below the top level has the error.
+	if varScope.IsField() && varScope.Kind == symbol.KindVariable &&
+		varScope.Parent != varScope.Root() {
+		return false
+	}
+	if target.Tail != "" && varScope.Kind != symbol.KindChannel &&
+		(!varScope.IsField() || varScope.Root() != ctx.Scope.Root()) {
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
+			ctx.AST, "cannot assign to module member '%s'", name,
+		))
+		return false
+	}
+	if varScope.IsField() && varScope.Type.Kind != types.KindChan {
+		if ctx.RejectTopLevel(varScope, name) {
+			return false
+		}
+		ctx.Diagnostics.Add(codes.StructValue.Atf(
+			ctx.AST, "cannot assign to '%s': a value field can only be read", name,
+		))
+		return false
+	}
+
+	if varScope.Kind == symbol.KindLoopVariable {
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
+			ctx.AST, "cannot assign to loop variable '%s'", name,
+		))
+		return false
+	}
+
+	// Assigning to an alias writes its channel.
+	isAlias := varScope.Type.Kind == types.KindChan && varScope.SourceID != nil
+	if !isAlias && ctx.RejectTopLevel(varScope, name) {
+		return false
+	}
+	return true
+}
+
 func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 	target := parser.AssignmentName(ctx.AST)
 	name := target.String()
@@ -1918,39 +2001,7 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return
 	}
-
-	// The declaration of a struct variable below the top level has the error.
-	if varScope.IsField() && varScope.Kind == symbol.KindVariable &&
-		varScope.Parent != varScope.Root() {
-		return
-	}
-	if target.Tail != "" && varScope.Kind != symbol.KindChannel &&
-		(!varScope.IsField() || varScope.Root() != ctx.Scope.Root()) {
-		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
-			ctx.AST, "cannot assign to module member '%s'", name,
-		))
-		return
-	}
-	if varScope.IsField() && varScope.Type.Kind != types.KindChan {
-		if ctx.RejectTopLevel(varScope, name) {
-			return
-		}
-		ctx.Diagnostics.Add(codes.StructValue.Atf(
-			ctx.AST, "cannot assign to '%s': a value field can only be read", name,
-		))
-		return
-	}
-
-	if varScope.Kind == symbol.KindLoopVariable {
-		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
-			ctx.AST, "cannot assign to loop variable '%s'", name,
-		))
-		return
-	}
-
-	// Assigning to an alias writes its channel.
-	isAlias := varScope.Type.Kind == types.KindChan && varScope.SourceID != nil
-	if !isAlias && ctx.RejectTopLevel(varScope, name) {
+	if !checkTarget(ctx, varScope, target) {
 		return
 	}
 
@@ -1969,7 +2020,9 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 			analyzeExprReadReassignment(ctx, varScope)
 			return
 		}
-		analyzeChannelAssignment(ctx, varScope)
+		if atypes.CheckChannel(ctx, varScope) && atypes.CheckWritable(ctx, varScope) {
+			analyzeChannelWrite(ctx, varScope, target, ctx.AST.Expression())
+		}
 		return
 	}
 

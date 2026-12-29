@@ -308,7 +308,7 @@ statement
     | breakStatement
     | continueStatement
     | returnStatement
-    | expression
+    | expression (ARROW identifier)?  // With an arrow, a write to a channel
     ;
 
 variableDeclaration

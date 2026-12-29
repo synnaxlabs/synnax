@@ -146,13 +146,13 @@ in each place that a channel name works, with these escapes:
 | `\n`   | New line        |
 | `\r`   | Carriage return |
 
-In a function body, write to a channel with `=`. A function can also take a channel as
+In a function body, write to a channel with `->`. A function can also take a channel as
 an input of type `chan T`:
 
 ```arc channels="tank_pt, press_vlv_cmd" bodies="regulate"
 func regulate(valve chan u8, limit f64) {p f64} {
     if p > limit {
-        valve = 0
+        0 -> valve
     }
 }
 

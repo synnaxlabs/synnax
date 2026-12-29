@@ -12,6 +12,7 @@ package lsp
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -502,13 +503,18 @@ func (s *Server) getCompletionItems(
 		}
 	}
 	nesting := detectCursorNesting(doc, pos, cfg)
+	if nesting == nestingFunction && afterArrow(doc.Content, pos, cfg) {
+		completionCtx = contextWriteTarget
+	}
 	items := keywordCompletions(allowedCategories(completionCtx, nesting), prefix)
 	if completionCtx == ContextTypeAnnotation {
 		return append(items, structTypeCompletions(doc, prefix, pos)...)
 	}
 	return append(
 		items,
-		symbolCompletions(ctx, doc, root, prefix, pos, nesting, cfg)...,
+		symbolCompletions(
+			ctx, doc, root, prefix, pos, nesting, completionCtx, cfg,
+		)...,
 	)
 }
 
@@ -519,8 +525,10 @@ func symbolCompletions(
 	prefix string,
 	pos protocol.Position,
 	nesting nestingKind,
+	completionCtx CompletionContext,
 	cfg parser.Config,
 ) []protocol.CompletionItem {
+	writes := completionCtx == contextWriteTarget
 	// A flow expression can call a WASM function, so only a func body filters.
 	var execFilter symbol.ExecContext
 	if nesting == nestingFunction {
@@ -536,9 +544,12 @@ func symbolCompletions(
 	}
 	if qualified {
 		if items, ok := structFieldCompletions(
-			ctx, doc, moduleName, memberPrefix, replace,
+			ctx, doc, moduleName, memberPrefix, replace, writes,
 		); ok {
 			return items
+		}
+		if writes {
+			return nil
 		}
 		if items, ok := copyMemberCompletions(
 			ctx, doc, moduleName, memberPrefix, replace,
@@ -555,6 +566,9 @@ func symbolCompletions(
 	}
 	if searchScope == nil {
 		return nil
+	}
+	if writes {
+		return writeTargetCompletions(ctx, searchScope, prefix)
 	}
 	items := scopeCompletions(ctx, doc, searchScope, prefix, execFilter, cfg)
 	return appendModuleMemberCompletions(
@@ -789,6 +803,50 @@ func scopeCompletions(
 	return items
 }
 
+// writeTargetCompletions returns the names at scope that a write in a func body can
+// take
+// as its target: a channel, a name that holds one, and a struct with a channel field.
+func writeTargetCompletions(
+	ctx context.Context,
+	scope *symbol.Symbol,
+	prefix string,
+) []protocol.CompletionItem {
+	symbols, err := scope.Search(ctx, prefix)
+	if err != nil {
+		return nil
+	}
+	var items []protocol.CompletionItem
+	for _, sym := range symbols {
+		if !holdsWritable(sym) {
+			continue
+		}
+		item := symbolCompletionItem(sym)
+		if sym.Kind == symbol.KindChannel {
+			insertChannelText(&item, scope)
+		}
+		items = append(items, item)
+	}
+	return items
+}
+
+// holdsWritable reports whether sym is or holds a channel that a program can write, or
+// a struct with a field that does.
+func holdsWritable(sym *symbol.Symbol) bool {
+	if sym.HoldsStruct() {
+		return slices.ContainsFunc(sym.Struct.Type.Inputs, func(p types.Param) bool {
+			return isWritable(p.Type)
+		})
+	}
+	// A variable with a channel type and no source holds an expression.
+	return isWritable(sym.Type) &&
+		(sym.Kind != symbol.KindVariable || sym.SourceID != nil)
+}
+
+func isWritable(t types.Type) bool {
+	return t.Kind == types.KindChan &&
+		types.ChanDirectionWrite.CheckCompatibility(t.ChanDirection) == nil
+}
+
 // insertChannelText makes item, whose label is the path of a channel, insert the text
 // that names the channel at scope.
 func insertChannelText(item *protocol.CompletionItem, scope *symbol.Symbol) {
@@ -811,6 +869,8 @@ func qualifiedMemberItem(
 
 func getAllowedCategories(ctx CompletionContext) completionCategory {
 	switch ctx {
+	case contextWriteTarget:
+		return 0
 	case ContextTypeAnnotation:
 		return categoryType
 	case ContextExpression:

@@ -1095,6 +1095,42 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 			)
 		})
 
+		Context("Channel write", func() {
+			DescribeTable("Should give the value and the target of a write",
+				func(source, value, target string) {
+					stmt := mustParseStatement(source)
+					expr, id, ok := parser.ChannelWrite(stmt)
+					Expect(ok).To(BeTrue())
+					Expect(expr.GetText()).To(Equal(value))
+					Expect(parser.IdentifierName(id).String()).To(Equal(target))
+				},
+				Entry("a name", "x + 1 -> out", "x+1", "out"),
+				Entry("a quoted name", "x -> 'rig.tank 1'", "x", "rig.tank 1"),
+				Entry("a dotted name", "x -> t.vlv", "x", "t.vlv"),
+				Entry("a negative value", "-1 -> out", "-1", "out"),
+				Entry("a call", "f(x) -> out", "f(x)", "out"),
+				Entry("a target on the next line", "x\n-> out", "x", "out"),
+			)
+
+			DescribeTable("Should give no write for another statement",
+				func(source string) {
+					_, _, ok := parser.ChannelWrite(mustParseStatement(source))
+					Expect(ok).To(BeFalse())
+				},
+				Entry("an assignment", "x = 1"),
+				Entry("an expression", "f(x)"),
+			)
+
+			DescribeTable("Should reject", func(source, message string) {
+				_, diag := parser.ParseBlock("{\n" + source + "\n}")
+				Expect(diag.String()).To(ContainSubstring(message))
+			},
+				Entry("a chain", "x -> a -> b", "'->'"),
+				Entry("a call as the target", "x -> f()", "'('"),
+				Entry("a transition", "x => a", "'=>'"),
+			)
+		})
+
 		Context("Control Flow", func() {
 			It("Should parse if statement", func() {
 				stmt := mustParseStatement(`if x > 10 {

@@ -98,6 +98,13 @@ func f() {
 }
 x -> f()
 `, []ir.TimeGroup{group(1, 2)}),
+		Entry("two writes with an arrow in a body", `
+func f() {
+    1 -> a
+    2 -> b
+}
+x -> f()
+`, []ir.TimeGroup{group(1, 2)}),
 		Entry("writes in descending order of key", `
 func f() {
     d = 3

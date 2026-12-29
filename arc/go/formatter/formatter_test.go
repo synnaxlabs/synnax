@@ -1240,6 +1240,11 @@ var _ = Describe("Formatter", func() {
 				Expect(formatter.Format(input)).To(Equal(expected))
 			},
 			Entry("a flow", "'Stand A.pt'->'b-1'\n", "'Stand A.pt' -> 'b-1'\n"),
+			Entry("a write in a function",
+				"func f(){\n'a-1'*2->'b-1' // open\n-1->t.vlv\n[1,2][0]->b\n}\n",
+				"func f() {\n    'a-1' * 2 -> 'b-1' // open\n    -1 -> t.vlv\n"+
+					"    [1, 2][0] -> b\n}\n",
+			),
 			Entry("an assignment",
 				"func f(){\n'b-1'='a-1'*2\n}\n",
 				"func f() {\n    'b-1' = 'a-1' * 2\n}\n",

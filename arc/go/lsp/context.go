@@ -32,6 +32,9 @@ const (
 	// contextImportPath marks positions where the cursor sits in the module-name slot
 	// of an `import` statement. Only module names should be suggested there.
 	contextImportPath
+	// contextWriteTarget marks the slot after the `->` of a func body, which takes the
+	// channel that the statement writes.
+	contextWriteTarget
 	// ContextNone marks positions where the editor should not surface any completions,
 	// such as the same line as the opening brace of a func, sequence, or stage body.
 	// Completions resume once the cursor moves to the next line.
@@ -748,6 +751,26 @@ func detectNesting(tokens []antlr.Token) nestingKind {
 		return nestingTopLevel
 	}
 	return stack[len(stack)-1].kind
+}
+
+// afterArrow reports whether the cursor sits in the slot after a `->`, with or without
+// a
+// partial name.
+func afterArrow(content string, pos protocol.Position, cfg parser.Config) bool {
+	tokens := getTokensBeforeCursor(tokenizeContent(content, cfg), pos)
+	i := len(tokens) - 1
+	// A partial name ends at the cursor. A complete one has a gap after it.
+	if i >= 0 && tokens[i].GetTokenType() == parser.ArcLexerDOT {
+		i--
+	}
+	if i >= 0 && tokens[i].GetTokenType() == parser.ArcLexerIDENTIFIER &&
+		tokenRange(tokens[len(tokens)-1]).End == pos {
+		i--
+		for i >= 1 && tokens[i].GetTokenType() == parser.ArcLexerDOT {
+			i -= 2
+		}
+	}
+	return i >= 0 && tokens[i].GetTokenType() == parser.ArcLexerARROW
 }
 
 func isArrow(t antlr.Token) bool {

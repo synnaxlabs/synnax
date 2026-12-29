@@ -42,6 +42,9 @@ func compile(ctx context.Context[parser.IStatementContext]) (diverged bool, err 
 	if retStmt := ctx.AST.ReturnStatement(); retStmt != nil {
 		return true, compileReturnStatement(ctx.Child(retStmt))
 	}
+	if expr, target, ok := parser.ChannelWrite(ctx.AST); ok {
+		return false, compileArrowWrite(ctx, expr, target)
+	}
 	if expr := ctx.AST.Expression(); expr != nil {
 		err = compileExpressionStatement(ctx.Child(expr))
 		return false, err

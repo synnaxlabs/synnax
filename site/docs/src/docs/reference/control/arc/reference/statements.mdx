@@ -126,9 +126,9 @@ function that has no unnamed output. For the rule on all paths, see
 
 ## Assignment
 
-`name = value` sets a variable or a parameter, or writes a channel. `name[i] = value`
-sets one sample of a series. The value must have the type of the target. A name that
-does not exist fails with `undefined symbol: name`.
+`name = value` sets a variable or a parameter. `name[i] = value` sets one sample of a
+series. The value must have the type of the target. A name that does not exist fails
+with `undefined symbol: name`.
 
 ### Compound assignment
 
@@ -157,3 +157,28 @@ func next_power_of_two(n i64) i64 {
     return v
 }
 ```
+
+<Divider.Divider x />
+
+## Channel writes
+
+`value -> channel` writes one value to a channel each time the function reaches the
+line. The value converts to the type and the unit of the channel.
+
+```arc channels="tank_pt, press_vlv_cmd" bodies="press"
+func press(limit f64) {
+    if tank_pt < limit {
+        1 -> press_vlv_cmd
+    } else {
+        0 -> press_vlv_cmd
+    }
+}
+```
+
+The target is a channel name, a path in quotes, a `chan` parameter, a `chan` field of a
+struct, or a variable that names a channel. `channel = value` is the same write.
+
+In a function, `->` takes one value and one channel. It does not make a flow: a chain
+such as `a -> b -> c`, a call as the target, and `=>` are parse errors. To set a
+variable, use `=`. `1 -> count` on a variable fails with
+`cannot write to 'count' with '->': it is not a channel`.

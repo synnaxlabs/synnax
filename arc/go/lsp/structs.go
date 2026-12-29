@@ -103,11 +103,14 @@ func structSource(decl *symbol.Symbol) string {
 }
 
 // structFieldCompletions returns the fields of the struct that holder names, if any.
+// When
+// writes is true, it returns only the fields that hold a channel that can be written.
 func structFieldCompletions(
 	ctx context.Context,
 	doc *document,
 	holder, prefix string,
 	replace protocol.Range,
+	writes bool,
 ) ([]protocol.CompletionItem, bool) {
 	scope := doc.findScopeAtPosition(replace.End)
 	if scope == nil {
@@ -122,7 +125,8 @@ func structFieldCompletions(
 	}
 	var items []protocol.CompletionItem
 	for _, field := range sym.Struct.Type.Inputs {
-		if !strings.HasPrefix(field.Name, prefix) {
+		if !strings.HasPrefix(field.Name, prefix) ||
+			(writes && !isWritable(field.Type)) {
 			continue
 		}
 		name := holder + "." + field.Name

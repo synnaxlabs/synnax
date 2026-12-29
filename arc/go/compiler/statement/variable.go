@@ -12,6 +12,7 @@ package statement
 import (
 	"slices"
 
+	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/compiler/context"
 	"github.com/synnaxlabs/arc/compiler/expression"
 	"github.com/synnaxlabs/arc/compiler/wasm"
@@ -450,19 +451,56 @@ func compileAssignment(
 		return compileIndexedAssignment(ctx, scope, indexOrSlice)
 	}
 
-	sym := *scope
-	varType := sym.Type
-
-	// A channel write pushes the key before the value, so the stack needs no temporary.
-	if sym.Kind == symbol.KindChannel || (varType.Kind == types.KindChan &&
-		(sym.Kind == symbol.KindVariable || sym.Kind == symbol.KindInput)) {
-		expression.EmitChannelKey(ctx, scope)
+	expr := ctx.AST.Expression()
+	if scope.Kind == symbol.KindChannel || (scope.Type.Kind == types.KindChan &&
+		(scope.Kind == symbol.KindVariable || scope.Kind == symbol.KindInput)) {
+		return compileChannelWrite(ctx, name, scope, expr)
 	}
+	if err = compileAssignedValue(ctx, name, scope, expr); err != nil {
+		return err
+	}
+	return emitAssignmentStore(ctx, name, scope)
+}
 
-	targetType := varType.UnwrapChan()
-	exprType, err := expression.Compile(
-		ctx.Child(ctx.AST.Expression()).WithHint(targetType),
-	)
+// compileArrowWrite compiles the statement `expr -> target`.
+func compileArrowWrite(
+	ctx context.Context[parser.IStatementContext],
+	expr parser.IExpressionContext,
+	target parser.IIdentifierContext,
+) error {
+	name := parser.IdentifierName(target)
+	scope, err := ctx.Scope.ResolveName(ctx, name)
+	if err != nil {
+		return err
+	}
+	return compileChannelWrite(ctx, name.String(), scope, expr)
+}
+
+// compileChannelWrite writes the value of expr to the channel that scope is or holds.
+func compileChannelWrite[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	name string,
+	scope *symbol.Symbol,
+	expr parser.IExpressionContext,
+) error {
+	// The key goes before the value, so the stack needs no temporary.
+	expression.EmitChannelKey(ctx, scope)
+	if err := compileAssignedValue(ctx, name, scope, expr); err != nil {
+		return err
+	}
+	ctx.Resolver.EmitChannelWrite(ctx.Writer, ctx.WriterID, scope.Type.Unwrap())
+	return nil
+}
+
+// compileAssignedValue pushes the value of expr, cast to the type that scope holds.
+func compileAssignedValue[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	name string,
+	scope *symbol.Symbol,
+	expr parser.IExpressionContext,
+) error {
+	targetType := scope.Type.UnwrapChan()
+	exprType, err := expression.Compile(ctx.Child(expr).WithHint(targetType))
 	if err != nil {
 		return errors.Wrapf(
 			err,
@@ -471,12 +509,9 @@ func compileAssignment(
 		)
 	}
 	if !types.Equal(targetType, exprType) {
-		if err = expression.EmitCast(ctx, exprType, targetType); err != nil {
-			return err
-		}
+		return expression.EmitCast(ctx, exprType, targetType)
 	}
-
-	return emitAssignmentStore(ctx, name, scope)
+	return nil
 }
 
 // emitAssignmentStore stores the value on top of the stack in the target of an
@@ -488,18 +523,8 @@ func emitAssignmentStore(
 ) error {
 	varType := scope.Type
 	switch scope.Kind {
-	case symbol.KindVariable:
-		if varType.Kind == types.KindChan {
-			ctx.Resolver.EmitChannelWrite(ctx.Writer, ctx.WriterID, varType.Unwrap())
-		} else {
-			ctx.Writer.WriteLocalSet(scope.ID)
-		}
-	case symbol.KindInput:
-		if varType.Kind == types.KindChan {
-			ctx.Resolver.EmitChannelWrite(ctx.Writer, ctx.WriterID, varType.Unwrap())
-		} else {
-			ctx.Writer.WriteLocalSet(scope.ID)
-		}
+	case symbol.KindVariable, symbol.KindInput:
+		ctx.Writer.WriteLocalSet(scope.ID)
 	case symbol.KindStatefulVariable:
 		// Stack: [value]
 		// Need: [varID, value]
@@ -515,17 +540,15 @@ func emitAssignmentStore(
 		} else {
 			ctx.Resolver.EmitStateStore(ctx.Writer, ctx.WriterID, varType.Unwrap())
 		}
-	case symbol.KindChannel:
-		ctx.Resolver.EmitChannelWrite(ctx.Writer, ctx.WriterID, varType.Unwrap())
 	case symbol.KindOutput:
 		// Named output - needs special handling for multi-output routing
 		if err := compileOutputAssignment(ctx, name, scope); err != nil {
 			return err
 		}
-	case symbol.KindFunction, symbol.KindBlock, symbol.KindSequence, symbol.KindStage,
-		symbol.KindConstant, symbol.KindLoop, symbol.KindLoopVariable,
-		symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient,
-		symbol.KindStruct:
+	case symbol.KindChannel, symbol.KindFunction, symbol.KindBlock,
+		symbol.KindSequence, symbol.KindStage, symbol.KindConstant, symbol.KindLoop,
+		symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
+		symbol.KindAmbient, symbol.KindStruct:
 		fallthrough
 	default:
 		return errors.Newf("cannot assign to %v '%s'", scope.Kind, name)
