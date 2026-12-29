@@ -42,7 +42,10 @@ func (c *Core) LinkThrough(
 	name string,
 ) (link.Key, *Proxy) {
 	GinkgoHelper()
-	p := &Proxy{target: to.address.String(), open: make(map[stdnet.Conn]struct{})}
+	p := &Proxy{
+		target: net.HostPort(to.address, 0),
+		open:   make(map[stdnet.Conn]struct{}),
+	}
 	l := MustSucceed(stdnet.Listen("tcp", "127.0.0.1:0"))
 	p.ended.Go(func() {
 		for {

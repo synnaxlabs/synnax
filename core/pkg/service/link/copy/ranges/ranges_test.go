@@ -728,7 +728,7 @@ var _ = Describe("Ranges", func() {
 			DeferCleanup(b.here.DB.Observe().OnChange(
 				func(_ context.Context, c gorp.Commit) {
 					for _, ch := range c.Changes {
-						if strings.Contains(string(ch.Record.Key), key) {
+						if strings.Contains(ch.Record.Key, key) {
 							saves.Add(1)
 							return
 						}
