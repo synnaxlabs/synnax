@@ -124,9 +124,9 @@ export class StartHolds {
   }
 
   /**
-   * Begins a call that sends the commands. A start or a stop replaces the earlier starts
-   * of its task at once. Any other command replaces only a start that waits, and only
-   * when it is written, since the call can still refuse it.
+   * Begins a call that sends the commands. A start or a stop replaces the earlier
+   * starts of its task at once. Any other command replaces only a start that waits, and
+   * only when it is written, since the call can still refuse it.
    * @param timeout - Ends a hold when it is shorter than 5 seconds.
    */
   begin(commands: CallCommand[], rackOf: RackOf, timeout?: TimeSpan): StartCall {
