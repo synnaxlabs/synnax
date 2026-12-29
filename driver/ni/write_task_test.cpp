@@ -532,12 +532,11 @@ TEST(WriteTaskConfigTest, testNoDevice) {
     EXPECT_NE(p.error().message().find("must name a device"), std::string::npos);
 }
 
-/// @brief expects a task of two outputs that share their shared channel, "cmd" or
-/// "state", to fail validation at the second output.
+/// @brief expects a task of two outputs, on one port of two devices, that share their
+/// shared channel, "cmd" or "state", to fail validation at the second output.
 void expect_refuses_shared_channel(const std::string &shared) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    const auto dev = create_device(client, rack.key, "NI 9263");
     const auto create_channel = [&](const std::string &name) {
         return ASSERT_NIL_P(client->channels.create(
             make_unique_channel_name(name),
@@ -546,14 +545,14 @@ void expect_refuses_shared_channel(const std::string &shared) {
         ));
     };
     const auto shared_ch = create_channel(shared);
-    const auto output = [&](const int port) {
+    const auto output = [&](const std::string &alias) {
         const auto own = create_channel(shared == "cmd" ? "state" : "cmd");
         const auto &state = shared == "state" ? shared_ch : own;
         const auto &cmd = shared == "cmd" ? shared_ch : own;
         return ao_voltage_channel(
-            dev,
-            "voltage" + std::to_string(port),
-            port,
+            create_device(client, rack.key, "NI 9263", alias),
+            alias,
+            0,
             5,
             state.key,
             cmd.key
@@ -561,7 +560,7 @@ void expect_refuses_shared_channel(const std::string &shared) {
     };
     const x::json::json j{
         {"state_rate", 25},
-        {"channels", x::json::json::array({output(0), output(1)})}
+        {"channels", x::json::json::array({output("mod1"), output("mod2")})}
     };
     auto p = x::json::Parser(j);
     const WriteTaskConfig cfg(client, p, "ni_analog_write");
@@ -571,8 +570,8 @@ void expect_refuses_shared_channel(const std::string &shared) {
     EXPECT_EQ(errs[0]["path"], "channels.1." + shared + "_channel");
     EXPECT_EQ(
         errs[0]["message"],
-        "ao0 and ao1 both use channel " + shared_ch.name +
-            ". Give each its own channel, then deploy the task."
+        "mod1/ao0 and mod2/ao0 both use channel " + shared_ch.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
     );
 }
 
@@ -588,7 +587,7 @@ TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneStateChannel) {
     expect_refuses_shared_channel("state");
 }
 
-/// @brief it should name a digital output by its port and its line.
+/// @brief it should name a digital output by its device, its port, and its line.
 TEST(WriteTaskConfigTest, testNamesTheLinesOfDigitalOutputsOnOneChannel) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
@@ -618,8 +617,8 @@ TEST(WriteTaskConfigTest, testNamesTheLinesOfDigitalOutputsOnOneChannel) {
     ASSERT_EQ(errs.size(), 1) << errs.dump();
     EXPECT_EQ(
         errs[0]["message"],
-        "port0/line3 and port0/line4 both use channel " + cmd.name +
-            ". Give each its own channel, then deploy the task."
+        "dev1/port0/line3 and dev1/port0/line4 both use channel " + cmd.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
     );
 }
 

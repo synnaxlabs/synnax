@@ -10,7 +10,6 @@
 #pragma once
 
 #include <format>
-#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -79,26 +78,5 @@ using Inverses = std::unordered_map<synnax::channel::Key, x::curve::Inverse>;
         inverses.emplace(command.key, std::move(inverse));
     }
     return {std::move(inverses), x::errors::NIL};
-}
-
-/// @brief refuses a channel that two outputs of a task use.
-/// @param channels the client that retrieves the name of the channel.
-/// @param key the channel that both outputs use.
-/// @param first the name of the output that has the channel, such as its port.
-/// @param second the name of the output that the task refuses.
-/// @returns the message of the error, for the channel field of second.
-[[nodiscard]] inline std::string shared_channel_message(
-    const synnax::channel::Client &channels,
-    const synnax::channel::Key key,
-    const std::string &first,
-    const std::string &second
-) {
-    const auto [ch, err] = channels.retrieve(key);
-    return std::format(
-        "{} and {} both use {}. Give each its own channel, then deploy the task.",
-        first,
-        second,
-        err ? "one channel" : "channel " + ch.name
-    );
 }
 }

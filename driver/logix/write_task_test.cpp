@@ -202,7 +202,7 @@ TEST_F(LogixWriteTest, ConfigErrors) {
     EXPECT_EQ(
         this->config_error("channels.1.cmd_channel"),
         "Counts[3] and Counts[4] both use channel " + rate.name +
-            ". Give each its own channel, then deploy the task."
+            ". Give each its own channel, or switch one off, then deploy the task."
     );
     this->config["channels"][1]["cmd_channel"] = 0;
     EXPECT_EQ(

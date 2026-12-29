@@ -333,7 +333,7 @@ void expect_refuses_shared_channel(const std::string &field) {
     EXPECT_EQ(
         errs[0]["message"],
         "DAC0 and DAC1 both use channel " + shared.name +
-            ". Give each its own channel, then deploy the task."
+            ". Give each its own channel, or switch one off, then deploy the task."
     );
 }
 

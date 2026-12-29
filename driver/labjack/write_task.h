@@ -22,6 +22,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/spatial/types.gen.h"
 
+#include "driver/common/claims.h"
 #include "driver/common/output.h"
 #include "driver/common/write_task.h"
 #include "driver/errors/errors.h"
@@ -85,6 +86,7 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
     ):
         ::synnax::labjack::WriteConfig(::synnax::labjack::WriteConfig::parse(parser)) {
         std::unordered_map<synnax::channel::Key, synnax::channel::Key> state_to_cmd;
+        common::ChannelClaims states, cmds;
         for (size_t i = 0; i < this->channels.size(); i++) {
             auto ch = std::visit(
                 [](const auto &c) {
@@ -105,31 +107,18 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
             }
             const auto cmd = ch->cfg.cmd_channel;
             const auto state = ch->cfg.state_channel;
-            const auto port = ch->cfg.port;
-            if (const auto it = state_to_cmd.find(state); it != state_to_cmd.end()) {
-                parser.field_err(
-                    "channels." + std::to_string(i) + ".state_channel",
-                    common::shared_channel_message(
-                        client->channels,
-                        state,
-                        this->outputs.at(it->second)->cfg.port,
-                        port
-                    )
-                );
+            const auto path = "channels." + std::to_string(i);
+            const auto &port = ch->cfg.port;
+            if (!states.claim(
+                    client->channels,
+                    parser,
+                    path + ".state_channel",
+                    state,
+                    port
+                ) ||
+                !cmds.claim(client->channels, parser, path + ".cmd_channel", cmd, port))
                 continue;
-            }
-            if (!this->outputs.try_emplace(cmd, std::move(ch)).second) {
-                parser.field_err(
-                    "channels." + std::to_string(i) + ".cmd_channel",
-                    common::shared_channel_message(
-                        client->channels,
-                        cmd,
-                        this->outputs.at(cmd)->cfg.port,
-                        port
-                    )
-                );
-                continue;
-            }
+            this->outputs.emplace(cmd, std::move(ch));
             state_to_cmd[state] = cmd;
         }
         if (this->outputs.empty()) {

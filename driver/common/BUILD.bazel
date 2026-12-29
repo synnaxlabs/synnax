@@ -60,6 +60,7 @@ cc_library(
     srcs = ["tare.cpp"],
     hdrs = [
         "block.h",
+        "claims.h",
         "command_log.h",
         "common.h",
         "data_types.h",
@@ -134,6 +135,7 @@ cc_test(
     srcs = [
         "block_test.cpp",
         "command_log_test.cpp",
+        "claims_test.cpp",
         "common_test.cpp",
         "data_types_test.cpp",
         "input_test.cpp",

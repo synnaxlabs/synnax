@@ -1573,6 +1573,15 @@ TEST_F(TestReadTask, testDuplicateChannel) {
     auto p = x::json::Parser(cfg);
     const auto parsed = std::make_unique<ReadTaskConfig>(ctx->client, p);
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errs = p.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1) << errs.dump();
+    EXPECT_EQ(errs[0]["path"], "channels.1.channel");
+    EXPECT_EQ(
+        errs[0]["message"],
+        "NS=1;S=TestFloat and NS=1;S=TestDouble both use channel " +
+            this->float_channel.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
+    );
 }
 
 /// @brief it should sample one value per node when the config has no sampling.

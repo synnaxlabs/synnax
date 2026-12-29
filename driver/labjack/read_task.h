@@ -18,7 +18,6 @@
 #include <limits>
 #include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <utility>
 #include <variant>
@@ -33,6 +32,7 @@
 #include "x/cpp/loop/loop.h"
 
 #include "device/device.h"
+#include "driver/common/claims.h"
 #include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
@@ -437,22 +437,22 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         samples_per_chan(this->chan_samples_per_read()),
         channels(parser.map<std::unique_ptr<InputChan>>(
             "channels",
-            [&, keys = std::set<synnax::channel::Key>()](
-                x::json::Parser &ch_cfg
-            ) mutable -> std::pair<std::unique_ptr<InputChan>, bool> {
+            [&, claims = common::ChannelClaims()](x::json::Parser &ch_cfg) mutable
+                -> std::pair<std::unique_ptr<InputChan>, bool> {
                 auto ch = parse_input_chan(ch_cfg);
                 if (ch == nullptr) return {nullptr, false};
                 ch->input.settings = common::reading_settings(
                     ch_cfg.get_json(),
                     this->device.has_value() ? this->device->to_string() : ""
                 );
-                if (ch->enabled && !keys.insert(ch->synnax_key).second) {
-                    ch_cfg.field_err(
-                        "channel",
-                        "another channel in the task reads into it"
-                    );
+                if (ch->enabled && !claims.claim(
+                                       client->channels,
+                                       ch_cfg,
+                                       "channel",
+                                       ch->synnax_key,
+                                       ch->port
+                                   ))
                     return {nullptr, false};
-                }
                 return {std::move(ch), ch->enabled};
             }
         )),

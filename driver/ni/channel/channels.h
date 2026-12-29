@@ -10,12 +10,14 @@
 #pragma once
 
 #include <algorithm>
+#include <concepts>
 #include <format>
 #include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -1336,6 +1338,28 @@ auto visit_leaf(const F &f, const U &u) {
     );
 }
 
+/// @returns the place of a channel on the device at dev_loc, such as "Dev1/ai0" or
+/// "Dev1/port0/line1".
+template<typename U>
+std::string location(const std::string &dev_loc, const U &channel) {
+    return visit_leaf(
+        [&](const auto &cfg) {
+            using Leaf = std::decay_t<decltype(cfg)>;
+            if constexpr (requires { cfg.line; })
+                return std::format("{}/port{}/line{}", dev_loc, cfg.port, cfg.line);
+            else if constexpr (std::derived_from<Leaf, ::synnax::ni::BaseAIChannel>)
+                return std::format("{}/ai{}", dev_loc, cfg.port);
+            else if constexpr (std::derived_from<Leaf, ::synnax::ni::BaseCIChannel>)
+                return std::format("{}/ctr{}", dev_loc, cfg.port);
+            else if constexpr (std::derived_from<Leaf, ::synnax::ni::BaseAOChannel>)
+                return std::format("{}/ao{}", dev_loc, cfg.port);
+            else
+                return dev_loc + "/temperature sensor";
+        },
+        channel
+    );
+}
+
 /// @brief an input channel: the parsed wire configuration plus the runtime
 /// state the task binds before applying it to the hardware.
 struct Input {
@@ -1356,6 +1380,12 @@ struct Input {
     InputUnion channel;
     /// @brief what the owning task does with the readings. The task sets its channel.
     common::Input input;
+
+    /// @returns the place of the channel, such as "Dev1/ai0". The task binds the device
+    /// first.
+    [[nodiscard]] std::string location() const {
+        return channel::location(this->dev_loc, this->channel);
+    }
 
     [[nodiscard]] x::errors::Error
     apply(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle task_handle) const {
@@ -1411,6 +1441,12 @@ struct Output {
     /// task.
     std::optional<x::curve::Inverse> inverse;
 
+    /// @returns the place of the channel, such as "Dev1/ao0". The task binds the device
+    /// first.
+    [[nodiscard]] std::string location() const {
+        return channel::location(this->dev_loc, this->channel);
+    }
+
     void bind_remote_info(const synnax::channel::Channel &c, const std::string &loc) {
         this->state_ch = c;
         this->dev_loc = loc;
@@ -1443,19 +1479,6 @@ struct Output {
                     return cfg.range;
                 else
                     return {};
-            },
-            this->channel
-        );
-    }
-
-    /// @returns the place of the output on its device, such as "ao0" or "port0/line1".
-    [[nodiscard]] std::string location() const {
-        return visit_leaf(
-            [](const auto &cfg) {
-                if constexpr (requires { cfg.line; })
-                    return std::format("port{}/line{}", cfg.port, cfg.line);
-                else
-                    return std::format("ao{}", cfg.port);
             },
             this->channel
         );

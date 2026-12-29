@@ -369,7 +369,13 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsTwoEntriesOnOneChannel) {
     const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.1.channel");
-    EXPECT_EQ(errors[0]["message"], "another channel in the task reads into it");
+    const std::string module = " on module " + this->saved_slave.name;
+    EXPECT_EQ(
+        errors[0]["message"],
+        "0x6000:01" + module + " and 0x6000:02" + module + " both use channel " +
+            data_ch.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
+    );
 }
 
 /// @brief it should reject a read channel with no Synnax channel set.

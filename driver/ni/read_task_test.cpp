@@ -1887,7 +1887,12 @@ TEST(ReadTaskConfigTest, testRejectsChannelOnTwoPorts) {
     const auto errors = p.error_json()["errors"];
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.1.channel");
-    EXPECT_EQ(errors[0]["message"], "another channel in the task reads into it");
+    const auto ch = ASSERT_NIL_P(client->channels.retrieve(key));
+    EXPECT_EQ(
+        errors[0]["message"],
+        "dev1/ai0 and dev1/ai1 both use channel " + ch.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
+    );
 
     j["channels"][1]["disabled"] = true;
     auto disabled = x::json::Parser(j);

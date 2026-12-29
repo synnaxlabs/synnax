@@ -15,7 +15,6 @@
 #include <map>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -29,6 +28,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/thread/rt/rt.h"
 
+#include "driver/common/claims.h"
 #include "driver/common/common.h"
 #include "driver/common/output.h"
 #include "driver/common/write_task.h"
@@ -74,8 +74,7 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         const std::string &task_type
     ):
         ::synnax::ni::WriteConfig(::synnax::ni::WriteConfig::parse(cfg)) {
-        // The location of the output that writes to each state channel.
-        std::unordered_map<synnax::channel::Key, std::string> states;
+        std::vector<std::unique_ptr<channel::Output>> commanded;
         cfg.iter("channels", [&](x::json::Parser &ch_cfg) {
             auto ch = channel::parse_output(ch_cfg, task_type);
             if (ch == nullptr || !ch->enabled) return;
@@ -83,49 +82,38 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
                 this->generators.push_back(std::move(ch));
                 return;
             }
-            const auto location = ch->location();
-            const auto [state, unused] = states.try_emplace(ch->state_ch_key, location);
-            if (!unused) {
-                ch_cfg.field_err(
-                    "state_channel",
-                    common::shared_channel_message(
-                        client->channels,
-                        state->first,
-                        state->second,
-                        location
-                    )
-                );
-                return;
-            }
-            const auto key = ch->cmd_ch_key;
-            if (!this->channels.try_emplace(key, std::move(ch)).second)
-                ch_cfg.field_err(
-                    "cmd_channel",
-                    common::shared_channel_message(
-                        client->channels,
-                        key,
-                        this->channels.at(key)->location(),
-                        location
-                    )
-                );
+            commanded.push_back(std::move(ch));
         });
-        if (channels.empty() && generators.empty()) {
+        if (commanded.empty() && generators.empty()) {
             cfg.field_err("channels", "task must have at least one enabled channel");
             return;
         }
         std::vector<std::optional<::synnax::ni::device::Key>> dev_keys;
-        dev_keys.reserve(this->generators.size() + this->channels.size());
+        dev_keys.reserve(this->generators.size() + commanded.size());
         for (const auto &generator: this->generators)
             dev_keys.push_back(generator->dev_key);
-        for (const auto &[_, ch]: this->channels)
+        for (const auto &ch: commanded)
             dev_keys.push_back(ch->dev_key);
         const auto aliases = retrieve_aliases(client, cfg, dev_keys);
         if (aliases.empty()) return;
         std::size_t alias_index = 0;
         for (const auto &generator: this->generators)
             generator->dev_loc = aliases[alias_index++];
-        for (const auto &[_, ch]: this->channels)
+        common::ChannelClaims states, cmds;
+        for (auto &ch: commanded) {
             ch->dev_loc = aliases[alias_index++];
+            const auto name = ch->location();
+            const auto cmd = ch->cmd_ch_key;
+            if (states.claim(
+                    client->channels,
+                    cfg,
+                    ch->path + ".state_channel",
+                    ch->state_ch_key,
+                    name
+                ) &&
+                cmds.claim(client->channels, cfg, ch->path + ".cmd_channel", cmd, name))
+                this->channels.emplace(cmd, std::move(ch));
+        }
         if (channels.empty()) return;
 
         std::vector<synnax::channel::Key> keys;

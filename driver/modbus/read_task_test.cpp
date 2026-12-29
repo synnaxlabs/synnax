@@ -1100,7 +1100,11 @@ TEST_F(ModbusReadTest, testDuplicateChannelRejected) {
     const auto errors = p.error_json()["errors"];
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.1.channel");
-    EXPECT_EQ(errors[0]["message"], "another channel in the task reads into it");
+    EXPECT_EQ(
+        errors[0]["message"],
+        "coil 0 and coil 1 both use channel " + ch.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
+    );
 }
 
 /// @brief it should reject a register data type the Driver cannot decode.

@@ -1162,7 +1162,7 @@ TEST_F(TestWriteTask, testDuplicateCommandChannel) {
         errs[0]["message"],
         "Pump (NS=1;S=TestBoolean) and NS=1;S=TestUInt16 both use channel " +
             this->bool_cmd_channel.name +
-            ". Give each its own channel, then deploy the task."
+            ". Give each its own channel, or switch one off, then deploy the task."
     );
 }
 
