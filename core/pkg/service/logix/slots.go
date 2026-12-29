@@ -61,6 +61,7 @@ func slot(
 		Name:     cmp.Or(ch.Name, channel.EscapeName(tag)+suffix),
 		DataType: telem.DataType(ch.DataType),
 		Accepts:  append(config.DigitalTypes(), telem.BooleanT),
+		Converts: true,
 		Disabled: ch.Disabled,
 	}, nil
 }

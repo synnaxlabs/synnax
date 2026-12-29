@@ -36,9 +36,14 @@ type Slot struct {
 	// Position is Path with the position of each list entry in place of its key, as the
 	// path of a validation error has it.
 	Position []string
-	// Accepts holds the data types that a channel of the slot may have. A deploy sets
-	// the data type of a channel with another one to DataType.
+	// Accepts holds the data types that a channel of the slot may have. A deploy sets a
+	// channel with another type to DataType when both are numbers, and refuses any
+	// other channel.
 	Accepts []telem.DataType
+	// Converts is whether a channel of any number type works in the slot, because the
+	// Driver converts its samples. A deploy then keeps a virtual channel of a number
+	// type that Accepts lacks, and still sets a stored one to DataType.
+	Converts bool
 	// Channel is the key in the slot, or zero when it holds none yet.
 	Channel channel.Key
 	// Virtual is whether a channel made for the slot streams its samples and stores

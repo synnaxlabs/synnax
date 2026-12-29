@@ -122,6 +122,7 @@ func (r slotSlaves) slot(
 		Name:     name,
 		DataType: lo.FromPtr(e.dataType),
 		Accepts:  e.dataTypes,
+		Converts: true,
 		Disabled: e.disabled,
 	}
 	// A deploy makes nothing for a disabled entry, so its slave can be missing.
@@ -198,6 +199,8 @@ func (s *Service) readSlots(
 			return nil, err
 		}
 		slot.Exclusive = true
+		// The Driver refuses a calibrated channel that is no float.
+		slot.Converts = !v.Calibrated || v.Scale != nil
 		slots = append(slots, slot)
 		if v.Raw != nil {
 			slots = append(slots, slot.Raw(v.Raw.Channel))

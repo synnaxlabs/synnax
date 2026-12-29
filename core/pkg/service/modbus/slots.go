@@ -61,6 +61,7 @@ func slot(
 		Name:     cmp.Or(name, channel.EscapeName(srv.Name)+"_"+loc.name()),
 		DataType: loc.newDataType(),
 		Accepts:  loc.channelTypes(),
+		Converts: loc.form != stringForm,
 		Disabled: disabled,
 	}
 }

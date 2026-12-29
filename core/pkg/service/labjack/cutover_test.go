@@ -295,15 +295,17 @@ var _ = Describe("Cutover", func() {
 					}},
 					"DI": map[string]any{"channels": map[string]any{
 						"DIO1": bit[0], "DIO9": bit[1], "DIO10": float[3],
+						"DIO11": boolean[0],
 					}},
 					"AO": map[string]any{"channels": map[string]any{
 						"DAC0": pair(float[1], float[2]),
+						"DAC1": pair(boolean[2], boolean[3]),
 					}},
 					"DO": map[string]any{"channels": map[string]any{
 						"DIO3": pair(bit[2], bit[3]),
-						"DIO4": pair(boolean[0], boolean[1]),
 						"DIO5": pair(gone[0], bit[1]),
 						"DIO6": pair(bit[2], gone[1]),
+						"DIO7": pair(boolean[0], boolean[1]),
 					}},
 				},
 			})
@@ -363,8 +365,7 @@ var _ = Describe("Cutover", func() {
 			})
 		}
 		// write upgrades a write task with chs, and returns the command and the state
-		// of
-		// each output.
+		// of each output.
 		write := func(
 			ctx SpecContext,
 			chs ...labjackv3.WriteChannel,
@@ -508,11 +509,16 @@ var _ = Describe("Cutover", func() {
 				To(Equal([][2]channel.Key{{float[1], float[2]}, {bit[2], bit[3]}}))
 		})
 
-		It("Should give a digital output a boolean command and state", func(
+		It("Should give boolean channels to a digital output only", func(
 			ctx SpecContext,
 		) {
-			Expect(write(ctx, out("DIO4", 0, 0))).
-				To(Equal([][2]channel.Key{{boolean[0], boolean[1]}}))
+			Expect(write(ctx, out("DIO7", 0, 0), out("DAC1", 0, 0))).
+				To(Equal([][2]channel.Key{{boolean[0], boolean[1]}, {0, 0}}))
+		})
+
+		It("Should give no boolean channel to an input", func(ctx SpecContext) {
+			Expect(read(ctx, serial, in("DIO11", 0, false))).
+				To(Equal([]channel.Key{0}))
 		})
 
 		It("Should give no state without the command", func(ctx SpecContext) {

@@ -93,6 +93,7 @@ func (d slotDevices) slot(
 		Name:     name,
 		DataType: e.dataType,
 		Accepts:  e.dataTypes,
+		Converts: true,
 		Disabled: e.disabled,
 	}
 	// A deploy makes nothing for a disabled entry, so its device can be missing.

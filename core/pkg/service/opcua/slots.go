@@ -74,6 +74,7 @@ func slot(
 		Name:     cmp.Or(ch.Name, name),
 		DataType: dataType,
 		Accepts:  nodeTypes(ch.DataType, scaled),
+		Converts: config.IsNumber(ch.DataType),
 		Disabled: ch.Disabled,
 	}
 	if ch.Name == "" && ch.NodeName == "" {
