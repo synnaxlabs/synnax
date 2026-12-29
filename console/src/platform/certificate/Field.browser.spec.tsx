@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { certificate, type rack, type Synnax as Client } from "@synnaxlabs/client";
+import { certificate, type rack, type Synnax, task } from "@synnaxlabs/client";
 import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -138,7 +138,7 @@ interface RenderedField {
 }
 
 interface RenderOptions {
-  as?: Client;
+  as?: Synnax;
   mode?: Form.Mode;
   rack?: rack.Key;
   allowNone?: boolean;
@@ -406,6 +406,21 @@ describe("Certificate.Field", () => {
     expect(screen.queryByText("New certificate")).toBeNull();
   });
 
+  it("offers no file browser to a user who can update only tasks", async () => {
+    const creator = await createTestClientWithGrants(client, {
+      retrieve: [certificate.TYPE_RESOURCE_ID, task.TYPE_RESOURCE_ID],
+      create: [certificate.TYPE_RESOURCE_ID],
+      update: [task.TYPE_RESOURCE_ID],
+    });
+    await awaitGranted(creator, certificate.TYPE_RESOURCE_ID);
+    const files = await createFileRack(client);
+    await renderField("", { as: creator, rack: files.rack.key });
+    await openCreate();
+    fireEvent.click(await screen.findByText("File on Driver"));
+    expect(await screen.findByLabelText(/^Certificate file/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Browse" })).toBeNull();
+  });
+
   it("opens the create dialog with the default name and focuses the certificate", async () => {
     const { defaultName } = await renderField();
     await openCreate();
@@ -666,7 +681,7 @@ describe("Certificate.Field", () => {
     const { defaultName, onChange } = await renderField("", { rack: files.rack.key });
     await openCreate();
     fireEvent.click(await screen.findByText("File on Driver"));
-    fireEvent.click(screen.getByRole("button", { name: "Browse" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Browse" }));
     fireEvent.doubleClick(await screen.findByText("/"));
     fireEvent.doubleClick(await screen.findByText("client.crt"));
     await screen.findByText(new RegExp(`^${stored.details.subject} · Expires `));

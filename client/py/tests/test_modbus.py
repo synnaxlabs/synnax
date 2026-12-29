@@ -19,6 +19,7 @@ from freighter import Middleware, UnaryClient
 from freighter.transport import RQ, RS
 from tests.channel import create_stored
 from tests.json_value import arr, obj
+from tests.parse import assert_parsed
 from tests.task_targets import TaskTargets
 from tests.user import create_user_client
 from x import net
@@ -206,10 +207,11 @@ class TestModbusReadTask:
             },
         ],
     )
-    def test_parse_modbus_read_task(self, test_data: dict[str, object]) -> None:
+    def test_parse_modbus_read_task(self, test_data: dict[str, Any]) -> None:
         """Test that ReadConfig can parse various channel configurations."""
         input_data = test_data["data"]
-        sy.modbus.ReadConfig.model_validate(input_data)
+        config = sy.modbus.ReadConfig.model_validate(input_data)
+        assert_parsed(config, input_data["channels"])
 
     @pytest.mark.parametrize("task", [sy.modbus.ReadTask(), sy.modbus.WriteTask()])
     def test_write_bindings_requires_server(
@@ -393,7 +395,10 @@ class TestModbusReadTask:
             ],
         )
         created_task = task_targets.create(task, "test-modbus-read-task")
-        sy.modbus.ReadTask(created_task)
+        retrieved = sy.modbus.ReadTask(client.tasks.retrieve(created_task.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
 
 @pytest.mark.modbus
@@ -483,10 +488,11 @@ class TestModbusWriteTask:
             },
         ],
     )
-    def test_parse_modbus_write_task(self, test_data: dict[str, object]) -> None:
+    def test_parse_modbus_write_task(self, test_data: dict[str, Any]) -> None:
         """Test that WriteConfig can parse various channel configurations."""
         input_data = test_data["data"]
-        sy.modbus.WriteConfig.model_validate(input_data)
+        config = sy.modbus.WriteConfig.model_validate(input_data)
+        assert_parsed(config, input_data["channels"])
 
     def test_write_task_disabled_channels(self) -> None:
         """Test that disabled channels are handled correctly."""
@@ -589,7 +595,10 @@ class TestModbusWriteTask:
             ],
         )
         created_task = task_targets.create(task, "test-modbus-write-task")
-        sy.modbus.WriteTask(created_task)
+        retrieved = sy.modbus.WriteTask(client.tasks.retrieve(created_task.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
     def test_write_task_serialization_round_trip(
         self,

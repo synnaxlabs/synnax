@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { icd } from "@synnaxlabs/client";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import type { FormatForm } from "@/platform/icd/Formats";
@@ -31,11 +31,11 @@ export interface RepliesFieldProps {
  * request.
  */
 export const RepliesField = ({ message, ctx }: RepliesFieldProps): ReactElement => {
-  const enclosing = PForm.useContext();
+  const enclosing = Form.useContext();
   const form = ctx ?? enclosing;
-  const path = PICD.formPath.messages[message].replies;
-  const replies = PForm.useFieldValue(path, { ctx, optional: true }) ?? [];
-  const messages = PForm.useFieldValue(PICD.formPath.messages, { ctx });
+  const path = ICD.formPath.messages[message].replies;
+  const replies = Form.useFieldValue(path, { ctx, optional: true }) ?? [];
+  const messages = Form.useFieldValue(ICD.formPath.messages, { ctx });
   return (
     <Input.Item label="Replies" padHelpText={false}>
       <Select.Simple<icd.MessageKey>

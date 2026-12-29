@@ -12,7 +12,7 @@ import { deep, patch, primitive } from "@synnaxlabs/x";
 
 import { useTypedByKeys } from "@/feature/ni/device/queries";
 import { fromTyped, type View } from "@/feature/ni/device/view";
-import type { Device as PlatformDevice } from "@/platform/device";
+import type { Device } from "@/platform/device";
 
 /** The key the channel of the built-in temperature sensor is stored under. */
 export const BUILTIN_TEMP_KEY = "boardTempSensor";
@@ -30,7 +30,7 @@ export interface ReadChannels {
  * channel per port or line. Zero is no channel.
  */
 export interface WriteChannels {
-  channels: Record<string, PlatformDevice.CommandStatePair>;
+  channels: Record<string, Device.CommandStatePair>;
 }
 
 interface ChannelsByKind {
@@ -113,7 +113,7 @@ const toPair = ({ command, state }: Pair) => ({
   state: orZero(state),
 });
 
-const fromPair = ({ command, state }: PlatformDevice.CommandStatePair) => ({
+const fromPair = ({ command, state }: Device.CommandStatePair) => ({
   command: orAbsent(command),
   state: orAbsent(state),
 });

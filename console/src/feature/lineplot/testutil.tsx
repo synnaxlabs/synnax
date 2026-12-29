@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot, type Synnax as Client } from "@synnaxlabs/client";
+import { lineplot, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
-import { LinePlot as PLinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { LinePlot, Panel } from "@synnaxlabs/pluto";
 import { aether, lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
-import { type bounds, id, TimeStamp } from "@synnaxlabs/x";
+import { type bounds, type box, deep, id, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
@@ -56,12 +56,64 @@ const leafStub = (type: string): aether.ComponentConstructor =>
     override schema = stubStateZ;
   };
 
+/** What the stubbed workers of a plot answer in place of a drawn canvas. */
+export interface WorkerAnswers {
+  /** The values of x1 that the plot reads for each span of the home view. */
+  x1Bounds?: bounds.Bounds;
+  /** Gives the box to store for a viewport. Defaults to the viewport. */
+  getHomeViewport?: (viewport: box.Box) => box.Box;
+  /** What the plot gives for a break action. With it, the plot has a closed break. */
+  breakChange?: pLineplot.BreaksChange;
+  /** The range that the strip of x1 reads as under the pointer. */
+  hoveredRange?: Omit<LinePlot.Range.MenuProps, "zoomed" | "onZoom">;
+}
+
+const plotMethodsZ = {
+  getXBounds: pLineplot.linePlotMethodsZ.getXBounds,
+  getHomeViewport: pLineplot.linePlotMethodsZ.getHomeViewport,
+  getBreakChange: pLineplot.linePlotMethodsZ.getBreakChange,
+};
+
+// linePlotStub stubs the worker of a plot.
+const linePlotStub = ({
+  x1Bounds,
+  getHomeViewport = (viewport) => viewport,
+  breakChange,
+}: WorkerAnswers = {}): aether.ComponentConstructor =>
+  class
+    extends aether.Composite<
+      typeof stubStateZ,
+      {},
+      aether.Component,
+      typeof plotMethodsZ
+    >
+    implements aether.HandlersFromSchema<typeof plotMethodsZ>
+  {
+    static readonly TYPE = "LinePlot";
+    override schema = stubStateZ;
+    override methods = plotMethodsZ;
+    override afterUpdate(): void {
+      const breaks = { open: 0, closed: 1 };
+      if (breakChange != null && !deep.equal(this.state.breaks, breaks))
+        this.setState((s) => ({ ...s, breaks }));
+    }
+    getXBounds(): Record<string, bounds.Bounds> {
+      return x1Bounds == null ? {} : { x1: x1Bounds };
+    }
+    getHomeViewport(viewport: box.Box): box.Box {
+      return getHomeViewport(viewport);
+    }
+    getBreakChange(): pLineplot.BreaksChange | null {
+      return breakChange ?? null;
+    }
+  };
+
 /**
  * Stubs the Aether workers of a plot, which draw on a canvas that a spec has no GPU
  * for, so the whole plot renders.
  */
 export const STUB_REGISTRY: aether.ComponentRegistry = {
-  LinePlot: compositeStub("LinePlot"),
+  LinePlot: linePlotStub(),
   XAxis: compositeStub("XAxis"),
   YAxis: compositeStub("YAxis"),
   line: leafStub("line"),
@@ -72,42 +124,17 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   ...POINTER_REGISTRY,
 };
 
-const xBoundsMethodsZ = { getXBounds: pLineplot.linePlotMethodsZ.getXBounds };
-
-/** What the stubbed workers of a plot answer in place of a drawn canvas. */
-export interface WorkerAnswers {
-  /** The values of x1 that the plot reads for each span of the home view. */
-  x1Bounds?: bounds.Bounds;
-  /** The range that the strip of x1 reads as under the pointer. */
-  hoveredRange?: Omit<PLinePlot.Range.MenuProps, "zoomed" | "onZoom">;
-}
-
 /**
  * Stubs the Aether workers of a plot as STUB_REGISTRY does, with workers that give
  * answers. A spec has no canvas to lay out the axes or to hit test the pointer, so a
  * menu that reads the time of a selection, or the range under the pointer, reads these.
  */
 export const createStubRegistry = ({
-  x1Bounds,
   hoveredRange,
+  ...plot
 }: WorkerAnswers): aether.ComponentRegistry => ({
   ...STUB_REGISTRY,
-  LinePlot: class
-    extends aether.Composite<
-      typeof stubStateZ,
-      {},
-      aether.Component,
-      typeof xBoundsMethodsZ
-    >
-    implements aether.HandlersFromSchema<typeof xBoundsMethodsZ>
-  {
-    static readonly TYPE = "LinePlot";
-    override schema = stubStateZ;
-    override methods = xBoundsMethodsZ;
-    getXBounds(): Record<string, bounds.Bounds> {
-      return x1Bounds == null ? {} : { x1: x1Bounds };
-    }
-  },
+  LinePlot: linePlotStub(plot),
   "range-provider": class extends aether.Leaf<typeof stubStateZ> {
     static readonly TYPE = "range-provider";
     override schema = stubStateZ;
@@ -130,7 +157,7 @@ const loadLinePlot = async (
   key: string,
 ): Promise<void> => {
   const Bootstrap = (): ReactElement => {
-    PLinePlot.useEnsure({ key });
+    LinePlot.useEnsure({ key });
     return <div data-testid="loaded" />;
   };
   let utils!: ReturnType<typeof render>;
@@ -161,7 +188,7 @@ export interface RenderLinePlotOptions {
   linePlot?: Partial<lineplot.New>;
   preloadedState?: (key: string) => ConsolePreloadedState;
   /** The client the component renders against; defaults to the root client. */
-  as?: Client;
+  as?: Synnax;
   /** Extra Aether components, for a component that needs the worker. */
   additionalRegistry?: aether.ComponentRegistry;
   /** The fixed time the component reads as now; defaults to the real clock. */
@@ -246,14 +273,14 @@ export const renderLinePlot = async (
   let result!: ReturnType<typeof render>;
   await act(async () => {
     result = render(
-      <PlutoPanel.Scope.Provider value={panelKey}>
-        <PlutoPanel.TabScope.Provider value={tabKey}>
+      <Panel.Scope.Provider value={panelKey}>
+        <Panel.TabScope.Provider value={tabKey}>
           <ClockProvider value={clock}>
             <Component />
           </ClockProvider>
           <Modals.Stack />
-        </PlutoPanel.TabScope.Provider>
-      </PlutoPanel.Scope.Provider>,
+        </Panel.TabScope.Provider>
+      </Panel.Scope.Provider>,
       { wrapper: Wrapper },
     );
   });

@@ -60,6 +60,7 @@ const (
 	FlagStopOnStdinClose             = "stop-on-stdin-close"
 	FlagSecretsKey                   = "secrets-key"
 	FlagSecretsKeyFile               = "secrets-key-file"
+	FlagResetSecretsKey              = "reset-secrets-key"
 	FlagSecretsDir                   = "secrets-dir"
 	FlagNoUpdateBackup               = "no-update-backup"
 	FlagCheckReads                   = "check-reads"
@@ -118,9 +119,9 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().String(
 		FlagPassword,
 		"",
-		"Password for the admin user. Without it, a new Core writes a random "+
-			"password to "+RootPasswordFilename+" in the data directory, or prints "+
-			"it to standard error with --mem",
+		"Password for the admin user, with 15 to 256 characters. Without it, a "+
+			"new Core writes a random password to "+RootPasswordFilename+" in the "+
+			"data directory, or prints it to standard error with --mem",
 	)
 	cmd.Flags().Bool(
 		cert.FlagAutoCert,
@@ -232,6 +233,11 @@ func AddFlags(cmd *cobra.Command) {
 		FlagSecretsKeyFile,
 		"",
 		"File that holds the base64 key that encrypts stored secrets. Defaults to secrets.key in the data directory",
+	)
+	cmd.Flags().Bool(
+		FlagResetSecretsKey,
+		false,
+		"Start with the given secrets key when it cannot decrypt the stored secrets and passwords, for a lost key. Clears the value of each stored secret and the password of each user, then sets the root password from the start settings, or generates one when they have none",
 	)
 	cmd.Flags().String(
 		FlagSecretsDir,

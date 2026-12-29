@@ -267,6 +267,7 @@ func validateType[T, N antlr.ParserRuleContext](
 			return
 		}
 	}
+	checkSeriesLengths(ctx)
 }
 
 // checkOperand checks next, the operand item of the opName operation, against first,
@@ -575,26 +576,23 @@ func checkUnaryOperand(
 	ctx context.Context[parser.IUnaryExpressionContext],
 	operandType basetypes.Type,
 ) {
-	if ctx.AST.MINUS() != nil &&
-		!types.Numeric(ctx.Constraints, operandType, ctx.AST) {
-		ctx.Diagnostics.Add(
-			codes.InvalidOperand.Atf(
+	switch {
+	case ctx.AST.MINUS() != nil:
+		if !types.Numeric(ctx.Constraints, operandType, ctx.AST) {
+			ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
 				ctx.AST,
 				"operator - not supported for type %s",
 				operandType,
-			),
-		)
-		return
-	}
-	if ctx.AST.MINUS() == nil && ctx.AST.NOT() != nil &&
-		!types.Bool(ctx.Constraints, operandType, ctx.AST) {
-		ctx.Diagnostics.Add(
-			codes.InvalidOperand.Atf(
+			))
+		}
+	case ctx.AST.NOT() != nil:
+		if !types.Bool(ctx.Constraints, operandType, ctx.AST) {
+			ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
 				ctx.AST,
 				"operator 'not' requires boolean operand, received %s",
 				operandType,
-			),
-		)
+			))
+		}
 	}
 }
 

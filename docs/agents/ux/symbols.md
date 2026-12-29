@@ -96,8 +96,8 @@
   fitting, a valve, or a pump does not read its line's contents, so its 10% tint stays
   on an empty line and on a line with no data.
 - A line keeps the color its user picked in every state: with no flow, empty, stale, or
-  with no data. A missing reading or a deleted channel clears the tint and the marks. A
-  badge at the middle of the line says why: stale, unknown, or "Deleted channel".
+  with no data. A missing reading or a deleted channel clears the tint and the marks,
+  and the badge of its pipe says why ("Why data is lost").
 - The nominal rate defaults to 100. A negative rate reverses motion. Bands move at 66
   px/s at nominal and follow the square root of the fraction of nominal. Motion stops
   below 5% and caps at 150%. Ease changes over 250 ms. Data sends more packets at a
@@ -237,9 +237,50 @@
   moves only the dragged item of each symbol. No form has a position or a direction
   field for one item.
 - Items grow away from the body, so a long name or a live number never covers it.
-- The stale and unknown badges sit on the top right corner of the body. They take no
-  room, so a badge that comes or goes moves nothing, and a click on one goes to the
-  symbol.
+- The stale and unknown badges sit beside the name, 4 px away, on the side away from the
+  symbol: before the name, or after it when the name is on the right of the symbol. When
+  another item is there, they take the free end of the name. They follow the name when a
+  person moves it. They take no room, so a badge that comes or goes moves nothing. Their
+  ground is solid, and a click on one goes to the symbol.
+- A name inside the drawing, as in an instrument bubble, has no room beside it, so its
+  badges sit at the right of the body, or on a side with no item.
+- A symbol that shows no name shows no badge when a named symbol of the schematic shows
+  the same problem of the same channel. Otherwise its badge sits at the right of the
+  body, or on a side with no item.
+- Rejected places for the badges: the top right corner of the body, where a badge covers
+  the drawing, and under or to the right of the symbol, where it covers the names of the
+  symbols nearby.
+
+## Why data is lost
+
+- A badge says that data is lost, and the reason says why and what to do. The hover
+  panel of a symbol starts with it: the task, calculation, or Driver that failed, its
+  message and description, and for a calculated channel, the channel that it is made
+  from.
+- A small warning button with the number of causes sits under the toolbar, in line with
+  its right edge. It stays when the toolbar fades out. It is gone when nothing is wrong
+  and while a person edits.
+- Its list is a popover. It opens while the pointer is on the button, and a click holds
+  it open until Escape or a click elsewhere.
+- A line of the list names one cause and the number of symbols it touches. One failed
+  task is one line, and so is one lost Driver. A click on a line opens what to fix.
+- Pointing at a line fades every symbol that its cause does not touch.
+- A channel that has sent nothing counts as lost one second after a symbol or a line
+  starts to read it, so a first sample on its way shows no badge.
+- A pipe that lost data shows one badge, however many lines and tees make it: stale,
+  unknown, or "Deleted channel". It sits in the middle of the longest straight stretch
+  of the lines that lost data, on a solid ground, and its hover panel gives the reason.
+  Where no stretch is 60 px long, it shows none when a symbol at the end of a line has a
+  problem.
+- A pipe runs on through a tee, a part on the line, and a meter, a check valve, or a
+  regulator where two lines meet. It ends at every other symbol, because a wrong join
+  hides a loss, and a missed join only draws one more badge. A line that a person still
+  draws changes no pipe. The list of causes counts a pipe as one symbol.
+- Rejected for pipes: a badge on each line, which puts three around a tee, a see-through
+  badge, and no badge on a pipe with a lost symbol on it, which leaves most lost pipes
+  without one.
+- Rejected: a fixed box at the top of the schematic, which hides what is under it, the
+  count inside the toolbar, a list that is always open, and the icon with no count.
 
 ## Who has control
 
@@ -276,6 +317,16 @@
 - A control cell of a table follows these rules. Its icon keeps its room beside the
   control, and the same room on the other side, so the control stays still in the middle
   of the cell. A cell has no **Control icon** switch, and a table has no legend.
+
+## Presses while a command is pending
+
+- A press on a valve, a switch, or a table's Switch sends the other command only when
+  the state agrees with the newest command. If they differ, it opens the menu of the two
+  commands and sends nothing.
+- The newest command is the value just sent from here, until its command channel reports
+  it, another takes control, or 5 seconds pass. After that, it is the value that the
+  command channel reports.
+- A sent value never shows as the state.
 
 ## Control cells of a table
 
@@ -331,19 +382,38 @@
 - The side connection points of a readout stay level with its number, with a strip or
   without one, so a strip never bends a line. The bottom point sits under the strip.
 - Redline bands show in a 1.5rem strip under the box, and the box's bottom corners turn
-  square. Each band's range is its color at 22%. A fill runs from the low end to the
-  value, in the color of the band it is in, or gray l9 below the first band. A value in
-  a band fills at least 4% of the strip. The number and the box never take a band's
-  color. A flashing band dims the fill to 25% over the box for the second half of each
-  second, never the number, and every flashing readout dims on one shared clock. A stale
-  value does not flash. A stale fill stays in place, faded to 40% over the box.
+  square. Each band's range is its color at 22%. A 2.5 px pointer in gray l11 shows
+  where the value is, with a gap of gray l1 on each side. In good values the strip shows
+  nothing else. In a band that has a color and is not normal, the whole strip takes the
+  color of the band, and the good values stay visible at 60% of it. So a value under a
+  low limit is as easy to see as one over a high limit. More than 2% past an end of the
+  strip, an arrow takes the place of the pointer; the 2% keeps the noise of a sensor at
+  0 from flickering it. The number and the box never take a band's color. Rejected: a
+  fill that ends at the value, because a value far under a low limit then shows almost
+  no color; an arrow or a word at the corner; and the limits as numbers or thin lines.
+- The strip covers its limits, not the values from 0: it reaches past the first and last
+  limits by 35% of the range between them, or as far as one limit is from 0. A redline
+  with no low limit and no threshold under 0 still starts at 0. The lowest band under a
+  normal band is a low limit, so it holds every value under it, in the tint of a cell's
+  sparkline too.
+- On a smooth scale the zones blend, but the strip out of bounds takes the band's own
+  color.
+- The good values are those in a normal band or in no color: a band with no color, and
+  with no low limit, the values below the first band. So a green band that is not marked
+  normal turns the whole strip green, as v0.62 filled the whole box. Rejected: a fill up
+  to the value when no band is normal, because a low value in red then shows almost no
+  color.
+- A flashing band dims the strip to 25% over the box for the second half of each second,
+  never the pointer or the number, and every flashing readout dims on one shared clock.
+  A stale value does not flash: its strip and pointer stay in place, faded to 40% over
+  the box.
 - A table cell shows its bands the same way in a slim bar: 3 px tall with round ends, 4
   px above the bottom of the cell and 16 px in from each side, with gray l3 under the
-  zones. The cell keeps its height, and the number stays level with the number of a cell
-  with no bands until it would touch the bar. A sparkline ends above the bar. The cell
-  keeps the fill that a person picks. Rejected: a fill of the whole cell, because the
-  number is hard to read on it, and the strip of a readout, because many of them in one
-  table hide the values past a limit.
+  zones. The pointer stands out 2 px past both edges. The cell keeps its height, and the
+  number stays level with the number of a cell with no bands until it would touch the
+  bar. A sparkline ends above the bar. The cell keeps the fill that a person picks.
+  Rejected: a fill of the whole cell, because the number is hard to read on it, and the
+  strip of a readout, because many of them in one table hide the values past a limit.
 - In a table cell, the color of a name's entry fills the slim bar from end to end, and a
   stale value fades it to 40%. The name and the units stay level with a number until
   they would touch the bar. A visible sparkline hides the units, because the number then
@@ -355,9 +425,8 @@
   symbol and stays inside the cell, because the cell beside it is another value. A cell
   with a deleted channel says so and has no stale badge. Rejected: a staleness color,
   because it looks the same as a color that a person picks or a redline.
-- Each band has a Normal toggle, off by default. A band with a color that is not marked
-  normal marks its values as off nominal. A table has no toggle, because nothing there
-  reads it.
+- Each band has a Normal toggle, off by default, on a schematic and in a table. A band
+  with a color that is not marked normal marks its values as off nominal.
 - A symbol that names its state through an enumeration can show that state in a readout,
   such as Open or Closed: a valve, a pump, a switch, a contact, a light, or a custom
   symbol. A pump or compressor that reads a rate shows the rate. The readout is the box
@@ -391,7 +460,8 @@
 - Everything else fades, tanks included: to 25% over the canvas at a saturation of 0.45,
   over 160 ms. A fade keeps the hue, and never recolors, moves, or hides a part. A faded
   part stays solid, so no line shows through it.
-- Stale, missing, and deleted data never fades.
+- Stale, missing, and deleted data never fades, except while a person points at a line
+  in the list of causes ("Why data is lost").
 - A part brightens at once, and fades only after one second at rest.
 - A part under the pointer shows at full strength.
 - A pointer on a button previews its lens after 120 ms, then at once on the next button.
@@ -1049,8 +1119,14 @@
   snap is off. A control stays shown while its menu is open.
 - The canvas menu of the empty canvas has Zoom to fit, and Zoom to 100% in edit mode.
 - A drag on a line slides the part under the pointer and selects the line on release. A
-  click only selects. ⌥-drag on a line draws a branch, as ⌥-drag on a symbol pulls a
-  copy.
+  click selects the line and moves nothing. ⌥-drag on a line draws a branch, as ⌥-drag
+  on a symbol pulls a copy.
+- A click on a part or a corner of a line picks it, and its handle fills. The arrow keys
+  then move it in the steps that move a symbol: a part sideways, a corner in each
+  direction. A dragged part stays picked. A part that lines up with the part beside it
+  joins it, and the opposite key takes them apart. A part stops a stub from a connection
+  point. With no part picked, or with more than one item selected, the keys do not move
+  a line.
 - The press zone of a line is 18 screen px wide, the size of the tee grip, so near a
   junction the grip takes the press.
 - A click on a connection point selects its symbol. A drag on it draws a line, or moves

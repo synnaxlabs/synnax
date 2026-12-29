@@ -190,7 +190,10 @@ var _ = Describe("Session", func() {
 			Expect(del.RequestTranslator.Backward(
 				ctx,
 				&grpcauth.SessionDeleteRequest{Keys: []string{"bad"}},
-			)).Error().To(MatchError(errInvalidUUID))
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(errInvalidUUID)),
+			))
 		})
 	})
 })

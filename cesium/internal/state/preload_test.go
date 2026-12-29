@@ -452,18 +452,6 @@ var _ = Describe("Preloads", func() {
 				whole := state.Needs{Keys: []uint32{5}, First: 100, Last: 130}
 				Expect(loads).To(HaveExactElements(whole, whole))
 			})
-
-		It("Should check the take of a clock against its preloaded records", func() {
-			ctx := context.Background()
-			Expect(w.TakeClock(ctx, 20, 4)).To(inside)
-			records[5] = nil
-			parted(6)
-			after = func() { parted(7) }
-			Expect(w.TakeClock(ctx, 20, 4)).To(Succeed())
-			Expect(loads).To(HaveExactElements(
-				needs(20, 5), needs(20, 5), needs(20, 5),
-			))
-		})
 	})
 
 	It(

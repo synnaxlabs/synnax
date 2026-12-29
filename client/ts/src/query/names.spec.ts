@@ -174,6 +174,11 @@ const CREATES: Record<string, Create> = {
       opts,
     ),
   role: async (name, opts) => await client.access.roles.create({ name }, opts),
+  scale: async (name, opts) =>
+    await client.scales.create(
+      { name, curve: { type: "linear" }, project: proj },
+      opts,
+    ),
   schematic: async (name, opts) =>
     await client.schematics.create({ name, project: proj }, opts),
   secret: async (name, opts) =>

@@ -13,7 +13,7 @@ import {
   NotFoundError,
   panel,
   ranger,
-  type Synnax as Client,
+  type Synnax,
   view,
 } from "@synnaxlabs/client";
 import { createTestClient, rejectRequests } from "@synnaxlabs/client/testutil";
@@ -39,7 +39,12 @@ import { createTestLabel } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import { createPlannedTestRange, createTestRange } from "@/platform/range/testutil";
-import { createTabWrapper, openFilterProperty } from "@/platform/view/testutil";
+import {
+  createTabWrapper,
+  expectNarrowToolbar,
+  openFilterProperty,
+  openSortMenu,
+} from "@/platform/view/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import {
@@ -107,7 +112,7 @@ const createLaggingClock = (lag: TimeSpan): LaggingClock => {
 
 /** Renders the explorer in a tab. */
 const renderExplorer = async (
-  as: Client = client,
+  as: Synnax = client,
   { core, shown, width, clock }: RenderOptions = {},
 ): Promise<TestStore> => {
   const { wrapper, store } = await createTabWrapper({
@@ -1135,6 +1140,22 @@ describe("range/explorer/Explorer", () => {
     });
   });
 
+  describe("sort", () => {
+    it("should center the icons of the filter and the sort in a narrow pane", async () => {
+      await renderExplorer(client, { width: "270px" });
+      await expectNarrowToolbar();
+    });
+
+    it("should offer the three sorts of ranges", async () => {
+      await renderExplorer();
+      expect(await openSortMenu("Newest first")).toEqual([
+        "Newest first",
+        "Oldest first",
+        "Name",
+      ]);
+    });
+  });
+
   describe("stored view", () => {
     it("should save the sort and the layout to the view", async () => {
       const stored = await client.views.create({
@@ -1155,7 +1176,7 @@ describe("range/explorer/Explorer", () => {
 
   describe("permissions", () => {
     /** @returns a client whose subject may read views but not update them. */
-    const createReader = async (): Promise<Client> =>
+    const createReader = async (): Promise<Synnax> =>
       await createTestClientWithGrants(client, {
         retrieve: [
           ranger.TYPE_RESOURCE_ID,

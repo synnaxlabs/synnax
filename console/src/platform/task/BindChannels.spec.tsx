@@ -8,9 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Form } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Task } from "@/platform/task";
@@ -97,6 +99,34 @@ describe("BindChannels", () => {
     await waitFor(() => expect(channelOf(form, "a")).toBe(MAPPED[1]));
     act(() => form.current?.set(CHANNELS.a.port, 3));
     await waitFor(() => expect(channelOf(form, "a")).toBe(MAPPED[3]));
+  });
+
+  it("should let go of the raw channel of an entry that binds another channel", async () => {
+    interface RawEntry extends Entry {
+      raw?: { channel: number };
+    }
+    const entries = deep.path<{ config: { channels: RawEntry[] } }>().config.channels;
+    const { form } = await renderInTaskFormWithClient(
+      <Task.BindChannels<RawEntry> path={entries} resolve={resolveMapped} />,
+      {
+        client,
+        values: {
+          config: {
+            channels: [
+              { key: "a", port: 1, channel: MAPPED[1], raw: { channel: 5 } },
+              { key: "b", port: 3, channel: MAPPED[1], raw: { channel: 6 } },
+              { key: "c", port: 3, channel: MAPPED[1] },
+            ],
+          },
+        },
+      },
+    );
+    await waitFor(() => expect(channelOf(form, "b")).toBe(MAPPED[3]));
+    const rawOf = (key: string) =>
+      form.current?.get(entries[key].raw, { optional: true })?.value;
+    expect(rawOf("a")).toEqual({ channel: 5 });
+    expect(rawOf("b")).toEqual({ channel: 0 });
+    expect(rawOf("c")).toBeUndefined();
   });
 
   it("should unbind an entry moved to a port the device maps nothing for", async () => {
@@ -186,6 +216,33 @@ describe("BindChannels", () => {
       expect(command("a")).toEqual({ type: "channel", channel: MAPPED[1] }),
     );
     expect(command("b")).toEqual({ type: "none" });
+  });
+
+  it("should keep an edit that lands between its render and its write", async () => {
+    const Edit = (): null => {
+      const { set } = Form.useContext();
+      useEffect(() => set(CHANNELS.b.channel, 9), [set]);
+      return null;
+    };
+    const { form } = await renderInTaskFormWithClient(
+      <>
+        <Edit />
+        <Task.BindChannels<Entry> path={CHANNELS} resolve={resolveMapped} />
+      </>,
+      {
+        client,
+        values: {
+          config: {
+            channels: [
+              { key: "a", port: 1, channel: 0 },
+              { key: "b", port: 2, channel: 7 },
+            ],
+          },
+        },
+      },
+    );
+    await waitFor(() => expect(channelOf(form, "a")).toBe(MAPPED[1]));
+    expect(channelOf(form, "b")).toBe(9);
   });
 
   it("should leave a preview form alone", async () => {

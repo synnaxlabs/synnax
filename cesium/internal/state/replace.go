@@ -17,10 +17,16 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// progressionVersion is the format version of a sealed clock segment that holds its
-// stamps as progressions. Its pointers keep the offsets of raw stamps, so they end past
-// its length, and no rewrite takes it.
-const progressionVersion uint16 = 2
+const (
+	// progressionVersion is the format version of a sealed clock segment that holds its
+	// stamps as progressions. Its pointers keep the offsets of raw stamps, so they end
+	// past its length, and no rewrite takes it.
+	progressionVersion uint16 = 2
+	// packedVersion is the format version of a sealed segment that holds its samples in
+	// packed blocks. Its pointers keep the offsets of the raw samples, as those of
+	// version 2 do.
+	packedVersion uint16 = 5
+)
 
 // candidacy is what a rewrite of a segment does. The zero value is no candidate.
 type candidacy struct {
@@ -132,9 +138,9 @@ func (c *core) keep(r *log.Kept) error {
 	switch {
 	case s == nil || !s.dur.sealed:
 		return refuse("kept of segment %d, which is not sealed", r.Segment)
-	case s.key != s.vis.Clock || s.vis.Version == progressionVersion || s.vis.Kept:
+	case encoded(s.vis.Version) || s.vis.Kept:
 		return refuse(
-			"kept of segment %d, which is no raw clock segment without a Kept mark",
+			"kept of segment %d, which is no raw segment without a Kept mark",
 			r.Segment,
 		)
 	case s.vis.Part != 0:
@@ -148,11 +154,16 @@ func (c *core) keep(r *log.Kept) error {
 	return nil
 }
 
+// encoded reports whether a segment of version holds its samples encoded. Its pointers
+// keep the offsets of the raw samples.
+func encoded(version uint16) bool {
+	return version == progressionVersion || version == packedVersion
+}
+
 // offsetLimit returns the offset at or before which each pointer of a segment of
-// version ends. Only the offset type bounds the pointers of version 2, which keep the
-// offsets of raw stamps.
+// version ends. Only the offset type bounds the pointers of an encoded segment.
 func offsetLimit(version uint16, length uint32) uint32 {
-	if version == progressionVersion {
+	if encoded(version) {
 		return math.MaxUint32
 	}
 	return length
@@ -179,6 +190,7 @@ func (c *core) replace(r *log.Replace) error {
 	old.dur.pointers, old.dur.span = Pointers{}, noSpan()
 	ch := c.channels[s.key]
 	// A part may hold the record of the old segment.
+	ch.tag(old, 0)
 	ch.kill(Kill{Key: s.key, Segment: r.Old, Generation: c.generation})
 	// Published Channels share the views of the key, so the swap goes in new arrays.
 	ch.split()
@@ -299,8 +311,9 @@ func (c *core) sealCopy(s *segEntry, r *log.Replace, sealed Pointers) {
 // checkReplace returns an error that wraps ErrRefused when r breaks a rule: its old
 // segment is sealed, its new segment is a new one of the same key, clock, type, and
 // version, and its pointers copy those of the old segment. A new segment of version 2
-// may replace a raw clock segment with no Kept mark, and one of any version may replace
-// a version 0 segment.
+// may replace a raw clock segment with no Kept mark, one of version 5 a raw or packed
+// segment of a fixed-density type with no Kept mark, and one of any version a version 0
+// segment.
 func (c *core) checkReplace(r *log.Replace) error {
 	old, s := c.segments[r.Old], c.segments[r.New]
 	switch {
@@ -314,7 +327,7 @@ func (c *core) checkReplace(r *log.Replace) error {
 		)
 	case s.key != old.key || s.vis.Clock != old.vis.Clock ||
 		s.vis.DataType != old.vis.DataType ||
-		(s.vis.Version != old.vis.Version && s.vis.Version != progressionVersion &&
+		(s.vis.Version != old.vis.Version && !encoded(s.vis.Version) &&
 			old.vis.Version != 0):
 		return refuse(
 			"replace of segment %d by %d, which differs in key, clock, type, or "+
@@ -323,11 +336,18 @@ func (c *core) checkReplace(r *log.Replace) error {
 			r.New,
 		)
 	case s.vis.Version == progressionVersion &&
-		(old.key != old.vis.Clock || old.vis.Version == progressionVersion ||
-			old.vis.Kept):
+		(old.key != old.vis.Clock || encoded(old.vis.Version) || old.vis.Kept):
 		return refuse(
 			"replace of segment %d by the progressions of %d, which need a raw "+
 				"clock segment without a Kept mark",
+			r.Old,
+			r.New,
+		)
+	case s.vis.Version == packedVersion &&
+		(old.vis.Version == progressionVersion || old.vis.Kept || old.vis.variable()):
+		return refuse(
+			"replace of segment %d by the packed blocks of %d, which need a raw or "+
+				"packed segment of a fixed-density type without a Kept mark",
 			r.Old,
 			r.New,
 		)

@@ -187,6 +187,7 @@ class TestOPCReadTask:
 
     def test_create_and_retrieve_task(
         self,
+        client: sy.Synnax,
         task_targets: TaskTargets,
         opc_server: sy.opcua.server.Key,
     ) -> None:
@@ -206,7 +207,10 @@ class TestOPCReadTask:
             ],
         )
         createdTask = task_targets.create(task, "test-task")
-        sy.opcua.ReadTask(createdTask)
+        retrieved = sy.opcua.ReadTask(client.tasks.retrieve(createdTask.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
     def test_nan_fill_enabled_round_trip(
         self,
@@ -433,6 +437,7 @@ class TestOPCWriteTask:
 
     def test_create_and_retrieve_write_task(
         self,
+        client: sy.Synnax,
         task_targets: TaskTargets,
         opc_server: sy.opcua.server.Key,
     ) -> None:
@@ -450,7 +455,10 @@ class TestOPCWriteTask:
             ],
         )
         createdTask = task_targets.create(task, "test-write-task")
-        sy.opcua.WriteTask(createdTask)
+        retrieved = sy.opcua.WriteTask(client.tasks.retrieve(createdTask.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
     def test_write_task_disabled_channels(self, client: sy.Synnax) -> None:
         """Test that disabled channels are handled correctly."""

@@ -29,8 +29,9 @@
   "No matches". While the search has the focus, the first match is lit, and Enter picks
   the lit item. The arrow keys move into the items, and a key typed on an item goes on
   in the search. Esc closes the search, then the menu. Every menu is at least 32rem (192
-  px) wide, filtering or not. Keys typed into a field, such as the search of a picker,
-  never reach the filter.
+  px) wide, filtering or not, except the menu that asks which command to send, such as
+  Close or Open: it is as wide as its text, so it covers less of the schematic. Keys
+  typed into a field, such as the search of a picker, never reach the filter.
 - The filter also searches in submenus. Each word must be in the item or in the names of
   its submenus, in any order, so "copy link" finds Copy › Link. A match shows its icon,
   the submenu name with a caret, then its label. A submenu whose name matches shows
@@ -152,10 +153,15 @@
 - A device select shows the selected device's status as a badge at the end of the
   trigger, before the caret (`Status.ConnectionBadge`). The badge says "Connected" or
   "Disconnected" from the status `connected` flag, in the color of the status variant.
-  Its tooltip shows the message and the description. A word from the variant was
-  rejected, because one variant covers both states. The Core gives a device that no
-  Driver has reached the info status "Waiting for the Driver", so its badge is
-  "Disconnected" in the info color. Only a device with no status shows a gray "Unknown"
-  badge, with no tooltip. The disabled variant alone never means unknown: a Driver also
-  writes it. A select of a connectionless integration, such as UDP, shows no badge and
-  no status dot, because nothing checks whether the Driver reaches its devices.
+  Its tooltip shows the message and the description. A success status with no
+  description has no tooltip, because "Device connected" only repeats the badge. A word
+  from the variant was rejected, because one variant covers both states. The Core gives
+  a device that no Driver has reached the info status "Waiting for the Driver", so its
+  badge is "Disconnected" in the info color. A gray "Unknown" badge has two cases. A
+  device with no status shows it with no tooltip. While the Console cannot reach the
+  Core, every device shows it, with a tooltip that gives the last status, such as
+  `The Console cannot reach the Core. The last status was "Device connected".` The
+  disabled variant alone never means unknown: a Driver also writes it, so it too turns
+  to "Unknown" in an outage. A select of a connectionless integration, such as UDP,
+  shows no badge and no status dot, because nothing checks whether the Driver reaches
+  its devices.

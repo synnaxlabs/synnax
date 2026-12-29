@@ -133,6 +133,7 @@ var sharedTypes = set.New(
 	resource.TypeColor,
 	resource.TypeEnumeration,
 	resource.TypeICD,
+	resource.TypeScale,
 	resource.TypeSchematicSymbol,
 )
 

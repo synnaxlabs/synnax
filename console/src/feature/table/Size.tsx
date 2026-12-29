@@ -48,12 +48,10 @@ const SizeField = ({
 }: SizeFieldProps): ReactElement => {
   const shown = MultiEdit.common(items.map(({ size }) => Math.round(size)));
   const dragRef = useRef<{ from: number; items: Table.Sized[] } | null>(null);
-  const setAll = (size: number): void =>
-    onChange(items.map(({ key }) => ({ key, size })));
   const handleChange = (value: number): void => {
     const drag = dragRef.current;
     if (drag == null) {
-      setAll(value);
+      onChange(items.map(({ key }) => ({ key, size: value })));
       return;
     }
     const by = value - drag.from;

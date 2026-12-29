@@ -17,6 +17,7 @@ import (
 	"testing"
 	"uuid"
 
+	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	gomegaTypes "github.com/onsi/gomega/types"
@@ -39,6 +40,8 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -50,8 +53,7 @@ var (
 	svc *channel.Service
 )
 
-// errRollback is the error that rolls back the transactions of bodyFails and
-// laterHookFails.
+// errRollback is the error that a spec rolls back a transaction with.
 var errRollback = errors.New("rollback")
 
 // bodyFails rolls back a transaction from its body.
@@ -123,6 +125,33 @@ func openService(
 	return svc
 }
 
+// failingStorage returns a node whose time-series engine runs on a file system that can
+// fail, and that file system.
+func failingStorage(ctx context.Context) (testutil.Node, *FaultyFS) {
+	GinkgoHelper()
+	tsFS := WrapFaultyFS(xfs.NewMem())
+	store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+		Dirname:   "data",
+		Version:   "0.0.0",
+		KVFS:      vfs.NewMem(),
+		TSFS:      tsFS,
+		ClockKeys: clockKeys(specClock),
+	}))
+	StartRun(store.Run)
+	return testutil.NewNode(ctx, distribution.LayerConfig{Storage: store}), tsFS
+}
+
+// async runs f in the background. The returned channel receives its result, so a spec
+// fails, and does not hang, when f never returns.
+func async[T any](f func() T) <-chan T {
+	res := make(chan T, 1)
+	go func() {
+		defer GinkgoRecover()
+		res <- f()
+	}()
+	return res
+}
+
 // fixture is a channel service with the group service and the DB that it writes to.
 type fixture struct {
 	db     *gorp.DB
@@ -188,16 +217,6 @@ func (x fixture) rename(ctx context.Context, k channel.Key, name string) error {
 	})
 }
 
-func (x fixture) renameMany(
-	ctx context.Context,
-	keys []channel.Key,
-	names ...string,
-) error {
-	return x.write(ctx, func(w channel.Writer) error {
-		return w.RenameMany(ctx, keys, names, false)
-	})
-}
-
 func (x fixture) move(ctx context.Context, to *group.Key, keys ...channel.Key) error {
 	return x.write(ctx, func(w channel.Writer) error {
 		return w.SetGroup(ctx, to, keys...)
@@ -250,15 +269,26 @@ func (x fixture) folder(
 	return &g.Key
 }
 
+// retrieveChannel returns the channel that svc stores under k in snap.
+func retrieveChannel(
+	ctx context.Context,
+	svc *channel.Service,
+	snap gorp.Snapshot,
+	k channel.Key,
+) channel.Channel {
+	GinkgoHelper()
+	var ch channel.Channel
+	Expect(svc.NewRetrieve().
+		Where(channel.MatchKeys(k)).
+		Entry(&ch).
+		Exec(ctx, snap)).To(Succeed())
+	return ch
+}
+
 // stored returns the stored channel with key k.
 func (x fixture) stored(ctx context.Context, k channel.Key) channel.Channel {
 	GinkgoHelper()
-	var ch channel.Channel
-	Expect(x.svc.NewRetrieve().
-		Where(channel.MatchKeys(k)).
-		Entry(&ch).
-		Exec(ctx, x.db)).To(Succeed())
-	return ch
+	return retrieveChannel(ctx, x.svc, x.db, k)
 }
 
 // keysAt returns the keys of the channels that f matches in snap.
@@ -397,11 +427,7 @@ func storeName(
 	name string,
 ) {
 	GinkgoHelper()
-	var ch channel.Channel
-	Expect(svc.NewRetrieve().
-		Where(channel.MatchKeys(k)).
-		Entry(&ch).
-		Exec(ctx, db)).To(Succeed())
+	ch := retrieveChannel(ctx, svc, db, k)
 	ch.Name = name
 	Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
 		To(Succeed())

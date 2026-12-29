@@ -21,7 +21,7 @@ import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Store } from "@synnaxlabs/lyra/store";
 import { Text } from "@synnaxlabs/lyra/text";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import type { destructor, payload, record } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type ReactElement, useEffect, useId, useRef } from "react";
@@ -106,7 +106,7 @@ const ICD_ICON = <Icon.Library />;
  * the ICD.
  */
 const Uses = ({ icdKey }: UsesProps): ReactElement | null => {
-  const { data } = PICD.useResult({ key: icdKey, includeUses: true });
+  const { data } = ICD.useResult({ key: icdKey, includeUses: true });
   // Two fields can show one ICD, and its item in the settings list uses its key.
   const id = useId();
   if (data?.uses == null || data.uses.length === 0) return null;
@@ -167,7 +167,7 @@ export const MessageFormatField = ({
   preview = false,
   ...rest
 }: MessageFormatFieldProps): ReactElement => {
-  const icds = PICD.useList(
+  const icds = ICD.useList(
     within == null ? undefined : { query: { where: { key: { in: [within] } } } },
   );
   const forms = useFormats();

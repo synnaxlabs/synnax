@@ -81,17 +81,27 @@ var _ = Describe("Storage", func() {
 		It("Should save a pending drop with the delete's records, and clear it once "+
 			"the storage is gone", func(ctx SpecContext) {
 			svc := openService(ctx, node)
-			ch := createTyped(ctx, node.DB, svc, telem.Float64T)
-			writeSamples(ctx, node.Storage.TS, ch.Key())
+			chs := make([]channel.Channel, 2)
+			for i := range chs {
+				chs[i] = createTyped(ctx, node.DB, svc, telem.Float64T)
+				writeSamples(ctx, node.Storage.TS, chs[i].Key())
+			}
+			names := channeltestutil.Names(chs)
+			stored := ContainElements(liveKey(chs[0].Key()), liveKey(chs[1].Key()))
+			neither := Not(ContainElement(
+				SatisfyAny(liveKey(chs[0].Key()), liveKey(chs[1].Key())),
+			))
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				Expect(svc.NewWriter(tx).Delete(ctx, ch.Key(), false)).To(Succeed())
+				Expect(svc.NewWriter(tx).DeleteManyByNames(ctx, names, false)).
+					To(Succeed())
 				saved := pendingDrops(ctx, tx)
 				Expect(saved).To(HaveLen(1))
-				Expect(saved[0].Keys).To(ConsistOf(ch.Key()))
+				Expect(saved[0].Keys).To(ConsistOf(channel.KeysFromChannels(chs)))
+				Expect(node.Storage.TS.Keys()).To(stored)
 				return nil
 			})).To(Succeed())
 			Eventually(pendingDrops).WithArguments(ctx, node.DB).Should(BeEmpty())
-			Expect(node.Storage.TS.Keys()).ToNot(ContainElement(liveKey(ch.Key())))
+			Expect(node.Storage.TS.Keys()).To(neither)
 		})
 
 		It("Should save no pending drop when the delete's transaction does not commit",
@@ -104,8 +114,9 @@ var _ = Describe("Storage", func() {
 					Expect(svc.NewWriter(tx).Delete(ctx, ch.Key(), false)).To(Succeed())
 					return aborted
 				})).To(MatchError(aborted))
+				Consistently(node.Storage.TS.Keys).
+					Should(ContainElement(liveKey(ch.Key())))
 				Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
-				Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(ch.Key())))
 			})
 	})
 
@@ -295,22 +306,6 @@ var _ = Describe("Storage", func() {
 		})
 	})
 
-	// failingStorage returns a node whose time-series engine runs on a file system that
-	// can fail, and that file system.
-	failingStorage := func(ctx SpecContext) (testutil.Node, *FaultyFS) {
-		GinkgoHelper()
-		tsFS := WrapFaultyFS(xfs.NewMem())
-		store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:   "data",
-			Version:   "0.0.0",
-			KVFS:      vfs.NewMem(),
-			TSFS:      tsFS,
-			ClockKeys: clockKeys(specClock),
-		}))
-		StartRun(store.Run)
-		return testutil.NewNode(ctx, distribution.LayerConfig{Storage: store}), tsFS
-	}
-
 	It("Should keep a pending drop whose storage delete fails at open, raise one "+
 		"status for it at each start, and leave its keys out of the warning", func(
 		ctx SpecContext,
@@ -362,22 +357,33 @@ var _ = Describe("Storage", func() {
 			Expect(failedDrops(ctx, node.DB)).To(BeEmpty())
 		})
 
-	It("Should keep a pending drop whose storage delete fails at runtime, and raise "+
-		"its status", func(ctx SpecContext) {
+	It("Should keep a pending drop whose storage delete fails at runtime, raise its "+
+		"status, and finish a later commit", func(ctx SpecContext) {
 		node, tsFS := failingStorage(ctx)
 		svc := openService(ctx, node)
 		ch := createTyped(ctx, node.DB, svc, telem.Float64T)
 		writeSamples(ctx, node.Storage.TS, ch.Key())
+		// A Core always has readers of the commits, which order their delivery.
+		DeferCleanup(node.DB.Observe().OnChange(func(context.Context, gorp.Commit) {}))
 		tsFS.SetOptions(WithFailWriteAt())
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
-		})).To(Succeed())
+		Eventually(async(func() error {
+			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+			})
+		})).Should(Receive(BeNil()))
 		Eventually(failedDrops).WithArguments(ctx, node.DB).
-			Should(ConsistOf(HaveField(
-				"Description",
-				ContainSubstring(fmt.Sprintf("channels %d.", ch.Key())),
+			Should(ConsistOf(SatisfyAll(
+				HaveField("Variant", status.VariantError),
+				HaveField("Message", "Failed to delete the data of deleted channels"),
+				HaveField("Description", SatisfyAll(
+					ContainSubstring(fmt.Sprintf("channels %d.", ch.Key())),
+					ContainSubstring(ErrFault.Error()),
+				)),
 			)))
 		tsFS.SetOptions()
+		Eventually(async(func() channel.Channel {
+			return createTyped(ctx, node.DB, svc, telem.Float64T)
+		})).Should(Receive())
 		Expect(pendingDrops(ctx, node.DB)).To(HaveLen(1))
 		Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(ch.Key())))
 	})

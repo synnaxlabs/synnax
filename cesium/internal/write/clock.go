@@ -36,17 +36,17 @@ var errNoRecordedClocks = errors.New(
 	"a group needs a clock, and SetRecordedClocks was not called",
 )
 
-// logGroup is a group of an open on the pointer log layout.
-type logGroup struct {
-	w *logWriter
+// opening is a group of an open on the pointer log layout.
+type opening struct {
+	w *groupWriter
 	// cfg configures the state writer of w. Its Clock is zero until the open picks one.
 	cfg state.WriterConfig
 }
 
 // setClock makes key the clock that w writes, which the state picked when continuing is
 // true, and which is new otherwise.
-func (g *logGroup) setClock(key channel.Key, continuing bool) {
-	lk := &logKey{
+func (g *opening) setClock(key channel.Key, continuing bool) {
+	lk := &groupKey{
 		ch:     read.ClockChannel(key),
 		code:   telem.CodeOf(telem.TimestampT),
 		newDir: !continuing,
@@ -62,7 +62,7 @@ func (g *logGroup) setClock(key channel.Key, continuing bool) {
 }
 
 // dropClock takes back setClock.
-func (g *logGroup) dropClock() {
+func (g *opening) dropClock() {
 	delete(g.w.byKey, g.w.clock)
 	g.w.clock, g.w.keys = 0, g.w.keys[1:]
 	g.cfg.Clock, g.cfg.Continuing, g.cfg.Offers, g.cfg.Keys = 0, false, nil, g.cfg.Keys[1:]
@@ -70,7 +70,7 @@ func (g *logGroup) dropClock() {
 
 // checkGroups returns the error that the open of one of groups would return now. It
 // takes no claim.
-func checkGroups(ctx context.Context, e *store.Engine, groups []logGroup) error {
+func checkGroups(ctx context.Context, e *store.Engine, groups []opening) error {
 	for _, g := range groups {
 		if err := e.State.CheckOpen(ctx, g.cfg); err != nil {
 			return err
@@ -82,7 +82,7 @@ func checkGroups(ctx context.Context, e *store.Engine, groups []logGroup) error 
 // openGroup opens the state writer of groups[i]. When another writer takes the clock
 // that the group continues before it opens, it gives the group another clock and tries
 // again.
-func (ws *Writers) openGroup(ctx context.Context, groups []logGroup, i int) error {
+func (ws *Writers) openGroup(ctx context.Context, groups []opening, i int) error {
 	for {
 		err := groups[i].w.openState(ctx, groups[i].cfg)
 		if !errors.Is(err, state.ErrClockTaken) {
@@ -98,8 +98,8 @@ func (ws *Writers) openGroup(ctx context.Context, groups []logGroup, i int) erro
 // pickClocks gives each of groups with no clock the clock that it continues, or else a
 // new clock key. An unstored group continues no clock, since it takes no claim that
 // keeps other writers off the clock.
-func (ws *Writers) pickClocks(ctx context.Context, groups []logGroup) error {
-	var pick []*logGroup
+func (ws *Writers) pickClocks(ctx context.Context, groups []opening) error {
+	var pick []*opening
 	for i := range groups {
 		if groups[i].cfg.Clock == 0 {
 			pick = append(pick, &groups[i])
@@ -150,14 +150,14 @@ func (ws *Writers) pickClocks(ctx context.Context, groups []logGroup) error {
 func continuedClocks(
 	ctx context.Context,
 	e *store.Engine,
-	groups []logGroup,
-	pick []*logGroup,
+	groups []opening,
+	pick []*opening,
 ) ([]channel.Key, []state.Offer, error) {
 	keys := make([][]channel.Key, len(pick))
 	for i, g := range pick {
 		keys[i] = lo.Map(
 			g.w.keys,
-			func(lk *logKey, _ int) channel.Key { return lk.ch.Key },
+			func(lk *groupKey, _ int) channel.Key { return lk.ch.Key },
 		)
 	}
 	for {
@@ -230,7 +230,7 @@ func offerOf(e *store.Engine, key channel.Key) (state.Offer, bool) {
 // in an open of groups.
 func takenClocks(
 	e *store.Engine,
-	groups []logGroup,
+	groups []opening,
 	keys [][]channel.Key,
 	offers []state.Offer,
 ) []channel.Key {

@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 )
 
 // Point is a place where a task reads or writes a channel.
@@ -46,6 +47,18 @@ func DeviceID[K any](key *K, toID func(K) resource.ID) resource.ID {
 		return resource.ID{}
 	}
 	return toID(*key)
+}
+
+// InputPoints returns at for the channel of an input, and for the channel of raw when
+// the input saves its raw readings.
+func InputPoints(input channel.Key, raw *scale.RawReadings, at Point) []Point {
+	at.Channel = input
+	points := []Point{at}
+	if raw != nil {
+		at.Channel = raw.Channel
+		points = append(points, at)
+	}
+	return points
 }
 
 // CommandPoints returns at for the command channel and the state channel of an output.

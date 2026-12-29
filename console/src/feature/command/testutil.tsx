@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax as Client } from "@synnaxlabs/client";
+import type { Synnax } from "@synnaxlabs/client";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
@@ -26,7 +26,7 @@ const PLACEHOLDER = <>Type {COMMAND_PREFIX} to view commands</>;
 
 export interface RenderPaletteParams {
   commands?: Command.Command[];
-  client?: Client | null;
+  client?: Synnax | null;
   preloadedState?: ConsolePreloadedState;
   store?: TestStore;
   /** Receives every notification the rendered tree raises. */

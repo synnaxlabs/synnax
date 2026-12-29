@@ -13,6 +13,8 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -97,13 +99,8 @@ var _ = Describe("Codec", func() {
 		Expect(d).To(Equal(toEncode{1}))
 	})
 	It("Should add error info on encoding failure", func() {
-		Expect(json.Codec.Encode(make(chan int))).Error().To(MatchError(
-			SatisfyAll(
-				ContainSubstring("failed to encode value"),
-				ContainSubstring("kind=chan, type=chan int"),
-			),
-		),
-		)
+		Expect(json.Codec.Encode(make(chan int))).Error().
+			To(MatchError(ContainSubstring("failed to encode chan int")))
 	})
 	It("Should add error info with custom type", func() {
 		type custom struct {
@@ -111,14 +108,29 @@ var _ = Describe("Codec", func() {
 			Value int
 		}
 		Expect(json.Codec.Encode(custom{Chan: make(chan int)})).
-			Error().To(MatchError(SatisfyAll(
-			ContainSubstring("failed to encode value"),
-			ContainSubstring("kind=struct, type=json_test.custom"),
-		)))
+			Error().
+			To(MatchError(ContainSubstring("failed to encode json_test.custom")))
+	})
+	It("Should keep the value out of encoding errors", func() {
+		type credentials struct {
+			Password string
+			Limit    float64
+		}
+		value := credentials{Password: "fake-secret", Limit: math.NaN()}
+		noSecret := SatisfyAll(
+			MatchError(ContainSubstring("failed to encode json_test.credentials")),
+			WithTransform(
+				func(err error) string { return fmt.Sprintf("%+v", err) },
+				Not(ContainSubstring("fake-secret")),
+			),
+		)
+		Expect(json.Codec.Encode(value)).Error().To(noSecret)
+		Expect(json.Codec.Encode(&value)).Error().To(noSecret)
+		Expect(json.Codec.EncodeStream(&bytes.Buffer{}, value)).To(noSecret)
 	})
 	It("Should include a stack trace on encoding errors", func() {
 		_, err := json.Codec.Encode(make(chan int))
-		Expect(err).To(MatchError(ContainSubstring("failed to encode value")))
+		Expect(err).To(MatchError(ContainSubstring("failed to encode chan int")))
 		stack := errors.GetStackTrace(err)
 		Expect(stack.String()).ToNot(BeEmpty())
 		Expect(stack.String()).To(ContainSubstring(".go"))
@@ -359,13 +371,8 @@ var _ = Describe("NewCodec", func() {
 			Expect(d).To(Equal(toEncode{1}))
 		})
 		It("Should add error info on encoding failure", func() {
-			Expect(pretty.Encode(make(chan int))).Error().To(MatchError(
-				SatisfyAll(
-					ContainSubstring("failed to encode value"),
-					ContainSubstring("kind=chan, type=chan int"),
-				),
-			),
-			)
+			Expect(pretty.Encode(make(chan int))).Error().
+				To(MatchError(ContainSubstring("failed to encode chan int")))
 		})
 	})
 })

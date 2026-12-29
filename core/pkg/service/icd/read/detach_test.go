@@ -19,6 +19,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -186,7 +188,7 @@ var _ = Describe("Detach", func() {
 	})
 })
 
-var _ = Describe("CheckBound", func() {
+var _ = Describe("CheckStart", func() {
 	var (
 		ic       icd.ICD
 		resolver read.Resolver
@@ -230,7 +232,7 @@ var _ = Describe("CheckBound", func() {
 
 	DescribeTable("Should pass reads that a task can start with",
 		func(ctx SpecContext, rs func() []read.Read) {
-			Expect(resolver.CheckBound(ctx, db, rs())).To(Succeed())
+			Expect(resolver.CheckStart(ctx, db, rs())).To(Succeed())
 		},
 		Entry("each message binds a field", func() []read.Read {
 			return reads(bound(ic.Messages[0]))
@@ -248,7 +250,7 @@ var _ = Describe("CheckBound", func() {
 	DescribeTable("Should return an error at the path of the first message that binds "+
 		"no fields, which names the message",
 		func(ctx SpecContext, m func() icd.Message, expected string) {
-			Expect(resolver.CheckBound(ctx, db, reads(
+			Expect(resolver.CheckStart(ctx, db, reads(
 				bound(ic.Messages[0]),
 				icd.ReadMessage{Message: m().Key},
 				icd.ReadMessage{Message: ic.Messages[0].Key},
@@ -263,4 +265,49 @@ var _ = Describe("CheckBound", func() {
 			return ic.Messages[1]
 		}, `message "Empty" has no fields`),
 	)
+
+	Describe("A field read through a scale", func() {
+		var oven icd.Message
+		BeforeEach(func(ctx SpecContext) {
+			oven = message("Oven", "temp")
+			oven.Payload = icd.Payload{Variant: icd.JSONPayload{
+				Fields: []icd.JSONField{{Variant: icd.FloatJSONField{
+					JSONBaseField: icd.JSONBaseField{
+						Key: uuid.New(), Name: "temp", Scale: 1, Units: "V",
+					},
+				}}},
+			}}
+			ic = icd.ICD{
+				Key: uuid.New(), Name: "Oven", Messages: []icd.Message{oven},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Create(ctx, &ic)
+			})).To(Succeed())
+		})
+		check := func(ctx context.Context, unit string) error {
+			GinkgoHelper()
+			key := MustSucceed(scaletestutil.Create(ctx, db, scales, unit))
+			rm := bound(oven)
+			rm.Bindings[0].Field = oven.Payload.FieldBases()[0].Key
+			rm.Bindings[0].Scale = &key
+			return resolver.CheckStart(ctx, db, reads(rm))
+		}
+
+		It("Should pass when the scale takes the unit of the field", func(
+			ctx SpecContext,
+		) {
+			Expect(check(ctx, "V")).To(Succeed())
+		})
+
+		It("Should return an error that names the field when the scale takes another",
+			func(ctx SpecContext) {
+				Expect(check(ctx, "K")).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(HavePrefix(
+						`field temp of message "Oven" is in V, but its scale`,
+					)),
+				))
+			},
+		)
+	})
 })
