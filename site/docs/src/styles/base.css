@@ -31,7 +31,6 @@ html {
 
     /* Muted text. The gray step it starts from is too faint for text on a light page. */
     --site-muted-color: #686868;
-
     --pluto-schematic-element-stroke-width: 2px;
     --pluto-height-large: 5.75rem;
     --pluto-height-medium: 5rem;
