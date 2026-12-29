@@ -25,7 +25,16 @@ import {
 } from "@synnaxlabs/client/testutil";
 import type { net } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { assert, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { CoreLink } from "@/platform/core-link";
 import {
@@ -76,6 +85,28 @@ const withoutName = async (client: Synnax): Promise<Synnax> => {
   return client;
 };
 
+/**
+ * Makes a client whose Core gives no status of a link, with a clock that stops when it
+ * waits for one.
+ */
+const withoutStatus = (): Synnax => {
+  const client = createTestClient();
+  const watch = client.links.watch.bind(client.links);
+  vi.spyOn(client.links, "watch").mockImplementation((query) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const live = watch(query);
+    vi.spyOn(live, "retrieve").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(live, "onChange").mockReturnValue(() => {});
+    return live;
+  });
+  return client;
+};
+
+/** Waits until {@link withoutStatus} stops the clock. The steps before are real. */
+const waitForFakeTimers = async (): Promise<void> => {
+  await vi.waitUntil(() => vi.isFakeTimers(), { timeout: 10_000 });
+};
+
 const pair = async (
   overrides: Partial<CoreLink.PairParams> = {},
 ): Promise<{ name: string; hereName: string; made: Promise<link.Link> }> => {
@@ -104,6 +135,11 @@ describe("CoreLink", () => {
   });
 
   describe("pair", () => {
+    // The cleanup of each spec runs after this, and talks to the Core.
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     it("should connect with a user that has the name of this Core", async () => {
       const { name, hereName, made } = await pair();
       const { key, route } = await made;
@@ -144,6 +180,37 @@ describe("CoreLink", () => {
         secrets: [],
         links: [],
       });
+    });
+
+    it("should remove all that it made when this Core does not answer", async () => {
+      const { name, hereName, made } = await pair({
+        here: withoutStatus(),
+        viewable: true,
+      });
+      const refused = expect(made).rejects.toThrow(/^This Core did not answer\.[^:]*$/);
+      await waitForFakeTimers();
+      await vi.advanceTimersByTimeAsync(20_000);
+      vi.useRealTimers();
+      await refused;
+      expect(await retrieveMade(here, [name, hereName])).toEqual({
+        users: [],
+        secrets: [],
+        links: [],
+      });
+    });
+
+    it("should name what stays when this Core does not answer a delete", async () => {
+      const printError = vi.spyOn(console, "error").mockImplementation(() => {});
+      onTestFinished(() => printError.mockRestore());
+      const silent = withoutStatus();
+      vi.spyOn(silent.links, "delete").mockReturnValue(new Promise(() => {}));
+      const { name, hereName, made } = await pair({ here: silent });
+      const refused = expect(made).rejects.toThrow(
+        `Delete what is left: the link ${name}, the secret ${name} API key, the user ${hereName}`,
+      );
+      await waitForFakeTimers();
+      await vi.advanceTimersByTimeAsync(40_000);
+      await refused;
     });
 
     it("should name the other Core when it has no name", async () => {

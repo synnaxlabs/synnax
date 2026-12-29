@@ -18,7 +18,7 @@ import {
   type tls,
   user,
 } from "@synnaxlabs/client";
-import { errors, type net } from "@synnaxlabs/x";
+import { errors, type net, sync, TimeSpan } from "@synnaxlabs/x";
 
 /** The role that the user of this Core has on the other Core, where it copies data. */
 export const ROLE_THERE = "Engineer";
@@ -29,6 +29,12 @@ export const ROLE_HERE = "Viewer";
 /** Raised when the name of a link does not fit, as when another link here has it. */
 export class NameError extends errors.createTyped("console.core_link.name") {}
 
+/**
+ * How long this Core has to say whether a new link connects. It gives up on the other
+ * Core after 10 seconds, so a longer silence is its own.
+ */
+const ANSWER_LIMIT = TimeSpan.seconds(20);
+
 /** A failed step of a pairing takes back the steps before it, the last one first. */
 class Undo {
   private readonly steps: { made: string; remove: () => Promise<unknown> }[] = [];
@@ -37,17 +43,30 @@ class Undo {
     this.steps.push({ made, remove });
   }
 
-  /** @returns what stays, because it could not be removed. */
+  /**
+   * @returns what stays, because it could not be removed or its Core does not answer.
+   */
   async apply(): Promise<string[]> {
-    const left: string[] = [];
-    for (const { made, remove } of this.steps.toReversed())
-      try {
-        await remove();
-      } catch (e) {
-        console.error(`failed to remove ${made}`, e);
-        left.push(made);
-      }
-    return left;
+    const left = this.steps.toReversed();
+    const removeAll = async (): Promise<void> => {
+      for (const step of [...left])
+        try {
+          await step.remove();
+          left.splice(left.indexOf(step), 1);
+        } catch (e) {
+          console.error(`failed to remove ${step.made}`, e);
+        }
+    };
+    try {
+      await sync.withTimeout(
+        removeAll(),
+        ANSWER_LIMIT,
+        () => new Error(`no answer within ${ANSWER_LIMIT.toString()}`),
+      );
+    } catch (e) {
+      console.error("failed to remove all that a link made", e);
+    }
+    return left.map(({ made }) => made);
   }
 }
 
@@ -211,6 +230,7 @@ const isPending = (status?: link.Status): boolean =>
 /**
  * Waits for the result of the first try of a new link.
  * @throws {Error} with the text of the Core if the link does not connect.
+ * @throws {Error} if this Core gives no result in time.
  */
 const awaitConnected = async (client: Synnax, key: link.Key): Promise<void> => {
   const live = client.links.watch({ key, includeStatus: true });
@@ -225,7 +245,11 @@ const awaitConnected = async (client: Synnax, key: link.Key): Promise<void> => {
     live.retrieve().then(({ status }) => check(status), reject);
   });
   try {
-    const { variant, message, description } = await tried;
+    const { variant, message, description } = await sync.withTimeout(
+      tried,
+      ANSWER_LIMIT,
+      () => new Error("This Core did not answer. Check that it is on, then try again."),
+    );
     if (variant === "success") return;
     throw new Error(description === "" ? message : description);
   } finally {
