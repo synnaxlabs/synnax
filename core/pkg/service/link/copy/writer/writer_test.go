@@ -459,7 +459,7 @@ var _ = Describe("Writer", func() {
 		s := telem.NewSeriesV[int64](1)
 		s.Clock = clock
 		Expect(w.Write(ctx, framer.Frame{}.Append(1, s))).
-			To(MatchError(ContainSubstring("no time for channel")))
+			To(MatchError(ContainSubstring("without their times")))
 		Expect(w.Close()).To(Succeed())
 	})
 })
