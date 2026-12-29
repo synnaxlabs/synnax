@@ -194,7 +194,7 @@ class SparkplugReadEntry(BaseReadEntry):
     tag: str = ""
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     name: str = ""
-    data_type: telem.DataType = telem.DataType("float64")
+    data_type: telem.DataType | None = None
     scale: scale_.Key | None = None
     raw: scale_.RawReadings | None = None
 

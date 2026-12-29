@@ -253,7 +253,7 @@ var _ = Describe("Codec", func() {
 				Tag:           "test_4",
 				Channel:       channel.Key(6),
 				Name:          "test_6",
-				DataType:      telem.DataType("test_7"),
+				DataType:      new(telem.DataType("test_7")),
 				Scale:         new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 				Raw:           new(scale.RawReadings{Channel: channel.Key(11)}),
 			}}),
@@ -1005,7 +1005,7 @@ func FuzzDecodeReadEntry(f *testing.F) {
 			Tag:           "test_4",
 			Channel:       channel.Key(6),
 			Name:          "test_6",
-			DataType:      telem.DataType("test_7"),
+			DataType:      new(telem.DataType("test_7")),
 			Scale:         new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			Raw:           new(scale.RawReadings{Channel: channel.Key(11)}),
 		}}

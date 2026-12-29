@@ -236,8 +236,12 @@ const sparkplugReadEntryZSchema = baseReadEntryZ.extend({
   channel: channel.keyZ.default(0),
   /** name is the human-readable name of the channel. */
   name: z.string().default(""),
-  /** dataType is the data type of the channel. */
-  dataType: z.string().default("float64"),
+  /**
+   * dataType is the data type of the values of the tag. Absent takes the type of the
+   * channel that the entry holds, or float64 for a new channel. With a scale, the
+   * channel is a float64.
+   */
+  dataType: zod.nullToUndefined(z.string()),
   /**
    * scale is the key of the scale that turns the reading into the value of the channel,
    * if any.

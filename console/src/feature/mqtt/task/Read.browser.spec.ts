@@ -5167,6 +5167,12 @@ describe("MQTT read form", () => {
     });
   });
 
+  it("should show float64 for a tag that names no data type, and its scaling", async () => {
+    await renderRead({ entries: [createTagEntry("flow")] });
+    await findDialogTriggerByText("Float64");
+    await screen.findByText("Scaling");
+  });
+
   describe("deploying against a live Core", () => {
     it("should name the ICD of each plain entry in the redeploy tooltip", async () => {
       const temperature = await createEntry({

@@ -948,6 +948,7 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
           <Task.Payload.DataTypeField
             path={path.dataType}
             channel={entry.channel}
+            defaultDataType={DataType.FLOAT64.toString()}
             hideDataTypes={SPARKPLUG_HIDDEN_DATA_TYPES}
           />
         </PForm.Section>
