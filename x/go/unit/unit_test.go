@@ -52,11 +52,12 @@ var sizes = map[unit.Kind]map[string]float64{
 	unit.KindPressure: {
 		"Pa": 1, "pPa": 1e-12, "nPa": 1e-9, "µPa": 1e-6, "mPa": 1e-3, "hPa": 1e2,
 		"kPa": 1e3, "MPa": 1e6, "GPa": 1e9,
-		"mbar": 1e2, "bar": 1e5, "bara": 1e5,
-		"psi": psi, "psia": psi, "ksi": 1e3 * psi,
+		"mbar": 1e2, "bar": 1e5,
+		"psi": psi, "ksi": 1e3 * psi,
 		"atm": atmosphere, "torr": atmosphere / 760.0, "mTorr": atmosphere / 760e3,
 		"mmHg": 1e-3 * mercury, "inHg": inch * mercury, "inH₂O": inch * water,
 	},
+	unit.KindAbsolutePressure: {"psia": psi, "bara": 1e5},
 	unit.KindGaugePressure: {
 		"kPag": 1e3, "MPag": 1e6, "mbarg": 1e2, "barg": 1e5, "psig": psi,
 	},
@@ -191,7 +192,11 @@ func convert(value float64, from, to string) float64 {
 	f, t := find(from), find(to)
 	Expect(f.Kind).To(Equal(t.Kind))
 	up, down := f.Factor*t.Divisor, f.Divisor*t.Factor
-	return value*up/down + (t.Zero - f.Zero*up/down)
+	// To take 273.15 off a few nanokelvins and add it again would lose them.
+	if shift := t.Zero - f.Zero*up/down; math.Abs(shift) <= 1e-12*math.Abs(t.Zero) {
+		return value * up / down
+	}
+	return (value-f.Zero)*up/down + t.Zero
 }
 
 var _ = Describe("Unit", func() {
@@ -258,6 +263,8 @@ var _ = Describe("Unit", func() {
 				}
 			}
 			Expect(loose).To(Equal(map[string][]string{
+				"psia": {"psi"},
+				"bara": {"bar"},
 				"psig": {"psi"}, "barg": {"bar"}, "mbarg": {"mbar"}, "kPag": {"kPa"},
 				"MPag": {"MPa"}, "mmHg": {"torr"}, "lbf": {"lb"}, "ozf": {"oz"},
 				"kgf": {"kg"}, "g₀": {"g"},
@@ -301,7 +308,12 @@ var _ = Describe("Unit", func() {
 			Entry("millivolts to volts", 4700.0, "mV", "V", 4.7),
 			Entry("volts to millivolts", 4.7, "V", "mV", 4700.0),
 			Entry("atmospheres to torr", 1.0, "atm", "torr", 760.0),
-			Entry("psi to psia", 45.0, "psi", "psia", 45.0),
+			Entry("12 °C to °F", 12.0, "°C", "°F", 53.6),
+			Entry("70 °F to °C", 70.0, "°F", "°C", 190.0/9),
+			Entry("millikelvins to kelvins", 15.0, "mK", "K", 0.015),
+			Entry("nanokelvins to kelvins", 100.0, "nK", "K", 1e-7),
+			Entry("femtokelvins to kelvins", 3.0, "fK", "K", 3e-15),
+			Entry("kelvins to °R", 100.0, "K", "°R", 180.0),
 			Entry("feet to inches", 3.0, "ft", "in", 36.0),
 			Entry("a difference of 10 °C to °F", 10.0, "Δ°C", "Δ°F", 18.0),
 		)
@@ -324,7 +336,9 @@ var _ = Describe("Unit", func() {
 
 		DescribeTable("Should keep apart quantities that do not convert",
 			func(a, b string) { Expect(find(a).Kind).ToNot(Equal(find(b).Kind)) },
-			Entry("absolute and gauge pressure", "psi", "psig"),
+			Entry("pressure and gauge pressure", "psi", "psig"),
+			Entry("pressure and absolute pressure", "psi", "psia"),
+			Entry("absolute and gauge pressure", "bara", "barg"),
 			Entry("mass and force", "lb", "lbf"),
 			Entry("a temperature and a difference of temperature", "°C", "Δ°C"),
 			Entry("torque and energy", "N·m", "J"),

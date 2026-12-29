@@ -25,6 +25,7 @@ type Kind string
 
 const (
 	KindPressure              Kind = "pressure"
+	KindAbsolutePressure      Kind = "absolute_pressure"
 	KindGaugePressure         Kind = "gauge_pressure"
 	KindTemperature           Kind = "temperature"
 	KindTemperatureDifference Kind = "temperature_difference"
@@ -59,7 +60,7 @@ const (
 // values.
 func (k Kind) IsValid() bool {
 	switch k {
-	case KindPressure, KindGaugePressure, KindTemperature, KindTemperatureDifference, KindMassFlow, KindVolumeFlow, KindForce, KindTorque, KindMass, KindLength, KindArea, KindVolume, KindSpeed, KindAcceleration, KindAngle, KindRotationalSpeed, KindTime, KindFrequency, KindVoltage, KindCurrent, KindResistance, KindCharge, KindPower, KindEnergy, KindStrain, KindBridgeRatio, KindRatio, KindCount, KindAmountOfData:
+	case KindPressure, KindAbsolutePressure, KindGaugePressure, KindTemperature, KindTemperatureDifference, KindMassFlow, KindVolumeFlow, KindForce, KindTorque, KindMass, KindLength, KindArea, KindVolume, KindSpeed, KindAcceleration, KindAngle, KindRotationalSpeed, KindTime, KindFrequency, KindVoltage, KindCurrent, KindResistance, KindCharge, KindPower, KindEnergy, KindStrain, KindBridgeRatio, KindRatio, KindCount, KindAmountOfData:
 		return true
 	default:
 		return false

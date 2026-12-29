@@ -21,6 +21,7 @@
 
 Kind enum {
     pressure               = "pressure"
+    absolute_pressure      = "absolute_pressure"
     gauge_pressure         = "gauge_pressure"
     temperature            = "temperature"
     temperature_difference = "temperature_difference"
@@ -109,13 +110,6 @@ Units const Unit[] = [
         aliases = ["lbf/in²", "lbf/in2"]
     },
     {
-        symbol = "psia",
-        name = "Pounds per square inch, absolute",
-        kind = pressure,
-        factor = 44482216152605.0,
-        divisor = 6451600000.0
-    },
-    {
         symbol = "ksi",
         name = "Kilopounds per square inch",
         kind = pressure,
@@ -123,7 +117,6 @@ Units const Unit[] = [
         divisor = 6451600.0
     },
     { symbol = "bar", name = "Bar", kind = pressure, factor = 100000.0 },
-    { symbol = "bara", name = "Bar, absolute", kind = pressure, factor = 100000.0 },
     { symbol = "mbar", name = "Millibar", kind = pressure, factor = 100.0 },
     { symbol = "hPa", name = "Hectopascals", kind = pressure, factor = 100.0 },
     { symbol = "kPa", name = "Kilopascals", kind = pressure, factor = 1000.0 },
@@ -177,6 +170,21 @@ Units const Unit[] = [
         factor = 24908891.0,
         divisor = 100000.0,
         aliases = ["inH2O", "inWC"]
+    },
+    {
+        symbol = "psia",
+        name = "Pounds per square inch, absolute",
+        kind = absolute_pressure,
+        factor = 44482216152605.0,
+        divisor = 6451600000.0,
+        loose = ["psi"]
+    },
+    {
+        symbol = "bara",
+        name = "Bar, absolute",
+        kind = absolute_pressure,
+        factor = 100000.0,
+        loose = ["bar"]
     },
     {
         symbol = "psig",

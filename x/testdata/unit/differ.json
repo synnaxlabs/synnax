@@ -34,6 +34,12 @@
   },
   { "name": "one factor of two kinds", "a": "psia", "b": "psig", "differ": true },
   {
+    "name": "a pressure that does not say its zero, and an absolute pressure",
+    "a": "bar",
+    "b": "bara",
+    "differ": false
+  },
+  {
     "name": "a unit and text that names none",
     "a": "V",
     "b": "counts of the bridge",

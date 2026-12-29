@@ -17,10 +17,8 @@ package unit
 func Units() []Unit {
 	return []Unit{
 		{Symbol: "psi", Name: "Pounds per square inch", Kind: KindPressure, Factor: 4.4482216152605e+13, Divisor: 6.4516e+09, Aliases: []string{"lbf/in²", "lbf/in2"}},
-		{Symbol: "psia", Name: "Pounds per square inch, absolute", Kind: KindPressure, Factor: 4.4482216152605e+13, Divisor: 6.4516e+09},
 		{Symbol: "ksi", Name: "Kilopounds per square inch", Kind: KindPressure, Factor: 4.4482216152605e+13, Divisor: 6.4516e+06},
 		{Symbol: "bar", Name: "Bar", Kind: KindPressure, Factor: 100000, Divisor: 1},
-		{Symbol: "bara", Name: "Bar, absolute", Kind: KindPressure, Factor: 100000, Divisor: 1},
 		{Symbol: "mbar", Name: "Millibar", Kind: KindPressure, Factor: 100, Divisor: 1},
 		{Symbol: "hPa", Name: "Hectopascals", Kind: KindPressure, Factor: 100, Divisor: 1},
 		{Symbol: "kPa", Name: "Kilopascals", Kind: KindPressure, Factor: 1000, Divisor: 1},
@@ -37,6 +35,8 @@ func Units() []Unit {
 		{Symbol: "mmHg", Name: "Millimeters of mercury", Kind: KindPressure, Factor: 1.33322387415e+11, Divisor: 1e+09, Loose: []string{"torr"}},
 		{Symbol: "inHg", Name: "Inches of mercury, conventional", Kind: KindPressure, Factor: 3.386388640341e+12, Divisor: 1e+09},
 		{Symbol: "inH₂O", Name: "Inches of water, conventional", Kind: KindPressure, Factor: 2.4908891e+07, Divisor: 100000, Aliases: []string{"inH2O", "inWC"}},
+		{Symbol: "psia", Name: "Pounds per square inch, absolute", Kind: KindAbsolutePressure, Factor: 4.4482216152605e+13, Divisor: 6.4516e+09, Loose: []string{"psi"}},
+		{Symbol: "bara", Name: "Bar, absolute", Kind: KindAbsolutePressure, Factor: 100000, Divisor: 1, Loose: []string{"bar"}},
 		{Symbol: "psig", Name: "Pounds per square inch, gauge", Kind: KindGaugePressure, Factor: 4.4482216152605e+13, Divisor: 6.4516e+09, Loose: []string{"psi"}},
 		{Symbol: "barg", Name: "Bar, gauge", Kind: KindGaugePressure, Factor: 100000, Divisor: 1, Loose: []string{"bar"}},
 		{Symbol: "mbarg", Name: "Millibar, gauge", Kind: KindGaugePressure, Factor: 100, Divisor: 1, Loose: []string{"mbar"}},

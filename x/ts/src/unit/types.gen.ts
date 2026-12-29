@@ -13,6 +13,7 @@ import * as z from "zod";
 
 export const KINDS = [
   "pressure",
+  "absolute_pressure",
   "gauge_pressure",
   "temperature",
   "temperature_difference",
