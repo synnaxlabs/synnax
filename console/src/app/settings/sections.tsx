@@ -72,7 +72,6 @@ const About = (): ReactElement => (
   <>
     <Core.Settings />
     <CoreLink.Cores />
-    <Core.Cores />
     <Version.Settings />
   </>
 );

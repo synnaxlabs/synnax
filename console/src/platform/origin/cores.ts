@@ -37,13 +37,6 @@ export interface Problem {
   since: TimeStamp;
 }
 
-/** When the disk of a Core fills up, at the pace of the last weeks. */
-export interface Disk {
-  full: TimeStamp;
-  /** The free and the whole size, and the pace, as text. */
-  size: string;
-}
-
 /** What this Core knows about another Core that copies its data to it. */
 export interface Core {
   key: label.Key;
@@ -53,21 +46,14 @@ export interface Core {
   state: LinkState;
   /** Since when the Core has its link state. */
   since: TimeStamp;
-  /** The release of the Core at the last contact. */
-  version?: string;
   problem?: Problem;
   /** The time of the newest value that was copied from the Core. */
   newest?: TimeStamp;
-  /** Known only while the Core is connected: it changes while nobody looks. */
-  disk?: Disk;
-  /** The time of the newest backup of the Core. */
-  backup?: TimeStamp;
 }
 
 interface StateDetails {
   link?: string;
   state?: LinkState;
-  version?: string;
 }
 
 /** The details that a status carries, or none. */
@@ -81,36 +67,12 @@ export const isLinkOf = (state: object): ((core: Core) => boolean) => {
 };
 
 interface ReportDetails {
-  release?: string;
-  disk?: { full: string; size: string };
-  backup?: string;
   newest?: string | null;
   problem?: (Omit<Problem, "since"> & { since: string }) | null;
 }
 
 const stampOf = (value?: string | null): TimeStamp | undefined =>
   value == null ? undefined : new TimeStamp(BigInt(value));
-
-const diskOf = ({ disk }: ReportDetails): Disk | undefined =>
-  disk && { ...disk, full: new TimeStamp(BigInt(disk.full)) };
-
-const HERE = "central";
-
-/** @returns this Core, with the same facts as the others. */
-export const useHere = (): Core | undefined => {
-  const { data: report } = Status.useResult({ key: reportKey(HERE) });
-  if (report == null) return undefined;
-  const details = detailsOf<ReportDetails>(report);
-  return {
-    key: HERE,
-    name: report.name,
-    state: "connected",
-    since: report.time,
-    version: details.release,
-    disk: diskOf(details),
-    backup: stampOf(details.backup),
-  };
-};
 
 const problemOf = (
   state: status.Status,
@@ -146,11 +108,8 @@ export const useCores = (): Core[] => {
         link: details.link,
         state: details.state ?? "disconnected",
         since: state.time,
-        version: details.version,
         problem: problemOf(state, report),
         newest: stampOf(facts.newest),
-        disk: details.state === "connected" ? diskOf(facts) : undefined,
-        backup: stampOf(facts.backup),
       },
     ];
   });
