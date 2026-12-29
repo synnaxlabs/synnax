@@ -26,10 +26,13 @@ import type { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<CopySchemas>>();
 
-type PlanQuery = Pick<link.copy.Config, "link" | "sources" | "projects"> & {
+interface OpeningQuery {
+  link: link.Key;
   /** Says which opening of the form asks, so that each one gets a new answer. */
   opening: string;
-};
+}
+
+type PlanQuery = OpeningQuery & Pick<link.copy.Config, "sources" | "projects">;
 
 const { useResult: usePlan, useRefresh: useRefreshPlan } = Flux.createRetrieve<
   PlanQuery,
@@ -41,20 +44,18 @@ const { useResult: usePlan, useRefresh: useRefreshPlan } = Flux.createRetrieve<
 });
 
 /** The projects of the Core that a link leads to. */
-const { useResult: useProjectsThere } = Flux.createRetrieve<
-  { link: link.Key },
-  project.Project[]
->({
-  name: "projects",
-  retrieve: async ({ client, query }) => {
-    const there = await client.links.open(query.link);
-    try {
-      return await there.projects.retrieve({});
-    } finally {
-      await there.close();
-    }
-  },
-});
+const { useResult: useProjectsThere, useRefresh: useRefreshProjectsThere } =
+  Flux.createRetrieve<OpeningQuery, project.Project[]>({
+    name: "projects",
+    retrieve: async ({ client, query }) => {
+      const there = await client.links.open(query.link);
+      try {
+        return await there.projects.retrieve({});
+      } finally {
+        await there.close();
+      }
+    },
+  });
 
 /** The option of a project that a person did not pick another one for. */
 const SAME = "same";
@@ -199,11 +200,13 @@ const Planned = ({
   const query: PlanQuery = { link: target.key, sources, projects: value, opening };
   const { data, variant, status } = usePlan(query);
   const refresh = useRefreshPlan();
+  const refreshThere = useRefreshProjectsThere();
   // The last plan stays while the Core makes the next one, so nothing jumps.
   const [last, setLast] = useState(data);
   if (data != null && data !== last) setLast(data);
   const plan = data ?? last;
-  const { data: there = [] } = useProjectsThere({ link: target.key });
+  const thereQuery: OpeningQuery = { link: target.key, opening };
+  const { data: there = [] } = useProjectsThere(thereQuery);
   const keys = (plan?.projects ?? []).flatMap(({ project }) => project ?? []);
   const { data: here = [] } = Project.useResultMultiple({ keys });
   if (variant === "error") return <Status.Summary status={status} center={false} />;
@@ -240,7 +243,10 @@ const Planned = ({
       {plan.taken.length > 0 && (
         <TakenPaths
           taken={plan.taken}
-          onCheck={() => refresh(query)}
+          onCheck={() => {
+            refresh(query);
+            refreshThere(thereQuery);
+          }}
           preview={preview}
         />
       )}
