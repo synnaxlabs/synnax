@@ -38,7 +38,7 @@ func FollowGit(
 	token := secret.Secret{Variant: secret.StoredSecret{
 		Base: secret.Base{Name: uuid.New().String()},
 	}}
-	trusted := certificate.Certificate{Variant: certificate.StoredCertificate{
+	authority := certificate.Certificate{Variant: certificate.StoredCertificate{
 		Base: certificate.Base{Name: uuid.New().String()},
 		Pem: string(pem.EncodeToMemory(&pem.Block{
 			Type: "CERTIFICATE", Bytes: host.Certificate().Raw,
@@ -49,7 +49,7 @@ func FollowGit(
 			Create(ctx, &token, []byte(gittestutil.Password)); err != nil {
 			return err
 		}
-		if err := l.Certificate.NewWriter(tx).Create(ctx, &trusted, nil); err != nil {
+		if err := l.Certificate.NewWriter(tx).Create(ctx, &authority, nil); err != nil {
 			return err
 		}
 		return l.GitRemote.NewWriter(tx).Create(ctx, &remote.Remote{
@@ -59,7 +59,7 @@ func FollowGit(
 			Auth: remote.Auth{Variant: remote.TokenAuth{
 				TLS: tls.TLS{ServerTrust: tls.ServerTrust{
 					Variant: tls.CertificateAuthorityServerTrust{
-						Certificate: trusted.Base().Key,
+						Certificate: authority.Base().Key,
 					},
 				}},
 				Username: gittestutil.Username,
