@@ -416,6 +416,10 @@ var _ = Describe("Service", func() {
 				To(Equal([]string{"stand_DIO4_cmd", "stand_DIO4_state", "heat", "heat_now"}))
 			Expect(found[0].Path).To(Equal([]string{"channels", "a", "cmd_channel"}))
 			Expect(found[1].Path).To(Equal([]string{"channels", "a", "state_channel"}))
+			Expect(found[0].NamePosition).
+				To(Equal([]string{"channels", "0", "cmd_channel_name"}))
+			Expect(found[1].NamePosition).
+				To(Equal([]string{"channels", "0", "state_channel_name"}))
 			Expect(found[1].Entry).To(Equal("DIO4"))
 			Expect(found).To(HaveEach(HaveField("Exclusive", BeTrue())))
 			Expect(found[0].DataType).To(Equal(telem.Uint8T))

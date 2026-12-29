@@ -202,6 +202,10 @@ var _ = Describe("Slots", func() {
 			}))
 			Expect(found[0].Path).To(Equal([]string{"channels", "a", "cmd_channel"}))
 			Expect(found[1].Path).To(Equal([]string{"channels", "a", "state_channel"}))
+			Expect(found[0].NamePosition).
+				To(Equal([]string{"channels", "0", "cmd_channel_name"}))
+			Expect(found[1].NamePosition).
+				To(Equal([]string{"channels", "0", "state_channel_name"}))
 			Expect(found).To(HaveEach(HaveField("Exclusive", BeTrue())))
 			Expect(found[0].DataType).To(Equal(dataType))
 			Expect(found[1].DataType).To(Equal(dataType))

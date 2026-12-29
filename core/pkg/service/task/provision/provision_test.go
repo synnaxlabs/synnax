@@ -322,6 +322,17 @@ var _ = Describe("Service", func() {
 				To(BeFalse())
 		})
 
+		It("Should put a refused output name on its field", func(ctx SpecContext) {
+			t := writeTask(
+				createDevice(ctx, newIdentifier()),
+				digital("a", "DIO4", entry{"state_channel_name": "tank.level"}),
+			)
+			Expect(create(ctx, &t)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("config.channels.0.state_channel_name")),
+			))
+		})
+
 		It("Should refuse a new channel of a device with no identifier", func(
 			ctx SpecContext,
 		) {

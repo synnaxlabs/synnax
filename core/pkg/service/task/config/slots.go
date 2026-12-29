@@ -164,8 +164,7 @@ func (s *Service[T, E]) Slots(
 }
 
 // NameField returns the field that stores the name of a new channel, for an entry with
-// a
-// name beside each channel field: "name" for "channel", and "cmd_channel_name" for
+// a name beside each channel field: "name" for "channel", and "cmd_channel_name" for
 // "cmd_channel".
 func NameField(field string) string {
 	if field == "channel" {
