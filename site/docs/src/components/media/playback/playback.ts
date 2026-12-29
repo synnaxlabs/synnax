@@ -102,9 +102,14 @@ export const start = (): void => {
   });
 
   // A video picks its source once, so a themed video reloads when the scheme changes.
+  // A load stops playback with no pause event, so a playing video plays again.
   window.matchMedia(DARK).addEventListener("change", () => {
-    for (const video of document.querySelectorAll<HTMLVideoElement>("video"))
-      if (video.querySelector("source[media]") != null) video.load();
+    for (const video of document.querySelectorAll<HTMLVideoElement>("video")) {
+      if (video.querySelector("source[media]") == null) continue;
+      const paused = video.paused;
+      video.load();
+      if (!paused) video.play().catch(console.error);
+    }
   });
 
   document.addEventListener("astro:after-swap", () => {

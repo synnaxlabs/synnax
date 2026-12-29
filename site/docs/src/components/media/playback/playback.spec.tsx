@@ -75,9 +75,11 @@ describe("video", () => {
       paused.set(this, true);
       this.dispatchEvent(new Event("pause"));
     });
+    // A load stops playback with no pause event.
     vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(function (
       this: HTMLMediaElement,
     ) {
+      paused.set(this, true);
       load(this);
     });
     playback.start();
@@ -149,5 +151,20 @@ describe("video", () => {
       renderToString(<Media.Video id={OTHER_ID} label="A video" themed={false} />);
     schemeChange?.();
     expect(load).toHaveBeenCalledExactlyOnceWith(document.querySelector("video"));
+  });
+
+  it("should keep playing a video that played when the color scheme changes", () => {
+    const [video] = show(ID);
+    scroll(video, true);
+    schemeChange?.();
+    expect(video.paused).toBe(false);
+    expect(playing(video)).toBe(true);
+  });
+
+  it("should keep a paused video paused when the color scheme changes", () => {
+    const [video] = show(ID);
+    schemeChange?.();
+    expect(video.paused).toBe(true);
+    expect(playing(video)).toBe(false);
   });
 });
