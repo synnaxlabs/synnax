@@ -631,7 +631,8 @@ nothing.
 **Restrictions**: the element type and the unit of the channel must match. A
 `chan series T` parameter can go to a `chan series T` or a `series T` parameter, but not
 to a `chan T` parameter. A stage or a sequence can have a `chan series T` parameter, but
-it can only pass it to a function: a flow cannot start or end with it.
+it can only pass it to a function: a flow cannot use it. A variable and a field of a
+struct can also have the type `chan series T`, with the same rules.
 
 `time.of(channel)` gives the timestamp of the sample that a read of `channel` gives in
 the same call: the stamp that the sample was written with, or its arrival stamp for a

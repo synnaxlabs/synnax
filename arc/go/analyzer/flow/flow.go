@@ -583,21 +583,21 @@ func isFlowNode(sym *symbol.Symbol) bool {
 		sym.Kind == symbol.KindStatefulVariable || sym.IsSequenceInput()
 }
 
-// rejectChanSeries reports whether sym, which the flow at ast names, is a chan series
-// parameter, and adds an error when it is. A flow already takes each sample, so only a
-// function reads and writes the samples of a cycle as a series.
+// rejectChanSeries reports whether sym, which the flow at ast names, is a parameter or
+// a variable of a chan series, and adds an error when it is. A flow already takes each
+// sample, so only a function reads and writes the samples of a cycle as a series.
 func rejectChanSeries[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	ast antlr.ParserRuleContext,
 	sym *symbol.Symbol,
 	name string,
 ) bool {
-	if !sym.IsSequenceInput() || sym.Type.Kind != types.KindChan ||
-		sym.Type.Unwrap().Kind != types.KindSeries {
+	if !sym.IsSequenceInput() && sym.SourceID == nil ||
+		sym.Type.Kind != types.KindChan || sym.Type.Unwrap().Kind != types.KindSeries {
 		return false
 	}
 	ctx.Diagnostics.Add(codes.TypeMismatch.Atf(ast,
-		"a flow cannot use parameter '%s' of type %s", name, sym.Type,
+		"a flow cannot use '%s' of type %s", name, sym.Type,
 	).WithNote("pass it to a function, or declare it as " +
 		types.Chan(sym.Type.Unwrap().Unwrap()).String()))
 	return true

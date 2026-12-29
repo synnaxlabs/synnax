@@ -589,7 +589,8 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 		)
 	}
 	return checkValueType(
-		ctx, varType, exprType, expr, "assignment type compatibility", mismatch,
+		ctx, types.ChanArgument(varType, exprType), exprType, expr,
+		"assignment type compatibility", mismatch,
 	)
 }
 

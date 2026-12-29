@@ -260,6 +260,32 @@ var _ = Describe("Chan series", func() {
 		})
 	})
 
+	DescribeTable("Should read and write through a struct or a variable",
+		func(ctx SpecContext, flow string) {
+			h := open(ctx, `
+				struct pair { from chan series f64, to chan series f64 }
+				func copy(from chan series f64, to chan series f64) { to = from }
+				func copy_pair(p pair) { p.to = p.from }
+				p := pair{from = in, to = out}
+				`+flow, telem.Float64T, telem.Float64T)
+			By("Running the function once, after its stage starts")
+			cycle(ctx, h, true)
+			cycle(ctx, h, true)
+			Expect(cycle(ctx, h, false, telem.NewSeriesV(1.0, 2.0)).Data).To(BeEmpty())
+			Expect(cycle(ctx, h, true, telem.NewSeriesV(3.0))).
+				To(MatchSeriesDataV(1.0, 2.0, 3.0))
+		},
+		Entry("a struct variable", `go -> copy_pair(p)`),
+		Entry("a struct value", `go -> copy_pair(pair{from = in, to = out})`),
+		Entry("the fields of a struct variable", `go -> copy(p.from, p.to)`),
+		Entry("a struct parameter of a stage", `
+			stage run(s pair) { go -> copy(s.from, s.to) }
+			go > 0 => run(p)`),
+		Entry("a variable", `
+			c chan series f64 := in
+			go -> copy(c, out)`),
+	)
+
 	It("Should read an empty series in a run with no new sample", func(
 		ctx SpecContext,
 	) {
@@ -611,12 +637,23 @@ var _ = Describe("Chan series", func() {
 			go -> f(in)`, "a condition must be a bool, got series bool"),
 		Entry("a flow that reads it", `
 			stage s(c chan series f64) { c -> in }
-			go > 0 => s(in)`, "a flow cannot use parameter 'c' of type chan series f64"),
+			go > 0 => s(in)`, "a flow cannot use 'c' of type chan series f64"),
 		Entry("a flow that writes it", `
 			stage s(c chan series f64) { 1.0 -> c }
-			go > 0 => s(in)`, "a flow cannot use parameter 'c' of type chan series f64"),
+			go > 0 => s(in)`, "a flow cannot use 'c' of type chan series f64"),
 		Entry("an expression of a flow", `
 			stage s(c chan series f64) { c[0] -> in }
-			go > 0 => s(in)`, "a flow cannot use parameter 'c' of type chan series f64"),
+			go > 0 => s(in)`, "a flow cannot use 'c' of type chan series f64"),
+		Entry("a flow that reads a struct field", `
+			struct pair { from chan series f64 }
+			p := pair{from = in}
+			p.from -> in`, "a flow cannot use 'p.from' of type chan series f64"),
+		Entry("a flow that writes a variable", `
+			c chan series f64 := in
+			1.0 -> c`, "a flow cannot use 'c' of type chan series f64"),
+		Entry("a struct field with a channel of another type", `
+			struct pair { from chan series i64 }
+			p := pair{from = in}`,
+			"cannot assign chan f64 to 'p.from' (type chan series i64)"),
 	)
 })

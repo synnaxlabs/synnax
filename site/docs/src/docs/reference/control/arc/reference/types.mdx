@@ -204,9 +204,9 @@ automation. When a function runs too seldom, Arc drops the oldest samples and th
 automation shows the warning `Skipped samples of a channel`. The stored data is
 complete. To read every sample, run the function more often.
 
-A stage or a sequence can also take a `chan series T`, but can only pass it to a
-function. A flow that uses it fails with `E2001`:
-`type mismatch: a flow cannot use parameter 'sensor' of type chan series f64`.
+A stage, a sequence, a variable, or a field of a [struct](#structs) can also hold a
+`chan series T`, but only a function can read or write it. A flow that uses it fails
+with `E2001`: `type mismatch: a flow cannot use 'sensor' of type chan series f64`.
 
 <Divider.Divider x />
 
