@@ -744,7 +744,6 @@ Scanner::Found Scanner::found_slaves(
         out.positions.emplace_back(out.slaves.size());
         out.slaves.push_back(std::move(s));
     }
-    keep_bound_pdos(out.slaves, on_master);
     return out;
 }
 
