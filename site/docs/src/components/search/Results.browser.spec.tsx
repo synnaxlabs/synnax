@@ -73,6 +73,23 @@ describe("Results", () => {
     expect(titles).toEqual(["newest"]);
   });
 
+  it("should open no older result on Enter until the search answers", async () => {
+    await openWith([hit("older")]);
+    const clicked = vi.fn((e: MouseEvent) => e.preventDefault());
+    const result = document.querySelector<HTMLElement>(".search-result")!;
+    result.addEventListener("click", clicked);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise(() => {})),
+    );
+    const input = document.querySelector<HTMLInputElement>(
+      ".search-results__content input",
+    )!;
+    await act(async () => fireEvent.change(input, { target: { value: "newer" } }));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(clicked).not.toHaveBeenCalled();
+  });
+
   describe("logos", () => {
     const HITS = [
       hit("LabJack read task", "/reference/hardware/labjack/read-task"),

@@ -207,7 +207,7 @@ export const Results = (): ReactElement => {
       value=""
       initialHover={0}
       searchText={value}
-      // Until the results of the text arrive, Enter would open one of an older text.
+      // The keys wait for the results of the text, or Enter would open an older one.
       keysActive={empty || answered === value ? undefined : false}
       onChange={(k: string | null) => {
         if (k == null) return;

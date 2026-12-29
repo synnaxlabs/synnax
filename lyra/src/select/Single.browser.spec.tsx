@@ -200,10 +200,7 @@ describe("Select.Single", () => {
   });
 
   describe("highlight and search", () => {
-    const openSelect = (
-      props: Pick<Select.SingleProps<string>, "initialHover"> = {},
-      dataKeys?: string[],
-    ) => {
+    const openSelect = (props: { initialHover?: number } = {}, dataKeys?: string[]) => {
       const { SelectSingle, onChange } = createSelectSingle();
       const Component = ({ keys }: { keys?: string[] }) => (
         <SelectSingle virtual={false} {...props} dataKeys={keys} />
