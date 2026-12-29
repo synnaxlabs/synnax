@@ -66,9 +66,10 @@ const flowsOf = (tree: Tree, { channels }: framer.DiskUsage): Flow[] => {
     if (stored == null) return;
     const { start, end } = SavedData.viewOf(stored);
     const rule = ruleOf(tree, { type: "channel", key: key.toString() })?.rule;
-    const flow = flows.get(rule?.key ?? "");
+    const ruleKey = rule?.key ?? "";
+    const flow = flows.get(ruleKey);
     if (flow == null) {
-      flows.set(rule?.key ?? "", { rule, channels: [key], stored: { start, end } });
+      flows.set(ruleKey, { rule, channels: [key], stored: { start, end } });
       return;
     }
     flow.channels.push(key);

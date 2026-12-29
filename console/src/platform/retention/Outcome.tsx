@@ -72,8 +72,7 @@ export const Outcome = ({
   const { sizes, losses } = effect;
   const size = (starts == null ? undefined : first) ?? sizes.get("goes") ?? Size.ZERO;
   const later = `data is deleted when it gets older than ${nameKeep(keep)}.`;
-  let when = "in the next 24 hours";
-  if (starts != null) when = nameStart(starts, now);
+  const when = starts == null ? "in the next 24 hours" : nameStart(starts, now);
   const lost = losses.reduce((sum, { size }) => sum.add(size), Size.ZERO);
   return (
     <SavedData.Outcome>

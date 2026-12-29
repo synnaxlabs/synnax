@@ -72,7 +72,7 @@ export const useSource = (channels?: channel.Key[]): SourceResult => {
   );
   const stored = usage.value == null ? undefined : SavedData.storedIn(usage.value);
   const { ranges: all, error } = useRangesIn(stored);
-  const times = all?.map(({ key, timeRange }) => ({ key, timeRange })) ?? [];
+  const times = all ?? [];
   const held = SavedData.useLoaded(
     selection == null || stored == null || all == null
       ? null
