@@ -546,6 +546,7 @@ func (b *boot) prepare() (err error) {
 		zap.String("commit", version.Commit()),
 		zap.Time("build", version.Time()),
 	)
+	logFIPSMode(b.cfg.Instrumentation, b.cfg.fips)
 
 	// The first run on a large data folder takes time, so the lines above come first.
 	restrictDataDir(b.cfg)

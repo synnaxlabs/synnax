@@ -176,7 +176,9 @@ func Run(ctx context.Context, cfg Config) error {
 
 // readConfig reads the config file at path, and gives each entry of the log to copies.
 // It returns the data folder that the file names also when another value in the file is
-// wrong. The caller always calls closeLog.
+// wrong. When the config turns on FIPS mode, it starts the process again before it
+// opens
+// the log, as start.EnterFIPSMode does. The caller always calls closeLog.
 func readConfig(path string, copies io.Writer) (
 	ins alamos.Instrumentation,
 	closeLog func() error,
@@ -191,14 +193,16 @@ func readConfig(path string, copies io.Writer) (
 			validate.ErrValidation,
 		)
 	}
+	// The log opens after a failure too, so that it holds the reason.
+	fipsErr := start.EnterFIPSMode()
 	if data, err = start.DataDir(); err != nil {
-		return ins, closeLog, "", err
+		return ins, closeLog, "", errors.Combine(fipsErr, err)
 	}
 	configured, closeFile, err := instrumentation.Configure(copies)
 	if err != nil {
-		return ins, closeLog, data, err
+		return ins, closeLog, data, errors.Combine(fipsErr, err)
 	}
-	return configured, closeFile, data, nil
+	return configured, closeFile, data, fipsErr
 }
 
 // checkData returns an error when the start would make an empty data folder in place of

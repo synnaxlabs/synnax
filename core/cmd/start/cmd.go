@@ -119,6 +119,9 @@ func stopCore(
 func run(cmd *cobra.Command, opts Options) (err error) {
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
+	if err = EnterFIPSMode(); err != nil {
+		return err
+	}
 	var (
 		service    *Service
 		serviceErr error

@@ -12,7 +12,12 @@
 package start
 
 import (
+	"os"
+	"slices"
+	"strings"
+
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"golang.org/x/sys/unix"
 )
@@ -30,3 +35,20 @@ func DisablePermissionBits() {
 func RestrictConfigDir(alamos.Instrumentation, string) {}
 
 func restrictDataDir(CoreConfig) {}
+
+// restartProcess starts this program again in this process, with the same arguments and
+// with the environment variable key set to value. It returns only an error.
+func restartProcess(key, value string) error {
+	path, err := os.Executable()
+	if err != nil {
+		return errors.Wrap(err, "failed to find the program of the Core")
+	}
+	env := slices.DeleteFunc(os.Environ(), func(v string) bool {
+		return strings.HasPrefix(v, key+"=")
+	})
+	return errors.Wrapf(
+		unix.Exec(path, os.Args, append(env, key+"="+value)),
+		"failed to start %s again",
+		path,
+	)
+}

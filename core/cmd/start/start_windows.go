@@ -46,6 +46,9 @@ func restrictDataDir(cfg CoreConfig) {
 	restrictDirs(cfg.Instrumentation, cfg.dataPath, storage.Dirs(cfg.dataPath)...)
 }
 
+// restartProcess does nothing, because Windows cannot replace the program of a process.
+func restartProcess(string, string) error { return nil }
+
 // restrictDirs restricts the folder at path, and each folder of nested in it that is a
 // link to another folder.
 func restrictDirs(ins alamos.Instrumentation, path string, nested ...string) {

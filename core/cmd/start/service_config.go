@@ -32,9 +32,9 @@ func fipsFromViper(
 	if err := dropOldServiceFIPS(ins, serviceConfigPath); err != nil {
 		return nil, err
 	}
-	var fips *bool
-	if viper.IsSet(FlagFIPS) {
-		fips = new(viper.GetBool(FlagFIPS))
+	fips, err := fipsSetting()
+	if err != nil {
+		return nil, err
 	}
 	ins.L.Info("read the FIPS setting", zap.Boolp(FlagFIPS, fips))
 	return fips, nil
