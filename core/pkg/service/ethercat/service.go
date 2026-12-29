@@ -270,7 +270,9 @@ func (s *Service) writeServiceConfig(
 		References: writeConfigReferences(),
 		Points:     writePoints,
 		Placement: &config.Placement[*WriteConfig]{
-			Place: placer{s}.write, Beside: placer{s}.beside,
+			Place:   placer{s}.write,
+			Beside:  placer{s}.beside,
+			Sharing: config.NotShared,
 		},
 		Slots:           s.writeSlots,
 		Instrumentation: cfg.Instrumentation,

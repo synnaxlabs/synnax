@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -144,10 +143,6 @@ func (p placer) entry(
 	return sets, nil
 }
 
-func entryNotFound(key string) error {
-	return errors.Wrapf(query.ErrNotFound, "no entry with key %q", key)
-}
-
 // errUnresolved is returned for a channel that has no address to move from.
 var errUnresolved = errors.Wrap(
 	validate.ErrValidation, "the channel has no entry yet: pick one in the task first",
@@ -163,7 +158,7 @@ func (p placer) read(
 		return ch.Variant != nil && ch.Base().Key == at.Entry
 	})
 	if !ok {
-		return nil, entryNotFound(at.Entry)
+		return nil, config.EntryNotFound(at.Entry)
 	}
 	v, ok := ch.Variant.(EntryReadChannel)
 	if !ok {
@@ -188,7 +183,7 @@ func (p placer) write(
 		return ch.Variant != nil && ch.Base().Key == at.Entry
 	})
 	if !ok {
-		return nil, entryNotFound(at.Entry)
+		return nil, config.EntryNotFound(at.Entry)
 	}
 	v, ok := ch.Variant.(EntryWriteChannel)
 	if !ok {

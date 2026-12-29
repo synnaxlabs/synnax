@@ -23,12 +23,18 @@ func readPoints(c *ReadConfig) []config.Point {
 		if ch.Variant == nil {
 			return nil
 		}
-		var raw *scale.RawReadings
+		var (
+			raw   *scale.RawReadings
+			needs []string
+		)
 		switch v := ch.Variant.(type) {
 		case AnalogReadChannel:
 			raw = v.Raw
 		case ThermocoupleReadChannel:
 			raw = v.Raw
+			if portKindAnalogInput.check(v.CJCSource) == nil {
+				needs = []string{v.CJCSource}
+			}
 		case DigitalReadChannel:
 		}
 		base := ch.Base()
@@ -36,6 +42,7 @@ func readPoints(c *ReadConfig) []config.Point {
 			Entry:    base.Key,
 			Device:   dev,
 			Address:  base.Port,
+			Needs:    needs,
 			Disabled: base.Disabled,
 		})
 	})

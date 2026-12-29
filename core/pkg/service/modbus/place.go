@@ -17,15 +17,16 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // addressForm matches an address of readAddress or writeAddress: its kind, its number,
 // and the bit of a register.
 var addressForm = regexp.MustCompile(`^([A-Z][a-z ]*[a-z]) (\d+)(?:, bit (\d+))?$`)
+
+// plainNumber matches an address that leaves out its kind.
+var plainNumber = regexp.MustCompile(`^\d+$`)
 
 // maxBit is the highest bit of a register.
 const maxBit = 15
@@ -36,7 +37,11 @@ func setAddress(held, to string) ([]patch.Set, error) {
 	if held == to {
 		return nil, nil
 	}
-	from, at := addressForm.FindStringSubmatch(held), addressForm.FindStringSubmatch(to)
+	from := addressForm.FindStringSubmatch(held)
+	at := addressForm.FindStringSubmatch(to)
+	if plainNumber.MatchString(to) {
+		at = []string{to, from[1], to, from[3]}
+	}
 	refused := validate.Errorf(
 		"the channel cannot use %q: it has an address such as %q", to, held,
 	)
@@ -64,10 +69,6 @@ func setAddress(held, to string) ([]patch.Set, error) {
 	return append(sets, patch.Set{Path: []string{"bit"}, Value: uint8(bit)}), nil
 }
 
-func entryNotFound(key string) error {
-	return errors.Wrapf(query.ErrNotFound, "no entry with key %q", key)
-}
-
 // placeRead implements config.Placement for an input.
 func placeRead(
 	_ context.Context,
@@ -79,7 +80,7 @@ func placeRead(
 		return ch.Variant != nil && ch.Base().Key == at.Entry
 	})
 	if !ok {
-		return nil, entryNotFound(at.Entry)
+		return nil, config.EntryNotFound(at.Entry)
 	}
 	return setAddress(readAddress(ch), at.Address)
 }
@@ -95,7 +96,7 @@ func placeWrite(
 		return ch.Variant != nil && ch.Base().Key == at.Entry
 	})
 	if !ok {
-		return nil, entryNotFound(at.Entry)
+		return nil, config.EntryNotFound(at.Entry)
 	}
 	return setAddress(writeAddress(ch), at.Address)
 }

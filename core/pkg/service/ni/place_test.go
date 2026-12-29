@@ -128,6 +128,7 @@ var _ = Describe("Placement", func() {
 			Entry("an analog input", "analog read", "ai9", set("port", uint16(9))),
 			Entry("an analog output", "analog write", "ao9", set("port", uint16(9))),
 			Entry("a counter", "counter read", "ctr9", set("port", uint16(9))),
+			Entry("a number alone", "analog read", "9", set("port", uint16(9))),
 			Entry("a digital input to another line", "digital read", "port3/line1",
 				set("line", uint8(1))),
 			Entry("a digital output to another port", "digital write", "port0/line1",

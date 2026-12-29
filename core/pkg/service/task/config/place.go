@@ -21,6 +21,24 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// Sharing says which enabled entries can use one address of a device.
+type Sharing uint8
+
+const (
+	// Shared lets any entries use one address.
+	Shared Sharing = iota
+	// SharedAcrossTasks lets entries of different tasks use one address.
+	SharedAcrossTasks
+	// NotShared lets one entry of the task type use an address.
+	NotShared
+)
+
+// EntriesField is the field of a config with a Placement that lists its entries.
+const EntriesField = "channels"
+
+// DeviceField is the field that names the device, on the config or on each entry.
+const DeviceField = "device"
+
 // Placement says how the entries of a config move to other points.
 type Placement[E any] struct {
 	// Place returns the edits that put the entry of e with the key at.Entry on
@@ -40,6 +58,10 @@ type Placement[E any] struct {
 	//
 	// [OPTIONAL] - nil when the config names one device for all entries.
 	Beside func(ctx context.Context, snap gorp.Snapshot, a, b resource.ID) (bool, error)
+	// Sharing says which entries can use one address.
+	//
+	// [OPTIONAL] - Defaults to Shared.
+	Sharing Sharing
 }
 
 // placer is the part of Store that moves the entries of a stored record.
@@ -57,6 +79,10 @@ type placer interface {
 	) ([]patch.Set, error)
 	// Beside returns whether one task of the type can use both devices.
 	Beside(ctx context.Context, snap gorp.Snapshot, a, b resource.ID) (bool, error)
+	// OneDevice returns whether a config names one device for all its entries.
+	OneDevice() bool
+	// Sharing returns which entries can use one address.
+	Sharing() Sharing
 }
 
 // Places implements Store.
@@ -70,8 +96,7 @@ func (s *Service[T, E]) Place(
 	at Point,
 ) ([]patch.Set, error) {
 	if !s.Places() {
-		return nil, errors.Wrapf(
-			validate.ErrValidation,
+		return nil, validate.Errorf(
 			"the channels of a task of type %q have no port to change", s.cfg.Type,
 		)
 	}
@@ -97,6 +122,25 @@ func (s *Service[T, E]) Beside(
 	return s.cfg.Placement.Beside(ctx, snap, a, b)
 }
 
+// OneDevice implements Store.
+func (s *Service[T, E]) OneDevice() bool {
+	return s.Places() && s.cfg.Placement.Beside == nil
+}
+
+// Sharing implements Store.
+func (s *Service[T, E]) Sharing() Sharing {
+	if !s.Places() {
+		return Shared
+	}
+	return s.cfg.Placement.Sharing
+}
+
+// EntryNotFound returns the error of Placement.Place for a config with no entry key. It
+// wraps query.ErrNotFound.
+func EntryNotFound(key string) error {
+	return errors.Wrapf(query.ErrNotFound, "no entry with key %q", key)
+}
+
 // NewTextPlacement returns the Placement of a config that names one device for all
 // entries, where the text in one field of an entry is its address, such as an OPC UA
 // node ID.
@@ -104,8 +148,9 @@ func NewTextPlacement[E, C any](
 	field string,
 	channels func(E) []C,
 	point func(C) (entry, address string),
+	sharing Sharing,
 ) *Placement[E] {
-	return &Placement[E]{Place: func(
+	return &Placement[E]{Sharing: sharing, Place: func(
 		_ context.Context,
 		_ gorp.Snapshot,
 		e E,
@@ -126,6 +171,6 @@ func NewTextPlacement[E, C any](
 			}
 			return []patch.Set{{Path: []string{field}, Value: at.Address}}, nil
 		}
-		return nil, errors.Wrapf(query.ErrNotFound, "no entry with key %q", at.Entry)
+		return nil, EntryNotFound(at.Entry)
 	}}
 }

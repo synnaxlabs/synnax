@@ -1123,6 +1123,26 @@ var _ = Describe("Service", func() {
 	)
 
 	Describe("Points", func() {
+		DescribeTable("Should name the input that a cold junction reads",
+			func(ctx SpecContext, source string, needs []string) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": dev.Key,
+					"channels": []any{map[string]any{
+						"key": "a", "type": "thermocouple", "port": "AIN2",
+						"channel": MustSucceed(
+							channeltestutil.CreateVirtual(ctx, db, channelSvc, 1),
+						)[0],
+						"cjc_source": source,
+					}},
+				}))
+				points := MustSucceed(svc.Read.Points(ctx, db, key))
+				Expect(points).To(HaveLen(1))
+				Expect(points[0].Needs).To(Equal(needs))
+			},
+			Entry("an analog input", "AIN5", []string{"AIN5"}),
+			Entry("the sensor of the device", "TEMPERATURE_DEVICE_K", nil),
+		)
+
 		var channels channel.Keys
 		BeforeEach(func(ctx SpecContext) {
 			channels = MustSucceed(
@@ -1270,6 +1290,8 @@ var _ = Describe("Service", func() {
 				},
 				Entry("an analog input", "volts", "AIN9", port("AIN9")),
 				Entry("a digital input", "switch", "DIO7", port("DIO7")),
+				Entry("a number alone", "volts", "9", port("AIN9")),
+				Entry("a number alone of a digital input", "switch", "7", port("DIO7")),
 				Entry(
 					"a differential input, with its pair", "pair", "AIN6", port("AIN6"),
 					patch.Set{Path: []string{"neg_chan"}, Value: uint16(7)},

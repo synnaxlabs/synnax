@@ -1,0 +1,171 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package move puts the channels of tasks on other ports. A channel stays the same
+// channel: only the task config that reads or writes it changes.
+package move
+
+import (
+	"context"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	xconfig "github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// ServiceConfig is the configuration for a Service.
+type ServiceConfig struct {
+	// DB finds the tasks that use a channel or a device.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// Task stores the tasks.
+	//
+	// [REQUIRED]
+	Task *task.Service
+	// Configs holds the config store of each task type.
+	//
+	// [REQUIRED]
+	Configs config.Registry
+	// Names returns the name of each resource, as resource.Service.Names does.
+	//
+	// [REQUIRED]
+	Names func(context.Context, gorp.Snapshot, []resource.ID) ([]string, error)
+	// Named finds the devices with a name, as resource.Service.Named does.
+	//
+	// [REQUIRED]
+	Named func(
+		context.Context,
+		gorp.Snapshot,
+		resource.Type,
+		string,
+	) ([]resource.ID, error)
+}
+
+var _ xconfig.Config[ServiceConfig] = ServiceConfig{}
+
+// Override implements xconfig.Config.
+func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
+	c.DB = override.Nil(c.DB, other.DB)
+	c.Task = override.Nil(c.Task, other.Task)
+	if !other.Configs.IsZero() {
+		c.Configs = other.Configs
+	}
+	c.Names = override.Nil(c.Names, other.Names)
+	c.Named = override.Nil(c.Named, other.Named)
+	return c
+}
+
+// Validate implements xconfig.Config.
+func (c ServiceConfig) Validate() error {
+	v := validate.New()
+	v.NotNil("db", c.DB)
+	v.NotNil("task", c.Task)
+	v.Ternary("configs", c.Configs.IsZero(), "must be set")
+	v.NotNil("names", c.Names)
+	v.NotNil("named", c.Named)
+	return v.Error()
+}
+
+// Service moves channels.
+type Service struct{ cfg ServiceConfig }
+
+// NewService returns a Service with the given configuration.
+func NewService(cfgs ...ServiceConfig) (*Service, error) {
+	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{cfg: cfg}, nil
+}
+
+// NewWriter returns a Writer that works in tx. An error names only the records that
+// visible allows, or every record when visible is nil.
+func (s *Service) NewWriter(tx gorp.Tx, visible func(resource.ID) bool) Writer {
+	return Writer{svc: s, tx: tx, visible: visible}
+}
+
+// Spot is an address of a device.
+type Spot struct {
+	// Device is the device. In Change.To, the zero ID keeps the device of the channel.
+	Device resource.ID `json:"device"`
+	// Address names the place on Device, as config.Point does. In Change.To, a number
+	// alone is enough for a port that has one, such as "9" for AIN9.
+	Address string `json:"address"`
+}
+
+// Change moves one channel. The other channels of its config entry, such as the state
+// of an output, move with it.
+type Change struct {
+	// Channel is the channel.
+	Channel channel.Key `json:"channel"`
+	// To is where the channel goes.
+	To Spot `json:"to"`
+	// DeviceName names the device of To, when To.Device is zero.
+	//
+	// [OPTIONAL]
+	DeviceName string `json:"device_name"`
+	// From picks one place of a channel that tasks use at several.
+	//
+	// [OPTIONAL]
+	From *Spot `json:"from"`
+	// Task is the task that the channel joins. When it is nil, the channel stays in its
+	// task if that can use the device. Otherwise it joins the one task that uses the
+	// device. When none does, the task changes its device if all its channels move
+	// there, or a new task with the same settings gets the channels that do.
+	//
+	// [OPTIONAL]
+	Task *task.Key `json:"task"`
+}
+
+// Place is where a task uses a channel.
+type Place struct {
+	Spot
+	// Task is the task.
+	Task task.Key `json:"task"`
+	// TaskName is the name of the task.
+	TaskName string `json:"task_name"`
+}
+
+// Moved is a config entry that changed its place.
+type Moved struct {
+	// Channels are the channels of the entry.
+	Channels channel.Keys `json:"channels"`
+	// From is where the entry was.
+	From Place `json:"from"`
+	// To is where the entry is.
+	To Place `json:"to"`
+}
+
+// Need is a channel whose reading depends on another port that the changes affect, such
+// as the cold junction of a thermocouple. The changes keep the entry as it was.
+type Need struct {
+	// Channel is the channel.
+	Channel channel.Key `json:"channel"`
+	// Address is the other port.
+	Address string `json:"address"`
+}
+
+// Result is what a Writer changed.
+type Result struct {
+	// Moved holds the entries of the changes in their order, without the ones that were
+	// there already, then the entries that swapped with them.
+	Moved []Moved `json:"moved"`
+	// Created holds the new tasks.
+	Created []task.Key `json:"created"`
+	// Emptied holds the tasks that lost their last entry.
+	Emptied []task.Key `json:"emptied"`
+	// Needs holds the channels to check.
+	Needs []Need `json:"needs"`
+}

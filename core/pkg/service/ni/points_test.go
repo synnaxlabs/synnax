@@ -71,6 +71,27 @@ var _ = Describe("Points", func() {
 		devID = device.ResourceID(dev.Key)
 	})
 
+	DescribeTable(
+		"Should name the port that a cold junction reads",
+		func(ctx SpecContext, cjc map[string]any, needs []string) {
+			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
+				"channels": []any{map[string]any{
+					"key": "a", "type": "ai_thermocouple", "device": dev.Key, "port": 1,
+					"channel": channels[0], "cjc": cjc,
+				}},
+			}))
+			points := MustSucceed(svc.AnalogRead.Points(ctx, node.DB, key))
+			Expect(points).To(HaveLen(1))
+			Expect(points[0].Needs).To(Equal(needs))
+		},
+		Entry(
+			"a channel",
+			map[string]any{"source": "chan", "port": 4},
+			[]string{"ai4"},
+		),
+		Entry("the sensor of the device", map[string]any{"source": "builtin"}, nil),
+	)
+
 	DescribeTable("Should return the port that a read task reads a channel from",
 		func(
 			ctx SpecContext,

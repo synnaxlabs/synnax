@@ -95,6 +95,46 @@ var _ = Describe("Placement", func() {
 		)
 	})
 
+	DescribeTable("OneDevice should return whether each task has one device",
+		func(
+			ctx SpecContext,
+			placement *config.Placement[*arctask.Config],
+			expected bool,
+		) {
+			store, _ := open(ctx, placement)
+			Expect(store.OneDevice()).To(Equal(expected))
+		},
+		Entry("a type that puts all entries on one", one, true),
+		Entry("a type whose entries can be on several", several, false),
+		Entry("a type whose entries cannot move", nil, false),
+	)
+
+	DescribeTable("Sharing should return who can use a port with an entry",
+		func(
+			ctx SpecContext,
+			placement *config.Placement[*arctask.Config],
+			expected config.Sharing,
+		) {
+			store, _ := open(ctx, placement)
+			Expect(store.Sharing()).To(Equal(expected))
+		},
+		Entry("a type that names none", one, config.Shared),
+		Entry(
+			"a type that names it",
+			&config.Placement[*arctask.Config]{
+				Place: place, Sharing: config.NotShared,
+			},
+			config.NotShared,
+		),
+		Entry("a type whose entries cannot move", nil, config.Shared),
+	)
+
+	It("EntryNotFound should name the entry", func() {
+		Expect(config.EntryNotFound("ox")).To(SatisfyAll(
+			MatchError(query.ErrNotFound), MatchError(ContainSubstring("ox")),
+		))
+	})
+
 	Describe("Place", func() {
 		It("Should return the edits for the stored config", func(ctx SpecContext) {
 			store, key := open(ctx, one)
@@ -155,6 +195,7 @@ var _ = Describe("NewTextPlacement", func() {
 			"tag",
 			func(points []point) []point { return points },
 			func(p point) (string, string) { return p.entry, p.address },
+			config.NotShared,
 		).Place(ctx, db, []point{{"a", "Level"}, {"b", "Speed"}}, at)
 	}
 

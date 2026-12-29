@@ -17,9 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -40,17 +38,25 @@ func (k portKind) check(port string) error {
 	if len(port) > n && port[:n] == string(k) && portNumber.MatchString(port[n:]) {
 		return nil
 	}
-	return errors.Wrapf(
-		validate.ErrValidation,
+	return validate.Errorf(
 		"%q is not one of the %s ports that the channel can use",
 		port,
 		k,
 	)
 }
 
+// name returns port with the letters of k in front when it is a number alone.
+func (k portKind) name(port string) string {
+	if portNumber.MatchString(port) {
+		return string(k) + port
+	}
+	return port
+}
+
 // setPort returns the edit that changes the port held to port, or none when they are
 // equal.
 func setPort(kind portKind, held, port string) ([]patch.Set, error) {
+	port = kind.name(port)
 	if held == port {
 		return nil, nil
 	}
@@ -58,10 +64,6 @@ func setPort(kind portKind, held, port string) ([]patch.Set, error) {
 		return nil, err
 	}
 	return []patch.Set{{Path: []string{"port"}, Value: port}}, nil
-}
-
-func entryNotFound(key string) error {
-	return errors.Wrapf(query.ErrNotFound, "no entry with key %q", key)
 }
 
 // placeRead implements config.Placement for an input. A differential input takes the
@@ -76,7 +78,7 @@ func placeRead(
 		return ch.Variant != nil && ch.Base().Key == at.Entry
 	})
 	if !ok {
-		return nil, entryNotFound(at.Entry)
+		return nil, config.EntryNotFound(at.Entry)
 	}
 	var (
 		kind = portKindAnalogInput
@@ -94,7 +96,7 @@ func placeRead(
 	if err != nil || len(sets) == 0 || neg == nil {
 		return sets, err
 	}
-	pair, ok := v3.PairOf(at.Address)
+	pair, ok := v3.PairOf(kind.name(at.Address))
 	if !ok {
 		return nil, validate.Errorf(
 			"%s has no differential pair, and the channel is a differential input",
@@ -115,7 +117,7 @@ func placeWrite(
 		return ch.Variant != nil && ch.Base().Key == at.Entry
 	})
 	if !ok {
-		return nil, entryNotFound(at.Entry)
+		return nil, config.EntryNotFound(at.Entry)
 	}
 	kind := portKindAnalogOutput
 	if _, digital := ch.Variant.(DigitalWriteChannel); digital {

@@ -209,10 +209,12 @@ func (s *Service) readServiceConfig(
 		return versions.ReadConfigLadder.Decode(ctx, version, data, opts...)
 	}
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
-		DB:              cfg.DB,
-		References:      readConfigReferences(),
-		Points:          readPoints,
-		Placement:       &config.Placement[*ReadConfig]{Place: placeRead},
+		DB:         cfg.DB,
+		References: readConfigReferences(),
+		Points:     readPoints,
+		Placement: &config.Placement[*ReadConfig]{
+			Place: placeRead, Sharing: config.SharedAcrossTasks,
+		},
 		Slots:           s.readSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "labjack_read",
@@ -334,10 +336,12 @@ func (s *Service) writeServiceConfig(
 	cfg ServiceConfig,
 ) config.ServiceConfig[WriteConfig, *WriteConfig] {
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
-		DB:              cfg.DB,
-		References:      writeConfigReferences(),
-		Points:          writePoints,
-		Placement:       &config.Placement[*WriteConfig]{Place: placeWrite},
+		DB:         cfg.DB,
+		References: writeConfigReferences(),
+		Points:     writePoints,
+		Placement: &config.Placement[*WriteConfig]{
+			Place: placeWrite, Sharing: config.NotShared,
+		},
 		Slots:           s.writeSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "labjack_write",

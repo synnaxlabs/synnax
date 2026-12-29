@@ -1158,6 +1158,7 @@ var _ = Describe("Delete", func() {
 			Status:    svc.Status,
 			RBAC:      svc.RBAC,
 			Provision: svc.TaskProvision,
+			Move:      svc.TaskMove,
 			Stopper: MustSucceed(task.NewStopper(task.StopperConfig{
 				DB:      node.DB,
 				Task:    svc.Task,

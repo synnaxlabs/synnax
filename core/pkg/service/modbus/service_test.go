@@ -1059,6 +1059,12 @@ var _ = Describe("Service", func() {
 				Entry("a register output", func() config.Store { return svc.Write },
 					map[string]any{"type": "holding_register"}, "Holding register 0",
 					set("address", uint16(0))),
+				Entry("a number alone", func() config.Store { return svc.Read },
+					map[string]any{"type": "coil"}, "7", set("address", uint16(7))),
+				Entry("a number alone, which keeps the bit",
+					func() config.Store { return svc.Read },
+					map[string]any{"type": "holding_register_bit", "bit": 3}, "6",
+					set("address", uint16(6))),
 			)
 
 			It("Should return no edits for an entry that is already there", func(

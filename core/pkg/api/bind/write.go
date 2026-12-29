@@ -37,6 +37,13 @@ type Returns interface {
 	Returned() []resource.ID
 }
 
+// Rehearsal is a write request that can ask for its response alone.
+type Rehearsal interface {
+	// Rehearses returns whether the write stores nothing. Its checks and its errors
+	// stay the same.
+	Rehearses() bool
+}
+
 // Write returns a handler that runs apply in one write transaction, checks access on
 // what the transaction changed, and commits. A denial or an error from apply rolls back
 // every write and returns a zero response. The subject of the request needs:
@@ -70,6 +77,9 @@ type Returns interface {
 // the subject cannot retrieve it and either Gorp made every write to it, as a heal, a
 // detach, or a cascade does, or a changed compound record (ServiceConfig.Compound)
 // links it.
+//
+// A request that implements Rehearsal and rehearses gets the response of the write, and
+// every write rolls back.
 func Write[RQ, RS freighter.Payload](
 	s *Service,
 	apply func(context.Context, gorp.Tx, RQ) (RS, error),
@@ -108,8 +118,11 @@ func write[RQ, RS freighter.Payload](
 				ctx,
 				tx,
 				append(slices.Clip(sources), unchanged(tx, res)...),
-			); err != nil || !rehearse {
+			); err != nil {
 				return err
+			}
+			if r, ok := any(req).(Rehearsal); !rehearse && (!ok || !r.Rehearses()) {
+				return nil
 			}
 			return errRehearsed
 		}); err != nil && !errors.Is(err, errRehearsed) {

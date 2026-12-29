@@ -37,6 +37,19 @@ func analogReadAddress(ch AIChannel) string {
 	return fmt.Sprintf("ai%d", aiField[uint16](ch, "Port"))
 }
 
+// analogReadNeeds names the port of the cold junction that ch reads, if it reads one.
+func analogReadNeeds(ch AIChannel) []string {
+	tc, ok := ch.Variant.(AIThermocoupleChannel)
+	if !ok {
+		return nil
+	}
+	cjc, ok := tc.CJC.Variant.(ChanCJC)
+	if !ok {
+		return nil
+	}
+	return []string{fmt.Sprintf("ai%d", cjc.Port)}
+}
+
 func analogReadPoints(c *AnalogReadConfig) []config.Point {
 	return lo.FlatMap(c.Channels, func(ch AIChannel, _ int) []config.Point {
 		if ch.Variant == nil {
@@ -49,6 +62,7 @@ func analogReadPoints(c *AnalogReadConfig) []config.Point {
 				Entry:    aiField[string](ch, "Key"),
 				Device:   deviceID(aiDevice(ch)),
 				Address:  analogReadAddress(ch),
+				Needs:    analogReadNeeds(ch),
 				Disabled: aiDisabled(ch),
 			},
 		)

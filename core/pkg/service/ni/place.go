@@ -21,16 +21,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var (
-	analogInputAddress  = regexp.MustCompile(`^ai(\d+)$`)
-	analogOutputAddress = regexp.MustCompile(`^ao(\d+)$`)
-	counterAddress      = regexp.MustCompile(`^ctr(\d+)$`)
+	analogInputAddress  = regexp.MustCompile(`^(?:ai)?(\d+)$`)
+	analogOutputAddress = regexp.MustCompile(`^(?:ao)?(\d+)$`)
+	counterAddress      = regexp.MustCompile(`^(?:ctr)?(\d+)$`)
 	digitalLineAddress  = regexp.MustCompile(`^port(\d+)/line(\d+)$`)
 )
 
@@ -98,10 +96,6 @@ func (p placer) beside(
 	return devices[0].Chassis != nil &&
 		devices[1].Chassis != nil &&
 		*devices[0].Chassis == *devices[1].Chassis, nil
-}
-
-func entryNotFound(key string) error {
-	return errors.Wrapf(query.ErrNotFound, "no entry with key %q", key)
 }
 
 // setNumber returns the edit that changes the number held in field to number.
@@ -219,7 +213,7 @@ func (p placer) analogRead(
 		return ch.Variant != nil && aiField[string](ch, "Key") == at.Entry
 	})
 	if !ok {
-		return nil, entryNotFound(at.Entry)
+		return nil, config.EntryNotFound(at.Entry)
 	}
 	if _, builtin := ch.Variant.(AITempBuiltinChannel); builtin {
 		if at.Address != "" {
@@ -244,7 +238,7 @@ func (p placer) analogWrite(
 		return ch.Variant != nil && ch.Base().Key == at.Entry
 	})
 	if !ok {
-		return nil, entryNotFound(at.Entry)
+		return nil, config.EntryNotFound(at.Entry)
 	}
 	return p.numbered(ctx, snap, heldPort{
 		device: ch.Base().Device, port: ch.Base().Port,
@@ -261,7 +255,7 @@ func (p placer) counterRead(
 		return ch.Variant != nil && ch.Base().Key == at.Entry
 	})
 	if !ok {
-		return nil, entryNotFound(at.Entry)
+		return nil, config.EntryNotFound(at.Entry)
 	}
 	return p.numbered(ctx, snap, heldPort{
 		device: ch.Base().Device, port: ch.Base().Port,
@@ -330,7 +324,7 @@ func (p placer) digitalRead(
 ) ([]patch.Set, error) {
 	ch, ok := lo.Find(c.Channels, func(ch DIChannel) bool { return ch.Key == at.Entry })
 	if !ok {
-		return nil, entryNotFound(at.Entry)
+		return nil, config.EntryNotFound(at.Entry)
 	}
 	return p.digitalLine(ctx, snap, heldLine{
 		heldPort: heldPort{device: ch.Device, port: ch.Port}, line: ch.Line,
@@ -345,7 +339,7 @@ func (p placer) digitalWrite(
 ) ([]patch.Set, error) {
 	ch, ok := lo.Find(c.Channels, func(ch DOChannel) bool { return ch.Key == at.Entry })
 	if !ok {
-		return nil, entryNotFound(at.Entry)
+		return nil, config.EntryNotFound(at.Entry)
 	}
 	return p.digitalLine(ctx, snap, heldLine{
 		heldPort: heldPort{device: ch.Device, port: ch.Port}, line: ch.Line,

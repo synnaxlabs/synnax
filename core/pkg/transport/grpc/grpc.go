@@ -150,6 +150,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apitask.ProvisionRequest,
 		apitask.ProvisionResponse,
 	]{}
+	t.TaskChangePort = noop.UnaryServer[
+		apitask.ChangePortRequest,
+		apitask.ChangePortResponse,
+	]{}
 
 	// AUTH
 	t.AuthSessionRenew = noop.UnaryServer[struct{}, apisession.RenewResponse]{}
