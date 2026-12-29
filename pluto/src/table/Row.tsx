@@ -108,7 +108,7 @@ export const Row = memo(
       lanes == null
         ? allOf(length)
         : partsOf(lanes, kept, isKept, isKept && showIndicator ? 1 : 0);
-    // The radii read only numbers, so a change with the same look renders no corner again.
+    // The radii read only numbers, so an equal look renders no corner again.
     const { topLeft, topRight, bottomLeft, bottomRight } = corners;
     const isLone = length === 1;
     const startRadius =

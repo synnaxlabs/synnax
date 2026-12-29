@@ -1,0 +1,192 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { createTestClient, table } from "@synnaxlabs/client";
+import { id } from "@synnaxlabs/x";
+import { fireEvent, render } from "@testing-library/react";
+import { type ReactElement, Suspense, useState } from "react";
+import { describe, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
+
+import { Table } from "@/table";
+import { table as aetherTable } from "@/table/aether";
+import { createAsyncSynnaxWrapper } from "@/testutil";
+import { button } from "@/vis/button/aether";
+import { canvasTest } from "@/vis/render/testutil";
+
+const client = createTestClient();
+
+const WIDTH = 80;
+const HEIGHT = 40;
+const REGION = { width: 600, height: 400 };
+
+const cellKey = (x: number, y: number): string => `c${x}-${y}`;
+const cellAt = (x: number, y: number): HTMLElement | null =>
+  document.getElementById(cellKey(x, y));
+const cells = (): Element[] => [...document.querySelectorAll("td.pluto-table__cell")];
+
+interface SetupOptions extends Partial<Table.TableProps> {
+  size?: number;
+  configs?: Record<string, table.CellConfig>;
+}
+
+const setup = async ({ size = 60, configs = {}, ...props }: SetupOptions = {}) => {
+  const project = await client.projects.create({ name: id.create() });
+  const indices = Array.from({ length: size }, (_, i) => i);
+  const { key } = await client.tables.create({
+    project: project.key,
+    name: "window",
+    rows: indices.map((y) => ({
+      key: `r${y}`,
+      size: HEIGHT,
+      cells: indices.map((x) => ({
+        key: cellKey(x, y),
+        config: configs[cellKey(x, y)] ?? { variant: "text", value: `${x} ${y}` },
+      })),
+    })),
+    columns: indices.map((x) => ({ key: `k${x}`, size: WIDTH })),
+  });
+  const Synnax = await createAsyncSynnaxWrapper({
+    client,
+    additionalRegistry: { ...aetherTable.REGISTRY, ...button.REGISTRY },
+    telemFactories: [],
+    controlled: true,
+    renderContext: canvasTest.record(),
+  });
+  const Selectable = (): ReactElement => {
+    const [selected, setSelected] = useState<string[]>([]);
+    return (
+      <Table.Table
+        visible
+        editable
+        selected={selected}
+        onSelectionChange={setSelected}
+        {...props}
+      />
+    );
+  };
+  render(
+    <Synnax>
+      <Suspense>
+        <div style={REGION}>
+          <Table.Suspended tableKey={key}>
+            <Selectable />
+          </Table.Suspended>
+        </div>
+      </Suspense>
+    </Synnax>,
+  );
+  await expect.poll(() => cellAt(0, 0)).not.toBeNull();
+  await expect.poll(() => cellAt(5, 5)).not.toBeNull();
+  const view = document.querySelector(".pluto-table-surface__scroll")!;
+  return { key, view };
+};
+
+describe("Table window", () => {
+  it("should have every cell of a small table on the page", async () => {
+    await setup({ size: 50 });
+    expect(cells()).toHaveLength(2500);
+    expect(document.querySelector("table")?.hasAttribute("aria-rowcount")).toBe(false);
+  });
+
+  it("should have only the cells round the view on the page", async () => {
+    const { view } = await setup();
+    expect(cells().length).toBeLessThan(400);
+    view.scrollTo(30 * WIDTH, 30 * HEIGHT);
+    await expect.poll(() => cellAt(33, 33)).not.toBeNull();
+    expect(cellAt(0, 0)).toBeNull();
+    expect(cells().length).toBeLessThan(400);
+  });
+
+  it.each([true, false])(
+    "should keep each cell in its place with indicators %s",
+    async (showIndicators) => {
+      const { view } = await setup({ showIndicators });
+      const { scrollWidth, scrollHeight } = view;
+      const place = (x: number, y: number) => {
+        const { left, top, width, height } = cellAt(x, y)!.getBoundingClientRect();
+        const from = document.querySelector("table")!.getBoundingClientRect();
+        return [left - from.left, top - from.top, width, height];
+      };
+      const inset = showIndicators ? 27 : 0;
+      expect(place(2, 3)).toEqual([
+        inset + 2 * WIDTH,
+        inset + 3 * HEIGHT,
+        WIDTH,
+        HEIGHT,
+      ]);
+      view.scrollTo(30 * WIDTH, 30 * HEIGHT);
+      await expect.poll(() => cellAt(33, 33)).not.toBeNull();
+      expect(place(33, 33)).toEqual([
+        inset + 33 * WIDTH,
+        inset + 33 * HEIGHT,
+        WIDTH,
+        HEIGHT,
+      ]);
+      expect([view.scrollWidth, view.scrollHeight]).toEqual([
+        scrollWidth,
+        scrollHeight,
+      ]);
+    },
+  );
+
+  it("should tell a screen reader the size of the table and the place of a cell", async () => {
+    const { view } = await setup();
+    view.scrollTo(30 * WIDTH, 30 * HEIGHT);
+    await expect.poll(() => cellAt(33, 34)).not.toBeNull();
+    const el = document.querySelector("table")!;
+    expect(el.getAttribute("aria-rowcount")).toBe("61");
+    expect(el.getAttribute("aria-colcount")).toBe("61");
+    expect(cellAt(33, 34)!.getAttribute("aria-colindex")).toBe("35");
+    expect(cellAt(33, 34)!.closest("tr")!.getAttribute("aria-rowindex")).toBe("36");
+  });
+
+  it("should keep an edit open while its cell is out of view", async () => {
+    const { view } = await setup();
+    const text = document.getElementById(`${cellKey(1, 1)}-text`)!;
+    await userEvent.dblClick(text);
+    await userEvent.keyboard("abc");
+    view.scrollTo(40 * WIDTH, 40 * HEIGHT);
+    await expect.poll(() => cellAt(43, 43)).not.toBeNull();
+    expect(document.activeElement).toBe(text);
+    expect(text.textContent).toContain("abc");
+  });
+
+  it("should show the cell that a key selects at the far edge", async () => {
+    await setup();
+    await userEvent.click(cellAt(1, 1)!);
+    await userEvent.keyboard("{Control>}{ArrowRight}{ArrowDown}{/Control}");
+    await expect.poll(() => cellAt(59, 59)).not.toBeNull();
+    await expect.element(cellAt(59, 59)!).toBeInViewport();
+    expect(cellAt(59, 59)!.classList).toContain("lyra--selected");
+  });
+
+  it("should go on with a resize after the edge scrolls out of view", async () => {
+    const { key, view } = await setup();
+    const edge = document.querySelector('[aria-label="Resize column A"]')!;
+    const at = { pointerId: 1, button: 0, buttons: 1, clientY: 10 };
+    fireEvent.pointerDown(edge, { ...at, clientX: 100 });
+    fireEvent.pointerMove(window, { ...at, clientX: 120 });
+    view.scrollTo(30 * WIDTH, 0);
+    await expect.poll(() => cellAt(33, 1)).not.toBeNull();
+    fireEvent.pointerMove(window, { ...at, clientX: 140 });
+    fireEvent.pointerUp(window, { ...at, buttons: 0, clientX: 140 });
+    await expect
+      .poll(async () => (await client.tables.retrieve(key)).columns[0].size)
+      .toBe(WIDTH + 40);
+  });
+
+  it("should keep a control on the page while it is out of view", async () => {
+    const config = table.cellConfigZ.parse({ variant: "button" });
+    await setup({ configs: { [cellKey(50, 50)]: config } });
+    expect(cellAt(50, 50)).not.toBeNull();
+    expect(cellAt(49, 50)).toBeNull();
+    expect(cellAt(50, 1)).toBeNull();
+  });
+});

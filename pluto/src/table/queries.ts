@@ -76,7 +76,7 @@ const keptIn = ({ rows }: table.Table): xy.XY[] =>
     cells.flatMap(({ config }, x) => (Cell.staysMounted(config) ? [{ x, y }] : [])),
   );
 
-/** @returns the places of the cells that stay on the page while they are out of view. */
+/** @returns the places of the cells that stay on the page out of view. */
 export const useKept = Scope.bindHook(createSelector(keptIn, deep.equal));
 
 export const useGridlines = Scope.bindHook(
