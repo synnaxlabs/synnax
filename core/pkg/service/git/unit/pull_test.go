@@ -11,6 +11,7 @@ package unit_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -53,6 +54,10 @@ var _ = Describe("ReadPull", func() {
 	}
 	pull := func(ctx context.Context, p unit.Pull) (unit.Pulled, error) {
 		return svc.ReadPull(ctx, p, func(project.Key) bool { return true })
+	}
+	// only allows the projects of keys, as a role with rights on single projects does.
+	only := func(keys ...project.Key) func(project.Key) bool {
+		return func(k project.Key) bool { return slices.Contains(keys, k) }
 	}
 	// tree returns files with the file that every tree has.
 	tree := func(fs files) files {
@@ -225,66 +230,79 @@ var _ = Describe("ReadPull", func() {
 		) {
 			p := create(ctx, "Rig")
 			e.follow(ctx, "")
-			first := e.push(ctx, "main", "", tree(files{
+			head := e.push(ctx, "main", "", tree(files{
 				rig + "/project.json": named("Rig"),
 			}))
-			e.apply(ctx, p, first, rig)
-			hidden := func(project.Key) bool { return false }
+			e.apply(ctx, p, head, rig)
 			Expect(svc.ReadPull(
-				ctx, unit.Pull{Path: rig, Commit: first}, hidden,
+				ctx, unit.Pull{Path: rig, Commit: head}, only(),
 			)).Error().To(SatisfyAll(
 				MatchError(access.ErrDenied),
-				MatchError(
-					ContainSubstring("a project that the caller cannot retrieve"),
-				),
+				MatchError(ContainSubstring("no project that the caller can retrieve")),
 				Not(MatchError(ContainSubstring(p.String()))),
 			))
-			head := e.push(ctx, "main", first, tree(files{
-				stand + "/project.json": named("Stand"),
-			}))
-			Expect(svc.ReadPull(
-				ctx, unit.Pull{Path: stand, Commit: head}, hidden,
-			)).To(HaveField("Candidates", BeEmpty()))
 		})
 
-		DescribeTable("Should fail when it belongs to another, hidden project",
-			func(ctx SpecContext, name string, applied, picks bool) {
-				hidden, stand := create(ctx, "Rig"), create(ctx, "Stand")
+		DescribeTable("Should fail when no project of the caller applied from it",
+			func(ctx SpecContext, name string, applied bool, p unit.Pull, picks bool) {
+				hidden, own := create(ctx, "Rig"), create(ctx, "Stand")
 				e.follow(ctx, "")
-				head := e.push(ctx, "main", "", tree(files{
+				p.Commit = e.push(ctx, "main", "", tree(files{
 					rig + "/project.json": named(name),
 				}))
 				if applied {
-					e.apply(ctx, hidden, head, rig)
+					e.apply(ctx, hidden, p.Commit, rig)
 				}
-				p := unit.Pull{Path: rig, Commit: head}
 				if picks {
-					p.Project = stand
+					p.Project = own
 				}
-				Expect(svc.ReadPull(ctx, p, func(k project.Key) bool {
-					return k != *hidden
-				})).Error().To(MatchError(access.ErrDenied))
+				Expect(svc.ReadPull(ctx, p, only(*own))).Error().
+					To(MatchError(access.ErrDenied))
+				Expect(pull(ctx, p)).To(HaveField("Path", rig))
 			},
-			Entry("that applied from it, when the caller picks one", "Rig", true, true),
-			Entry("with its name, when the caller picks one", "Rig", false, true),
-			Entry("that applied from it, when one has its name", "Stand", true, false),
+			Entry("but a hidden one did", "Rig", true, unit.Pull{Path: rig}, true),
+			Entry("but a hidden one did, and the file has the name of theirs",
+				"Stand", true, unit.Pull{Path: rig}, false),
+			Entry("and it has the name of a hidden one",
+				"Rig", false, unit.Pull{Path: rig}, true),
+			Entry("and it has the name of theirs",
+				"Stand", false, unit.Pull{Path: rig}, true),
+			Entry("and the pull finds it by the name of theirs",
+				"Stand", false, unit.Pull{}, true),
+			Entry("and it has the name of no project",
+				"Pump", false, unit.Pull{Path: rig}, true),
 		)
+
+		It("Should fail for the old folder of a hidden project", func(
+			ctx SpecContext,
+		) {
+			hidden, own := create(ctx, "Rig"), create(ctx, "Stand")
+			e.follow(ctx, "")
+			old := e.push(ctx, "main", "", tree(files{
+				rig + "/project.json": named("Pump"),
+			}))
+			moved := e.push(ctx, "main", old, tree(files{
+				"projects/valve/project.json": named("Rig"),
+			}))
+			e.apply(ctx, hidden, moved, "projects/valve")
+			Expect(svc.ReadPull(
+				ctx, unit.Pull{Project: own, Path: rig, Commit: old}, only(*own),
+			)).Error().To(MatchError(access.ErrDenied))
+		})
 
 		It("Should be the one that also applied from it as a hidden one did", func(
 			ctx SpecContext,
 		) {
-			hidden, stand := create(ctx, "Rig"), create(ctx, "Stand")
+			hidden, own := create(ctx, "Rig"), create(ctx, "Stand")
 			e.follow(ctx, "")
 			head := e.push(ctx, "main", "", tree(files{
 				rig + "/project.json": named("Rig"),
 			}))
 			e.apply(ctx, hidden, head, rig)
-			e.apply(ctx, stand, head, rig)
+			e.apply(ctx, own, head, rig)
 			Expect(svc.ReadPull(
-				ctx, unit.Pull{Path: rig, Commit: head}, func(k project.Key) bool {
-					return k != *hidden
-				},
-			)).To(HaveField("Project", stand))
+				ctx, unit.Pull{Path: rig, Commit: head}, only(*own),
+			)).To(HaveField("Project", own))
 		})
 
 		It("Should refuse a path with no project", func(ctx SpecContext) {

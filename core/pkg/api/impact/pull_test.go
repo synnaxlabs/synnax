@@ -390,6 +390,23 @@ var _ = Describe("Pull", func() {
 				))
 		})
 
+		It("Should need every project for a folder that none of theirs has", func(
+			ctx SpecContext,
+		) {
+			allow(ctx, resource.TypeLog, resource.TypeCommit)
+			Grant(
+				ctx, db, layer, u,
+				append(Writes(), access.ActionRetrieve), stand.ResourceID(),
+			)
+			req, mine := apiimpact.PullPlanRequest{Project: &stand.Key}, u
+			Expect(plan(ctx, req)).Error().To(MatchError(access.ErrDenied))
+			u = CreateUser(ctx, db, layer)
+			allow(ctx, resource.TypeProject, resource.TypeLog, resource.TypeCommit)
+			pull(ctx)
+			u = mine
+			MustSucceed(plan(ctx, req))
+		})
+
 		It("Should not name a hidden record of the project", func(ctx SpecContext) {
 			allow(ctx, resource.TypeProject, resource.TypeLog, resource.TypeCommit)
 			pull(ctx)

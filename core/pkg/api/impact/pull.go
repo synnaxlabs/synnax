@@ -84,9 +84,7 @@ func (s *Service) pull(
 			Path:    req.Path,
 			Commit:  lo.FromPtr(req.Commit),
 			NoBase:  req.NoBase,
-		}, func(k project.Key) bool {
-			return rights.Allows(access.ActionRetrieve, project.ResourceID(k))
-		})
+		}, canRetrieve(rights))
 		if err != nil {
 			return PullPlan{}, err
 		}
@@ -121,6 +119,13 @@ func (s *Service) pull(
 			BaseCommit: pulled.Base,
 			Candidates: pulled.Candidates,
 		}, nil
+	}
+}
+
+// canRetrieve returns whether rights allow the retrieve of a project.
+func canRetrieve(rights rbac.Rights) func(project.Key) bool {
+	return func(k project.Key) bool {
+		return rights.Allows(access.ActionRetrieve, project.ResourceID(k))
 	}
 }
 

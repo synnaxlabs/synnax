@@ -151,6 +151,17 @@ func optionsOf(
 	return opts, nil
 }
 
+// checkFolder returns a denial when the folder of req is the one of a project that
+// rights do not allow the subject to retrieve.
+func (s *Service) checkFolder(
+	ctx context.Context,
+	tx gorp.Tx,
+	rights rbac.Rights,
+	req unitRequest,
+) error {
+	return s.cfg.GitUnit.CheckFolder(ctx, tx, req.unit.Path, canRetrieve(rights))
+}
+
 // redactUnit returns err, or for a record that the subject cannot read, a denial that
 // names no record when the subject cannot retrieve it.
 func redactUnit(ctx context.Context, err error, allowed bind.Retrievable) error {
@@ -174,6 +185,9 @@ func (s *Service) planUnit(
 		if err != nil {
 			return impact.UnitPlan{}, err
 		}
+		if err = s.checkFolder(ctx, tx, rights, req); err != nil {
+			return impact.UnitPlan{}, err
+		}
 		res, err := s.cfg.Applier.Plan(ctx, tx, req.unit, opts)
 		return res.UnitPlan, redactUnit(ctx, err, opts.Retrievable)
 	})
@@ -181,8 +195,9 @@ func (s *Service) planUnit(
 
 // UnitPlanHandler returns the route that plans the apply of the files of its body, as
 // session.Applier.Plan plans it. The subject needs retrieve on the project and on each
-// record that the plan shows, but no right to write. A denial on a record that the
-// subject cannot retrieve names no record.
+// record that the plan shows, but no right to write. The folder of a project that the
+// subject cannot retrieve is a denial, as unit.Service.CheckFolder decides it. A denial
+// on a record that the subject cannot retrieve names no record.
 func (s *Service) UnitPlanHandler(
 	binder *bind.Service,
 ) freighter.UnaryHandler[UnitFiles, impact.UnitPlan] {
@@ -226,6 +241,9 @@ func (s *Service) applyUnit(
 			visible = opts.Retrievable
 			if stopped {
 				opts.Stopped = stops
+			}
+			if err = s.checkFolder(ctx, tx, rights, req); err != nil {
+				return impact.UnitPlan{}, err
 			}
 			res, err := s.cfg.Applier.Apply(ctx, tx, req.unit, opts)
 			if err != nil {
