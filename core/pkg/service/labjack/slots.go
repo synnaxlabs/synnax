@@ -65,10 +65,10 @@ func (s *Service) slotDevice(
 
 // named returns s with the name that the user typed, or else one of the identifier of
 // dev, the port, and suffix. A device with no identifier leaves s unnamed.
-func named(s config.Slot, typed string, dev device.Device, suffix string) config.Slot {
+func named(s config.Slot, name string, dev device.Device, suffix string) config.Slot {
 	switch {
-	case typed != "":
-		s.Name = typed
+	case name != "":
+		s.Name = name
 	case dev.Identifier != "":
 		s.Name = dev.Identifier + "_" + s.Entry + suffix
 	default:

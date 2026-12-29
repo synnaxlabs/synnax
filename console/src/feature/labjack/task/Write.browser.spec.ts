@@ -411,7 +411,7 @@ describe("Write", () => {
     expect(tooltip.textContent).toBe("Another channel uses DAC0");
   });
 
-  it("should create command and state channels, update the device, and save the task", async () => {
+  it("should create command and state channels, and save the task", async () => {
     const dev = await createLabJackDevice(client);
     const { task: created } = await deploy(
       createConfig(dev.key, [
