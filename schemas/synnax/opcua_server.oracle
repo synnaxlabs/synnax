@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/certificate"
-import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
