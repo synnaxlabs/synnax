@@ -17,6 +17,7 @@ import {
   PRETEND_ENCRYPTED,
   PRETEND_GO_BACK,
   PRETEND_SHARED,
+  pretendMove,
   pretendSnapshot,
   pretendUpdate,
 } from "@/native/testutil";
@@ -24,6 +25,9 @@ import { renderWindow } from "@/window/testutil";
 
 const button = (name: string | RegExp): HTMLElement =>
   screen.getByRole("button", { name });
+
+const isDisabled = (name: string | RegExp): boolean =>
+  button(name).getAttribute("aria-disabled") === "true";
 
 // The buttons with only an icon have no words.
 const buttonNames = (): string[] =>
@@ -42,6 +46,7 @@ describe("Window", () => {
       ["starting", []],
       ["stopping", []],
       ["updating", []],
+      ["moving", []],
       ["held", ["Start Core"]],
       ["stopped", ["Start Core"]],
       ["crashed", ["Start Core"]],
@@ -49,7 +54,7 @@ describe("Window", () => {
       ["unknown", ["Check again", "Open Console"]],
     ])("should offer what fits a Core that is %s", (condition, names) => {
       renderWindow(pretendSnapshot(condition));
-      const folder = condition === "updating" ? [] : [DATA];
+      const folder = ["updating", "moving"].includes(condition) ? [] : [DATA];
       expect(buttonNames()).toEqual([...names, ...folder, ...FOOT]);
     });
 
@@ -635,6 +640,95 @@ describe("Window", () => {
       renderWindow({ ...refusing("0.64.1"), update: undefined });
       expect(screen.getByText("Version 0.64.1 is available")).toBeTruthy();
       expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
+    });
+  });
+
+  describe("a move of the data", () => {
+    const folder = "/Volumes/Data/Synnax Core";
+
+    it("should ask for the folder that the person chose, and never send its path", () => {
+      const { change, ask } = renderWindow(
+        pretendSnapshot("running", { snapshot: { folder } }),
+      );
+      ask("move");
+      const question = within(
+        screen.getByRole("alertdialog", {
+          name: "Interrupt 3 recordings to move the data?",
+        }),
+      );
+      expect(question.getByText(folder)).toBeTruthy();
+      expect(change).not.toHaveBeenCalled();
+      fireEvent.click(question.getByRole("button", { name: /^Move/ }));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "move" });
+    });
+
+    it("should show how far it is, and offer no change that must wait", () => {
+      renderWindow(pretendSnapshot("running", { snapshot: { move: pretendMove() } }));
+      expect(screen.getByText(`To ${folder}`)).toBeTruthy();
+      expect(screen.getByText(/^12 GB of 48 GB copied/)).toBeTruthy();
+      expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("25");
+      expect(isDisabled("Restart")).toBe(true);
+      expect(isDisabled(/^Stop/)).toBe(false);
+      expect(screen.queryByRole("button", { name: DATA })).toBeNull();
+    });
+
+    it("should cancel it with one click, until the Core changes to the folder", () => {
+      const { change, setCore } = renderWindow(
+        pretendSnapshot("running", { snapshot: { move: pretendMove() } }),
+      );
+      fireEvent.click(button("Cancel"));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "cancel_move" });
+      const move = pretendMove({ phase: "switching" });
+      setCore(pretendSnapshot("moving", { snapshot: { move } }));
+      expect(screen.getByRole("progressbar")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    });
+
+    it("should not add the firewall rule until it ends", () => {
+      const move = pretendMove();
+      const { setCore } = renderWindow(
+        pretendSnapshot("running", { snapshot: { firewallOpen: false, move } }),
+        "windows",
+      );
+      expect(isDisabled(/Add rule$/)).toBe(true);
+      setCore(pretendSnapshot("running", { snapshot: { firewallOpen: false } }));
+      expect(isDisabled(/Add rule$/)).toBe(false);
+    });
+
+    it("should show the old folder after it, until the person dismisses it", () => {
+      const move = pretendMove({ phase: "done" });
+      const { showOldData, dismissMove } = renderWindow(
+        pretendSnapshot("running", { state: { data: folder }, snapshot: { move } }),
+      );
+      expect(screen.getByText("The data moved")).toBeTruthy();
+      fireEvent.click(button("Show"));
+      expect(showOldData).toHaveBeenCalledOnce();
+      fireEvent.click(button("Dismiss"));
+      expect(dismissMove).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ["the old folder", DATA, "Disk is gone. The Core uses the old folder."],
+      // The Core can fail to start again after the change to the new folder.
+      ["another folder", folder, "Disk is gone."],
+    ])("should say why it failed when the Core uses %s", (_, data, detail) => {
+      const move = pretendMove({ phase: "failed", error: "disk is gone" });
+      const { dismissMove } = renderWindow(
+        pretendSnapshot("running", { state: { data }, snapshot: { move } }),
+      );
+      expect(screen.getByText("Failed to move the data")).toBeTruthy();
+      expect(screen.getByText(detail)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Show" })).toBeNull();
+      fireEvent.click(button("Dismiss"));
+      expect(dismissMove).toHaveBeenCalledOnce();
+    });
+
+    it("should say which disk to connect when the folder is not there", () => {
+      const cause = { type: "data_missing", message: "raw" } as const;
+      renderWindow(pretendSnapshot("failed", { state: { cause } }));
+      expect(screen.getByText(/^The folder with its data is not there\./)).toBeTruthy();
+      expect(button("Try again")).toBeTruthy();
+      expect(screen.queryByText(/raw/i)).toBeNull();
     });
   });
 

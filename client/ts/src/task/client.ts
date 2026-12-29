@@ -60,7 +60,7 @@ import {
   keyZ,
   type New,
   type Payload,
-  type PayloadSchemas as Schemas,
+  type PayloadSchemas,
   payloadZ,
   resourceID,
   type RetrieveRequest,
@@ -230,7 +230,7 @@ const throwIfFailed = (reply: status.Status<z.ZodType>): void => {
  * A unit of work a rack runs against hardware: its config, its running status, and the
  * commands it accepts. Get one from `client.tasks` rather than building it.
  */
-export class Task<S extends Schemas = Schemas> {
+export class Task<S extends PayloadSchemas = PayloadSchemas> {
   readonly key: Key;
   readonly rack?: rack.Key;
   readonly project?: project.Key;
@@ -457,24 +457,24 @@ type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;
 
 const isOneParams = (params: object): params is OneParams => query.addressesOne(params);
 
-interface RetrieveSchemas<S extends Schemas = Schemas> {
+interface RetrieveSchemas<S extends PayloadSchemas = PayloadSchemas> {
   schemas?: S;
 }
 
-const retrieveResZ = <S extends Schemas = Schemas>(schemas?: S) =>
+const retrieveResZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   retrieveResponseZ.extend({
     tasks: payloadZ(schemas)
       .array()
       .default(() => []),
   });
 
-const createReqZ = <S extends Schemas = Schemas>(schemas?: S) =>
+const createReqZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   z.object({
     tasks: payloadZ(schemas).array(),
     dispatchKey: z.string(),
     renameIfTaken: z.boolean().optional(),
   });
-const createResZ = <S extends Schemas = Schemas>(schemas?: S) =>
+const createResZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   z.object({ tasks: payloadZ(schemas).array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -518,7 +518,7 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Omit<Task, "status">, Action>;
   private readonly pendingCommands = new Map<Key, PendingCommand>();
   private readonly holds: StartHolds;
-  private readonly parsed = new WeakMap<Schemas, Parsed>();
+  private readonly parsed = new WeakMap<PayloadSchemas, Parsed>();
   // Each status that this client made for a command, with the status it stands over.
   private readonly localStatuses = new WeakMap<status.Status, status.Status | null>();
 
@@ -659,18 +659,18 @@ export class Client extends query.Retriever<
     opts?: query.NameOptions,
   ): Promise<Task[]>;
 
-  async create<S extends Schemas>(
+  async create<S extends PayloadSchemas>(
     task: New<S>,
     schemas: S,
     opts?: query.NameOptions,
   ): Promise<Task<S>>;
-  async create<S extends Schemas>(
+  async create<S extends PayloadSchemas>(
     tasks: New<S>[],
     schemas: S,
     opts?: query.NameOptions,
   ): Promise<Task<S>[]>;
 
-  async create<S extends Schemas>(
+  async create<S extends PayloadSchemas>(
     task: New<S> | New<S>[],
     schemas?: S,
     { renameIfTaken }: query.NameOptions = {},
@@ -738,9 +738,12 @@ export class Client extends query.Retriever<
    * devices are on different racks, or if the config does not fit the task's type.
    */
   async configure(task: New): Promise<Task>;
-  async configure<S extends Schemas>(task: New<S>, schemas: S): Promise<Task<S>>;
+  async configure<S extends PayloadSchemas>(task: New<S>, schemas: S): Promise<Task<S>>;
 
-  async configure<S extends Schemas>(task: New<S>, schemas?: S): Promise<Task<S>> {
+  async configure<S extends PayloadSchemas>(
+    task: New<S>,
+    schemas?: S,
+  ): Promise<Task<S>> {
     let stored = await this.retrieveStored(task.key);
     if (stored == null)
       try {
@@ -814,19 +817,19 @@ export class Client extends query.Retriever<
     return this.dispatcher.transaction(key);
   }
 
-  override async retrieve<S extends Schemas = Schemas>(
+  override async retrieve<S extends PayloadSchemas = PayloadSchemas>(
     params: (RetrieveSingleParams | OneParams) & RetrieveSchemas<S>,
   ): Promise<Task<S>>;
   override async retrieve(
     params: Key | RetrieveSingleParams | OneParams,
   ): Promise<Task>;
-  override async retrieve<S extends Schemas = Schemas>(
+  override async retrieve<S extends PayloadSchemas = PayloadSchemas>(
     params: (RetrieveMultipleParams | FilterParams) & RetrieveSchemas<S>,
   ): Promise<Task<S>[]>;
   override async retrieve(
     params: Key[] | query.RequestInput<typeof retrieveMultiParamsZ>,
   ): Promise<Task[]>;
-  override async retrieve<S extends Schemas = Schemas>(
+  override async retrieve<S extends PayloadSchemas = PayloadSchemas>(
     rawParams:
       Key | Key[] | ((RetrieveParams | OneParams | FilterParams) & RetrieveSchemas<S>),
   ): Promise<Task<S> | Task<S>[]> {
@@ -853,7 +856,7 @@ export class Client extends query.Retriever<
     return (await super.retrieve(params)) as unknown as Task<S>[];
   }
 
-  private async execRetrieve<S extends Schemas = Schemas>(
+  private async execRetrieve<S extends PayloadSchemas = PayloadSchemas>(
     params: RetrieveParams | OneParams | FilterParams,
     schemas?: S,
   ): Promise<query.Answer<Task<S>>> {
@@ -1223,11 +1226,17 @@ export class Client extends query.Retriever<
     );
   }
 
-  sugar<S extends Schemas = Schemas>(payloads: Payload<S>[], schemas?: S): Task<S>[];
+  sugar<S extends PayloadSchemas = PayloadSchemas>(
+    payloads: Payload<S>[],
+    schemas?: S,
+  ): Task<S>[];
 
-  sugar<S extends Schemas = Schemas>(payload: Payload<S>, schemas?: S): Task<S>;
+  sugar<S extends PayloadSchemas = PayloadSchemas>(
+    payload: Payload<S>,
+    schemas?: S,
+  ): Task<S>;
 
-  sugar<S extends Schemas = Schemas>(
+  sugar<S extends PayloadSchemas = PayloadSchemas>(
     payloads: Payload<S> | Payload<S>[],
     schemas?: S,
   ): Task<S>[] | Task<S> {
@@ -1244,7 +1253,7 @@ export class Client extends query.Retriever<
    * undefined. The result is memoized per schemas and cached task, so the same input
    * always returns the same instance.
    */
-  parse<S extends Schemas>(
+  parse<S extends PayloadSchemas>(
     cached: query.Cached<Task> | undefined,
     schemas: S,
   ): query.Cached<Task<S>> | undefined {
