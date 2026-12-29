@@ -73,7 +73,9 @@ var _ = Describe("NewService", func() {
 var _ = Describe("Rename", func() {
 	coreID := resource.ID{Type: resource.TypeBuiltin, Key: "core"}
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx, uuid.New().String(), "p") })
+	BeforeEach(
+		func(ctx SpecContext) { u = createUser(ctx, uuid.New().String(), "synnax-password") },
+	)
 
 	It("Should name the Core for a caller that may update it", func(ctx SpecContext) {
 		grant(ctx, u.Key, access.ActionUpdate, coreID)
@@ -116,7 +118,9 @@ var _ = Describe("Rename", func() {
 var _ = Describe("Backup", func() {
 	backupID := resource.ID{Type: resource.TypeBuiltin, Key: "backup"}
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx, uuid.New().String(), "p") })
+	BeforeEach(
+		func(ctx SpecContext) { u = createUser(ctx, uuid.New().String(), "synnax-password") },
+	)
 
 	It("Should return a backup to a caller that may create one", func(ctx SpecContext) {
 		grant(ctx, u.Key, access.ActionCreate, backupID)

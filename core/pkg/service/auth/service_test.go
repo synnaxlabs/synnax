@@ -440,7 +440,7 @@ var _ = Describe("Service", func() {
 				session auth.Session,
 				_ string,
 			) {
-				changed := hash(pw, "changed")
+				changed := hash(pw, "changed-password")
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := pw.NewWriter(tx).
 						SetHash(ctx, alice, changed); err != nil {

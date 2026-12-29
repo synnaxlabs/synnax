@@ -124,16 +124,15 @@ var _ = Describe("Secrets key reset", func() {
 		clocks := MustSucceed(channel.NewClockLease(channel.ClockLeaseConfig{
 			ErrorHandler: func(err error) { panic(err) },
 		}))
-		ts := DeferClose(storagetestutil.OpenLayer(ctx, storage.LayerConfig{
+		st := DeferClose(storagetestutil.OpenLayer(ctx, storage.LayerConfig{
 			ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
 				keys, err := clocks.Take(ctx, n)
 				return keys.Uint32(), err
 			},
-		})).TS
-		ts.SetRecordedClocks(nil)
-		n = testutil.NewNode(ctx, distribution.LayerConfig{
-			Storage: &storage.Layer{KV: store, TS: ts, Gorp: db},
-		})
+		})).Layer
+		st.TS.SetRecordedClocks(nil)
+		st.KV, st.Gorp = store, db
+		n = testutil.NewNode(ctx, distribution.LayerConfig{Storage: st})
 		clocks.Bind(n.Channel)
 		l := MustSucceed(openLayer(ctx, oldKey, false, root))
 		var rootUser user.User
