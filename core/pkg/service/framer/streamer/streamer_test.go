@@ -283,6 +283,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Keys:             keys,
 					ControlSubject:   testSubject,
+					ArrivalTimed:     new(true),
 					EnableAutoCommit: &autoCommit,
 				}))
 				Expect(w.Write(

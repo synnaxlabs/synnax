@@ -199,7 +199,7 @@ var _ = Describe("Writer", func() {
 		}
 		var (
 			fr     framer.Frame
-			values []int64
+			values = make([]int64, 0, domains)
 		)
 		for d := range uint32(domains) {
 			second := telem.TimeStamp(d + 1)
