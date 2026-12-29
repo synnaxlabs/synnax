@@ -142,7 +142,7 @@ var _ = Describe("Seeks of an iterator", func() {
 		Expect(move(iter, ctx, span)).To(Equal(len(want) > 0))
 		Expect(iter.Error()).To(Succeed())
 		Expect(int64s(iter.Value(), data)).To(HaveExactElements(want))
-		Expect(secondsOf(iter.Value(), index)).To(HaveExactElements(want))
+		Expect(wholeSeconds(iter.Value(), index)).To(HaveExactElements(want))
 		var stretches int
 		for i, value := range want {
 			if i == 0 || value != want[i-1]+1 {
