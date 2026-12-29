@@ -27,11 +27,14 @@ export const renderWindow = (
     check: vi.fn(),
     checkRelease: vi.fn(),
     chooseFile: vi.fn(),
+    chooseFolder: vi.fn(),
+    dismissMove: vi.fn(),
     dismissUpdate: vi.fn(),
     openConsole: vi.fn(),
     saveCertificate: vi.fn(),
     showData: vi.fn(),
     showIcon: vi.fn(),
+    showOldData: vi.fn(),
     showSettings: vi.fn(),
   };
   const bridge = pretend(snapshot, {

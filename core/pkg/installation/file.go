@@ -9,10 +9,10 @@
 
 // Package installation holds what a Core that runs as a service tells its own
 // computer: its state in core.json, the hold of an administrator in hold.json, the last
-// update in update.json, and copies of its log, its crash log, and its config file.
-// They are files in the state folder, which every user of the computer can read and
-// only administrators can write. No file holds a secret or a sample. The package also
-// gives the log of the Core and a support file.
+// update in update.json, the last move of its data in move.json, and copies of its log,
+// its crash log, and its config file. They are files in the state folder, which every
+// user of the computer can read and only administrators can write. No file holds a
+// secret or a sample. The package also gives the log of the Core and a support file.
 package installation
 
 import (
@@ -30,6 +30,7 @@ const (
 	stateFile  = "core.json"
 	holdFile   = "hold.json"
 	updateFile = "update.json"
+	moveFile   = "move.json"
 )
 
 // ReadState returns the last state that the Core wrote to the state folder dir, or nil
@@ -77,8 +78,27 @@ func WriteUpdate(dir string, u Update) error {
 	return secureAndWrite(dir, updateFile, u)
 }
 
+// ReadMove returns the last move of the data in the state folder dir, or nil when it
+// holds none. The process that wrote it can be gone: see Move.Live.
+func ReadMove(dir string) (*Move, error) { return read[Move](dir, moveFile) }
+
+// WriteMove stores m in the state folder dir, which it creates if it does not exist. It
+// names this process as the one that moves the data, and sets the time of the write.
+func WriteMove(dir string, m Move) error {
+	var err error
+	if m.Process, m.Started, err = thisProcess(); err != nil {
+		return err
+	}
+	m.Updated = telem.NewTimeStamp(time.Now())
+	return secureAndWrite(dir, moveFile, m)
+}
+
+// RemoveMove removes the last move of the data from the state folder dir. It does
+// nothing when dir holds none.
+func RemoveMove(dir string) error { return remove(dir, moveFile) }
+
 type content interface {
-	State | Hold | Update
+	State | Hold | Update | Move
 	Validate() error
 }
 

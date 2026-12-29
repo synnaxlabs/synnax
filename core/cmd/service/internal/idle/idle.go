@@ -78,6 +78,10 @@ func Watch(ctx context.Context, cfg Config) {
 			continue
 		}
 		wait = retryInterval
+		// The updater cannot work during a move of the data, which can take hours.
+		if err == nil && installation.CheckMove(cfg.StateDir) != nil {
+			continue
+		}
 		if err == nil {
 			cfg.L.Info("nothing records, so the update that waits starts")
 			err = cfg.Resume(ctx)
