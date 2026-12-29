@@ -297,9 +297,8 @@ var ErrNotMoving = errors.Wrap(
 )
 
 // Cancel makes the process of a move give it up, and returns once the copy is gone. The
-// Core keeps its folder, and works on. Only a copy of older data leaves its record,
-// with
-// no error.
+// Core keeps its folder, and works on. Only a copy of older data leaves its record, and
+// that has no error.
 //
 // Cancel returns ErrNotMoving when no move is in progress. It refuses a move that needs
 // the Core stopped, because that one ends soon.
