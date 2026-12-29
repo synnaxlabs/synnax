@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"go.uber.org/zap/zapcore"
 )
@@ -41,6 +42,9 @@ var _ = Describe("Old time-series files", func() {
 		unnamed = "an old data file that no record names stays on the disk"
 		unread  = "cannot read the free space of the disk, so old time-series files " +
 			"wait for their copy"
+		// limit ends a spec that hangs before CI ends the job with no report. A slow
+		// disk stays far below it.
+		limit = SpecTimeout(5 * time.Minute)
 	)
 	var (
 		dir   string
@@ -66,8 +70,8 @@ var _ = Describe("Old time-series files", func() {
 			return list()
 		}
 	}
-	// start opens dir with cfgs and runs the layer until the returned stop. Only paced
-	// moves the clock of the layer.
+	// start opens dir with cfgs and runs the layer until the returned stop. The layer
+	// goes by clock unless cfgs set another, and only paced moves clock.
 	start := func(
 		ctx context.Context,
 		cfgs ...storage.LayerConfig,
@@ -120,7 +124,7 @@ var _ = Describe("Old time-series files", func() {
 		Entry("with no backup left", func(ctx context.Context) {
 			convert(ctx)
 			dropBackup()
-		}, storage.LayerConfig{}),
+		}, storage.LayerConfig{}, limit),
 		Entry("with only a backup of the new layout", func(ctx context.Context) {
 			convert(ctx)
 			dropBackup()
@@ -130,9 +134,9 @@ var _ = Describe("Old time-series files", func() {
 			})
 			stop()
 			onlyBackup(dir)
-		}, storage.LayerConfig{Version: "0.64.0"}),
+		}, storage.LayerConfig{Version: "0.64.0"}, limit),
 		Entry("in the update itself with backups off", func(context.Context) {},
-			storage.LayerConfig{UpdateBackupDisabled: new(true)}),
+			storage.LayerConfig{UpdateBackupDisabled: new(true)}, limit),
 	)
 
 	DescribeTable("Should keep them while going back can need them", func(
@@ -149,6 +153,8 @@ var _ = Describe("Old time-series files", func() {
 		writeFile(last, "")
 		ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 		cfg.Instrumentation = ins
+		// A copy waits on the clock, so only a clock that goes on shows a wrong copy.
+		cfg.Clock = xtime.Real
 		_, stop := start(ctx, cfg)
 		Eventually(ctx, last).ShouldNot(BeAnExistingFile())
 		stop()
@@ -156,21 +162,22 @@ var _ = Describe("Old time-series files", func() {
 		Expect(logs.FilterMessage(checkFailed).Len()).To(Equal(logged))
 		Expect(olds()).To(HaveLen(3))
 	},
-		Entry("with a backup of the old layout", convert, storage.LayerConfig{}, 0),
+		Entry("with a backup of the old layout", convert,
+			storage.LayerConfig{}, 0, limit),
 		Entry("with a newer backup beside it", func(ctx context.Context) {
 			convert(ctx)
 			_, stop := start(ctx, storage.LayerConfig{Version: "0.64.0"})
 			stop()
 			Expect(newBackups(dir).List()).To(HaveLen(2))
-		}, storage.LayerConfig{Version: "0.64.0"}, 0),
+		}, storage.LayerConfig{Version: "0.64.0"}, 0, limit),
 		Entry("with a backup that does not read", func(ctx context.Context) {
 			convert(ctx)
 			writeFile(archiveFile(dir, onlyBackup(dir)), "not an archive")
-		}, storage.LayerConfig{}, 1),
+		}, storage.LayerConfig{}, 1, limit),
 		Entry("with data that a dev Core converted", func(ctx context.Context) {
 			_, stop := start(ctx, storage.LayerConfig{Version: "0.0.0"})
 			stop()
-		}, storage.LayerConfig{Version: "0.0.0"}, 0),
+		}, storage.LayerConfig{Version: "0.0.0"}, 0, limit),
 	)
 
 	DescribeTable("Should copy a file that frees nothing only while the copy leaves "+
@@ -211,13 +218,14 @@ var _ = Describe("Old time-series files", func() {
 		Eventually(ctx, paced(olds)).Should(BeEmpty())
 		stop()
 	},
-		Entry("with twice the reserve and a byte", 2*gb+1, nil, BeEmpty()),
-		Entry("with less than the reserve", gb/2, nil, BeEmpty()),
+		Entry("with twice the reserve and a byte", 2*gb+1, nil, BeEmpty(), limit),
+		Entry("with less than the reserve", gb/2, nil, BeEmpty(), limit),
 		Entry(
 			"with a failed reading",
 			500*gb,
 			errors.New("no reading"),
 			Not(BeEmpty()),
+			limit,
 		),
 	)
 })
