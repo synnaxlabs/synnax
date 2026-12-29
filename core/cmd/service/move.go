@@ -25,8 +25,11 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// flagResume makes the move command do the move that waits.
-const flagResume = "resume"
+const (
+	// flagResume makes the move command do the move that waits.
+	flagResume = "resume"
+	flagCancel = "cancel"
+)
 
 // moveArgs are the arguments of the process that does the move that waits.
 var moveArgs = []string{"service", "move", "--" + flagResume}
@@ -43,16 +46,19 @@ func newMoveCmd() *cobra.Command {
 			"another disk. Only administrators can open the folder then.\n\n" +
 			"The command checks the folder and returns. The Core works on while its " +
 			"data is copied, which can take hours for much data. It then stops for the " +
-			"last part of the copy, which takes seconds for most Cores, and starts with " +
-			"the new folder. A stop with --hold stays on. `synnax service status` shows " +
-			"the progress. When the Core cannot use the new folder, it goes back to the " +
-			"old one.\n\n" +
-			"The old folder stays. Delete it when you no longer need it.",
+			"last part of the copy, which takes seconds for most Cores and longer for " +
+			"one that records many fast channels, and starts with the new folder. A " +
+			"stop with --hold stays on. `synnax service status` shows the progress. " +
+			"When the Core cannot use the new folder, it goes back to the old one.\n\n" +
+			"The old folder stays. Delete it when you no longer need it. With --cancel, " +
+			"the command gives up a move that still copies, and removes the copy.",
 		Example: moveExample,
 		Args:    cobra.MaximumNArgs(1),
 	}
 	cmd.Flags().Bool(flagResume, false, "Do the move that waits")
 	lo.Must0(cmd.Flags().MarkHidden(flagResume))
+	cmd.Flags().Bool(flagCancel, false, "Give up a move that copies the data")
+	cmd.MarkFlagsMutuallyExclusive(flagResume, flagCancel)
 	AnswerTool(cmd, runMove)
 	return cmd
 }
@@ -67,7 +73,25 @@ func runMove(c *cobra.Command, args []string, tool io.Reader) error {
 		if err = requireAdministrator(); err != nil {
 			return err
 		}
-		return move.Run(c.Context(), moveConfig())
+		return resumeMove(c.Context())
+	}
+	cancel, err := c.Flags().GetBool(flagCancel)
+	if err != nil {
+		return err
+	}
+	if cancel {
+		if len(args) > 0 {
+			return invalid("--" + flagCancel + " takes no folder")
+		}
+		c.SilenceUsage = true
+		if err = requireAdministrator(); err != nil {
+			return err
+		}
+		if err = move.Cancel(c.Context(), moveConfig()); err != nil {
+			return err
+		}
+		c.Println("Canceled the move. The Core uses the folder that it had.")
+		return nil
 	}
 	var to string
 	switch {
@@ -143,9 +167,18 @@ func moveData(ctx context.Context, w io.Writer, to string) error {
 		return err
 	}
 	if err := startMove(); err != nil {
-		return errors.Combine(err, move.Cancel(cfg))
+		return errors.Combine(err, move.Withdraw(cfg))
 	}
 	return move.Await(ctx, cfg)
+}
+
+// endMove cancels a move of the data before an uninstall. The process of the move would
+// otherwise copy on, and change the config file at its end.
+func endMove(ctx context.Context) error {
+	return errors.Wrap(
+		errors.Skip(move.Cancel(ctx, moveConfig()), move.ErrNotMoving),
+		"failed to cancel the move of the data. Uninstall again once it ended",
+	)
 }
 
 func moveConfig() move.Config {

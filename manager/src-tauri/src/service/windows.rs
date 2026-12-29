@@ -265,6 +265,7 @@ fn command(change: Change) -> String {
         Change::Restart => "service restart".to_owned(),
         Change::Set(settings) => format!("service set {settings}"),
         Change::Move => "service move".to_owned(),
+        Change::CancelMove => "service move --cancel".to_owned(),
         Change::Log => "service log".to_owned(),
         Change::SupportFile => "service support-file".to_owned(),
         Change::Update { version, when_idle } => {

@@ -58,6 +58,8 @@ too. This file holds what is only here.
   during a move is disabled, not hidden, because it comes back.
 - A Core that is stopped during the copy shows its own state and Start. "Moving data",
   with no buttons, is only for the last part, which needs the Core stopped.
+- The card on Home has **Cancel** during the copy. It asks no question, because the
+  system asks for an administrator, and the Core only keeps its folder.
 - The result is a notice on Home until the person dismisses it: "The data moved", with a
   button that shows the old folder, or why the move failed.
 

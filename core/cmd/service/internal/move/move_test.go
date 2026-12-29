@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -193,7 +194,7 @@ var _ = Describe("Request", func() {
 	It("Should leave no folder on a disk with too little space", func() {
 		c.configure("disk-reserve: 9000000000000")
 		Expect(move.Request(c.Config, c.from, c.to)).
-			To(MatchError(storage.ErrNoRoom))
+			To(MatchError(ContainSubstring("the disk has too little free space")))
 		Expect(c.to).ToNot(BeADirectory())
 		Expect(installation.ReadMove(c.StateDir)).To(BeNil())
 	})
@@ -263,7 +264,7 @@ var _ = Describe("Await", func() {
 			waiting := c.last()
 			done := make(chan error, 1)
 			go func() { done <- move.Await(ctx, c.Config) }()
-			Consistently(done, "150ms").ShouldNot(Receive())
+			Consistently(done, 150*time.Millisecond).ShouldNot(Receive())
 			waiting.Phase = phase
 			Expect(installation.WriteMove(c.StateDir, waiting)).To(Succeed())
 			Eventually(done).Should(Receive(Succeed()))
@@ -293,6 +294,132 @@ var _ = Describe("Await", func() {
 		Expect(move.Await(ctx, c.Config)).
 			To(MatchError("the move of the data did not start"))
 	})
+})
+
+var _ = Describe("Withdraw", func() {
+	It("Should remove the folder and the record of a move that waits", func() {
+		c := newCore()
+		c.request()
+		Expect(move.Withdraw(c.Config)).To(Succeed())
+		Expect(c.to).ToNot(BeADirectory())
+		Expect(installation.ReadMove(c.StateDir)).To(BeNil())
+	})
+
+	It("Should leave a move that a process does", func() {
+		c := newCore()
+		c.request()
+		copying := c.last()
+		copying.Phase = installation.MovePhaseCopying
+		Expect(installation.WriteMove(c.StateDir, copying)).To(Succeed())
+		Expect(move.Withdraw(c.Config)).To(Succeed())
+		Expect(c.to).To(BeADirectory())
+		Expect(c.last().Phase).To(Equal(installation.MovePhaseCopying))
+	})
+})
+
+var _ = Describe("Cancel", func() {
+	var c *core
+	BeforeEach(func() { c = newCore() })
+	// cancel asks for the end of the move, and returns once the request is there.
+	cancel := func(ctx context.Context) <-chan error {
+		GinkgoHelper()
+		done := make(chan error, 1)
+		go func() { done <- move.Cancel(ctx, c.Config) }()
+		Eventually(func(g Gomega) {
+			g.Expect(filepath.Join(c.StateDir, "move-cancel")).To(BeAnExistingFile())
+		}).Should(Succeed())
+		return done
+	}
+
+	It("Should end the copy and leave the Core as it was", func(ctx SpecContext) {
+		before := c.config()
+		c.request()
+		// A copy that goes on would fail on this file, except on Windows.
+		Expect(os.Chmod(filepath.Join(c.from, "kv"), 0)).To(Succeed())
+		done := cancel(ctx)
+		Expect(move.Run(ctx, c.Config)).To(Succeed())
+		Eventually(done).Should(Receive(Succeed()))
+		Expect(c.calls).To(BeEmpty())
+		Expect(c.config()).To(Equal(before))
+		Expect(c.to).ToNot(BeADirectory())
+		Expect(installation.ReadMove(c.StateDir)).To(BeNil())
+	})
+
+	It("Should not end the next move", func(ctx SpecContext) {
+		c.request()
+		done := cancel(ctx)
+		Expect(move.Run(ctx, c.Config)).To(Succeed())
+		Eventually(done).Should(Receive(Succeed()))
+		By("Coming just after the end of the move that it means")
+		Expect(os.WriteFile(filepath.Join(c.StateDir, "move-cancel"), nil, 0o600)).
+			To(Succeed())
+		c.request()
+		Expect(move.Run(ctx, c.Config)).To(Succeed())
+		Expect(c.last().Phase).To(Equal(installation.MovePhaseDone))
+	})
+
+	It("Should refuse once the Core must stop", func(ctx SpecContext) {
+		c.request()
+		var during error
+		c.onStop = func() error {
+			during = move.Cancel(ctx, c.Config)
+			return nil
+		}
+		Expect(move.Run(ctx, c.Config)).To(Succeed())
+		Expect(during).To(MatchError(
+			"too late to cancel: the Core changes to " + c.to + " now",
+		))
+		Expect(c.last().Phase).To(Equal(installation.MovePhaseDone))
+	})
+
+	DescribeTable(
+		"Should tell when the move ended in another way",
+		func(ctx SpecContext, phase installation.MovePhase, cause *string, want string) {
+			c.request()
+			done := cancel(ctx)
+			ended := c.last()
+			ended.Phase, ended.Error = phase, cause
+			Expect(installation.WriteMove(c.StateDir, ended)).To(Succeed())
+			Eventually(done).Should(Receive(MatchError(HavePrefix(want))))
+		},
+		Entry("done", installation.MovePhaseDone, nil,
+			"too late to cancel: the data moved to "),
+		Entry("failed", installation.MovePhaseFailed, new("disk gone"), "disk gone"),
+	)
+
+	It("Should tell when the process of the move is gone", func(ctx SpecContext) {
+		c.request()
+		done := cancel(ctx)
+		c.abandon(installation.MovePhaseCopying)
+		Eventually(done).
+			Should(Receive(MatchError("the process that moved the data is gone")))
+	})
+
+	It("Should stop to wait when its context ends", func(ctx SpecContext) {
+		c.request()
+		ctx2, end := context.WithCancel(ctx)
+		done := cancel(ctx2)
+		end()
+		Eventually(done).Should(Receive(MatchError(context.Canceled)))
+	})
+
+	DescribeTable("Should find no move in progress",
+		func(ctx SpecContext, prepare func(ctx context.Context)) {
+			prepare(ctx)
+			Expect(move.Cancel(ctx, c.Config)).To(MatchError(move.ErrNotMoving))
+			Expect(filepath.Join(c.StateDir, "move-cancel")).
+				ToNot(BeAnExistingFile())
+		},
+		Entry("with none at all", func(context.Context) {}),
+		Entry("after one that is done", func(ctx context.Context) {
+			c.request()
+			Expect(move.Run(ctx, c.Config)).To(Succeed())
+		}),
+		Entry("after one that a power cut ended", func(context.Context) {
+			c.request()
+			c.abandon(installation.MovePhaseCopying)
+		}),
+	)
 })
 
 var _ = Describe("Run", func() {
@@ -353,6 +480,7 @@ var _ = Describe("Run", func() {
 		func(ctx SpecContext) {
 			c.request()
 			copyOld := func() error {
+				GinkgoHelper()
 				old := MustOpen(storage.OpenCopy(storage.CopyConfig{
 					From:        c.from,
 					To:          GinkgoT().TempDir(),
@@ -373,7 +501,7 @@ var _ = Describe("Run", func() {
 			// This process holds the lock itself, so the error does not match
 			// storage.ErrLocked.
 			Expect(during).
-				To(MatchError(ContainSubstring("lock held by current process")))
+				To(MatchError(ContainSubstring("Failed to acquire lock")))
 			Expect(copyOld()).To(Succeed())
 		},
 	)
@@ -504,12 +632,9 @@ var _ = Describe("Run", func() {
 
 	It("Should do nothing when no move waits", func(ctx SpecContext) {
 		none := MatchError("no move of the data waits")
-		Expect(move.CheckWaiting(c.StateDir)).To(none)
 		Expect(move.Run(ctx, c.Config)).To(none)
 		c.request()
-		Expect(move.CheckWaiting(c.StateDir)).To(Succeed())
 		Expect(move.Run(ctx, c.Config)).To(Succeed())
-		Expect(move.CheckWaiting(c.StateDir)).To(none)
 		Expect(move.Run(ctx, c.Config)).To(none)
 		Expect(c.last().Phase).To(Equal(installation.MovePhaseDone))
 	})
@@ -518,9 +643,8 @@ var _ = Describe("Run", func() {
 		func(ctx SpecContext) {
 			c.request()
 			c.abandon(installation.MovePhaseWaiting)
-			none := MatchError("no move of the data waits")
-			Expect(move.CheckWaiting(c.StateDir)).To(none)
-			Expect(move.Run(ctx, c.Config)).To(none)
+			Expect(move.Run(ctx, c.Config)).
+				To(MatchError("no move of the data waits"))
 			Expect(c.calls).To(BeEmpty())
 		},
 	)

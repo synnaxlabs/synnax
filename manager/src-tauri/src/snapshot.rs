@@ -58,6 +58,8 @@ pub enum Change {
     Set(Settings),
     /// Moves the data to the folder that the person chose.
     Move,
+    /// Gives up a move that copies.
+    CancelMove,
     Log,
     SupportFile,
     /// Installs a release now, or once nothing records.

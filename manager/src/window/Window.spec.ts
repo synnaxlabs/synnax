@@ -662,7 +662,7 @@ describe("Window", () => {
       expect(change).toHaveBeenCalledExactlyOnceWith({ type: "move" });
     });
 
-    it("should show how far it is, and offer only to stop the Core", () => {
+    it("should show how far it is, and offer no change that must wait", () => {
       renderWindow(pretendSnapshot("running", { snapshot: { move: pretendMove() } }));
       expect(screen.getByText(`To ${folder}`)).toBeTruthy();
       expect(screen.getByText(/^12 GB of 48 GB copied/)).toBeTruthy();
@@ -670,6 +670,18 @@ describe("Window", () => {
       expect(isDisabled("Restart")).toBe(true);
       expect(isDisabled(/^Stop/)).toBe(false);
       expect(screen.queryByRole("button", { name: DATA })).toBeNull();
+    });
+
+    it("should cancel it with one click, until the Core changes to the folder", () => {
+      const { change, setCore } = renderWindow(
+        pretendSnapshot("running", { snapshot: { move: pretendMove() } }),
+      );
+      fireEvent.click(button("Cancel"));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "cancel_move" });
+      const move = pretendMove({ phase: "switching" });
+      setCore(pretendSnapshot("moving", { snapshot: { move } }));
+      expect(screen.getByRole("progressbar")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
     });
 
     it("should not add the firewall rule until it ends", () => {

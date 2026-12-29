@@ -128,7 +128,7 @@ var _ = Describe("Move", func() {
 			move.Phase = phase
 			Expect(move.Ended()).To(Equal(ended))
 			Expect(installation.WriteMove(dir, move)).To(Succeed())
-			var matcher types.GomegaMatcher = Succeed()
+			matcher := Succeed()
 			if !ended {
 				matcher = MatchError(
 					"a move of the data to /Volumes/Data/Synnax Core is in progress",

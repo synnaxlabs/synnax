@@ -19,6 +19,8 @@ const changeZ = z.discriminatedUnion("type", [
   z.object({ type: z.literal("set"), ...settingsZ.shape }),
   /** Moves the data to the folder that the person chose. */
   z.object({ type: z.literal("move") }),
+  /** Gives up a move that copies. */
+  z.object({ type: z.literal("cancel_move") }),
   z.object({ type: z.literal("log") }),
   z.object({ type: z.literal("support_file") }),
   /** Installs a release now, or once nothing records. */
@@ -60,6 +62,7 @@ const FAILURES: Record<Change["type"], string> = {
   restart: "Failed to restart the Core",
   set: "Failed to change the settings",
   move: "Failed to move the data",
+  cancel_move: "Failed to cancel the move",
   log: "Failed to open the log",
   support_file: "Failed to save the support file",
   update: "Failed to update the Core",

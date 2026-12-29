@@ -145,6 +145,7 @@ fn way(change: Change, held: bool) -> Way {
         Change::Restart => "restart".to_owned(),
         Change::Set(settings) => format!("set {settings}"),
         Change::Move => "move".to_owned(),
+        Change::CancelMove => "move-cancel".to_owned(),
         Change::Log => return Way::Command("service log"),
         Change::SupportFile => return Way::Command("service support-file"),
         Change::Update { version, when_idle } => {
@@ -175,6 +176,7 @@ fn answer_timeout(change: Change) -> Option<Duration> {
         | Change::Restart
         | Change::Set(_)
         | Change::Move
+        | Change::CancelMove
         | Change::Log
         | Change::SupportFile
         | Change::RetryUpdate

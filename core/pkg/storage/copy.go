@@ -11,6 +11,7 @@ package storage
 
 import (
 	"context"
+	"hash/maphash"
 	"io"
 	"io/fs"
 	"os"
@@ -31,9 +32,7 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// ErrNoRoom is returned when the disk of a copy has no room for the data and for the
-// free space that the Core keeps.
-var ErrNoRoom = errors.Wrap(
+var errNoRoom = errors.Wrap(
 	validate.ErrValidation,
 	"the disk has too little free space",
 )
@@ -42,7 +41,8 @@ const (
 	// copyWorkers is how many files a Copy copies at once. Syncs that wait at the same
 	// time share one flush of the drive on macOS, so small files take less time.
 	copyWorkers = 4
-	copyBuffer  = 1 << 20
+	// partSize is the size of the parts of a file that a Copy compares and writes.
+	partSize = 1 << 20
 	// timeStep is the longest step of the time of a change in the file systems that a
 	// Core can use, which is the one of FAT and exFAT. Two changes in one step give a
 	// file the same time.
@@ -93,9 +93,9 @@ func (c CopyConfig) Validate() error {
 }
 
 // Copy copies a data directory while a Core works on it. Each Update brings the copy
-// closer to the data, and Finish completes it once the Core stopped. Both return
-// ErrNoRoom before the copy takes the free space to keep. A Copy leaves out the lock
-// files, which only a Core makes. It is not safe for concurrent use.
+// closer to the data, and Finish completes it once the Core stopped. Both return an
+// error before the copy takes the free space to keep. A Copy leaves out the lock files,
+// which only a Core makes. It is not safe for concurrent use.
 type Copy struct {
 	cfg CopyConfig
 	// from opens files on Windows so that the Core can still rename and remove them.
@@ -104,14 +104,19 @@ type Copy struct {
 	// files and dirs are what the copy holds, by their slash paths.
 	files map[string]copiedFile
 	dirs  set.Set[string]
+	// seed makes the hashes of the parts.
+	seed maphash.Seed
 }
 
-// copiedFile is a file of the data as it was before the copy read it.
+// copiedFile is a file of the data as it was before the copy read it. The zero value is
+// a file whose copy did not end.
 type copiedFile struct {
 	size     int64
 	modified time.Time
 	// read is when the copy began to read the file.
 	read time.Time
+	// parts has the hash of each part of the file, in order.
+	parts []uint64
 }
 
 // matches reports whether the file still has the content that the copy read.
@@ -121,9 +126,8 @@ func (f copiedFile) matches(now fs.FileInfo) bool {
 }
 
 // OpenCopy returns a Copy that holds nothing yet. The caller must close it. OpenCopy
-// returns ErrNoRoom when the disk has no room for the copy, and
-// validate.ErrValidation when the data holds a link, because the target of a link can
-// be on another disk.
+// returns validate.ErrValidation when the disk has no room for the copy, and when the
+// data holds a link, because the target of a link can be on another disk.
 func OpenCopy(cfgs ...CopyConfig) (_ *Copy, err error) {
 	cfg, err := config.New(defaultCopyConfig, cfgs...)
 	if err != nil {
@@ -133,6 +137,7 @@ func OpenCopy(cfgs ...CopyConfig) (_ *Copy, err error) {
 		cfg:   cfg,
 		files: make(map[string]copiedFile),
 		dirs:  make(set.Set[string]),
+		seed:  maphash.MakeSeed(),
 	}
 	defer func() {
 		if err != nil {
@@ -166,7 +171,7 @@ func (c *Copy) Close() error {
 	return err
 }
 
-// checkRoom returns ErrNoRoom when the disk of the copy has no room for size more bytes
+// checkRoom returns errNoRoom when the disk of the copy has no room for size more bytes
 // and the free space to keep.
 func (c *Copy) checkRoom(size telem.Size) error {
 	usage, err := vfs.Default.GetDiskUsage(c.cfg.To)
@@ -179,7 +184,7 @@ func (c *Copy) checkRoom(size telem.Size) error {
 	free := telem.Size(usage.AvailBytes)
 	if need := size + reserve; free < need {
 		return errors.Wrapf(
-			ErrNoRoom,
+			errNoRoom,
 			"the data and the free space to keep need %s on the disk of %s, which has "+
 				"%s free",
 			need, c.cfg.To, free,
@@ -188,10 +193,10 @@ func (c *Copy) checkRoom(size telem.Size) error {
 	return nil
 }
 
-// Update copies each file that changed since the last Update, and removes from the copy
-// what the Core removed. It syncs the copy, and returns the size of the files that it
-// copied. The copy stays incomplete while a Core works on the data. An Update that
-// fails can run again.
+// Update copies the parts of each file that changed since the last Update, and removes
+// from the copy what the Core removed. It syncs the copy, and returns how much it
+// wrote. The copy stays incomplete while a Core works on the data. An Update that fails
+// can run again.
 func (c *Copy) Update(ctx context.Context) (telem.Size, error) {
 	return c.update(ctx, false)
 }
@@ -284,10 +289,10 @@ func (c *Copy) copyFiles(
 	locked bool,
 ) (telem.Size, error) {
 	var (
-		names []string
-		total telem.Size
-		done  atomic.Int64
-		mu    sync.Mutex
+		names         []string
+		total         telem.Size
+		read, written atomic.Int64
+		mu            sync.Mutex
 	)
 	for name, info := range data.files {
 		if last, ok := c.files[name]; !ok || !last.matches(info) {
@@ -300,9 +305,7 @@ func (c *Copy) copyFiles(
 	group.SetLimit(copyWorkers)
 	for _, name := range names {
 		group.Go(func() error {
-			copied, err := c.copyFile(ctx, name, func(n int) {
-				c.cfg.OnProgress(min(telem.Size(done.Add(int64(n))), total), total)
-			})
+			from, err := c.from.Open(name)
 			if errors.Is(err, fs.ErrNotExist) && !locked {
 				return nil
 			}
@@ -310,8 +313,20 @@ func (c *Copy) copyFiles(
 				return errors.Wrapf(err, "failed to copy %s", name)
 			}
 			mu.Lock()
+			last := c.files[name]
+			// The next update must not trust a copy that does not end.
+			c.files[name] = copiedFile{}
+			mu.Unlock()
+			copied, err := c.copyFile(ctx, name, from, last.parts, func(n, wrote int) {
+				written.Add(int64(wrote))
+				c.cfg.OnProgress(min(telem.Size(read.Add(int64(n))), total), total)
+			})
+			if err = errors.Combine(err, from.Close()); err != nil {
+				return errors.Wrapf(err, "failed to copy %s", name)
+			}
+			mu.Lock()
 			defer mu.Unlock()
-			if _, ok := c.files[name]; !ok {
+			if last.parts == nil {
 				changed.Add(path.Dir(name))
 			}
 			c.files[name] = copied
@@ -321,69 +336,74 @@ func (c *Copy) copyFiles(
 	if err := group.Wait(); err != nil {
 		return 0, err
 	}
-	return telem.Size(done.Load()), nil
+	return telem.Size(written.Load()), nil
 }
 
-// copyFile copies the file name and syncs it. It calls onCopy with the count of the
-// bytes after each part.
+// copyFile makes the file name of the copy hold what from holds, and syncs it. The copy
+// has the parts with the hashes last. A Core writes only to a few parts of a large
+// file, but not always at its end, so copyFile reads each part and writes those that
+// differ. It calls onPart after each part with the count of the bytes that it read and
+// wrote.
 func (c *Copy) copyFile(
 	ctx context.Context,
 	name string,
-	onCopy func(int),
+	from *os.File,
+	last []uint64,
+	onPart func(read, wrote int),
 ) (copied copiedFile, err error) {
 	copied.read = time.Now()
-	from, err := c.from.Open(name)
-	if err != nil {
-		return copied, err
-	}
-	defer func() { err = errors.Combine(err, from.Close()) }()
 	info, err := from.Stat()
 	if err != nil {
-		return copied, err
+		return copiedFile{}, err
 	}
-	copied.size, copied.modified = info.Size(), info.ModTime()
-	to, err := xfs.Default.Open(c.pathInCopy(name), os.O_CREATE|os.O_WRONLY|os.O_TRUNC)
+	to, err := xfs.Default.Open(c.pathInCopy(name), os.O_CREATE|os.O_WRONLY)
 	if err != nil {
-		return copied, err
+		return copiedFile{}, err
 	}
-	defer func() { err = errors.Combine(err, to.Close()) }()
+	defer func() {
+		if err = errors.Combine(err, to.Close()); err != nil {
+			copied = copiedFile{}
+		}
+	}()
+	copied.size, copied.modified = info.Size(), info.ModTime()
+	copied.parts = make([]uint64, 0, (copied.size+partSize-1)/partSize)
 	// A Core can add to the file faster than the copy reads it. The next update copies
 	// what it adds.
-	src := &copyReader{src: io.LimitReader(from, info.Size()), onRead: onCopy}
-	src.check = func() error {
-		if err := ctx.Err(); err != nil {
-			return err
+	src := io.LimitReader(from, copied.size)
+	part := make([]byte, min(partSize, copied.size))
+	for at := int64(0); ; {
+		if err = ctx.Err(); err != nil {
+			return copied, err
 		}
-		// The Core and other programs fill the disk during a copy that takes hours.
-		// Each worker writes one part before its next check.
-		return c.checkRoom(copyWorkers * copyBuffer)
+		n, err := io.ReadFull(src, part)
+		if errors.Skip(err, io.ErrUnexpectedEOF, io.EOF) != nil {
+			return copied, err
+		}
+		if n == 0 {
+			// The Core can have cut the file since the last update, or since the start
+			// of this one.
+			return copied, errors.Combine(to.Truncate(at), to.Sync())
+		}
+		wrote := 0
+		i, hash := len(copied.parts), maphash.Bytes(c.seed, part[:n])
+		if i >= len(last) || last[i] != hash {
+			// The Core and other programs fill the disk during a copy that takes hours.
+			// Each worker writes one part before its next check.
+			if err = c.checkRoom(copyWorkers * partSize); err != nil {
+				return copied, err
+			}
+			if wrote, err = to.WriteAt(part[:n], at); err != nil {
+				return copied, err
+			}
+		}
+		copied.parts = append(copied.parts, hash)
+		at += int64(n)
+		onPart(n, wrote)
 	}
-	// CopyBuffer leaves the buffer unused for a file, which has a method ReadFrom.
-	dst := struct{ io.Writer }{to}
-	if _, err = io.CopyBuffer(dst, src, make([]byte, copyBuffer)); err != nil {
-		return copied, err
-	}
-	return copied, to.Sync()
 }
 
 func (c *Copy) pathInCopy(name string) string {
 	return filepath.Join(c.cfg.To, filepath.FromSlash(name))
-}
-
-// copyReader stops a copy with the error of check, which it calls before each part.
-type copyReader struct {
-	check  func() error
-	src    io.Reader
-	onRead func(int)
-}
-
-func (r *copyReader) Read(p []byte) (int, error) {
-	if err := r.check(); err != nil {
-		return 0, err
-	}
-	n, err := r.src.Read(p)
-	r.onRead(n)
-	return n, err
 }
 
 // contents are the directories and files of the data.

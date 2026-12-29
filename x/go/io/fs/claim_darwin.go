@@ -110,5 +110,8 @@ func isAdmin(id uint32) (bool, error) {
 		return false, err
 	}
 	groups, err := u.GroupIds()
-	return slices.Contains(groups, strconv.Itoa(adminGroup)), err
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(groups, strconv.Itoa(adminGroup)), nil
 }

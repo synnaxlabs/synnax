@@ -190,8 +190,13 @@ func formatMove(c *cobra.Command, info StatusInfo) {
 		c.Printf("Move:    The move of the data to %s did not end.\n", move.To)
 	case move.Phase == installation.MovePhaseSwitching:
 		c.Printf("Move:    The Core changes to the data in %s.\n", move.To)
+	case move.Total == 0:
+		c.Printf("Move:    Getting ready to copy the data to %s.\n", move.To)
 	default:
-		c.Printf("Move:    Copied %s of %s to %s.\n", move.Copied, move.Total, move.To)
+		c.Printf(
+			"Move:    Copied %s of %s to %s. `synnax service move --cancel` ends it.\n",
+			move.Copied, move.Total, move.To,
+		)
 	}
 }
 

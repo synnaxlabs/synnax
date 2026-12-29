@@ -69,7 +69,10 @@ func claimDir(path string) (string, error) {
 			return "", err
 		}
 	}
-	return path, mkdirClosed(path)
+	if err = mkdirClosed(path); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 // finderFile is the file that Finder puts in a folder that a person looks at.

@@ -536,12 +536,15 @@ describe("Window", () => {
     );
     for (const el of [
       getByRole("button", { name: /^Stop/ }),
+      getByRole("button", { name: "Cancel" }),
       getByText(/^12 GB of 48 GB copied/),
       getByRole("button", { name: "More" }),
     ])
       expect(isInView(el.element())).toBe(true);
     const bar = getByRole("progressbar").element().getBoundingClientRect();
-    const label = getByText(/^12 GB of 48 GB copied/).element().getBoundingClientRect();
+    const label = getByText(/^12 GB of 48 GB copied/)
+      .element()
+      .getBoundingClientRect();
     expect(label.top).toBeGreaterThanOrEqual(bar.bottom);
   });
 

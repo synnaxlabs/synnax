@@ -205,7 +205,7 @@ new.
 | Start a Core on hold                         | No               | Yes           |
 | Stop, update, go back                        | No               | Yes           |
 | Change the settings, move the data           | No               | Yes           |
-| Cancel an update that waits                  | No               | Yes           |
+| Cancel an update that waits, or a move       | No               | Yes           |
 | Allow a version again that failed            | No               | Yes           |
 | Finish the first setup, uninstall            | No               | Yes           |
 
@@ -512,11 +512,14 @@ their lock.
   method for a
   [backup with little downtime](https://www.postgresql.org/docs/current/backup-file.html).
   The Core stops for the time of the last copy, not for the hours that the first one can
-  take. That copy holds the open file of each channel that records, up to 1 GB each, so
-  it takes seconds for most Cores, and minutes for one with many fast channels.
-- **What a copy does**: It copies a file again when its size or time changed, or when
-  that time was less than 2 s before the last copy. It removes what the Core removed,
-  and syncs each file before the config file changes. It leaves out the `LOCK` files: on
+  take. That copy reads the open file of each channel that records, up to 1 GB each, and
+  writes little of it. So it takes seconds for most Cores, and longer for one that
+  records many fast channels.
+- **What a copy does**: It reads a file again when its size or time changed, or when
+  that time was less than 2 s before the last copy. It writes only the parts of 1 MiB
+  whose hash changed. To copy only what is new at the end of a file was rejected,
+  because the Core can write over an earlier part. It removes what the Core removed, and
+  syncs each file before the config file changes. It leaves out the `LOCK` files: on
   Windows no other program can open them, and on macOS a program that closes one also
   gives up its own lock on it. On Windows, it opens each file so that the Core can still
   rename and remove it. It refuses data that holds a link, because the target can be on
@@ -528,10 +531,11 @@ their lock.
   of the settings starts during it. An update that waits goes on waiting.
 - **Its own process**: A log out ends the programs that a person started, and a first
   copy can take the night. So the command only checks the folder and writes `move.json`.
-  On Windows it then sends the service a second control code (§4.2), and the Core starts
-  a process for the move that `move.json` names. On macOS, and for a Core that does not
-  run, the command starts that process itself, in a session of its own. On macOS the
-  control job hands the request of the tool to such a command.
+  It then starts a process that does the move. On macOS this is a process in a session
+  of its own, and the control job hands the request of the tool to such a command. On
+  Windows a log out ends each process of the person, so it is a service of its own,
+  `SynnaxCoreMove`, which removes itself at the end. To let the service of the Core
+  start the process was rejected, because that service cannot when it is stopped or off.
 - **The new folder**: The command makes it, or takes an empty one, and closes it as the
   Core closes its data folder. The tool makes `Synnax Core` in the folder that the
   person picks, unless that folder is empty. The command refuses a relative path, a
@@ -557,6 +561,12 @@ their lock.
   starts with the old data. A file `MOVING` marks a copy that the Core does not use, so
   the next move removes such a copy, and no folder of a person. The mark goes before the
   config file names the folder, so no move removes a folder that the Core used.
+- **A cancel**: An administrator can cancel a move that copies, with **Cancel** in the
+  window or `synnax service move --cancel`. The command writes a file that the process
+  of the move looks for each second, and waits until that process has removed the copy
+  and the record. The process looks one last time after it recorded that it needs the
+  Core stopped, and the command refuses from then on. To end the process with a signal
+  was rejected: it could leave the Core stopped. An uninstall cancels a move first.
 - **Progress**: `move.json` holds the bytes copied and the whole size, so each user of
   the computer sees the move and none can restart the Core in the middle. An
   administrator can still stop it. A stopped Core can start (§4.2) until the last part
@@ -772,7 +782,7 @@ PR description names.
 | 7     | Update the Core from the Console                    | `client/ts`, `console`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/transport`, `manager`, `schemas`, `site`                                             | 3, 5, 6    |
 | 8     | Let each user restart the Core and read its log     | `core/cmd/service`, `core/cmd/update`, `core/pkg/installation`, `core/pkg/manager`, `manager`, `console`, `.github`, `site`                                                                                              | 7          |
 | 9     | Change the settings of the Core in the tool         | `core/cmd/listener`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/installation`, `core/pkg/server`, `core/pkg/storage`, `client/ts`, `console`, `manager`, `schemas`, `docs/agents/ux`, `site`     | 8          |
-| 10    | Move the data of the Core from the tool             | `core/cmd/exit`, `core/cmd/service`, `core/cmd/start`, `core/pkg/installation`, `core/pkg/storage`, `x/go/io/fs`, `client/ts`, `manager`, `schemas`, `docs/agents/ux`, `site`                                            | 9          |
+| 10    | Move the data of the Core from the tool             | `.github`, `core/cmd/exit`, `core/cmd/service`, `core/pkg/installation`, `core/pkg/storage`, `x/go/io/fs`, `client/ts`, `manager`, `schemas`, `docs/agents/ux`, `site`                                                   | 9          |
 
 ### 8.0 Compatibility
 

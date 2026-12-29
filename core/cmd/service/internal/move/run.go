@@ -40,7 +40,8 @@ const (
 // Only a Core whose start is off stays stopped. The old folder stays.
 //
 // When the move fails, Run makes the Core use the old folder again and starts it,
-// removes the copy, and returns the error.
+// removes the copy, and returns the error. After a Cancel during the copy, Run removes
+// the copy and the record of the move, and returns nil.
 func Run(ctx context.Context, cfg Config) (err error) {
 	lock, err := installation.Lock(cfg.StateDir)
 	if err != nil {
@@ -52,18 +53,27 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		return err
 	}
 	m := &mover{Config: cfg, record: record}
+	defer func() { err = errors.Combine(err, xfs.RemoveFile(m.cancelPath())) }()
 	if err = m.run(ctx); err == nil {
 		return errors.Combine(m.enter(installation.MovePhaseDone), m.progressErr)
 	}
-	if !m.moved {
+	if errors.Is(err, errCanceled) {
+		if err = remove(record.To); err == nil {
+			return installation.RemoveMove(cfg.StateDir)
+		}
+	} else if !m.moved {
 		err = errors.Combine(err, remove(record.To))
 	}
 	m.record.Error = new(err.Error())
 	return errors.Combine(err, m.enter(installation.MovePhaseFailed))
 }
 
+var errCanceled = errors.New("the move was canceled")
+
 type mover struct {
 	Config
+	// cancel ends the copy.
+	cancel context.CancelCauseFunc
 	// moved is whether the config file can name the new folder, so nothing may remove
 	// it.
 	moved bool
@@ -73,11 +83,24 @@ type mover struct {
 	record installation.Move
 	// recorded is when record was last written.
 	recorded time.Time
+	// checked is when the mover last looked for a cancel.
+	checked time.Time
 	// silent keeps the numbers of the first copy during the short ones after it.
 	silent bool
-	// progressErr is the first error of a record of the progress, which must not end
-	// the move.
+	// progressErr is the first error of a look for a cancel or of a record of the
+	// progress, which must not end the move.
 	progressErr error
+}
+
+func (m *mover) cancelPath() string { return filepath.Join(m.StateDir, cancelFile) }
+
+// checkCanceled returns errCanceled when a person canceled the move.
+func (m *mover) checkCanceled() error {
+	_, err := os.Lstat(m.cancelPath())
+	if err == nil {
+		return errCanceled
+	}
+	return errors.Skip(err, os.ErrNotExist)
 }
 
 // enter records that the move is in phase.
@@ -96,6 +119,7 @@ func (m *mover) write() error {
 func (m *mover) progress(copied, total telem.Size) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.lookForCancel()
 	if m.silent {
 		return
 	}
@@ -105,6 +129,19 @@ func (m *mover) progress(copied, total telem.Size) {
 	}
 	if err := m.write(); m.progressErr == nil {
 		m.progressErr = errors.Wrap(err, "failed to record the progress of the move")
+	}
+}
+
+func (m *mover) lookForCancel() {
+	if m.record.Phase != installation.MovePhaseCopying ||
+		time.Since(m.checked) < progressInterval {
+		return
+	}
+	m.checked = time.Now()
+	if err := m.checkCanceled(); errors.Is(err, errCanceled) {
+		m.cancel(err)
+	} else if m.progressErr == nil {
+		m.progressErr = err
 	}
 }
 
@@ -133,6 +170,10 @@ func (m *mover) run(ctx context.Context) (err error) {
 	if err = m.enter(installation.MovePhaseSwitching); err != nil {
 		return err
 	}
+	// Cancel refuses from here on, so this look finds each one that it took before.
+	if err = m.checkCanceled(); err != nil {
+		return err
+	}
 	if err = m.Stop(); err != nil {
 		// The Core can still stop later.
 		return errors.Join(errors.Wrap(err, "the Core did not stop"), m.start(ctx))
@@ -141,8 +182,10 @@ func (m *mover) run(ctx context.Context) (err error) {
 }
 
 // copy copies the data while the Core works on it, until only a small rest is left or
-// the Core writes as fast as the copy.
+// the Core writes as fast as the copy. It returns errCanceled after a cancel.
 func (m *mover) copy(ctx context.Context, c *storage.Copy) error {
+	ctx, m.cancel = context.WithCancelCause(ctx)
+	defer m.cancel(nil)
 	rest, err := c.Update(ctx)
 	m.setSilent(true)
 	defer m.setSilent(false)
@@ -152,6 +195,9 @@ func (m *mover) copy(ctx context.Context, c *storage.Copy) error {
 		if rest > last/2 {
 			break
 		}
+	}
+	if cause := context.Cause(ctx); errors.Is(cause, errCanceled) {
+		return cause
 	}
 	return err
 }

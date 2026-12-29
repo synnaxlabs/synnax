@@ -429,7 +429,8 @@ To change the same settings in a terminal, see
 
 On Windows and macOS, you can move the data of the Core to another folder, such as one
 on a larger disk. The Core records while its data is copied, and stops only for the last
-part, which takes seconds for most Cores.
+part, which takes seconds for most Cores, and longer for one that records many fast
+channels.
 
 1. Open Synnax Core Manager and click **Settings**. Beside **Folder**, click **Move…**
    and pick a folder. The data goes into a new folder `Synnax Core` there. In an empty
@@ -441,8 +442,9 @@ part, which takes seconds for most Cores.
 
 When the data has moved, the Core uses the new folder. The old folder stays: check your
 data, then delete that folder. During a move, you cannot restart or update the Core or
-change its settings. When the move fails, the Core uses the old folder again, and the
-tool says why.
+change its settings. To end a move while it still copies, click **Cancel**: the Core
+keeps its folder, and the copy is removed. When the move fails, the Core uses the old
+folder again, and the tool says why.
 
 The new folder must be on a disk of the computer, with the format NTFS on Windows or
 APFS on macOS, and with room for all of the data. Only administrators can open it, and

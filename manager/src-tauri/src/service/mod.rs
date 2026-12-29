@@ -169,6 +169,7 @@ pub mod testutil {
         }
         changes.extend([
             Change::Move,
+            Change::CancelMove,
             Change::Log,
             Change::SupportFile,
             Change::Update {

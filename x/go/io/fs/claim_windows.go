@@ -144,6 +144,8 @@ func security(path string) (
 	if owner, _, err = sd.Owner(); err != nil {
 		return nil, nil, err
 	}
-	dacl, _, err = sd.DACL()
-	return owner, dacl, err
+	if dacl, _, err = sd.DACL(); err != nil {
+		return nil, nil, err
+	}
+	return owner, dacl, nil
 }

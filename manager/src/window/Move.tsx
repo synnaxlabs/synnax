@@ -9,6 +9,7 @@
 
 import type { installation } from "@synnaxlabs/client/installation/internal";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -26,14 +27,21 @@ export interface MovingProps {
   move: installation.Move;
 }
 
-/** How far a move of the data is. */
+/** How far a move of the data is, with a button that gives it up during the copy. */
 export const Moving = ({ move }: MovingProps): ReactElement => (
   <Card>
     <div className={CSS.BE("page", "move")}>
-      <Text.Text color={11} weight={500} gap="medium">
-        <Status.Indicator variant="loading" />
-        Moving the data
-      </Text.Text>
+      <Flex.Box x align="center" justify="between" gap="medium">
+        <Text.Text color={11} weight={500} gap="medium">
+          <Status.Indicator variant="loading" />
+          Moving the data
+        </Text.Text>
+        {move.phase !== "switching" && (
+          <Change.Button size="small" change={{ type: "cancel_move" }}>
+            Cancel
+          </Change.Button>
+        )}
+      </Flex.Box>
       <Text.Text level="small" color={9} overflow="fade">
         {`To ${move.to}`}
       </Text.Text>

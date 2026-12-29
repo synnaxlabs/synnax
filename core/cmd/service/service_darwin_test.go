@@ -161,13 +161,18 @@ var _ = Describe("macOS service", func() {
 	})
 
 	Describe("Move", func() {
-		It("Should ask for the new folder", func() {
-			cmd := service.NewCmd()
-			cmd.SetArgs([]string{"move"})
-			cmd.SetOut(GinkgoWriter)
-			cmd.SetErr(GinkgoWriter)
-			Expect(cmd.Execute()).To(MatchError("the command needs the new folder"))
-		})
+		DescribeTable("Should refuse a request with",
+			func(want string, args ...string) {
+				cmd := service.NewCmd()
+				cmd.SetArgs(append([]string{"move"}, args...))
+				cmd.SetOut(GinkgoWriter)
+				cmd.SetErr(GinkgoWriter)
+				Expect(cmd.Execute()).To(MatchError(want))
+			},
+			Entry("no folder", "the command needs the new folder"),
+			Entry("a folder for a cancel", "--cancel takes no folder",
+				"--cancel", "/tmp/data"),
+		)
 
 		It("Should refuse for a user", func() {
 			if os.Geteuid() == 0 {
@@ -176,6 +181,7 @@ var _ = Describe("macOS service", func() {
 			const refusal = "run this command as an administrator, with sudo"
 			Expect(execute("move", "/tmp/data")).Error().To(MatchError(refusal))
 			Expect(execute("move", "--resume")).Error().To(MatchError(refusal))
+			Expect(execute("move", "--cancel")).Error().To(MatchError(refusal))
 		})
 
 		DescribeTable("Should check the path that the management tool sends",

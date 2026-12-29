@@ -204,7 +204,11 @@ func (s Service) Start() error {
 // It returns before the Core stops, and does not learn when the Core refuses. A service
 // that does not run starts instead.
 func (s Service) RequestRestart() error {
-	err := s.send(restartCode)
+	const access = windows.SERVICE_USER_DEFINED_CONTROL
+	err := s.open(access, func(service *mgr.Service) error {
+		_, err := service.Control(restartCode)
+		return err
+	})
 	switch {
 	case errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE):
 		return s.Start()
@@ -216,26 +220,6 @@ func (s Service) RequestRestart() error {
 	default:
 		return errors.Wrapf(err, "failed to ask %s for a restart", s.Name)
 	}
-}
-
-// RequestMove asks the Core to start the move of its data that waits, in a process that
-// goes on after the person logs out. It returns false when the Core does not run, or
-// starts or stops now, and so cannot do that.
-func (s Service) RequestMove() (bool, error) {
-	err := s.send(moveCode)
-	if errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) ||
-		errors.Is(err, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) {
-		return false, nil
-	}
-	return err == nil, errors.Wrapf(err, "failed to ask %s for the move", s.Name)
-}
-
-func (s Service) send(code svc.Cmd) error {
-	const access = windows.SERVICE_USER_DEFINED_CONTROL
-	return s.open(access, func(service *mgr.Service) error {
-		_, err := service.Control(code)
-		return err
-	})
 }
 
 // Stop stops the service and waits until the Core exits. It does nothing when the

@@ -524,7 +524,7 @@ impl Watcher {
         let condition = self.read().condition;
         let mut inner = self.inner();
         let (told, last) = match change {
-            Change::Move => (inner.notices.data_move, before.data_move),
+            Change::Move | Change::CancelMove => (inner.notices.data_move, before.data_move),
             _ => (inner.notices.update, before.update),
         };
         inner.snapshot.request = match result {

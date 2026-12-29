@@ -161,8 +161,14 @@ func accountName(sid *windows.SID) string {
 	return domain + `\` + account
 }
 
-// Is returns true if the current process is running as a Windows Service.
-func Is() (bool, error) { return svc.IsWindowsService() }
+// Is reports whether Windows started this process as the Core service. The process of
+// moveJob is a service too, but it does a command.
+func Is() (bool, error) {
+	if slices.Equal(os.Args[1:], moveArgs) {
+		return false, nil
+	}
+	return svc.IsWindowsService()
+}
 
 // Run runs the Core as a Windows service.
 func Run() error {
@@ -184,7 +190,6 @@ func Run() error {
 		Resume:   resumeUpdate,
 		Describe: describeStatus,
 		Restart:  restartFromCore,
-		Move:     moveFromCore,
 		Updater: updaterForClients(
 			func(to string, whenIdle bool) (uint32, error) {
 				args, err := launch.UpdateArgs(to, whenIdle)
@@ -245,28 +250,26 @@ func restartFromCore() error {
 	return err
 }
 
-// startMove starts the process that does the move that waits. The Core starts it when it
-// runs, because Windows ends the programs of a person who logs out.
-func startMove() error {
-	asked, err := core().RequestMove()
-	if err != nil || asked {
-		return err
-	}
-	_, err = detach(moveArgs...)
-	return err
+// moveJob does the move that waits. Windows ends the programs of a person who logs out,
+// but not a service.
+var moveJob = scm.Job{
+	Name:        "SynnaxCoreMove",
+	DisplayName: "Synnax Core data move",
+	Description: "Moves the data of Synnax Core to another folder, then removes itself",
 }
 
-// moveFromCore starts the process that does the move that waits. Each user who is
-// logged in can ask the Core for it, but only an administrator can make one wait.
-func moveFromCore() error {
-	if err := move.CheckWaiting(installation.StateDir()); err != nil {
+// startMove starts the process that does the move that waits.
+func startMove() error {
+	binary, err := core().Binary()
+	if err != nil {
 		return err
 	}
-	if err := requireAdministrator(); err != nil {
-		return errors.Wrap(err, "the account of the Core service cannot move the data")
-	}
-	_, err := detach(moveArgs...)
-	return err
+	return moveJob.Start(binary, moveArgs...)
+}
+
+// resumeMove does the move that waits, in the process of startMove.
+func resumeMove(ctx context.Context) error {
+	return moveJob.Run(func() error { return move.Run(ctx, moveConfig()) })
 }
 
 // requestRestart asks the Core for a restart, and waits until it serves again. It
@@ -426,12 +429,18 @@ func uninstall(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err = endMove(ctx); err != nil {
+		return err
+	}
 	return core().Uninstall(
 		ctx,
 		out,
 		installation.Installation{Binary: binary},
 		installation.StateDir(),
-		firewallRules(binary).Close,
+		func(ctx context.Context) error {
+			// A power cut during a move leaves its service.
+			return errors.Combine(moveJob.Remove(), firewallRules(binary).Close(ctx))
+		},
 		manager.System(filepath.Dir(binary)),
 	)
 }

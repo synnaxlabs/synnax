@@ -118,6 +118,8 @@ var _ = Describe("Authorization", func() {
 			switch {
 			case request == "move", request == "setup", request == "uninstall":
 				Expect(core.args()).To(Equal("service " + request + " --answer -"))
+			case request == "move-cancel":
+				Expect(core.args()).To(Equal("service move --cancel --answer -"))
 			case strings.HasPrefix(request, "update"), request == "undo":
 				Expect(core.args()).To(HavePrefix("update "))
 			}
@@ -166,6 +168,7 @@ var _ = Describe("Authorization", func() {
 		Entry("a version that failed", "update-retry", "update retry"),
 		Entry("an undo", "undo", "update undo --yes"),
 		Entry("a move of the data", "move", "service move"),
+		Entry("the end of a move", "move-cancel", "service move --cancel"),
 		Entry("the first password", "setup", "service setup"),
 		Entry("an uninstall", "uninstall", "service uninstall"),
 	)
@@ -217,6 +220,7 @@ var _ = Describe("Authorization", func() {
 		Entry("allow a version again", "update-retry"),
 		Entry("undo", "undo"),
 		Entry("move the data", "move"),
+		Entry("cancel a move", "move-cancel"),
 		Entry("set the first password", "setup"),
 		Entry("uninstall", "uninstall"),
 	)

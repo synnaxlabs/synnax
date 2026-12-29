@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -63,6 +64,10 @@ type Config struct {
 // from one that a person filled after a move that did not end.
 const markerFile = "MOVING"
 
+// cancelFile in the state folder asks the process of a move to give it up. A signal
+// would not do: it could end the process while the Core is stopped.
+const cancelFile = "move-cancel"
+
 func mark(dir string) error {
 	return os.WriteFile(filepath.Join(dir, markerFile), nil, xfs.UserRW)
 }
@@ -72,8 +77,7 @@ func mark(dir string) error {
 //
 // Request leaves no folder and returns validate.ErrValidation, with what a person can
 // do, when the data cannot be in the folder: see fs.ClaimDir and storage.OpenCopy. The
-// same holds for a folder in from. It returns storage.ErrNoRoom for a disk with too
-// little free space.
+// same holds for a folder in from.
 func Request(cfg Config, from, to string) (err error) {
 	lock, err := installation.Lock(cfg.StateDir)
 	if err != nil {
@@ -102,6 +106,10 @@ func Request(cfg Config, from, to string) (err error) {
 		return err
 	}
 	if err = mark(to); err != nil {
+		return err
+	}
+	// A cancel can come just after the end of the move that it means.
+	if err = xfs.RemoveFile(filepath.Join(cfg.StateDir, cancelFile)); err != nil {
 		return err
 	}
 	return installation.WriteMove(cfg.StateDir, installation.Move{
@@ -202,23 +210,20 @@ func invalidf(format string, args ...any) error {
 	return errors.Mark(errors.Newf(format, args...), validate.ErrValidation)
 }
 
-// CheckWaiting returns an error when no move waits for Run in the state folder dir. A
-// move waits only as long as the process that called Request lives.
-func CheckWaiting(dir string) error {
-	_, err := waiting(dir)
-	return err
-}
-
+// waiting returns the move that waits for Run in the state folder dir. A move waits
+// only as long as the process that called Request lives.
 func waiting(dir string) (installation.Move, error) {
 	m, err := installation.ReadMove(dir)
 	if err != nil {
 		return installation.Move{}, err
 	}
 	if m != nil && m.Phase == installation.MovePhaseWaiting {
-		// Every user can ask the service to start the move that waits, so one whose
-		// command ended must not count.
-		if live, err := m.Live(); err != nil || live {
-			return *m, err
+		live, err := m.Live()
+		if err != nil {
+			return installation.Move{}, err
+		}
+		if live {
+			return *m, nil
 		}
 	}
 	return installation.Move{}, errors.New("no move of the data waits")
@@ -254,9 +259,9 @@ func Await(ctx context.Context, cfg Config) error {
 		}
 		select {
 		case <-ctx.Done():
-			return errors.Combine(ctx.Err(), Cancel(cfg))
+			return errors.Combine(ctx.Err(), Withdraw(cfg))
 		case <-timeout.C:
-			return errors.Combine(errNotStarted(), Cancel(cfg))
+			return errors.Combine(errNotStarted(), Withdraw(cfg))
 		case <-ticker.C:
 		}
 	}
@@ -264,9 +269,9 @@ func Await(ctx context.Context, cfg Config) error {
 
 func errNotStarted() error { return errors.New("the move of the data did not start") }
 
-// Cancel takes back the request of a move that waits, and removes its folder. It leaves
-// a move that a process does.
-func Cancel(cfg Config) (err error) {
+// Withdraw takes back the request of a move that waits, and removes its folder. It
+// leaves a move that a process does.
+func Withdraw(cfg Config) (err error) {
 	lock, err := installation.Lock(cfg.StateDir)
 	if err != nil {
 		return err
@@ -280,4 +285,65 @@ func Cancel(cfg Config) (err error) {
 		return err
 	}
 	return installation.RemoveMove(cfg.StateDir)
+}
+
+// ErrNotMoving is returned when no move of the data is in progress.
+var ErrNotMoving = errors.Wrap(
+	query.ErrNotFound,
+	"no move of the data is in progress",
+)
+
+// Cancel makes the process of a move give it up, and returns once the copy and the
+// record of the move are gone. The Core keeps its folder, and works on.
+//
+// Cancel returns ErrNotMoving when no move is in progress. It refuses a move that needs
+// the Core stopped, because that one ends soon.
+func Cancel(ctx context.Context, cfg Config) error {
+	m, err := installation.ReadMove(cfg.StateDir)
+	if err != nil {
+		return err
+	}
+	if m == nil || m.Ended() {
+		return ErrNotMoving
+	}
+	if live, err := m.Live(); err != nil {
+		return err
+	} else if !live {
+		return ErrNotMoving
+	}
+	if m.Phase == installation.MovePhaseSwitching {
+		return errors.Newf("too late to cancel: the Core changes to %s now", m.To)
+	}
+	path := filepath.Join(cfg.StateDir, cancelFile)
+	if err = os.WriteFile(path, nil, xfs.UserRW); err != nil {
+		return err
+	}
+	return awaitCancel(ctx, cfg.StateDir)
+}
+
+func awaitCancel(ctx context.Context, dir string) error {
+	ticker := time.NewTicker(awaitInterval)
+	defer ticker.Stop()
+	for {
+		m, err := installation.ReadMove(dir)
+		if err != nil || m == nil {
+			return err
+		}
+		if m.Phase == installation.MovePhaseDone {
+			return errors.Newf("too late to cancel: the data moved to %s", m.To)
+		}
+		if m.Phase == installation.MovePhaseFailed {
+			return errors.New(lo.FromPtr(m.Error))
+		}
+		if live, err := m.Live(); err != nil {
+			return err
+		} else if !live {
+			return errors.New("the process that moved the data is gone")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }

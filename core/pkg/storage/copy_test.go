@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,6 +25,11 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+)
+
+var matchNoRoom = SatisfyAll(
+	MatchError(validate.ErrValidation),
+	MatchError(ContainSubstring("the disk has too little free space")),
 )
 
 var _ = Describe("Copy", func() {
@@ -77,7 +83,7 @@ var _ = Describe("Copy", func() {
 				From:        from,
 				To:          to,
 				DiskReserve: new(telem.Size(1 << 60)),
-			})).Error().To(MatchError(storage.ErrNoRoom))
+			})).Error().To(matchNoRoom)
 		})
 		It("Should refuse data that holds a link", func() {
 			write("a", "content", time.Hour)
@@ -158,6 +164,33 @@ var _ = Describe("Copy", func() {
 				"dir":       "",
 				"dir/added": "added",
 			}))
+		})
+		It("Should write only the parts of a file that changed", func(
+			ctx SpecContext,
+		) {
+			const part = 1 << 20
+			content := strings.Repeat("a", part) + strings.Repeat("b", part) +
+				strings.Repeat("c", part) + "end"
+			write("a", content, time.Hour)
+			c := open()
+			Expect(c.Update(ctx)).To(Equal(telem.Size(3*part + 3)))
+			By("Changing one byte in the middle, and adding to the end")
+			content = content[:part] + "B" + content[part+1:] + " and more"
+			write("a", content, time.Minute)
+			Expect(c.Update(ctx)).To(Equal(telem.Size(part + 12)))
+			Expect(held()).To(Equal(map[string]string{"a": content}))
+			By("Changing only the time")
+			write("a", content, time.Second)
+			Expect(c.Update(ctx)).To(BeZero())
+			By("Cutting it, and writing other bytes after the cut")
+			content = content[:part+1]
+			write("a", content, time.Minute)
+			Expect(c.Update(ctx)).To(Equal(telem.Size(1)))
+			Expect(held()).To(Equal(map[string]string{"a": content}))
+			content += strings.Repeat("d", part)
+			write("a", content, time.Hour)
+			Expect(c.Update(ctx)).To(Equal(telem.Size(part + 1)))
+			Expect(held()).To(Equal(map[string]string{"a": content}))
 		})
 		It("Should copy a file again that changed just before the last copy", func(
 			ctx SpecContext,
@@ -248,7 +281,7 @@ var _ = Describe("Copy", func() {
 					}
 				},
 			})
-			Expect(c.Update(ctx)).Error().To(MatchError(storage.ErrNoRoom))
+			Expect(c.Update(ctx)).Error().To(matchNoRoom)
 			Expect(MustSucceed(os.Stat(filepath.Join(to, "a"))).Size()).
 				To(BeEquivalentTo(1 << 20))
 		})

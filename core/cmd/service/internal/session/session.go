@@ -81,15 +81,6 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to nil. Restart is required with it.
 	Restarts <-chan struct{}
-	// Move starts the move of the data that waits, in a process of its own.
-	//
-	// [OPTIONAL]
-	Move func() error
-	// Moves gets a value when an administrator of this computer moves the data. Run
-	// then calls Move, and its error is a warning in the log.
-	//
-	// [OPTIONAL] - Defaults to nil. Move is required with it.
-	Moves <-chan struct{}
 	// Updater updates the Core for its clients, as installation.ServiceConfig.Updater
 	// does.
 	//
@@ -323,8 +314,8 @@ func newCore(
 }
 
 // watch starts an update that waits, reports the setting for updates from the Console,
-// and does what users of this computer ask for, in the background. The caller must call
-// the result to end it.
+// and restarts the Core for a user of this computer, in the background. The caller must
+// call the result to end it.
 func watch(
 	ctx context.Context,
 	cfg Config,
@@ -343,13 +334,12 @@ func watch(
 		})
 	})
 	wg.Go(func() { watchConsoleUpdates(ctx, cfg.Path, reporter) })
-	wg.Go(func() { watchRequests(ctx, cfg, ins) })
+	wg.Go(func() { watchRestarts(ctx, cfg, ins) })
 	return func() { cancel(); wg.Wait() }
 }
 
-// watchRequests calls cfg.Restart for each value of cfg.Restarts, and cfg.Move for each
-// value of cfg.Moves, until ctx is done.
-func watchRequests(ctx context.Context, cfg Config, ins alamos.Instrumentation) {
+// watchRestarts calls cfg.Restart for each value of cfg.Restarts, until ctx is done.
+func watchRestarts(ctx context.Context, cfg Config, ins alamos.Instrumentation) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -359,12 +349,6 @@ func watchRequests(ctx context.Context, cfg Config, ins alamos.Instrumentation) 
 			if err := cfg.Restart(); err != nil {
 				ins.L.Warn("the Core does not restart", zap.Error(err))
 			}
-		case <-cfg.Moves:
-			if err := cfg.Move(); err != nil {
-				ins.L.Warn("the data does not move", zap.Error(err))
-				continue
-			}
-			ins.L.Info("an administrator of this computer moves the data")
 		}
 	}
 }

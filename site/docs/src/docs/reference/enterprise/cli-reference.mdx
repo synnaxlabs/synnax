@@ -1059,9 +1059,10 @@ prove who it is, so another program that answers on its port can read the passwo
 Removes the service. On Windows, it does not stop a running service, so run
 `synnax service stop` first. On Linux and macOS, it stops the service. On Windows and
 macOS, it also removes
-[Synnax Core Manager](/reference/enterprise/service#control-the-core-with-no-terminal).
-The data, the logs, and the config file stay. When the command fails, fix the cause that
-it names, then use it again to finish the removal.
+[Synnax Core Manager](/reference/enterprise/service#control-the-core-with-no-terminal),
+and gives up a move of the data that still copies. The data, the logs, and the config
+file stay. When the command fails, fix the cause that it names, then use it again to
+finish the removal.
 
 ```bash
 synnax service uninstall
@@ -1152,6 +1153,12 @@ It then stops for the last part of the copy, and starts with the new folder. A s
 `--hold` stays on. `synnax service status` shows the progress and the result. When the
 Core does not start with the new folder, it goes back to the old one. The old folder
 stays until you delete it.
+
+To give up a move that still copies, and remove the copy, use `--cancel`:
+
+```bash
+synnax service move --cancel
+```
 
 The command changes nothing when the folder is not empty, is on another computer, or is
 on a disk with too little space. The same holds when a user who is not an administrator

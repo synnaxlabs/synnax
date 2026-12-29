@@ -298,11 +298,24 @@ var _ = Describe("FormatStatus", func() {
 
 		It("Should show how much is copied, and the change of the folder", func() {
 			Expect(show(installation.MovePhaseCopying, true)).To(ContainSubstring(
-				"Move:    Copied 12 GB of 48 GB to /new.\n",
+				"Move:    Copied 12 GB of 48 GB to /new. `synnax service move --cancel` " +
+					"ends it.\n",
 			))
 			Expect(show(installation.MovePhaseSwitching, true)).To(ContainSubstring(
 				"Move:    The Core changes to the data in /new.\n",
 			))
+		})
+
+		It("Should show no size before the command knows it", func() {
+			move.Copied, move.Total = 0, 0
+			for _, phase := range []installation.MovePhase{
+				installation.MovePhaseWaiting,
+				installation.MovePhaseCopying,
+			} {
+				Expect(show(phase, true)).To(ContainSubstring(
+					"Move:    Getting ready to copy the data to /new.\n",
+				))
+			}
 		})
 
 		It("Should show a move whose process ended too early", func() {
@@ -320,8 +333,11 @@ var _ = Describe("FormatStatus", func() {
 		It("Should show that the data moved when the Core has the new folder", func() {
 			Expect(os.Mkdir(move.From, 0o700)).To(Succeed())
 			move.Phase = installation.MovePhaseSwitching
-			info := service.StatusInfo{Installed: true, Move: &move}
-			info.DataDir = move.To
+			info := service.StatusInfo{
+				Installed: true,
+				Move:      &move,
+				DataDir:   move.To,
+			}
 			Expect(format(info)).
 				To(ContainSubstring("Move:    The data moved to /new. Delete the old"))
 		})

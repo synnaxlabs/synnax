@@ -426,7 +426,10 @@ const SCENES: Record<string, () => Core.Snapshot> = {
       state: {
         step: "data",
         disk: undefined,
-        cause: { type: "data_missing", message: `the data folder ${DATA} is not there` },
+        cause: {
+          type: "data_missing",
+          message: `the data folder ${DATA} is not there`,
+        },
       },
     }),
   move: () =>
@@ -447,7 +450,8 @@ const SCENES: Record<string, () => Core.Snapshot> = {
       snapshot: {
         move: pretendMove({
           phase: "failed",
-          error: "write /Volumes/Data/Synnax Core/cesium/1048580/0.domain: input/output error",
+          error:
+            "write /Volumes/Data/Synnax Core/cesium/1048580/0.domain: input/output error",
         }),
       },
     }),
