@@ -261,7 +261,9 @@ func (t *there) create(ctx context.Context, p *placement) error {
 			}
 			return !ok
 		})
-		if err := halve(open, func(part []group.Group) error {
+		if err := halve(open, func(g group.Group) uuid.UUID {
+			return inside(placeOf(g))
+		}, func(part []group.Group) error {
 			_, err := t.Send[groups, groups](ctx, groupCreatePath, groups{Groups: part})
 			return err
 		}, func(g group.Group, err error) {
@@ -290,7 +292,9 @@ func (t *there) createChannels(
 	made []thereChannel,
 ) error {
 	for part := range slices.Chunk(made, createSize) {
-		if err := halve(part, func(part []thereChannel) error {
+		if err := halve(part, func(ch thereChannel) uuid.UUID {
+			return inside(ch.place())
+		}, func(part []thereChannel) error {
 			if p.unlicensed > 0 {
 				p.unlicensed += len(part)
 				return nil
@@ -317,9 +321,12 @@ func (t *there) createChannels(
 }
 
 // halve sends items in one call. When the other Core refuses the call, halve sends each
-// half on its own, down to the items at fault, which go to refused.
+// half on its own, down to the items at fault, which go to refused. What the user of
+// the link lacks the right to make in a folder or a project, it lacks for each item
+// that has the same key in, so those need one call.
 func halve[T any](
 	items []T,
+	in func(T) uuid.UUID,
 	send func([]T) error,
 	refused func(T, error),
 ) error {
@@ -327,6 +334,21 @@ func halve[T any](
 		return nil
 	}
 	err := send(items)
+	if errors.Is(err, access.ErrDenied) {
+		places := lo.PartitionBy(items, in)
+		if len(places) == 1 {
+			for _, item := range items {
+				refused(item, err)
+			}
+			return nil
+		}
+		for _, part := range places {
+			if err = halve(part, in, send, refused); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	if err == nil || !errors.IsAny(err, validate.ErrValidation, license.ErrTooMany) {
 		return err
 	}
@@ -335,10 +357,10 @@ func halve[T any](
 		return nil
 	}
 	middle := len(items) / 2
-	if err = halve(items[:middle], send, refused); err != nil {
+	if err = halve(items[:middle], in, send, refused); err != nil {
 		return err
 	}
-	return halve(items[middle:], send, refused)
+	return halve(items[middle:], in, send, refused)
 }
 
 // update gives the copies the names that p plans, and the data type and the description
@@ -353,7 +375,7 @@ func (t *there) update(
 		err := t.edit(ctx, r.held.Key, channel.NewRenameAction(
 			channel.RenamePayload{Name: r.name},
 		))
-		if err != nil && !errors.Is(err, validate.ErrValidation) {
+		if err != nil && !errors.IsAny(err, validate.ErrValidation, access.ErrDenied) {
 			return err
 		}
 		if err != nil {

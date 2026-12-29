@@ -500,14 +500,22 @@ var _ = Describe("Copy", func() {
 			ctx SpecContext,
 		) {
 			held := MustSucceed(here.copyOf(ctx, other, keys[0]))
-			Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return other.Channel.NewWriter(tx).Delete(ctx, held.Key(), false)
-			})).To(Succeed())
+			// The other Core refuses the delete while the task writes to the copy.
+			move(ctx, &tanks.Key, keys[0])
+			Eventually(func() error {
+				return other.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return other.Channel.NewWriter(tx).Delete(ctx, held.Key(), false)
+				})
+			}).WithTimeout(10 * time.Second).Should(Succeed())
+			move(ctx, nil, keys[0])
 			added := here.channels(ctx, nil, "p_03")
 			here.store(ctx, added, 1)
 			here.arrive(ctx, other, added, 1)
 			Expect(here.copyOf(ctx, other, keys[0])).Error().
 				To(MatchError(query.ErrNotFound))
+			Eventually(here.statusOf).WithArguments(ctx, t).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Message", "1 channel was deleted on Core B"))
 		})
 
 		It("Should keep the copy of a channel that is deleted here", func(
