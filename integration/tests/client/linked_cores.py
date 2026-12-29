@@ -333,7 +333,7 @@ class _Faults(_LinkedCores):
         """Fails unless Core B tells a Core A that was killed from one that was shut
         down, and shows no warning while Core A restarts."""
         core = self._cores[0]
-        version = self._link_status().details.version
+        version = self._shown_version()
         core.kill()
         self._wait_status("Not connected")
         core.start()
@@ -341,7 +341,7 @@ class _Faults(_LinkedCores):
         core.stop()
         self._wait_status("Shut down")
         status = self._link_status()
-        if status.variant != "disabled" or status.details.version != version:
+        if status.variant != "disabled" or self._shown_version() != version:
             self.fail(f"The status of Core A, which ran {version}, is {status}")
         with ThreadPoolExecutor(max_workers=1) as pool:
             started = pool.submit(core.start)
@@ -353,6 +353,12 @@ class _Faults(_LinkedCores):
         status = self.b.links.retrieve(name="Core A", include_status=True).status
         assert status is not None
         return status
+
+    def _shown_version(self) -> str | None:
+        """Returns the version that Core B shows for Core A."""
+        details = self._link_status().details
+        assert details is not None
+        return details.version
 
     def _wait_status(self, message: str, passing: str | None = None) -> None:
         """Waits until Core B shows message for its link to Core A. With passing, it
