@@ -9,9 +9,9 @@
 
 import { type rack, type status, task } from "@synnaxlabs/client";
 import {
-  RoleClients,
   createRunningRack,
   createTestClient,
+  RoleClients,
 } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Synnax } from "@synnaxlabs/pluto";

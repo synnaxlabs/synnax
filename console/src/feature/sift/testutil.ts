@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createRunningRack } from "@synnaxlabs/client/testutil";
 import { rack, type secret, sift, type Synnax, type task } from "@synnaxlabs/client";
+import { createRunningRack } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 
 /** Creates a stored secret that holds a Sift API key on the live Core. */

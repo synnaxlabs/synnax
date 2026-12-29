@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { startRackHeartbeat } from "@synnaxlabs/client/testutil";
 import { type mqtt, rack, type Synnax, task } from "@synnaxlabs/client";
+import { startRackHeartbeat } from "@synnaxlabs/client/testutil";
 import { TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen, within } from "@testing-library/react";

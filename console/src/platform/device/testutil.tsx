@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, rack, resource, status, type Synnax, task } from "@synnaxlabs/client";
+import { ni, type resource, status, type Synnax, task } from "@synnaxlabs/client";
 import { createRunningRack, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Menu } from "@synnaxlabs/lyra/menu";

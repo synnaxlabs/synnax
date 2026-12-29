@@ -11,8 +11,7 @@ import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
-import { createTestClient } from "@/testutil/client";
-import { startRackHeartbeat } from "@/testutil/rack";
+import { createTestClient, startRackHeartbeat } from "@/testutil";
 
 describe("startRackHeartbeat", () => {
   it("should reject stop with the error of a report that failed", async () => {
