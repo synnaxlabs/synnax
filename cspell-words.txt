@@ -112,6 +112,7 @@ copyrightignore
 coredumpctl
 coverprofile
 cpath
+cppcoreguidelines
 cpufreq
 cpuset
 cquery

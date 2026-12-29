@@ -85,6 +85,7 @@ import { sift } from "@/sift";
 import { status } from "@/status";
 import { table } from "@/table";
 import { task } from "@/task";
+import { createMismatchFinder } from "@/task/hold";
 import { tcp } from "@/tcp";
 import { Transport } from "@/transport";
 import { udp } from "@/udp";
@@ -777,6 +778,12 @@ export default class Synnax extends framer.Client {
       cache,
       statuses: this.statuses,
       closing: this.closing.signal,
+      findMismatch: createMismatchFinder({
+        connection: this.conn,
+        cache,
+        // The arrow reads this.racks only when called, after construction completes.
+        racks: () => this.racks.store,
+      }),
       onConfigChange: (tasks) => this.channels.refreshTaskUses(tasks),
     });
     this.impact = new impact.Client({

@@ -10,6 +10,8 @@
 package query_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/go/query"
@@ -320,6 +322,48 @@ func siblingOf(e *Schematic) (group.Sibling, bool) {
 				"base := e.Base()\n\t\t\tbase.Name = name\n\t\t\te.SetBase(base)",
 			)
 	})
+
+	It("Should index a name whose type is an alias of string", func() {
+		schema := strings.Replace(
+			schematic("@index sibling"),
+			"name     string",
+			"name     Name",
+			1,
+		) + "\nText = string\n\nName = Text\n"
+		resp := MustGenerate(schema, "schematic", loader, p)
+		ExpectContent(resp, "retrieve.gen.go").
+			ToBeValidGoSource().
+			ToContain("s := group.Sibling{Name: e.Name}")
+	})
+
+	DescribeTable("Should refuse the mark on a name that is not a string", func(
+		decl, field string,
+	) {
+		req := MustGenerateRequest(`
+			@go output "core/pkg/service/label"
+
+			`+decl+`
+
+			Label struct {
+				key  uuid {
+					@key
+				}
+				name `+field+` {
+					@index sibling
+				}
+
+				@resource type "label"
+				@retrieve
+			}
+		`, "label", loader)
+		Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+			"@index sibling goes on a required string called name, not on name",
+		)))
+	},
+		Entry("an alias of a number", "Name = uint32", "Name"),
+		Entry("a distinct string", "Name string", "Name"),
+		Entry("an optional alias of string", "Name = string", "Name?"),
+	)
 
 	It("Should refuse the mark on a field that is not the name", func() {
 		req := MustGenerateRequest(`
