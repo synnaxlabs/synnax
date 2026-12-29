@@ -92,22 +92,6 @@ func fillFromPorts(
 	return config.RewriteStored(ctx, tx, f.fillDigitalWrite)
 }
 
-// fieldsOf returns a copy of the struct in variant whose fields can be set.
-func fieldsOf(variant any) reflect.Value {
-	v := reflect.New(reflect.TypeOf(variant)).Elem()
-	v.Set(reflect.ValueOf(variant))
-	return v
-}
-
-// fieldOf returns the address of the field of v with the given name.
-func fieldOf[F any](v reflect.Value, name string) *F {
-	field, ok := reflect.TypeAssert[*F](v.FieldByName(name).Addr())
-	if !ok {
-		panic(fmt.Sprintf("%s of %s has another type", name, v.Type()))
-	}
-	return field
-}
-
 func legacyLine(port uint32, line uint8) string {
 	return fmt.Sprintf("%dl%d", port, line)
 }
@@ -119,9 +103,9 @@ func (f portFiller) fillAnalogRead(c *v3.AnalogReadConfig) bool {
 		if ch.Variant == nil {
 			continue
 		}
-		variants[i] = fieldsOf(ch.Variant)
-		if !*fieldOf[bool](variants[i], "Disabled") {
-			used.Add(*fieldOf[channel.Key](variants[i], "Channel"))
+		variants[i] = config.FieldsOf(ch.Variant)
+		if !*config.FieldOf[bool](variants[i], "Disabled") {
+			used.Add(*config.FieldOf[channel.Key](variants[i], "Channel"))
 		}
 	}
 	filled := false
@@ -131,14 +115,14 @@ func (f portFiller) fillAnalogRead(c *v3.AnalogReadConfig) bool {
 		}
 		port := legacyTemperatureKey
 		if _, ok := c.Channels[i].Variant.(v3.AITempBuiltinChannel); !ok {
-			port = strconv.FormatUint(uint64(*fieldOf[uint32](v, "Port")), 10)
+			port = strconv.FormatUint(uint64(*config.FieldOf[uint32](v, "Port")), 10)
 		}
-		ports := f.devices[*fieldOf[legacy.Key](v, "Device")].AnalogInput
+		ports := f.devices[*config.FieldOf[legacy.Key](v, "Device")].AnalogInput
 		if f.Take(
-			fieldOf[channel.Key](v, "Channel"),
+			config.FieldOf[channel.Key](v, "Channel"),
 			ports.Channels[port],
 			config.AnalogTypes(),
-			*fieldOf[bool](v, "Disabled"),
+			*config.FieldOf[bool](v, "Disabled"),
 			used,
 		) {
 			c.Channels[i].Variant = v.Interface().(v3.AIChannelVariant)
@@ -155,8 +139,11 @@ func (f portFiller) fillCounterRead(c *v3.CounterReadConfig) bool {
 		if ch.Variant == nil {
 			continue
 		}
-		variants[i] = fieldsOf(ch.Variant)
-		if b := fieldOf[v3.BaseCIChannel](variants[i], "BaseCIChannel"); !b.Disabled {
+		variants[i] = config.FieldsOf(ch.Variant)
+		if b := config.FieldOf[v3.BaseCIChannel](
+			variants[i],
+			"BaseCIChannel",
+		); !b.Disabled {
 			used.Add(b.Channel)
 		}
 	}
@@ -165,7 +152,7 @@ func (f portFiller) fillCounterRead(c *v3.CounterReadConfig) bool {
 		if !v.IsValid() {
 			continue
 		}
-		b := fieldOf[v3.BaseCIChannel](v, "BaseCIChannel")
+		b := config.FieldOf[v3.BaseCIChannel](v, "BaseCIChannel")
 		key := f.devices[b.Device].CounterInput.
 			Channels[strconv.FormatUint(uint64(b.Port), 10)]
 		if f.Take(&b.Channel, key, config.AnalogTypes(), b.Disabled, used) {
@@ -201,12 +188,12 @@ func (f portFiller) fillDigitalRead(c *v3.DigitalReadConfig) bool {
 func commandedFields(
 	variant v3.AOChannelVariant,
 ) (reflect.Value, *v3.BaseAOChannel, *v3.CommandedAOChannel) {
-	v := fieldsOf(variant)
-	base := fieldOf[v3.BaseAOChannel](v, "BaseAOChannel")
+	v := config.FieldsOf(variant)
+	base := config.FieldOf[v3.BaseAOChannel](v, "BaseAOChannel")
 	if _, ok := variant.(v3.AOFuncGenChannel); ok {
 		return v, base, nil
 	}
-	return v, base, fieldOf[v3.CommandedAOChannel](v, "CommandedAOChannel")
+	return v, base, config.FieldOf[v3.CommandedAOChannel](v, "CommandedAOChannel")
 }
 
 func (f portFiller) fillAnalogWrite(c *v3.AnalogWriteConfig) bool {

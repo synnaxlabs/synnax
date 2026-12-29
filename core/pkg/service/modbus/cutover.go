@@ -109,6 +109,9 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			).Exec(ctx, tx); err != nil {
 				return err
 			}
+			if err := fillFromLocations(ctx, tx, cfg.Channel, rows); err != nil {
+				return err
+			}
 			overrides, err := taskOverrides(ctx, tx)
 			if err != nil {
 				return err

@@ -111,15 +111,7 @@ func readSlots(
 		s.Exclusive = true
 		slots = append(slots, s)
 		if ch.Raw != nil {
-			slots = append(slots, config.Slot{
-				Path:      []string{"channels", ch.Key, "raw", "channel"},
-				Position:  []string{"channels", strconv.Itoa(i), "raw", "channel"},
-				Channel:   ch.Raw.Channel,
-				Entry:     "the raw reading of " + s.Entry,
-				Disabled:  ch.Disabled,
-				Exclusive: true,
-				RawOf:     true,
-			})
+			slots = append(slots, s.Raw(ch.Raw.Channel))
 		}
 	}
 	return slots, nil

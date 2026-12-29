@@ -190,12 +190,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	if s.Read, err = config.OpenService(
-		ctx, readServiceConfig(cfg, s.Servers),
+		ctx, s.readServiceConfig(cfg),
 	); !ok(err, s.Read) {
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, writeServiceConfig(cfg, s.Servers),
+		ctx, s.writeServiceConfig(cfg),
 	); !ok(err, s.Write) {
 		return nil, err
 	}
@@ -219,16 +219,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
-// readServiceConfig returns the config of the store of read tasks, whose devices
-// servers holds.
-func readServiceConfig(
+// readServiceConfig returns the config of the store of read tasks.
+func (s *Service) readServiceConfig(
 	cfg ServiceConfig,
-	servers *server.Service,
 ) config.ServiceConfig[ReadConfig, *ReadConfig] {
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
 		Points:          readPoints,
+		Slots:           s.readSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "modbus_read",
 		Rates:           readRates,
@@ -249,7 +248,7 @@ func readServiceConfig(
 			c *ReadConfig,
 			h *content.Hash,
 		) error {
-			if err := servers.Hash(ctx, snap, h, c.Device); err != nil {
+			if err := s.Servers.Hash(ctx, snap, h, c.Device); err != nil {
 				return err
 			}
 			return cfg.Scale.Hash(ctx, snap, h, scalesOf(c)...)
@@ -260,16 +259,15 @@ func readServiceConfig(
 	}
 }
 
-// writeServiceConfig returns the config of the store of write tasks, whose devices
-// servers holds.
-func writeServiceConfig(
+// writeServiceConfig returns the config of the store of write tasks.
+func (s *Service) writeServiceConfig(
 	cfg ServiceConfig,
-	servers *server.Service,
 ) config.ServiceConfig[WriteConfig, *WriteConfig] {
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
 		DB:              cfg.DB,
 		References:      writeConfigReferences(),
 		Points:          writePoints,
+		Slots:           s.writeSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "modbus_write",
 		LegacyVersion:   legacy.LastVersion,
@@ -288,7 +286,7 @@ func writeServiceConfig(
 			c *WriteConfig,
 			h *content.Hash,
 		) error {
-			return servers.Hash(ctx, snap, h, c.Device)
+			return s.Servers.Hash(ctx, snap, h, c.Device)
 		},
 		HashedTables:  server.HashedTables(),
 		ValidateEntry: validateWriteConfig,

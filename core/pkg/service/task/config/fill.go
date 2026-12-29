@@ -11,6 +11,8 @@ package config
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/synnaxlabs/gorp"
@@ -90,4 +92,20 @@ func (f Filler) TakeOutput(
 	}
 	f.Take(heldState, state, accepts, disabled, used)
 	return true
+}
+
+// FieldsOf returns a copy of the struct in variant whose fields can be set.
+func FieldsOf(variant any) reflect.Value {
+	v := reflect.New(reflect.TypeOf(variant)).Elem()
+	v.Set(reflect.ValueOf(variant))
+	return v
+}
+
+// FieldOf returns the address of the field of v with the given name.
+func FieldOf[F any](v reflect.Value, name string) *F {
+	field, ok := reflect.TypeAssert[*F](v.FieldByName(name).Addr())
+	if !ok {
+		panic(fmt.Sprintf("%s of %s has another type", name, v.Type()))
+	}
+	return field
 }

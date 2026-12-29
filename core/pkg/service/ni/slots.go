@@ -133,15 +133,7 @@ func (d slotDevices) input(
 	if raw == nil {
 		return []config.Slot{s}, nil
 	}
-	return []config.Slot{s, {
-		Path:      []string{"channels", e.key, "raw", "channel"},
-		Position:  []string{"channels", strconv.Itoa(e.index), "raw", "channel"},
-		Channel:   raw.Channel,
-		Entry:     "the raw reading of " + s.Entry,
-		Disabled:  e.disabled,
-		Exclusive: true,
-		RawOf:     true,
-	}}, nil
+	return []config.Slot{s, s.Raw(raw.Channel)}, nil
 }
 
 // output returns the slots of the command and the state of an output.

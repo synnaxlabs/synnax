@@ -11,6 +11,7 @@ package config
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -65,6 +66,32 @@ func AnalogTypes() []telem.DataType {
 
 // DigitalTypes returns the data types that the channel of a digital entry may have.
 func DigitalTypes() []telem.DataType { return append(AnalogTypes(), telem.Uint8T) }
+
+// NumberTypes returns the data types that the channel of an entry of type dt may have,
+// when the Driver converts between numbers.
+func NumberTypes(dt telem.DataType) []telem.DataType {
+	if dt == telem.Uint8T {
+		return DigitalTypes()
+	}
+	return AnalogTypes()
+}
+
+// Raw returns the slot of the channel key held, which saves the readings of the input
+// of s before its scale and tare. s is the slot of the field "channel" of an entry.
+func (s Slot) Raw(held channel.Key) Slot {
+	field := func(of []string) []string {
+		return append(slices.Clip(of[:len(of)-1]), "raw", "channel")
+	}
+	return Slot{
+		Path:      field(s.Path),
+		Position:  field(s.Position),
+		Channel:   held,
+		Entry:     "the raw reading of " + s.Entry,
+		Disabled:  s.Disabled,
+		Exclusive: true,
+		RawOf:     true,
+	}
+}
 
 // SlotsFunc returns the slots of e in deploy order. snap reads the records that e
 // references, such as the device that names the channels. It writes nothing.
