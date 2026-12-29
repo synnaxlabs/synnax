@@ -7,3 +7,6 @@ topic: Arc
   or `%=` applies it to a series in another unit. Before, `return [1s]` from a function
   that returns `series i64 ms` gave `[1]`, not `[1000]`. Remove any factor that you
   added to correct the value.
+- A quotient of series literals in different units is now right when it is written to a
+  series with no unit. Before, `ratio series i64 := [2s] / [500ms]` gave `[0]`, not
+  `[4]`.

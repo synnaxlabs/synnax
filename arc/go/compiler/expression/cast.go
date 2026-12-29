@@ -42,6 +42,19 @@ func compileTypeCast(
 	return targetType, nil
 }
 
+// CompileWrite compiles an expression that a value of type target takes. It returns the
+// type on the stack, which can still need a cast to target.
+func CompileWrite(
+	ctx context.Context[parser.IExpressionContext],
+	target types.Type,
+) (types.Type, error) {
+	if target.Kind == types.KindSeries && parser.IsLiteral(ctx.AST) &&
+		parser.GetLiteral(ctx.AST).SeriesLiteral() != nil {
+		ctx = ctx.WithHint(target)
+	}
+	return Compile(ctx)
+}
+
 // EmitCast converts the value of type from on the stack to the type and unit of to.
 func EmitCast[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],

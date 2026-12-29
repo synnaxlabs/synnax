@@ -247,7 +247,7 @@ func compileCompoundValue(
 		)
 		elem.Unit = exprType.Unwrap().Unit
 	} else {
-		exprType, err = expression.Compile(ctx.Child(expr).WithHint(elem))
+		exprType, err = expression.CompileWrite(ctx.Child(expr).WithHint(elem), target)
 	}
 	if err != nil || types.Equal(elem, exprType) {
 		return exprType, err

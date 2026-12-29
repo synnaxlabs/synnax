@@ -99,16 +99,16 @@ func compileReturnStatement(ctx context.Context[parser.IReturnStatementContext])
 	if expr == nil {
 		return nil
 	}
-	exprType, err := expression.Compile(ctx.Child(expr))
-	if err != nil {
-		return errors.Wrap(err, "failed to compile return expression")
-	}
 	enclosingScope, err := ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
 	if err != nil {
 		return errors.New("return statement not in function")
 	}
 	returnParam, _ := enclosingScope.Type.Outputs.Get(ir.DefaultOutputParam)
 	returnType := returnParam.Type
+	exprType, err := expression.CompileWrite(ctx.Child(expr), returnType)
+	if err != nil {
+		return errors.Wrap(err, "failed to compile return expression")
+	}
 	if !types.Equal(returnType, exprType) {
 		return expression.EmitCast(ctx, exprType, returnType)
 	}

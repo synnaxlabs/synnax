@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Units of a series", func() {
@@ -99,6 +100,10 @@ var _ = Describe("Units of a series", func() {
 			"b := a[2:]\ns series i64 ms := b\nreturn len(s)", 0),
 		Entry("without a change to the source",
 			"s series i64 ms := a\ns[1] = 7ms\nreturn i64(a[1])", 2),
+		Entry("a literal of rates",
+			"s series i64 ms := [10hz, 20hz]\nreturn i64(s[1])", 50),
+		Entry("an added literal of rates",
+			"m += [10hz, 20hz]\nreturn i64(m[1])", 52),
 		Entry("the same unit", "s series i64 s := a\nreturn i64(s[1])", 2),
 	)
 
@@ -119,6 +124,8 @@ var _ = Describe("Units of a series", func() {
 		Entry("a product", "return [1s, 2s] * 2", 4000),
 		Entry("a number that a literal adds", "return [1s, 2s] + 500", 502000),
 		Entry("a variable", "a := [1s, 2s]\nreturn a", 2000),
+		Entry("a literal of rates", "return [10hz, 20hz]", 50),
+		Entry("a negated literal of rates", "return -[10hz, 20hz]", -50),
 	)
 
 	DescribeTable("Should convert a series in a calculation",
@@ -243,10 +250,9 @@ var _ = Describe("Units of a series", func() {
 			"x":   {types.I64(), 100},
 			"out": {types.I64(), 200},
 		}))
-		argument, ok := lo.Find(program.Functions, func(f ir.Function) bool {
+		argument := MustBeOK(lo.Find(program.Functions, func(f ir.Function) bool {
 			return len(f.Outputs) == 1 && f.Outputs[0].Type.Kind == types.KindSeries
-		})
-		Expect(ok).To(BeTrue())
+		}))
 		Expect(argument.Outputs[0].Type.String()).To(Equal("series i64 ms"))
 	})
 })
