@@ -778,7 +778,8 @@ func (c Checker) checkBinding(
 	if b.Scale != nil {
 		check = f.checkScaled
 	}
-	if b.DataType != nil {
+	// A binding that holds a channel reads into the data type of that channel.
+	if b.DataType != nil && b.Channel == 0 {
 		if err := check(*b.DataType, "data type "+string(*b.DataType)); err != nil {
 			if err = at(err, "data_type"); err != nil {
 				return err

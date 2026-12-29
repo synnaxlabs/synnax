@@ -100,17 +100,20 @@ var _ = Describe("Resolver.Slots", func() {
 		Expect(rm).To(Equal(readOf(status, saving(bind(temp, 0), 0), bind(state, 0))))
 	})
 
-	It("Should take the type that the binding names when it suits the field", func(
-		ctx SpecContext,
-	) {
-		small := bind(temp, 0)
-		small.DataType = new(telem.Float32T)
-		wrong := bind(state, 0)
-		wrong.DataType = new(telem.Int8T)
-		slots := slotsOf(ctx, []icd.Message{status}, readOf(status, small, wrong))
-		Expect(slots[0].DataType).To(Equal(telem.Float32T))
-		Expect(slots[1].DataType).To(Equal(telem.StringT))
-	})
+	DescribeTable("Should take the data type that the binding names",
+		func(ctx SpecContext, b icd.ReadBinding, named, expected telem.DataType) {
+			b.DataType = &named
+			slots := slotsOf(ctx, []icd.Message{status}, readOf(status, b))
+			Expect(slots[0].DataType).To(Equal(expected))
+		},
+		Entry("for a new channel", bind(temp, 0), telem.Float32T, telem.Float32T),
+		Entry("for a new channel that the field cannot fill, which the check refuses",
+			scaled(bind(ticks, 0)), telem.Int64T, telem.Int64T),
+		Entry("for a channel that the binding holds",
+			bind(temp, valueKey), telem.Float32T, telem.Float32T),
+		Entry("but not for a held channel that the field no longer fits",
+			scaled(bind(ticks, totalKey)), telem.Int64T, telem.Float64T),
+	)
 
 	DescribeTable("Should stream a new channel only when no field is stored",
 		func(ctx SpecContext, rm icd.ReadMessage, virtual bool) {

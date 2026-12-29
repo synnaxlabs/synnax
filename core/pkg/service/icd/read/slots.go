@@ -165,7 +165,10 @@ func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
 	if b.binding.Scale != nil {
 		dataType = telem.Float64T
 	}
-	if dt := b.binding.DataType; dt != nil && slices.Contains(accepts, *dt) {
+	// A new channel takes a type that the field does not fit too, so the check of the
+	// deploy refuses it by name.
+	if dt := b.binding.DataType; dt != nil &&
+		(b.binding.Channel == 0 || slices.Contains(accepts, *dt)) {
 		dataType = *dt
 	}
 	entry := "field " + b.name + " of message " + msg.Name

@@ -2751,6 +2751,7 @@ describe("MQTT read form", () => {
         {
           message: expect.any(String),
           bindings: [{ field: expect.any(String), channel: 0 }],
+          disabledBindings: [],
         },
       ]);
       expect((await client.icds.retrieve(entry.icd)).messages).toMatchObject([
@@ -2792,7 +2793,11 @@ describe("MQTT read form", () => {
   it("should preview no channel for a time field beside another field", async () => {
     const ts = createTimeField("ts");
     const temperature = createField("temperature", "float");
-    const entry = await createEntry({ fields: [temperature, ts], time: ts.key });
+    const entry = await createEntry({
+      fields: [temperature, ts],
+      time: ts.key,
+      bound: { [temperature.key]: 0 },
+    });
     const { dev } = await renderRead({ entries: [entry] });
     await screen.findByRole("button", { name: "Payload value" });
     expect(screen.queryByDisplayValue(`${dev.name}_plant_oven_ts`)).toBeNull();
@@ -2811,6 +2816,7 @@ describe("MQTT read form", () => {
         message: expect.any(String),
         time: time.key,
         bindings: [{ field: temperature.key, channel: 0 }],
+        disabledBindings: [],
       }),
     );
     expect(screen.queryByDisplayValue(`${dev.name}_plant_oven_time`)).toBeNull();
@@ -2820,6 +2826,7 @@ describe("MQTT read form", () => {
       expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
         message: expect.any(String),
         bindings: [{ field: temperature.key, channel: 0 }],
+        disabledBindings: [],
       }),
     );
     const box = await screen.findByRole("checkbox", { name: "Read time" });
@@ -4728,7 +4735,7 @@ describe("MQTT read form", () => {
       expect(changed.dataType.toString()).toBe("float64");
     });
 
-    it("should drop the data type of a binding that a scaled field does not take on deploy", async () => {
+    it("should give a channel the type float64 on deploy when its binding names an integer type and its field gains a scale", async () => {
       const { ch, count } = await createCount();
       const entry = await createEntry({
         fields: [count],
@@ -4742,11 +4749,9 @@ describe("MQTT read form", () => {
       await selectField("count");
       await screen.findByDisplayValue(ch.name);
       await edit("Scale", "0.5");
-      const replaced = await deployCount(rendered, count);
-      expect(replaced.dataType.toString()).toBe("float64");
-      expect(await retrieveBindings(rendered.draft.key)).toEqual([
-        { field: count.key, channel: replaced.key },
-      ]);
+      const changed = await deployCount(rendered, count);
+      expect(changed.key).toBe(ch.key);
+      expect(changed.dataType.toString()).toBe("float64");
     });
 
     it("should keep a time field that is no longer a timestamp, and say that the task cannot start", async () => {
@@ -4772,6 +4777,7 @@ describe("MQTT read form", () => {
         message: entry.messages[0].message,
         time: time.key,
         bindings: [{ field: temperature.key, channel: 0 }],
+        disabledBindings: [],
       });
     });
 
@@ -5155,7 +5161,7 @@ describe("MQTT read form", () => {
       await renderRead({
         entries: [createTagEntry("mode", { channel: ch.key, dataType: "float64" })],
       });
-      await screen.findByDisplayValue(ch.name);
+      await screen.findByText(ch.name);
       expect(screen.getByText("Set on the channel")).toBeTruthy();
       await findDialogTriggerByText("String");
     });
@@ -5269,6 +5275,7 @@ describe("MQTT read form", () => {
           message: expect.any(String),
           time: time.key,
           bindings: [{ field: temperature.key, channel: dataCh.key }],
+          disabledBindings: [],
         },
       ]);
     });
@@ -5587,27 +5594,6 @@ describe("MQTT read form", () => {
         ),
       );
       expect(names).toEqual([name, `${name}_2`]);
-    });
-
-    it("should reuse the channel of a tag that the device stores", async () => {
-      const first = await renderRead({ entries: [createTagEntry("flow")] });
-      const deployed = await deploy(first.container, first.draft.key);
-      const [stored] = deployed.config.entries.map(sparkplugOf);
-      first.unmount();
-      const config = MQTT.Task.READ_SCHEMAS.config.parse({
-        device: deployed.config.device,
-        entries: [createTagEntry("flow")],
-      });
-      const second = await client.tasks.create(
-        { name: uniqueName("MQTT read task"), type: MQTT.Task.READ_TYPE, config },
-        MQTT.Task.READ_SCHEMAS,
-      );
-      const rendered = await renderTaskFormTab(MQTT.Task.FORMS[MQTT.Task.READ_TYPE], {
-        client,
-        taskKey: second.key,
-      });
-      const created = await deploy(rendered.container, second.key);
-      expect(sparkplugOf(created.config.entries[0]).channel).toBe(stored.channel);
     });
   });
 });

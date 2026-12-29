@@ -159,12 +159,7 @@ export const TreeFieldItem = ({
     >
       {label === "" ? emptyLabel : label}
     </Text.Text>
-    {channel != null && (
-      <ChannelIcon
-        channel={channel}
-        skipped={skipped}
-      />
-    )}
+    {channel != null && <ChannelIcon channel={channel} skipped={skipped} />}
     {children}
   </Tree.Item>
 );

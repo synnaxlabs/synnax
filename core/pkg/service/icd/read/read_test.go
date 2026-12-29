@@ -468,6 +468,15 @@ var _ = Describe("Read", func() {
 				Entry("with a scale of its own on an integer channel", ticks, totalKey),
 			)
 
+			It("Should ignore the data type of a binding that holds a channel", func(
+				ctx SpecContext,
+			) {
+				b := scaled(bind(ticks, valueKey))
+				b.DataType = new(telem.Int64T)
+				Expect(check(ctx, readAt(0, plant.Key, readOf(status, b)))).
+					To(Succeed())
+			})
+
 			DescribeTable("Should accept a field that saves its raw readings",
 				func(ctx SpecContext, b icd.ReadBinding) {
 					Expect(check(ctx, readAt(0, plant.Key, readOf(status, b)))).

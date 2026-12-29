@@ -52,9 +52,8 @@ const field = (
 
 /** @returns the fit of message to shape, as find gives it for one ICD. */
 const fitOf = (s: ICD.Reuse.Shape, m: icd.Message): ICD.Reuse.Fit | undefined =>
-  ICD.Reuse.find([s], [
-    { key: uuid.create(), name: "ICD", messages: [m] },
-  ]).reading?.fits[0];
+  ICD.Reuse.find([s], [{ key: uuid.create(), name: "ICD", messages: [m] }]).reading
+    ?.fits[0];
 
 describe("Reuse", () => {
   describe("shapeOf", () => {
@@ -294,9 +293,7 @@ describe("Reuse", () => {
     const other = message([field("/pressure", "float")], undefined, "other");
 
     it("should list the messages that fit by fields held, most first", () => {
-      expect(
-        ICD.Reuse.fitsOf(shape([temp, rpm]), [one, other, both]),
-      ).toEqual([
+      expect(ICD.Reuse.fitsOf(shape([temp, rpm]), [one, other, both])).toEqual([
         { message: both, missing: [] },
         { message: one, missing: ["/rpm"] },
       ]);

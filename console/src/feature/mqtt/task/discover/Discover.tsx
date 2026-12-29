@@ -238,8 +238,7 @@ export const Discover = <E,>({
   const planned = kind.create(picks, entries);
   const inputs = kind.inputsOf?.(planned) ?? NO_INPUTS;
 
-  const disabledReasonOf = (extra: E[]) =>
-    addDisabledReason?.([...planned, ...extra]);
+  const disabledReasonOf = (extra: E[]) => addDisabledReason?.([...planned, ...extra]);
   const add = (extra: () => E[]) => {
     const additions = [...planned, ...extra()];
     // An add refuses while a Default input spells no default, and focuses that input.

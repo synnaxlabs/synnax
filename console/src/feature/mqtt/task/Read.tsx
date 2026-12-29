@@ -50,9 +50,7 @@ import { createSparkplugEntry, namePrefix } from "@/feature/mqtt/task/entries";
 import { EntryItem, EntryLabel } from "@/feature/mqtt/task/EntryLabel";
 import type { Leaf } from "@/feature/mqtt/task/leaves";
 import { QoSField } from "@/feature/mqtt/task/QoSField";
-import {
-  sparkplugChannelName,
-} from "@/feature/mqtt/task/sparkplug";
+import { sparkplugChannelName } from "@/feature/mqtt/task/sparkplug";
 import { SparkplugTagFields } from "@/feature/mqtt/task/SparkplugTagFields";
 import {
   deployReadConfigZ,
@@ -1114,10 +1112,13 @@ const Entries: FC<EntriesProps> = ({
         const { value } = ctx.get(read);
         ctx.set(
           read,
-          bindings.reduce<icd.ReadMessage>((r, { field }) => ICD.withRead(r, field, true), {
-            ...value,
-            time: time ?? value.time,
-          }),
+          bindings.reduce<icd.ReadMessage>(
+            (r, { field }) => ICD.withRead(r, field, true),
+            {
+              ...value,
+              time: time ?? value.time,
+            },
+          ),
         );
       }
     });
@@ -1227,7 +1228,7 @@ const Entries: FC<EntriesProps> = ({
           onAddMessage={() => addMessage(entry.key)}
           onFormatChange={(icdKey, message) => setMessage(entry.key, icdKey, message)}
           onFormatCreate={(format) => setNewMessage(entry.key, format)}
-            lastPayload={lastPayload}
+          lastPayload={lastPayload}
         />
       );
   }

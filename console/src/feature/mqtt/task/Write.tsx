@@ -34,10 +34,22 @@ import { namePrefix } from "@/feature/mqtt/task/entries";
 import { EntryItem, EntryLabel } from "@/feature/mqtt/task/EntryLabel";
 import type { Leaf } from "@/feature/mqtt/task/leaves";
 import { QoSField } from "@/feature/mqtt/task/QoSField";
-import { sparkplugChannelName, toSparkplugDataType } from "@/feature/mqtt/task/sparkplug";
+import {
+  sparkplugChannelName,
+  toSparkplugDataType,
+} from "@/feature/mqtt/task/sparkplug";
 import { SparkplugTagFields } from "@/feature/mqtt/task/SparkplugTagFields";
 import { SparkplugTypeField } from "@/feature/mqtt/task/SparkplugTypeField";
-import { deployWriteConfigZ, type HeldEntry, type PlainWriteTarget, type SparkplugTag, type SparkplugWriteTarget, WRITE_SCHEMAS, type WriteSchemas, type WriteTarget } from "@/feature/mqtt/task/types";
+import {
+  deployWriteConfigZ,
+  type HeldEntry,
+  type PlainWriteTarget,
+  type SparkplugTag,
+  type SparkplugWriteTarget,
+  WRITE_SCHEMAS,
+  type WriteSchemas,
+  type WriteTarget,
+} from "@/feature/mqtt/task/types";
 import { CSS } from "@/platform/css";
 import type { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";

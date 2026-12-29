@@ -11,6 +11,7 @@ import { channel, icd, mqtt, type Synnax, type task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
+  newStoredChannel,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uuid } from "@synnaxlabs/x";
@@ -575,11 +576,7 @@ describe("MQTT Write form", () => {
     });
 
     it("should send a tag from the channel that the user picks", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("mqtt_cmd"),
-        dataType: "float64",
-        virtual: true,
-      });
+      const ch = await newStoredChannel(client);
       const { draft } = await renderWrite([createTagTarget("s1", "setpoint")]);
       fireEvent.click(await screen.findByRole("treeitem", { name: /setpoint/ }));
       await selectFromDropdown("New channel", ch.name, "Search channels...");
