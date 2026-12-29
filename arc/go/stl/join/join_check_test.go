@@ -777,9 +777,9 @@ var _ = Describe("Check: the join node", func() {
 		Entry("a negative primary", true, []bool{false, false}, -1),
 		Entry("an arrival-timed primary", true, []bool{true, false}, 0),
 		Entry(
-			"an arrival-timed input of a history join",
+			"an arrival-timed primary of a history join",
 			false,
-			[]bool{false, true},
+			[]bool{true, false},
 			0,
 		),
 	)

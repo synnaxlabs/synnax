@@ -66,8 +66,9 @@ const Rename = ({
   const [saving, setSaving] = useState(false);
   useBusy(saving);
   const [error, setError] = useState<string | undefined>(undefined);
+  const blank = name.trim() === "";
   const handleClick = () => {
-    if (name.length > 0) {
+    if (!blank) {
       const reason = validate?.(name);
       if (reason == null) return void commit();
       return setError(reason);
@@ -138,7 +139,7 @@ const Rename = ({
         <Nav.Bar.End x align="center">
           <Button.Button
             status={saving ? "loading" : "success"}
-            disabled={!allowEmpty && name.length === 0}
+            disabled={!allowEmpty && blank}
             variant="filled"
             onClick={handleClick}
             command={Shortcut.SUBMIT_COMMAND}

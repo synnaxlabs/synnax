@@ -7414,6 +7414,39 @@ START => main()
 		)
 	})
 
+	It("Should run a program that uses a str series", func(ctx SpecContext) {
+		out := createVirtualCh(ctx, "str_series_out", telem.StringT)
+		responses, stop := openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
+		DeferCleanup(stop)
+		prog := arc.Text{Raw: fmt.Sprintf(`
+			func unused(s series str) series str {
+				t series str $= []
+				t = s[1:]
+				t[0] += "x"
+				return t
+			}
+			func output() {
+				names := ["a", "b"] + "c"
+				names[0] = "d"
+				same := names != ["d", "d"]
+				r := f"{same[1]}"
+				for name := names {
+					r = r + " " + name
+				}
+				%s = r
+			}
+			interval(period=50ms) -> output()
+		`, out.Name)}
+		startText(ctx, prog, "test-str-series")
+		Eventually(func(g Gomega) {
+			var res framer.StreamerResponse
+			g.Expect(responses).To(Receive(&res))
+			g.Expect(res.Frame.Get(out.Key()).Series).To(HaveLen(1))
+			g.Expect(res.Frame.Get(out.Key()).Series[0].Unmarshal[string]()).
+				To(Equal([]string{"true d bc"}))
+		}).Should(Succeed())
+	})
+
 	Describe("Flows into a channel of another data type", func() {
 		// startFlow starts a task that flows in to out, and returns the task and a
 		// stream of the responses of out.

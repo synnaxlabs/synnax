@@ -1,0 +1,115 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package storage_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/cockroachdb/pebble/v2/vfs"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
+)
+
+var _ = Describe("Compression of stored telemetry", func() {
+	const (
+		gb = telem.Gigabyte
+		// n is the count of samples of 8 bytes that fill four blocks.
+		n = 4 << 13
+		// far is a time in seconds past the longest time that one file spans, so a
+		// write there closes the file before it.
+		far = 3_000_000
+	)
+	var dir string
+	BeforeEach(func() { dir = GinkgoT().TempDir() })
+	// largest returns the size of the largest data file. An error means that a file
+	// went away during the look.
+	largest := func() (int64, error) {
+		names, err := filepath.Glob(filepath.Join(dir, "cesium", "*", "*.seg"))
+		if err != nil {
+			return 0, err
+		}
+		var size int64
+		for _, name := range names {
+			info, err := os.Stat(name)
+			if err != nil {
+				return 0, err
+			}
+			size = max(size, info.Size())
+		}
+		return size, nil
+	}
+
+	DescribeTable("Should wait while a copy does not leave twice the reserve", func(
+		ctx SpecContext,
+		prepare func(ctx context.Context),
+		old map[cesium.ChannelKey][]byte,
+	) {
+		prepare(ctx)
+		disk := &spaceFS{FS: vfs.Default, free: 2*gb + 1, total: 1000 * gb}
+		cfg := storage.LayerConfig{
+			Dirname:     dir,
+			Version:     "0.63.0",
+			LogFileSize: LogFileSize,
+			KVFS:        disk,
+			// The clock stands still, so after the reading of the open, only the engine
+			// reads the space, once for each file that waits.
+			Clock: timetestutil.NewClock(time.Now()),
+		}
+		l, stop := MustSucceed2(openOnLog(ctx, cfg))
+		stamps := make([]telem.TimeStamp, n)
+		for i := range stamps {
+			stamps[i] = telem.TimeStamp(10+i) * telem.SecondTS
+		}
+		written := map[cesium.ChannelKey]telem.Series{
+			indexCh.Key: telem.NewSeries(stamps),
+			dataCh.Key:  telem.NewSeries(make([]float64, n)),
+		}
+		writeSeries(ctx, l, 10, written)
+		before := disk.readings()
+		write(ctx, l, far, indexCh.Key, dataCh.Key)
+		Eventually(disk.readings).Should(BeNumerically(">=", before+2))
+		Expect(stop()).To(Succeed())
+		Expect(largest()).To(BeNumerically(">=", 8*n))
+
+		disk.set(3*gb, nil)
+		cfg.Clock = nil
+		l, stop = MustSucceed2(openOnLog(ctx, cfg))
+		Eventually(largest).Should(BeNumerically("<", 8*n/2))
+		want := make(map[cesium.ChannelKey][]byte)
+		for key, s := range written {
+			want[key] = slices.Concat(old[key], s.Data, samples(far, key).Data)
+		}
+		Expect(samplesOf(ctx, l)).To(Equal(want))
+		Expect(stop()).To(Succeed())
+	},
+		Entry("with no backup", func(context.Context) {}, nil),
+		Entry("with a backup from before 0.63", func(ctx context.Context) {
+			createOld(ctx, dir, "0.62.0")
+			writeOld(dir, 1, indexCh.Key, dataCh.Key)
+			_, stop := MustSucceed2(openOnLog(ctx, storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.63.0",
+				LogFileSize: LogFileSize,
+			}))
+			Expect(stop()).To(Succeed())
+			onlyBackup(dir)
+		}, oldSamples(1)),
+	)
+})

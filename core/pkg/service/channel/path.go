@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 )
 
 // MatchPaths returns a filter for the channels at paths. A path is the names of the
@@ -280,6 +281,28 @@ func (s *Service) VacantPlace(
 		p.Group = &at.Parent
 	}
 	return p, true, nil
+}
+
+// FreeName returns the name that a new channel can take in place p of project, or of
+// the Core-wide part when project is nil: the name of p, or the name with _2, _3, and
+// so on when a channel, folder, or tombstone holds it. It steps over the names of
+// promised, which are in the form that FreeName returns.
+func (s *Service) FreeName(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	project *uuid.UUID,
+	p Place,
+	promised set.Set[string],
+) (string, error) {
+	p.Name = normalizeName(p.Name)
+	at := placeOf(Channel{Name: p.Name, Group: p.Group, Project: project})
+	if !promised.Contains(p.Name) {
+		held, err := s.placeHeld(ctx, snap, at)
+		if err != nil || !held {
+			return p.Name, err
+		}
+	}
+	return s.freeName(ctx, snap, at, promised)
 }
 
 // Path is where a channel sits: the folders from the top down to its folder, then its

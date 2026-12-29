@@ -242,14 +242,6 @@ func (i *Iterator) Continue(ctx context.Context, end telem.TimeStamp) bool {
 	return ok
 }
 
-// EndAfter returns the end of the time range that starts at the end of the view and
-// holds the next n samples of the channel. See index.Domain.EndAfter. A failed lookup
-// returns an error of the channel.
-func (i *Iterator) EndAfter(ctx context.Context, n int64) (telem.TimeStamp, error) {
-	end, err := i.index().EndAfter(ctx, i.view.End, n)
-	return end, channel.Wrap(i.Channel.Key, err)
-}
-
 // Value returns the series of the last read. Later calls do not change the frame.
 func (i *Iterator) Value() channel.Frame { return i.frame() }
 
@@ -1489,16 +1481,13 @@ func (i *Iterator) clock() uint32 {
 	return i.idx.Channel.Key
 }
 
-// index returns the index of the clock of the current range, or of the home clock of
-// the iterator when the cursor is at no range.
+// index returns the index of the clock of the current range. The cursor must be at a
+// range.
 func (i *Iterator) index() *index.Domain {
 	if i.Index == nil {
 		return i.idx
 	}
-	if clock := i.internal.Clock(); clock != 0 {
-		return i.Index.Of(clock)
-	}
-	return i.idx
+	return i.Index.Of(i.internal.Clock())
 }
 
 // dropGroup returns stamps, a reduced series of whole groups, without its first group,

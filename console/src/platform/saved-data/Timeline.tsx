@@ -119,6 +119,7 @@ export const Timeline = ({
           ref={surfaceRef}
           role="group"
           aria-label="Saved data over time"
+          aria-busy={timeline.zooming}
           className={CSS.cls(
             CSS.BE(B, "surface"),
             cursor != null && CSS.BEM(B, "surface", cursor),

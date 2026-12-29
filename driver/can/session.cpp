@@ -99,7 +99,7 @@ Session &Subscription::session() const {
 Session::Session(
     Config cfg,
     synnax::can::bus::Bus bus,
-    std::unique_ptr<bus::Holders::Claim> claim,
+    std::unique_ptr<common::Holders::Claim> claim,
     Report report
 ):
     cfg(std::move(cfg)),
@@ -421,7 +421,7 @@ Sessions::find(const synnax::can::bus::Bus &bus, const Report &report) {
         };
     }
     const auto name = describe(bus.adapter);
-    auto [claim, holder] = bus::Holders::take(this->interfaces, name, key, bus.name);
+    auto [claim, holder] = common::Holders::take(this->interfaces, name, key, bus.name);
     if (holder.has_value())
         return {
             nullptr,

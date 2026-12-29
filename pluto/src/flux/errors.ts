@@ -36,7 +36,7 @@ export const refusalText = (field: string, message: string): string =>
  * @returns the path of the refused value in its record. A create of one record sends a
  * list of one, so its error starts with position 0, which the path leaves out.
  */
-export const refusedPath = ({ path }: PathError): string[] => {
+const refusedPath = ({ path }: PathError): string[] => {
   const [first, ...rest] = path;
   return rest.length > 0 && first === "0" ? rest : path;
 };

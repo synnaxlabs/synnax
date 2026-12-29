@@ -61,7 +61,7 @@ var _ = Describe("Name clash", func() {
 		GinkgoHelper()
 		creds := auth.Credentials{
 			Username: "user-" + uuid.New().String(),
-			Password: "pwd",
+			Password: "synnax-password",
 		}
 		u := MustSucceed(rbactestutil.CreateUser(
 			ctx, db, svc.RBAC, svc.User, user.User{Name: creds.Username},

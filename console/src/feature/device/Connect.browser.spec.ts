@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -22,7 +22,6 @@ import {
 } from "@/feature/ethercat/testutil";
 import { LabJack } from "@/feature/labjack";
 import { NI } from "@/feature/ni";
-import { createRunningRack } from "@/platform/device/testutil";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 import {
   answerNextCommand,
@@ -43,7 +42,6 @@ const createLabJackDevice = async (rackKey: rack.Key) =>
     serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
     connection: "LJM_ctUSB",
     model: "t7",
-    ports: { model: "t7" },
   });
 
 describe("Device.useConnectModal", () => {

@@ -9,6 +9,7 @@
 
 import { DataType, sift, task } from "@synnaxlabs/client";
 import {
+  createRunningRack,
   createTestClient,
   newCalculatedChannel,
   newStoredChannel,
@@ -22,7 +23,6 @@ import { assert, describe, expect, it } from "vitest";
 import { Sift } from "@/feature/sift";
 import { createRack, createSiftEnvironment } from "@/feature/sift/testutil";
 import { chooseChannel, searchChooser } from "@/platform/channel/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
 import {
   answerNextCommand,
