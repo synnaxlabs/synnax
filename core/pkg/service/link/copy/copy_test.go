@@ -11,6 +11,7 @@ package copy_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -70,16 +71,7 @@ func serveSender(ctx context.Context, name string) *sender {
 
 // everything returns a config that copies every channel that a spec makes on s.
 func (s *sender) everything(to link.Key) linkcopy.Config {
-	return linkcopy.Config{Link: to, Sources: []linkcopy.Source{
-		{Every: 1},
-		{
-			Item: &linkcopy.Item{
-				Variant: linkcopy.GroupItem{Group: s.metrics.Key},
-			},
-			Every:    1,
-			Excluded: true,
-		},
-	}}
+	return linkcopy.Config{Link: to, Sources: []linkcopy.Source{{Every: 1}}}
 }
 
 // reopen closes the factory of s and opens a new one, as a restart of the Core does.
@@ -217,8 +209,48 @@ func (s *sender) start(ctx context.Context, t task.Task) (stop func()) {
 	Expect(started.Exec(ctx, task.Command{
 		Task: t.Key, Type: "start", Key: uuid.New().String(),
 	})).To(Succeed())
+	begin, last := time.Now(), ""
+	stopWatch := StartRun(func(watch context.Context) error {
+		for {
+			var progress []status.Status[linkcopy.Details]
+			_ = s.Status.NewRetrieve[linkcopy.Details]().
+				WherePrefix("link_copy:").Entries(&progress).Exec(watch, s.DB)
+			stat, _ := s.statusOf(watch, t)
+			now := fmt.Sprintf(
+				"%s | %s | %s",
+				stat.Variant,
+				stat.Message,
+				stat.Description,
+			)
+			for _, p := range progress {
+				now += fmt.Sprintf(
+					"\n    progress %s\n    positions %v\n    fills %v\n"+
+						"    deleted %v deletes %v",
+					p.Description,
+					p.Details.Positions,
+					p.Details.Fills,
+					p.Details.Deleted,
+					p.Details.Deletes,
+				)
+			}
+			if now != last {
+				GinkgoWriter.Printf(
+					"TRACE %.2f s %s\n",
+					time.Since(begin).Seconds(),
+					now,
+				)
+				last = now
+			}
+			select {
+			case <-watch.Done():
+				return nil
+			case <-time.After(200 * time.Millisecond):
+			}
+		}
+	})
 	return func() {
 		GinkgoHelper()
+		stopWatch()
 		Expect(started.Stop(context.WithoutCancel(ctx))).To(Succeed())
 		stopRun()
 	}
