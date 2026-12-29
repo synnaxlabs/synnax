@@ -314,7 +314,7 @@ const codeHtmls = EXAMPLES.map((example) => highlight(example.code, "arc"));
         flex: 1;
         text-align: center;
         color: var(--pluto-gray-l5);
-        font-size: max(10px, clamp(1.4rem, 0.8rem + 0.8vw, 2rem));
+        font-size: clamp(1.4rem, 0.8rem + 0.8vw, 2rem);
         font-weight: 500;
         font-family: "Geist Mono", monospace;
         letter-spacing: 0.08em;
@@ -358,6 +358,10 @@ const codeHtmls = EXAMPLES.map((example) => highlight(example.code, "arc"));
         .automate-bento-card {
             grid-template-rows: auto;
             grid-row: span 1;
+        }
+
+        .handoff-bar-label {
+            font-size: 10px;
         }
     }
 </style>
