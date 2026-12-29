@@ -28,6 +28,11 @@ var _ = DescribeTable("CleanName", func(name, expected string) {
 	Entry("spaces inside", "Tank  1", "Tank  1"),
 )
 
-var _ = It("Should keep a key shorter than eight characters whole", func() {
-	Expect(resource.CleanName(" ", "Rack", "65538")).To(Equal("Rack 65538"))
-})
+var _ = DescribeTable("CleanName of a key that is not a UUID",
+	func(key, expected string) {
+		Expect(resource.CleanName(" ", "Device", key)).To(Equal(expected))
+	},
+	Entry("shorter than eight characters", "65538", "Device 65538"),
+	Entry("with a space as the eighth character", "Chassis 1", "Device Chassis"),
+	Entry("with a character of two bytes", "Prüfstand", "Device Prüfstan"),
+)
