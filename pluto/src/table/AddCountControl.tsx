@@ -60,6 +60,7 @@ export const AddCountControl = ({
       className={className}
       visible={messageVisible}
       onVisibleChange={setMessageVisible}
+      openOnFocusOutside
     >
       <Flex.Box x pack align="center" justify="center">
         <Input.Numeric
@@ -91,7 +92,10 @@ export const AddCountControl = ({
         role="alert"
         className={CSS.B("table-add-count-message")}
       >
-        <Input.HelpText variant="error">
+        <Input.HelpText
+          variant="error"
+          className={CSS.BE("table-add-count-message", "text")}
+        >
           {`Add ${strings.count(MAX_COUNT, resourceName)} or fewer at a time`}
         </Input.HelpText>
       </Dialog.Dialog>

@@ -15,8 +15,8 @@
 
 .pluto-table-add-count-message {
     padding: 1rem 1.5rem;
+}
 
-    & .lyra-input-help-text {
-        margin-left: 0;
-    }
+.pluto-table-add-count-message__text {
+    margin-left: 0;
 }

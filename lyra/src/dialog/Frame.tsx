@@ -79,6 +79,12 @@ export interface FrameProps extends Omit<
    * that opens on an element it does not wrap. The frame then takes no space.
    */
   anchor?: HTMLElement | null;
+  /**
+   * Whether the dialog stays open when the focus lands outside it, for a message that
+   * opens as its field loses the focus. A click outside still closes it. Defaults to
+   * false.
+   */
+  openOnFocusOutside?: boolean;
 }
 
 interface State {
@@ -258,6 +264,7 @@ export const Frame = ({
   modalPosition: propsModalPosition = "base",
   pending = false,
   anchor,
+  openOnFocusOutside = false,
   ...rest
 }: FrameProps): ReactElement => {
   const [visible, setVisible] = state.usePassthrough({
@@ -484,7 +491,7 @@ export const Frame = ({
   useClickOutside({ ref: dialogRef, exclude, onClickOutside: close });
 
   useEffect(() => {
-    if (!visible || variant === "modal") return;
+    if (!visible || variant === "modal" || openOnFocusOutside) return;
     // A window that comes back gives the focus to the same element again.
     let last = document.activeElement;
     const handleFocusIn = ({ target }: FocusEvent): void => {
@@ -508,7 +515,7 @@ export const Frame = ({
     };
     document.addEventListener("focusin", handleFocusIn);
     return () => document.removeEventListener("focusin", handleFocusIn);
-  }, [visible, variant, anchor, close]);
+  }, [visible, variant, anchor, openOnFocusOutside, close]);
 
   const internalContextValue: InternalContextValue = {
     ref: combinedDialogRef,

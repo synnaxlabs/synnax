@@ -871,6 +871,26 @@ describe("Dialog", () => {
         await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
         expect(document.activeElement).toBe(field("Before"));
       });
+
+      it("should close only on a click outside with openOnFocusOutside", async () => {
+        await renderThemed(
+          <Shortcut.Provider>
+            <input aria-label="Before" />
+            <Dialog.Frame initialVisible openOnFocusOutside>
+              <input aria-label="Count" />
+              <Dialog.Dialog>Message</Dialog.Dialog>
+            </Dialog.Frame>
+          </Shortcut.Provider>,
+        );
+        const dialog = page.getByRole("dialog");
+        await expect.element(dialog).toBeVisible();
+        field("Count").focus();
+        field("Before").focus();
+        await scheduler.nextFrame();
+        await expect.element(dialog).toBeVisible();
+        await userEvent.click(page.getByLabelText("Before"));
+        await expect.element(dialog).not.toBeInTheDocument();
+      });
     });
   });
 
