@@ -55,9 +55,10 @@ func setUnit(c Channel, text string) (Channel, error) {
 	return c, nil
 }
 
-// LabelUnit returns c with text as the unit of the entry of c.Units with key. A new
-// channel takes its unit as the label of UnlabeledUnit, since it has no older samples.
-// It returns an error wrapping validate.ErrValidation when c has no such entry.
+// LabelUnit returns c with text as the unit of the entry of c.Units with key. It never
+// changes the entry that new samples take, so another label undoes it. A new channel
+// takes its unit as the label of UnlabeledUnit, since it has no older samples. It
+// returns an error wrapping validate.ErrValidation when c has no such entry.
 func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
 	text = normalizeUnit(text)
 	if _, ok := c.Units[key]; !ok && key != UnlabeledUnit && key != lostUnit {
@@ -70,8 +71,6 @@ func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
 		return c, nil
 	}
 	c.Units = withUnit(c.Units, key, text)
-	// Another entry can now have the text of the current one.
-	c.Unit, _ = findUnit(c.Units, c.UnitText())
 	return c, nil
 }
 

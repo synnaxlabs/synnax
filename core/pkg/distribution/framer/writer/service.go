@@ -380,6 +380,27 @@ func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
 	return release, err
 }
 
+// ClaimUnit claims key, a stored or leased virtual channel, for a change of its unit
+// and returns the function that releases the claim, which the caller calls once. While
+// the claim holds, a writer open on key waits. A writer that key has now would store
+// its next samples in the old unit, so ClaimUnit then fails with an error that wraps
+// validate.ErrValidation and control.ErrHeld and names the writer.
+func (s *Service) ClaimUnit(key channel.Key) (release func(), err error) {
+	if release, err = s.claims.claim(channel.Keys{key}); err == nil {
+		return release, nil
+	}
+	holder := "a writer"
+	if subject, ok := s.claims.holder(key); ok {
+		holder = "writer " + subject.String()
+	}
+	return nil, errors.Mark(errors.Wrapf(
+		validate.ErrValidation,
+		"cannot change the unit while %s has the channel open: stop it, change the "+
+			"unit, then start it again",
+		holder,
+	), control.ErrHeld)
+}
+
 // NameHolder returns err with a refusal of a time range that a writer holds rewritten
 // to name that writer and the part of the time range it holds.
 func (s *Service) NameHolder(err error) error {
@@ -574,7 +595,7 @@ func (s *Service) openPipeline(
 // that a delete removed fails as not found. It returns the function that releases the
 // hold.
 func (s *Service) holdLeased(ctx context.Context, leased Config) (func(), error) {
-	release, err := s.claims.hold(ctx, leased.Keys)
+	release, err := s.claims.hold(ctx, hold{leased.ControlSubject, leased.Keys})
 	if err != nil {
 		return nil, err
 	}

@@ -333,6 +333,15 @@ APIChannel struct {
         @output
         @pb number 18
     }
+    unit_key    UnitKey = 0 {
+        @cpp omit
+        @doc value """
+            is the entry of units that new samples are in. Its text is unit. Two entries
+            can have one text, so the text alone does not name the entry.
+        """
+        @output
+        @pb number 19
+    }
 
     @cpp name      "Channel"
     @create
@@ -355,6 +364,7 @@ New struct extends APIChannel {
     -builtin
     -path
     -units
+    -unit_key
 
     @cpp omit
     @doc value "contains parameters for creating a new channel."

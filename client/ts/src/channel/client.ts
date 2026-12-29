@@ -59,6 +59,7 @@ import {
   type Use,
   type Where,
 } from "@/channel/types.gen";
+import { UNLABELED_UNIT } from "@/channel/unit";
 import { checksUses, createLines } from "@/channel/where";
 import {
   compareCursors,
@@ -156,6 +157,8 @@ export class Channel {
    * repair lost.
    */
   readonly units?: Record<UnitKey, string>;
+  /** The entry of {@link units} that new samples are in. */
+  readonly unitKey: UnitKey;
 
   constructor({
     dataType,
@@ -176,6 +179,7 @@ export class Channel {
     project: projectKey,
     unit = "",
     units,
+    unitKey = UNLABELED_UNIT,
   }: Omit<z.input<typeof payloadZ>, "uses"> & {
     frameClient?: framer.Client;
     channelClient?: Client;
@@ -197,6 +201,7 @@ export class Channel {
     this.project = projectKey;
     this.unit = unit;
     this.units = units ?? undefined;
+    this.unitKey = unitKey;
     this.frameClient = frameClient ?? null;
     this.channelClient = channelClient ?? null;
   }
@@ -231,6 +236,7 @@ export class Channel {
         project: this.project,
         unit: this.unit,
         units: this.units,
+        unitKey: this.unitKey,
       },
       { label: "channel payload" },
     );

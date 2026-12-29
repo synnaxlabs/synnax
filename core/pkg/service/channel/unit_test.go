@@ -16,10 +16,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	distframer "github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -35,19 +37,21 @@ var _ = Describe("Unit", func() {
 		set := func(ch channel.Channel, text string) (channel.Channel, error) {
 			return channel.SetUnitPayload{Unit: text}.Handle(ch)
 		}
-		DescribeTable("Should give new samples the unit and keep every entry", func(
-			unit channel.UnitKey,
-			before units,
-			text string,
-			expectedUnit channel.UnitKey,
-			expected units,
-		) {
-			ch := number
-			ch.Unit, ch.Units = unit, before
-			next := MustSucceed(set(ch, text))
-			Expect(next.Unit).To(Equal(expectedUnit))
-			Expect(next.Units).To(Equal(expected))
-		},
+		DescribeTable(
+			"Should give new samples the unit and keep every entry",
+			func(
+				unit channel.UnitKey,
+				before units,
+				text string,
+				expectedUnit channel.UnitKey,
+				expected units,
+			) {
+				ch := number
+				ch.Unit, ch.Units = unit, before
+				next := MustSucceed(set(ch, text))
+				Expect(next.Unit).To(Equal(expectedUnit))
+				Expect(next.Units).To(Equal(expected))
+			},
 			Entry("a first unit", channel.UnitKey(0), nil, "psi",
 				channel.UnitKey(1), units{1: "psi"}),
 			Entry("another way to write a known unit", channel.UnitKey(0), nil, " PSI ",
@@ -58,8 +62,14 @@ var _ = Describe("Unit", func() {
 				channel.UnitKey(0), nil),
 			Entry("the unit it has", channel.UnitKey(1), units{1: "psi"}, "psi",
 				channel.UnitKey(1), units{1: "psi"}),
-			Entry("a unit after an emptied label", channel.UnitKey(1), units{1: ""}, "bar",
-				channel.UnitKey(2), units{1: "", 2: "bar"}),
+			Entry(
+				"a unit after an emptied label",
+				channel.UnitKey(1),
+				units{1: ""},
+				"bar",
+				channel.UnitKey(2),
+				units{1: "", 2: "bar"},
+			),
 			Entry("the unit of labeled old data", channel.UnitKey(1),
 				units{0: "V", 1: ""}, "V",
 				channel.UnitKey(0), units{0: "V", 1: ""}),
@@ -84,16 +94,18 @@ var _ = Describe("Unit", func() {
 			))
 		})
 
-		DescribeTable("Should refuse to leave the unit of a channel", func(text string) {
-			ch := number
-			ch.Units = units{0: "psi"}
-			Expect(set(ch, text)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					`channel "pt_1" already has the unit "psi"`,
-				)),
-			))
-		},
+		DescribeTable(
+			"Should refuse to leave the unit of a channel",
+			func(text string) {
+				ch := number
+				ch.Units = units{0: "psi"}
+				Expect(set(ch, text)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						`channel "pt_1" already has the unit "psi"`,
+					)),
+				))
+			},
 			Entry("for another unit", "bar"),
 			Entry("for none", " "),
 		)
@@ -101,14 +113,15 @@ var _ = Describe("Unit", func() {
 
 	Describe("Actions", Ordered, func() {
 		var (
-			db  *gorp.DB
-			svc *channel.Service
-			rec *Recorder[channel.Key, channel.Action]
+			db     *gorp.DB
+			svc    *channel.Service
+			frames *distframer.Service
+			rec    *Recorder[channel.Key, channel.Action]
 		)
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
 			dist := testutil.NewNode(ctx)
-			db = dist.DB
+			db, frames = dist.DB, dist.Framer
 			cfg, _ := serviceConfig(ctx, dist, db)
 			svc = MustOpen(channel.OpenService(ctx, cfg))
 		})
@@ -175,6 +188,76 @@ var _ = Describe("Unit", func() {
 			Expect(apply(ctx, ch.Key(), set("psi"))).To(BeEmpty())
 			Expect(retrieveChannel(ctx, svc, db, ch.Key()).Units).
 				To(Equal(units{1: "psi"}))
+		})
+
+		Describe("While a writer has the channel open", func() {
+			// open opens a writer on ch, which closes when the spec ends.
+			open := func(ctx context.Context, ch channel.Channel) {
+				GinkgoHelper()
+				DeferClose(MustSucceed(frames.OpenWriter(
+					context.WithoutCancel(ctx),
+					distframer.WriterConfig{
+						ControlSubject: control.Subject{Key: "read", Name: "PT Read"},
+						Keys:           channel.Keys{ch.Key()},
+						Start:          20 * telem.SecondTS,
+						ArrivalTimed:   new(true),
+					},
+				)))
+			}
+
+			It("Should refuse a unit for its next samples and keep the old one", func(
+				ctx SpecContext,
+			) {
+				ch := create(ctx)
+				open(ctx, ch)
+				Expect(apply(ctx, ch.Key(), set("psi"))).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"cannot change the unit while writer [PT Read]<read> has the "+
+							"channel open",
+					)),
+				))
+				stored := retrieveChannel(ctx, svc, db, ch.Key())
+				Expect(stored.UnitText()).To(BeEmpty())
+				Expect(stored.Units).To(BeEmpty())
+			})
+
+			It("Should label the samples that it writes", func(ctx SpecContext) {
+				ch := create(ctx)
+				open(ctx, ch)
+				Expect(apply(ctx, ch.Key(), label(channel.UnlabeledUnit, "psi"))).
+					To(BeEmpty())
+				Expect(retrieveChannel(ctx, svc, db, ch.Key()).UnitText()).
+					To(Equal("psi"))
+			})
+		})
+
+		It("Should let a writer open again after a change of the unit", func(
+			ctx SpecContext,
+		) {
+			ch := create(ctx)
+			Expect(apply(ctx, ch.Key(), set("psi"))).To(BeEmpty())
+			w := MustSucceed(frames.OpenWriter(ctx, distframer.WriterConfig{
+				ControlSubject: control.Subject{Key: "read"},
+				Keys:           channel.Keys{ch.Key()},
+				Start:          20 * telem.SecondTS,
+				ArrivalTimed:   new(true),
+			}))
+			Expect(w.Close()).To(Succeed())
+		})
+
+		It("Should keep the unit of new samples when old ones get the same label", func(
+			ctx SpecContext,
+		) {
+			ch := create(ctx)
+			Expect(apply(ctx, ch.Key(), label(0, "V"), label(0, ""), set("psi"))).
+				To(BeEmpty())
+			Expect(apply(ctx, ch.Key(), label(1, ""), label(0, "psi"), set("psi"))).
+				To(BeEmpty())
+			Expect(apply(ctx, ch.Key(), label(1, "psi"))).To(BeEmpty())
+			stored := retrieveChannel(ctx, svc, db, ch.Key())
+			Expect(stored.Unit).To(Equal(channel.UnitKey(0)))
+			Expect(stored.Units).To(Equal(units{0: "psi", 1: "psi"}))
 		})
 
 		It("Should empty a wrong label", func(ctx SpecContext) {

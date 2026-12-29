@@ -38,6 +38,7 @@ const fromStored = (stored: Stored, leaseholder: node.Key): Payload =>
     {
       ...stored,
       unit: stored.units[stored.unit],
+      unitKey: stored.unit,
       leaseholder,
       concurrency: stored.virtual
         ? control.Concurrency.shared
@@ -99,6 +100,7 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
       const found = findUnit(units, unit);
       const key = found ?? nextUnit(units);
       state.unit = unit;
+      state.unitKey = key;
       state.units = { ...units, [key]: unit };
       // The Core takes no unit off, so the inverse of a new one empties its label.
       const inverse =
@@ -106,11 +108,11 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
       return { inverse: [inverse], targets: ["unit"] };
     }
     case "label_unit": {
-      const { units = {} } = state;
+      const { unitKey, units = {} } = state;
       const { key, unit } = action.labelUnit;
       const prev = units[key] ?? "";
       if (prev === unit) return actions.NO_OP_RESULT;
-      if (findUnit(units, state.unit) === key) state.unit = unit;
+      if (key === unitKey) state.unit = unit;
       state.units = { ...units, [key]: unit };
       return { inverse: [labelUnit({ key, unit: prev })], targets: ["unit"] };
     }
