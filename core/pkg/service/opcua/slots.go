@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -42,12 +41,6 @@ func nodeTypes(dt telem.DataType) []telem.DataType {
 	default:
 		return []telem.DataType{dt}
 	}
-}
-
-// entryType returns the data type of an entry that stores dt and holds a channel of
-// type held, which is empty when the entry holds none.
-func entryType(dt *telem.DataType, held telem.DataType) telem.DataType {
-	return cmp.Or(lo.FromPtr(dt), held, telem.Float32T)
 }
 
 func checkServer(key *server.Key) error {
@@ -120,7 +113,7 @@ func readSlots(channels *channel.Service) config.SlotsFunc[*ReadConfig] {
 		for i, ch := range c.Channels {
 			s := slot(
 				ch.BaseChannel, i, "channel", ch.Channel,
-				entryType(ch.DataType, held[ch.Channel]),
+				config.EntryType(ch.DataType, held[ch.Channel]),
 				channel.EscapeName(ch.NodeName),
 			)
 			if ch.Scale != nil {
@@ -163,7 +156,7 @@ func writeSlots(channels *channel.Service) config.SlotsFunc[*WriteConfig] {
 		for i, ch := range c.Channels {
 			slots[i] = slot(
 				ch.BaseChannel, i, "cmd_channel", ch.CmdChannel,
-				entryType(ch.DataType, held[ch.CmdChannel]),
+				config.EntryType(ch.DataType, held[ch.CmdChannel]),
 				channel.EscapeName(ch.NodeName)+"_cmd",
 			)
 			// The Driver skips a command that it cannot convert.

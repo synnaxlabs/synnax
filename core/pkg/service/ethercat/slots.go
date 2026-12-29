@@ -172,9 +172,6 @@ func (s *Service) readSlots(
 		suffix := ""
 		// The Driver refuses a calibrated channel that is no float.
 		scaled := v.Scale != nil || v.Calibrated
-		if scaled && v.DataType != nil {
-			e.dataType = new(telem.Float64T)
-		}
 		if v.Scale != nil {
 			suffix = "_scaled"
 		}
@@ -198,7 +195,6 @@ func (s *Service) readSlots(
 			return nil, err
 		}
 		slot.Exclusive = true
-		slot.Converts = true
 		if scaled {
 			slot = slot.Scaled()
 		}

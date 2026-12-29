@@ -59,6 +59,15 @@ var _ = Describe("Filler", Ordered, func() {
 	})
 	BeforeEach(func() { used = make(set.Set[channel.Key]) })
 
+	DescribeTable("EntryType",
+		func(stored *telem.DataType, held, expected telem.DataType) {
+			Expect(config.EntryType(stored, held)).To(Equal(expected))
+		},
+		Entry("a stored type", new(telem.Int16T), telem.BooleanT, telem.Int16T),
+		Entry("no type and a channel", nil, telem.BooleanT, telem.BooleanT),
+		Entry("no type and no channel", nil, telem.DataType(""), telem.Float32T),
+	)
+
 	Describe("ChannelTypes", func() {
 		It("Should return the type of each channel that exists", func(ctx SpecContext) {
 			Expect(config.ChannelTypes(

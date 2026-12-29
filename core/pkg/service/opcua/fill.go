@@ -110,7 +110,15 @@ func disableReplaced(
 ) error {
 	return taskversions.DisableReplaced(
 		ctx, tx, ins,
-		func(c *v2.WriteConfig) []taskversions.Output { return outputsOf(c.Channels) },
+		func(c *v2.WriteConfig) []taskversions.Output {
+			outputs := make([]taskversions.Output, len(c.Channels))
+			for i, ch := range c.Channels {
+				outputs[i] = taskversions.Output{
+					Name: ch.NodeID, Command: ch.CmdChannel, Disabled: ch.Disabled,
+				}
+			}
+			return outputs
+		},
 		func(c *v2.WriteConfig, i int) { c.Channels[i].Disabled = true },
 	)
 }

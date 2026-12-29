@@ -32,6 +32,7 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 		e     *env
 		float channel.Keys
 		text  channel.Key
+		small channel.Key
 		index channel.Key
 	)
 	const gone channel.Key = 999999
@@ -50,6 +51,11 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 				}); err != nil {
 					return err
 				}
+			}
+			if small, err = create(tx, channel.Channel{
+				DataType: telem.Uint8T, Virtual: true,
+			}); err != nil {
+				return err
 			}
 			if text, err = create(tx, channel.Channel{
 				DataType: telem.StringT, Virtual: true,
@@ -328,12 +334,12 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 	) {
 		key := putRead(ctx, store(ctx, nil, nil), v2.ReadChannel{
 			BaseChannel: v2.BaseChannel{
-				Key: "a", NodeID: "NS=2;I=8", NodeName: "Speed", DataType: telem.Uint8T,
+				Key: "a", NodeID: "NS=2;I=8", NodeName: "Speed", DataType: telem.Int16T,
 			},
-			Channel: float[0],
+			Channel: small,
 		})
 		open(ctx)
 		Expect(readConfig(ctx, key).Channels[0].DataType).
-			To(HaveValue(Equal(telem.Uint8T)))
+			To(HaveValue(Equal(telem.Int16T)))
 	})
 })

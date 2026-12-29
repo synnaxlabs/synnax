@@ -67,7 +67,7 @@ type Slot struct {
 	RawOf bool
 }
 
-// FloatTypes returns the data types that the channel of a scaled entry may have.
+// FloatTypes returns the data types that keep decimals.
 func FloatTypes() []telem.DataType {
 	return []telem.DataType{telem.Float32T, telem.Float64T}
 }
@@ -103,8 +103,8 @@ func NumberTypes(dt telem.DataType) []telem.DataType {
 	return AnalogTypes()
 }
 
-// Decimals returns s for an input. When its DataType is a float, the Driver sends
-// decimals, which only a float keeps, so s then accepts no other type.
+// Decimals returns s, which accepts only a float when its DataType is a float. Call it
+// for each input that sends decimals.
 func (s Slot) Decimals() Slot {
 	if slices.Contains(FloatTypes(), s.DataType) {
 		s.Accepts, s.Converts = FloatTypes(), false

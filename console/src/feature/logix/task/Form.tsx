@@ -81,22 +81,23 @@ interface DataTypeFieldProps extends FieldProps {
  * it shows the data type of the channel, and a pick changes the channel itself.
  */
 const DataTypeField = ({ path, channel: key }: DataTypeFieldProps): ReactElement => {
-  const field = Form.useField(path.dataType);
+  const stored = Form.useFieldValue(path.dataType, { optional: true });
+  const { set, mode } = Form.useContext();
   const bound = PChannel.useResultDataType(key === 0 ? null : { key }).data;
   const { update } = PChannel.useEdit();
   const canUpdate = Access.useUpdateGranted(channel.TYPE_RESOURCE_ID);
   const handleChange = (picked: string) => {
     const dataType = logix.dataTypeZ.parse(picked);
     // A new tag gets a new channel, which takes the last pick.
-    field.onChange(dataType);
+    set(path.dataType, dataType);
     if (bound != null) update({ key, dataType });
   };
   return (
     <Telem.SelectDataType
-      value={bound?.toString() ?? field.value}
+      value={bound?.toString() ?? stored ?? DataType.FLOAT32.toString()}
       onChange={handleChange}
       disabled={bound != null && !canUpdate}
-      preview={field.preview}
+      preview={mode === "preview"}
       hideDataTypes={UNSUPPORTED_DATA_TYPES}
       location="bottom"
       triggerProps={TRIGGER_PROPS}

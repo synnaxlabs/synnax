@@ -87,10 +87,11 @@ var _ = Describe("Service", func() {
 		}))
 		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		svc = MustOpen(logix.OpenService(ctx, logix.ServiceConfig{
-			DB:     db,
-			Status: statusSvc,
-			Rack:   racks,
-			Scale:  scales,
+			DB:      db,
+			Status:  statusSvc,
+			Rack:    racks,
+			Scale:   scales,
+			Channel: channelSvc,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -110,6 +111,7 @@ var _ = Describe("Service", func() {
 			Entry("status", "status"),
 			Entry("rack", "rack"),
 			Entry("scale", "scale"),
+			Entry("channel", "channel"),
 		)
 	})
 
@@ -385,6 +387,41 @@ var _ = Describe("Service", func() {
 			Entry("int16", "int16", false),
 		)
 
+		DescribeTable("Should give an entry with no type the type of its channel",
+			func(
+				ctx SpecContext,
+				held, expected telem.DataType,
+				accepts []telem.DataType,
+			) {
+				entry := map[string]any{"key": "a", "tag": "Status.0"}
+				if held != "" {
+					ch := svcchannel.Channel{
+						Name:     channeltestutil.UniqueChannelName(),
+						DataType: held,
+						Virtual:  true,
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).Create(ctx, &ch)
+					})).To(Succeed())
+					entry["channel"] = ch.Key()
+				}
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": plc.Key, "channels": []any{entry},
+				}))
+				found := MustSucceed(svc.Read.Slots(ctx, db, key))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(expected))
+				Expect(found[0].Accepts).To(Equal(accepts))
+			},
+			Entry("boolean", telem.BooleanT, telem.BooleanT, config.SwitchTypes()),
+			Entry("int32", telem.Int32T, telem.Int32T, config.SwitchTypes()),
+			Entry("float64", telem.Float64T, telem.Float64T, config.FloatTypes()),
+			Entry("a type that no tag has", telem.StringT, telem.Float32T,
+				config.FloatTypes()),
+			Entry("no channel", telem.DataType(""), telem.Float32T,
+				config.FloatTypes()),
+		)
+
 		It("Should take only a float for a tag with a scale", func(ctx SpecContext) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"device": plc.Key,
@@ -496,10 +533,11 @@ var _ = bustestutil.DescribeDeviceEdits(
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		racks := openRack(ctx, statusSvc)
 		svc := MustOpen(logix.OpenService(ctx, logix.ServiceConfig{
-			DB:     db,
-			Status: statusSvc,
-			Rack:   racks,
-			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+			DB:      db,
+			Status:  statusSvc,
+			Rack:    racks,
+			Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+			Channel: channelSvc,
 		}))
 		return bustestutil.Devices{
 			Services: bustestutil.Services{
