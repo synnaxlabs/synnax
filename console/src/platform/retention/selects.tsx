@@ -251,12 +251,15 @@ export const RangesSelect = ({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [waiting]);
-  const picked = shown[hover];
+  const create = Label.useCreate({ onCreate: onChange });
   useEffect(() => {
     if (!entered || waiting) return;
     setEntered(false);
-    if (!visible || picked == null) return;
-    onChange(picked);
+    if (!visible || hover === -1) return;
+    // The Enter does what it does on the highlighted option.
+    if (shown.length > 0) onChange(shown[hover]);
+    else if (canCreate) create(term.trim());
+    else return;
     setVisible(false);
   }, [entered, waiting]);
   return (
