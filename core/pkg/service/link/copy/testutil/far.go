@@ -12,6 +12,7 @@ package testutil
 import (
 	"context"
 	stdnet "net"
+	"strconv"
 	"sync"
 	"time"
 
@@ -26,7 +27,9 @@ func ServeFar(ctx context.Context, name string, trip time.Duration) Core {
 	GinkgoHelper()
 	c := Serve(ctx, name)
 	near := MustSucceed(stdnet.Listen("tcp", "127.0.0.1:0"))
-	core := c.address.String()
+	core := stdnet.JoinHostPort(
+		c.address.Host, strconv.FormatUint(uint64(c.address.Port), 10),
+	)
 	c.address = MustSucceed(net.Parse(near.Addr().String()))
 	var (
 		wg    sync.WaitGroup
