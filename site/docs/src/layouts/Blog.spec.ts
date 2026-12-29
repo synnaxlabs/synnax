@@ -135,7 +135,7 @@ describe("Blog", () => {
     const url = new URL(path, "https://docs.synnaxlabs.com");
     const markdown = fromPage(await renderHtml(path), url);
     expect(markdown).not.toContain("Do you test or operate hardware?");
-    expect(markdown).toContain("Need more than 50 channels?");
+    expect(markdown).toContain("Larger system?");
   });
 
   it("should give link previews the image of the post", async () => {
