@@ -258,7 +258,7 @@ allocations inside Cesium. Phase 2 does not start while one of them passes its l
 
 ## 6 Implementation phases
 
-| Phase | Scope                                  | Touches                                                                                                                                                                         | Depends on |
-| ----- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Read and repair packed segments        | `cesium/internal/pack`, `cesium/internal/segment`, `cesium/internal/read`, `cesium/internal/state`, `cesium/internal/log`, `cesium/internal/recovery`, `cesium/internal/remove` | -          |
-| 2     | Pack sealed segments in the background | `cesium/internal/rewrite`, `cesium/internal/state`, `cesium/internal/recovery`, `cesium/internal/store`, `cesium`, `core/pkg/storage`, `site/docs`                              | 1          |
+| Phase | Scope                                  | Touches                                                                                                                                                                        | Depends on |
+| ----- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| 1     | Read and repair packed segments        | `cesium/internal/pack`, `cesium/internal/segment`, `cesium/internal/read`, `cesium/internal/state`, `cesium/internal/log`, `cesium/internal/recovery`, `cesium/internal/files` | -          |
+| 2     | Pack sealed segments in the background | `cesium/internal/rewrite`, `cesium/internal/state`, `cesium/internal/recovery`, `cesium/internal/store`, `cesium`, `core/pkg/storage`, `site/docs`                             | 1          |
