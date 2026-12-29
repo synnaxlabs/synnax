@@ -9,34 +9,51 @@
 
 import { describe, expect, it } from "vitest";
 
-import { DIAGRAM as ECOSYSTEM_DIAGRAM } from "@/components/sdks/EcosystemDiagram";
-import * as definitions from "@/components/stream/diagrams/definitions";
-import { stack } from "@/components/stream/diagrams/stack";
-import type { DiagramDef, NodeDef } from "@/components/stream/diagrams/types";
+import { DIAGRAM } from "@/components/sdks/EcosystemDiagram";
+import {
+  ALARM_DIAGRAM,
+  AUTOMATE_ALARM_DIAGRAM,
+  CONVERSION_DIAGRAM,
+  type DiagramDef,
+  FFT_DIAGRAM,
+  MASSFLOW_DIAGRAM,
+  MIXTURE_DIAGRAM,
+  stack,
+  VOTING_DIAGRAM,
+} from "@/components/stream/diagrams";
+
+type NodeDef = DiagramDef["nodes"][number];
 
 // The room for a diagram on a phone 360 px wide.
 const PHONE_WIDTH = 332;
 const MIN_TEXT_SIZE = 10;
-// The smallest text in a node, which is the description under a pill.
-const SMALLEST_TEXT = 11;
+// The smallest text in a node: a schematic label, or the description under a pill.
+const SMALLEST_TEXT = { schematic: 12, pill: 11 };
 
-const DIAGRAMS: [string, DiagramDef][] = Object.entries({
-  ...definitions,
-  ECOSYSTEM_DIAGRAM,
-});
+const DIAGRAMS = Object.entries({
+  ALARM_DIAGRAM,
+  AUTOMATE_ALARM_DIAGRAM,
+  CONVERSION_DIAGRAM,
+  DIAGRAM,
+  FFT_DIAGRAM,
+  MASSFLOW_DIAGRAM,
+  MIXTURE_DIAGRAM,
+  VOTING_DIAGRAM,
+}) satisfies Array<[string, DiagramDef]>;
 
 const overlap = (a: NodeDef, b: NodeDef): boolean =>
   Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
 
 describe("stack", () => {
-  describe.each(DIAGRAMS)("%s", (_, def) => {
+  describe.each(DIAGRAMS)("%s", (_, def: DiagramDef) => {
     const { nodes, edges, viewBox } = stack(def);
     const [, , width, height] = viewBox.split(" ").map(Number);
     const get = (id: string): NodeDef => nodes.find((n) => n.id === id)!;
 
     it("should keep its text readable on a phone", () => {
       const scale = Math.min(1, PHONE_WIDTH / width);
-      expect(SMALLEST_TEXT * scale).toBeGreaterThanOrEqual(MIN_TEXT_SIZE);
+      const size = SMALLEST_TEXT[def.variant ?? "schematic"];
+      expect(size * scale).toBeGreaterThanOrEqual(MIN_TEXT_SIZE);
     });
 
     it("should run every edge from top to bottom", () => {
