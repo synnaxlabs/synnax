@@ -232,7 +232,8 @@ late := delays > 1500ms // [false, true]
 ```
 
 An integer that converts by a factor that is not whole, or to a larger unit, truncates
-toward zero with warning `W2002`. A series of rates does not convert to a series of time
+toward zero with warning `W2002`. An element that does not fit an 8-bit or 16-bit type
+wraps before an operator uses it. A series of rates does not convert to a series of time
 spans (`E2001`).
 
 ## Variables
