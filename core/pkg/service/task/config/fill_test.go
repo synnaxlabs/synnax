@@ -187,6 +187,12 @@ var _ = Describe("Slot", func() {
 		Expect(config.NumberTypes(telem.Int16T)).To(Equal(config.AnalogTypes()))
 	})
 
+	It("Should accept boolean and each digital type for a digital output", func() {
+		Expect(config.SwitchTypes()).
+			To(ConsistOf(append(config.DigitalTypes(), telem.BooleanT)))
+		Expect(config.DigitalTypes()).ToNot(ContainElement(telem.BooleanT))
+	})
+
 	DescribeTable("Should tell the types that a scale can take",
 		func(dt telem.DataType, expected bool) {
 			Expect(config.IsNumber(dt)).To(Equal(expected))

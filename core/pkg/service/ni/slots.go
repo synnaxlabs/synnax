@@ -93,6 +93,7 @@ func (d slotDevices) slot(
 		Name:     name,
 		DataType: e.dataType,
 		Accepts:  e.dataTypes,
+		Converts: true,
 		Disabled: e.disabled,
 	}
 	// A deploy makes nothing for a disabled entry, so its device can be missing.
@@ -154,6 +155,9 @@ func (d slotDevices) output(
 		return nil, err
 	}
 	st.Exclusive = true
+	// The Driver skips a command that it cannot convert, and casts a state to the type
+	// of its channel.
+	cmd.AnyKind, st.AnyKind = true, true
 	return []config.Slot{cmd, st}, nil
 }
 
@@ -305,7 +309,7 @@ func (s *Service) digitalWriteSlots(
 			address:   lineAddress(ch.Port, ch.Line),
 			port:      fmt.Sprintf("do_%d_%d", ch.Port, ch.Line),
 			dataType:  telem.Uint8T,
-			dataTypes: config.DigitalTypes(),
+			dataTypes: config.SwitchTypes(),
 		}, ch.CmdChannel, ch.StateChannel, ch.CmdChannelName, ch.StateChannelName)
 		if err != nil {
 			return nil, err

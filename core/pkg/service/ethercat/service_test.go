@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
+	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
@@ -147,10 +148,12 @@ var _ = Describe("Service", func() {
 		tasks      *tasktestutil.Tasks
 		db         *gorp.DB
 		statuses   *status.Service
+		scales     *scale.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		db = node.DB
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		var tasksCfg tasktestutil.TasksConfig
 		devices, tasksCfg = openDeps(ctx, node.DB)
 		createLegacySlaves(ctx, tasksCfg)
@@ -173,7 +176,7 @@ var _ = Describe("Service", func() {
 			Legacy:  devices,
 			Channel: channelSvc,
 			Status:  tasksCfg.Status,
-			Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB})),
+			Scale:   scales,
 		}))
 		tasksCfg.Stores = svc.Stores()
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasksCfg))
@@ -846,6 +849,7 @@ var _ = Describe("Service", func() {
 				Entry:     "0x6000:01 of slave",
 				DataType:  telem.Int16T,
 				Accepts:   config.AnalogTypes(),
+				Converts:  true,
 				Path:      []string{"channels", "a", "channel"},
 				Position:  []string{"channels", "0", "channel"},
 				Exclusive: true,
@@ -861,9 +865,33 @@ var _ = Describe("Service", func() {
 			Expect(found[2].Name).To(Equal("di_Input_6010_01"))
 			Expect(found[3].DataType).To(Equal(telem.Float64T))
 			Expect(found[3].Accepts).To(ConsistOf(telem.Float32T, telem.Float64T))
+			Expect(found[3].Converts).To(BeFalse())
 			Expect(found[4].Name).To(Equal("s1_6050_01"))
 			Expect(found[5].Disabled).To(BeTrue())
 			Expect(found[5].Channel).To(Equal(channels[1]))
+		})
+
+		It("Should convert the readings of a calibrated input that has a scale", func(
+			ctx SpecContext,
+		) {
+			identify(ctx, "slave", "s1")
+			stored := []scale.Scale{{
+				Name:  "line",
+				Curve: curve.Curve{Variant: curve.LinearCurve{Slope: 2}},
+			}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return scales.NewWriter(tx).CreateMany(ctx, stored)
+			})).To(Succeed())
+			ch := entryAt("a", "slave", 0x6000)
+			ch["calibrated"], ch["scale"] = true, stored[0].Key
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"channels": []any{ch},
+			}))
+			found := MustSucceed(svc.Read.Slots(ctx, db, key))
+			Expect(found).To(HaveLen(1))
+			Expect(found[0].Name).To(Equal("s1_Value_scaled"))
+			Expect(found[0].Accepts).To(Equal(config.AnalogTypes()))
+			Expect(found[0].Converts).To(BeTrue())
 		})
 
 		It("Should return the slots of a write task", func(ctx SpecContext) {
@@ -877,6 +905,8 @@ var _ = Describe("Service", func() {
 					Entry:    "0x7000:01 of slave",
 					DataType: telem.Int16T,
 					Accepts:  config.AnalogTypes(),
+					Converts: true,
+					AnyKind:  true,
 					Path:     []string{"channels", "a", field},
 					Position: []string{"channels", "0", field},
 				}
@@ -885,6 +915,26 @@ var _ = Describe("Service", func() {
 				slot("cmd_channel", "s1_Output_cmd"),
 				slot("state_channel", "s1_Output_state"),
 			}))
+		})
+
+		It("Should accept a boolean channel only for an output of a few bits", func(
+			ctx SpecContext,
+		) {
+			entryOf := func(dt string) map[string]any {
+				ch := entryAt("a", "slave", 0x7000)
+				ch["data_type"] = dt
+				return ch
+			}
+			accepts := func(store config.Store, dt string) []telem.DataType {
+				GinkgoHelper()
+				key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{
+					"channels": []any{entryOf(dt)},
+				}))
+				return MustSucceed(store.Slots(ctx, db, key))[0].Accepts
+			}
+			Expect(accepts(svc.Write, "uint8")).To(Equal(config.SwitchTypes()))
+			Expect(accepts(svc.Write, "uint16")).To(Equal(config.AnalogTypes()))
+			Expect(accepts(svc.Read, "uint8")).To(Equal(config.DigitalTypes()))
 		})
 
 		DescribeTable("Should refuse the slots of an entry that a deploy cannot name",

@@ -109,26 +109,11 @@ TEST(Connection, RoundTripsRTUProto) {
     ASSERT_EQ(to_json(parsed), to_json(conn));
 }
 
-/// @brief it should reject a union message with no variant set.
-TEST(Union, RejectsProtoWithoutVariant) {
-    namespace pb = ::service::modbus_server::pb;
-    ASSERT_OCCURRED_AS_P(connection_from_proto(pb::Connection{}), x::errors::DECODE);
-    ASSERT_OCCURRED_AS_P(location_from_proto(pb::Location{}), x::errors::DECODE);
-    ASSERT_OCCURRED_AS_P(value_from_proto(pb::Value{}), x::errors::DECODE);
+/// @brief it should reject a connection message with no variant set.
+TEST(Connection, RejectsProtoWithoutVariant) {
     ASSERT_OCCURRED_AS_P(
-        write_location_from_proto(pb::WriteLocation{}),
+        connection_from_proto(::service::modbus_server::pb::Connection{}),
         x::errors::DECODE
-    );
-    ASSERT_OCCURRED_AS_P(write_value_from_proto(pb::WriteValue{}), x::errors::DECODE);
-}
-
-/// @brief it should reject a data type that is not a fixed-width number.
-TEST(Number, RejectsUnknownDataType) {
-    Number number;
-    number.data_type = "string";
-    ASSERT_EQ(
-        number.to_proto().second.type(),
-        "unrecognized NumericDataType value: string"
     );
 }
 

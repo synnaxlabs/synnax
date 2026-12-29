@@ -34,7 +34,7 @@ func nodeTypes(dt telem.DataType, scaled bool) []telem.DataType {
 	case dt == telem.UUIDT:
 		return []telem.DataType{dt, telem.StringT}
 	case dt == telem.BooleanT || dt == telem.Uint8T && !scaled:
-		return append(config.DigitalTypes(), telem.BooleanT)
+		return config.SwitchTypes()
 	case config.IsNumber(dt):
 		return config.AnalogTypes()
 	default:
@@ -74,6 +74,7 @@ func slot(
 		Name:     cmp.Or(ch.Name, name),
 		DataType: dataType,
 		Accepts:  nodeTypes(ch.DataType, scaled),
+		Converts: config.IsNumber(ch.DataType),
 		Disabled: ch.Disabled,
 	}
 	if ch.Name == "" && ch.NodeName == "" {
@@ -138,6 +139,8 @@ func writeSlots(
 			ch.BaseChannel, i, "cmd_channel", ch.CmdChannel, ch.DataType,
 			channel.EscapeName(ch.NodeName)+"_cmd", false,
 		)
+		// The Driver skips a command that it cannot convert.
+		slots[i].AnyKind = true
 	}
 	return slots, nil
 }

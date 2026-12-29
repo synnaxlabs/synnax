@@ -929,9 +929,9 @@ TEST_F(TestScanTask, testPinRefused) {
     const auto server = create_server(secured_connection());
     const auto refuse = [&](const freighter::Context &context, freighter::Next &next) {
         const auto &servers = this->client->opcua.servers;
-        ASSERT_NIL(servers.dispatch(server.key, {srv::disable_validation({})}));
+        EXPECT_NIL(servers.dispatch(server.key, {srv::disable_validation({})}));
         auto res = next(context);
-        ASSERT_NIL(servers.dispatch(server.key, {srv::reset_trust({})}));
+        EXPECT_NIL(servers.dispatch(server.key, {srv::reset_trust({})}));
         return res;
     };
     expect_second_scan_pins(

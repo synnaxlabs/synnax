@@ -299,6 +299,29 @@ var _ = Describe("Service", func() {
 				c.Path = ""
 			}, "path: enter the path of a stream"),
 		)
+
+		DescribeTable("Should refuse a channel that cannot hold the video",
+			func(
+				ctx SpecContext,
+				create func(context.Context, telem.DataType) channel.Channel,
+				dt telem.DataType,
+				message string,
+			) {
+				c := createCamera(ctx, createRack(ctx), 554)
+				t := createRead(ctx, c.Rack, rtsp.ReadConfig{
+					Device: &c.Key, Path: livePath, Channel: create(ctx, dt).Key(),
+				})
+				Expect(svc.RTSP.Read.Slots(ctx, db, t.Key)).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+					))
+			},
+			Entry("with another data type", createStored, telem.Float32T,
+				"holds float32, but a camera needs a video channel"),
+			Entry("that is virtual", createVirtual, telem.VideoT,
+				"is virtual, but a camera needs a channel that stores its samples"),
+		)
 	})
 
 	DescribeTable("Should refuse the path of a read config",
@@ -321,6 +344,6 @@ var _ = Describe("Service", func() {
 		},
 		Entry("of a draft with no path", ""),
 		Entry("of the root", "/"),
-		Entry("with a query", "/axis-media/media.amp?videocodec=h264"),
+		Entry("with a query", "/axis-media/media.amp?camera=1"),
 	)
 })

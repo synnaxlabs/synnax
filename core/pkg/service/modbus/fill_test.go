@@ -42,6 +42,7 @@ var _ = Describe(
 			channels *svcchannel.Service
 			numbers  svcchannel.Keys
 			text     svcchannel.Key
+			boolean  svcchannel.Key
 		)
 		const gone svcchannel.Key = 999999
 		BeforeEach(func(ctx SpecContext) {
@@ -79,7 +80,10 @@ var _ = Describe(
 						return err
 					}
 				}
-				text, err = create(telem.StringT)
+				if text, err = create(telem.StringT); err != nil {
+					return err
+				}
+				boolean, err = create(telem.BooleanT)
 				return err
 			})).To(Succeed())
 			for ns, migrations := range map[string][]gorp.Migration{
@@ -199,6 +203,16 @@ var _ = Describe(
 			)).To(Equal(append([]svcchannel.Key(numbers), text)))
 		})
 
+		It("Should give an input the channel of the newer of two keys", func(
+			ctx SpecContext,
+		) {
+			dev := store(ctx, map[string]any{
+				"coil-input-1": numbers[0], "coil_input_1": numbers[1],
+			}, nil)
+			Expect(read(ctx, dev, v3.CoilReadChannel{BaseReadChannel: base(1, 0)})).
+				To(Equal([]svcchannel.Key{numbers[0]}))
+		})
+
 		It("Should give an input the channel of an older key with no data type", func(
 			ctx SpecContext,
 		) {
@@ -257,7 +271,7 @@ var _ = Describe(
 				ctx SpecContext,
 			) {
 				dev := store(ctx, nil, map[string]any{
-					"coil-output-1":                    numbers[0],
+					"coil-output-1":                    boolean,
 					"holding-register-output-1-uint16": numbers[1],
 					"holding-register-output-1":        gone,
 					"holding-register-output-2":        numbers[2],
@@ -300,7 +314,9 @@ var _ = Describe(
 					ch modbus.WriteChannel, _ int,
 				) svcchannel.Key {
 					return ch.Base().Channel
-				})).To(Equal(append([]svcchannel.Key(numbers[:5]), 0)))
+				})).To(Equal(append(
+					append([]svcchannel.Key{boolean}, numbers[1:5]...), 0,
+				)))
 			},
 		)
 	},

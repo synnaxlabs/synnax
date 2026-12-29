@@ -220,6 +220,38 @@ func checkShared(steps []step) error {
 	return nil
 }
 
+// fits reports whether the slot of st takes its channel as it is.
+func fits(st step) bool {
+	return slices.Contains(st.slot.Accepts, st.channel.DataType) ||
+		st.slot.Converts && st.channel.Virtual && bothNumbers(st)
+}
+
+// bothNumbers reports whether the slot of st and its channel both hold numbers.
+func bothNumbers(st step) bool {
+	return config.IsNumber(st.channel.DataType) && config.IsNumber(st.slot.DataType)
+}
+
+// checkTypes returns a path error on each enabled slot of steps that keeps a channel
+// that the slot does not take.
+func checkTypes(steps []step) error {
+	var errs []error
+	for _, st := range steps {
+		if st.slot.Disabled || st.slot.AnyKind || fits(st) {
+			continue
+		}
+		errs = append(errs, slotError(errors.Wrapf(
+			validate.ErrValidation,
+			"channel %s holds %s, but %s needs %s. Pick another channel or New channel, "+
+				"then deploy the task",
+			st.channel.Name,
+			st.channel.DataType,
+			st.slot.Entry,
+			st.slot.DataType,
+		), st.slot))
+	}
+	return errors.Join(errs...)
+}
+
 // planner decides the channel of each slot of a task, in order.
 type planner struct {
 	svc  *Service
@@ -242,7 +274,7 @@ func (p planner) settle(
 ) error {
 	if ch, ok := p.stored[st.slot.Channel]; ok {
 		st.channel = ch
-		if !st.slot.Disabled && !slices.Contains(st.slot.Accepts, ch.DataType) {
+		if !st.slot.Disabled && !fits(*st) && bothNumbers(*st) {
 			st.channel.DataType, st.change = st.slot.DataType, changeType
 		}
 		return nil
@@ -300,6 +332,8 @@ func rawSlot(st *step, input channel.Channel) bool {
 	st.slot.DataType = telem.Float64T
 	if slices.Contains(floatTypes, input.DataType) {
 		st.slot.DataType = input.DataType
+	} else {
+		st.slot.Accepts = append(slices.Clone(floatTypes), input.DataType)
 	}
 	return true
 }

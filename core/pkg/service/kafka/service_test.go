@@ -529,8 +529,10 @@ var _ = Describe("Service", func() {
 					icdRecord("a", f.ic, readMessage(f.m, binding(f.m, 1, f.value))),
 					icdRecord("b", f.ic, readMessage(f.m, binding(f.m, 1, f.value))),
 				}
-			}, "topics.0.records.1.messages.0.bindings.0.channel", "is also written by "+
-				"topics.0.records.0.messages.0.bindings.0.channel"),
+			}, "topics.0.records.1.messages.0.bindings.0.channel",
+				`field temp of message Status (topic "plant": record key "a") and `+
+					`field temp of message Status (topic "plant": record key "b") `+
+					"both use channel "),
 		)
 
 		Describe("A save after an ICD edit removes the message of a record", func() {

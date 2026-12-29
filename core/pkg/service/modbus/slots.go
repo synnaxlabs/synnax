@@ -61,6 +61,7 @@ func slot(
 		Name:     cmp.Or(name, channel.EscapeName(srv.Name)+"_"+loc.name()),
 		DataType: loc.newDataType(),
 		Accepts:  loc.channelTypes(),
+		Converts: loc.form != stringForm,
 		Disabled: disabled,
 	}
 }
@@ -145,6 +146,8 @@ func (s *Service) writeSlots(
 		if base.Name == "" {
 			out.Name += "_cmd"
 		}
+		// The Driver skips a command that it cannot convert.
+		out.AnyKind = true
 		slots = append(slots, out)
 	}
 	return slots, nil

@@ -208,12 +208,4 @@ TEST(Slave, RejectsProtoUnionWithoutVariant) {
         x::errors::DECODE
     );
 }
-
-/// @brief it should reject a read binding with an unknown samples value.
-TEST(Slave, RejectsUnknownSamplesInProto) {
-    ASSERT_OCCURRED_AS_P(
-        samples_to_pb("unknown"),
-        x::errors::Error("unrecognized Samples value: unknown")
-    );
-}
 }

@@ -13,6 +13,8 @@ import (
 	"context"
 	"encoding/json/v2"
 	"maps"
+	"slices"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -799,6 +801,7 @@ var _ = Describe("Service", func() {
 				{
 					Entry:     entry,
 					DataType:  telem.Uint16T,
+					Converts:  true,
 					Path:      []string{"channels", "a", "channel"},
 					Position:  []string{"channels", "0", "channel"},
 					Exclusive: true,
@@ -814,6 +817,7 @@ var _ = Describe("Service", func() {
 					Name:      "pump_on",
 					Entry:     "Coil 4 of " + s.Name,
 					DataType:  telem.Uint8T,
+					Converts:  true,
 					Path:      []string{"channels", "b", "channel"},
 					Position:  []string{"channels", "1", "channel"},
 					Channel:   channels[0],
@@ -822,6 +826,32 @@ var _ = Describe("Service", func() {
 				},
 			}))
 		})
+
+		DescribeTable("Should accept a boolean channel only for an output of one bit",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				ch map[string]any,
+				accepts bool,
+			) {
+				ch["key"], ch["address"] = "a", 7
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": srv, "channels": []any{ch},
+				}))
+				found := MustSucceed(store().Slots(ctx, db, key))
+				Expect(slices.Contains(found[0].Accepts, telem.BooleanT)).
+					To(Equal(accepts))
+			},
+			Entry("coil output", func() config.Store { return svc.Write },
+				map[string]any{"type": "coil"}, true),
+			Entry("bit output", func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register_bit", "bit": 5}, true),
+			Entry("register output", func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register", "data_type": "uint8"},
+				false),
+			Entry("coil input", func() config.Store { return svc.Read },
+				map[string]any{"type": "coil"}, false),
+		)
 
 		DescribeTable("Should name the channel of a new entry",
 			func(
@@ -840,6 +870,8 @@ var _ = Describe("Service", func() {
 				Expect(found[0].Name).To(HaveSuffix("_" + name))
 				Expect(found[0].DataType).To(Equal(dataType))
 				Expect(found[0].Accepts).To(ContainElement(dataType))
+				Expect(found[0].Converts).To(Equal(dataType != telem.StringT))
+				Expect(found[0].AnyKind).To(Equal(strings.HasSuffix(name, "_cmd")))
 			},
 			Entry("discrete input", func() config.Store { return svc.Read },
 				map[string]any{"type": "discrete_input"},

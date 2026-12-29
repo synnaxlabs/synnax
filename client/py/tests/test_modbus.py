@@ -589,6 +589,23 @@ class TestModbusWriteTask:
             exclude={"key"}
         )
 
+    def test_configure_a_text_command(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should keep a command channel of a kind that the Driver only skips."""
+        text = client.channels.create(
+            name=random_name(), data_type="string", virtual=True
+        )
+        task = sy.modbus.WriteTask(
+            name=random_name(),
+            device=modbus_server,
+            channels=[sy.modbus.CoilWriteChannel(address=0, channel=text.key)],
+        )
+        client.tasks.configure(task)
+        got = sy.modbus.WriteTask(client.tasks.retrieve(name=task.name))
+        assert got.config.channels[0].channel == text.key
+        assert client.channels.retrieve(text.key).data_type == sy.DataType.STRING
+
     def test_write_task_serialization_round_trip(
         self,
         client: sy.Synnax,

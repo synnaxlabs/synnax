@@ -122,6 +122,7 @@ func (r slotSlaves) slot(
 		Name:     name,
 		DataType: lo.FromPtr(e.dataType),
 		Accepts:  e.dataTypes,
+		Converts: true,
 		Disabled: e.disabled,
 	}
 	// A deploy makes nothing for a disabled entry, so its slave can be missing.
@@ -198,12 +199,23 @@ func (s *Service) readSlots(
 			return nil, err
 		}
 		slot.Exclusive = true
+		// The Driver refuses a calibrated channel that is no float.
+		slot.Converts = !v.Calibrated || v.Scale != nil
 		slots = append(slots, slot)
 		if v.Raw != nil {
 			slots = append(slots, slot.Raw(v.Raw.Channel))
 		}
 	}
 	return slots, nil
+}
+
+// outputTypes returns the data types that the channels of an output of type dt may
+// have. An output of a few bits is a uint8.
+func outputTypes(dt telem.DataType) []telem.DataType {
+	if dt == telem.Uint8T {
+		return config.SwitchTypes()
+	}
+	return config.NumberTypes(dt)
 }
 
 // writeSlots returns the command and the state channel of each output of c. Outputs may
@@ -225,7 +237,7 @@ func (s *Service) writeSlots(
 		e := slotEntry{
 			key: base.Key, position: i, slave: base.Device, disabled: base.Disabled,
 			index: v.Index, subIndex: v.SubIndex, dataType: v.DataType,
-			dataTypes: config.NumberTypes(lo.FromPtr(v.DataType)),
+			dataTypes: outputTypes(lo.FromPtr(v.DataType)),
 		}
 		named := func(suffix string) func(slave.Slave) string {
 			return func(s slave.Slave) string {
@@ -255,6 +267,9 @@ func (s *Service) writeSlots(
 		if err != nil {
 			return nil, err
 		}
+		// The Driver skips a command that it cannot convert, and casts a state to the
+		// type of its channel.
+		cmd.AnyKind, state.AnyKind = true, true
 		slots = append(slots, cmd, state)
 	}
 	return slots, nil

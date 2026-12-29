@@ -449,13 +449,15 @@ var _ = Describe("Service", func() {
 			Expect(found).To(HaveLen(3))
 			Expect(found[0].Accepts).To(ContainElement(telem.Int16T))
 			Expect(found[0].Accepts).ToNot(ContainElement(telem.Uint8T))
-			Expect(found[2].Accepts).To(ContainElements(telem.Uint8T, telem.Float64T))
+			Expect(found[0].Accepts).ToNot(ContainElement(telem.BooleanT))
+			Expect(found[2].Accepts).To(Equal(config.SwitchTypes()))
 			found[0].Accepts, found[2].Accepts = nil, nil
 			Expect(found).To(Equal([]config.Slot{
 				{
 					Name:      "Pump_temp",
 					Entry:     "Pump temp (NS=2;S=T)",
 					DataType:  telem.Float64T,
+					Converts:  true,
 					Path:      []string{"channels", "a", "channel"},
 					Position:  []string{"channels", "0", "channel"},
 					Exclusive: true,
@@ -471,6 +473,7 @@ var _ = Describe("Service", func() {
 					Name:      "pump_on",
 					Entry:     "On of NS=2;S=T",
 					DataType:  telem.Uint8T,
+					Converts:  true,
 					Path:      []string{"channels", "b", "channel"},
 					Position:  []string{"channels", "1", "channel"},
 					Channel:   channels[0],
@@ -493,6 +496,7 @@ var _ = Describe("Service", func() {
 				Entry:    "2nd valve (NS=2;S=V)",
 				DataType: telem.StringT,
 				Accepts:  []telem.DataType{telem.StringT},
+				AnyKind:  true,
 				Path:     []string{"channels", "a", "cmd_channel"},
 				Position: []string{"channels", "0", "cmd_channel"},
 			}}))

@@ -184,6 +184,27 @@ class TestOPCReadTask:
         with pytest.raises(ValidationError):
             sy.opcua.ArraySampling(size=0)
 
+    def test_configure_a_disabled_channel_with_no_name(
+        self, client: sy.Synnax, opc_server: sy.opcua.server.Key
+    ) -> None:
+        """Should ask for no name and create no channel for a disabled entry."""
+        task = sy.opcua.ReadTask(
+            name=random_name(),
+            device=opc_server,
+            channels=[
+                sy.opcua.ReadChannel(
+                    node_id="NS=2;I=8", name=random_name(), data_type="float32"
+                ),
+                sy.opcua.ReadChannel(
+                    node_id="NS=2;I=9", data_type="float32", disabled=True
+                ),
+            ],
+        )
+        client.tasks.configure(task)
+        got = sy.opcua.ReadTask(client.tasks.retrieve(name=task.name))
+        assert got.config.channels[0].channel != 0
+        assert got.config.channels[1].channel == 0
+
     def test_create_and_retrieve_task(
         self,
         client: sy.Synnax,

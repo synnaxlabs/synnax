@@ -205,5 +205,8 @@ func (l location) channelTypes() []telem.DataType {
 	if l.form == wholeForm {
 		return config.NumberTypes(telem.DataType(l.dataType))
 	}
+	if l.place == coilOutput || l.place == holdingBitOutput {
+		return config.SwitchTypes()
+	}
 	return config.DigitalTypes()
 }

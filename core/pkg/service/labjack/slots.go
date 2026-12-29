@@ -24,6 +24,7 @@ import (
 
 // typed returns s with the data types of a digital or an analog port.
 func typed(s config.Slot, digital bool) config.Slot {
+	s.Converts = true
 	s.DataType, s.Accepts = telem.Float32T, config.AnalogTypes()
 	if digital {
 		s.DataType, s.Accepts = telem.Uint8T, config.DigitalTypes()
@@ -131,12 +132,18 @@ func (s *Service) writeSlots(
 		_, digital := ch.Variant.(DigitalWriteChannel)
 		base := ch.Base()
 		slot := func(field, name, suffix string) config.Slot {
-			return named(typed(config.Slot{
+			s := named(typed(config.Slot{
 				Path:     []string{"channels", base.Key, field},
 				Position: []string{"channels", strconv.Itoa(i), field},
 				Entry:    base.Port,
 				Disabled: base.Disabled,
 			}, digital), name, dev, suffix)
+			// The Driver skips a command that it cannot convert.
+			s.AnyKind = true
+			if digital {
+				s.Accepts = config.SwitchTypes()
+			}
+			return s
 		}
 		command := slot("cmd_channel", base.CmdChannelName, "_cmd")
 		command.Channel = base.CmdChannel

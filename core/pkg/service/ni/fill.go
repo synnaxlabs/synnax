@@ -255,7 +255,7 @@ func (f portFiller) fillDigitalWrite(c *v3.DigitalWriteConfig) bool {
 		pair := ports[legacyLine(ch.Port, ch.Line)]
 		if f.TakeOutput(
 			&ch.CmdChannel, &ch.StateChannel, pair.Command, pair.State,
-			config.DigitalTypes(), ch.Disabled, used,
+			config.SwitchTypes(), ch.Disabled, used,
 		) {
 			filled = true
 		}

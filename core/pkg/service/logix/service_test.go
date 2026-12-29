@@ -329,13 +329,14 @@ var _ = Describe("Service", func() {
 					},
 				},
 			}))
-			types := append(config.DigitalTypes(), telem.BooleanT)
+			types := config.SwitchTypes()
 			Expect(svc.Read.Slots(ctx, db, key)).To(Equal([]config.Slot{
 				{
 					Name:      "Main_Speed",
 					Entry:     "program:Main.Speed",
 					DataType:  telem.BooleanT,
 					Accepts:   types,
+					Converts:  true,
 					Path:      []string{"channels", "a", "channel"},
 					Position:  []string{"channels", "0", "channel"},
 					Exclusive: true,
@@ -353,6 +354,7 @@ var _ = Describe("Service", func() {
 					Entry:     "Level",
 					DataType:  telem.Int16T,
 					Accepts:   types,
+					Converts:  true,
 					Path:      []string{"channels", "b", "channel"},
 					Position:  []string{"channels", "1", "channel"},
 					Channel:   channels[1],
@@ -373,7 +375,8 @@ var _ = Describe("Service", func() {
 				Name:     "Valves_3__Open_cmd",
 				Entry:    "Valves[3].Open",
 				DataType: telem.Int32T,
-				Accepts:  append(config.DigitalTypes(), telem.BooleanT),
+				Accepts:  config.SwitchTypes(),
+				Converts: true,
 				Path:     []string{"channels", "a", "cmd_channel"},
 				Position: []string{"channels", "0", "cmd_channel"},
 			}}))
