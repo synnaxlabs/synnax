@@ -63,6 +63,8 @@ type refStep struct {
 	// reset is the empty variant that the field holding the union of a variant step
 	// defaults to, when that is another variant. A detach resets the union to it.
 	reset string
+	// mode is how the @ref field of a leaf step holds its targets.
+	mode leafMode
 }
 
 func (s refStep) id() string {
@@ -100,10 +102,12 @@ const (
 type refSite struct {
 	steps []refStep
 	field resolution.Field
-	mode  leafMode
 	// direction is the direction that a field above the @ref field sets, or None.
 	direction refdomain.Direction
 }
+
+// mode returns how the field of the site holds its targets.
+func (s refSite) mode() leafMode { return s.steps[len(s.steps)-1].mode }
 
 // inElem reports whether the site reaches its field through an array or a map.
 func (s refSite) inElem() bool {
@@ -289,9 +293,9 @@ func (w *refWalker) addLeaf(
 			kind:  stepLeaf,
 			field: naming.GetFieldName(f),
 			name:  f.Name,
+			mode:  leafModeOf(f, isSlice),
 		}),
 		field:     f,
-		mode:      leafModeOf(f, isSlice),
 		direction: w.direction,
 	}
 	if isMapType(f.Type) {
@@ -305,7 +309,7 @@ func (w *refWalker) addLeaf(
 		}
 		site.field.Type = f.Type.TypeArgs[1]
 		site.field.Default = nil
-		site.mode = leafMap
+		site.steps[len(steps)].mode = leafMap
 	}
 	w.add(at, site)
 	return nil
@@ -644,16 +648,19 @@ const (
 	walkLocate
 )
 
+// leafWriter writes the code for the leaf at expr, which holds its targets in mode. In
+// walkLocate mode, path has the Go expressions of the path segments from e to the leaf.
+type leafWriter func(b *strings.Builder, expr string, path []string, mode leafMode)
+
 // walk writes code that reaches every leaf under nodes from expr. In walkLocate mode,
-// leaf also gets the Go expressions of the path segments from e to the leaf, which
-// path starts.
+// path starts the path that leaf gets.
 func (rd *renderer) walk(
 	b *strings.Builder,
 	nodes []*stepNode,
 	expr string,
 	mode walkMode,
 	path []string,
-	leaf func(b *strings.Builder, expr string, path []string),
+	leaf leafWriter,
 ) {
 	at := func(segment string) []string {
 		if mode != walkLocate {
@@ -666,10 +673,11 @@ func (rd *renderer) walk(
 		switch n.step.kind {
 		case stepLeaf:
 			if n.step.field == "" {
-				leaf(b, expr, path)
+				leaf(b, expr, path, n.step.mode)
 				continue
 			}
-			leaf(b, expr+"."+n.step.field, at(strconv.Quote(n.step.name)))
+			next := expr + "." + n.step.field
+			leaf(b, next, at(strconv.Quote(n.step.name)), n.step.mode)
 		case stepField:
 			next := expr + "." + n.step.field
 			children := at(strconv.Quote(n.step.name))
@@ -702,7 +710,7 @@ func (rd *renderer) walkArray(
 	expr string,
 	mode walkMode,
 	path []string,
-	leaf func(b *strings.Builder, expr string, path []string),
+	leaf leafWriter,
 ) {
 	switch mode {
 	case walkWrite:
@@ -733,7 +741,7 @@ func (rd *renderer) walkMap(
 	expr string,
 	mode walkMode,
 	path []string,
-	leaf func(b *strings.Builder, expr string, path []string),
+	leaf leafWriter,
 ) {
 	switch mode {
 	case walkWrite:
@@ -766,7 +774,7 @@ func (rd *renderer) walkVariants(
 	expr string,
 	mode walkMode,
 	path []string,
-	leaf func(b *strings.Builder, expr string, path []string),
+	leaf leafWriter,
 ) {
 	v := rd.nextVar("v")
 	fmt.Fprintf(b, "switch %s := %s.Variant.(type) {\n", v, expr)
@@ -792,14 +800,13 @@ func (rd *renderer) targetsBody(ref *walkedRef) string {
 			arr,
 		)
 	}
-	mode := ref.sites[0].mode
 	rd.walk(
 		&b,
 		ref.tree(),
 		"e",
 		walkRead,
 		nil,
-		func(b *strings.Builder, expr string, _ []string) {
+		func(b *strings.Builder, expr string, _ []string, mode leafMode) {
 			switch mode {
 			case leafRequired:
 				fmt.Fprintf(
@@ -873,13 +880,9 @@ func sharedArray(sites []refSite) (string, bool) {
 // locateBody returns the code that returns the path to the first place in e that holds
 // the target t, or nothing when ref reaches each target through fields alone.
 func (rd *renderer) locateBody(ref *walkedRef) string {
-	mode := ref.sites[0].mode
-	positioned := slices.ContainsFunc(ref.sites, func(s refSite) bool {
-		return slices.ContainsFunc(s.steps, func(st refStep) bool {
-			return st.kind == stepArray || st.kind == stepMap
-		})
-	})
-	if !positioned && mode != leafSlice && mode != leafMap {
+	if !slices.ContainsFunc(ref.sites, func(s refSite) bool {
+		return s.inElem() || s.mode() == leafSlice || s.mode() == leafMap
+	}) {
 		return ""
 	}
 	var b strings.Builder
@@ -889,9 +892,7 @@ func (rd *renderer) locateBody(ref *walkedRef) string {
 		"e",
 		walkLocate,
 		nil,
-		func(b *strings.Builder, expr string, path []string) {
-			rd.locateLeaf(b, expr, path, mode)
-		},
+		rd.locateLeaf,
 	)
 	b.WriteString("return nil")
 	return b.String()
@@ -952,15 +953,15 @@ func (rd *renderer) locateLeaf(
 // that holds it to its empty default. It returns nothing when a site of ref can do
 // neither.
 func (rd *renderer) detachBody(ref *walkedRef) string {
-	if mode := ref.sites[0].mode; mode != leafRequired {
-		return rd.detachLeafBody(ref, mode)
-	}
 	var resets []refSite
-	drops := &walkedRef{path: ref.path}
+	clears, drops := &walkedRef{path: ref.path}, &walkedRef{path: ref.path}
 	for _, s := range ref.sites {
-		if resetAt(s.steps) >= 0 {
+		switch {
+		case s.mode() != leafRequired:
+			clears.sites = append(clears.sites, s)
+		case resetAt(s.steps) >= 0:
 			resets = append(resets, s)
-		} else {
+		default:
 			drops.sites = append(drops.sites, s)
 		}
 	}
@@ -973,6 +974,7 @@ func (rd *renderer) detachBody(ref *walkedRef) string {
 		b.WriteString(drop)
 	}
 	rd.resetBody(&b, resets)
+	b.WriteString(rd.detachLeafBody(clears))
 	return b.String()
 }
 
@@ -1019,14 +1021,14 @@ func (rd *renderer) resetBody(b *strings.Builder, sites []refSite) {
 			"e",
 			walkWrite,
 			nil,
-			func(b *strings.Builder, union string, _ []string) {
+			func(b *strings.Builder, union string, _ []string, _ leafMode) {
 				rd.walk(
 					b,
 					buildTree(g.suffixes),
 					union,
 					walkRead,
 					nil,
-					func(b *strings.Builder, expr string, _ []string) {
+					func(b *strings.Builder, expr string, _ []string, _ leafMode) {
 						fmt.Fprintf(
 							b,
 							"if %s == t {\n%s.Variant = %s{}\n}\n",
@@ -1046,9 +1048,8 @@ func (rd *renderer) resetBody(b *strings.Builder, sites []refSite) {
 // element or entry above the field. It returns nothing when a site of ref holds its
 // field outside every array and map.
 func (rd *renderer) dropBody(ref *walkedRef) string {
-	mode := ref.sites[0].mode
-	if mode == leafSlice || mode == leafMap {
-		return rd.detachLeafBody(ref, mode)
+	if mode := ref.sites[0].mode(); mode == leafSlice || mode == leafMap {
+		return rd.detachLeafBody(ref)
 	}
 	groups, ok := elemGroups(ref)
 	if !ok {
@@ -1056,14 +1057,14 @@ func (rd *renderer) dropBody(ref *walkedRef) string {
 	}
 	var b strings.Builder
 	for _, g := range groups {
-		rd.detachElemBody(&b, g, mode)
+		rd.detachElemBody(&b, g)
 	}
 	return b.String()
 }
 
 // detachLeafBody returns the code that clears or removes the target t at each leaf of
 // ref, whose sites hold no required field.
-func (rd *renderer) detachLeafBody(ref *walkedRef, mode leafMode) string {
+func (rd *renderer) detachLeafBody(ref *walkedRef) string {
 	var b strings.Builder
 	rd.walk(
 		&b,
@@ -1071,7 +1072,7 @@ func (rd *renderer) detachLeafBody(ref *walkedRef, mode leafMode) string {
 		"e",
 		walkWrite,
 		nil,
-		func(b *strings.Builder, expr string, _ []string) {
+		func(b *strings.Builder, expr string, _ []string, mode leafMode) {
 			switch mode {
 			case leafZero:
 				fmt.Fprintf(
@@ -1163,8 +1164,8 @@ func elemGroups(ref *walkedRef) ([]elemGroup, bool) {
 }
 
 // detachElemBody writes to b the code that removes each element that holds the target t
-// from the array or map of g, whose field holds targets in mode.
-func (rd *renderer) detachElemBody(b *strings.Builder, g elemGroup, mode leafMode) {
+// from the array or map of g.
+func (rd *renderer) detachElemBody(b *strings.Builder, g elemGroup) {
 	container := g.prefix[len(g.prefix)-1]
 	elem := rd.r.ResolveTypeRef(container.elem, rd.ctx)
 	holder := g.prefix[len(g.prefix)-2]
@@ -1178,7 +1179,7 @@ func (rd *renderer) detachElemBody(b *strings.Builder, g elemGroup, mode leafMod
 		"e",
 		walkWrite,
 		nil,
-		func(b *strings.Builder, expr string, _ []string) {
+		func(b *strings.Builder, expr string, _ []string, _ leafMode) {
 			v := rd.nextVar("v")
 			if container.kind == stepMap {
 				rd.usesMaps = true
@@ -1207,7 +1208,7 @@ func (rd *renderer) detachElemBody(b *strings.Builder, g elemGroup, mode leafMod
 				v,
 				walkRead,
 				nil,
-				func(b *strings.Builder, expr string, _ []string) {
+				func(b *strings.Builder, expr string, _ []string, mode leafMode) {
 					if mode == leafOptional {
 						fmt.Fprintf(
 							b,
@@ -1228,7 +1229,7 @@ func (rd *renderer) detachElemBody(b *strings.Builder, g elemGroup, mode leafMod
 // retargetBody returns the code that moves e from each target that to holds to the
 // target it maps to, through every leaf under nodes. A @ref array drops a moved element
 // whose new target it already holds.
-func (rd *renderer) retargetBody(nodes []*stepNode, mode leafMode) string {
+func (rd *renderer) retargetBody(nodes []*stepNode) string {
 	var b strings.Builder
 	rd.walk(
 		&b,
@@ -1236,7 +1237,7 @@ func (rd *renderer) retargetBody(nodes []*stepNode, mode leafMode) string {
 		"e",
 		walkWrite,
 		nil,
-		func(b *strings.Builder, expr string, _ []string) {
+		func(b *strings.Builder, expr string, _ []string, mode leafMode) {
 			// Each statement scopes t to itself, and the walk's own variables carry a
 			// number, so t shadows nothing. An index needs no parentheses around a
 			// composite literal.
@@ -1340,8 +1341,9 @@ func renderRetarget(
 	ctx *resolver.Context,
 ) {
 	rd := &renderer{r: r, ctx: ctx, info: *info}
-	leaf := []*stepNode{{step: refStep{kind: stepLeaf, field: info.GoName}}}
-	info.RetargetBody = rd.retargetBody(leaf, leafModeOf(field, info.IsSlice))
+	mode := leafModeOf(field, info.IsSlice)
+	leaf := []*stepNode{{step: refStep{kind: stepLeaf, field: info.GoName, mode: mode}}}
+	info.RetargetBody = rd.retargetBody(leaf)
 }
 
 // variantLeaf names a union variant and its field that holds an inlined key.
@@ -1364,7 +1366,7 @@ func (rd *renderer) unionSites(
 	optional = true
 	for _, s := range ref.sites {
 		at := len(s.steps) - 2
-		if s.mode != leafRequired {
+		if s.mode() != leafRequired {
 			return fail("is not required")
 		}
 		if at < 1 || s.steps[at].kind != stepVariant {
@@ -1405,7 +1407,7 @@ func (rd *renderer) inlineBody(ref *walkedRef) (string, error) {
 		"e",
 		walkWrite,
 		nil,
-		func(b *strings.Builder, expr string, _ []string) {
+		func(b *strings.Builder, expr string, _ []string, _ leafMode) {
 			for _, l := range leaves {
 				v := rd.nextVar("v")
 				fmt.Fprintf(
@@ -1440,7 +1442,7 @@ func (rd *renderer) inlineDetachBody(ref *walkedRef) (string, error) {
 		"e",
 		walkWrite,
 		nil,
-		func(b *strings.Builder, expr string, _ []string) {
+		func(b *strings.Builder, expr string, _ []string, _ leafMode) {
 			for _, l := range leaves {
 				v := rd.nextVar("v")
 				fmt.Fprintf(
@@ -1488,7 +1490,6 @@ func renderNestedRefs(
 ) ([]nestedRef, error) {
 	out := make([]nestedRef, 0, len(walked))
 	for _, ref := range walked {
-		mode := ref.sites[0].mode
 		info, split, err := walkedRefInfo(typ, ref, ownTable, rt, table, r, ctx)
 		if err != nil {
 			return nil, err
@@ -1527,7 +1528,7 @@ func renderNestedRefs(
 		if err != nil {
 			return nil, errors.Wrap(err, typ.QualifiedName)
 		}
-		nr.RetargetBody = rd.retargetBody(ref.tree(), mode)
+		nr.RetargetBody = rd.retargetBody(ref.tree())
 		nr.LocateBody = rd.locateBody(ref)
 		if info.Drops() {
 			nr.DropBody = rd.dropBody(ref)
@@ -1539,9 +1540,19 @@ func renderNestedRefs(
 	return out, nil
 }
 
+// canMix reports whether the sites of r can hold their targets in different shapes: a
+// required and an optional key, which the delete of a target never changes.
+func (r *walkedRef) canMix() bool {
+	return !slices.ContainsFunc(r.sites, func(s refSite) bool {
+		onDelete, _, _ := refMode(s.field)
+		return onDelete != "Restrict" ||
+			s.mode() != leafRequired && s.mode() != leafOptional
+	})
+}
+
 // walkedRefInfo returns the reference that every site of ref holds, and true when the
-// sites differ only in direction. It returns an error when the sites differ in shape or
-// in anything else.
+// sites differ only in direction. It returns an error when the sites differ in shape,
+// unless ref can mix them, or in anything else.
 func walkedRefInfo(
 	typ resolution.Type,
 	ref *walkedRef,
@@ -1551,9 +1562,9 @@ func walkedRefInfo(
 	r *resolver.Resolver,
 	ctx *resolver.Context,
 ) (refInfo, bool, error) {
-	mode := ref.sites[0].mode
+	mode := ref.sites[0].mode()
 	for _, s := range ref.sites[1:] {
-		if s.mode != mode {
+		if s.mode() != mode && !ref.canMix() {
 			return refInfo{}, false, errors.Newf(
 				"%s: @ref field %s holds targets in different shapes",
 				typ.QualifiedName,

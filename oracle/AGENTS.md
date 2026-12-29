@@ -238,6 +238,9 @@ holds one target per value, and its detach drops the entry. A walk also reaches 
 the values of a map of structs. A walk skips a `@go marshal omit` field, because no
 stored entry holds it. Drop the `@ref` of a field that only such a field reaches.
 
+Two variants of a union can hold the same `@ref` in a required and in an optional field
+when it is `on_delete restrict`. Any other mix of shapes fails generation.
+
 `?` and `= value` are mutually exclusive; the analyzer rejects a field carrying both.
 
 `@py optional` makes a field optional in Python alone. Use it for an `any` field that
