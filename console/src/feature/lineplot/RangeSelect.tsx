@@ -342,10 +342,11 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
   const refs = LinePlot.useRanges();
   const states = Session.Range.useSelectMultiple();
   const dispatch = LinePlot.useSingleDispatch();
-  const { data, getItem, subscribe, status, more, search } = Flux.useList(
-    (c) => c.ranges,
-    { name: "ranges", query: { order: Range.NEWEST } },
-  );
+  const list = Flux.useList((c) => c.ranges, {
+    name: "ranges",
+    query: { order: Range.NEWEST },
+  });
+  const { data, getItem, subscribe, status, more, search } = list;
   // `1h ago` reads against the time it was typed, so Enter adds what the option shows.
   const clock = useClock();
   const [{ term, typedAt }, setTerm] = useState(() => ({ term: "", typedAt: clock() }));
@@ -444,6 +445,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
           subscribe={subscribeRange}
           onFetchMore={more}
           initialHover={0}
+          searchVariant={Flux.searchVariant(list, term)}
           virtual
           selectedFirst
         >

@@ -816,6 +816,23 @@ describe("useList", () => {
     await waitFor(() => expect(result.current.variant).toEqual("error"));
   });
 
+  it.each([
+    ["success", "an unread list", { answered: false, settledTerm: undefined }, ""],
+    ["loading", "a first search", { answered: false, settledTerm: undefined }, "a"],
+    ["loading", "a new term", { answered: true, settledTerm: "a" }, "b"],
+    ["loading", "a term that is cleared", { answered: true, settledTerm: "a" }, ""],
+    ["success", "an answered term", { answered: true, settledTerm: "a" }, "a"],
+    ["error", "a failed term", { answered: false, settledTerm: "a" }, "a"],
+    [
+      "loading",
+      "a new term after a failure",
+      { answered: false, settledTerm: "a" },
+      "b",
+    ],
+  ])("should give %s for %s", (variant, _, list, term) => {
+    expect(Flux.searchVariant(list, term)).toBe(variant);
+  });
+
   it("should name the search term that last ended, in an answer or a failure", async () => {
     const [failing, name] = [randomWord(), randomWord()];
     const match = await create(name);

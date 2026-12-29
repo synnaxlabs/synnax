@@ -127,6 +127,22 @@ export type UseListReturn<K extends record.Key, E extends record.Keyed<K>> = Omi
   settledTerm: string | undefined;
 };
 
+/**
+ * Tells how the search of a list stands for a term that the user typed, which the list
+ * may not have started to read. A list with no answer yet has none to wait for until
+ * the user types.
+ */
+export const searchVariant = (
+  {
+    answered,
+    settledTerm,
+  }: Pick<UseListReturn<never, never>, "answered" | "settledTerm">,
+  term: string,
+): "loading" | "error" | "success" => {
+  if (settledTerm !== term && (answered || term !== "")) return "loading";
+  return answered || term === "" ? "success" : "error";
+};
+
 /** A window and the search term it answers. */
 interface Answer<E extends record.Keyed<record.Key>> {
   window: query.list.Window<E, unknown>;

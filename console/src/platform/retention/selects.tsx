@@ -13,10 +13,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { isComposing } from "@synnaxlabs/lyra/util";
 import { Access, Color, Flux } from "@synnaxlabs/pluto";
 import { TimeSpan } from "@synnaxlabs/x";
-import { type ReactElement, useEffect, useState } from "react";
+import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Label } from "@/platform/label";
@@ -224,7 +223,7 @@ export const RangesSelect = ({
   const keys = startsWord(ANY_ENTRY.name, text) ? [ANY_RANGE, ...list.data] : list.data;
   const shown = keys.filter((key) => !taken.has(key));
   // Until the search of the text ends, the labels are those of an older text.
-  const searching = text !== "" && list.settledTerm !== term;
+  const searchVariant = Flux.searchVariant(list, term);
   // Wrong ranges leave the data in the right ones to be deleted, so Enter picks only an
   // exact name or the only match. A match can be taken, and the search of the Core also
   // finds names that are only close to the text.
@@ -233,34 +232,10 @@ export const RangesSelect = ({
   if (exact.length === 0 && keys.length === 1)
     clear = keys.filter((key) => startsWord(get(key)?.name ?? "", text));
   let hover = -1;
-  if (text !== "" && !searching && list.answered)
+  if (text !== "" && searchVariant === "success")
     // With no option left, the first one is the button that creates a label.
     if (shown.length === 0) hover = 0;
     else if (clear.length === 1) hover = shown.indexOf(clear[0]);
-  const [visible, setVisible] = useState(false);
-  // A user who types a name and pushes Enter is faster than the search, so the Enter
-  // waits for the labels of its text. A failed search ends the wait.
-  const [entered, setEntered] = useState(false);
-  useEffect(() => {
-    if (!searching) return;
-    const handleKeyDown = (e: KeyboardEvent): void => {
-      if (e.key !== "Enter" || isComposing(e)) return;
-      if (e.target instanceof HTMLInputElement) setEntered(true);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [searching]);
-  const create = Label.useCreate({ onCreate: onChange });
-  useEffect(() => {
-    if (!entered || searching) return;
-    setEntered(false);
-    if (!visible || hover === -1) return;
-    // The Enter does what it does on the highlighted option.
-    if (shown.length > 0) onChange(shown[hover]);
-    else if (canCreate) create(term.trim());
-    else return;
-    setVisible(false);
-  }, [entered, searching]);
   return (
     <Select.Single<string, RangesEntry | undefined>
       resourceName="label"
@@ -269,18 +244,15 @@ export const RangesSelect = ({
       data={shown}
       getItem={getItem}
       subscribe={list.subscribe}
-      visible={visible}
-      onVisibleChange={setVisible}
       onSearch={(next) => {
         setTerm(next);
-        setEntered(false);
         list.search(next);
       }}
       onFetchMore={list.more}
       status={list.status}
       virtual={false}
       initialHover={hover}
-      keysActive={searching ? false : undefined}
+      searchVariant={searchVariant}
       variant="floating"
       disabled={disabled}
       preview={preview}
