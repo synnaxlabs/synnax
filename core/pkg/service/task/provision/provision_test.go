@@ -476,7 +476,7 @@ var _ = Describe("Service", func() {
 					MatchError(ContainSubstring("config.channels.1.channel")),
 					MatchError(ContainSubstring(
 						"AIN0 and AIN2 both use channel "+ch.Name+
-							". Select another channel for one of them, or disable one of them",
+							". Give each its own channel, then deploy the task",
 					)),
 				))
 			})

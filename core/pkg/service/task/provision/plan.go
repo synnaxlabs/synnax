@@ -148,8 +148,8 @@ func checkShared(
 		}
 		err := errors.Wrapf(
 			validate.ErrValidation,
-			"%s and %s both use channel %s. Select another channel for one of them, or "+
-				"disable one of them",
+			"%s and %s both use channel %s. Give each its own channel, then deploy the "+
+				"task",
 			other.Entry,
 			s.Entry,
 			ch.Name,
