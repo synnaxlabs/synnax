@@ -44,6 +44,8 @@ var (
 	errMoved = errors.New("the link leads to another Core now")
 	errSelf  = refuse("The link leads back to this Core, so the task copies nothing. " +
 		"Choose a link to another Core.")
+	errNoSources = refuse("The task names no channels. Add the channels to copy, and " +
+		"start it again.")
 )
 
 // refuse returns the validation error of a task that cannot copy as it is set up. The
@@ -95,8 +97,7 @@ func newCopyTask(
 // that of the Core, so the run reaches the other Core.
 func (t *copyTask) open(ctx context.Context) (func(context.Context) error, error) {
 	if len(t.cfg.Sources) == 0 {
-		return nil, refuse("The task names no channels. Add the channels to copy, " +
-			"and start it again.")
+		return nil, errNoSources
 	}
 	if err := t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		_, _, err := t.factoryCfg.resolve(ctx, snap, t.cfg.Sources)

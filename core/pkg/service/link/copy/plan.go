@@ -187,6 +187,14 @@ func (p *placement) target(here project.Key) (there project.Key, found, gone boo
 	return there, found, false
 }
 
+// nameOf returns the name on the screen of the project with key here.
+func (p *placement) nameOf(here project.Key) string {
+	if here == (project.Key{}) {
+		return "Global"
+	}
+	return p.names[here]
+}
+
 // newPlacement returns a placement of the channels of cfg on the Core with the name
 // there, which plans nothing yet.
 func (c FactoryConfig) newPlacement(
@@ -255,7 +263,7 @@ func (p *placement) folderKeys(channels []copied) []group.Key {
 func (p *placement) place(c copied) {
 	there, found, gone := p.target(c.path.Project)
 	if gone {
-		p.take(p.names[c.path.Project], c.Key(), "The project for these channels is "+
+		p.take(p.nameOf(c.path.Project), c.Key(), "The project for these channels is "+
 			"gone on "+p.there+", or the user of the link cannot see it. Pick "+
 			"another project in the task.")
 		return
@@ -427,7 +435,7 @@ func (p *placement) plan() Plan {
 		if !found {
 			continue
 		}
-		planned := PlannedProject{Name: "Global"}
+		planned := PlannedProject{Name: p.nameOf(key)}
 		if key != (project.Key{}) {
 			planned.Project = &key
 		}

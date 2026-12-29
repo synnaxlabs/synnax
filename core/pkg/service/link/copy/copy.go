@@ -256,10 +256,14 @@ func (f *Factory) ConfigureTask(
 // Plan returns where the start of a task with cfg puts copies on the other Core. It
 // changes nothing. It returns an error that wraps link.ErrDown when the link is down,
 // query.ErrNotFound when it does not exist, and validate.ErrValidation when a task
-// cannot copy with cfg.
+// cannot copy with cfg. It does not tell when another task already copies to that Core,
+// which refuses the start.
 func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 	if err := cfg.Validate(); err != nil {
 		return Plan{}, err
+	}
+	if len(cfg.Sources) == 0 {
+		return Plan{}, errNoSources
 	}
 	var l link.Link
 	if err := f.cfg.Link.NewRetrieve().
@@ -287,8 +291,9 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 	}
 	unknown := p.here
 	if known, ok := f.progress.find(cluster); ok {
-		p.paired = known.pairs()
-		unknown = known.unknown(p.here)
+		if p.paired, unknown, err = known.next(ctx, cfg.Link, p.here); err != nil {
+			return Plan{}, err
+		}
 	}
 	if err = there.plan(ctx, p, copies, unknown); err != nil {
 		return Plan{}, err

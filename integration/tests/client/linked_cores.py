@@ -600,7 +600,7 @@ class LinkedCoresCopy(_LinkedCores):
         driver = self.b.racks.retrieve(name="Node 1 Embedded Driver")
         task = self.b.tasks.create(
             name="Copy to Core A",
-            type="link_copy",
+            type=copy.Task.TYPE,
             rack=driver.key,
             config=copy.Config(
                 link=self.b.links.retrieve(name="Core A").key,
@@ -627,7 +627,7 @@ class LinkedCoresCopy(_LinkedCores):
 
         def arrived() -> bool | None:
             try:
-                copied = self.a.read(sy.TimeRange.MAX, f"Core B.{PRESSURE}")
+                copied = self.a.read(sy.TimeRange.MAX, PRESSURE)
             except sy.NotFoundError:
                 return None
             values[:] = copied.to_numpy().tolist()

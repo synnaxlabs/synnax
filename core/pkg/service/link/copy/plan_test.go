@@ -152,32 +152,69 @@ var _ = Describe("Plan", func() {
 		Expect(here.copyOf(ctx, other, p01)).To(HaveField("Group", &folder))
 		stop()
 		Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return other.Project.NewWriter(tx).Rename(ctx, there, "Stand 3")
+			return other.Project.NewWriter(tx).Rename(ctx, there, "Engine 3")
 		})).To(Succeed())
 		added := here.channels(ctx, &tanks, "p_02")
 		here.store(ctx, added, 5)
 		here.reopen(ctx)
 		DeferCleanup(here.start(ctx, t))
 		here.arrive(ctx, other, added, 5)
-		Expect(pathOf(ctx, added[0])).To(Equal("Stand 3.Tanks.p_02"))
+		Expect(pathOf(ctx, added[0])).To(Equal("Engine 3.Tanks.p_02"))
 	})
 
 	It("Should use the projects that a person picked", func(ctx SpecContext) {
-		stand := newProject(ctx, other, "Stand 3")
+		picked := newProject(ctx, other, "Engine 3")
 		keys := append(here.channels(ctx, nil, "ambient"), p01)
 		here.store(ctx, keys[:1], 1, 2, 3)
 		cfg := wholeCore(line)
 		cfg.Projects = []linkcopy.ProjectPair{
-			{There: stand}, {Project: &engine, There: stand},
+			{There: picked}, {Project: &engine, There: picked},
 		}
 		Expect(here.factory.Plan(ctx, cfg)).To(HaveField("Projects", ConsistOf(
-			linkcopy.PlannedProject{There: &stand, Name: "Stand 3"},
-			linkcopy.PlannedProject{Project: &engine, There: &stand, Name: "Stand 3"},
+			linkcopy.PlannedProject{There: &picked, Name: "Engine 3"},
+			linkcopy.PlannedProject{Project: &engine, There: &picked, Name: "Engine 3"},
 		)))
 		DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", cfg)))
 		here.arrive(ctx, other, keys, 1, 2, 3)
-		Expect(pathOf(ctx, keys[0])).To(Equal("Stand 3.ambient"))
-		Expect(pathOf(ctx, p01)).To(Equal("Stand 3.Tanks.p_01"))
+		Expect(pathOf(ctx, keys[0])).To(Equal("Engine 3.ambient"))
+		Expect(pathOf(ctx, p01)).To(Equal("Engine 3.Tanks.p_01"))
+	})
+
+	It("Should name Global when the project picked for it is gone", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "ambient")
+		cfg := wholeCore(line)
+		cfg.Projects = []linkcopy.ProjectPair{{There: project.Key{7}}}
+		Expect(here.factory.Plan(ctx, cfg)).To(HaveField("Taken", ConsistOf(SatisfyAll(
+			HaveField("Path", "Global"),
+			HaveField("Channels", Equal(channel.Keys(keys))),
+			HaveField("Reason", ContainSubstring("Pick another project")),
+		))))
+	})
+
+	It("Should plan from nothing once a person deleted the progress", func(
+		ctx SpecContext,
+	) {
+		cfg := wholeCore(line)
+		first := MustSucceed(here.factory.Plan(ctx, cfg))
+		t := here.newTask(ctx, "Copy", cfg)
+		stop := here.start(ctx, t)
+		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+		stop()
+		held := MustSucceed(here.copyOf(ctx, other, p01))
+		deleteChannel(ctx, other, held.Key())
+		Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return other.Project.NewWriter(tx).Delete(ctx, *held.Project)
+		})).To(Succeed())
+		Expect(here.factory.Plan(ctx, cfg)).ToNot(Equal(first))
+		Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return here.Status.NewWriter(tx).Delete(ctx, progressKey(other))
+		})).To(Succeed())
+		Expect(here.factory.Plan(ctx, cfg)).To(Equal(first))
+		DeferCleanup(here.start(ctx, t))
+		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+		Expect(pathOf(ctx, p01)).To(Equal("Engine 1.2.Tanks.p_01"))
 	})
 
 	It("Should refuse a second pair of one project", func(ctx SpecContext) {
@@ -290,14 +327,14 @@ var _ = Describe("Plan", func() {
 			ctx SpecContext,
 		) {
 			newChannel(ctx, other, channel.Channel{
-				Name: "ambient", Project: new(newProject(ctx, other, "Stand 3")),
+				Name: "ambient", Project: new(newProject(ctx, other, "Engine 3")),
 			})
 			here.channels(ctx, nil, "ambient")
 			Expect(here.factory.Plan(ctx, wholeCore(line))).To(HaveField(
 				"Taken", ConsistOf(SatisfyAll(
 					HaveField("Path", "ambient"),
 					HaveField("Reason", ContainSubstring(
-						"The project Stand 3 has this name at its top, so Global "+
+						"The project Engine 3 has this name at its top, so Global "+
 							"cannot use it.",
 					)),
 				)),
@@ -506,6 +543,9 @@ var _ = Describe("Plan", func() {
 		}, link.ErrDown),
 		Entry("a link back to this Core", func(ctx context.Context) linkcopy.Config {
 			return wholeCore(here.LinkTo(ctx, here.Core, "Core A"))
+		}, validate.ErrValidation),
+		Entry("a config with no sources", func(context.Context) linkcopy.Config {
+			return linkcopy.Config{Link: line}
 		}, validate.ErrValidation),
 		Entry("a config that is not valid", func(context.Context) linkcopy.Config {
 			return linkcopy.Config{Link: line, Sources: []linkcopy.Source{{}}}
