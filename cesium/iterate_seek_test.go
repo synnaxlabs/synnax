@@ -123,7 +123,7 @@ var _ = Describe("Seeks of an iterator", func() {
 		}
 		store(ctx, db, index, 20, 24, data)
 		cfg := cesium.IteratorConfig{
-			Channels: []cesium.ChannelKey{data},
+			Channels: []cesium.ChannelKey{index, data},
 			Bounds:   bounds,
 		}
 		if state == readAll {
@@ -141,15 +141,23 @@ var _ = Describe("Seeks of an iterator", func() {
 		Expect(seek(iter, ctx, at)).To(Equal(found))
 		Expect(move(iter, ctx, span)).To(Equal(len(want) > 0))
 		Expect(iter.Error()).To(Succeed())
-		Expect(int64s(iter.Value(), data)).To(HaveExactElements(want))
-		if writes == 1 {
-			var stretches int
-			for i, value := range want {
-				if i == 0 || value != want[i-1]+1 {
-					stretches++
-				}
+		var stamps []telem.TimeStamp
+		for _, held := range iter.Value().Get(index).Series {
+			stamps = append(stamps, held.Unmarshal[telem.TimeStamp]()...)
+		}
+		wantStamps := make([]telem.TimeStamp, len(want))
+		var stretches int
+		for i, value := range want {
+			wantStamps[i] = telem.TimeStamp(value) * s
+			if i == 0 || value != want[i-1]+1 {
+				stretches++
 			}
+		}
+		Expect(int64s(iter.Value(), data)).To(HaveExactElements(want))
+		Expect(stamps).To(HaveExactElements(wantStamps))
+		if writes == 1 {
 			Expect(iter.Value().Get(data).Series).To(HaveLen(stretches))
+			Expect(iter.Value().Get(index).Series).To(HaveLen(stretches))
 		}
 	}, entries)
 
@@ -303,13 +311,14 @@ var _ = Describe("Empty iterator bounds", func() {
 		Entry("SeekLast on inverted bounds", 17*s, (*cesium.Iterator).SeekLast),
 	)
 
-	entries := make([]TableEntry, 0, 32)
+	entries := make([]TableEntry, 0, 40)
 	for _, b := range []struct {
 		name string
 		tr   telem.TimeRange
 	}{
 		{"inverted bounds", (5 * s).Range(s)},
 		{"equal bounds", s.Range(s)},
+		{"equal bounds where two segments touch", (3 * s).Range(3 * s)},
 		{"equal bounds inside a segment", (1500 * telem.MillisecondTS).Range(
 			1500 * telem.MillisecondTS,
 		)},
@@ -346,8 +355,8 @@ var _ = Describe("Empty iterator bounds", func() {
 			Start:    s,
 			Types:    testutil.Types(withIndex(index, data, telem.Float64T)...),
 		}))
-		for _, first := range []telem.TimeStamp{1, 5} {
-			if first == 5 && !linked {
+		for _, first := range []telem.TimeStamp{1, 3, 6} {
+			if first > 1 && !linked {
 				Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 			}
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -371,10 +380,10 @@ var _ = Describe("Empty iterator bounds", func() {
 		))
 		i.SetBounds(bounds)
 		check(ctx, i, span)
-		i.SetBounds((5 * s).Range(6 * s))
+		i.SetBounds((6 * s).Range(7 * s))
 		Expect(i.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(i.Value().Get(data).Series).To(ConsistOf(
-			MatchSeriesDataV[float64](5),
+			MatchSeriesDataV[float64](6),
 		))
 	}, entries)
 })
