@@ -1149,6 +1149,15 @@ func (p *Plugin) buildMapElementConversion(
 			BackwardHasError:  true,
 		}
 	}
+	if e, ok := p.opaqueElemConversion(valArg, data); ok {
+		return &mapValueConversionData{
+			GoMapType:         fmt.Sprintf("map[%s]%s", keyType, e.goType),
+			PBMapType:         fmt.Sprintf("map[%s]%s", keyType, e.pbType),
+			ForwardValueExpr:  e.forward,
+			BackwardValueExpr: e.backward,
+			ForwardHasError:   e.forwardHasError,
+		}
+	}
 	if resolution.IsPrimitive(valArg.Name) {
 		return p.primitiveMapElementConversion(keyType, valArg.Name, data)
 	}
@@ -2315,6 +2324,10 @@ func (p *Plugin) elementArrayConversion(
 		f, b := d.arrayConversion(goField, pbField, data)
 		return f, b, d.hasError, d.hasError
 	}
+	if e, ok := p.opaqueElemConversion(elemType, data); ok {
+		f, b := e.arrayConversion(goField, pbField, data)
+		return f, b, e.forwardHasError, false
+	}
 	if dealiased {
 		if f, b, converted := p.namedArrayConversion(
 			elem,
@@ -2357,6 +2370,77 @@ func (p *Plugin) elementArrayConversion(
 	}
 
 	return goField, pbField, false, false
+}
+
+// opaqueElem holds the conversion of one element v of a list or a map whose elements
+// proto holds as a Struct or as bytes.
+type opaqueElem struct {
+	goType, pbType    string
+	forward, backward string
+	// forwardHasError is true when forward returns (T, error).
+	forwardHasError bool
+}
+
+// opaqueElemConversion returns the conversion of an element of type ref when ref is
+// any, or a distinct type over record, bytes, or any. It returns false for any other
+// type.
+func (p *Plugin) opaqueElemConversion(
+	ref resolution.TypeRef,
+	data *templateData,
+) (opaqueElem, bool) {
+	base := key.ResolvePrimitive(ref, data.table)
+	if base != "record" && base != "bytes" && base != "any" {
+		return opaqueElem{}, false
+	}
+	e := opaqueElem{goType: "any", pbType: "[]byte"}
+	resolved, _, ok := resolution.Dealias(ref, data.table)
+	_, distinct := resolved.Form.(resolution.DistinctForm)
+	if ok && distinct {
+		if e.goType, ok = p.qualifiedDistinctGoName(resolved, data); !ok {
+			return opaqueElem{}, false
+		}
+	} else if base != "any" {
+		return opaqueElem{}, false
+	}
+	if base == "record" {
+		e.pbType = "*structpb.Struct"
+	}
+	e.forward, e.backward, e.forwardHasError, _ = p.generatePrimitiveConversion(
+		base,
+		"v",
+		"v",
+		data,
+	)
+	if base == "any" {
+		// The field form declares its own v, which would shadow the element.
+		e.backward = "func() (a any) { _ = json.Unmarshal(v, &a); return a }()"
+	}
+	if distinct {
+		e.backward = e.goType + "(" + e.backward + ")"
+	}
+	return e, true
+}
+
+// arrayConversion returns the element by element conversion of an array of e.
+func (e opaqueElem) arrayConversion(
+	goField, pbField string,
+	data *templateData,
+) (forward, backward string) {
+	data.AddExternal("github.com/samber/lo")
+	backward = fmt.Sprintf(
+		"lo.Map(%s, func(v %s, _ int) %s { return %s })",
+		pbField, e.pbType, e.goType, e.backward,
+	)
+	if e.forwardHasError {
+		return fmt.Sprintf(
+			"lo.MapErr(%s, func(v %s, _ int) (%s, error) { return %s })",
+			goField, e.goType, e.pbType, e.forward,
+		), backward
+	}
+	return fmt.Sprintf(
+		"lo.Map(%s, func(v %s, _ int) %s { return %s })",
+		goField, e.goType, e.pbType, e.forward,
+	), backward
 }
 
 // uuidArrayConversion returns the conversion of an array of UUID elements, and false

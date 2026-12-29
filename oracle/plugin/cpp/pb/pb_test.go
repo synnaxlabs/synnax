@@ -1227,6 +1227,72 @@ var _ = Describe("C++ PB Plugin", func() {
 		})
 
 		DescribeTable(
+			"Should convert each element that proto holds as a Struct or as bytes",
+			func(field string, expected ...string) {
+				resp := MustGenerate(`
+					@cpp output "client/cpp/thing"
+					@pb output "core/pkg/service/thing/pb"
+
+					Doc record
+					Blob bytes
+					Val any
+
+					Thing struct {
+						`+field+`
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").
+					ToContain(expected...).
+					ToNotContain("pb.add_items(item)", "cpp.items.push_back(item)",
+						"(*pb.mutable_items())[k] = v;", "cpp.items[k] = v;")
+			},
+			Entry("an array of records", "items record[]",
+				`#include "x/cpp/json/struct.h"`,
+				"auto [v, err] = x::json::to_struct(item);",
+				"*pb.add_items() = v;",
+				"auto [v, err] = x::json::from_struct(item);",
+				"cpp.items.push_back(v);",
+			),
+			Entry("an array of a distinct record", "items Doc[]",
+				"auto [v, err] = x::json::to_struct(item);",
+				"*pb.add_items() = v;",
+				"cpp.items.push_back(v);",
+			),
+			Entry("an optional array of a distinct record", "items Doc[]?",
+				"*wrapper->add_values() = v;",
+				"cpp.items->push_back(v);",
+			),
+			Entry("an array of any", "items any[]",
+				"pb.add_items(item.dump());",
+				"cpp.items.push_back(x::json::json::parse(item, nullptr, false));",
+			),
+			Entry("an array of a distinct any", "items Val[]",
+				"pb.add_items(item.dump());",
+				"cpp.items.push_back(x::json::json::parse(item, nullptr, false));",
+			),
+			Entry("a map value of a distinct record", "items map<string, Doc>",
+				"auto [pb_v, err] = x::json::to_struct(v);",
+				"auto [cpp_v, err] = x::json::from_struct(v);",
+			),
+			Entry("a map value of any", "items map<string, any>",
+				"(*pb.mutable_items())[k] = v.dump()",
+				"cpp.items[k] = x::json::json::parse(v, nullptr, false);",
+			),
+			Entry("a map value of a distinct any", "items map<string, Val>",
+				"(*pb.mutable_items())[k] = v.dump()",
+				"cpp.items[k] = x::json::json::parse(v, nullptr, false);",
+			),
+			Entry("a map value of bytes", "items map<string, bytes>",
+				"(*pb.mutable_items())[k].assign(v.begin(), v.end())",
+				"cpp.items[k].assign(v.begin(), v.end());",
+			),
+			Entry("a map value of a distinct bytes", "items map<string, Blob>",
+				"(*pb.mutable_items())[k].assign(v.begin(), v.end())",
+				"cpp.items[k].assign(v.begin(), v.end());",
+			),
+		)
+
+		DescribeTable(
 			"Should convert a container of a distinct type over a struct as the struct",
 			func(field string, expected ...string) {
 				resp := MustGenerate(`
