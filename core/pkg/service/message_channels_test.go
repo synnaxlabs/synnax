@@ -522,7 +522,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		}
 		tag := mqtt.SparkplugReadEntry{
 			Key:   "tag",
-			Group: "plant", EdgeNode: "edge", Tag: "flow", DataType: telem.Int32T,
+			Group: "plant", EdgeNode: "edge", Tag: "flow", DataType: new(telem.Int32T),
 		}
 		var stored mqtt.ReadConfig
 		create(ctx, mqtt.ReadTaskType, mqtt.ReadConfig{
@@ -540,6 +540,33 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		Expect(ch.Name).To(Equal("Site_plant_edge_flow"))
 		Expect(ch.DataType).To(Equal(telem.Int32T))
 	})
+
+	DescribeTable(
+		"Should give a Sparkplug tag on an integer channel the type that its "+
+			"entry names, in place",
+		func(ctx SpecContext, named *telem.DataType, expected telem.DataType) {
+			held := channel.Channel{
+				Name: channeltestutil.UniqueChannelName(), DataType: telem.Int16T,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Create(ctx, &held)
+			})).To(Succeed())
+			tag := mqtt.SparkplugReadEntry{
+				Key: "tag", Group: "plant", EdgeNode: "edge", Tag: "flow",
+				Channel: held.Key(), DataType: named,
+			}
+			var stored mqtt.ReadConfig
+			create(ctx, mqtt.ReadTaskType, mqtt.ReadConfig{
+				Device: new(site.Key), Entries: []mqtt.ReadEntry{{Variant: tag}},
+			}, &stored)
+			Expect(stored.Entries[0].Variant).To(Equal(tag))
+			held.DataType = expected
+			Expect(retrieve(ctx, held.Key())).To(Equal(held))
+		},
+		Entry("a decimal", new(telem.Float64T), telem.Float64T),
+		Entry("an integer", new(telem.Int32T), telem.Int16T),
+		Entry("no type, which keeps the channel", nil, telem.Int16T),
+	)
 
 	It("Should make the command channels of an MQTT topic and of a tag", func(
 		ctx SpecContext,

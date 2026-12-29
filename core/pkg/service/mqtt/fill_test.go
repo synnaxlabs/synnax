@@ -249,6 +249,26 @@ var _ = Describe("The channels that a legacy device stores", func() {
 			Expect(got[0].Variant).To(HaveField("Channel", speed.Key()))
 		})
 
+		DescribeTable(
+			"Should clear the type of a tag that names a float on another channel",
+			func(ctx SpecContext, held, named telem.DataType, expected *telem.DataType) {
+				ch := createChannels(ctx, held)[0].Key()
+				got := fill(ctx, map[string]any{}, mqtt.SparkplugReadEntry{
+					Group: "g", EdgeNode: "n", Tag: "Pressure/In",
+					Channel: ch, DataType: &named,
+				})
+				Expect(got[0].Variant).To(SatisfyAll(
+					HaveField("Channel", ch), HaveField("DataType", expected),
+				))
+			},
+			Entry("an integer channel", telem.Int16T, telem.Float64T, nil),
+			Entry("a text channel", telem.StringT, telem.Float64T, nil),
+			Entry("but not a float channel",
+				telem.Float32T, telem.Float64T, new(telem.Float64T)),
+			Entry("but not the type of an integer",
+				telem.Int16T, telem.Int32T, new(telem.Int32T)),
+		)
+
 		It("Should fill the task of a device that does not move", func(
 			ctx SpecContext,
 		) {

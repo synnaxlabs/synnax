@@ -198,6 +198,7 @@ func (t Tag) Slots(
 	if t.Scale != nil {
 		s = s.Scaled()
 	}
+	s = s.Decimals()
 	if t.Raw == nil {
 		return []config.Slot{s}
 	}

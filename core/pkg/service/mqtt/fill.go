@@ -172,6 +172,19 @@ func (s *Service) fillTasks(ctx context.Context, tx gorp.Tx, f channelFiller) er
 	}); err != nil {
 		return err
 	}
+	held := make(set.Set[channel.Key])
+	for _, c := range reads {
+		held.Add(heldByTags(c.Entries).Slice()...)
+	}
+	types, err := config.ChannelTypes(ctx, tx, s.cfg.Channel, held)
+	if err != nil {
+		return err
+	}
+	if err = storeEdited(ctx, tx, reads, func(c *ReadConfig) bool {
+		return clearTypes(c, types)
+	}); err != nil {
+		return err
+	}
 	writes, err := retrieveAll[*WriteConfig](ctx, tx)
 	if err != nil {
 		return err
@@ -184,6 +197,26 @@ func (s *Service) fillTasks(ctx context.Context, tx gorp.Tx, f channelFiller) er
 		return err
 	}
 	return storeEdited(ctx, tx, edges, f.fillEdge)
+}
+
+// clearTypes takes the data type off each Sparkplug B entry of c that names a float and
+// holds a channel of another type, of those in types, and returns whether there is one.
+// v0.62 stored float64 for an entry that named no type, and never used it.
+func clearTypes(c *ReadConfig, types map[channel.Key]telem.DataType) bool {
+	cleared := false
+	for i, e := range c.Entries {
+		tag, ok := e.Variant.(SparkplugReadEntry)
+		if !ok || !slices.Contains(config.FloatTypes(), lo.FromPtr(tag.DataType)) {
+			continue
+		}
+		held, exists := types[tag.Channel]
+		if !exists || slices.Contains(config.FloatTypes(), held) {
+			continue
+		}
+		tag.DataType = nil
+		c.Entries[i].Variant, cleared = tag, true
+	}
+	return cleared
 }
 
 // storeEdited stores each of cfgs for which edit returns true.

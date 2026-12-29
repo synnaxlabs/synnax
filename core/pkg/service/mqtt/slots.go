@@ -10,6 +10,7 @@
 package mqtt
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -59,6 +61,10 @@ func (s *Service) readSlots(
 	if err != nil {
 		return nil, err
 	}
+	held, err := config.ChannelTypes(ctx, snap, s.cfg.Channel, heldByTags(cfg.Entries))
+	if err != nil {
+		return nil, err
+	}
 	var slots []config.Slot
 	for i, e := range cfg.Entries {
 		switch entry := e.Variant.(type) {
@@ -77,8 +83,11 @@ func (s *Service) readSlots(
 		case SparkplugReadEntry:
 			slots = append(slots, tagOf(i, entry).Slots(
 				config.Slot{
-					Name:     tagName(b.Name, entry),
-					DataType: entry.DataType,
+					Name:         tagName(b.Name, entry),
+					NamePosition: []string{"entries", strconv.Itoa(i), "name"},
+					DataType: cmp.Or(
+						lo.FromPtr(entry.DataType), held[entry.Channel], telem.Float64T,
+					),
 					Entry:    "tag " + entry.Tag,
 					Disabled: entry.Disabled,
 				},
@@ -121,6 +130,17 @@ func (s *Service) writeSlots(
 		}
 	}
 	return slots, nil
+}
+
+// heldByTags returns the channels that the Sparkplug B entries of entries hold.
+func heldByTags(entries []ReadEntry) set.Set[channel.Key] {
+	held := make(set.Set[channel.Key])
+	for _, e := range entries {
+		if tag, ok := e.Variant.(SparkplugReadEntry); ok {
+			held.Add(tag.Channel)
+		}
+	}
+	return held
 }
 
 // commandSlot returns the slot of the command channel of t, the target at i of a config
@@ -181,9 +201,11 @@ func tagCommandSlot(
 	return config.Slot{
 		Path:     []string{list, key, "command", "channel"},
 		Position: []string{list, strconv.Itoa(i), "command"},
-		DataType: dataType,
-		Accepts:  tagTypes(t),
-		Virtual:  dataType.IsVariable(),
+		// Only a command that is to create its channel stores a name.
+		NamePosition: []string{list, strconv.Itoa(i), "command", "name"},
+		DataType:     dataType,
+		Accepts:      tagTypes(t),
+		Virtual:      dataType.IsVariable(),
 		Set: func(ch channel.Key) ([]string, any) {
 			return []string{list, key, "command"}, command(ch)
 		},
