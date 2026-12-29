@@ -221,14 +221,19 @@ func store(
 	Expect(write(ctx, db, stamps[0], fr, chs...)).To(Succeed())
 }
 
-// int64s returns the samples of key in fr.
-func int64s(fr cesium.Frame, key cesium.ChannelKey) []int64 {
+// valuesIn returns the samples of key in fr.
+func valuesIn[T telem.Sample](fr cesium.Frame, key cesium.ChannelKey) []T {
 	series := fr.Get(key)
-	out := make([]int64, 0, series.Len())
+	out := make([]T, 0, series.Len())
 	for _, s := range series.Series {
-		out = append(out, s.Unmarshal[int64]()...)
+		out = append(out, s.Unmarshal[T]()...)
 	}
 	return out
+}
+
+// int64s returns the int64 samples or the stamps of key in fr.
+func int64s(fr cesium.Frame, key cesium.ChannelKey) []int64 {
+	return valuesIn[int64](fr, key)
 }
 
 // wholeSeconds returns the stamps of the index key in fr, in seconds.
@@ -276,12 +281,7 @@ func readValues[T telem.Sample](
 	key cesium.ChannelKey,
 ) []T {
 	GinkgoHelper()
-	series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
-	values := make([]T, 0, len(series))
-	for _, s := range series {
-		values = append(values, s.Unmarshal[T]()...)
-	}
-	return values
+	return valuesIn[T](MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)), key)
 }
 
 // segments returns the paths of the segment files of key in fs.

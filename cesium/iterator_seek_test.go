@@ -36,12 +36,14 @@ var _ = Describe("Seeks of an iterator", func() {
 		step   func(*cesium.Iterator, context.Context, telem.TimeSpan) bool
 	)
 
-	// The states of an iterator before a seek. The first, 0, has read nothing.
+	// The states of an iterator before a seek.
 	const (
-		// readAll is after a read of all the data.
-		readAll = iota + 1
-		// onFirst is after a SeekFirst in the bounds.
-		onFirst
+		// fresh has made no call.
+		fresh = iota
+		// afterRead read all the data, and then got the bounds.
+		afterRead
+		// afterSeek made a SeekFirst in the bounds.
+		afterSeek
 	)
 	var entries []TableEntry
 	// add adds an entry for each state of the iterator, and for a first stretch of one
@@ -56,7 +58,9 @@ var _ = Describe("Seeks of an iterator", func() {
 		span telem.TimeSpan,
 		want ...int64,
 	) {
-		for state, before := range []string{"fresh", "after a read", "after a seek"} {
+		for state, before := range []string{
+			fresh: "fresh", afterRead: "after a read", afterSeek: "after a seek",
+		} {
 			for _, writes := range []int{1, 2} {
 				entries = append(entries, Entry(
 					fmt.Sprintf("%s, %s, %d writes", name, before, writes),
@@ -128,16 +132,16 @@ var _ = Describe("Seeks of an iterator", func() {
 			Channels: []cesium.ChannelKey{index, data},
 			Bounds:   bounds,
 		}
-		if state == readAll {
+		if state == afterRead {
 			cfg.Bounds = telem.TimeRangeMax
 		}
 		iter := MustOpen(db.OpenIterator(cfg))
 		switch state {
-		case readAll:
+		case afterRead:
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
 			Expect(iter.Next(ctx, wholeSpan)).To(BeTrue())
 			iter.SetBounds(bounds)
-		case onFirst:
+		case afterSeek:
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		}
 		Expect(seek(iter, ctx, at)).To(Equal(found))
@@ -145,13 +149,14 @@ var _ = Describe("Seeks of an iterator", func() {
 		Expect(iter.Error()).To(Succeed())
 		Expect(int64s(iter.Value(), data)).To(HaveExactElements(want))
 		Expect(wholeSeconds(iter.Value(), index)).To(HaveExactElements(want))
-		var stretches int
-		for i, value := range want {
-			if i == 0 || value != want[i-1]+1 {
-				stretches++
-			}
-		}
+		// Each write gives a series, so only one write gives a series for each stretch.
 		if writes == 1 {
+			var stretches int
+			for i, value := range want {
+				if i == 0 || value != want[i-1]+1 {
+					stretches++
+				}
+			}
 			Expect(iter.Value().Get(data).Series).To(HaveLen(stretches))
 			Expect(iter.Value().Get(index).Series).To(HaveLen(stretches))
 		}
