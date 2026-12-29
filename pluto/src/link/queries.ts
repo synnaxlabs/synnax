@@ -43,6 +43,15 @@ export const useList = ({
     },
   );
 
+/** Reads a link with its status, and follows both. */
+export const { useResult } = Flux.createRetrieve<link.RetrieveSingleParams, link.Link>({
+  name: RESOURCE_NAME,
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) => await client.links.retrieve(query),
+  onChange: ({ client, query }, handler) => client.links.watch(query).onChange(handler),
+  getCached: ({ client, query }) => client.links.watch(query).getCached(),
+});
+
 export const { useUpdate: useRename } = Flux.createUpdate<record.KeyedNamed<link.Key>>({
   name: RESOURCE_NAME,
   verbs: verbs.RENAME,

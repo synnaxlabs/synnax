@@ -9,10 +9,16 @@
 
 export {
   type Branch,
+  branchesOf,
+  build,
   keysIn,
   keysOf,
+  type Leaf,
   leavesOf,
   nameChoices,
+  narrow,
+  projectIDs,
+  searchIn,
 } from "@/platform/channel/choices";
 export { Chooser, useChoices, useSizes } from "@/platform/channel/Chooser";
 export * from "@/platform/channel/ChooserField";
