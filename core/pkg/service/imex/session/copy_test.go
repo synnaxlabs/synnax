@@ -1272,12 +1272,14 @@ var _ = Describe("Copier", func() {
 		)
 
 		It("Should name each wrong file", func(ctx SpecContext) {
-			files[plot] = "{"
+			files[plot] = files[root+"project.json"]
 			files[root+"panels/operations.json"] = "{"
-			Expect(copierOf(c).ReadProject(ctx, files)).Error().To(SatisfyAll(
-				MatchError(ContainSubstring(plot)),
-				MatchError(ContainSubstring("panels/operations.json")),
-			))
+			Expect(copierOf(c).ReadProject(ctx, files)).Error().To(
+				WithTransform(overWire, SatisfyAll(
+					MatchError(ContainSubstring(plot+": type: no importer registered")),
+					MatchError(ContainSubstring(root+"panels/operations.json: ")),
+				)),
+			)
 		})
 	})
 })

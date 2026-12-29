@@ -1981,6 +1981,41 @@ var _ = Describe("Applier", func() {
 			))
 		})
 
+		It("Should send a client the file of each wrong link", func(ctx SpecContext) {
+			names := []string{"spare", "stock"}
+			entries := make([]log.ChannelEntry, len(names))
+			for i, name := range names {
+				ch := c.createChannel(ctx, name, telem.Float32T, feed, &p.Key, nil)
+				entries[i] = defaults.Fill(log.ChannelEntry{Channel: ch.Key()})
+			}
+			logs := []log.Log{
+				defaults.Fill(log.Log{
+					Name: "Events", Project: &p.Key, Channels: entries,
+				}),
+				defaults.Fill(log.Log{
+					Name: "Faults", Project: &p.Key, Channels: entries[:1],
+				}),
+			}
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Log.NewWriter(tx).CreateMany(ctx, &logs)
+			})
+			unit := applied(ctx, p)
+			for _, name := range names {
+				remove(unit.Files, file, name)
+			}
+			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(
+				WithTransform(overWire, SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(standFolder+"/logs/events.json: "+
+						`channels.0.channel: no channel is at "feed.spare"`)),
+					MatchError(ContainSubstring(standFolder+"/logs/events.json: "+
+						`channels.1.channel: no channel is at "feed.stock"`)),
+					MatchError(ContainSubstring(standFolder+"/logs/faults.json: "+
+						`channels.0.channel: no channel is at "feed.spare"`)),
+				)),
+			)
+		})
+
 		It("Should refuse a graph Arc that reads a channel whose entry is gone", func(
 			ctx SpecContext,
 		) {
