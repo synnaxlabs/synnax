@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/internal/segment"
@@ -42,6 +44,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -5354,6 +5357,63 @@ var _ = Describe("Repair", func() {
 		_, values := read(ctx)
 		Expect(values).To(HaveLen(100))
 		Expect(values[0]).To(Equal(int64(8610)))
+	})
+
+	Describe("The channel file of a key whose index lost every segment", func() {
+		var disk *fstestutil.Interceptor
+		// Only the channel file, which the conversion writes, still names the index of
+		// data after this.
+		BeforeEach(func(ctx SpecContext) {
+			Expect(oldlayout.Write(fs,
+				oldlayout.Key{Channel: oldlayout.Channel{
+					Name:     "time",
+					DataType: telem.TimestampT,
+					Key:      idx,
+					Index:    idx,
+					IsIndex:  true,
+					Version:  3,
+				}},
+				oldlayout.Key{Channel: oldlayout.Channel{
+					Name:     "data",
+					DataType: telem.Int64T,
+					Key:      data,
+					Index:    idx,
+					Version:  3,
+				}},
+			)).To(Succeed())
+			session(ctx, func(db *cesium.DB) {
+				commitEach(ctx, db, []cesium.ChannelKey{idx}, stretch(10, 9000))
+				commitEach(
+					ctx,
+					db,
+					[]cesium.ChannelKey{data},
+					stretch(10, 8600),
+					stretch(8610, 100),
+				)
+			})
+			breakCommits(0, 1)
+			Expect(fs.Remove(segmentPath(idx, segmentIDs(idx)[0]))).To(Succeed())
+			disk = fstestutil.Intercept(fs)
+			fs = disk
+		})
+
+		It("Should be read again when its first read is wrong", func(ctx SpecContext) {
+			file := at("/"+names.Channel, fstestutil.OpRead, fstestutil.OpReadAt)
+			flipReads(disk, file, 0xFF)
+			// The repair knows the clock of the segment, but finds none of its stamps.
+			Expect(MustSucceed(repair(ctx, yes)).Unrecovered).To(ConsistOf(SatisfyAll(
+				HaveField("Key", data),
+				HaveField("Reason", "the repair places none of its samples"),
+			)))
+		})
+
+		It("Should fail the repair when it cannot be opened", func(ctx SpecContext) {
+			disk.Add(
+				at("/"+names.Channel, fstestutil.OpOpen),
+				func(*fstestutil.Call, func() error) error { return syscall.EIO },
+			)
+			Expect(repair(ctx, yes)).Error().To(MatchError(syscall.EIO))
+		})
 	})
 
 	It("Should write nothing when confirm refuses or the context ends", func(

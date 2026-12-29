@@ -540,6 +540,15 @@ var _ = Describe("Check pass that cuts a clock beside other changes", func() {
 		Entry("in a part", true),
 	)
 
+	It("Should check a segment of one sample whose record lies in a part", func(
+		ctx SpecContext,
+	) {
+		p, disk := holdKeys(ctx, true, []int64{10}, [2]int{0, 1})
+		p.release()
+		p.rounds(1)
+		Expect(checkFiles(disk, 1, 2)).To(HaveEach(1))
+	})
+
 	It("Should cut a key whose records all lie in a part with the clock that falls",
 		func(ctx SpecContext) {
 			p, disk := holdKeys(ctx, true, fell, [2]int{0, 5})
