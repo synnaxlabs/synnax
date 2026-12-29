@@ -4769,6 +4769,15 @@ func lowerSequenceVars(
 		if decl == nil || stepVariable(ctx, item) != nil {
 			continue
 		}
+		if _, nodes, isStruct, ok := lowerStructVariable(
+			ctx.Child(decl), kg, shell,
+		); isStruct {
+			if !ok {
+				return nil, false
+			}
+			inits = append(inits, nodes...)
+			continue
+		}
 		e, ok := lowerVarDecl(ctx.Child(decl), kg, shell)
 		if !ok {
 			return nil, false
@@ -4932,6 +4941,11 @@ func lowerStageItem(
 ) (ir.Members, []ir.Node, []ir.Edge, bool) {
 	var members ir.Members
 	if decl := item.VariableDeclaration(); decl != nil {
+		if _, nodes, isStruct, ok := lowerStructVariable(
+			ctx.Child(decl), kg, shell,
+		); isStruct {
+			return nil, nodes, nil, ok
+		}
 		e, ok := lowerVarDecl(ctx.Child(decl), kg, shell)
 		if !ok || e.init == nil {
 			return nil, nil, nil, ok

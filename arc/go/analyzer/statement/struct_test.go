@@ -158,19 +158,53 @@ tank_a.pt > tank_a.limit -> out`)
 		))
 	})
 
-	DescribeTable("Should give one error for a struct variable below the top level",
-		func(ctx SpecContext, use string) {
-			diags := analyze(
-				ctx,
-				"func f() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n    "+
-					use+"\n}",
-			).Diagnostics
-			Expect(diags.Errors()).To(HaveLen(1), diags.String())
-			Expect(diags.String()).To(ContainSubstring("valid only at the top level"))
+	DescribeTable("Should declare the fields in the scope of the variable",
+		func(ctx SpecContext, source string) {
+			aCtx := analyze(ctx, source)
+			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Scope.FindChild("x")).To(BeNil())
+			Expect(aCtx.Scope.FindChild("x.limit")).To(BeNil())
 		},
-		Entry("a write to a value field", "x.limit = 500"),
-		Entry("a read of a value field", "y := x.limit"),
-		Entry("a read of a chan field", "y := x.pt"),
+		Entry(
+			"a function",
+			"func f() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"    y := x.limit\n}",
+		),
+		Entry(
+			"a stage",
+			"stage s() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"    x.limit -> x.pt\n}",
+		),
+		Entry(
+			"a sequence",
+			"sequence s() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"    x.limit -> x.pt\n}",
+		),
+	)
+
+	DescribeTable("Should give one error for a new value of a field in",
+		func(ctx SpecContext, source string) {
+			diags := analyze(ctx, source).Diagnostics
+			Expect(diags.Errors()).To(HaveLen(1), diags.String())
+			Expect(diags.String()).To(ContainSubstring(
+				"cannot assign to 'x.limit': a value field can only be read",
+			))
+		},
+		Entry(
+			"a function",
+			"func f() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"    x.limit = 500\n}",
+		),
+		Entry(
+			"an assignment in a stage",
+			"stage s() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"    x.limit = 500\n}",
+		),
+		Entry(
+			"a flow in a stage",
+			"stage s() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"    500 -> x.limit\n}",
+		),
 	)
 
 	DescribeTable("Should reject",
@@ -199,14 +233,14 @@ tank_a.pt > tank_a.limit -> out`)
 			"type mismatch",
 		),
 		Entry(
-			"a struct variable in a function",
-			`func f() { x := tank{log = a_log, pt = a_pt, limit = 300} }`,
-			"struct variable 'x' is valid only at the top level",
+			"a value that is no constant in a function",
+			`func f() { x := tank{log = a_log, pt = a_pt, limit = 2 * 150} }`,
+			"the value of field 'limit' of struct 'tank' must be a constant",
 		),
 		Entry(
-			"a struct variable in a stage",
-			`stage s { x := tank{log = a_log, pt = a_pt, limit = 300} }`,
-			"struct variable 'x' is valid only at the top level",
+			"a value that is no constant in a stage",
+			`stage s() { x := tank{log = a_log, pt = a_pt, limit = 2 * 150} }`,
+			"the value of field 'limit' of struct 'tank' must be a constant",
 		),
 		Entry(
 			"a type on a struct variable",
@@ -216,17 +250,17 @@ tank_a.pt > tank_a.limit -> out`)
 		Entry(
 			"a struct value in a stateful variable",
 			`func f() { x $= tank{log = a_log, pt = a_pt, limit = 300} }`,
-			"a struct value is valid only as the whole value of a top-level variable",
+			"a struct value is valid only as the whole value of a ':=' variable",
 		),
 		Entry(
 			"a struct value as a return value",
 			`func f() f32 { return tank{log = a_log, pt = a_pt, limit = 300} }`,
-			"a struct value is valid only as the whole value of a top-level variable",
+			"a struct value is valid only as the whole value of a ':=' variable",
 		),
 		Entry(
 			"a struct value with an operator",
 			`x := tank{log = a_log, pt = a_pt, limit = 300} + 1`,
-			"a struct value is valid only as the whole value of a top-level variable "+
+			"a struct value is valid only as the whole value of a ':=' variable "+
 				"or as an argument for a struct parameter",
 		),
 		Entry(

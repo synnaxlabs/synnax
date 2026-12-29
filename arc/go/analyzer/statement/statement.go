@@ -77,6 +77,7 @@ func AnalyzeVariableDeclaration(
 	ctx context.Context[parser.IVariableDeclarationContext],
 ) {
 	if declareStruct(ctx) {
+		reportShadowers(ctx)
 		return
 	}
 	switch {
@@ -1919,11 +1920,6 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		return
 	}
 
-	// The declaration of a struct variable below the top level has the error.
-	if varScope.IsField() && varScope.Kind == symbol.KindVariable &&
-		varScope.Parent != varScope.Root() {
-		return
-	}
 	if target.Tail != "" && varScope.Kind != symbol.KindChannel &&
 		(!varScope.IsField() || varScope.Root() != ctx.Scope.Root()) {
 		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
@@ -1931,13 +1927,7 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		))
 		return
 	}
-	if varScope.IsField() && varScope.Type.Kind != types.KindChan {
-		if ctx.RejectTopLevel(varScope, name) {
-			return
-		}
-		ctx.Diagnostics.Add(codes.StructValue.Atf(
-			ctx.AST, "cannot assign to '%s': a value field can only be read", name,
-		))
+	if ctx.RejectValueField(varScope, name) {
 		return
 	}
 
