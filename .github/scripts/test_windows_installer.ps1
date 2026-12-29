@@ -395,9 +395,9 @@ Test-Check "A new Core encrypts connections, and serves only this computer" {
         "https://localhost:$port/api/v1/connectivity/check" | Out-Null
     Assert ($LASTEXITCODE -eq 0) `
         "the CA in the state does not prove the Core: curl exited with $LASTEXITCODE"
-    $route = Get-NetRoute -DestinationPrefix "0.0.0.0/0" | Select-Object -First 1
-    $address = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex `
-        -AddressFamily IPv4 | Select-Object -First 1).IPAddress
+    # The address that Windows uses to reach the internet. This sends nothing.
+    $address = (Find-NetRoute -RemoteIPAddress "1.1.1.1" `
+        -ErrorAction SilentlyContinue | Select-Object -First 1).IPAddress
     Assert ([bool]$address) "this computer has no network"
     curl.exe --silent --insecure --max-time 5 "https://${address}:$port" | Out-Null
     Assert ($LASTEXITCODE -ne 0) "the Core answers other computers at $address"
