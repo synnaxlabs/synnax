@@ -30,12 +30,6 @@ export const MINUTE_MS = 60_000;
 export const HOUR_MS = 60 * MINUTE_MS;
 export const DAY_MS = 24 * HOUR_MS;
 
-/** The local wall clock at an instant. */
-export const localWall = (ts: TimeStamp): Wall => {
-  const date = ts.date();
-  return date.getTime() - date.getTimezoneOffset() * MINUTE_MS;
-};
-
 // Date reads a repeated time as the first one and moves a skipped time forward.
 const localInstant = (wall: Wall): TimeStamp => {
   const w = new Date(wall);
@@ -103,8 +97,9 @@ export const instantOf = (wall: Wall, zone?: Zone): TimeStamp => {
 
 /** The clock of `zone`, or the local clock, at an instant. */
 export const wallOf = (ts: TimeStamp, zone?: Zone): Wall => {
-  if (zone == null) return localWall(ts);
-  const ms = ts.date().getTime();
+  const date = ts.date();
+  const ms = date.getTime();
+  if (zone == null) return ms - date.getTimezoneOffset() * MINUTE_MS;
   return ms + (typeof zone === "number" ? zone : offsetAt(formatOf(zone), ms));
 };
 
@@ -163,6 +158,6 @@ export const dayAt = (year: number, month: number, day: number): Span | null => 
 export const startOfClockUnit = (now: TimeStamp, unit: TimeSpan): TimeStamp => {
   const ms = now.date().getTime();
   const size = Number(unit.milliseconds);
-  const wall = localWall(now);
+  const wall = wallOf(now);
   return new TimeStamp(new Date(ms - (((wall % size) + size) % size)));
 };
