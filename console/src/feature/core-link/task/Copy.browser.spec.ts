@@ -14,7 +14,7 @@ import {
   newStoredChannel,
   testCoreAddress,
 } from "@synnaxlabs/client/testutil";
-import { TimeSpan } from "@synnaxlabs/x";
+import { TimeSpan, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import {
@@ -329,11 +329,11 @@ describe("Copy form", () => {
 
     it("should no longer call a project new once a start made it", async () => {
       const here = await client.projects.create({ name: uniqueName("Engine tests") });
-      const there = await client.projects.create({ name: here.name });
+      const there = uuid.create();
       let isMade = false;
       answerPlan(() => ({
         projects: [
-          { project: here.key, name: here.name, there: isMade ? there.key : undefined },
+          { project: here.key, name: here.name, there: isMade ? there : undefined },
         ],
       }));
       const { key } = await createTask(WHOLE);
@@ -341,10 +341,11 @@ describe("Copy form", () => {
       await screen.findByText(`${here.name} (new)`);
       isMade = true;
       await report(key, TimeStamp.now(), TimeStamp.ZERO, [
-        { project: here.key, there: there.key },
+        { project: here.key, there },
       ]);
       await waitFor(() => expect(screen.queryByText(`${here.name} (new)`)).toBeNull());
-      screen.getByText(here.name);
+      // The label of the select and its value.
+      expect(screen.getAllByText(here.name)).toHaveLength(2);
     });
   });
 

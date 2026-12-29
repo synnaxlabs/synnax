@@ -123,9 +123,12 @@ describe("Sources.Field", () => {
     const { channels } = await createFixture();
     await renderField([EVERYTHING]);
     const names = channels.map(({ name }) => name);
-    fireEvent.paste(await screen.findByPlaceholderText("Search channels..."), {
-      clipboardData: { getData: () => [...names, "no_such_channel"].join("\n") },
-    });
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text", [...names, "no_such_channel"].join("\n"));
+    fireEvent(
+      await screen.findByPlaceholderText("Search channels..."),
+      new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+    );
     await screen.findByText("Not found: no_such_channel");
     for (const name of names) await findChoice(name);
   });

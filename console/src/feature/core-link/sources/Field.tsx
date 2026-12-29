@@ -31,7 +31,7 @@ import {
   Synnax,
 } from "@synnaxlabs/pluto";
 import { type deep, destructor, search } from "@synnaxlabs/x";
-import { type MouseEvent, type ReactElement, useState } from "react";
+import { type MouseEvent, type ReactElement, useRef, useState } from "react";
 
 import {
   type Choice,
@@ -103,12 +103,20 @@ const ChoiceSelect = ({
   preview,
 }: ChoiceSelectProps): ReactElement => {
   const [visible, setVisible] = useState(false);
+  // A pick closes the select, which blurs the number: the pick wins over a typed one.
+  const picked = useRef(false);
+  const handleVisibleChange = (next: boolean): void => {
+    if (next) picked.current = false;
+    setVisible(next);
+  };
   const value = !isOwn && holder != null ? FOLLOW : String(choice);
   const handleChange = (next: string): void => {
+    picked.current = true;
     if (next === FOLLOW) onChange(null);
     else onChange(next === EXCLUDED ? next : Number(next));
   };
   const handleNumber = (every: number): void => {
+    if (picked.current) return;
     onChange(every);
     setVisible(false);
   };
@@ -126,7 +134,7 @@ const ChoiceSelect = ({
       variant="floating"
       preview={preview}
       visible={visible}
-      onVisibleChange={setVisible}
+      onVisibleChange={handleVisibleChange}
       className={CSS.cls(
         CSS.BE(B, "choice"),
         value === FOLLOW && CSS.BEM(B, "choice", "followed"),
