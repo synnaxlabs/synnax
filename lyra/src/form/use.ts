@@ -97,16 +97,15 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
   };
 
   const settle = (changes: Change[], prevHasTouched: boolean) => {
-    let valid: boolean;
     try {
-      valid = ref.current.validate();
+      ref.current.validate();
     } catch (_) {
       return handleError(async () => {
-        const asyncValid = await ref.current.validateAsync();
-        finish(changes, prevHasTouched, asyncValid);
+        await ref.current.validateAsync();
+        finish(changes, prevHasTouched, ref.current.valid);
       }, "Failed to validate form");
     }
-    finish(changes, prevHasTouched, valid);
+    finish(changes, prevHasTouched, ref.current.valid);
   };
   const settleRef = useSyncedRef(settle);
 

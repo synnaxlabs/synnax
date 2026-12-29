@@ -195,6 +195,56 @@ describe("Form", () => {
         expect(onChange.mock.calls[0][0].valid).toBe(false);
       });
 
+      it("should report a write as invalid when an untouched field fails", () => {
+        const onChange = vi.fn();
+        const { result } = renderHook(() =>
+          Form.use({
+            values: { ...deep.copy(initialFormValues), name: "" },
+            schema: basicFormSchema,
+            onChange,
+          }),
+        );
+        result.current.set(path.age, 43);
+        expect(onChange).toHaveBeenCalledWith(
+          expect.objectContaining({ path: "age", valid: false }),
+        );
+        expect(result.current.get(path.name).status.variant).not.toBe("error");
+      });
+
+      it("should report a write back to an invalid initial value as invalid", () => {
+        const onChange = vi.fn();
+        const { result } = renderHook(() =>
+          Form.use({
+            values: { ...deep.copy(initialFormValues), name: "" },
+            schema: basicFormSchema,
+            onChange,
+          }),
+        );
+        result.current.set(path.name, "Jane");
+        result.current.set(path.name, "");
+        expect(onChange).toHaveBeenLastCalledWith(
+          expect.objectContaining({ path: "name", valid: false }),
+        );
+      });
+
+      it("should report an invalid write that does not mark touched as invalid", () => {
+        const onChange = vi.fn();
+        const { result } = renderBasicForm({ onChange });
+        result.current.set(path.name, "", { markTouched: false });
+        expect(onChange).toHaveBeenCalledWith(
+          expect.objectContaining({ path: "name", valid: false }),
+        );
+      });
+
+      it("should report a write that only raises a warning as valid", () => {
+        const onChange = vi.fn();
+        const { result } = renderBasicForm({ onChange });
+        result.current.set(path.name, "Billy Bob");
+        expect(onChange).toHaveBeenCalledWith(
+          expect.objectContaining({ path: "name", valid: true }),
+        );
+      });
+
       it("should report each write of an invalid batch as invalid", () => {
         const onChange = vi.fn();
         const { result } = renderBasicForm({ onChange });
