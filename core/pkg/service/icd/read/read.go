@@ -48,6 +48,9 @@ type Read struct {
 	// Framed is true when the task splits a byte stream into messages with the framing
 	// of the ICD, so an edit to the framing changes the hash.
 	Framed bool
+	// VirtualShared is whether several fields can write to one virtual channel, which
+	// then streams the values of each. Raw readings never share a channel.
+	VirtualShared bool
 }
 
 // Tag is a tag, at a path of a task config, whose values one channel takes with no ICD.
@@ -374,6 +377,8 @@ type Checker struct {
 	scaler       *scale.Scaler
 	// written holds the name of the field or tag that writes to each channel.
 	written map[channel.Key]string
+	// virtualShared is VirtualShared of the read that is checked.
+	virtualShared bool
 }
 
 // Read checks each message of rd against its ICD and the channels of its bindings, and
@@ -381,6 +386,7 @@ type Checker struct {
 // validation error that keep, when not nil, does not go on past, at the path of its
 // problem, such as two messages of different formats.
 func (c Checker) Read(rd Read, keep func(error) bool) error {
+	c.virtualShared = rd.VirtualShared
 	ic, ok := c.icds[rd.ICD]
 	if !ok {
 		return nil
@@ -692,10 +698,12 @@ func (c Checker) claimBinding(
 	path []string,
 	keep func(error) bool,
 ) error {
-	if _, ok := c.channels[b.Channel]; ok {
+	if ch, ok := c.channels[b.Channel]; ok {
 		err := c.claim(b.Channel, writer, slices.Concat(path, []string{"channel"}))
-		if err = pass(keep, err); err != nil {
-			return err
+		if shared := ch.Virtual && c.virtualShared; !shared {
+			if err = pass(keep, err); err != nil {
+				return err
+			}
 		}
 	}
 	if b.Raw == nil {

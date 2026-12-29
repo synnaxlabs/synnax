@@ -563,6 +563,27 @@ var _ = Describe("Read", func() {
 				))
 			})
 
+			DescribeTable(
+				"Should let only fields share a virtual channel, and only when "+
+					"the read allows it",
+				func(ctx SpecContext, shared bool, expected OmegaMatcher, bs ...icd.ReadBinding) {
+					rd := readAt(0, plant.Key, readOf(status, bs...))
+					rd.VirtualShared = shared
+					Expect(check(ctx, rd)).To(expected)
+				},
+				Entry("two fields", true, Succeed(),
+					bind(temp, liveKey), scaled(bind(ticks, liveKey))),
+				Entry("two fields of a read that does not share", false,
+					MatchError(ContainSubstring("both use channel live")),
+					bind(temp, liveKey), scaled(bind(ticks, liveKey))),
+				Entry("two fields on a stored channel", true,
+					MatchError(ContainSubstring("both use channel value")),
+					bind(temp, valueKey), bind(ticks, valueKey)),
+				Entry("a field and its raw readings", true,
+					MatchError(ContainSubstring("both use channel live")),
+					saving(scaled(bind(temp, liveKey)), liveKey)),
+			)
+
 			It("Should name a field that reads into one channel twice", func(
 				ctx SpecContext,
 			) {

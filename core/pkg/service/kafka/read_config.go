@@ -209,5 +209,7 @@ func readOf(t, i int, topic string, rec ReadRecord) read.Read {
 		Name:     strings.Join(names, ": "),
 		ICD:      rec.ICD,
 		Messages: rec.Messages,
+		// The values of several records can stream to one virtual channel.
+		VirtualShared: true,
 	}
 }

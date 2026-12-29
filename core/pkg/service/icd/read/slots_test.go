@@ -172,10 +172,9 @@ var _ = Describe("Resolver.Slots", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icdSvc.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
-			slots := MustSucceed(resolver.Slots(ctx, db, []read.SlotRead{{
-				Read:          readAt(0, ic.Key, readOf(status, bind(temp, key))),
-				VirtualShared: shared,
-			}}))
+			rd := readAt(0, ic.Key, readOf(status, bind(temp, key)))
+			rd.VirtualShared = shared
+			slots := MustSucceed(resolver.Slots(ctx, db, []read.SlotRead{{Read: rd}}))
 			Expect(slots).To(HaveLen(1))
 			Expect(slots[0].Exclusive).To(Equal(exclusive))
 		},

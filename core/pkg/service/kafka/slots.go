@@ -65,11 +65,10 @@ func (s *Service) readSlots(
 		ctx, snap, lo.FlatMap(cfg.Topics, func(topic ReadTopic, t int) []read.SlotRead {
 			return lo.Map(topic.Records, func(rec ReadRecord, i int) read.SlotRead {
 				return read.SlotRead{
-					Read:          readOf(t, i, topic.Name, rec),
-					Keys:          []string{"topics", topic.Key, "records", rec.Key},
-					Prefix:        prefix(topic.Name, rec.RecordKey),
-					Disabled:      rec.Disabled,
-					VirtualShared: true,
+					Read:     readOf(t, i, topic.Name, rec),
+					Keys:     []string{"topics", topic.Key, "records", rec.Key},
+					Prefix:   prefix(topic.Name, rec.RecordKey),
+					Disabled: rec.Disabled,
 				}
 			})
 		}),

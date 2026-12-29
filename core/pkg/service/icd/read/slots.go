@@ -36,9 +36,6 @@ type SlotRead struct {
 	Prefix string
 	// Disabled is whether the task skips the read.
 	Disabled bool
-	// VirtualShared is whether the task may write several fields to one virtual
-	// channel.
-	VirtualShared bool
 }
 
 // Slots returns the slot of each binding of reads, and after it the slot of its raw
