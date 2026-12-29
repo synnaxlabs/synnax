@@ -844,7 +844,7 @@ describe("LinePlot break hits", () => {
     expect(p.plot.pick({ x: seamX(p), y: y.label })).toBeNull();
     p.setPlot({ openBreaks: [gap] });
     p.render();
-    const props = { hold: false, breaksHidden: false, viewport: box.DECIMAL };
+    const props = { ...p.plot.state, viewport: box.DECIMAL };
     const coordinates = p.xAxis("x1").coordinates({ ...props, openBreaks: [gap] });
     const r = p.region();
     const x = box.left(r) + coordinates.mark(coordinates.gaps[0]) * box.width(r);
@@ -929,6 +929,7 @@ describe("LinePlot trace spans", () => {
     plot: box.construct(0, 0, 1000, 500),
     container: box.construct(0, 0, 1000, 500),
     viewport: box.DECIMAL,
+    resets: 0,
     hold: false,
     breaksHidden: true,
     openBreaks: [],

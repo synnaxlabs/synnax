@@ -24,6 +24,8 @@ import {
   renderLinePlot,
   STUB_REGISTRY,
 } from "@/feature/lineplot/testutil";
+import { Session } from "@/session";
+import { documentIn } from "@/session/window/testutil";
 import { getBySelector } from "@/testutil";
 
 await LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type].Content.preload();
@@ -142,5 +144,23 @@ describe("LinePlot context menu", () => {
     await openRangeMenu();
     expect(await screen.findByText("Set T0...")).toBeDefined();
     expect(screen.queryByText("Reset T0")).toBeNull();
+  });
+});
+
+describe("LinePlot view", () => {
+  it("should store the box of a zoom across the current home view", async () => {
+    const home = box.construct(-2, 0, 0.5, 1);
+    const { key, result, store } = await renderLinePlot(ContentInPointer, {
+      additionalRegistry: createStubRegistry({ homeViewport: home }),
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    const mask = getBySelector(result.container, ".pluto-viewport-mask__container");
+    const { x, y } = box.center(box.construct(mask));
+    fireEvent.wheel(mask, { deltaY: -100, clientX: x, clientY: y });
+    await waitFor(() =>
+      expect(
+        documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key)?.viewport,
+      ).toMatchObject({ pan: box.bottomLeft(home), zoom: box.dims(home) }),
+    );
   });
 });

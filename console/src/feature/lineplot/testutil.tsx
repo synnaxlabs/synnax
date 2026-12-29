@@ -13,7 +13,7 @@ import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { LinePlot, Panel } from "@synnaxlabs/pluto";
 import { aether, lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
-import { type bounds, id, TimeStamp } from "@synnaxlabs/x";
+import { type bounds, type box, id, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
@@ -56,12 +56,53 @@ const leafStub = (type: string): aether.ComponentConstructor =>
     override schema = stubStateZ;
   };
 
+/** What the stubbed workers of a plot answer in place of a drawn canvas. */
+export interface WorkerAnswers {
+  /** The values of x1 that the plot reads for each span of the home view. */
+  x1Bounds?: bounds.Bounds;
+  /** The box that the plot gives for each viewport to store. */
+  homeViewport?: box.Box;
+  /** The range that the strip of x1 reads as under the pointer. */
+  hoveredRange?: Omit<LinePlot.Range.MenuProps, "zoomed" | "onZoom">;
+}
+
+const plotMethodsZ = {
+  getXBounds: pLineplot.linePlotMethodsZ.getXBounds,
+  getHomeViewport: pLineplot.linePlotMethodsZ.getHomeViewport,
+};
+
+// linePlotStub stubs the worker of a plot. With no homeViewport, the home view never
+// moves.
+const linePlotStub = ({
+  x1Bounds,
+  homeViewport,
+}: WorkerAnswers = {}): aether.ComponentConstructor =>
+  class
+    extends aether.Composite<
+      typeof stubStateZ,
+      {},
+      aether.Component,
+      typeof plotMethodsZ
+    >
+    implements aether.HandlersFromSchema<typeof plotMethodsZ>
+  {
+    static readonly TYPE = "LinePlot";
+    override schema = stubStateZ;
+    override methods = plotMethodsZ;
+    getXBounds(): Record<string, bounds.Bounds> {
+      return x1Bounds == null ? {} : { x1: x1Bounds };
+    }
+    getHomeViewport(viewport: box.Box): box.Box {
+      return homeViewport ?? viewport;
+    }
+  };
+
 /**
  * Stubs the Aether workers of a plot, which draw on a canvas that a spec has no GPU
  * for, so the whole plot renders.
  */
 export const STUB_REGISTRY: aether.ComponentRegistry = {
-  LinePlot: compositeStub("LinePlot"),
+  LinePlot: linePlotStub(),
   XAxis: compositeStub("XAxis"),
   YAxis: compositeStub("YAxis"),
   line: leafStub("line"),
@@ -72,42 +113,17 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   ...POINTER_REGISTRY,
 };
 
-const xBoundsMethodsZ = { getXBounds: pLineplot.linePlotMethodsZ.getXBounds };
-
-/** What the stubbed workers of a plot answer in place of a drawn canvas. */
-export interface WorkerAnswers {
-  /** The values of x1 that the plot reads for each span of the home view. */
-  x1Bounds?: bounds.Bounds;
-  /** The range that the strip of x1 reads as under the pointer. */
-  hoveredRange?: Omit<LinePlot.Range.MenuProps, "zoomed" | "onZoom">;
-}
-
 /**
  * Stubs the Aether workers of a plot as STUB_REGISTRY does, with workers that give
  * answers. A spec has no canvas to lay out the axes or to hit test the pointer, so a
  * menu that reads the time of a selection, or the range under the pointer, reads these.
  */
 export const createStubRegistry = ({
-  x1Bounds,
   hoveredRange,
+  ...plot
 }: WorkerAnswers): aether.ComponentRegistry => ({
   ...STUB_REGISTRY,
-  LinePlot: class
-    extends aether.Composite<
-      typeof stubStateZ,
-      {},
-      aether.Component,
-      typeof xBoundsMethodsZ
-    >
-    implements aether.HandlersFromSchema<typeof xBoundsMethodsZ>
-  {
-    static readonly TYPE = "LinePlot";
-    override schema = stubStateZ;
-    override methods = xBoundsMethodsZ;
-    getXBounds(): Record<string, bounds.Bounds> {
-      return x1Bounds == null ? {} : { x1: x1Bounds };
-    }
-  },
+  LinePlot: linePlotStub(plot),
   "range-provider": class extends aether.Leaf<typeof stubStateZ> {
     static readonly TYPE = "range-provider";
     override schema = stubStateZ;
