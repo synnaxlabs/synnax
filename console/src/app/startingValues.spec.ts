@@ -55,6 +55,10 @@ import { createProject, createProjectHarness } from "@/platform/testutil";
 const isBlank = (value: unknown): boolean =>
   value == null || value === "" || value === 0 || value === false;
 
+/** Whether value is a plain object, not an instance of a class such as TimeSpan. */
+const isRecord = (value: unknown): boolean =>
+  narrow.isObject(value) && Object.getPrototypeOf(value) === Object.prototype;
+
 /**
  * Lists the paths where values set something that the schema does not: a value other
  * than the default, or a value that is not blank where the schema has no default. Skips
@@ -72,12 +76,10 @@ const differences = (
     const field = zod.getFieldSchema(schema, at, { values, optional: true });
     if (field == null || zod.unwrap(field) instanceof z.ZodLiteral) return [];
     const { data } = field.safeParse(undefined);
-    if (data !== undefined && deep.equal(data, value)) return [];
-    const nested =
-      narrow.isObject(value) || (Array.isArray(value) && data === undefined);
-    const below = nested ? differences(schema, values, at, value) : [];
-    if (below.length > 0) return below;
-    return data === undefined && (nested || isBlank(value)) ? [] : [at.join(".")];
+    if (data !== undefined) return deep.equal(data, value) ? [] : [at.join(".")];
+    if (Array.isArray(value) || isRecord(value))
+      return differences(schema, values, at, value);
+    return isBlank(value) ? [] : [at.join(".")];
   });
 
 interface Case {
