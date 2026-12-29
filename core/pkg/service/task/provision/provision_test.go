@@ -364,6 +364,16 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannel(ctx, key).DataType).To(Equal(telem.Float32T))
 		})
 
+		It("Should keep the data type of the channel of a digital input", func(
+			ctx SpecContext,
+		) {
+			key := createChannel(ctx, channel.Channel{DataType: telem.Int16T}).Key()
+			t := readTask(dev, digital("a", "DIO4", entry{"channel": key}))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(keyAt(t, "a", "channel")).To(Equal(key))
+			Expect(retrieveChannel(ctx, key).DataType).To(Equal(telem.Int16T))
+		})
+
 		It("Should keep the data type of a channel that holds numbers", func(
 			ctx SpecContext,
 		) {
@@ -477,7 +487,7 @@ var _ = Describe("Service", func() {
 					MatchError(ContainSubstring("config.channels.1.channel")),
 					MatchError(ContainSubstring(
 						"AIN0 and AIN2 both use channel "+ch.Name+
-							". Give each its own channel, then deploy the task",
+							". Give each its own channel, or switch one off, then deploy the task",
 					)),
 				))
 			})
@@ -710,7 +720,7 @@ var _ = Describe("Service", func() {
 			Expect(slots[1].Path).
 				To(Equal([]string{"config", "channels", "a", "raw", "channel"}))
 			Expect(slots[0].DataTypes).ToNot(ContainElement(telem.Uint8T))
-			Expect(slots[2].DataTypes).To(Equal([]telem.DataType{telem.Uint8T}))
+			Expect(slots[2].DataTypes).To(ContainElements(telem.Uint8T, telem.Float32T))
 			names := []string{slots[0].Name, slots[1].Name, slots[2].Name}
 			Expect(names).
 				To(Equal([]string{id + "_AIN0_2", id + "_AIN0_2_raw", id + "_DIO4"}))
@@ -724,6 +734,28 @@ var _ = Describe("Service", func() {
 			for _, s := range MustSucceed(plan(ctx, after)) {
 				Expect(s.Name).To(BeEmpty())
 			}
+		})
+
+		It("Should give the slots of a task that its deploy refuses", func(
+			ctx SpecContext,
+		) {
+			id := newIdentifier()
+			key := createChannel(ctx, channel.Channel{}).Key()
+			t := readTask(
+				createDevice(ctx, id),
+				analog("a", "AIN0", entry{"channel": key}),
+				analog("b", "AIN2", entry{"channel": key}),
+				analog("c", "AIN4"),
+			)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return tasks.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			slots := MustSucceed(plan(ctx, t))
+			Expect(slots).To(HaveLen(3))
+			Expect(slots[0].DataTypes).To(ContainElement(telem.Float32T))
+			Expect(slots[1].DataTypes).To(ContainElement(telem.Float32T))
+			Expect(slots[2].Name).To(Equal(id + "_AIN4"))
+			Expect(apply(ctx, t.Key)).Error().To(MatchError(validate.ErrValidation))
 		})
 	})
 })

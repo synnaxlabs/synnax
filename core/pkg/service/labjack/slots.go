@@ -12,6 +12,7 @@ package labjack
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
@@ -24,7 +25,7 @@ import (
 )
 
 var (
-	digitalTypes = []telem.DataType{telem.Uint8T}
+	digitalTypes = append(slices.Clone(analogTypes), telem.Uint8T)
 	// A uint8 channel comes from a port that was digital, so an analog port changes it.
 	analogTypes = []telem.DataType{
 		telem.Float32T, telem.Float64T,

@@ -17,6 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
@@ -84,10 +85,17 @@ func (s *Service) plan(
 	if err != nil {
 		return nil, err
 	}
-	if err = checkShared(slots, stored); err != nil {
+	folderProject, err := task.ChannelProject(ctx, snap, t)
+	if err != nil {
 		return nil, err
 	}
-	p := planner{svc: s, task: t, stored: stored, promised: make(set.Set[string])}
+	p := planner{
+		svc:           s,
+		task:          t,
+		folderProject: folderProject,
+		stored:        stored,
+		promised:      make(set.Set[string]),
+	}
 	steps := make([]step, 0, len(slots))
 	for _, slot := range slots {
 		st := step{slot: slot}
@@ -129,16 +137,13 @@ func (s *Service) channels(
 	}), nil
 }
 
-// checkShared returns a path error on both slots when two enabled slots that are
-// Exclusive hold one channel of stored.
-func checkShared(
-	slots []config.Slot,
-	stored map[channel.Key]channel.Channel,
-) error {
-	first := make(map[channel.Key]config.Slot, len(slots))
-	for _, s := range slots {
-		ch, ok := stored[s.Channel]
-		if !ok || s.Disabled || !s.Exclusive {
+// checkShared returns a path error on both slots when two enabled slots of steps that
+// are Exclusive keep one channel.
+func checkShared(steps []step) error {
+	first := make(map[channel.Key]config.Slot, len(steps))
+	for _, st := range steps {
+		s := st.slot
+		if st.change == changeCreate || s.Channel == 0 || s.Disabled || !s.Exclusive {
 			continue
 		}
 		other, ok := first[s.Channel]
@@ -148,11 +153,11 @@ func checkShared(
 		}
 		err := errors.Wrapf(
 			validate.ErrValidation,
-			"%s and %s both use channel %s. Give each its own channel, then deploy the "+
-				"task",
+			"%s and %s both use channel %s. Give each its own channel, or switch one "+
+				"off, then deploy the task",
 			other.Entry,
 			s.Entry,
-			ch.Name,
+			st.channel.Name,
 		)
 		return errors.Join(slotError(err, other), slotError(err, s))
 	}
@@ -163,6 +168,8 @@ func checkShared(
 type planner struct {
 	svc  *Service
 	task task.Task
+	// folderProject is the project of the channel folder of task.
+	folderProject *project.Key
 	// stored holds the channels that the slots hold.
 	stored map[channel.Key]channel.Channel
 	// promised holds the names that earlier slots take.
@@ -196,8 +203,8 @@ func (p planner) settle(
 	if st.slot.RawOf {
 		input := earlier[len(earlier)-1].channel
 		st.channel.Group, st.channel.Project = input.Group, input.Project
-	} else if err := p.place(ctx, snap, &st.channel); err != nil {
-		return err
+	} else {
+		st.channel.Group, st.channel.Project = p.task.ChannelGroup, p.folderProject
 	}
 	name, err := p.svc.cfg.Channel.FreeName(
 		ctx,
@@ -214,21 +221,6 @@ func (p planner) settle(
 	}
 	st.channel.Name = name
 	p.promised.Add(name)
-	return nil
-}
-
-// place puts ch in the channel folder of the task and in the project of that folder. It
-// returns a path error on the folder when the folder is of another project.
-func (p planner) place(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	ch *channel.Channel,
-) error {
-	owner, err := task.ChannelProject(ctx, snap, p.task)
-	if err != nil {
-		return err
-	}
-	ch.Group, ch.Project = p.task.ChannelGroup, owner
 	return nil
 }
 

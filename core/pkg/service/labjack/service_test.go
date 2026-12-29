@@ -319,7 +319,9 @@ var _ = Describe("Service", func() {
 				ContainElements(telem.Float32T, telem.Int16T),
 				Not(ContainElement(telem.Uint8T)),
 			))
-			found[0].Accepts = nil
+			Expect(found[2].Accepts).
+				To(ContainElements(telem.Uint8T, telem.Float32T, telem.Int16T))
+			found[0].Accepts, found[2].Accepts = nil, nil
 			Expect(found).To(Equal([]config.Slot{
 				{
 					Name:      "stand_AIN0",
@@ -340,7 +342,6 @@ var _ = Describe("Service", func() {
 					Name:      "valve",
 					Entry:     "DIO4",
 					DataType:  telem.Uint8T,
-					Accepts:   []telem.DataType{telem.Uint8T},
 					Path:      []string{"channels", "b", "channel"},
 					Position:  []string{"channels", "1", "channel"},
 					Channel:   ch,
