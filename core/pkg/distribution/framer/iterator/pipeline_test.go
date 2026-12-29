@@ -139,31 +139,61 @@ var _ = Describe("Pipeline", func() {
 				})
 			})
 
-		It("Should return a false ack with the error of emit", func() {
-			p := open(func(
+		// openEndless flows a StreamIterator that answers a request with data until its
+		// context ends, and then returns stopped, or the context error when it is nil.
+		openEndless := func(stopped error) *iterator.Pipeline {
+			GinkgoHelper()
+			return open(func(
 				ctx context.Context,
 				in confluence.Outlet[iterator.Request],
 				out confluence.Inlet[iterator.Response],
 			) error {
 				Eventually(in.Outlet()).Should(Receive())
-				Eventually(out.Inlet()).Should(BeSent(iterator.Response{
-					Variant: iterator.ResponseVariantData,
-				}))
-				Eventually(ctx.Done()).Should(BeClosed())
-				return nil
+				for {
+					if err := signal.SendUnderContext(
+						ctx,
+						out.Inlet(),
+						iterator.Response{Variant: iterator.ResponseVariantData},
+					); err != nil {
+						return errors.Combine(stopped, err)
+					}
+				}
 			})
+		}
+
+		It("Should stop a stream that still sends when emit fails", func() {
+			p := openEndless(nil)
 			errEmit := errors.New("emit failed")
+			fail := func(iterator.Response) error { return errEmit }
+			onlyEmit := SatisfyAll(
+				MatchError(errEmit),
+				Not(MatchError(ContainSubstring("canceled"))),
+			)
 			expectReturns(func() {
-				ack := p.ExecFunc(
-					iterator.Request{},
-					func(iterator.Response) error { return errEmit },
-				)
-				Expect(ack.Ack).To(BeFalse())
-				Expect(ack.Error).To(MatchError(errEmit))
-				p.Shutdown()
-				Expect(p.Close()).To(Succeed())
+				for range 2 {
+					ack := p.ExecFunc(iterator.Request{}, fail)
+					Expect(ack.Ack).To(BeFalse())
+					Expect(ack.Error).To(onlyEmit)
+				}
+				Expect(p.Close()).To(onlyEmit)
 			})
 		})
+
+		DescribeTable("A panic of emit", func(stopped error, closes OmegaMatcher) {
+			p := openEndless(stopped)
+			expectReturns(func() {
+				Expect(func() {
+					p.ExecFunc(
+						iterator.Request{},
+						func(iterator.Response) error { panic("emit broke") },
+					)
+				}).To(PanicWith("emit broke"))
+				Expect(p.Close()).To(closes)
+			})
+		},
+			Entry("Should stop a stream that still sends", nil, Succeed()),
+			Entry("Should keep an error of the stream", errRead, MatchError(errRead)),
+		)
 	})
 
 	It("Should return the error of an exit before the request is read", func() {

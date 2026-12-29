@@ -46,8 +46,8 @@ func (p *Pipeline) Exec(req Request, value *[]Response) Response {
 }
 
 // ExecFunc runs as Exec does, but gives each data response of req to emit as it
-// arrives. When emit returns an error, ExecFunc returns a false ack with that error,
-// and the caller must close the Pipeline.
+// arrives. An error or a panic of emit stops the StreamIterator. After an error,
+// ExecFunc and every later call return a false ack with it, and Close returns it.
 func (p *Pipeline) ExecFunc(req Request, emit func(Response) error) Response {
 	if p.closed {
 		return failedAck(ErrClosed)
@@ -55,6 +55,23 @@ func (p *Pipeline) ExecFunc(req Request, emit func(Response) error) Response {
 	if p.stopped {
 		return failedAck(p.stopErr)
 	}
+	var (
+		acked   bool
+		emitErr error
+	)
+	defer func() {
+		if acked || p.stopped {
+			return
+		}
+		// The StreamIterator can still wait to send a response, so only a cancel ends
+		// it. That cancel is not an error of the read.
+		p.Shutdown()
+		err := p.stop()
+		if errors.Is(err, context.Canceled) {
+			err = nil
+		}
+		p.stopErr = errors.Combine(emitErr, err)
+	}()
 	requests := p.Requests.Inlet()
 	for {
 		select {
@@ -71,10 +88,11 @@ func (p *Pipeline) ExecFunc(req Request, emit func(Response) error) Response {
 				return failedAck(p.stopErr)
 			}
 			if res.Variant == ResponseVariantAck {
+				acked = true
 				return res
 			}
-			if err := emit(res); err != nil {
-				return failedAck(err)
+			if emitErr = emit(res); emitErr != nil {
+				return failedAck(emitErr)
 			}
 		}
 	}
