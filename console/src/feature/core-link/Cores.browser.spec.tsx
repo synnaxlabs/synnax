@@ -33,7 +33,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { CoreLink } from "@/feature/core-link";
 import { Task } from "@/feature/task";
@@ -118,6 +118,11 @@ const rename = async (name: string, id: string, next: string): Promise<void> => 
 };
 
 describe("CoreLink.Cores", () => {
+  beforeAll(async () => {
+    // A Core with no name holds no link.
+    await client.core.rename("Core B");
+  });
+
   afterEach(async () => {
     // Unmount first, or the table would watch the deletions below.
     cleanup();
