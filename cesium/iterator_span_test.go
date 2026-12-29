@@ -483,6 +483,10 @@ var _ = Describe("Spans of an iterator", func() {
 				)
 			}
 		}
+		// The read holds data at its Close.
+		Expect(probed.SeekFirst(ctx)).To(BeTrue())
+		Expect(probed.Next(ctx, ten)).To(BeTrue())
+		Expect(probed.Valid()).To(BeTrue())
 		Expect(probed.Close()).To(Succeed())
 		Expect(probed.Valid()).To(BeFalse())
 		Expect(probed.Error()).To(MatchError(cesium.ErrIteratorClosed))
