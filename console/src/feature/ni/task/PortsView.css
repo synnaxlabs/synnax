@@ -17,7 +17,7 @@
     padding: 2rem 3rem 3rem;
     overflow-y: auto;
 
-    > * + *:not(.console-ni-ports__add) {
+    > :where(:not(:first-child)):not(.console-ni-ports__add) {
         padding-top: 2.5rem;
         border-top: var(--pluto-border);
     }

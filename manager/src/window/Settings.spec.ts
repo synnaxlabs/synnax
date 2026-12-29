@@ -309,7 +309,7 @@ describe("Settings", () => {
       const disk = {
         telemetry: Size.gigabytes(400),
         free: Size.megabytes(900),
-        total: Size.gigabytes(500),
+        size: Size.gigabytes(500),
         reserve: Size.gigabytes(1),
       };
       const { change } = openSettings(idle({ state: { disk, diskFull: true } }));
