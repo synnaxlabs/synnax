@@ -40,9 +40,10 @@ const arcRules = Object.values(arcTokens).flatMap((token) =>
 );
 
 /**
- * Astro's css-variables theme, extended with the Arc colors of the Console. Every Arc
- * scope ends in `.arc`, so the added rules outrank the generic ones and reach no other
- * language. `light-dark()` needs `color-scheme` on the root element.
+ * Astro's css-variables theme, extended with the Arc colors of the Console. Arc scopes
+ * end in `.arc`, so the added rules outrank the generic ones and reach no other
+ * language, except `constant.numeric`, which colors the numbers of every language.
+ * `light-dark()` needs `color-scheme` on the root element.
  */
 export const theme = createCssVariablesTheme({ variablePrefix: "--astro-code-" });
 theme.tokenColors = [...(theme.tokenColors ?? []), ...arcRules];
