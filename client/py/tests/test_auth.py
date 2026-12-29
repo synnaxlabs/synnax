@@ -429,7 +429,7 @@ class TestAuthRenewal:
         )
         lock = _LoginLock(auth._login_lock, waiting.set)
         monkeypatch.setattr(auth, "_login_lock", lock)
-        thread = threading.Thread(target=auth.passwords.set, args=("new",))
+        thread = threading.Thread(target=auth.passwords.set, args=("the-new-password",))
         thread.start()
         assert started.wait(5)
         auth.log_out()
@@ -487,9 +487,9 @@ class TestSessions:
         already ended.
         """
         user_name = str(uuid4())
-        create_user(fresh_client, user_name, "seldon", empty_role.key)
-        ending = log_in(user_name, "seldon")
-        other = log_in(user_name, "seldon")
+        create_user(fresh_client, user_name, "synnax-password", empty_role.key)
+        ending = log_in(user_name, "synnax-password")
+        other = log_in(user_name, "synnax-password")
         assert ending.auth.session is not None
         assert other.auth.session is not None
         other.auth.sessions.delete(ending.auth.session.key)
@@ -509,9 +509,9 @@ class TestSessions:
         the connectivity thread.
         """
         user_name = str(uuid4())
-        create_user(fresh_client, user_name, "seldon", empty_role.key)
-        closing = log_in(user_name, "seldon")
-        other = log_in(user_name, "seldon")
+        create_user(fresh_client, user_name, "synnax-password", empty_role.key)
+        closing = log_in(user_name, "synnax-password")
+        other = log_in(user_name, "synnax-password")
         assert other.auth.session is not None
         assert len(other.auth.sessions.retrieve()) == 2
         closing.close()
@@ -565,8 +565,8 @@ class TestAPIKeys:
         """Should create a key, log in with it, list it, and delete it."""
         host, port, _, _ = login_info
         new_username = str(uuid4())
-        create_user(fresh_client, new_username, "seldon", empty_role.key)
-        owner = log_in(new_username, "seldon")
+        create_user(fresh_client, new_username, "synnax-password", empty_role.key)
+        owner = log_in(new_username, "synnax-password")
         token, key = owner.auth.api_keys.create("script")
         assert token.startswith("syk_")
         assert key.name == "script"
@@ -705,7 +705,7 @@ class TestAPIKeys:
         )
         auth.rotate_api_key()
         with pytest.raises(sy.Unreachable, match="answer lost"):
-            auth.passwords.set("new", current_password="old")
+            auth.passwords.set("the-new-password", current_password="the-old-password")
         with pytest.raises(sy.AuthError, match="refused"):
             auth.authenticate()
         logins = [r for r in transport.requests if isinstance(r, _SessionCreateRequest)]
@@ -725,7 +725,7 @@ class TestPasswords:
     def test_create_existing(self, fresh_client: sy.Synnax) -> None:
         """Should refuse a first password for a user that already has one."""
         with pytest.raises(sy.AuthError):
-            fresh_client.auth.passwords.create(str(uuid4()), "p")
+            fresh_client.auth.passwords.create(str(uuid4()), "synnax-password")
 
     def test_create_for_new_user(
         self,
@@ -738,9 +738,9 @@ class TestPasswords:
         user = fresh_client.users.create(name="First Password", role=empty_role.key)
         new_username = str(uuid4())
         fresh_client.auth.passwords.create(
-            new_username, "first", subject=sy.user.resource_id(user.key)
+            new_username, "the-first-password", subject=sy.user.resource_id(user.key)
         )
-        client = log_in(new_username, "first")
+        client = log_in(new_username, "the-first-password")
         assert client.auth.subject == sy.user.resource_id(user.key)
         client.close()
 
@@ -755,7 +755,7 @@ class TestPasswords:
         user = fresh_client.users.create(name="Repeated Username", role=empty_role.key)
         with pytest.raises(sy.AuthError):
             fresh_client.auth.passwords.create(
-                username, "p", subject=sy.user.resource_id(user.key)
+                username, "synnax-password", subject=sy.user.resource_id(user.key)
             )
 
     def test_set_for_another_user(
@@ -765,14 +765,18 @@ class TestPasswords:
     ) -> None:
         """Should let an owner set another user's password, and keep its own session."""
         new_username = str(uuid4())
-        user = create_user(fresh_client, new_username, "old", empty_role.key)
+        user = create_user(
+            fresh_client, new_username, "the-old-password", empty_role.key
+        )
         before = fresh_client.auth.session
         assert before is not None
-        fresh_client.auth.passwords.set("new", subject=sy.user.resource_id(user.key))
+        fresh_client.auth.passwords.set(
+            "the-new-password", subject=sy.user.resource_id(user.key)
+        )
         assert fresh_client.auth.renew().key == before.key
-        log_in(new_username, "new").close()
+        log_in(new_username, "the-new-password").close()
         with pytest.raises(sy.AuthError):
-            log_in(new_username, "old")
+            log_in(new_username, "the-old-password")
 
     def test_set_own(
         self,
@@ -783,11 +787,13 @@ class TestPasswords:
         again with the new password.
         """
         new_username = str(uuid4())
-        create_user(fresh_client, new_username, "old", empty_role.key)
-        client = log_in(new_username, "old")
+        create_user(fresh_client, new_username, "the-old-password", empty_role.key)
+        client = log_in(new_username, "the-old-password")
         old = client.auth.session
         assert old is not None
-        client.auth.passwords.set("new", current_password="old")
+        client.auth.passwords.set(
+            "the-new-password", current_password="the-old-password"
+        )
         replacement = client.auth.session
         assert replacement is not None
         assert replacement.key != old.key
@@ -808,7 +814,9 @@ class TestPasswords:
         """
         host, port, _, _ = login_info
         new_username = str(uuid4())
-        user = create_user(fresh_client, new_username, "old", empty_role.key)
+        user = create_user(
+            fresh_client, new_username, "the-old-password", empty_role.key
+        )
         token, _ = fresh_client.auth.api_keys.create(
             "rotated", subject=sy.user.resource_id(user.key)
         )
@@ -816,12 +824,14 @@ class TestPasswords:
         client.auth.rotate_api_key()
         proof, before = client.auth.proof, client.auth.session
         assert before is not None
-        client.auth.passwords.set("new", current_password="old")
+        client.auth.passwords.set(
+            "the-new-password", current_password="the-old-password"
+        )
         assert client.auth.renew().key == before.key
         client.auth.log_out()
         assert client.auth.sessions.retrieve() != []
         assert client.auth.proof == proof
-        log_in(new_username, "new").close()
+        log_in(new_username, "the-new-password").close()
         client.close()
 
     @pytest.mark.parametrize(
@@ -837,12 +847,12 @@ class TestPasswords:
     ) -> None:
         """Should refuse a wrong or missing current password, and keep the session."""
         new_username = str(uuid4())
-        create_user(fresh_client, new_username, "old", empty_role.key)
-        client = log_in(new_username, "old")
+        create_user(fresh_client, new_username, "the-old-password", empty_role.key)
+        client = log_in(new_username, "the-old-password")
         before = client.auth.session
         assert before is not None
         with pytest.raises(error):
-            client.auth.passwords.set("new", current_password=current)
+            client.auth.passwords.set("the-new-password", current_password=current)
         assert client.auth.renew().key == before.key
         client.close()
 
@@ -853,12 +863,12 @@ class TestPasswords:
     ) -> None:
         """Should refuse a caller that may not update the user."""
         new_username = str(uuid4())
-        create_user(fresh_client, new_username, "old", empty_role.key)
-        client = log_in(new_username, "old")
+        create_user(fresh_client, new_username, "the-old-password", empty_role.key)
+        client = log_in(new_username, "the-old-password")
         owner = fresh_client.auth.subject
         assert owner is not None
         with pytest.raises(sy.AccessDenied):
-            client.auth.passwords.set("new", subject=owner)
+            client.auth.passwords.set("the-new-password", subject=owner)
         client.close()
 
     def test_set_without_password(
@@ -868,12 +878,14 @@ class TestPasswords:
         user = fresh_client.users.create(name="No Password", role=empty_role.key)
         with pytest.raises(sy.NotFoundError):
             fresh_client.auth.passwords.set(
-                "new", subject=sy.user.resource_id(user.key)
+                "the-new-password", subject=sy.user.resource_id(user.key)
             )
 
     def test_set_empty(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
         """Should refuse an empty password."""
-        user = create_user(fresh_client, str(uuid4()), "old", empty_role.key)
+        user = create_user(
+            fresh_client, str(uuid4()), "the-old-password", empty_role.key
+        )
         with pytest.raises(sy.ValidationError, match="password: required"):
             fresh_client.auth.passwords.set("", subject=sy.user.resource_id(user.key))
 
@@ -886,8 +898,8 @@ class TestPasswords:
         change ended, go on in the new session.
         """
         new_username = str(uuid4())
-        create_user(fresh_client, new_username, "old", empty_role.key)
-        client = log_in(new_username, "old")
+        create_user(fresh_client, new_username, "the-old-password", empty_role.key)
+        client = log_in(new_username, "the-old-password")
         started, changed, rejected = (threading.Event() for _ in range(3))
 
         def gate(ctx: Context, _next: Next) -> Context:
@@ -911,7 +923,9 @@ class TestPasswords:
         with ThreadPoolExecutor(max_workers=1) as pool:
             retrieve = pool.submit(client.auth.sessions.retrieve)
             assert started.wait(5)
-            client.auth.passwords.set("new", current_password="old")
+            client.auth.passwords.set(
+                "the-new-password", current_password="the-old-password"
+            )
             sessions = retrieve.result()
         assert client.auth.session is not None
         assert [s.key for s in sessions] == [client.auth.session.key]
@@ -926,8 +940,8 @@ class TestPasswords:
         Core set it.
         """
         new_username = str(uuid4())
-        create_user(fresh_client, new_username, "old", empty_role.key)
-        client = log_in(new_username, "old")
+        create_user(fresh_client, new_username, "the-old-password", empty_role.key)
+        client = log_in(new_username, "the-old-password")
 
         def lose_answer(ctx: Context, _next: Next) -> Context:
             res = _next(ctx)
@@ -937,7 +951,9 @@ class TestPasswords:
 
         client._transport.use(lose_answer)
         with pytest.raises(sy.Unreachable, match="answer lost"):
-            client.auth.passwords.set("new", current_password="old")
+            client.auth.passwords.set(
+                "the-new-password", current_password="the-old-password"
+            )
         assert client.auth.sessions.retrieve() != []
         client.auth.log_out()
         assert client.auth.sessions.retrieve() != []
@@ -952,8 +968,10 @@ class TestPasswords:
         the Core did not set the new one, and change over if the Core sets it later.
         """
         new_username = str(uuid4())
-        user = create_user(fresh_client, new_username, "old", empty_role.key)
-        client = log_in(new_username, "old")
+        user = create_user(
+            fresh_client, new_username, "the-old-password", empty_role.key
+        )
+        client = log_in(new_username, "the-old-password")
         before = client.auth.session
         assert before is not None
 
@@ -964,11 +982,15 @@ class TestPasswords:
 
         client._transport.use(lose_request)
         with pytest.raises(sy.Unreachable, match="request lost"):
-            client.auth.passwords.set("new", current_password="old")
+            client.auth.passwords.set(
+                "the-new-password", current_password="the-old-password"
+            )
         assert client.auth.renew().key == before.key
         client.auth.log_out()
         assert client.auth.sessions.retrieve() != []
-        fresh_client.auth.passwords.set("new", subject=sy.user.resource_id(user.key))
+        fresh_client.auth.passwords.set(
+            "the-new-password", subject=sy.user.resource_id(user.key)
+        )
         assert client.auth.sessions.retrieve() != []
         client.close()
 
@@ -979,8 +1001,10 @@ class TestPasswords:
     ) -> None:
         """Should retrieve the caller's own password by default."""
         new_username = str(uuid4())
-        user = create_user(fresh_client, new_username, "test", empty_role.key)
-        client = log_in(new_username, "test")
+        user = create_user(
+            fresh_client, new_username, "synnax-password", empty_role.key
+        )
+        client = log_in(new_username, "synnax-password")
         [p] = client.auth.passwords.retrieve()
         assert (p.subject, p.username) == (sy.user.resource_id(user.key), new_username)
         client.close()
@@ -990,7 +1014,9 @@ class TestPasswords:
     ) -> None:
         """Should retrieve a password by its username and ignore unknown ones."""
         new_username = str(uuid4())
-        user = create_user(fresh_client, new_username, "test", empty_role.key)
+        user = create_user(
+            fresh_client, new_username, "synnax-password", empty_role.key
+        )
         res = fresh_client.auth.passwords.retrieve(
             usernames=[new_username, str(uuid4())]
         )
@@ -1003,7 +1029,9 @@ class TestPasswords:
     ) -> None:
         """Should retrieve a password by its subject."""
         new_username = str(uuid4())
-        user = create_user(fresh_client, new_username, "test", empty_role.key)
+        user = create_user(
+            fresh_client, new_username, "synnax-password", empty_role.key
+        )
         res = fresh_client.auth.passwords.retrieve(
             subjects=[sy.user.resource_id(user.key)]
         )
@@ -1065,7 +1093,9 @@ def _sent(transport: MockUnaryClient) -> Any:
 class TestOIDC:
     def test_retrieve_none(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
         """Should list no links for a user without one."""
-        user = create_user(fresh_client, str(uuid4()), "test", empty_role.key)
+        user = create_user(
+            fresh_client, str(uuid4()), "synnax-password", empty_role.key
+        )
         assert fresh_client.auth.oidc.retrieve() == []
         subjects = [sy.user.resource_id(user.key)]
         assert fresh_client.auth.oidc.retrieve(subjects) == []
@@ -1143,7 +1173,9 @@ class TestInvites:
 
     def test_create_refused(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
         """Should refuse an invite that no login the Core accepts could redeem."""
-        user = create_user(fresh_client, str(uuid4()), "test", empty_role.key)
+        user = create_user(
+            fresh_client, str(uuid4()), "synnax-password", empty_role.key
+        )
         with pytest.raises(
             sy.ValidationError,
             match="already has a password, and the Core accepts no other login",
@@ -1157,8 +1189,8 @@ class TestInvites:
     ) -> None:
         """Should refuse to list the links and invites of another user."""
         new_username = str(uuid4())
-        create_user(fresh_client, new_username, "test", empty_role.key)
-        client = log_in(new_username, "test")
+        create_user(fresh_client, new_username, "synnax-password", empty_role.key)
+        client = log_in(new_username, "synnax-password")
         owner = fresh_client.auth.subject
         assert owner is not None
         with pytest.raises(sy.AccessDenied):

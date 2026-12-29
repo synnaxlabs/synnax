@@ -54,8 +54,9 @@ func logIn(ctx context.Context, username, pwd string) (auth.Identity, error) {
 	})
 }
 
-// createUser writes root records raw, because [user.Writer.Create] rejects them.
-func createUser(ctx context.Context, username, pwd string, root bool) user.User {
+// createUser creates a user with the password "synnax-password". It writes root records
+// raw, because [user.Writer.Create] rejects them.
+func createUser(ctx context.Context, username string, root bool) user.User {
 	GinkgoHelper()
 	var u user.User
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -76,7 +77,7 @@ func createUser(ctx context.Context, username, pwd string, root bool) user.User 
 			}
 		}
 		return passwordSvc.NewWriter(tx).
-			Set(ctx, u.ResourceID(), username, hash(passwordSvc, pwd))
+			Set(ctx, u.ResourceID(), username, hash(passwordSvc, "synnax-password"))
 	})).To(Succeed())
 	return u
 }
@@ -138,36 +139,36 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 			To(MatchError(ContainSubstring("username: required")))
 	})
 	It("Should create a root user on a fresh Core", func(ctx SpecContext) {
-		root := provision(ctx, "alpha", "p1")
+		root := provision(ctx, "alpha", "first-password-1")
 		Expect(root.RootUser).To(BeTrue())
 		Expect(root.Name).To(Equal("alpha"))
 		Expect(root.Role).To(Equal(owner))
 		Expect(findUser(ctx, "alpha")).To(Equal(root))
-		Expect(MustSucceed(logIn(ctx, "alpha", "p1")).Subject).
+		Expect(MustSucceed(logIn(ctx, "alpha", "first-password-1")).Subject).
 			To(Equal(root.ResourceID()))
 	})
 	It("Should keep a root user whose username matches", func(ctx SpecContext) {
-		before := provision(ctx, "alpha", "p1")
-		after := provision(ctx, "alpha", "p1")
+		before := provision(ctx, "alpha", "first-password-1")
+		after := provision(ctx, "alpha", "first-password-1")
 		Expect(after.Key).To(Equal(before.Key))
 		Expect(rootUsers(ctx)).To(HaveLen(1))
 	})
 	It("Should set the root password from the settings", func(ctx SpecContext) {
-		provision(ctx, "alpha", "p1")
+		provision(ctx, "alpha", "first-password-1")
 		_, changed := MustSucceed2(user.ProvisionRoot(
 			ctx,
 			svc,
 			passwordSvc,
-			auth.Credentials{Username: "alpha", Password: "p2"},
+			auth.Credentials{Username: "alpha", Password: "second-password-2"},
 			owner,
 		))
 		Expect(changed).To(BeTrue())
-		MustSucceed(logIn(ctx, "alpha", "p2"))
-		Expect(logIn(ctx, "alpha", "p1")).Error().
+		MustSucceed(logIn(ctx, "alpha", "second-password-2"))
+		Expect(logIn(ctx, "alpha", "first-password-1")).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
 	})
 	It("Should keep the stored password when none is given", func(ctx SpecContext) {
-		before := provision(ctx, "beta", "p1")
+		before := provision(ctx, "beta", "first-password-1")
 		hash := storedHash(ctx, "beta")
 		after, changed := MustSucceed2(user.ProvisionRoot(
 			ctx,
@@ -179,7 +180,7 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		Expect(changed).To(BeFalse())
 		Expect(after.Key).To(Equal(before.Key))
 		Expect(storedHash(ctx, "beta")).To(Equal(hash))
-		MustSucceed(logIn(ctx, "beta", "p1"))
+		MustSucceed(logIn(ctx, "beta", "first-password-1"))
 	})
 	It("Should reject no password when the username holds none", func(
 		ctx SpecContext,
@@ -200,16 +201,16 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 			ctx,
 			svc,
 			passwordSvc,
-			auth.Credentials{Username: "alpha", Password: "p1"},
+			auth.Credentials{Username: "alpha", Password: "first-password-1"},
 			owner,
 		))
 		Expect(rotated).To(BeFalse())
-		MustSucceed(logIn(ctx, "alpha", "p1"))
+		MustSucceed(logIn(ctx, "alpha", "first-password-1"))
 	})
 	It("Should return the error of a stored hash it cannot check", func(
 		ctx SpecContext,
 	) {
-		provision(ctx, "alpha", "p1")
+		provision(ctx, "alpha", "first-password-1")
 		var p password.Password
 		Expect(passwordSvc.NewRetrieve().
 			Where(password.MatchUsernames("alpha")).
@@ -223,7 +224,7 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 			ctx,
 			svc,
 			passwordSvc,
-			auth.Credentials{Username: "alpha", Password: "p2"},
+			auth.Credentials{Username: "alpha", Password: "second-password-2"},
 			owner,
 		)).Error().To(SatisfyAll(
 			MatchError(ContainSubstring("decrypt the stored hash")),
@@ -231,13 +232,13 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		))
 	})
 	It("Should keep the stored hash when the password matches", func(ctx SpecContext) {
-		provision(ctx, "alpha", "p1")
+		provision(ctx, "alpha", "first-password-1")
 		before := storedHash(ctx, "alpha")
 		_, changed := MustSucceed2(user.ProvisionRoot(
 			ctx,
 			svc,
 			passwordSvc,
-			auth.Credentials{Username: "alpha", Password: "p1"},
+			auth.Credentials{Username: "alpha", Password: "first-password-1"},
 			owner,
 		))
 		Expect(changed).To(BeFalse())
@@ -246,7 +247,7 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 	It("Should keep the stored password of a username in another case", func(
 		ctx SpecContext,
 	) {
-		before := provision(ctx, "Alpha", "p1")
+		before := provision(ctx, "Alpha", "first-password-1")
 		hash := storedHash(ctx, "Alpha")
 		after, changed := MustSucceed2(user.ProvisionRoot(
 			ctx,
@@ -258,18 +259,18 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		Expect(changed).To(BeFalse())
 		Expect(after.Key).To(Equal(before.Key))
 		Expect(storedHash(ctx, "Alpha")).To(Equal(hash))
-		MustSucceed(logIn(ctx, "alpha", "p1"))
+		MustSucceed(logIn(ctx, "alpha", "first-password-1"))
 	})
 	It("Should keep the stored hash when the password matches in another case", func(
 		ctx SpecContext,
 	) {
-		provision(ctx, "Alpha", "p1")
+		provision(ctx, "Alpha", "first-password-1")
 		before := storedHash(ctx, "Alpha")
 		_, changed := MustSucceed2(user.ProvisionRoot(
 			ctx,
 			svc,
 			passwordSvc,
-			auth.Credentials{Username: "alpha", Password: "p1"},
+			auth.Credentials{Username: "alpha", Password: "first-password-1"},
 			owner,
 		))
 		Expect(changed).To(BeFalse())
@@ -278,60 +279,60 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 	It("Should report a rotation of a password held in another case", func(
 		ctx SpecContext,
 	) {
-		provision(ctx, "Alpha", "p1")
+		provision(ctx, "Alpha", "first-password-1")
 		_, rotated := MustSucceed2(user.ProvisionRoot(
 			ctx,
 			svc,
 			passwordSvc,
-			auth.Credentials{Username: "alpha", Password: "p2"},
+			auth.Credentials{Username: "alpha", Password: "second-password-2"},
 			owner,
 		))
 		Expect(rotated).To(BeTrue())
-		MustSucceed(logIn(ctx, "alpha", "p2"))
+		MustSucceed(logIn(ctx, "alpha", "second-password-2"))
 	})
 	It(
 		"Should demote the previous root when the username changes",
 		func(ctx SpecContext) {
-			provision(ctx, "alpha", "p1")
-			provision(ctx, "beta", "p2")
+			provision(ctx, "alpha", "first-password-1")
+			provision(ctx, "beta", "second-password-2")
 			Expect(findUser(ctx, "alpha").RootUser).To(BeFalse())
 			Expect(findUser(ctx, "alpha").Role).To(Equal(owner))
 			Expect(findUser(ctx, "beta").RootUser).To(BeTrue())
 			Expect(rootUsers(ctx)).To(HaveLen(1))
-			MustSucceed(logIn(ctx, "alpha", "p1"))
-			MustSucceed(logIn(ctx, "beta", "p2"))
+			MustSucceed(logIn(ctx, "alpha", "first-password-1"))
+			MustSucceed(logIn(ctx, "beta", "second-password-2"))
 		},
 	)
 	It("Should promote a user that holds the username", func(ctx SpecContext) {
-		provision(ctx, "old-root", "p")
-		before := createUser(ctx, "gamma", "x", false)
-		after := provision(ctx, "gamma", "p3")
+		provision(ctx, "old-root", "synnax-password")
+		before := createUser(ctx, "gamma", false)
+		after := provision(ctx, "gamma", "third-password-3")
 		Expect(after.Key).To(Equal(before.Key))
 		Expect(after.RootUser).To(BeTrue())
 		Expect(after.Role).To(Equal(owner))
 		Expect(findUser(ctx, "gamma").Role).To(Equal(owner))
 		Expect(findUser(ctx, "old-root").RootUser).To(BeFalse())
 		Expect(rootUsers(ctx)).To(HaveLen(1))
-		MustSucceed(logIn(ctx, "gamma", "p3"))
-		Expect(logIn(ctx, "gamma", "x")).Error().
+		MustSucceed(logIn(ctx, "gamma", "third-password-3"))
+		Expect(logIn(ctx, "gamma", "synnax-password")).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
 	})
 	It("Should promote a user that holds the username in another case", func(
 		ctx SpecContext,
 	) {
-		before := createUser(ctx, "Delta", "x", false)
-		after := provision(ctx, "delta", "p")
+		before := createUser(ctx, "Delta", false)
+		after := provision(ctx, "delta", "first-password-1")
 		Expect(after.Key).To(Equal(before.Key))
 		Expect(after.RootUser).To(BeTrue())
 		Expect(rootUsers(ctx)).To(HaveLen(1))
-		MustSucceed(logIn(ctx, "delta", "p"))
+		MustSucceed(logIn(ctx, "delta", "first-password-1"))
 	})
 	It("Should broadcast the promotion and the demotion", func(ctx SpecContext) {
-		prev := provision(ctx, "old-root", "p")
-		next := createUser(ctx, "gamma", "x", false)
+		prev := provision(ctx, "old-root", "synnax-password")
+		next := createUser(ctx, "gamma", false)
 		rec := &Recorder[user.Key, user.Action]{}
 		DeferCleanup(svc.Actions().OnChange(rec.Record))
-		provision(ctx, "gamma", "p3")
+		provision(ctx, "gamma", "third-password-3")
 		set := func(path string, value any) user.Action {
 			return user.NewSetAction(
 				user.SetPayload{Path: []string{path}, Value: value},
@@ -352,11 +353,11 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		))
 	})
 	It("Should demote every stale root", func(ctx SpecContext) {
-		provision(ctx, "root-bootstrap", "p")
-		createUser(ctx, "stale1", "x", true)
-		createUser(ctx, "stale2", "x", true)
+		provision(ctx, "root-bootstrap", "synnax-password")
+		createUser(ctx, "stale1", true)
+		createUser(ctx, "stale2", true)
 		Expect(rootUsers(ctx)).To(HaveLen(3))
-		provision(ctx, "fresh", "p4")
+		provision(ctx, "fresh", "fourth-password-4")
 		Expect(findUser(ctx, "stale1").RootUser).To(BeFalse())
 		Expect(findUser(ctx, "stale2").RootUser).To(BeFalse())
 		Expect(findUser(ctx, "fresh").RootUser).To(BeTrue())
@@ -365,7 +366,7 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 	It("Should promote the owner of the password, not a user with the name", func(
 		ctx SpecContext,
 	) {
-		provision(ctx, "old-root", "p")
+		provision(ctx, "old-root", "synnax-password")
 		var decoy, owner user.User
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			decoy, err = svc.NewWriter(tx).
@@ -379,9 +380,9 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		})).To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return passwordSvc.NewWriter(tx).
-				Set(ctx, owner.ResourceID(), "delta", hash(passwordSvc, "p"))
+				Set(ctx, owner.ResourceID(), "delta", hash(passwordSvc, "first-password-1"))
 		})).To(Succeed())
-		root := provision(ctx, "delta", "p")
+		root := provision(ctx, "delta", "first-password-1")
 		Expect(root.Key).To(Equal(owner.Key))
 		Expect(root.Key).ToNot(Equal(decoy.Key))
 	})
@@ -394,9 +395,9 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 				Create(ctx, user.User{Name: "orphan", Role: member})
 			return err
 		})).To(Succeed())
-		root := provision(ctx, "orphan", "p")
+		root := provision(ctx, "orphan", "synnax-password")
 		Expect(root.Key).ToNot(Equal(other.Key))
-		Expect(MustSucceed(logIn(ctx, "orphan", "p")).Subject).
+		Expect(MustSucceed(logIn(ctx, "orphan", "synnax-password")).Subject).
 			To(Equal(root.ResourceID()))
 	})
 })
