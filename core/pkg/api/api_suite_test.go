@@ -100,7 +100,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 	clocks.Bind(node.Channel)
 	db = node.DB
-	rootCreds := auth.Credentials{Username: "root", Password: "root"}
+	rootCreds := auth.Credentials{Username: "root", Password: "synnax-password"}
 	svc = MustOpenContext(layer.Open(
 		ctx,
 		node,

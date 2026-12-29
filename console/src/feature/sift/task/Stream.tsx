@@ -9,7 +9,7 @@
 
 import "@/feature/sift/task/Stream.css";
 
-import type { Synnax as Client } from "@synnaxlabs/client";
+import type { Synnax } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -88,7 +88,7 @@ const Form: FC = () => (
 );
 
 const onConfigure: Task.OnConfigure<StreamSchemas["config"]> = async (
-  client: Client,
+  client: Synnax,
   config,
 ) => {
   if (config.device == null) throw new Error("Select an environment for the task");

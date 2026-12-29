@@ -86,6 +86,9 @@ Kind enum {
     bool                         = 23 {
         @doc value "is a boolean."
     }
+    struct                       = 24 {
+        @doc value "is a struct, a group of named fields."
+    }
 
     @doc value """
         is the type category for Arc's type system, including primitives, compound

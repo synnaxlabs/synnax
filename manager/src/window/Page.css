@@ -27,7 +27,7 @@
         max-width: calc(100% - 6rem);
     }
 
-    & > * + * {
+    & > :where(:not(:first-child)) {
         margin-top: 3rem;
     }
 }
@@ -122,7 +122,7 @@
     color: var(--pluto-error-z);
 }
 
-.manager-page__update-icon {
+.manager-page__notice-icon {
     color: var(--pluto-secondary-z);
 }
 

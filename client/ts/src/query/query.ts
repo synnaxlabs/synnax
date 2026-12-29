@@ -98,7 +98,7 @@ export interface Live<D extends Data> {
 
 /**
  * The read surface of one query space: fetch once, or watch. The public face of every
- * answer space, including the named spaces domain clients expose (parent, kv).
+ * answer space, including the named spaces domain clients expose (parent, metadata).
  */
 export interface Retrieves<P extends Params, D extends Data> {
   retrieve: (params: P, options?: FetchOptions) => Promise<D>;
