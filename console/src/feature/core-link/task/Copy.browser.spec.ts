@@ -297,6 +297,21 @@ describe("Copy form", () => {
       );
     });
 
+    it("should give no age to a newest value of the last 30 seconds", async () => {
+      const { key } = await createTask([{ every: 1, excluded: false }]);
+      await report(key, TimeStamp.now().sub(TimeSpan.seconds(5)));
+      await renderCopy(key);
+      await screen.findByText("Newest value copied less than 30s ago");
+    });
+
+    it("should give the age of a newest value above 30 seconds", async () => {
+      const { key } = await createTask([{ every: 1, excluded: false }]);
+      await report(key, TimeStamp.now().sub(TimeSpan.seconds(31)));
+      await renderCopy(key);
+      const newest = await screen.findByText(/Newest value copied/);
+      expect(newest.textContent).toMatch(/copied ?(3[1-9]|[4-9]\d) ?s/);
+    });
+
     it("should name no newest value while nothing is copied from the start on", async () => {
       const { key } = await createTask([{ every: 1, excluded: false }]);
       const start = TimeStamp.now().sub(TimeSpan.minutes(5));

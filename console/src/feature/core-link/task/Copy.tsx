@@ -12,13 +12,14 @@ import "@/feature/core-link/task/Copy.css";
 import { link, type Synnax } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Link, Status as PStatus } from "@synnaxlabs/pluto";
-import { deep, TimeStamp } from "@synnaxlabs/x";
+import { deep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
 import { Sources } from "@/feature/core-link/sources";
@@ -85,6 +86,33 @@ interface ProgressProps {
   there: string;
 }
 
+// The Core saves the progress now and then, so a copy that keeps up looks this old.
+const KEEPS_UP = TimeSpan.seconds(30);
+
+interface NewestProps {
+  children: TimeStamp;
+}
+
+const Newest = ({ children: newest }: NewestProps): ReactElement => {
+  const limit = newest.add(KEEPS_UP);
+  const now = useNow((now) => (limit.after(now) ? limit : null));
+  if (limit.after(now))
+    return (
+      <Text.Text color={9}>
+        Newest value copied less than {KEEPS_UP.toString()} ago
+      </Text.Text>
+    );
+  return (
+    <Text.Text color={9}>
+      Newest value copied
+      <Telem.Text.TimeSpanSince el="span" level="p" format="semantic">
+        {newest}
+      </Telem.Text.TimeSpanSince>
+      ago
+    </Text.Text>
+  );
+};
+
 /** Names another task that already copies to the Core. */
 const OtherCopy = ({ link: target, there }: ProgressProps): ReactElement | null => {
   const key = PForm.useFieldValue(path.key);
@@ -107,15 +135,7 @@ const Progress = ({ link: target, there }: ProgressProps): ReactElement | null =
   return (
     <PForm.Section title="Progress">
       <Status.Summary status={data} center={false} />
-      {newest.after(start) && (
-        <Text.Text color={9}>
-          Newest value copied
-          <Telem.Text.TimeSpanSince el="span" level="p" format="semantic">
-            {newest}
-          </Telem.Text.TimeSpanSince>
-          ago
-        </Text.Text>
-      )}
+      {newest.after(start) && <Newest>{newest}</Newest>}
       <Flex.Box x>
         <OpenButton link={target} clusterKey={there} />
       </Flex.Box>
