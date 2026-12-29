@@ -1058,6 +1058,27 @@ var _ = Describe("Connections", func() {
 				ContainSubstring("remote error: tls: protocol version not supported")),
 		)
 
+		It("Should say that the other Core uses TLS when the link does not", func(
+			ctx SpecContext,
+		) {
+			s := httptest.NewServer(http.HandlerFunc(func(
+				w http.ResponseWriter, r *http.Request,
+			) {
+				http.Redirect(
+					w, r, "https://"+r.Host+r.RequestURI, http.StatusMovedPermanently,
+				)
+			}))
+			DeferCleanup(s.Close)
+			key := b.create(ctx, "Core A", link.Route{Variant: link.DialRoute{
+				Address:   addressOf(s),
+				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+			}})
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(
+				HaveField("Description", "Core A uses TLS. Set this link to TLS."),
+			)
+		})
+
 		It("Should connect over TLS", func(ctx SpecContext) {
 			s := a.serveTLS(nil)
 			key := b.create(ctx, "Core A", b.overTLS(ctx, s, s.Certificate()))
