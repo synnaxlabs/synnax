@@ -215,6 +215,39 @@ describe("update", () => {
     });
   });
 
+  describe("showError", () => {
+    const refusal = new Error("refused");
+    const renderRefused = (showError: (error: unknown) => boolean) => {
+      const { useUpdate } = Flux.createUpdate<number>({
+        ...BASE_UPDATE_PARAMS,
+        update: async () => {
+          throw refusal;
+        },
+      });
+      return renderHook(
+        () => ({
+          ...useUpdate({ showError }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper },
+      );
+    };
+
+    it.each([
+      ["no notification for an error that it shows", true, []],
+      ["a notification for any other error", false, ["Failed to update Resource"]],
+    ])("should add %s", async (_, shown, messages) => {
+      const showError = vi.fn(() => shown);
+      const { result } = renderRefused(showError);
+      await act(async () => expect(await result.current.updateAsync(12)).toBe(false));
+      expect(showError).toHaveBeenCalledExactlyOnceWith(refusal);
+      expect(result.current.variant).toEqual("error");
+      expect(result.current.notifications.map(({ message }) => message)).toEqual(
+        messages,
+      );
+    });
+  });
+
   describe("rollback", () => {
     it("should execute rollbacks when update throws error", async () => {
       const rollback1 = vi.fn();
