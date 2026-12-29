@@ -65,10 +65,14 @@ const plannedProjectZSchema = z.object({
   /**
    * there is the key of the project on the other Core. Absent when the start of the
    * task creates the project, and for the Global tier when no person picked a project
-   * for it.
+   * for it. The key of a project that is gone there, or that the user of the link
+   * cannot see, stays until a person picks another one.
    */
   there: z.uuid().optional(),
-  /** name is the name of the project on the other Core, or Global. */
+  /**
+   * name is the name of the project on the other Core, or Global. For a project that is
+   * gone there, it is the name on this Core.
+   */
   name: z.string(),
 });
 type PlannedProjectZSchema = typeof plannedProjectZSchema;

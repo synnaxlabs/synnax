@@ -75,8 +75,10 @@ class PlannedProject(BaseModel):
         project: Is the project on this Core. Absent for the Global tier.
         there: Is the key of the project on the other Core. Absent when the start of the
             task creates the project, and for the Global tier when no person picked a
-            project for it.
-        name: Is the name of the project on the other Core, or Global.
+            project for it. The key of a project that is gone there, or that the user of
+            the link cannot see, stays until a person picks another one.
+        name: Is the name of the project on the other Core, or Global. For a project
+            that is gone there, it is the name on this Core.
     """
 
     project: project_.Key | None = None

@@ -118,9 +118,11 @@ type PlannedProject struct {
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// There is the key of the project on the other Core. Absent when the start of the
 	// task creates the project, and for the Global tier when no person picked a project
-	// for it.
+	// for it. The key of a project that is gone there, or that the user of the link
+	// cannot see, stays until a person picks another one.
 	There *uuid.UUID `json:"there,omitzero" msgpack:"there,omitempty"`
-	// Name is the name of the project on the other Core, or Global.
+	// Name is the name of the project on the other Core, or Global. For a project that
+	// is gone there, it is the name on this Core.
 	Name string `json:"name" msgpack:"name"`
 }
 
