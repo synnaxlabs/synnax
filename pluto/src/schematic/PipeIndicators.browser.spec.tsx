@@ -14,7 +14,7 @@ import { type channel, connection, DataType, schematic } from "@synnaxlabs/clien
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { box, id, TimeSpan, uuid, type xy } from "@synnaxlabs/x";
+import { box, id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { type ReactElement, useEffect } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -23,6 +23,7 @@ import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { button } from "@/vis/button/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { Problem } from "@/vis/problem";
 import { canvasTest } from "@/vis/render/testutil";
@@ -158,7 +159,11 @@ const draw = async (
     client,
     connectionStatus: CONNECTED,
     controlled: true,
-    additionalRegistry: { ...diagram.REGISTRY, ...symbolNode.REGISTRY },
+    additionalRegistry: {
+      ...button.REGISTRY,
+      ...diagram.REGISTRY,
+      ...symbolNode.REGISTRY,
+    },
     renderContext: canvasTest.record(),
     telemFactories: [factory],
   });
@@ -344,6 +349,23 @@ describe("PipeIndicators", () => {
       });
       await find(1);
     });
+  });
+
+  it("should show the indicator of a short pipe beside a control with no channel", async () => {
+    const { container, find } = await draw({
+      nodes: [
+        {
+          key: "left",
+          name: "Abort",
+          position: xy.ZERO,
+          config: { variant: "button" },
+        },
+        symbol("right", "valve", 90, 0),
+      ],
+      edges: [line("stub", ["left", "2"], ["right", "1"], flows[0])],
+    });
+    await find(1);
+    expect(container.querySelector('[aria-label="No channel set"]')).not.toBeNull();
   });
 
   it("should show the indicator of a short pipe between symbols with no problem", async () => {
