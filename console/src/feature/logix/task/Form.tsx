@@ -253,7 +253,6 @@ export const createForm = <C extends Channel>({
           contextMenuItems={Task.readChannelContextMenuItem}
           tareable={tareable}
           listItem={listItem}
-          resolve={null}
           columns={getScaling == null ? COLUMNS : SCALED_COLUMNS}
           checkable
           emptyContent={isPreview ? undefined : EMPTY_CONTENT}

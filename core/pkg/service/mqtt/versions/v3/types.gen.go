@@ -423,14 +423,13 @@ func (in InlineWrite) Validate() error {
 type WriteCommandType string
 
 const (
-	// NoneWriteCommandType has no command channel. The Console creates one with a
-	// default name at configure. The Core sends no command for the target.
+	// NoneWriteCommandType has no command channel. A deploy creates one with a default
+	// name and stores its key in a channel command.
 	NoneWriteCommandType WriteCommandType = "none"
 	// ChannelWriteCommandType sends the writes to an existing channel as commands.
 	ChannelWriteCommandType WriteCommandType = "channel"
-	// CreateWriteCommandType names a command channel that does not exist yet. The
-	// Console creates it at configure and stores its key in a channel command. The Core
-	// refuses to configure a target that still holds this command.
+	// CreateWriteCommandType names a command channel that does not exist yet. A deploy
+	// creates it and stores its key in a channel command.
 	CreateWriteCommandType WriteCommandType = "create"
 )
 
@@ -439,8 +438,8 @@ type WriteCommandVariant interface {
 	isWriteCommandVariant()
 }
 
-// NoneWriteCommand has no command channel. The Console creates one with a default name
-// at configure. The Core sends no command for the target.
+// NoneWriteCommand has no command channel. A deploy creates one with a default name and
+// stores its key in a channel command.
 type NoneWriteCommand struct {
 }
 
@@ -454,9 +453,8 @@ type ChannelWriteCommand struct {
 
 func (ChannelWriteCommand) isWriteCommandVariant() {}
 
-// CreateWriteCommand names a command channel that does not exist yet. The Console
-// creates it at configure and stores its key in a channel command. The Core refuses to
-// configure a target that still holds this command.
+// CreateWriteCommand names a command channel that does not exist yet. A deploy creates
+// it and stores its key in a channel command.
 type CreateWriteCommand struct {
 	// Name is the name of the command channel to create.
 	Name string `json:"name" msgpack:"name"`
@@ -830,9 +828,8 @@ const (
 	NoneEdgeCommandType EdgeCommandType = "none"
 	// ChannelEdgeCommandType writes values written to the tag to an existing channel.
 	ChannelEdgeCommandType EdgeCommandType = "channel"
-	// CreateEdgeCommandType names a command channel that does not exist yet. The
-	// Console creates it at configure and stores its key in a channel command. The Core
-	// refuses to configure a tag that still holds this command.
+	// CreateEdgeCommandType names a command channel that does not exist yet. A deploy
+	// creates it and stores its key in a channel command.
 	CreateEdgeCommandType EdgeCommandType = "create"
 )
 
@@ -855,9 +852,8 @@ type ChannelEdgeCommand struct {
 
 func (ChannelEdgeCommand) isEdgeCommandVariant() {}
 
-// CreateEdgeCommand names a command channel that does not exist yet. The Console
-// creates it at configure and stores its key in a channel command. The Core refuses to
-// configure a tag that still holds this command.
+// CreateEdgeCommand names a command channel that does not exist yet. A deploy creates
+// it and stores its key in a channel command.
 type CreateEdgeCommand struct {
 	// Name is the name of the command channel to create.
 	Name string `json:"name" msgpack:"name"`

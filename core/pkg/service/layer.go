@@ -2320,27 +2320,15 @@ var movedDevices = []resource.Type{
 	resource.TypeUDPSocket,
 }
 
-// typedDevices are the resource types of the devices whose tables hold their own
-// channel links. A heal keeps each of them on the deleted key.
-var typedDevices = []resource.Type{
-	resource.TypeNIDevice,
-	resource.TypeOPCUAServer,
-	resource.TypeModbusServer,
-	resource.TypeEtherCATSlave,
-	resource.TypeLogixController,
-	resource.TypeRTSPCamera,
-}
-
 // channelPolicies returns what a heal does with each reference to the channel table:
 // the channels of line plots, logs, and video views, the display fields of schematics
 // and tables, the lists and read inputs of Arcs, and the reads, primary, and reset of
 // calculations move onto the channel that takes the path, while the command fields of
 // schematics and tables, the Arc inputs that can write, the records that holders names,
-// typed devices, the index, statuses, tares, and calculation outputs keep the deleted
-// key. A command field and an Arc input that can write keep it because a heal with no
-// dialog, such as a create, must never send commands or Arc output to a channel that no
-// person picked. The lists of an Arc only cache the channels that its text or functions
-// name at each compile.
+// statuses, tares, and calculation outputs keep the deleted key. A command field and an
+// Arc input that can write keep it because a heal with no dialog, such as a create,
+// must never send commands or Arc output to a channel that no person picked. The lists
+// of an Arc only cache the channels that its text or functions name at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -2372,10 +2360,8 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "calculation", Name: "operations.reset"}:                 retarget,
 		},
 		Kept: func(table string) bool {
-			if _, ok := holders.TaskOf(gorp.Target{Table: table}); ok {
-				return true
-			}
-			return slices.Contains(typedDevices, resource.Type(table))
+			_, ok := holders.TaskOf(gorp.Target{Table: table})
+			return ok
 		},
 	}
 }

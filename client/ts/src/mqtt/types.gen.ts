@@ -80,8 +80,8 @@ const noneWriteCommandZSchema = z.object({
 type NoneWriteCommandZSchema = typeof noneWriteCommandZSchema;
 export interface NoneWriteCommandZ extends NoneWriteCommandZSchema {}
 /**
- * NoneWriteCommand has no command channel. The Console creates one with a default name
- * at configure. The Core sends no command for the target.
+ * NoneWriteCommand has no command channel. A deploy creates one with a default name and
+ * stores its key in a channel command.
  */
 export const noneWriteCommandZ: NoneWriteCommandZ = noneWriteCommandZSchema;
 export interface NoneWriteCommand extends z.infer<typeof noneWriteCommandZ> {}
@@ -105,9 +105,8 @@ const createWriteCommandZSchema = z.object({
 type CreateWriteCommandZSchema = typeof createWriteCommandZSchema;
 export interface CreateWriteCommandZ extends CreateWriteCommandZSchema {}
 /**
- * CreateWriteCommand names a command channel that does not exist yet. The Console
- * creates it at configure and stores its key in a channel command. The Core refuses to
- * configure a target that still holds this command.
+ * CreateWriteCommand names a command channel that does not exist yet. A deploy creates
+ * it and stores its key in a channel command.
  */
 export const createWriteCommandZ: CreateWriteCommandZ = createWriteCommandZSchema;
 export interface CreateWriteCommand extends z.infer<typeof createWriteCommandZ> {}
@@ -166,9 +165,8 @@ const createEdgeCommandZSchema = z.object({
 type CreateEdgeCommandZSchema = typeof createEdgeCommandZSchema;
 export interface CreateEdgeCommandZ extends CreateEdgeCommandZSchema {}
 /**
- * CreateEdgeCommand names a command channel that does not exist yet. The Console
- * creates it at configure and stores its key in a channel command. The Core refuses to
- * configure a tag that still holds this command.
+ * CreateEdgeCommand names a command channel that does not exist yet. A deploy creates
+ * it and stores its key in a channel command.
  */
 export const createEdgeCommandZ: CreateEdgeCommandZ = createEdgeCommandZSchema;
 export interface CreateEdgeCommand extends z.infer<typeof createEdgeCommandZ> {}

@@ -235,7 +235,6 @@ const Content = () => (
     createChannel={createTag}
     listItem={listItem}
     contextMenuItems={contextMenuItems}
-    resolve={null}
   />
 );
 
