@@ -18,6 +18,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { destructor, type record, strings } from "@synnaxlabs/x";
 import { Fragment, type MouseEvent, type ReactElement, useRef, useState } from "react";
 
@@ -51,6 +52,8 @@ export interface BaseListProps<E extends record.Keyed<string>>
   search: (term: string) => void;
   /** The term that data answers, when an answer can come after the search. */
   searchTerm?: string;
+  /** The status of the search, whose error gives the keys back to the list. */
+  status?: Status.Status;
   more?: () => void;
   inputPlaceholder: ReactElement;
   /** Renders the details and actions of the highlighted result beside the list. */
@@ -111,6 +114,7 @@ export const BaseList = <E extends record.Keyed<string>>({
   listItem,
   search,
   searchTerm,
+  status,
   more,
   prefix = "",
   inputPlaceholder,
@@ -134,7 +138,9 @@ export const BaseList = <E extends record.Keyed<string>>({
     setSearched(next);
     search(next);
   };
-  const stale = searchTerm != null && searched != null && searchTerm !== searched;
+  let searchVariant: Select.SearchVariant = "success";
+  if (searchTerm != null && searched != null && searchTerm !== searched)
+    searchVariant = status?.variant === "error" ? "error" : "loading";
   return (
     <Term value={strings.trimPrefix(value, prefix)}>
       <Shortcut.Area active focus={inputRef}>
@@ -145,8 +151,7 @@ export const BaseList = <E extends record.Keyed<string>>({
           itemHeight={ITEM_HEIGHT}
           initialHover={0}
           searchText={value}
-          // The keys wait for the text's results, or Enter would open an older one.
-          keysActive={stale ? false : undefined}
+          searchVariant={searchVariant}
           closeDialogOnSelect
           virtual
         >
@@ -182,7 +187,7 @@ export const BaseList = <E extends record.Keyed<string>>({
               <List.Items emptyContent={emptyContent}>{listItem}</List.Items>
             </List.Scroll>
             {pane != null && (
-              <Stale value={stale}>
+              <Stale value={searchVariant === "loading"}>
                 <PaneFrame pane={pane} />
               </Stale>
             )}

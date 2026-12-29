@@ -13,10 +13,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { isComposing } from "@synnaxlabs/lyra/util";
 import { Access, Color, Flux } from "@synnaxlabs/pluto";
 import { TimeSpan } from "@synnaxlabs/x";
-import { type ReactElement, useEffect, useState } from "react";
+import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Label } from "@/platform/label";
@@ -237,28 +236,8 @@ export const RangesSelect = ({
     // With no option left, the first one is the button that creates a label.
     if (shown.length === 0) hover = 0;
     else if (clear.length === 1) hover = shown.indexOf(clear[0]);
-  const [visible, setVisible] = useState(false);
-  // A user who types a name and pushes Enter is faster than the search, so the Enter
-  // waits for the labels of its text.
-  const [entered, setEntered] = useState(false);
-  const waiting = visible && text !== "" && stale;
-  useEffect(() => {
-    if (!waiting) return;
-    const handleKeyDown = (e: KeyboardEvent): void => {
-      if (e.key !== "Enter" || isComposing(e)) return;
-      if (e.target instanceof HTMLInputElement) setEntered(true);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [waiting]);
-  const picked = shown[hover];
-  useEffect(() => {
-    if (!entered || waiting) return;
-    setEntered(false);
-    if (!visible || picked == null) return;
-    onChange(picked);
-    setVisible(false);
-  }, [entered, waiting]);
+  let searchVariant: Select.SearchVariant = "success";
+  if (stale) searchVariant = list.status.variant === "error" ? "error" : "loading";
   return (
     <Select.Single<string, RangesEntry | undefined>
       resourceName="label"
@@ -267,18 +246,15 @@ export const RangesSelect = ({
       data={shown}
       getItem={getItem}
       subscribe={list.subscribe}
-      visible={visible}
-      onVisibleChange={setVisible}
       onSearch={(next) => {
         setTerm(next);
-        setEntered(false);
         list.search(next);
       }}
       onFetchMore={list.more}
       status={list.status}
       virtual={false}
       initialHover={hover}
-      keysActive={stale ? false : undefined}
+      searchVariant={searchVariant}
       variant="floating"
       disabled={disabled}
       preview={preview}

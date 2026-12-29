@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType } from "@synnaxlabs/client";
-import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  failRequests,
+  holdRequests,
+} from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -295,22 +299,51 @@ describe("Search.List", () => {
       expect(onSelect.mock.calls[0][0].name).toEqual(ch.name);
     });
 
-    it("runs no older result on Enter until the search answers", async () => {
-      const [first, second] = await renderActions(2);
-      press("ArrowDown");
-      const held = holdRequests(client, "/resource/search");
-      fireEvent.change(searchInput(), { target: { value: second.name } });
-      press("Enter");
-      await waitFor(() => expect(held.sent()).toBeGreaterThan(0));
-      await findListed(first.name);
-      press("Enter");
-      expect(onSelect).not.toHaveBeenCalled();
-      held.release();
-      await waitFor(() => {
+    describe("Enter before the search answers", () => {
+      const enterEarly = async (text: (first: string, second: string) => string) => {
+        const [first, second] = await renderActions(2);
+        press("ArrowDown");
+        const held = holdRequests(client, "/resource/search");
+        fireEvent.change(searchInput(), {
+          target: { value: text(first.name, second.name) },
+        });
         press("Enter");
-        expect(onSelect).toHaveBeenCalledOnce();
+        await waitFor(() => expect(held.sent()).toBeGreaterThan(0));
+        await findListed(first.name);
+        expect(onSelect).not.toHaveBeenCalled();
+        return { held, second };
+      };
+
+      it("runs the first result of the text once it arrives", async () => {
+        const { held, second } = await enterEarly((_, name) => name);
+        held.release();
+        await waitFor(() => expect(onSelect).toHaveBeenCalledOnce());
+        expect(onSelect.mock.calls[0][0].name).toEqual(second.name);
       });
-      expect(onSelect.mock.calls[0][0].name).toEqual(second.name);
+
+      it("runs nothing when the text changes after Enter", async () => {
+        const { held, second } = await enterEarly((name) => name);
+        fireEvent.change(searchInput(), { target: { value: second.name } });
+        held.release();
+        await screen.findByText(`pane ${second.name}`);
+        expect(onSelect).not.toHaveBeenCalled();
+      });
+
+      it("runs nothing when nothing matches", async () => {
+        const { held } = await enterEarly(() => uniqueName("absent"));
+        held.release();
+        await screen.findByText("No resources found");
+        expect(onSelect).not.toHaveBeenCalled();
+      });
+
+      it("runs nothing when the search fails", async () => {
+        const [, second] = await renderActions(2);
+        failRequests(client, "/resource/search", new Error("no answer"));
+        fireEvent.change(searchInput(), { target: { value: second.name } });
+        press("Enter");
+        await waitFor(() => expect(screen.queryByText("Open beside")).toBeNull());
+        expect(onSelect).not.toHaveBeenCalled();
+      });
     });
 
     it("runs no action on an older result until the search answers", async () => {

@@ -87,6 +87,7 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
   closeDialogOnSelect,
   autoSelectOnNone,
   initialHover,
+  searchVariant,
   keysActive,
   cursor,
   moveX,
@@ -112,6 +113,7 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
         closeDialogOnSelect={closeDialogOnSelect}
         autoSelectOnNone={autoSelectOnNone}
         initialHover={initialHover}
+        searchVariant={searchVariant}
         keysActive={keysActive}
         cursor={cursor}
         moveX={moveX}

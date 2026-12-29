@@ -411,6 +411,9 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
       }),
     );
   };
+  let searchVariant: Select.SearchVariant = "success";
+  if (searchTerm !== term)
+    searchVariant = status.variant === "error" ? "error" : "loading";
   let empty: ReactNode = NO_RANGES;
   if (typed != null) empty = null;
   else if (status.variant === "loading")
@@ -443,8 +446,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
           subscribe={subscribeRange}
           onFetchMore={more}
           initialHover={0}
-          // Until the ranges of the term arrive, Enter would pick one of an older term.
-          keysActive={searchTerm === term ? undefined : false}
+          searchVariant={searchVariant}
           virtual
           selectedFirst
         >

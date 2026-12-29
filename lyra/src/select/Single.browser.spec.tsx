@@ -219,6 +219,92 @@ describe("Select.Single", () => {
       };
     };
 
+    describe("Enter before the options answer the text", () => {
+      const onCreate = vi.fn();
+      const footer = (
+        <Select.Item itemKey="create" onClick={onCreate}>
+          Create
+        </Select.Item>
+      );
+      const enterEarly = () => {
+        onCreate.mockClear();
+        const { SelectSingle, onChange } = createSelectSingle();
+        const show = (searchVariant: Select.SearchVariant, dataKeys: string[]) => (
+          <SelectSingle
+            virtual={false}
+            initialHover={0}
+            searchVariant={searchVariant}
+            dataKeys={dataKeys}
+            footer={footer}
+          />
+        );
+        const c = render(show("success", ["1", "2"]), { wrapper: Providers });
+        fireEvent.click(c.getByText("Test Item"));
+        const field = c.getByPlaceholderText("Search Test Items...");
+        const type = (value: string) => fireEvent.change(field, { target: { value } });
+        const press = (key: string) => {
+          fireEvent.keyDown(field, { key, code: key });
+          fireEvent.keyUp(field, { key, code: key });
+        };
+        type("Item");
+        c.rerender(show("loading", ["1", "2"]));
+        press("Enter");
+        expect(onChange).not.toHaveBeenCalled();
+        const answer = (keys: string[]) => c.rerender(show("success", keys));
+        const fail = () => c.rerender(show("error", ["1", "2"]));
+        return { onChange, type, press, answer, fail };
+      };
+
+      it("should pick the first match once it arrives", () => {
+        const { onChange, press, answer } = enterEarly();
+        press("Enter");
+        answer(["3", "1"]);
+        expect(onChange).toHaveBeenCalledExactlyOnceWith("3");
+      });
+
+      it("should click a footer option when nothing matches", () => {
+        const { answer } = enterEarly();
+        answer([]);
+        expect(onCreate).toHaveBeenCalledOnce();
+      });
+
+      it.each(["ArrowDown", "Escape"])("should pick nothing after %s", (key) => {
+        const { onChange, press, answer } = enterEarly();
+        press(key);
+        answer(["3"]);
+        expect(onChange).not.toHaveBeenCalled();
+      });
+
+      it("should pick nothing after the text changes", () => {
+        const { onChange, type, answer } = enterEarly();
+        type("Item O");
+        answer(["3"]);
+        expect(onChange).not.toHaveBeenCalled();
+      });
+
+      it("should pick nothing when an answer comes after a failure", () => {
+        const { onChange, answer, fail } = enterEarly();
+        fail();
+        answer(["3"]);
+        expect(onChange).not.toHaveBeenCalled();
+      });
+
+      it("should give the keys back when the search fails", () => {
+        const { onChange, press, fail } = enterEarly();
+        fail();
+        press("ArrowDown");
+        press("Enter");
+        expect(onChange).toHaveBeenCalledExactlyOnceWith("2");
+      });
+
+      it("should pick only the option that the pointer picks", () => {
+        const { onChange, answer } = enterEarly();
+        fireEvent.click(screen.getByText("Second Item Option"));
+        answer(["3"]);
+        expect(onChange).toHaveBeenCalledExactlyOnceWith("2");
+      });
+    });
+
     it("should pick the first match of a text typed after the arrow keys", () => {
       const { onChange, type, press } = openSelect({ initialHover: 0 });
       press("ArrowDown");

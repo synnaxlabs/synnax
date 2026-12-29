@@ -252,7 +252,7 @@ describe("lineplot/toolbar/Data", () => {
       await expectRanges(key, [rolling(FORTY_FIVE_MIN)]);
     });
 
-    it("picks no older range on Enter until the search answers", async () => {
+    it("picks the range of the text on an Enter before it arrives", async () => {
       const [first, second] = await Promise.all(
         ["first", "second"].map(
           async (name) =>
@@ -269,10 +269,6 @@ describe("lineplot/toolbar/Data", () => {
       fireEvent.keyDown(input, { key: "Enter" });
       expect(screen.getByRole("option", { name: new RegExp(first.name) })).toBeTruthy();
       held.release();
-      await screen.findByRole("option", { name: new RegExp(second.name) });
-      // The keys follow the new list once its effects run.
-      await act(async () => {});
-      fireEvent.keyDown(input, { key: "Enter" });
       await expectRanges(key, [{ variant: "key", key: second.key }]);
     });
 
