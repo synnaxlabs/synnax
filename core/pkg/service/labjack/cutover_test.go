@@ -650,13 +650,13 @@ var _ = Describe("Cutover", func() {
 			ctx SpecContext,
 		) {
 			cfg := labjackv3.WriteConfig{
-				Key: uuid.New(),
+				Key:    uuid.New(),
+				Device: serial,
 				Channels: []labjackv3.WriteChannel{
 					out("DAC1", float[1], float[2]), out("DAC0", float[1], 0),
 					out("FIO3", 0, 0), out("FIO5", 0, 0),
 				},
 			}
-			cfg.Device = serial
 			putWrite(ctx, cfg)
 			openObserved(ctx)
 			var c labjack.WriteConfig
