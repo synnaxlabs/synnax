@@ -33,15 +33,13 @@ var _ = Describe("Compression of stored telemetry", func() {
 		// n is the count of samples of 8 bytes that fill four blocks.
 		n = 4 << 13
 		// far is a time in seconds past the longest time that one file spans, so a
-		// write
-		// there closes the file before it.
+		// write there closes the file before it.
 		far = 3_000_000
 	)
 	var dir string
 	BeforeEach(func() { dir = GinkgoT().TempDir() })
 	// largest returns the size of the largest data file. An error means that a file
-	// went
-	// away during the look.
+	// went away during the look.
 	largest := func() (int64, error) {
 		names, err := filepath.Glob(filepath.Join(dir, "cesium", "*", "*.seg"))
 		if err != nil {
