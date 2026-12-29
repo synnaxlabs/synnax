@@ -24,7 +24,7 @@ import {
   Schematic as PSchematic,
   Synnax,
 } from "@synnaxlabs/pluto";
-import { aether } from "@synnaxlabs/pluto/ether";
+import { aether, latestSample } from "@synnaxlabs/pluto/ether";
 import { color, id, type runtime } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -122,6 +122,7 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   [StringValueStub.TYPE]: StringValueStub,
   [BackdropStub.TYPE]: BackdropStub,
   [GridStub.TYPE]: GridStub,
+  ...latestSample.REGISTRY,
 };
 
 /**
