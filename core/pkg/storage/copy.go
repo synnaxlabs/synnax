@@ -93,8 +93,9 @@ func (c CopyConfig) Validate() error {
 }
 
 // Copy copies a data directory while a Core works on it. Each Update brings the copy
-// closer to the data, and Finish completes it once the Core stopped. It leaves out the
-// lock files, which only a Core makes. A Copy is not safe for concurrent use.
+// closer to the data, and Finish completes it once the Core stopped. Both return
+// ErrNoRoom before the copy takes the free space to keep. A Copy leaves out the lock
+// files, which only a Core makes. It is not safe for concurrent use.
 type Copy struct {
 	cfg CopyConfig
 	// from opens files on Windows so that the Core can still rename and remove them.
@@ -144,7 +145,11 @@ func OpenCopy(cfgs ...CopyConfig) (_ *Copy, err error) {
 	if c.to, err = os.OpenRoot(cfg.To); err != nil {
 		return nil, err
 	}
-	if err = c.checkRoom(); err != nil {
+	data, err := c.scan()
+	if err != nil {
+		return nil, err
+	}
+	if err = c.checkRoom(data.size); err != nil {
 		return nil, err
 	}
 	return c, nil
@@ -161,11 +166,9 @@ func (c *Copy) Close() error {
 	return err
 }
 
-func (c *Copy) checkRoom() error {
-	data, err := c.scan()
-	if err != nil {
-		return err
-	}
+// checkRoom returns ErrNoRoom when the disk of the copy has no room for size more bytes
+// and the free space to keep.
+func (c *Copy) checkRoom(size telem.Size) error {
 	usage, err := vfs.Default.GetDiskUsage(c.cfg.To)
 	if err != nil {
 		return errors.Wrapf(err, "failed to read the free space of %s", c.cfg.To)
@@ -174,7 +177,7 @@ func (c *Copy) checkRoom() error {
 		diskReserve(LayerConfig{DiskReserve: c.cfg.DiskReserve}, usage),
 	)
 	free := telem.Size(usage.AvailBytes)
-	if need := data.size + reserve; free < need {
+	if need := size + reserve; free < need {
 		return errors.Wrapf(
 			ErrNoRoom,
 			"the data and the free space to keep need %s on the disk of %s, which has "+
@@ -346,8 +349,19 @@ func (c *Copy) copyFile(
 	defer func() { err = errors.Combine(err, to.Close()) }()
 	// A Core can add to the file faster than the copy reads it. The next update copies
 	// what it adds.
-	src := &copyReader{ctx: ctx, src: io.LimitReader(from, info.Size()), onRead: onCopy}
-	if _, err = io.CopyBuffer(to, src, make([]byte, copyBuffer)); err != nil {
+	src := &copyReader{src: io.LimitReader(from, info.Size()), onRead: onCopy}
+	src.check = func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// The Core and other programs fill the disk during a copy that takes hours.
+		// Each
+		// worker writes one part before its next check.
+		return c.checkRoom(copyWorkers * copyBuffer)
+	}
+	// CopyBuffer leaves the buffer unused for a file, which has a method ReadFrom.
+	dst := struct{ io.Writer }{to}
+	if _, err = io.CopyBuffer(dst, src, make([]byte, copyBuffer)); err != nil {
 		return copied, err
 	}
 	return copied, to.Sync()
@@ -357,15 +371,15 @@ func (c *Copy) pathInCopy(name string) string {
 	return filepath.Join(c.cfg.To, filepath.FromSlash(name))
 }
 
-// copyReader stops a copy when ctx ends.
+// copyReader stops a copy with the error of check, which it calls before each part.
 type copyReader struct {
-	ctx    context.Context
+	check  func() error
 	src    io.Reader
 	onRead func(int)
 }
 
 func (r *copyReader) Read(p []byte) (int, error) {
-	if err := r.ctx.Err(); err != nil {
+	if err := r.check(); err != nil {
 		return 0, err
 	}
 	n, err := r.src.Read(p)

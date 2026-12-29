@@ -234,6 +234,24 @@ var _ = Describe("Copy", func() {
 			Expect(c.Update(ctx)).To(Equal(telem.Size(total)))
 			Expect(last).To(Equal(telem.Size(total)))
 		})
+		It("Should stop before it takes the free space to keep", func(
+			ctx SpecContext,
+		) {
+			write("a", string(make([]byte, 3<<20)), time.Hour)
+			// A larger reserve is to the copy what a disk that fills is.
+			reserve := telem.Size(0)
+			c := open(storage.CopyConfig{
+				DiskReserve: &reserve,
+				OnProgress: func(copied, _ telem.Size) {
+					if copied > 0 {
+						reserve = 1 << 60
+					}
+				},
+			})
+			Expect(c.Update(ctx)).Error().To(MatchError(storage.ErrNoRoom))
+			Expect(MustSucceed(os.Stat(filepath.Join(to, "a"))).Size()).
+				To(BeEquivalentTo(1 << 20))
+		})
 		It("Should stop when its context ends, and go on with the next call", func(
 			ctx SpecContext,
 		) {
