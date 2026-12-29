@@ -81,6 +81,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
+	"github.com/tetratelabs/wazero/experimental"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -1330,6 +1331,55 @@ var _ = Describe("Task", func() {
 			// The stop can end before StopIn looks at the ctx.
 			Expect(arcTask.Stop(stopCtx)).To(Or(Succeed(), MatchError(errLimit)))
 			stopRun()
+		})
+
+		It("Should close the WASM guest when a start panics", func(ctx SpecContext) {
+			in := createVirtualCh(ctx, "panic_in", telem.Float32T)
+			prog := arc.Text{Raw: fmt.Sprintf(`
+				func double(v f32) f32 {
+					return v * 2
+				}
+				%[1]s -> double(%[1]s)
+			`, in.Name)}
+			t := newTask(ctx, newFactoryWith(
+				func(
+					ctx context.Context,
+					key uuid.UUID,
+					_ rack.Key,
+				) (svcarc.AutomationArc, error) {
+					module, err := arc.CompileText(ctx, prog, symbol.NewRoot(
+						resolver.New(channelSvc, db, nil),
+						stl.NewSymbols(),
+					))
+					if err != nil {
+						return svcarc.AutomationArc{}, err
+					}
+					// A series has no density, so the creation of the node panics.
+					for _, f := range module.Functions {
+						if f.Key == "double" {
+							f.Outputs[0].Type = arctypes.Series(arctypes.F32())
+						}
+					}
+					return svcarc.AutomationArc{
+						Key:     key,
+						Name:    "test-arc",
+						Source:  svcarc.Source{Variant: svcarc.TextSource{Text: prog}},
+						Program: &module,
+					}, nil
+				},
+			))
+			var closed atomic.Int32
+			startCtx := experimental.WithCloseNotifier(
+				ctx,
+				experimental.CloseNotifyFunc(func(context.Context, uint32) {
+					closed.Add(1)
+				}),
+			)
+			Expect(func() {
+				_ = t.Exec(startCtx, task.Command{Type: "start"})
+			}).To(Panic())
+			Expect(closed.Load()).To(BeNumerically(">", 0))
+			Expect(t.Stop(ctx)).To(Succeed())
 		})
 
 		It("Should support restart after stop", func(ctx SpecContext) {
