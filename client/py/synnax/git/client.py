@@ -182,9 +182,9 @@ class Client:
         :param path: The folder to pull in the tree on the branch, such as
             ``"projects/stand 3"``. With none, the Core finds the folder of the project.
             With a path alone, the Core finds the project that the folder belongs to.
-        :param commit: The hash of the commit to pull, which the branch must hold. When
-            None, the Core fetches the branch and takes its head. To plan again with
-            picks, give the commit of the plan before.
+        :param commit: The full hash of the commit to pull, which the branch must hold.
+            When None, the Core fetches the branch and takes its head. To plan again
+            with picks, give the commit of the plan before.
         :param new_project: Whether the pull makes a new project when the Core has none
             that the files belong to.
         :param no_base: Whether to plan as if the unit never applied a commit: the plan
@@ -194,6 +194,7 @@ class Client:
         :raises ValidationError: If a file cannot be applied, if the commit is not on
             the branch, if the folder holds no project, or if two picks name one path or
             record.
+        :raises pydantic.ValidationError: If the commit is not a full hash.
         :raises PlanChangedError: If the unit applied or pushed a later commit of the
             branch than commit, since a pull never goes back.
         :raises NotFoundError: If the Core has no Git remote, if the project does not
@@ -261,8 +262,8 @@ class Client:
         pick of ``"keep"`` leaves a record as it is. With neither a project nor a
         folder, the unit is the Global tier.
 
-        :param commit: The hash of the commit to restore, which the branch does not need
-            to hold.
+        :param commit: The full hash of the commit to restore, which the branch does not
+            need to hold.
         :param project: The key of the project to restore.
         :param folder: The folder of the unit at the commit from the root of the
             repository, as the configuration of a range holds it. With none, the Core
@@ -275,6 +276,7 @@ class Client:
         :raises ValidationError: If a file cannot be applied, if the folder is not the
             one of a unit, if two picks name one path or record, or if the caller is not
             a user.
+        :raises pydantic.ValidationError: If the commit is not a full hash.
         :raises PullFirst: If the branch has another change of a file that the restore
             changes.
         :raises NotFoundError: If the Core has no Git remote, if the project does not

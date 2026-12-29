@@ -57,8 +57,8 @@ export interface Pull {
    */
   path?: string;
   /**
-   * The hash of the commit to pull, which the branch must hold. When absent, the Core
-   * fetches the branch and takes its head.
+   * The full hash of the commit to pull, which the branch must hold. When absent, the
+   * Core fetches the branch and takes its head.
    */
   commit?: string;
   /**
@@ -79,7 +79,7 @@ export interface Pull {
  * a folder, the unit is the Global tier.
  */
 export interface Restore {
-  /** The hash of the commit to restore, which the branch does not need to hold. */
+  /** The full hash of the commit to restore, which the branch does not need to hold. */
   commit: string;
   /** The key of the project to restore. */
   project?: project.Key;
@@ -168,6 +168,7 @@ export class Client {
    * before, so that a later commit on the branch changes nothing.
    * @throws {ValidationError} if a file cannot be applied, if the commit is not on the
    * branch, if the folder holds no project, or if two picks name one path or record.
+   * @throws {Error} if the commit is not a full hash.
    * @throws {PlanChangedError} if the unit applied or pushed a later commit of the
    * branch than the one of the pull, since a pull never goes back.
    * @throws {NotFoundError} if the Core has no Git remote, if the project does not
@@ -206,6 +207,7 @@ export class Client {
    * @throws {ValidationError} if a line of the plan needs a pick, if the Core has no
    * project that the files belong to and newProject is not set, and in each case in
    * which {@link planPull} throws it.
+   * @throws {Error} if the commit is not a full hash.
    * @throws {NotFoundError} in each case in which {@link planPull} throws it.
    * @throws {AccessDeniedError} if the caller cannot make each change.
    */
@@ -234,6 +236,7 @@ export class Client {
    * @param restore - Names the unit and the commit.
    * @throws {ValidationError} if a file cannot be applied, if the folder is not the one
    * of a unit, if two picks name one path or record, or if the caller is not a user.
+   * @throws {Error} if the commit is not a full hash.
    * @throws {PullFirstError} if the branch has another change of a file that the
    * restore changes.
    * @throws {NotFoundError} if the Core has no Git remote, if the project does not
@@ -274,6 +277,7 @@ export class Client {
    * @throws {ValidationError} if a line of the plan needs a pick, if the folder is the
    * one of a project and neither project nor newProject is set, and in each case in
    * which {@link planRestore} throws it.
+   * @throws {Error} if the commit is not a full hash.
    * @throws {PullFirstError} in each case in which {@link planRestore} throws it.
    * @throws {NotFoundError} in each case in which {@link planRestore} throws it.
    * @throws {AccessDeniedError} if the caller cannot make each change.

@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from typing import Any, override
 from uuid import UUID, uuid4
 
+import pydantic
 import pytest
 from pydantic import BaseModel
 
@@ -32,6 +33,7 @@ URL = "https://127.0.0.1:9/fridge/rig.git"
 PROJECT = UUID("3f9f1f6e-3b57-4c0e-9d5a-6c1c1d0c7f11")
 COLOR = resource.ID(type="color", key=str(PROJECT))
 COMMIT = "3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e"
+NOT_FULL_HASHES = [COMMIT[:10], COMMIT.upper(), f"{COMMIT} ", ""]
 EVENTS = "projects/rig/logs/events.json"
 PLAN: dict[str, Any] = {
     "project": str(PROJECT),
@@ -368,6 +370,14 @@ class TestGitRemote:
             )
         assert client.sent == []
 
+    @pytest.mark.parametrize("commit", NOT_FULL_HASHES)
+    def test_plan_pull_not_a_full_hash(self, commit: str) -> None:
+        """Should refuse a commit that is not a full hash before any request."""
+        client = _GitClient(PLAN)
+        with pytest.raises(pydantic.ValidationError, match="commit"):
+            git_client(client).plan_pull(commit=commit)
+        assert client.sent == []
+
     def test_plan_restore_global(self) -> None:
         """Should plan a restore of the Global tier when no unit is given."""
         client = _GitClient(RESTORE_PLAN)
@@ -416,4 +426,12 @@ class TestGitRemote:
             git_client(client).plan_restore(
                 COMMIT, picks=[impact.UnitPick(path="logs/events.json")] * 2
             )
+        assert client.sent == []
+
+    @pytest.mark.parametrize("commit", NOT_FULL_HASHES)
+    def test_plan_restore_not_a_full_hash(self, commit: str) -> None:
+        """Should refuse a commit that is not a full hash before any request."""
+        client = _GitClient(RESTORE_PLAN)
+        with pytest.raises(pydantic.ValidationError, match="commit"):
+            git_client(client).plan_restore(commit)
         assert client.sent == []

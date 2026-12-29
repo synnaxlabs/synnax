@@ -17,6 +17,12 @@ import { PushStreamer } from "@/testutil";
 
 const PROJECT = "3f9f1f6e-3b57-4c0e-9d5a-6c1c1d0c7f11";
 const COMMIT = "3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e";
+const NOT_FULL_HASHES = [
+  ["the short form", COMMIT.slice(0, 10)],
+  ["capitals", COMMIT.toUpperCase()],
+  ["a space", `${COMMIT} `],
+  ["no text", ""],
+];
 
 // The test Core has no Git host, so these specs answer the requests. Each request and
 // response passes its schema, as it does on the wire.
@@ -189,6 +195,20 @@ describe("git.Client", () => {
       );
       expect(requests).toEqual([]);
     });
+
+    it.each(NOT_FULL_HASHES)(
+      "should refuse %s of a hash before any request",
+      async (_, commit) => {
+        const { client, requests } = answering(PLAN);
+        await expect(client.planPull({ commit })).rejects.toThrow(
+          "must be a full commit hash",
+        );
+        await expect(client.pull({ commit }, { token: "5e" })).rejects.toThrow(
+          "must be a full commit hash",
+        );
+        expect(requests).toEqual([]);
+      },
+    );
   });
 
   describe("restore", () => {
@@ -264,5 +284,19 @@ describe("git.Client", () => {
       );
       expect(requests).toEqual([]);
     });
+
+    it.each(NOT_FULL_HASHES)(
+      "should refuse %s of a hash before any request",
+      async (_, commit) => {
+        const { client, requests } = answering(PLAN);
+        await expect(client.planRestore({ commit })).rejects.toThrow(
+          "must be a full commit hash",
+        );
+        await expect(client.restore({ commit }, { token: "5e" })).rejects.toThrow(
+          "must be a full commit hash",
+        );
+        expect(requests).toEqual([]);
+      },
+    );
   });
 });
