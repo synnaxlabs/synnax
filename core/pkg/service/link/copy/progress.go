@@ -244,6 +244,9 @@ type progress struct {
 	keepsDeleted bool
 	// engine is the engine that copies, and nil while the task does not work.
 	engine *engine.Engine
+	// counted is engine.State.Counted as of the last save. While it is false, the
+	// positions and the late data can leave out older samples.
+	counted bool
 }
 
 func newProgress(cfg FactoryConfig, there uuid.UUID) *progress {
@@ -517,7 +520,7 @@ func (p *progress) start() map[channel.Key]telem.TimeStamp {
 func (p *progress) follow(e *engine.Engine) (stop func(context.Context)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.engine = e
+	p.engine, p.counted = e, false
 	return func(ctx context.Context) {
 		p.save(ctx)
 		p.mu.Lock()
@@ -547,7 +550,9 @@ func (p *progress) save(ctx context.Context) {
 	if p.engine != nil {
 		// The state comes before the late data, which then holds what the state left
 		// out.
-		maps.Copy(p.positions, p.engine.State().Positions)
+		state := p.engine.State()
+		p.counted = state.Counted
+		maps.Copy(p.positions, state.Positions)
 	}
 	p.status.Details.Positions = toPositions(p.positions)
 	p.status.Details.Fills = toSpans(p.fills.All())
@@ -614,7 +619,10 @@ func (p *progress) describeLocked() string {
 			}
 		}
 	}
-	if len(owed) > 0 {
+	switch {
+	case !p.counted:
+		text += " Older samples are not counted yet."
+	case len(owed) > 0:
 		text += fmt.Sprintf(
 			" Older samples of %s still wait", count(len(owed), "channel"),
 		)

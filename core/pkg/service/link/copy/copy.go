@@ -298,7 +298,7 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	if err = p.refusal(); err != nil {
+	if err = p.validate(); err != nil {
 		return Plan{}, err
 	}
 	unknown := p.here

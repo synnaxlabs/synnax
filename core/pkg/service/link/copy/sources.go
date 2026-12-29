@@ -125,8 +125,8 @@ type found struct {
 	refused []string
 }
 
-// refusal returns the validation error for the refused channels of f, or nil.
-func (f found) refusal() error {
+// validate returns the validation error for the refused channels of f, or nil.
+func (f found) validate() error {
 	if len(f.refused) == 0 {
 		return nil
 	}

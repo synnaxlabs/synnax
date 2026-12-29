@@ -919,6 +919,10 @@ var _ = Describe("Copy", func() {
 		DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
 		Eventually(here.progressTo).WithArguments(ctx, other).
 			WithTimeout(20 * time.Second).
+			Should(HaveField("Description", "The other Core has a copy of 1 channel. "+
+				"Older samples are not counted yet."))
+		Eventually(here.progressTo).WithArguments(ctx, other).
+			WithTimeout(20 * time.Second).
 			Should(HaveField(
 				"Description", "The other Core has a copy of 1 channel.",
 			))
@@ -967,6 +971,10 @@ var _ = Describe("Copy", func() {
 			Eventually(here.statusOf).WithArguments(ctx, t).
 				WithTimeout(20 * time.Second).
 				Should(notConnected("Core B"))
+			Eventually(here.progressTo).WithArguments(ctx, other).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Description", "The other Core has a copy of 1 "+
+					"channel. Older samples are not counted yet."))
 		})
 	})
 
