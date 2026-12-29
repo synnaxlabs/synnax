@@ -102,6 +102,7 @@ trigger
 
 outputType
     : type                                          // Unnamed single output: f64
+    | structType                                    // A struct, which the analyzer rejects
     | IDENTIFIER type                               // Named single output without parens: result f64
     | multiOutputBlock                              // Multiple or single named outputs with parens
     ;
@@ -149,8 +150,9 @@ structDeclaration
       LBRACE (structField (COMMA structField)* COMMA?)? RBRACE
     ;
 
+// The analyzer rejects a field that is a struct.
 structField
-    : IDENTIFIER type
+    : IDENTIFIER (type | structType)
     ;
 
 // tank{pt = a_pt, limit = 300}

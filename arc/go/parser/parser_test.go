@@ -2682,6 +2682,29 @@ struct tank {
 				Expect(prog.TopLevelItem(0).StructDeclaration().EXPORT()).To(BeNil())
 			})
 
+			It("Should parse a field with the type of a struct", func() {
+				prog := mustParseProgram(`struct site { main lib.tank, limit f32 }`)
+				fields := prog.TopLevelItem(0).StructDeclaration().AllStructField()
+				Expect(fields).To(HaveLen(2))
+				Expect(fields[0].StructType().GetText()).To(Equal("lib.tank"))
+				Expect(fields[0].Type_()).To(BeNil())
+				Expect(fields[1].StructType()).To(BeNil())
+			})
+
+			It("Should parse a struct as the return type of a function", func() {
+				prog := mustParseProgram("func f() tank {\n}")
+				output := prog.TopLevelItem(0).FunctionDeclaration().OutputType()
+				Expect(output.StructType().GetText()).To(Equal("tank"))
+				Expect(output.Type_()).To(BeNil())
+			})
+
+			It("Should keep a name and a type as a named output", func() {
+				prog := mustParseProgram("func f() result f32 {\n}")
+				output := prog.TopLevelItem(0).FunctionDeclaration().OutputType()
+				Expect(output.StructType()).To(BeNil())
+				Expect(output.IDENTIFIER().GetText()).To(Equal("result"))
+			})
+
 			DescribeTable("Should reject",
 				func(code, want string) {
 					Expect(parser.Parse(code)).Error().

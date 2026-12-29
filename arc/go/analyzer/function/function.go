@@ -248,6 +248,17 @@ func collectOutputs[T antlr.ParserRuleContext](
 		return
 	}
 
+	// A struct is no return type, and a name that is no struct has its own error.
+	if structType := outputType.StructType(); structType != nil {
+		if _, decl := structs.ParamType(ctx, structType); decl != nil {
+			ctx.Diagnostics.Add(codes.StructValue.Atf(
+				structType, "a function cannot return the struct '%s'",
+				structType.GetText(),
+			).WithNote("a function returns a value, such as `f32`"))
+		}
+		return
+	}
+
 	// Case 3: Multiple or parenthesized outputs (e.g., "(result f64)" or "(a f64, b
 	// f64)")
 	if multiOutputBlock := outputType.MultiOutputBlock(); multiOutputBlock != nil {

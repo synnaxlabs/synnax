@@ -851,5 +851,21 @@ sequence fill(t tank) {
 			"func f(t tank) f32 {\n    return t.size\n}",
 			"struct 'tank' has no field 'size'",
 		),
+		Entry(
+			"a struct as the type of a field",
+			"struct site {\n    main tank,\n}",
+			"field 'main' of struct 'site' cannot have the type 'tank'",
+		),
+		Entry(
+			"a struct as a return type",
+			"func f() tank {\n    return 1\n}",
+			"a function cannot return the struct 'tank'",
+		),
+		Entry(
+			"a second struct variable with one name",
+			"a := tank{pt = a_pt, out = a_out, limit = 1}\n"+
+				"a := tank{pt = a_pt, out = a_out, limit = 1}",
+			"name a conflicts with existing variable",
+		),
 	)
 })

@@ -42,7 +42,7 @@ func align(content string, cfgs ...parser.Config) string {
 		case parser.IStructDeclarationContext:
 			cols := make([]column, 0, len(n.AllStructField()))
 			for _, f := range n.AllStructField() {
-				cols = append(cols, columnOf(f, f.Type_().GetStart()))
+				cols = append(cols, columnOf(f, typeStart(f)))
 			}
 			fields = append(fields, runs(cols, lines)...)
 		case parser.IStructValueContext:
@@ -76,6 +76,14 @@ func align(content string, cfgs ...parser.Config) string {
 	}
 	alignComments(lines, fields, parser.ConfigOf(cfgs...))
 	return strings.Join(lines, "\n")
+}
+
+// typeStart returns the first token of the type of the struct field f.
+func typeStart(f parser.IStructFieldContext) antlr.Token {
+	if t := f.StructType(); t != nil {
+		return t.GetStart()
+	}
+	return f.Type_().GetStart()
 }
 
 func columnOf(item antlr.ParserRuleContext, split antlr.Token) column {

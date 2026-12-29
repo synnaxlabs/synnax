@@ -1389,11 +1389,15 @@ func rejectVoidReturn(
 	fn *symbol.Symbol,
 	actual types.Type,
 ) {
+	decl, ok := fn.AST.(parser.IFunctionDeclarationContext)
+	// A return type that is no value type has its own error at the declaration.
+	if ok && decl.OutputType() != nil && decl.OutputType().StructType() != nil {
+		return
+	}
 	d := codes.ReturnValue.Atf(
 		ctx.AST,
 		"cannot return a value from a function with no return type",
 	).WithEdits("Remove value", formatter.Replace(ctx.AST, "return"))
-	decl, ok := fn.AST.(parser.IFunctionDeclarationContext)
 	if ok && decl.OutputType() == nil {
 		if source, ok := typeSource(actual); ok {
 			d = d.WithEdits(

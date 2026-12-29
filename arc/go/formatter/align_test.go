@@ -40,6 +40,20 @@ var _ = Describe("Alignment", func() {
 				"}",
 			),
 		),
+		Entry("the type of a field that is a struct",
+			lines(
+				"struct site {",
+				"    main lib.tank,",
+				"    limit f32,",
+				"}",
+			),
+			lines(
+				"struct site {",
+				"    main  lib.tank,",
+				"    limit f32,",
+				"}",
+			),
+		),
 		Entry("the equal signs of a struct value on several lines",
 			lines(
 				"tank_a := tank{",
@@ -254,6 +268,16 @@ var _ = Describe("Struct formatting", func() {
 				"    }",
 				"}",
 			),
+		),
+		Entry(
+			"a struct as a return type",
+			lines("func f()   lib.tank{", "return 1", "}"),
+			lines("func f() lib.tank {", "    return 1", "}"),
+		),
+		Entry(
+			"a named output with no parentheses",
+			lines("func f()result f32{", "result = 1", "}"),
+			lines("func f() result f32 {", "    result = 1", "}"),
 		),
 	)
 })

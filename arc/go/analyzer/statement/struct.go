@@ -29,6 +29,13 @@ func declareStruct(ctx context.Context[parser.IVariableDeclarationContext]) bool
 		return false
 	}
 	variable := symbol.Symbol{Name: local.IDENTIFIER().GetText(), AST: local}
+	// A name that is taken gets one error, for the variable and not for each field.
+	if existing, err := ctx.Scope.Resolve(
+		ctx, variable.Name, symbol.WithoutUsageTracking, symbol.AsDeclared,
+	); err == nil && existing.AST != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(existing.NameConflict(), local))
+		return true
+	}
 	var (
 		fields   []structs.Field
 		topLevel = ctx.Scope == ctx.Scope.Root()

@@ -1656,3 +1656,117 @@ var _ = Describe("Input lists", func() {
 		)
 	})
 })
+
+var _ = Describe("Struct return types", func() {
+	It("Should give one error for a function that returns a struct", func(
+		bCtx SpecContext,
+	) {
+		analyzeExpectError(
+			bCtx,
+			"struct tank {\n    pt chan f32,\n}\nfunc f() tank {\n    return 1\n}",
+			nil,
+			ContainSubstring("a function cannot return the struct 'tank'"),
+		)
+	})
+
+	It("Should give one error for a return type that is no struct", func(
+		bCtx SpecContext,
+	) {
+		analyzeExpectError(
+			bCtx,
+			"func f() float {\n    return 1\n}",
+			nil,
+			ContainSubstring("undefined symbol: float"),
+		)
+	})
+})
+
+var _ = Describe("Struct parameters", func() {
+	const tank = `
+struct tank {
+    pt    chan f32,
+    out   chan i64,
+    limit f32,
+}
+`
+	DescribeTable("Should keep only the fields of a struct that a function uses",
+		func(bCtx SpecContext, src string, want []string) {
+			ctx := analyzeExpectSuccess(bCtx, tank+src, nil)
+			fn := MustSucceed(ctx.Scope.Resolve(bCtx, "f"))
+			fields := make([]string, 0, len(want))
+			for _, field := range MustBeOK(fn.Type.Inputs.Get("t")).Type.Inputs {
+				fields = append(fields, field.Name)
+			}
+			Expect(fields).To(Equal(want))
+			for _, field := range want {
+				Expect(fn.FindChild("t." + field)).NotTo(BeNil())
+			}
+		},
+		Entry(
+			"a field that the body reads",
+			"func f(t tank) f32 {\n    return t.limit\n}",
+			[]string{"limit"},
+		),
+		Entry(
+			"a field that the body writes",
+			"func f(t tank) {\n    t.out = i64(t.limit)\n}",
+			[]string{"out", "limit"},
+		),
+		Entry(
+			"a field in a format string",
+			"func f(t tank) str {\n    return f\"{t.limit}\"\n}",
+			[]string{"limit"},
+		),
+		Entry(
+			"the fields of the function that takes the struct",
+			"func g(t tank) f32 {\n    return t.pt + t.limit\n}\n"+
+				"func f(t tank) f32 {\n    return g(t)\n}",
+			[]string{"pt", "limit"},
+		),
+		Entry(
+			"the fields of a function two calls away",
+			"func h(t tank) f32 {\n    return t.limit\n}\n"+
+				"func g(t tank) f32 {\n    return h(t)\n}\n"+
+				"func f(t tank) f32 {\n    return g(t)\n}",
+			[]string{"limit"},
+		),
+		Entry(
+			"its own fields and the fields of the function that takes the struct",
+			"func g(t tank) f32 {\n    return t.pt\n}\n"+
+				"func f(t tank) f32 {\n    return g((t)) + t.limit\n}",
+			[]string{"pt", "limit"},
+		),
+		Entry(
+			"its own field beside a call with no argument",
+			"func g() f32 {\n    return 1\n}\n"+
+				"func f(t tank) f32 {\n    return g() + t.limit\n}",
+			[]string{"limit"},
+		),
+		Entry(
+			"no field",
+			"func f(t tank) f32 {\n    return 1\n}",
+			[]string{},
+		),
+	)
+
+	DescribeTable("Should give one error for",
+		func(bCtx SpecContext, src, message string) {
+			analyzeExpectError(bCtx, tank+src, nil, ContainSubstring(message))
+		},
+		Entry(
+			"a default for a struct parameter",
+			"func f(t tank = 1) {\n}",
+			"struct parameter 't' cannot have a default",
+		),
+		Entry(
+			"a parameter type that is no struct",
+			"func f(t pump) {\n}",
+			"undefined symbol: pump",
+		),
+		Entry(
+			"two struct parameters with one name",
+			"func f(t tank, t tank) {\n}",
+			"name t conflicts",
+		),
+	)
+})

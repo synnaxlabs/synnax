@@ -1357,7 +1357,8 @@ func (p *printer) needsSpaceBefore(tok antlr.Token) bool {
 		return true
 	}
 
-	if prevType == parser.ArcLexerRPAREN && p.isType(tokType) {
+	if prevType == parser.ArcLexerRPAREN &&
+		(p.isType(tokType) || tokType == parser.ArcLexerIDENTIFIER) {
 		return true
 	}
 
