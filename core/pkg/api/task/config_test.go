@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
+	taskprovision "github.com/synnaxlabs/synnax/pkg/service/task/provision"
 )
 
 var _ = Describe("ServiceConfig", func() {
@@ -28,7 +28,7 @@ var _ = Describe("ServiceConfig", func() {
 			Status:  &status.Service{},
 			RBAC:    &rbac.Service{},
 			Stopper: &task.Stopper{},
-			Provision: &provision.Service{},
+			Provision: &taskprovision.Service{},
 		}
 	}
 
