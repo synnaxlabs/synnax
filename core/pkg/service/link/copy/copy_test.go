@@ -10,6 +10,7 @@
 package copy_test
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"sync"
@@ -48,8 +49,9 @@ type sender struct {
 	testutil.Core
 	factory *linkcopy.Factory
 	// saveInterval is that of the next factory.
-	saveInterval telem.TimeSpan
-	close        func()
+	saveInterval   telem.TimeSpan
+	followInterval telem.TimeSpan
+	close          func()
 }
 
 func serveSender(ctx context.Context, name string) *sender {
@@ -111,7 +113,7 @@ func (s *sender) reopen(ctx context.Context) {
 		// The folder is that of the running Core.
 		MetricsFolder:  s.Metrics.Folder,
 		SaveInterval:   s.saveInterval,
-		FollowInterval: 50 * telem.Millisecond,
+		FollowInterval: cmp.Or(s.followInterval, 50*telem.Millisecond),
 		Retry:          breaker.Config{BaseInterval: 10 * time.Millisecond},
 	}))
 	f := s.factory
