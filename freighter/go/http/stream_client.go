@@ -48,7 +48,8 @@ func (c *Client) Stream[RQ, RS freighter.Payload](
 		ctx, "ws"+strings.TrimPrefix(c.cfg.URL, "http")+path, header,
 	)
 	if res != nil {
-		err = errors.Combine(err, res.Body.Close())
+		_, drainErr := io.Copy(io.Discard, res.Body)
+		err = errors.Combine(err, errors.Combine(drainErr, res.Body.Close()))
 	}
 	if errors.Is(err, ws.ErrBadHandshake) {
 		return nil, errors.Newf("the server answered %s", res.Status)
