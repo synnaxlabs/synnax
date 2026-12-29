@@ -35,6 +35,8 @@ type SlotRead struct {
 	Prefix string
 	// Disabled is whether the task skips the read.
 	Disabled bool
+	// VirtualShared is whether the task may write several fields to one virtual channel.
+	VirtualShared bool
 }
 
 // channelTypes holds the data types that a channel of a message field may have.
@@ -117,6 +119,7 @@ func (rd SlotRead) slots(
 		for _, b := range bound[i] {
 			s := rd.slot(i, b, msg)
 			s.Virtual = virtual
+			s.Exclusive = !rd.VirtualShared || !channels[b.binding.Channel].Virtual
 			s.Name = rd.Prefix + "_"
 			name := channel.EscapeName(b.name)
 			if kind := kindOf(msg); kind != "" && clashes.Contains(name) {
@@ -151,7 +154,8 @@ func (rd SlotRead) slots(
 	return slots
 }
 
-// slot returns the slot of b, a binding of message i, with no name.
+// slot returns the slot of b, a binding of message i, with what b and its field alone
+// decide.
 func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
 	check, dataType := b.check, defaultType(b.field)
 	if b.binding.Scale != nil {
@@ -168,15 +172,45 @@ func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
 		entry += " (" + rd.Name + ")"
 	}
 	return config.Slot{
-		Path:      rd.inBinding(rd.Keys, i, b.at, "channel"),
-		Position:  rd.inBinding(rd.Path, i, b.at, "channel"),
-		Channel:   b.binding.Channel,
-		DataType:  dataType,
-		Accepts:   accepts,
-		Entry:     entry,
-		Disabled:  rd.Disabled,
-		Exclusive: true,
+		Path:     rd.inBinding(rd.Keys, i, b.at, "channel"),
+		Position: rd.inBinding(rd.Path, i, b.at, "channel"),
+		Channel:  b.binding.Channel,
+		DataType: dataType,
+		Accepts:  accepts,
+		Entry:    entry,
+		Disabled: rd.Disabled,
 	}
+}
+
+// Slots returns the slot of t, and after it the slot of its raw readings when it saves
+// them. s holds what the caller knows of the first one: its name, its data type, its
+// entry, and whether it is disabled. keys is the Path of t with the key of each list
+// entry in place of its position, and takes is as in Checker.Tag.
+func (t Tag) Slots(
+	s config.Slot,
+	keys []string,
+	takes func(telem.DataType) bool,
+) []config.Slot {
+	s.Path = slices.Concat(keys, []string{"channel"})
+	s.Position = slices.Concat(t.Path, []string{"channel"})
+	s.Channel = t.Channel
+	s.Exclusive = true
+	s.Virtual = s.DataType.IsVariable()
+	s.Accepts = lo.Filter(channelTypes, func(dt telem.DataType, _ int) bool {
+		return takes(dt) && (t.Scale == nil || holdsNumbers(dt))
+	})
+	if t.Raw == nil {
+		return []config.Slot{s}
+	}
+	return []config.Slot{s, {
+		Path:      slices.Concat(keys, []string{"raw", "channel"}),
+		Position:  slices.Concat(t.Path, []string{"raw", "channel"}),
+		Channel:   t.Raw.Channel,
+		Entry:     "the raw reading of " + s.Entry,
+		Disabled:  s.Disabled,
+		Exclusive: true,
+		RawOf:     true,
+	}}
 }
 
 // messagesPath returns the path of the messages of rd in its config.

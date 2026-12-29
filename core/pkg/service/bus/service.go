@@ -100,6 +100,15 @@ type ServiceConfig[R, W any, PR TaskConfig[R], PW TaskConfig[W]] struct {
 	//
 	// [REQUIRED]
 	DeviceID func(key uuid.UUID) resource.ID
+	// DeviceName returns the name of the device with key, read through snap, which
+	// starts the names of the channels that a deploy makes.
+	//
+	// [REQUIRED]
+	DeviceName func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+	) (string, error)
 	// HashDevice writes to h how the Driver connects to the device with key, read
 	// through snap, so an edit to the connection changes the config hash of each task
 	// on the device. The Driver reads the device only when it configures the task. key
@@ -185,6 +194,7 @@ func (c ServiceConfig[R, W, PR, PW]) Override(
 	c.ReadDevice = override.Nil(c.ReadDevice, other.ReadDevice)
 	c.WriteDevice = override.Nil(c.WriteDevice, other.WriteDevice)
 	c.DeviceID = override.Nil(c.DeviceID, other.DeviceID)
+	c.DeviceName = override.Nil(c.DeviceName, other.DeviceName)
 	c.HashDevice = override.Nil(c.HashDevice, other.HashDevice)
 	c.DeviceTables = override.Slice(c.DeviceTables, other.DeviceTables)
 	c.CheckRead = override.Nil(c.CheckRead, other.CheckRead)
@@ -212,6 +222,7 @@ func (c ServiceConfig[R, W, PR, PW]) Validate() error {
 	v.NotNil("read_device", c.ReadDevice)
 	v.NotNil("write_device", c.WriteDevice)
 	v.NotNil("device_id", c.DeviceID)
+	v.NotNil("device_name", c.DeviceName)
 	v.NotNil("hash_device", c.HashDevice)
 	v.NotEmptySlice("device_tables", c.DeviceTables)
 	return v.Error()
@@ -231,6 +242,7 @@ type Service[R, W any, PR TaskConfig[R], PW TaskConfig[W]] struct {
 	targets     func(cfg PW) []WriteTarget
 	readDevice  func(cfg PR) *uuid.UUID
 	writeDevice func(cfg PW) *uuid.UUID
+	deviceName  func(context.Context, gorp.Snapshot, uuid.UUID) (string, error)
 	hashDevice  func(context.Context, gorp.Snapshot, *content.Hash, *uuid.UUID) error
 	readCheck   func(context.Context, gorp.Snapshot, PR, config.Keep) error
 	writeCheck  func(context.Context, gorp.Snapshot, PW, config.Keep) error
@@ -263,6 +275,7 @@ func OpenService[
 		targets:     cfg.Targets,
 		readDevice:  cfg.ReadDevice,
 		writeDevice: cfg.WriteDevice,
+		deviceName:  cfg.DeviceName,
 		hashDevice:  cfg.HashDevice,
 		readCheck:   cfg.CheckRead,
 		writeCheck:  cfg.CheckWrite,
@@ -299,6 +312,7 @@ func (s *Service[R, W, PR, PW]) readConfig(
 		DetachReferences: s.detachRead,
 		HashedTables:     slices.Concat(icd.HashedTables(), cfg.DeviceTables),
 		ResolveEntry:     s.resolveRead,
+		Slots:            s.readSlots,
 		ValidateEntry:    func(c PR) error { return c.Validate() },
 		Points: func(c PR) []config.Point {
 			return readPoints(

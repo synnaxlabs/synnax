@@ -175,7 +175,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Brokers) {
 		return nil, err
 	}
-	if s.Read, err = config.OpenService(ctx, readServiceConfig(cfg)); !ok(err, s.Read) {
+	if s.Read, err = config.OpenService(ctx, s.readServiceConfig(cfg)); !ok(err, s.Read) {
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
@@ -202,7 +202,7 @@ func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan, s.Edge}
 }
 
-func readServiceConfig(
+func (s *Service) readServiceConfig(
 	cfg ServiceConfig,
 ) config.ServiceConfig[ReadConfig, *ReadConfig] {
 	channels := icd.ReadChannels(cfg.Channel)
@@ -215,9 +215,16 @@ func readServiceConfig(
 		ins:          cfg.Instrumentation,
 	}
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
-		DB:              cfg.DB,
-		References:      readConfigReferences(),
-		Points:          readPoints,
+		DB:         cfg.DB,
+		References: readConfigReferences(),
+		Points:     readPoints,
+		Slots: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			cfg *ReadConfig,
+		) ([]config.Slot, error) {
+			return s.readSlots(ctx, snap, cfg, resolver.reads)
+		},
 		Instrumentation: cfg.Instrumentation,
 		Type:            ReadTaskType,
 		Ladder:          versions.ReadConfigLadder,

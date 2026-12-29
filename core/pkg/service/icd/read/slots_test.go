@@ -9,21 +9,21 @@
 package read_test
 
 import (
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
-	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
-
 	"context"
 	"uuid"
 
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Resolver.Slots", func() {
@@ -147,6 +147,64 @@ var _ = Describe("Resolver.Slots", func() {
 		Expect(names(slots)).To(Equal([]string{
 			"dev_temp", "dev_state", "dev_pump_code_temp",
 		}))
+	})
+
+	DescribeTable("Should let fields share a channel only when the task allows it",
+		func(ctx SpecContext, key channel.Key, shared, exclusive bool) {
+			ic := icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{status}}
+			Expect(icdSvc.NewWriter(db).Create(ctx, &ic)).To(Succeed())
+			slots := MustSucceed(resolver.Slots(ctx, db, []read.SlotRead{{
+				Read:          readAt(0, ic.Key, readOf(status, bind(temp, key))),
+				VirtualShared: shared,
+			}}))
+			Expect(slots).To(HaveLen(1))
+			Expect(slots[0].Exclusive).To(Equal(exclusive))
+		},
+		Entry("a virtual channel", liveKey, true, false),
+		Entry("a stored channel", valueKey, true, true),
+		Entry("a new channel", channel.Key(0), true, true),
+		Entry("a virtual channel of a task that does not", liveKey, false, true),
+	)
+
+	Describe("Tag.Slots", func() {
+		numbers := func(dt telem.DataType) bool { return !dt.IsVariable() }
+
+		It("Should give the slot of a tag, then the slot of its raw reading", func() {
+			slots := read.Tag{
+				Path:    []string{"entries", "2"},
+				Channel: valueKey,
+				Raw:     &scale.RawReadings{Channel: levelKey},
+			}.Slots(
+				config.Slot{Name: "dev_flow", DataType: telem.Float32T, Entry: "tag flow"},
+				[]string{"entries", "a"},
+				numbers,
+			)
+			Expect(slots).To(HaveLen(2))
+			Expect(slots[0].Name).To(Equal("dev_flow"))
+			Expect(slots[0].Channel).To(Equal(valueKey))
+			Expect(slots[0].Virtual).To(BeFalse())
+			Expect(slots[0].Path).To(Equal([]string{"entries", "a", "channel"}))
+			Expect(slots[0].Position).To(Equal([]string{"entries", "2", "channel"}))
+			Expect(slots[1].RawOf).To(BeTrue())
+			Expect(slots[1].Channel).To(Equal(levelKey))
+			Expect(slots[1].Entry).To(Equal("the raw reading of tag flow"))
+			Expect(slots[1].Path).To(Equal([]string{"entries", "a", "raw", "channel"}))
+			Expect(slots[1].Position).To(Equal(
+				[]string{"entries", "2", "raw", "channel"},
+			))
+		})
+
+		It("Should take only numbers for a scaled tag, and stream text", func() {
+			all := func(telem.DataType) bool { return true }
+			scaled := read.Tag{Scale: new(uuid.New())}.Slots(
+				config.Slot{DataType: telem.Float64T}, nil, all,
+			)
+			Expect(scaled[0].Accepts).To(ContainElement(telem.Float64T))
+			Expect(scaled[0].Accepts).ToNot(ContainElement(telem.StringT))
+			text := read.Tag{}.Slots(config.Slot{DataType: telem.StringT}, nil, all)
+			Expect(text[0].Virtual).To(BeTrue())
+			Expect(text[0].Accepts).To(ContainElement(telem.StringT))
+		})
 	})
 
 	It("Should leave out a field and an ICD that do not exist", func(ctx SpecContext) {
