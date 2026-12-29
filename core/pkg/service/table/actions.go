@@ -238,7 +238,7 @@ func reduceBatch(state Table, acts ...Action) (Table, error) {
 
 // keepsCellPositions returns true if no action of the type adds, removes, or moves a
 // cell. A path action reaches only the fields of a cell.
-func keepsCellPositions(t ActionType) bool {
+func keepsCellPositions(t string) bool {
 	switch t {
 	case ActionTypeSetCell,
 		ActionTypeResizeRow,
