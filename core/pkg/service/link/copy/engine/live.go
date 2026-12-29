@@ -234,8 +234,8 @@ func (s *liveSender) onSkip(fills []late.Fill) {
 		return f.TimeRange.Start >= f.TimeRange.End
 	})
 	for i, f := range fills {
-		last := s.dropped[f.Channel]
-		if gap := f.TimeRange.Start - last.End; gap >= 0 &&
+		last, ok := s.dropped[f.Channel]
+		if gap := f.TimeRange.Start - last.End; ok && gap >= 0 &&
 			telem.TimeSpan(gap) <= joinWithin {
 			fills[i].TimeRange.Start = last.Start
 		}
