@@ -575,6 +575,10 @@ class JSONConfigMixin[C: BaseModel](Protocol):
     def set_internal(self, task: Task) -> None:
         """Implements the Protocol interface."""
         self._internal = task
+        config = type(self.config).model_validate(task.config)
+        # A script may hold the config, so only a change by the Core replaces it.
+        if config != self.config:
+            self.config = config
 
 
 class Client:

@@ -1209,6 +1209,63 @@ class TestTaskClient:
         assert _read_channels(tsk) == [made, 0]
 
     @pytest.mark.labjack
+    def test_configure_gives_a_typed_task_its_new_channel(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should put the new channel in the config of a typed task, so the next
+        configure keeps it, and leave a config that the Core kept as it was."""
+        tsk = sy.labjack.ReadTask(
+            name=f"test {uuid4()}",
+            device=_labjack(client, rack),
+            sample_rate=10,
+            stream_rate=5,
+            channels=[sy.labjack.AnalogReadChannel(port="AIN0")],
+        )
+        client.tasks.configure(tsk)
+        made = tsk.config
+        key = made.channels[0].channel
+        assert client.channels.retrieve(key).key == key
+        client.tasks.configure(tsk)
+        assert tsk.config is made
+        assert made.channels[0].channel == key
+
+    @pytest.mark.labjack
+    def test_configure_keeps_virtual_channels(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should keep the virtual command, state, and read channels that a task
+        names."""
+        device = _labjack(client, rack)
+        cmd, state, read = (
+            client.channels.create(
+                name=f"virtual_{uuid4().hex}", data_type="float32", virtual=True
+            ).key
+            for _ in range(3)
+        )
+        write = sy.labjack.WriteTask(
+            name=f"write {uuid4()}",
+            device=device,
+            state_rate=20,
+            channels=[
+                sy.labjack.AnalogWriteChannel(
+                    port="DAC0", cmd_channel=cmd, state_channel=state
+                )
+            ],
+        )
+        client.tasks.configure(write)
+        output = write.config.channels[0]
+        assert (output.cmd_channel, output.state_channel) == (cmd, state)
+        tsk = sy.labjack.ReadTask(
+            name=f"read {uuid4()}",
+            device=device,
+            sample_rate=10,
+            stream_rate=5,
+            channels=[sy.labjack.AnalogReadChannel(port="AIN0", channel=read)],
+        )
+        client.tasks.configure(tsk)
+        assert tsk.config.channels[0].channel == read
+
+    @pytest.mark.labjack
     def test_configure_refused_keeps_the_stored_task(
         self, client: sy.Synnax, rack: sy.Rack
     ) -> None:
