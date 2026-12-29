@@ -828,16 +828,18 @@ var _ = Describe("Service", func() {
 		It("Should offer boolean channels for a digital output only", func(
 			ctx SpecContext,
 		) {
+			t := writeTask(dev, digital("a", "DIO4"), analog("b", "DAC0"))
+			Expect(create(ctx, &t)).To(Succeed())
 			offers := HaveField("DataTypes", ContainElement(telem.BooleanT))
-			Expect(plan(ctx, writeTask(
-				dev, digital("a", "DIO4"), analog("b", "DAC0"),
-			))).To(HaveExactElements(offers, offers, Not(offers), Not(offers)))
+			Expect(
+				plan(ctx, t),
+			).To(HaveExactElements(offers, offers, Not(offers), Not(offers)))
 		})
 
 		It("Should not offer a channel that holds no numbers", func(ctx SpecContext) {
-			Expect(plan(ctx, writeTask(
-				dev, digital("a", "DIO4"), analog("b", "DAC0"),
-			))).To(HaveEach(HaveField("DataTypes", Not(ContainElement(
+			t := writeTask(dev, digital("a", "DIO4"), analog("b", "DAC0"))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(plan(ctx, t)).To(HaveEach(HaveField("DataTypes", Not(ContainElement(
 				BeElementOf(telem.StringT, telem.JSONT, telem.VideoT, telem.TimestampT),
 			)))))
 		})
