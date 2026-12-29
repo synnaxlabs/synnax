@@ -144,21 +144,23 @@ const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
   return (
     <Collection.CreateFrame>
       <Form.Form<typeof Enumeration.createFormSchema> {...form}>
-        <Flex.Box x align="center" gap="medium">
-          <Form.Field path={path.name} showLabel={false} showHelpText={false}>
-            {(p) => (
-              <Input.Text
-                placeholder="Enumeration name"
-                aria-label="Enumeration name"
-                autoFocus
-                grow
-                onKeyDown={onKeyDown}
-                {...p}
-              />
-            )}
-          </Form.Field>
-          <Collection.CreateActions onSave={handleSave} status={variant} />
-        </Flex.Box>
+        <List.Cell>
+          <Flex.Box x align="start" gap="medium">
+            <Form.Field path={path.name} showLabel={false} padHelpText={false} grow>
+              {(p) => (
+                <Input.Text
+                  placeholder="Enumeration name"
+                  aria-label="Enumeration name"
+                  autoFocus
+                  full="x"
+                  onKeyDown={onKeyDown}
+                  {...p}
+                />
+              )}
+            </Form.Field>
+            <Collection.CreateActions onSave={handleSave} status={variant} />
+          </Flex.Box>
+        </List.Cell>
       </Form.Form>
     </Collection.CreateFrame>
   );

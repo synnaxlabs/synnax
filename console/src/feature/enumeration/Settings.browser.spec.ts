@@ -103,23 +103,37 @@ describe("Enumeration.Settings", () => {
     );
   });
 
-  it("should show the Core's refusal of a taken name at the name field", async () => {
+  it("should show the Core's refusal of a taken name under the name field", async () => {
     const existing = await client.enumerations.create({
       name: uniqueName("enumeration"),
     });
     await renderEnumerations();
     await clickAndSettle("Create enumeration");
     const field = await screen.findByLabelText("Enumeration name");
+    const controls = [
+      field,
+      screen.getByRole("button", { name: "Create" }),
+      screen.getByRole("button", { name: "Cancel" }),
+    ];
+    const centers = (): number[] =>
+      controls.map((el) => {
+        const { top, height } = el.getBoundingClientRect();
+        return top + height / 2;
+      });
+    const before = centers();
+    for (const center of before) expect(center).toBeCloseTo(before[0], 0);
     fireEvent.change(field, { target: { value: existing.name } });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });
     const message = `An enumeration named ${existing.name} already exists`;
-    await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
-    await act(async () => await userEvent.hover(field));
-    expect(await screen.findByText(message)).toBeTruthy();
+    const help = await screen.findByText(message);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(help.id);
+    expect(centers()).toEqual(before);
     const name = uniqueName("enumeration");
     fireEvent.change(field, { target: { value: name } });
+    expect(screen.queryByText(message)).toBeNull();
     expect(field.getAttribute("aria-invalid")).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));

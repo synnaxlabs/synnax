@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/feature/label/Settings.css";
+
 import { type color, label, UnexpectedError } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -98,17 +100,22 @@ const CreateLabel = (): ReactElement => {
     <Collection.CreateFrame>
       <List.Cell>
         <Form.Form<typeof Label.createFormSchema> {...form}>
-          <Flex.Box x align="center" gap="medium">
-            <Form.Field path={path.color} showLabel={false} showHelpText={false}>
+          <Flex.Box x align="start" gap="medium">
+            <Form.Field
+              path={path.color}
+              showLabel={false}
+              showHelpText={false}
+              className={CSS.BE("label-settings", "color")}
+            >
               {(p) => <Color.Swatch aria-label="Label color" size="small" {...p} />}
             </Form.Field>
-            <Form.Field path={path.name} showLabel={false} showHelpText={false}>
+            <Form.Field path={path.name} showLabel={false} padHelpText={false} grow>
               {(p) => (
                 <Input.Text
                   placeholder="Label name"
                   aria-label="Label name"
                   autoFocus
-                  grow
+                  full="x"
                   onKeyDown={onKeyDown}
                   {...p}
                 />
