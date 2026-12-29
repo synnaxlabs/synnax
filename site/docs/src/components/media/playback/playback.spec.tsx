@@ -75,11 +75,12 @@ describe("video", () => {
       paused.set(this, true);
       this.dispatchEvent(new Event("pause"));
     });
-    // A load stops playback with no pause event.
+    // A load stops playback with an emptied event, not a pause event.
     vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(function (
       this: HTMLMediaElement,
     ) {
       paused.set(this, true);
+      this.dispatchEvent(new Event("emptied"));
       load(this);
     });
     playback.start();
@@ -159,6 +160,19 @@ describe("video", () => {
     schemeChange?.();
     expect(video.paused).toBe(false);
     expect(playing(video)).toBe(true);
+  });
+
+  it("should draw a video as paused when it fails to play after a reload", () => {
+    const [video] = show(ID);
+    scroll(video, true);
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockRejectedValueOnce(
+      new DOMException("blocked", "NotAllowedError"),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    schemeChange?.();
+    expect(video.paused).toBe(true);
+    expect(playing(video)).toBe(false);
+    error.mockRestore();
   });
 
   it("should keep a paused video paused when the color scheme changes", () => {
