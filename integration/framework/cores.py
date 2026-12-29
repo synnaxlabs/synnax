@@ -226,12 +226,14 @@ def start_isolated(
     login: SynnaxConnection,
     log_path: Path,
     samples: Path | None = None,
+    driver_disabled: bool = True,
 ) -> Process:
     """Starts a Core of a test's own and waits until it runs. The Core listens on a
-    free local port without TLS, takes the username and password of login, keeps its
-    data on disk, and runs no Driver.
+    free local port without TLS, takes the username and password of login, and keeps its
+    data on disk.
 
     :param samples: The folder that takes the samples, as for Process.
+    :param driver_disabled: Starts the Core without its embedded Driver, as for Process.
     :raises RuntimeError: If the Core does not start.
     """
     connection = dataclasses.replace(
@@ -246,7 +248,7 @@ def start_isolated(
         binary=binary,
         core=core,
         persisted=True,
-        driver_disabled=True,
+        driver_disabled=driver_disabled,
         samples=samples,
     )
     try:

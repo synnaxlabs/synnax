@@ -13,7 +13,6 @@ import { telem, TimeStamp, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import { framerLate } from "@/framer/late";
 import { group } from "@/group";
 import * as link from "@/link/types.gen";
 import { project } from "@/project";
@@ -32,17 +31,17 @@ export interface PositionZ extends PositionZSchema {}
 /** Position is how far a copy has reached on some channels. */
 export const positionZ: PositionZ = positionZSchema;
 export interface Position extends z.infer<typeof positionZ> {}
-const deleteZSchema = z.object({
-  /** channels are the channels on this Core that lost the samples. */
+const spanZSchema = z.object({
+  /** channels are the channels on this Core. */
   channels: channel.keyZ.array().default(() => []),
-  /** timeRange holds every deleted sample. */
+  /** timeRange holds every sample of the span. */
   timeRange: telem.timeRangeZ,
 });
-type DeleteZSchema = typeof deleteZSchema;
-export interface DeleteZ extends DeleteZSchema {}
-/** Delete is a delete on this Core that the other Core has not made yet. */
-export const deleteZ: DeleteZ = deleteZSchema;
-export interface Delete extends z.infer<typeof deleteZ> {}
+type SpanZSchema = typeof spanZSchema;
+export interface SpanZ extends SpanZSchema {}
+/** Span is a span of time of some channels. */
+export const spanZ: SpanZ = spanZSchema;
+export interface Span extends z.infer<typeof spanZ> {}
 
 const projectItemZSchema = z.object({
   type: z.literal("project"),
@@ -118,14 +117,14 @@ const detailsZSchema = z.object({
    * fills holds the stored samples that the other Core has not got yet: those from
    * before the copy, from a cut, from a slow line, and those written late.
    */
-  fills: framerLate.fillZ.array().default(() => []),
+  fills: spanZ.array().default(() => []),
   /**
    * deleted are the channels on this Core whose copy was deleted on the other Core. The
    * task does not copy them.
    */
   deleted: channel.keyZ.array().default(() => []),
   /** deletes holds the deletes that the other Core has not made, oldest first. */
-  deletes: deleteZ.array().default(() => []),
+  deletes: spanZ.array().default(() => []),
 });
 type DetailsZSchema = typeof detailsZSchema;
 export interface DetailsZ extends DetailsZSchema {}

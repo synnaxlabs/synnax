@@ -27,6 +27,7 @@ from framework.proxy import SeverableProxy
 from framework.test_case import TestCase
 from framework.utils import hold
 from synnax import link, tls
+from synnax.link import copy
 from x import net
 
 VALVE = "valve_cmd"
@@ -133,6 +134,8 @@ class _LinkedCores(TestCase):
     # Whether each Core opens the link to the next one toward Core A. If not, the next
     # one opens it, as a Core behind a firewall does.
     near_dials: bool
+    # Whether each Core has its embedded Driver.
+    has_drivers = False
 
     def setup(self) -> None:
         self._cores: list[cores.Process] = []
@@ -147,6 +150,7 @@ class _LinkedCores(TestCase):
                 binary=self.options.core_binary,
                 login=self.synnax_connection,
                 log_path=self.results_dir / f"core-{name}.log",
+                driver_disabled=not self.has_drivers,
             )
             self._cores.append(core)
             client = core.core.connection.create_client()
@@ -487,3 +491,54 @@ class LinkedCoresUpload(_LinkedCores):
                 writer.commit()
                 sent += size
             return sent * 16 / (time.monotonic() - began)
+
+
+class LinkedCoresCopy(_LinkedCores):
+    """Copies a channel of Core B to Core A. Core B has a Driver, so it has two racks,
+    and a client puts the task of the copy on the one of the Driver."""
+
+    near_dials = True
+    has_drivers = True
+
+    def run(self) -> None:
+        self.b.channels.create(name=PRESSURE, data_type="float64")
+        self._write(0)
+        driver = self.b.racks.retrieve(name="Node 1 Embedded Driver")
+        task = self.b.tasks.create(
+            name="Copy to Core A",
+            type="link_copy",
+            rack=driver.key,
+            config=copy.Config(
+                link=self.b.links.retrieve(name="Core A").key,
+                sources=[copy.Source()],
+            ),
+        )
+        if task.rack == driver.key:
+            self.fail("The task of a link stayed on the rack of the Driver")
+        started = task.execute_command_sync("start")
+        if started.variant == "error":
+            self.fail(f"The copy did not start: {started.description}")
+        self._check_copied(1)
+        self._write(1)
+        self._check_copied(2)
+
+    def _write(self, value: float) -> None:
+        now = sy.Timestamp.now()
+        with self.b.open_writer(now, PRESSURE) as writer:
+            writer.write({"time": now, PRESSURE: value})
+
+    def _check_copied(self, count: int) -> None:
+        """Fails unless Core A gets the first count values, each once."""
+        values: list[float] = []
+
+        def arrived() -> bool | None:
+            try:
+                copied = self.a.read(sy.TimeRange.MAX, f"Core B.{PRESSURE}")
+            except sy.NotFoundError:
+                return None
+            values[:] = copied.to_numpy().tolist()
+            return len(values) >= count or None
+
+        sy.poll(arrived, timeout=CONNECT_TIMEOUT, interval=0.1)
+        if values != list(range(count)):
+            self.fail(f"Core A holds {values} in place of the first {count} values")

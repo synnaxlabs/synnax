@@ -652,7 +652,7 @@ var _ = Describe("Engine", func() {
 				kept := createData(ctx, telem.Float32T)
 				writeAs(ctx, mixed, 1, telem.NewSeriesV("open"))
 				keys := channel.Keys{mixed.Key(), kept.Key()}
-				fills := late.NewFills()
+				fills := late.NewFills(0)
 				fills.Track(keys)
 				fills.Start(at(0), late.Fill{
 					Channel:   mixed.Key(),

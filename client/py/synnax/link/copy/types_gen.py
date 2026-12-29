@@ -21,7 +21,6 @@ from synnax import (
     project as project_,
     task as task_,
 )
-from synnax.framer import late
 from synnax.link import types_gen
 from x import telem
 
@@ -41,12 +40,12 @@ class Position(BaseModel):
     )
 
 
-class Delete(BaseModel):
-    """Is a delete on this Core that the other Core has not made yet.
+class Span(BaseModel):
+    """Is a span of time of some channels.
 
     Attributes:
-        channels: Are the channels on this Core that lost the samples.
-        time_range: Holds every deleted sample.
+        channels: Are the channels on this Core.
+        time_range: Holds every sample of the span.
     """
 
     channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
@@ -103,11 +102,11 @@ class Details(BaseModel):
     link: types_gen.Key
     start: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     positions: list[Position] = Field(default_factory=list)
-    fills: list[late.Fill] = Field(default_factory=list)
+    fills: list[Span] = Field(default_factory=list)
     deleted: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
-    deletes: list[Delete] = Field(default_factory=list)
+    deletes: list[Span] = Field(default_factory=list)
 
 
 class Source(BaseModel):

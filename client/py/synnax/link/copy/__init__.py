@@ -10,23 +10,23 @@
 from synnax.link.copy.types_gen import (
     ChannelItem,
     Config,
-    Delete,
     Details,
     GroupItem,
     Item,
     Position,
     ProjectItem,
     Source,
+    Span,
 )
 
 __all__ = [
     "ChannelItem",
     "Config",
-    "Delete",
     "Details",
     "GroupItem",
     "Item",
     "Position",
     "ProjectItem",
     "Source",
+    "Span",
 ]

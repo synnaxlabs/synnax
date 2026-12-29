@@ -73,7 +73,10 @@ class TestChannelDescriptionPayload:
         """Should send a channel copied from another Core as a new one of its own."""
         creator = _Creator()
         origin = Origin(core=uuid4(), channel=7)
-        ch = Channel(name="pt_04", data_type=sy.DataType.FLOAT32, origin=origin)
+        ch = Channel.model_validate(
+            Payload(name="pt_04", data_type=sy.DataType.FLOAT32, origin=origin),
+            from_attributes=True,
+        )
         assert ch.to_payload().origin == origin
         _client(creator).create(ch)
         assert "origin" not in creator.sent[0].model_dump()

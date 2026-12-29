@@ -161,8 +161,7 @@ func (r *Relay) NewStreamer(cfgs ...StreamerConfig) (Streamer, error) {
 }
 
 // excludes reports whether the control group of res, or a missing commit, keeps res
-// from
-// the streamer.
+// from the streamer.
 func (s *streamer) excludes(res Response) bool {
 	return res.Group != 0 && slices.Contains(s.excludeGroups, res.Group) ||
 		s.committedOnly && !res.Committed

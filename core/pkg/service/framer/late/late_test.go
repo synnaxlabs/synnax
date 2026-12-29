@@ -41,7 +41,7 @@ var _ = Describe("Fills", func() {
 	var fills *late.Fills
 
 	BeforeEach(func() {
-		fills = late.NewFills()
+		fills = late.NewFills(0)
 		fills.Track(channel.Keys{a, b})
 	})
 
@@ -116,6 +116,35 @@ var _ = Describe("Fills", func() {
 			}
 			Expect(want).To(HaveLen(1000))
 			Expect(fills.All()).To(Equal(append(want, fill(b, 1, 2))))
+		})
+
+		DescribeTable("Should share the limit of all channels between them",
+			func(most int, want ...late.Fill) {
+				fills = late.NewFills(most)
+				fills.Track(channel.Keys{a, b})
+				fills.Start(at(0))
+				for _, f := range []late.Fill{
+					fill(a, 1, 2), fill(a, 3, 4), fill(a, 9, 10), fill(b, 1, 2),
+				} {
+					Expect(fills.Add(f)).To(BeTrue())
+				}
+				Expect(fills.All()).To(Equal(want))
+			},
+			Entry("with two fills for each", 4,
+				fill(a, 1, 4), fill(a, 9, 10), fill(b, 1, 2)),
+			Entry("with one for each when the limit is lower than that", 1,
+				fill(a, 1, 10), fill(b, 1, 2)),
+		)
+
+		It("Should lower the share of a channel when more are tracked", func() {
+			fills = late.NewFills(2)
+			fills.Track(channel.Keys{a})
+			fills.Start(at(0))
+			Expect(fills.Add(fill(a, 1, 2))).To(BeTrue())
+			Expect(fills.Add(fill(a, 5, 6))).To(BeTrue())
+			Expect(fills.All()).To(HaveLen(2))
+			fills.Track(channel.Keys{a, b})
+			Expect(fills.All()).To(Equal([]late.Fill{fill(a, 1, 6)}))
 		})
 
 		DescribeTable("Should ignore what the stream does not owe",

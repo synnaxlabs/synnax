@@ -145,7 +145,6 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		Remote:          there,
 		Framer:          t.factoryCfg.Framer,
 		Channel:         t.factoryCfg.Channel,
-		Errors:          newErrorCodec(),
 		Fills:           to.progress.fills,
 		Deletes:         to.progress.deletes,
 		Positions:       to.progress.start(),
@@ -383,8 +382,8 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 				"first.")
 	case recent(s.Refused):
 		warn("Another writer controls copies on "+to.name,
-			"That Core keeps the samples of this one out. They wait here until the "+
-				"other writer releases the channels.")
+			"New samples do not show live there until the other writer releases the "+
+				"channels. That Core still stores them.")
 	case recent(s.Dropped):
 		warn("The connection to "+to.name+" is too slow",
 			"Live samples are more than 2 s late, so some of them wait and go later. "+

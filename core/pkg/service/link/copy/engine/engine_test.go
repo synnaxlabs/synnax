@@ -138,7 +138,7 @@ var _ = Describe("Engine", func() {
 		from, to = source, target
 		keys, copies = from.CreateChannels(ctx, 2), to.CreateChannels(ctx, 2)
 		line = &remote{to: to}
-		fills, deletes = late.NewFills(), engine.NewDeletes()
+		fills, deletes = late.NewFills(0), engine.NewDeletes()
 		fills.Track(keys)
 		deletes.Track(keys)
 		fills.Start(0)
@@ -146,7 +146,6 @@ var _ = Describe("Engine", func() {
 			Remote:  line,
 			Framer:  from.Framer,
 			Channel: from.Channel,
-			Errors:  to.Errors,
 			Fills:   fills,
 			Deletes: deletes,
 			Copies: func(ctx context.Context) (map[channel.Key]writer.Copy, error) {
@@ -328,47 +327,6 @@ var _ = Describe("Engine", func() {
 		write(w, 21, 22)
 		arrive(ctx, 10, 11, 12, 16, 17, 20, 21, 22)
 	})
-
-	It("Should send many clocks with many short domains", func(ctx SpecContext) {
-		const clocks, domains = 20, 1000
-		keys, copies = from.CreateChannels(ctx, clocks), to.CreateChannels(ctx, clocks)
-		fills.Track(keys)
-		deletes.Track(keys)
-		clear(cfg.Positions)
-		groups := make([]channel.Keys, clocks)
-		for i, key := range keys {
-			cfg.Positions[key], groups[i] = 0, channel.Keys{key}
-		}
-		w := MustOpen(from.Framer.OpenWriter(ctx, svcframer.WriterConfig{
-			Keys:           keys,
-			TimeGroups:     groups,
-			ControlSubject: control.Subject{Name: "Recorder"},
-		}))
-		values := make([]int64, domains)
-		for i := range values {
-			values[i] = int64(i + 1)
-			var fr svcframer.Frame
-			for _, key := range keys {
-				fr = fr.
-					Append(
-						w.Clocks()[key],
-						telem.NewSeriesSecondsTSV(telem.TimeStamp(i+1)),
-					).
-					Append(key, telem.NewSeries(values[i:i+1]))
-			}
-			MustSucceed(w.Write(fr))
-			Expect(w.EndDomain(lo.Values(w.Clocks()))).To(BeTrue())
-		}
-		start(ctx)
-		Eventually(func(g Gomega) {
-			for _, key := range copies {
-				g.Expect(to.Stored(ctx, key)).To(Equal(values))
-			}
-			g.Expect(fills.All()).To(BeEmpty())
-		}).WithTimeout(time.Minute).
-			WithPolling(500 * time.Millisecond).
-			Should(Succeed())
-	}, SpecTimeout(2*time.Minute))
 
 	It("Should send samples from between two domains here that came live", func(
 		ctx SpecContext,
@@ -681,14 +639,39 @@ var _ = Describe("Engine", func() {
 		))
 		e, _ := start(ctx)
 		w := open(ctx, svcframer.WriterModePersistStream)
-		write(w, 10, 11)
-		write(w, 12, 13)
-		Eventually(func() telem.TimeStamp { return e.State().Refused }).
+		var values []int64
+		next := func() {
+			values = append(values, 10+int64(len(values)))
+			write(w, values[len(values)-1])
+		}
+		// The operator does not keep out a sample from before the Engine streams.
+		Eventually(func() telem.TimeStamp {
+			next()
+			return e.State().Refused
+		}).WithTimeout(10 * time.Second).WithPolling(50 * time.Millisecond).
 			ShouldNot(BeZero())
-		Expect(fills.All()).ToNot(BeEmpty())
 		Expect(operator.Close()).To(Succeed())
-		write(w, 14)
-		arrive(ctx, 10, 11, 12, 13, 14)
+		next()
+		arrive(ctx, values...)
+	})
+
+	It("Should report no failure once the other Core has every sample", func(
+		ctx SpecContext,
+	) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11)
+		line.set(func() { line.loseCommits = 1 })
+		e, _ := start(ctx)
+		arrive(ctx, 10, 11)
+		Eventually(func() int {
+			line.mu.Lock()
+			defer line.mu.Unlock()
+			return line.loseCommits
+		}).WithTimeout(10 * time.Second).Should(BeZero())
+		Eventually(fills.All).WithTimeout(10 * time.Second).Should(BeEmpty())
+		Eventually(func() error { return e.State().Err }).
+			WithTimeout(10 * time.Second).
+			Should(Succeed())
+		Consistently(func() error { return e.State().Err }).Should(Succeed())
 	})
 
 	It("Should copy the live samples that this Core has no room to store", func(

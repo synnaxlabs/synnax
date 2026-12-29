@@ -24,7 +24,6 @@ export {
 } from "@/framer/frame";
 export * from "@/framer/hardened";
 export * from "@/framer/iterator";
-export { framerLate as late } from "@/framer/late";
 export * from "@/framer/reader";
 export * as retry from "@/framer/retry";
 export * from "@/framer/streamer";

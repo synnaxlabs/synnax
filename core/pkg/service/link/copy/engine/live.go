@@ -245,8 +245,9 @@ func (s *liveSender) onSkip(fills []late.Fill) {
 }
 
 func (s *liveSender) onStore(fills []late.Fill) {
+	works := len(fills) > 0 || len(s.cfg.Fills.All()) == 0
 	s.update(func(st *State) {
-		if len(fills) > 0 {
+		if works {
 			st.Err = nil
 		}
 		for _, f := range fills {

@@ -14,15 +14,11 @@ import (
 	"strconv"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/synnax/pkg/storage"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -148,17 +144,4 @@ func (s *Service) checkSources(
 		}
 	}
 	return nil, v.Error()
-}
-
-// newErrorCodec returns the codec of the errors that the stream routes of the other
-// Core return.
-func newErrorCodec() *errors.Codec {
-	return errors.NewCodec(
-		freighter.ErrorProvider(),
-		query.ErrorProvider(),
-		validate.ErrorProvider(),
-		auth.ErrorProvider(),
-		cesium.ErrorProvider(),
-		storage.ErrorProvider(),
-	)
 }

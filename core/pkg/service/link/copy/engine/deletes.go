@@ -37,12 +37,8 @@ type Deletes struct {
 	added chan struct{}
 }
 
-// NewDeletes returns Deletes that hold list and track no channel.
-func NewDeletes(list ...Delete) *Deletes {
-	d := &Deletes{list: slices.Clone(list), added: make(chan struct{}, 1)}
-	d.signal()
-	return d
-}
+// NewDeletes returns Deletes that hold nothing and track no channel.
+func NewDeletes() *Deletes { return &Deletes{added: make(chan struct{}, 1)} }
 
 // Track sets the channels whose deletes the other Core makes. It drops the deletes of
 // every other channel.

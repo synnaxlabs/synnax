@@ -141,7 +141,8 @@ func OpenService(ctx context.Context, configs ...ServiceConfig) (*Service, error
 		Indexes:    indexes,
 		References: s.indexes.references(),
 		Migrations: versions.Migrations,
-		// A group key is random, so only the same group ever takes it again.
+		// A key is random or made from what the group stands for, so no other group
+		// takes the key of a deleted one.
 		Issued:          func(k Key) bool { return k != uuid.Nil() },
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {

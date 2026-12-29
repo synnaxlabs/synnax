@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -67,7 +68,6 @@ var _ = Describe("Writer", func() {
 			Groups:  []channel.Keys{here},
 			Name:    "Copy of Core A",
 			Mode:    framer.WriterModePersistStream,
-			Errors:  other.Errors,
 			OnSkip:  func(fills []late.Fill) { skipped = append(skipped, fills...) },
 			OnStore: func(fills []late.Fill) { storedF = append(storedF, fills...) },
 			OnRefuse: func(res writer.Response, fills []late.Fill) {
@@ -176,11 +176,17 @@ var _ = Describe("Writer", func() {
 		Entry("for a late span", framer.WriterModePersistOnly),
 	)
 
-	It("Should end more domains in one write than answers can wait", func(
+	It("Should end more domains in one write than a link has room for answers", func(
 		ctx SpecContext,
 	) {
 		const clocks, domains = 20, 1000
-		copies = other.CreateChannels(ctx, clocks)
+		coreA, coreB := testutil.Serve(ctx, "Core A"), testutil.Serve(ctx, "Core B")
+		session := MustSucceed(coreA.Link.Session(
+			ctx, coreA.LinkTo(ctx, coreB, "Core B"),
+		))
+		DeferCleanup(session.Close)
+		cfg.Stream = session.Stream[writer.Request, writer.Response]
+		copies = coreB.CreateChannels(ctx, clocks)
 		cfg.Copies, cfg.Groups = make(map[channel.Key]writer.Copy), nil
 		from := make(map[channel.Key]telem.TimeStamp)
 		for i := range clocks {
@@ -191,7 +197,7 @@ var _ = Describe("Writer", func() {
 		}
 		var (
 			fr     framer.Frame
-			values []int64
+			values = make([]int64, 0, domains)
 		)
 		for d := range uint32(domains) {
 			second := telem.TimeStamp(d + 1)
@@ -207,7 +213,7 @@ var _ = Describe("Writer", func() {
 		Expect(w.Write(ctx, fr)).To(Succeed())
 		Expect(w.Close()).To(Succeed())
 		for _, key := range copies {
-			Expect(other.Stored(ctx, key)).To(Equal(values))
+			Expect(coreB.Stored(ctx, key)).To(Equal(values))
 		}
 	}, SpecTimeout(time.Minute))
 
@@ -451,7 +457,7 @@ var _ = Describe("Writer", func() {
 		s := telem.NewSeriesV[int64](1)
 		s.Clock = clock
 		Expect(w.Write(ctx, framer.Frame{}.Append(1, s))).
-			To(MatchError(ContainSubstring("no time for channel")))
+			To(MatchError(ContainSubstring("without their times")))
 		Expect(w.Close()).To(Succeed())
 	})
 })
