@@ -55,6 +55,11 @@ var _ = Describe("Pointers", func() {
 		Expect(state.NewPointers(a, b, c).Size()).To(Equal(telem.Size(48)))
 	})
 
+	It("Should give the offset after its last sample", func() {
+		Expect(state.NewPointers().End()).To(BeZero())
+		Expect(state.NewPointers(a, c).End()).To(BeEquivalentTo(48))
+	})
+
 	DescribeTable(
 		"Should give the time range of its samples",
 		func(want telem.TimeRange, ps ...state.Pointer) {

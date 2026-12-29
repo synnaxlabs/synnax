@@ -53,8 +53,9 @@ const Rename = ({
 }: Session.Modals.ContentProps<RenameParams, string>) => {
   const [name, setName] = useState(initialValue);
   const [error, setError] = useState<string | undefined>(undefined);
+  const blank = name.trim() === "";
   const handleClick = () => {
-    if (name.length > 0) {
+    if (!blank) {
       const reason = validate?.(name);
       if (reason == null) return close(name);
       return setError(reason);
@@ -105,7 +106,7 @@ const Rename = ({
         <Nav.Bar.End x align="center">
           <Button.Button
             status="success"
-            disabled={!allowEmpty && name.length === 0}
+            disabled={!allowEmpty && blank}
             variant="filled"
             onClick={handleClick}
             command={Shortcut.SUBMIT_COMMAND}

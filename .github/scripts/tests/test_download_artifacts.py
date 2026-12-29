@@ -149,7 +149,7 @@ class TestDownload:
         result = runner.run()
         assert result.returncode == 0, result.stdout + result.stderr
         assert runner.downloads() == [
-            f"{RUN} synnax-core*{OS} ./binaries",
+            f"{RUN} synnax-core-{OS} ./binaries",
             f"{RUN} synnax-driver-{OS} ./driver-binaries",
             f"{RUN} synnax-driver-release-{OS} ./release-binaries",
         ]

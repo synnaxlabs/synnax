@@ -63,7 +63,13 @@ export interface Space {
   other: number;
 }
 
-export const OTHER_COLOR = "var(--pluto-gray-l7)";
+/** The deleted samples, as one more item on the page. */
+export const DELETED = {
+  key: "deleted",
+  name: "Deleted data, space not free yet",
+  color: "var(--pluto-gray-l7)",
+};
+
 const SMALLER_COLOR = "var(--pluto-gray-l9)";
 
 /** Each item at the top is one color, and one more question to the Core. */
