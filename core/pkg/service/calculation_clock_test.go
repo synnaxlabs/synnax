@@ -514,8 +514,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			"Arc \"sink\" in input \"channel\" of a node of type \"write\"",
 			"schematic \"pid\" (nodes.config.command channel)",
 			"table \"heaters\" (rows.cells.config.command channel)",
-			"task \"deployed\" (reads)",
-			"task \"deployed\" (writes)",
+			"task \"deployed\" (reads, writes)",
 		} {
 			Expect(description).To(ContainSubstring(use))
 		}
