@@ -26,9 +26,7 @@ TEST(Bus, RoundTrips) {
     b.bitrate = 250000;
     b.fd = FD{.data_bitrate = 5000000};
     b.listen_only = true;
-    x::json::Parser parser(b.to_json());
-    const auto parsed = Bus::parse(parser);
-    ASSERT_NIL(parser.error());
+    const auto parsed = x::testutil::expect_json_round_trip(b);
     ASSERT_EQ(parsed.key, b.key);
     ASSERT_EQ(std::get<SocketcanAdapter>(parsed.adapter).interface, "can0");
     ASSERT_EQ(parsed.bitrate, 250000);

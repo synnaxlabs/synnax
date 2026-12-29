@@ -311,47 +311,20 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 	})
 
 	Describe("Rename", func() {
-		It("Should rename local variable in block expression", func(ctx SpecContext) {
-			docURI := generateBlockURI("rename-test-1")
-			content := "x := 10\nreturn x * 2 + x"
-			OpenDocument(server, ctx, docURI, content, "arc")
+		// valueEdit renames the symbol on line from start to end to value.
+		valueEdit := func(line, start, end uint32) protocol.TextEdit {
+			return protocol.TextEdit{
+				Range: protocol.Range{
+					Start: protocol.Position{Line: line, Character: start},
+					End:   protocol.Position{Line: line, Character: end},
+				},
+				NewText: "value",
+			}
+		}
 
-			edit := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
-				TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
-				Position:     protocol.Position{Line: 0, Character: 0},
-				NewName:      "value",
-			}))
-			Expect(edit.Changes).To(HaveKey(docURI))
-			Expect(edit.Changes[docURI]).To(ConsistOf(
-				protocol.TextEdit{
-					Range: protocol.Range{
-						Start: protocol.Position{Line: 0, Character: 0},
-						End:   protocol.Position{Line: 0, Character: 1},
-					},
-					NewText: "value",
-				},
-				protocol.TextEdit{
-					Range: protocol.Range{
-						Start: protocol.Position{Line: 1, Character: 7},
-						End:   protocol.Position{Line: 1, Character: 8},
-					},
-					NewText: "value",
-				},
-				protocol.TextEdit{
-					Range: protocol.Range{
-						Start: protocol.Position{Line: 1, Character: 15},
-						End:   protocol.Position{Line: 1, Character: 16},
-					},
-					NewText: "value",
-				},
-			))
-		})
-
-		It(
-			"Should replace occurrences on the first line of a block",
-			func(ctx SpecContext) {
-				docURI := generateBlockURI("rename-test-first-line")
-				content := "x := 10\ny := x + 1\nreturn y"
+		DescribeTable("Should rename a local variable in a block expression",
+			func(ctx SpecContext, id, content string, edits ...protocol.TextEdit) {
+				docURI := generateBlockURI(id)
 				OpenDocument(server, ctx, docURI, content, "arc")
 				edit := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
@@ -359,23 +332,17 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 					NewName:      "value",
 				}))
 				Expect(edit).ToNot(BeNil())
-				Expect(edit.Changes[docURI]).To(ConsistOf(
-					protocol.TextEdit{
-						Range: protocol.Range{
-							Start: protocol.Position{Line: 0, Character: 0},
-							End:   protocol.Position{Line: 0, Character: 1},
-						},
-						NewText: "value",
-					},
-					protocol.TextEdit{
-						Range: protocol.Range{
-							Start: protocol.Position{Line: 1, Character: 5},
-							End:   protocol.Position{Line: 1, Character: 6},
-						},
-						NewText: "value",
-					},
-				))
+				Expect(edit.Changes[docURI]).To(ConsistOf(edits))
 			},
+			Entry("on each line", "rename-test-1", "x := 10\nreturn x * 2 + x",
+				valueEdit(0, 0, 1), valueEdit(1, 7, 8), valueEdit(1, 15, 16)),
+			Entry(
+				"on the first line",
+				"rename-test-first-line",
+				"x := 10\ny := x + 1\nreturn y",
+				valueEdit(0, 0, 1),
+				valueEdit(1, 5, 6),
+			),
 		)
 
 		It(

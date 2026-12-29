@@ -34,7 +34,7 @@ export interface EntryData {
   key: string;
   label: string;
   visible: boolean;
-  /** Shown before the label, in a column as wide as a swatch. */
+  /** Shown before the label, after any swatch, in a column as wide as a swatch. */
   start?: ReactNode;
 }
 
@@ -58,7 +58,7 @@ export interface EntriesProps {
   colorPickerVisible?: boolean;
   onColorPickerVisibleChange?: state.Setter<boolean>;
   entryProps?: Omit<Flex.BoxProps, "background">;
-  /** Keeps the start column of each entry, so labels line up with no start. */
+  /** Keeps a start column in each entry with no swatch, so its label is indented. */
   indented?: boolean;
 }
 
@@ -152,7 +152,6 @@ const Entry = ({
       className={CSS.cls(CSS.B("legend-entry"), Menu.CONTEXT_TARGET, className)}
       data-menu-key={key}
       gap="small"
-      key={key}
       x
       {...hover}
       {...rest}
@@ -168,11 +167,11 @@ const Entry = ({
             onVisibleChange={onColorPickerVisibleChange}
           />
         )}
-        {(start != null || indented) && (
+        {(start != null || (indented && color == null)) && (
           <span className={CSS.BE("legend-entry", "start")}>{start}</span>
         )}
         <Text.MaybeEditable
-          color={entry.visible ? shade : 7}
+          color={visible ? shade : 7}
           className={CSS.BE("legend-entry", "label")}
           level="small"
           onChange={onLabelChange == null ? undefined : (l) => onLabelChange(key, l)}

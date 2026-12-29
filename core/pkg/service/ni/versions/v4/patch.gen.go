@@ -85,6 +85,16 @@ func (awc *AnalogWriteConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&awc.WriteConfig.ExecutionRate, c.Next())
 	case "channels":
 		return patch.List(&awc.Channels, c.Next())
+	case "inline":
+		if c = c.Next(); c.Done() || awc.Inline == nil {
+			return patch.OptionalValue(&awc.Inline, c)
+		}
+		next := *awc.Inline
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		awc.Inline = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -99,6 +109,12 @@ func (awc *AnalogWriteConfig) HashContent(h *content.Hash) {
 	h.Len(len(awc.Channels))
 	for i0 := range awc.Channels {
 		awc.Channels[i0].HashContent(h)
+	}
+	if awc.Inline == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		awc.Inline.HashContent(h)
 	}
 }
 
@@ -715,7 +731,17 @@ func (aic *AIChannel) HashContent(h *content.Hash) {
 func (aivc *AIVoltageChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aivc.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aivc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aivc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aivc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aivc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aivc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aivc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -746,11 +772,17 @@ func (aivc *AIVoltageChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aivc *AIVoltageChannel) HashContent(h *content.Hash) {
-	if aivc.BaseAIChannel.Scaled.Scale == nil {
+	if aivc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aivc.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aivc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aivc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aivc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aivc.BaseAIChannel.Name)
 	h.Bool(aivc.BaseAIChannel.Disabled)
@@ -770,7 +802,17 @@ func (aivc *AIVoltageChannel) HashContent(h *content.Hash) {
 func (aiac *AIAccelChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aiac.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aiac.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aiac.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aiac.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aiac.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aiac.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aiac.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -817,11 +859,17 @@ func (aiac *AIAccelChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aiac *AIAccelChannel) HashContent(h *content.Hash) {
-	if aiac.BaseAIChannel.Scaled.Scale == nil {
+	if aiac.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aiac.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aiac.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aiac.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aiac.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aiac.BaseAIChannel.Name)
 	h.Bool(aiac.BaseAIChannel.Disabled)
@@ -846,7 +894,17 @@ func (aiac *AIAccelChannel) HashContent(h *content.Hash) {
 func (aibc *AIBridgeChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aibc.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aibc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aibc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aibc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aibc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aibc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aibc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -891,11 +949,17 @@ func (aibc *AIBridgeChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aibc *AIBridgeChannel) HashContent(h *content.Hash) {
-	if aibc.BaseAIChannel.Scaled.Scale == nil {
+	if aibc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aibc.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aibc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aibc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aibc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aibc.BaseAIChannel.Name)
 	h.Bool(aibc.BaseAIChannel.Disabled)
@@ -919,7 +983,17 @@ func (aibc *AIBridgeChannel) HashContent(h *content.Hash) {
 func (aicc *AICurrentChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aicc.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aicc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aicc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aicc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aicc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aicc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aicc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -958,11 +1032,17 @@ func (aicc *AICurrentChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aicc *AICurrentChannel) HashContent(h *content.Hash) {
-	if aicc.BaseAIChannel.Scaled.Scale == nil {
+	if aicc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aicc.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aicc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aicc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aicc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aicc.BaseAIChannel.Name)
 	h.Bool(aicc.BaseAIChannel.Disabled)
@@ -984,7 +1064,17 @@ func (aicc *AICurrentChannel) HashContent(h *content.Hash) {
 func (aifiepec *AIForceIEPEChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aifiepec.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aifiepec.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aifiepec.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aifiepec.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aifiepec.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aifiepec.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aifiepec.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1031,11 +1121,17 @@ func (aifiepec *AIForceIEPEChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aifiepec *AIForceIEPEChannel) HashContent(h *content.Hash) {
-	if aifiepec.BaseAIChannel.Scaled.Scale == nil {
+	if aifiepec.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aifiepec.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aifiepec.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aifiepec.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aifiepec.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aifiepec.BaseAIChannel.Name)
 	h.Bool(aifiepec.BaseAIChannel.Disabled)
@@ -1060,7 +1156,17 @@ func (aifiepec *AIForceIEPEChannel) HashContent(h *content.Hash) {
 func (aimc *AIMicrophoneChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aimc.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aimc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aimc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aimc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aimc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aimc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aimc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1094,11 +1200,17 @@ func (aimc *AIMicrophoneChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aimc *AIMicrophoneChannel) HashContent(h *content.Hash) {
-	if aimc.BaseAIChannel.Scaled.Scale == nil {
+	if aimc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aimc.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aimc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aimc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aimc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aimc.BaseAIChannel.Name)
 	h.Bool(aimc.BaseAIChannel.Disabled)
@@ -1121,7 +1233,17 @@ func (aimc *AIMicrophoneChannel) HashContent(h *content.Hash) {
 func (airc *AIResistanceChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&airc.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&airc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || airc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&airc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *airc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		airc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&airc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1158,11 +1280,17 @@ func (airc *AIResistanceChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (airc *AIResistanceChannel) HashContent(h *content.Hash) {
-	if airc.BaseAIChannel.Scaled.Scale == nil {
+	if airc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*airc.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*airc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if airc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		airc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(airc.BaseAIChannel.Name)
 	h.Bool(airc.BaseAIChannel.Disabled)
@@ -1184,7 +1312,17 @@ func (airc *AIResistanceChannel) HashContent(h *content.Hash) {
 func (airtdc *AIRTDChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&airtdc.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&airtdc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || airtdc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&airtdc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *airtdc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		airtdc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&airtdc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1231,11 +1369,17 @@ func (airtdc *AIRTDChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (airtdc *AIRTDChannel) HashContent(h *content.Hash) {
-	if airtdc.BaseAIChannel.Scaled.Scale == nil {
+	if airtdc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*airtdc.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*airtdc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if airtdc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		airtdc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(airtdc.BaseAIChannel.Name)
 	h.Bool(airtdc.BaseAIChannel.Disabled)
@@ -1260,7 +1404,17 @@ func (airtdc *AIRTDChannel) HashContent(h *content.Hash) {
 func (aisgc *AIStrainGaugeChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aisgc.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aisgc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aisgc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aisgc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aisgc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aisgc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aisgc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1307,11 +1461,17 @@ func (aisgc *AIStrainGaugeChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aisgc *AIStrainGaugeChannel) HashContent(h *content.Hash) {
-	if aisgc.BaseAIChannel.Scaled.Scale == nil {
+	if aisgc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aisgc.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aisgc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aisgc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aisgc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aisgc.BaseAIChannel.Name)
 	h.Bool(aisgc.BaseAIChannel.Disabled)
@@ -1339,6 +1499,16 @@ func (aitbc *AITempBuiltinChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
 		return patch.OptionalValue(&aitbc.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aitbc.Raw == nil {
+			return patch.OptionalValue(&aitbc.Raw, c)
+		}
+		next := *aitbc.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aitbc.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aitbc.Key, c.Next())
 	case "name":
@@ -1366,6 +1536,12 @@ func (aitbc *AITempBuiltinChannel) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.Bytes((*aitbc.Scale)[:])
 	}
+	if aitbc.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aitbc.Raw.HashContent(h)
+	}
 	h.String(aitbc.Name)
 	h.Bool(aitbc.Disabled)
 	h.Uint(uint64(aitbc.Channel))
@@ -1382,7 +1558,17 @@ func (aitbc *AITempBuiltinChannel) HashContent(h *content.Hash) {
 func (aitc *AIThermocoupleChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aitc.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aitc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aitc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aitc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aitc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aitc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aitc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1424,11 +1610,17 @@ func (aitc *AIThermocoupleChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aitc *AIThermocoupleChannel) HashContent(h *content.Hash) {
-	if aitc.BaseAIChannel.Scaled.Scale == nil {
+	if aitc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aitc.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aitc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aitc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aitc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aitc.BaseAIChannel.Name)
 	h.Bool(aitc.BaseAIChannel.Disabled)
@@ -1450,7 +1642,17 @@ func (aitc *AIThermocoupleChannel) HashContent(h *content.Hash) {
 func (aiviepec *AIVelocityIEPEChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aiviepec.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aiviepec.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aiviepec.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aiviepec.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aiviepec.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aiviepec.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aiviepec.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1497,11 +1699,17 @@ func (aiviepec *AIVelocityIEPEChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aiviepec *AIVelocityIEPEChannel) HashContent(h *content.Hash) {
-	if aiviepec.BaseAIChannel.Scaled.Scale == nil {
+	if aiviepec.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aiviepec.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aiviepec.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aiviepec.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aiviepec.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aiviepec.BaseAIChannel.Name)
 	h.Bool(aiviepec.BaseAIChannel.Disabled)
@@ -1526,7 +1734,17 @@ func (aiviepec *AIVelocityIEPEChannel) HashContent(h *content.Hash) {
 func (aiawdcvc *AIAccel4WireDCVoltageChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aiawdcvc.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aiawdcvc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aiawdcvc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aiawdcvc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aiawdcvc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aiawdcvc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aiawdcvc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1575,11 +1793,17 @@ func (aiawdcvc *AIAccel4WireDCVoltageChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aiawdcvc *AIAccel4WireDCVoltageChannel) HashContent(h *content.Hash) {
-	if aiawdcvc.BaseAIChannel.Scaled.Scale == nil {
+	if aiawdcvc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aiawdcvc.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aiawdcvc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aiawdcvc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aiawdcvc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aiawdcvc.BaseAIChannel.Name)
 	h.Bool(aiawdcvc.BaseAIChannel.Disabled)
@@ -1605,7 +1829,17 @@ func (aiawdcvc *AIAccel4WireDCVoltageChannel) HashContent(h *content.Hash) {
 func (aiacc *AIAccelChargeChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aiacc.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aiacc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aiacc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aiacc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aiacc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aiacc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aiacc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1646,11 +1880,17 @@ func (aiacc *AIAccelChargeChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aiacc *AIAccelChargeChannel) HashContent(h *content.Hash) {
-	if aiacc.BaseAIChannel.Scaled.Scale == nil {
+	if aiacc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aiacc.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aiacc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aiacc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aiacc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aiacc.BaseAIChannel.Name)
 	h.Bool(aiacc.BaseAIChannel.Disabled)
@@ -1673,7 +1913,17 @@ func (aiacc *AIAccelChargeChannel) HashContent(h *content.Hash) {
 func (aicc *AIChargeChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aicc.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aicc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aicc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aicc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aicc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aicc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aicc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1708,11 +1958,17 @@ func (aicc *AIChargeChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aicc *AIChargeChannel) HashContent(h *content.Hash) {
-	if aicc.BaseAIChannel.Scaled.Scale == nil {
+	if aicc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aicc.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aicc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aicc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aicc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aicc.BaseAIChannel.Name)
 	h.Bool(aicc.BaseAIChannel.Disabled)
@@ -1733,7 +1989,17 @@ func (aicc *AIChargeChannel) HashContent(h *content.Hash) {
 func (aicrmsc *AICurrentRMSChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aicrmsc.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aicrmsc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aicrmsc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aicrmsc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aicrmsc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aicrmsc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aicrmsc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1772,11 +2038,17 @@ func (aicrmsc *AICurrentRMSChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aicrmsc *AICurrentRMSChannel) HashContent(h *content.Hash) {
-	if aicrmsc.BaseAIChannel.Scaled.Scale == nil {
+	if aicrmsc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aicrmsc.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aicrmsc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aicrmsc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aicrmsc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aicrmsc.BaseAIChannel.Name)
 	h.Bool(aicrmsc.BaseAIChannel.Disabled)
@@ -1798,7 +2070,17 @@ func (aicrmsc *AICurrentRMSChannel) HashContent(h *content.Hash) {
 func (aifvc *AIFreqVoltageChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aifvc.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aifvc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aifvc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aifvc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aifvc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aifvc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aifvc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1829,11 +2111,17 @@ func (aifvc *AIFreqVoltageChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aifvc *AIFreqVoltageChannel) HashContent(h *content.Hash) {
-	if aifvc.BaseAIChannel.Scaled.Scale == nil {
+	if aifvc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aifvc.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aifvc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aifvc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aifvc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aifvc.BaseAIChannel.Name)
 	h.Bool(aifvc.BaseAIChannel.Disabled)
@@ -1854,7 +2142,17 @@ func (aifvc *AIFreqVoltageChannel) HashContent(h *content.Hash) {
 func (aitiec *AIThermistorIExChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aitiec.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aitiec.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aitiec.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aitiec.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aitiec.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aitiec.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aitiec.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1901,11 +2199,17 @@ func (aitiec *AIThermistorIExChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aitiec *AIThermistorIExChannel) HashContent(h *content.Hash) {
-	if aitiec.BaseAIChannel.Scaled.Scale == nil {
+	if aitiec.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aitiec.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aitiec.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aitiec.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aitiec.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aitiec.BaseAIChannel.Name)
 	h.Bool(aitiec.BaseAIChannel.Disabled)
@@ -1931,7 +2235,17 @@ func (aitiec *AIThermistorIExChannel) HashContent(h *content.Hash) {
 func (aitvec *AIThermistorVExChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aitvec.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aitvec.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aitvec.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aitvec.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aitvec.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aitvec.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aitvec.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1980,11 +2294,17 @@ func (aitvec *AIThermistorVExChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aitvec *AIThermistorVExChannel) HashContent(h *content.Hash) {
-	if aitvec.BaseAIChannel.Scaled.Scale == nil {
+	if aitvec.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aitvec.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aitvec.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aitvec.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aitvec.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aitvec.BaseAIChannel.Name)
 	h.Bool(aitvec.BaseAIChannel.Disabled)
@@ -2011,7 +2331,17 @@ func (aitvec *AIThermistorVExChannel) HashContent(h *content.Hash) {
 func (aivrmsc *AIVoltageRMSChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aivrmsc.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aivrmsc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aivrmsc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aivrmsc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aivrmsc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aivrmsc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aivrmsc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -2042,11 +2372,17 @@ func (aivrmsc *AIVoltageRMSChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aivrmsc *AIVoltageRMSChannel) HashContent(h *content.Hash) {
-	if aivrmsc.BaseAIChannel.Scaled.Scale == nil {
+	if aivrmsc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aivrmsc.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aivrmsc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aivrmsc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aivrmsc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aivrmsc.BaseAIChannel.Name)
 	h.Bool(aivrmsc.BaseAIChannel.Disabled)
@@ -2066,7 +2402,17 @@ func (aivrmsc *AIVoltageRMSChannel) HashContent(h *content.Hash) {
 func (aivwec *AIVoltageWithExcitChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&aivwec.BaseAIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&aivwec.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aivwec.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aivwec.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aivwec.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aivwec.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aivwec.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -2109,11 +2455,17 @@ func (aivwec *AIVoltageWithExcitChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aivwec *AIVoltageWithExcitChannel) HashContent(h *content.Hash) {
-	if aivwec.BaseAIChannel.Scaled.Scale == nil {
+	if aivwec.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*aivwec.BaseAIChannel.Scaled.Scale)[:])
+		h.Bytes((*aivwec.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aivwec.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aivwec.BaseAIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(aivwec.BaseAIChannel.Name)
 	h.Bool(aivwec.BaseAIChannel.Disabled)
@@ -2228,13 +2580,8 @@ func (aocc *AOCurrentChannel) Patch(c patch.Cursor) error {
 			})
 		}
 		return aocc.MinMaxVal.Range.Patch(c)
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aocc.CustomScale.CustomScale, c, func(def *AOCurrentChannel) {
-				aocc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aocc.CustomScale.CustomScale.Patch(c)
+	case "scale":
+		return patch.OptionalValue(&aocc.CommandedAOChannel.Scaled.Scale, c.Next())
 	case "cmd_channel":
 		return patch.Value(&aocc.CommandedAOChannel.CmdChannel, c.Next())
 	case "state_channel":
@@ -2259,7 +2606,12 @@ func (aocc *AOCurrentChannel) HashContent(h *content.Hash) {
 		h.Bytes((*aocc.BaseAOChannel.Device)[:])
 	}
 	aocc.MinMaxVal.Range.HashContent(h)
-	aocc.CustomScale.CustomScale.HashContent(h)
+	if aocc.CommandedAOChannel.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aocc.CommandedAOChannel.Scaled.Scale)[:])
+	}
 	h.Uint(uint64(aocc.CommandedAOChannel.CmdChannel))
 	h.Uint(uint64(aocc.CommandedAOChannel.StateChannel))
 	h.String(aocc.CommandedAOChannel.CmdChannelName)
@@ -2326,13 +2678,8 @@ func (aovc *AOVoltageChannel) Patch(c patch.Cursor) error {
 			})
 		}
 		return aovc.MinMaxVal.Range.Patch(c)
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aovc.CustomScale.CustomScale, c, func(def *AOVoltageChannel) {
-				aovc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aovc.CustomScale.CustomScale.Patch(c)
+	case "scale":
+		return patch.OptionalValue(&aovc.CommandedAOChannel.Scaled.Scale, c.Next())
 	case "cmd_channel":
 		return patch.Value(&aovc.CommandedAOChannel.CmdChannel, c.Next())
 	case "state_channel":
@@ -2357,7 +2704,12 @@ func (aovc *AOVoltageChannel) HashContent(h *content.Hash) {
 		h.Bytes((*aovc.BaseAOChannel.Device)[:])
 	}
 	aovc.MinMaxVal.Range.HashContent(h)
-	aovc.CustomScale.CustomScale.HashContent(h)
+	if aovc.CommandedAOChannel.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aovc.CommandedAOChannel.Scaled.Scale)[:])
+	}
 	h.Uint(uint64(aovc.CommandedAOChannel.CmdChannel))
 	h.Uint(uint64(aovc.CommandedAOChannel.StateChannel))
 	h.String(aovc.CommandedAOChannel.CmdChannelName)
@@ -2589,7 +2941,17 @@ func (cic *CIChannel) HashContent(h *content.Hash) {
 func (cifc *CIFrequencyChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&cifc.BaseCIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&cifc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || cifc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&cifc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *cifc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cifc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&cifc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -2638,11 +3000,17 @@ func (cifc *CIFrequencyChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (cifc *CIFrequencyChannel) HashContent(h *content.Hash) {
-	if cifc.BaseCIChannel.Scaled.Scale == nil {
+	if cifc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*cifc.BaseCIChannel.Scaled.Scale)[:])
+		h.Bytes((*cifc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if cifc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		cifc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(cifc.BaseCIChannel.Name)
 	h.Bool(cifc.BaseCIChannel.Disabled)
@@ -2667,7 +3035,17 @@ func (cifc *CIFrequencyChannel) HashContent(h *content.Hash) {
 func (ciecc *CIEdgeCountChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&ciecc.BaseCIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&ciecc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || ciecc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&ciecc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *ciecc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		ciecc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&ciecc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -2699,11 +3077,17 @@ func (ciecc *CIEdgeCountChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (ciecc *CIEdgeCountChannel) HashContent(h *content.Hash) {
-	if ciecc.BaseCIChannel.Scaled.Scale == nil {
+	if ciecc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*ciecc.BaseCIChannel.Scaled.Scale)[:])
+		h.Bytes((*ciecc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if ciecc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		ciecc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(ciecc.BaseCIChannel.Name)
 	h.Bool(ciecc.BaseCIChannel.Disabled)
@@ -2725,7 +3109,17 @@ func (ciecc *CIEdgeCountChannel) HashContent(h *content.Hash) {
 func (cipc *CIPeriodChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&cipc.BaseCIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&cipc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || cipc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&cipc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *cipc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cipc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&cipc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -2774,11 +3168,17 @@ func (cipc *CIPeriodChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (cipc *CIPeriodChannel) HashContent(h *content.Hash) {
-	if cipc.BaseCIChannel.Scaled.Scale == nil {
+	if cipc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*cipc.BaseCIChannel.Scaled.Scale)[:])
+		h.Bytes((*cipc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if cipc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		cipc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(cipc.BaseCIChannel.Name)
 	h.Bool(cipc.BaseCIChannel.Disabled)
@@ -2803,7 +3203,17 @@ func (cipc *CIPeriodChannel) HashContent(h *content.Hash) {
 func (cipwc *CIPulseWidthChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&cipwc.BaseCIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&cipwc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || cipwc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&cipwc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *cipwc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cipwc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&cipwc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -2840,11 +3250,17 @@ func (cipwc *CIPulseWidthChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (cipwc *CIPulseWidthChannel) HashContent(h *content.Hash) {
-	if cipwc.BaseCIChannel.Scaled.Scale == nil {
+	if cipwc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*cipwc.BaseCIChannel.Scaled.Scale)[:])
+		h.Bytes((*cipwc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if cipwc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		cipwc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(cipwc.BaseCIChannel.Name)
 	h.Bool(cipwc.BaseCIChannel.Disabled)
@@ -2866,7 +3282,17 @@ func (cipwc *CIPulseWidthChannel) HashContent(h *content.Hash) {
 func (cispc *CISemiPeriodChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&cispc.BaseCIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&cispc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || cispc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&cispc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *cispc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cispc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&cispc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -2899,11 +3325,17 @@ func (cispc *CISemiPeriodChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (cispc *CISemiPeriodChannel) HashContent(h *content.Hash) {
-	if cispc.BaseCIChannel.Scaled.Scale == nil {
+	if cispc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*cispc.BaseCIChannel.Scaled.Scale)[:])
+		h.Bytes((*cispc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if cispc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		cispc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(cispc.BaseCIChannel.Name)
 	h.Bool(cispc.BaseCIChannel.Disabled)
@@ -2924,7 +3356,17 @@ func (cispc *CISemiPeriodChannel) HashContent(h *content.Hash) {
 func (citesc *CITwoEdgeSepChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&citesc.BaseCIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&citesc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || citesc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&citesc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *citesc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		citesc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&citesc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -2967,11 +3409,17 @@ func (citesc *CITwoEdgeSepChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (citesc *CITwoEdgeSepChannel) HashContent(h *content.Hash) {
-	if citesc.BaseCIChannel.Scaled.Scale == nil {
+	if citesc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*citesc.BaseCIChannel.Scaled.Scale)[:])
+		h.Bytes((*citesc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if citesc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		citesc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(citesc.BaseCIChannel.Name)
 	h.Bool(citesc.BaseCIChannel.Disabled)
@@ -2995,7 +3443,17 @@ func (citesc *CITwoEdgeSepChannel) HashContent(h *content.Hash) {
 func (civlc *CIVelocityLinearChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&civlc.BaseCIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&civlc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || civlc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&civlc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *civlc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		civlc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&civlc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -3038,11 +3496,17 @@ func (civlc *CIVelocityLinearChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (civlc *CIVelocityLinearChannel) HashContent(h *content.Hash) {
-	if civlc.BaseCIChannel.Scaled.Scale == nil {
+	if civlc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*civlc.BaseCIChannel.Scaled.Scale)[:])
+		h.Bytes((*civlc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if civlc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		civlc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(civlc.BaseCIChannel.Name)
 	h.Bool(civlc.BaseCIChannel.Disabled)
@@ -3066,7 +3530,17 @@ func (civlc *CIVelocityLinearChannel) HashContent(h *content.Hash) {
 func (civac *CIVelocityAngularChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&civac.BaseCIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&civac.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || civac.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&civac.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *civac.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		civac.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&civac.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -3109,11 +3583,17 @@ func (civac *CIVelocityAngularChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (civac *CIVelocityAngularChannel) HashContent(h *content.Hash) {
-	if civac.BaseCIChannel.Scaled.Scale == nil {
+	if civac.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*civac.BaseCIChannel.Scaled.Scale)[:])
+		h.Bytes((*civac.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if civac.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		civac.BaseCIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(civac.BaseCIChannel.Name)
 	h.Bool(civac.BaseCIChannel.Disabled)
@@ -3137,7 +3617,17 @@ func (civac *CIVelocityAngularChannel) HashContent(h *content.Hash) {
 func (ciplc *CIPositionLinearChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&ciplc.BaseCIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&ciplc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || ciplc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&ciplc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *ciplc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		ciplc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&ciplc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -3185,11 +3675,17 @@ func (ciplc *CIPositionLinearChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (ciplc *CIPositionLinearChannel) HashContent(h *content.Hash) {
-	if ciplc.BaseCIChannel.Scaled.Scale == nil {
+	if ciplc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*ciplc.BaseCIChannel.Scaled.Scale)[:])
+		h.Bytes((*ciplc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if ciplc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		ciplc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(ciplc.BaseCIChannel.Name)
 	h.Bool(ciplc.BaseCIChannel.Disabled)
@@ -3217,7 +3713,17 @@ func (ciplc *CIPositionLinearChannel) HashContent(h *content.Hash) {
 func (cipac *CIPositionAngularChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&cipac.BaseCIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&cipac.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || cipac.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&cipac.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *cipac.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cipac.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&cipac.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -3265,11 +3771,17 @@ func (cipac *CIPositionAngularChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (cipac *CIPositionAngularChannel) HashContent(h *content.Hash) {
-	if cipac.BaseCIChannel.Scaled.Scale == nil {
+	if cipac.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*cipac.BaseCIChannel.Scaled.Scale)[:])
+		h.Bytes((*cipac.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if cipac.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		cipac.BaseCIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(cipac.BaseCIChannel.Name)
 	h.Bool(cipac.BaseCIChannel.Disabled)
@@ -3297,7 +3809,17 @@ func (cipac *CIPositionAngularChannel) HashContent(h *content.Hash) {
 func (cidcc *CIDutyCycleChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
-		return patch.OptionalValue(&cidcc.BaseCIChannel.Scaled.Scale, c.Next())
+		return patch.OptionalValue(&cidcc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || cidcc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&cidcc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *cidcc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cidcc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&cidcc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -3330,11 +3852,17 @@ func (cidcc *CIDutyCycleChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (cidcc *CIDutyCycleChannel) HashContent(h *content.Hash) {
-	if cidcc.BaseCIChannel.Scaled.Scale == nil {
+	if cidcc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*cidcc.BaseCIChannel.Scaled.Scale)[:])
+		h.Bytes((*cidcc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if cidcc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		cidcc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
 	}
 	h.String(cidcc.BaseCIChannel.Name)
 	h.Bool(cidcc.BaseCIChannel.Disabled)

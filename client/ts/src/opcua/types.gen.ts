@@ -103,6 +103,7 @@ const readChannelZSchema = baseChannelZ.extend({
   channel: channel.keyZ.default(0),
   field: z.string().default(""),
   scale: zod.nullToUndefined(scale.keyZ),
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type ReadChannelZSchema = typeof readChannelZSchema;
 export interface ReadChannelZ extends ReadChannelZSchema {}

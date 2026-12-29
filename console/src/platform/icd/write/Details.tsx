@@ -10,12 +10,12 @@
 import type { channel, icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import { DataType, deep, type payload, primitive } from "@synnaxlabs/x";
 import { type FC, type ReactElement, type ReactNode, useState } from "react";
 
@@ -175,15 +175,15 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   autoFocus = false,
   created = false,
 }) => {
-  const { set } = PForm.useContext();
+  const { set } = Form.useContext();
   const isPreview = Task.useIsPreview();
   const formats = useFormats();
   const format = formatOf(formats, icdKey);
-  const payloadPath = PICD.formPath.messages[message].payload;
-  const field = PForm.useFieldValue(fieldsPath(message)[key], { ctx: format });
+  const payloadPath = ICD.formPath.messages[message].payload;
+  const field = Form.useFieldValue(fieldsPath(message)[key], { ctx: format });
   const json = "pointer" in field ? field : null;
   const start = useStartValue(json);
-  const bindings = PForm.useFieldValue(path);
+  const bindings = Form.useFieldValue(path);
   const i = bindings.findIndex((b) => b.field === key);
   const binding = i >= 0 ? bindings[i] : undefined;
   const bound = binding != null;
@@ -196,7 +196,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const only =
     binding?.type === "channel" &&
     bindings.filter(({ type }) => type === "channel").length === 1;
-  const payload = PForm.useFieldValue(payloadPath, { ctx: format });
+  const payload = Form.useFieldValue(payloadPath, { ctx: format });
   const unsent = payload.format === "binary" && unselected(payload, bindings).has(key);
   const multiplexes =
     payload.format === "binary" && payload.fields.some((f) => f.multiplexor === key);
@@ -273,8 +273,8 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   );
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
-      <PForm.Sections>
-        <PForm.Form<typeof PICD.formSchema> {...format}>
+      <Form.Sections>
+        <Form.Form<typeof ICD.formSchema> {...format}>
           {FIELD_SECTIONS[payload.format]({
             payload: payloadPath,
             field: key,
@@ -286,8 +286,8 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               <OpenInEditor icdKey={icdKey} message={message} field={field.key} />
             ),
           })}
-        </PForm.Form>
-        <PForm.Section
+        </Form.Form>
+        <Form.Section
           title="Source"
           actions={
             unsent
@@ -390,8 +390,8 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
                 .
               </Text.Text>
             ))}
-        </PForm.Section>
-      </PForm.Sections>
+        </Form.Section>
+      </Form.Sections>
     </Flex.Box>
   );
 };
@@ -412,9 +412,9 @@ export const ChannelError = ({
   path,
   message,
 }: ChannelErrorProps): ReactElement | null => {
-  const { set } = PForm.useContext();
+  const { set } = Form.useContext();
   const isPreview = Task.useIsPreview();
-  const bindings = PForm.useFieldValue(path);
+  const bindings = Form.useFieldValue(path);
   if (message == null || channeled(message, bindings)) return null;
   const first = channelField(message, bindings);
   if (first == null) return null;

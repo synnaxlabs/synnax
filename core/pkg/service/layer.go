@@ -28,6 +28,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -93,8 +94,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktask "github.com/synnaxlabs/synnax/pkg/service/rack/task"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/configuration"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
+	retentionruntime "github.com/synnaxlabs/synnax/pkg/service/retention/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
@@ -169,10 +173,11 @@ type LayerConfig struct {
 	// [OPTIONAL]
 	RootCredentials auth.Credentials
 	// RootPasswordFile is the file that gets the root password that the layer
-	// generates. Only the OS user of the Core can read it.
+	// generates. Only the OS user of the Core can read it. RootPasswordFile or
+	// ReportRootPassword is required when RootCredentials has a username and no
+	// password.
 	//
-	// [OPTIONAL] - RootPasswordFile or ReportRootPassword is required when
-	// RootCredentials has a username and no password.
+	// [OPTIONAL]
 	RootPasswordFile string
 	// ReportRootPassword gets the root password that the layer generates. The layer
 	// calls it only when RootPasswordFile is empty, and fails to open when it returns
@@ -340,10 +345,17 @@ type Layer struct {
 	Project *project.Service
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
+	// RangeConfiguration attaches the configuration of the Core to ranges.
+	RangeConfiguration *configuration.Service
 	// Git is for working with the Git repository of the Core.
 	Git *git.Service
 	// GitRemote keeps which Git repository the Core follows, and fetches it.
 	GitRemote *remote.Service
+	// Retention is for working with the rules that say how long to keep telemetry.
+	Retention *retention.Service
+	// RetentionRuntime works out what the retention rules delete, and deletes it each
+	// hour.
+	RetentionRuntime *retentionruntime.Service
 	// GitUnit says how far each project, and the Global tier, is behind Git.
 	GitUnit *unit.Service
 	// Bundle exports and imports projects as bundles.
@@ -532,6 +544,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Framer.Run(ctx) })
 	g.Go(func() error { return l.Arc.Run(ctx) })
 	g.Go(func() error { return l.siftFactory.Run(ctx) })
+	g.Go(func() error { return l.RetentionRuntime.Run(ctx) })
 	g.Go(func() error { return l.GitRemote.Run(ctx) })
 	g.Go(func() error { return l.GitUnit.Run(ctx) })
 	return g.Wait()
@@ -624,8 +637,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); err != nil {
 		return nil, err
 	}
-	cleanup, ok := service.NewOpener(ctx, &l.closer)
-	defer func() { err = cleanup(err) }()
+	unwind, ok := service.NewOpener(ctx, &l.closer)
+	defer func() { err = unwind(err) }()
 	// The migrations of the tables below read the ontology of an upgraded store, and
 	// ontologyDropMigration deletes it once they have run.
 	if err = ontology.Migrate(
@@ -665,14 +678,18 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		NameRules: map[resource.Type]group.NameRule{
 			resource.TypeChannel: channel.CheckFolderName,
 		},
-		// The channel service opens after the group service, so the hook reads it when
-		// it runs.
+		// The channel and retention services open after the group service, so the hook
+		// reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(
 				ctx context.Context,
 				tx gorp.Tx,
 				groups []group.Key,
 			) error {
+				if err := l.Retention.NewWriter(tx).
+					DeleteGroups(ctx, groups...); err != nil {
+					return err
+				}
 				return l.Channel.NewWriter(tx).DeleteTombstones(ctx, groups...)
 			},
 		},
@@ -731,6 +748,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// The calculation graph changes data types on a goroutine of its own from the time
 	// it opens, which is before the line plot service opens.
 	var linePlots linePlotHandoff
+	var taskConfigs taskconfig.Registry
 	if l.Channel, err = channel.OpenService(ctx, channel.ServiceConfig{
 		Instrumentation: cfg.Child("channel"),
 		Channel:         cfg.Distribution.Channel,
@@ -762,6 +780,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
+		},
+		DeviceChannels: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			devices []resource.ID,
+		) (channel.Keys, error) {
+			return taskConfigs.DeviceChannels(ctx, cfg.Distribution.DB, snap, devices)
 		},
 	}); !ok(err, l.Channel) {
 		return nil, err
@@ -1007,7 +1032,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if l.Control, err = control.OpenService(ctx, control.ServiceConfig{
 		Instrumentation: cfg.Child("control"),
-		Control:         cfg.Distribution.Control,
+		Framer:          l.Framer,
 		Signals:         l.Signals,
 	}); !ok(err, l.Control) {
 		return nil, err
@@ -1308,6 +1333,31 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Git) {
 		return nil, err
 	}
+	if l.Retention, err = retention.OpenService(ctx, retention.ServiceConfig{
+		Instrumentation: cfg.Child("retention"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Retention) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[retention.Key, *retention.Rule]{
+			Changes:  l.Retention.Changes,
+			Resource: retention.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[retention.Key, retention.Action]{
+			Name:     "sy_retention_rule_action_set",
+			Actions:  l.Retention.Actions(),
+			Resource: retention.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
 	imports := indexImport{
 		ins:          cfg.Child("import"),
 		framer:       cfg.Distribution.Framer,
@@ -1462,12 +1512,24 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.GitRemote) {
 		return nil, err
 	}
+	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
+		DB:      cfg.Distribution.DB,
+		Ranger:  l.Ranger,
+		Project: l.Project,
+		Commit:  l.Commit,
+		Git:     l.Git,
+		Remote:  l.GitRemote,
+	}); !ok(err, nil) {
+		return nil, err
+	}
 	if l.GitUnit, err = unit.OpenService(unit.ServiceConfig{
 		Instrumentation: cfg.Child("git.unit"),
 		DB:              cfg.Distribution.DB,
 		Git:             l.Git,
 		Remote:          l.GitRemote,
 		Commit:          l.Commit,
+		Project:         l.Project,
+		User:            l.User,
 	}); !ok(err, l.GitUnit) {
 		return nil, err
 	}
@@ -1713,8 +1775,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.File.Stores(), l.Serial.Stores(), l.TCP.Stores(), l.UDP.Stores(),
 		l.CAN.Stores(), l.WebSocket.Stores(), l.RTSP.Stores(), l.Logix.Stores(),
 	)
-	taskConfigs, err := taskconfig.NewRegistry(configStores...)
-	if !ok(err, nil) {
+	if taskConfigs, err = taskconfig.NewRegistry(configStores...); !ok(err, nil) {
 		return nil, err
 	}
 	l.TaskPoints = taskConfigs.Points
@@ -1799,6 +1860,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeCANBus:          l.CAN.Buses.Resources(),
 			resource.TypeCertificate:     l.Certificate.Resources(),
 			resource.TypeChannel:         l.Channel.Resources(),
+			resource.TypeRetentionRule:   l.Retention.Resources(),
 			resource.TypeColor:           l.Color.Resources(),
 			resource.TypeCommit:          l.Commit.Resources(),
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
@@ -1883,6 +1945,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.Sift.PositionMigration(),
 			l.NI.AnalogScaleMigration(taskNames(l.Task)),
 			l.NI.CounterScaleMigration(taskNames(l.Task)),
+			l.NI.OutputScaleMigration(taskNames(l.Task)),
 			l.LabJack.ScaleMigration(taskNames(l.Task)),
 			l.EtherCAT.ScaleMigration(taskNames(l.Task)),
 			l.Kafka.ICDMigration(taskNames(l.Task)),
@@ -1996,7 +2059,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
-		Control:         cfg.Distribution.Control,
 		Status:          l.Status,
 		GetProgram:      l.Arc.DeployProgram,
 		Ranger:          l.Ranger,
@@ -2077,6 +2139,33 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.siftFactory) {
 		return nil, err
 	}
+	if l.RetentionRuntime, err = retentionruntime.NewService(
+		retentionruntime.ServiceConfig{
+			Instrumentation: cfg.Child("retention_runtime"),
+			DB:              cfg.Distribution.DB,
+			Retention:       l.Retention,
+			Channel:         l.Channel,
+			Ranger:          l.Ranger,
+			Framer:          l.Framer,
+			Status:          l.Status,
+			DiskFull:        cfg.Storage.DiskFull,
+			Needs: func(ctx context.Context) ([]retentionruntime.Need, error) {
+				unsent, err := l.siftFactory.Unsent(ctx)
+				return lo.Map(unsent, func(u sift.Unsent, _ int) retentionruntime.Need {
+					return retentionruntime.Need{
+						By:        u.Task,
+						Channel:   u.Channel,
+						TimeRange: u.TimeRange,
+					}
+				}), err
+			},
+		},
+	); !ok(
+		err,
+		nil,
+	) {
+		return nil, err
+	}
 	fileFactory, err := file.NewFactory(file.FactoryConfig{
 		Instrumentation: cfg.Child("file"),
 		DB:              cfg.Distribution.DB,
@@ -2110,10 +2199,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	// Composition migrations rewrite text with no stamp, so the tree opens after them.
 	if l.Tree, err = tree.OpenService(ctx, tree.ServiceConfig{
-		Channel:  l.Channel,
-		Group:    l.Group,
-		RecordOf: l.TaskHolders.RecordOf,
-		DB:       cfg.Distribution.DB,
+		Channel:   l.Channel,
+		Group:     l.Group,
+		Retention: l.Retention,
+		RecordOf:  l.TaskHolders.RecordOf,
+		DB:        cfg.Distribution.DB,
 		TextHolders: map[resource.Type]tree.TextHolder{
 			resource.TypeArc:         arcText(l.Arc),
 			resource.TypeCalculation: calculationText(l.Calculation),
@@ -2242,11 +2332,11 @@ var typedDevices = []resource.Type{
 // and tables, the lists and read inputs of Arcs, and the reads, primary, and reset of
 // calculations move onto the channel that takes the path, while the command fields of
 // schematics and tables, the Arc inputs that can write, the records that holders names,
-// typed devices, Kafka clusters, the index, statuses, and calculation outputs keep the
-// deleted key. A command field and an Arc input that can write keep it because a heal
-// with no dialog, such as a create, must never send commands or Arc output to a channel
-// that no person picked. The lists of an Arc only cache the channels that its text or
-// functions name at each compile.
+// typed devices, Kafka clusters, the index, statuses, tares, and calculation outputs
+// keep the deleted key. A command field and an Arc input that can write keep it because
+// a heal with no dialog, such as a create, must never send commands or Arc output to a
+// channel that no person picked. The lists of an Arc only cache the channels that its
+// text or functions name at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -2271,6 +2361,8 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
 			{Table: "status", Name: "owner"}:                                 keep,
+			{Table: "task", Name: "tares.channel"}:                           keep,
+			{Table: "retention_rule", Name: "target"}:                        keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,
 			{Table: "calculation", Name: "primary"}:                          retarget,

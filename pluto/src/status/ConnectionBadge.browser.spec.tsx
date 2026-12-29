@@ -55,6 +55,40 @@ describe("ConnectionBadge", () => {
       .toBe("Device disabled");
   });
 
+  it("should show no tooltip that only repeats the badge", async () => {
+    const s = status.create<DetailsSchema>({
+      variant: "success",
+      message: "Device connected",
+      details: { connected: true },
+    });
+    const c = await renderThemed(
+      <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
+        <Status.ConnectionBadge status={s} />
+      </Tooltip.Config>,
+    );
+    await userEvent.hover(c.getByText("Connected"));
+    await sleep.sleep(TimeSpan.milliseconds(100));
+    expect(document.querySelector(".lyra-tooltip")).toBeNull();
+  });
+
+  it("should show the description of a success status in its tooltip", async () => {
+    const s = status.create<DetailsSchema>({
+      variant: "success",
+      message: "Connected",
+      description: "500 kbit/s.",
+      details: { connected: true },
+    });
+    const c = await renderThemed(
+      <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
+        <Status.ConnectionBadge status={s} />
+      </Tooltip.Config>,
+    );
+    await userEvent.hover(c.getByText("Connected"));
+    await expect
+      .poll(() => document.querySelector(".lyra-tooltip")?.textContent)
+      .toBe("Connected500 kbit/s.");
+  });
+
   it("should show no tooltip for a device without a status", async () => {
     const c = await renderThemed(
       <Tooltip.Config delay={TimeSpan.milliseconds(1)}>

@@ -18,7 +18,6 @@
 #include <limits>
 #include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <utility>
 #include <variant>
@@ -33,6 +32,7 @@
 #include "x/cpp/loop/loop.h"
 
 #include "device/device.h"
+#include "driver/common/claims.h"
 #include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
@@ -132,8 +132,8 @@ struct InputChan {
     std::string port;
     /// @brief the synnax key to write channel data to.
     const synnax::channel::Key synnax_key;
-    /// @brief the scale of the readings, if any.
-    std::optional<synnax::scale::Key> scale;
+    /// @brief what the task does with the readings. The task sets its channel.
+    common::Input input;
 
     explicit InputChan(const ::synnax::labjack::BaseReadChannel &cfg):
         enabled(!cfg.disabled), port(cfg.port), synnax_key(cfg.channel) {}
@@ -200,7 +200,8 @@ struct ThermocoupleChan final : InputChan {
                                       "thermocouple or a loose wire. The Driver writes "
                                       "NaN until the voltage is in range.",
         } {
-        this->scale = cfg.scale;
+        this->input.scale = cfg.scale;
+        this->input.raw = cfg.raw;
     }
 
     /// @brief returns the register that reads the CJC on the model. A T8 has a
@@ -287,7 +288,8 @@ struct AIChan final : InputChan {
 
     explicit AIChan(const ::synnax::labjack::AnalogReadChannel &cfg):
         InputChan(cfg), range(cfg.range), neg_chan(cfg.neg_chan.value_or(LJM_GND)) {
-        this->scale = cfg.scale;
+        this->input.scale = cfg.scale;
+        this->input.raw = cfg.raw;
     }
 
     x::errors::Error apply(
@@ -435,18 +437,22 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         samples_per_chan(this->chan_samples_per_read()),
         channels(parser.map<std::unique_ptr<InputChan>>(
             "channels",
-            [&, keys = std::set<synnax::channel::Key>()](
-                x::json::Parser &ch_cfg
-            ) mutable -> std::pair<std::unique_ptr<InputChan>, bool> {
+            [&, claims = common::ChannelClaims()](x::json::Parser &ch_cfg) mutable
+                -> std::pair<std::unique_ptr<InputChan>, bool> {
                 auto ch = parse_input_chan(ch_cfg);
                 if (ch == nullptr) return {nullptr, false};
-                if (ch->enabled && !keys.insert(ch->synnax_key).second) {
-                    ch_cfg.field_err(
-                        "channel",
-                        "another channel in the task reads into it"
-                    );
+                ch->input.settings = common::reading_settings(
+                    ch_cfg.get_json(),
+                    this->device.has_value() ? this->device->to_string() : ""
+                );
+                if (ch->enabled && !claims.claim(
+                                       client->channels,
+                                       ch_cfg,
+                                       "channel",
+                                       ch->synnax_key,
+                                       ch->port
+                                   ))
                     return {nullptr, false};
-                }
                 return {std::move(ch), ch->enabled};
             }
         )),
@@ -490,11 +496,15 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             return;
         }
         this->inputs.reserve(this->channels.size());
-        for (size_t i = 0; i < this->channels.size(); ++i)
-            this->inputs.push_back(
-                {.ch = std::move(sy_channels[i]), .scale = this->channels[i]->scale}
-            );
-        if (const auto scale_err = common::bind_curves(client->scales, this->inputs)) {
+        for (size_t i = 0; i < this->channels.size(); ++i) {
+            this->inputs.push_back(this->channels[i]->input);
+            this->inputs.back().ch = std::move(sy_channels[i]);
+        }
+        if (const auto scale_err = common::bind_inputs(
+                client->channels,
+                client->scales,
+                this->inputs
+            )) {
             parser.field_err("channels", scale_err.data());
             return;
         }

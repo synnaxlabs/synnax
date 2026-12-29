@@ -9,12 +9,12 @@
 
 import type { scale } from "@synnaxlabs/client";
 
-/** An input of a task. Some kinds of input take no scale. */
-export interface Input {
+/** A channel of a task. Some kinds of channel take no scale. */
+export interface Channel {
   key: string;
   scale?: scale.Key;
 }
 
-/** @returns the scale of each input that has one. */
-export const keysOf = (inputs: Input[]): scale.Key[] =>
-  inputs.flatMap((input) => (input.scale == null ? [] : [input.scale]));
+/** @returns the scale of each channel that has one. */
+export const keysOf = (channels: Channel[]): scale.Key[] =>
+  channels.flatMap((ch) => (ch.scale == null ? [] : [ch.scale]));

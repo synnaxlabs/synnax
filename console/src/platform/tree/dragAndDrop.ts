@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { resource, type Synnax as Client } from "@synnaxlabs/client";
+import { resource, type Synnax } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { Tree as Base } from "@synnaxlabs/lyra/tree";
+import { Tree } from "@synnaxlabs/lyra/tree";
 import { Access, Color } from "@synnaxlabs/pluto";
 import type { DragEvent, RefObject } from "react";
 
@@ -20,7 +20,7 @@ import { Store } from "@/platform/tree/store";
 import type { GetResource } from "@/platform/tree/types";
 
 export interface UseDragAndDropProps {
-  client: Client;
+  client: Synnax;
   store: Store.Store;
   root: resource.ID;
   resolveItem: (type: resource.Type) => Item;
@@ -59,7 +59,7 @@ export const useDragAndDrop = ({
   getResource,
   handleError,
 }: UseDragAndDropProps): DragAndDrop => {
-  const { startDrag, onDragEnd } = Haul.useDrag({ type: Base.HAUL_TYPE });
+  const { startDrag, onDragEnd } = Haul.useDrag({ type: Tree.HAUL_TYPE });
   // Only a drag preview reads the colors, so a color change must not re-render rows.
   const resolveColorRef = useSyncedRef(Color.useResolve());
 
@@ -71,8 +71,8 @@ export const useDragAndDrop = ({
     key: string,
     { source, items }: Haul.DraggingState,
   ): CanDropProps | null => {
-    const dropped = Base.filterHaulItems(items);
-    if (dropped.length === 0 || source.type !== Base.HAUL_TYPE) return null;
+    const dropped = Tree.filterHaulItems(items);
+    if (dropped.length === 0 || source.type !== Tree.HAUL_TYPE) return null;
     const atRoot = key === rootKey;
     // The tree does not show its root, so the root has no name to give.
     const destination = atRoot ? { key, id: root, name: "" } : store.get(key);
@@ -126,15 +126,15 @@ export const useDragAndDrop = ({
         }),
       "Failed to move resources",
     );
-    return keys.map(Base.createHaulItem);
+    return keys.map(Tree.createHaulItem);
   };
 
   const onDragStart = (key: string, event: DragEvent): void => {
-    const dragged = selectedRef.current.includes(key)
-      ? selectedRef.current.filter((k) => !Store.isMoreKey(k))
-      : [key];
+    const dragged = Store.parseKeys(
+      selectedRef.current.includes(key) ? selectedRef.current : [key],
+    );
     const items = getResource(dragged).flatMap((res) => [
-      Base.createHaulItem(resource.idToString(res.id)),
+      Tree.createHaulItem(resource.idToString(res.id)),
       ...resolveItem(res.id.type).haulItems(res, client),
     ]);
     const pressed = getResource(key);

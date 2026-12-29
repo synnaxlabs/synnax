@@ -10,17 +10,14 @@
 import type { scale } from "@synnaxlabs/client";
 import { DataType, payload } from "@synnaxlabs/x";
 
-const NUMBERS: ReadonlySet<payload.Kind> = new Set(["float", "integer", "unsigned"]);
-
 /** @returns whether a channel of the data type can hold scaled values. */
-export const holdsScaled = (dataType: string): boolean => {
-  const kind = payload.kindOf(dataType);
-  return kind != null && NUMBERS.has(kind);
-};
+export const holdsScaled = (dataType: string): boolean =>
+  payload.isNumber(payload.kindOf(dataType));
 
 interface TypedInput {
   dataType: string;
   scale?: scale.Key;
+  raw?: scale.RawReadings;
 }
 
 /**
@@ -31,8 +28,9 @@ export const newChannelDataType = ({ dataType, scale }: TypedInput): string =>
   scale != null && holdsScaled(dataType) ? DataType.FLOAT64.toString() : dataType;
 
 /**
- * @returns whether the form of an input shows its scaling. A deploy refuses a scale on
- * an input that holds no numbers, so that scale shows until the user removes it.
+ * @returns whether the form of an input shows its scaling. A deploy refuses a scale and
+ * raw readings on an input that holds no numbers, so they show until the user removes
+ * them.
  */
-export const shows = ({ dataType, scale }: TypedInput): boolean =>
-  scale != null || holdsScaled(dataType);
+export const shows = ({ dataType, scale, raw }: TypedInput): boolean =>
+  scale != null || raw != null || holdsScaled(dataType);

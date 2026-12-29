@@ -140,7 +140,7 @@ public:
 /// @param client the client that retrieves what the endpoints use.
 /// @param endpoints the endpoints to build.
 /// @returns the error of a failed retrieve as is, the error of the build, or the error
-/// of common::bind_curves.
+/// of common::bind_inputs.
 [[nodiscard]] std::pair<Endpoints, x::errors::Error> build_endpoints(
     const synnax::Synnax &client,
     const std::vector<::synnax::http::ReadEndpoint> &endpoints

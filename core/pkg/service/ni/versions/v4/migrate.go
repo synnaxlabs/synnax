@@ -215,6 +215,7 @@ func MigrateAnalogWriteConfig(
 		}
 		ch.Variant = defaultRange(ch.Variant)
 	}
+	cfg.Inline = outputScales(old)
 	return cfg, nil
 }
 
@@ -247,7 +248,9 @@ func MigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, error) 
 	if err != nil {
 		return AIChannel{}, err
 	}
-	ch.Variant = unscale(old.Variant, ch.Variant)
+	if s, ok := inputScaleOf(old.Variant); ok {
+		ch.Variant = unscale(s, ch.Variant)
+	}
 	return ch, nil
 }
 
@@ -269,7 +272,32 @@ func MigrateCIChannel(ctx context.Context, old v3.CIChannel) (CIChannel, error) 
 		n.MeasTime = migrateMeasTime(o.MeasTime, telem.Millisecond)
 		ch.Variant = n
 	}
-	ch.Variant = unscale(old.Variant, ch.Variant)
+	if s, ok := inputScaleOf(old.Variant); ok {
+		ch.Variant = unscale(s, ch.Variant)
+	}
+	return ch, nil
+}
+
+// MigrateCommandedAOChannel lifts the command and state channels of a v3 analog output
+// to v4. LiftInline of the scale service sets its scale.
+func MigrateCommandedAOChannel(
+	ctx context.Context,
+	old v3.CommandedAOChannel,
+) (CommandedAOChannel, error) {
+	return autoMigrateCommandedAOChannel(ctx, old)
+}
+
+// MigrateAOChannel lifts a v3 analog output channel to v4. A channel that had a custom
+// scale takes the range of its port, and its scale goes to the inline scales of the
+// config.
+func MigrateAOChannel(ctx context.Context, old v3.AOChannel) (AOChannel, error) {
+	ch, err := autoMigrateAOChannel(ctx, old)
+	if err != nil {
+		return AOChannel{}, err
+	}
+	if s, ok := outputScaleOf(old.Variant); ok {
+		ch.Variant = unscale(s, ch.Variant)
+	}
 	return ch, nil
 }
 

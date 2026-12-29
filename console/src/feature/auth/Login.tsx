@@ -484,8 +484,6 @@ export const Login = (): ReactElement => {
 
   const handleSubmit = (e: SubmitEvent<HTMLFormElement>): void => {
     e.preventDefault();
-    // a disabled submit button still submits its form
-    if (submitDisabled) return;
     setRedeemRefusal(null);
     const coreToConnect = servingCore ?? selectedCore;
     if (!methods.validate() || coreToConnect == null) return;

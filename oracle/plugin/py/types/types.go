@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/oracle/domain/key"
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/domain/resource"
+	"github.com/synnaxlabs/oracle/domain/sensitive"
 	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
@@ -334,6 +335,7 @@ func processStructDecl(
 		return structData{}, err
 	}
 	if !sd.Skip && !sd.IsAlias {
+		setBase(typ, &sd, table, data)
 		addClampValidators(typ, &sd, table, data)
 		addLessThanValidators(typ, &sd, table, data)
 		addSamplesPerReadValidator(typ, &sd, data)
@@ -356,6 +358,37 @@ func processStructDecl(
 		data.imports.addPydantic("ConfigDict")
 	}
 	return sd, nil
+}
+
+// setBase sets the base class of a struct with no parents, and adds SensitiveModel to
+// the parents of a struct that is the first in its hierarchy to contain a secret.
+func setBase(
+	typ resolution.Type,
+	sd *structData,
+	table *resolution.Table,
+	data *templateData,
+) {
+	form := resolution.MustForm[resolution.StructForm](typ)
+	hides := sensitive.InType(typ, table)
+	switch {
+	case !sd.HasExtends && hides:
+		sd.Base = data.imports.addSensitiveModel()
+	case !sd.HasExtends:
+		sd.Base = "BaseModel"
+	case hides && !inheritsSensitive(form.Extends, table):
+		sd.ExtendsNames = slices.Insert(
+			sd.ExtendsNames, 0, data.imports.addSensitiveModel(),
+		)
+	}
+}
+
+// inheritsSensitive reports whether the class of one of parents is a SensitiveModel. A
+// type argument does not count, because a generic class does not know its arguments.
+func inheritsSensitive(parents []resolution.TypeRef, table *resolution.Table) bool {
+	return lo.ContainsBy(parents, func(ref resolution.TypeRef) bool {
+		parent, ok := ref.Resolve(table)
+		return ok && sensitive.InType(parent, table)
+	})
 }
 
 // missingIncludesErr returns an error naming the hand-written types that the file
@@ -1146,6 +1179,9 @@ func processField(
 	if isExcluded {
 		fieldConstraints = append(fieldConstraints, "exclude=True")
 	}
+	if sensitive.IsField(field) {
+		fieldConstraints = append(fieldConstraints, "repr=False")
+	}
 	// A type never sends an excluded field, so it cannot require one.
 	excludedRequired := isExcluded && requiredInPython(field, table)
 
@@ -1756,12 +1792,8 @@ func pyDefaultLiteral(
 	case resolution.ValueKindArray:
 		return pyArrayLiteral(typeRef, val, table, data)
 	case resolution.ValueKindStruct:
-		if kind, _ := resolution.CollectionKind(
-			typeRef,
-			table,
-		); typeRef.Name == "record" ||
-			kind == "Map" {
-			return pyRecordLiteral(val, table, data)
+		if value, ok := dictValueType(typeRef, table); ok {
+			return pyDictLiteral(value, val, table, data)
 		}
 		return pyStructLiteral(typeRef, val, table, data)
 	default:
@@ -1796,27 +1828,44 @@ func pyArrayLiteral(
 	return "(" + strings.Join(parts, ", ") + ")"
 }
 
-// pyRecordLiteral renders a record default as a Python dict literal. Record
-// values carry no declared field types, so each entry's value is rendered from
-// its own kind.
-func pyRecordLiteral(
+// dictValueType returns the value type of the map or record that typeRef names, and
+// true when typeRef names one. A record, or a value inside one, has the empty value
+// type.
+func dictValueType(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+) (resolution.TypeRef, bool) {
+	if typeRef.Name == "" {
+		return resolution.TypeRef{}, true
+	}
+	collection, ok := resolution.Collection(typeRef, table)
+	switch {
+	case !ok:
+		return resolution.TypeRef{}, false
+	case collection.Name == "record":
+		return resolution.TypeRef{}, true
+	case collection.Name == "Map" && len(collection.TypeArgs) >= 2:
+		return collection.TypeArgs[1], true
+	}
+	return resolution.TypeRef{}, false
+}
+
+// pyDictLiteral renders a map or record default as a Python dict literal, with each
+// value rendered against value, the value type of the map.
+func pyDictLiteral(
+	value resolution.TypeRef,
 	val resolution.ExpressionValue,
 	table *resolution.Table,
 	data *templateData,
 ) string {
-	if len(val.Fields) == 0 {
-		return "{}"
-	}
+	wrapper := resolveDistinctWrapper(value, table, data)
 	parts := make([]string, 0, len(val.Fields))
 	for _, fv := range val.Fields {
-		parts = append(
-			parts,
-			fmt.Sprintf(
-				"%q: %s",
-				fv.Name,
-				pyDefaultLiteral(resolution.TypeRef{}, fv.Value, table, data),
-			),
-		)
+		part := pyDefaultLiteral(value, fv.Value, table, data)
+		if wrapper != "" && isWrappedScalar(value, fv.Value, table) {
+			part = wrapper + "(" + part + ")"
+		}
+		parts = append(parts, fmt.Sprintf("%q: %s", fv.Name, part))
 	}
 	return "{" + strings.Join(parts, ", ") + "}"
 }
@@ -2423,6 +2472,11 @@ func (m *importManager) addField() string {
 	return m.field
 }
 
+// addSensitiveModel imports SensitiveModel and returns the name to call it by.
+func (m *importManager) addSensitiveModel() string {
+	return m.addModuleImport("x.sensitive", "SensitiveModel")
+}
+
 func (m *importManager) addSynnax(name string) {
 	if !lo.Contains(m.synnax, name) {
 		m.synnax = append(m.synnax, name)
@@ -2625,6 +2679,8 @@ type structData struct {
 	IsAlias      bool
 	IsGeneric    bool
 	HasExtends   bool
+	// Base is the base class of a struct with no parents.
+	Base string
 	// ModelConfig is the pydantic model_config of the class, or empty for none.
 	ModelConfig string
 	// Validators is the validator methods at the end of the class body, or empty.
@@ -2848,7 +2904,7 @@ class {{ .PyName }}{{ typeParamList .TypeParams }}({{ range $i, $n := .ExtendsNa
 {{- else }}
 
 
-class {{ .PyName }}{{ typeParamList .TypeParams }}(BaseModel):
+class {{ .PyName }}{{ typeParamList .TypeParams }}({{ .Base }}):
 {{- if hasDocumentation . }}
 {{ formatGoogleDocstring . }}
 {{- end }}

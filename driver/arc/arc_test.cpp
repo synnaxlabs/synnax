@@ -1599,7 +1599,7 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
     EXPECT_EQ(warning->message, "Node failed");
     EXPECT_EQ(
         warning->description,
-        "The time.wait node failed: The wait duration must be positive, not 0ns."
+        "The time.wait node failed: The wait duration must be positive, not 0s."
     );
     EXPECT_EQ(
         find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
@@ -3587,7 +3587,9 @@ TEST(ArcErrorHandling, OldCommandSendsWarning) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto
         io = create_io_channels(client, "old_sensor", "old_valve", x::telem::FLOAT32_T);
-    const auto click = x::telem::Timestamp::now();
+    // The Core counts a command from the future at its arrival, and its clock can be
+    // behind that of the Driver on Windows.
+    const auto click = x::telem::Timestamp::now() - x::telem::SECOND;
     auto person = ASSERT_NIL_P(client->telem.open_writer(timed_writer_config(
         {io.output_ch.key},
         click,
@@ -4991,6 +4993,58 @@ TEST_F(ArcExit, KeepsStreamerErrorAfterExit) {
     EXPECT_FALSE(last.details.running);
     EXPECT_EQ(last.message, message);
     EXPECT_EQ(last.description, "stream lost");
+}
+
+/// @brief a writer that shares the samples of the last frame it wrote, and records at
+/// its close whether another series still holds them.
+class WitnessWriterFactory final : public pipeline::WriterFactory {
+    class Writer final : public pipeline::Writer {
+        std::shared_ptr<std::promise<bool>> held;
+        x::telem::Series witness{x::telem::UINT8_T, 0};
+
+    public:
+        explicit Writer(std::shared_ptr<std::promise<bool>> held):
+            held(std::move(held)) {}
+
+        x::errors::Error write(const x::telem::Frame &fr) override {
+            this->witness = fr.series->at(0).shallow_copy();
+            return x::errors::NIL;
+        }
+
+        x::errors::Error close() override {
+            // A detach keeps the buffer only when no other series holds it.
+            const auto *samples = this->witness.data();
+            this->witness.detach_buffer();
+            this->held->set_value(this->witness.data() != samples);
+            return x::errors::NIL;
+        }
+    };
+
+public:
+    std::shared_ptr<std::promise<bool>> held = std::make_shared<std::promise<bool>>();
+
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Writer>(this->held), x::errors::NIL};
+    }
+};
+
+/// @brief it should give the used frame of an output back to the runtime, and not free
+/// it on the acquisition thread. The exit ends the runtime thread in the cycle of the
+/// output, so the runtime still holds the frame when the writer closes.
+TEST_F(ArcExit, GivesUsedOutputsBackToTheRuntime) {
+    const auto writers = std::make_shared<WitnessWriterFactory>();
+    auto held = writers->held->get_future();
+    this->start(
+        this->trig.name + " -> " + this->out.name + "\n" + this->trig.name +
+            " == 1 => program.exit()\n",
+        {1},
+        writers
+    );
+    ASSERT_EQ(held.wait_for(std::chrono::seconds(30)), std::future_status::ready);
+    EXPECT_TRUE(held.get());
 }
 
 /// @brief it should stop once, with the writer error as the final status, when the

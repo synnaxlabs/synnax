@@ -133,9 +133,11 @@ The total is about 1.24 MB/s, or 107 GB for each day of recording. A 1 TB disk h
 about 9 days. Real use can be lower, because the Core stores the times of a steady
 sample rate in less space.
 
-To measure instead, record for a day, then use the Python or TypeScript client to
-[find what uses the disk](/reference/client/delete-data#find-what-uses-the-disk). Leave
-free space too: with 1 GB left, the Core
+To measure instead, record for a day, then
+[find what uses the disk](/reference/client/delete-data#find-what-uses-the-disk). To
+limit how much the Core stores, set a
+[retention rule](/reference/client/retention-rules). Leave free space too: with 1 GB
+left, the Core
 [stops saving telemetry](/reference/enterprise/troubleshooting#the-disk-is-full).
 
 ### CPU
@@ -185,9 +187,10 @@ each listener. A standalone Driver opens no ports. It connects to the Core.
 A Core that you start with flags listens on its port on every network interface of the
 computer, whatever host `--listen` names. To limit a listener to the computer itself,
 set `loopback` on it in the
-[configuration file](/reference/enterprise/cli-reference#configuration-files), or block
-the port with a firewall. A new Core from the Windows or macOS installer accepts only
-its own computer until you
+[configuration file](/reference/enterprise/cli-reference#configuration-files). To limit
+it to some networks, set
+[`networks`](/reference/enterprise/listeners#limit-a-listener-to-some-networks). A new
+Core from the Windows or macOS installer accepts only its own computer until you
 [let other computers connect](/reference/enterprise/service#let-other-computers-connect).
 
 To estimate bandwidth, add the write rate to the read rate of each Console or script

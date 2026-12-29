@@ -20,7 +20,12 @@ import {
   createNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
-import { awaitScaleOf, clickNewScale } from "@/platform/scale/testutil";
+import {
+  awaitScaleOf,
+  clickNewScale,
+  expectRawChannel,
+  saveRawReading,
+} from "@/platform/scale/testutil";
 import {
   clickDeploy,
   createWithHook,
@@ -139,20 +144,17 @@ describe("CounterRead", () => {
     // The range of a duty cycle is the frequency of the signal.
     ["ci_duty_cycle", {}, "", { lower: 0, upper: 1 }],
     ["ci_edge_count", {}, "", { lower: 0, upper: 10 }],
-  ])(
-    "should start a new scale of a %s channel",
-    async (type, overrides, unit, preScaled) => {
-      const { draft } = await renderCounterRead(
-        createConfig([createChannel(type, 0, { ...overrides, name: "chan" })]),
-      );
-      fireEvent.click(await findChannelListItem("chan"));
-      await clickNewScale();
-      const s = await awaitScaleOf(client, draft.key);
-      expect(s.name).toMatch(/^chan/);
-      expect(s.inputUnit).toBe(unit);
-      expect(s.curve).toMatchObject({ type: "map", preScaled });
-    },
-  );
+  ])("should start a new scale of a %s channel", async (type, overrides, unit, raw) => {
+    const { draft } = await renderCounterRead(
+      createConfig([createChannel(type, 0, { ...overrides, name: "chan" })]),
+    );
+    fireEvent.click(await findChannelListItem("chan"));
+    await clickNewScale();
+    const s = await awaitScaleOf(client, draft.key);
+    expect(s.name).toMatch(/^chan/);
+    expect(s.rawUnit).toBe(unit);
+    expect(s.curve).toMatchObject({ type: "map", raw });
+  });
 
   it("should reveal the measurement time field for two-counter high-frequency measurement", async () => {
     await renderCounterRead(
@@ -222,6 +224,23 @@ describe("CounterRead", () => {
     await selectFromDropdown("Frequency", "Edge count");
     await waitFor(() => expect(screen.getByText("Count direction")).toBeTruthy());
     expect(screen.queryByText("Measurement method")).toBeNull();
+  });
+
+  it("should save the raw readings of a channel beside its values", async () => {
+    const dev = await createNIDevice(client);
+    const name = uniqueName("flow");
+    const { container, draft } = await renderCounterRead(
+      createConfig([createChannel("ci_frequency", 0, { device: dev.key, name })]),
+    );
+    fireEvent.click(await findChannelListItem(name));
+    await saveRawReading();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      NI.Task.COUNTER_READ_SCHEMAS,
+    );
+    await expectRawChannel(client, config.channels[0]);
   });
 
   it("should create counter channels and update the device", async () => {

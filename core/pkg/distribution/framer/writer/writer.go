@@ -121,8 +121,7 @@ func (w *Writer) SetAuthority(cfg Config) error {
 // timestamp, which frees the time before that timestamp for a writer in persist mode.
 // It returns false when another writer controls a channel of one of the groups, and
 // that group then keeps its domains. A key that is no clock of the writer ends
-// nothing here. A writer of the service layer refuses such a key, and an empty clocks,
-// with a validation error.
+// nothing.
 func (w *Writer) EndDomain(clocks channel.Keys) (authorized bool, err error) {
 	res, err := w.exec(
 		Request{Command: CommandEndDomain, Config: Config{Keys: clocks}},
@@ -168,8 +167,8 @@ func (w *Writer) exec(req Request, sync bool) (Response, error) {
 	return Response{}, errors.Wrap(ErrClosed, "writer exited without a response")
 }
 
-// Close closes the writer, releasing its control over the written region. Close returns
-// any accumulated write error.
+// Close closes the writer, releasing its control over its channels. Close returns any
+// accumulated write error.
 func (w *Writer) Close() error { return w.close(nil) }
 
 func (w *Writer) close(err error) error {

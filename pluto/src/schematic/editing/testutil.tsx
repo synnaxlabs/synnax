@@ -345,7 +345,7 @@ export const pointsOf = (edge: string): xy.XY[] =>
 
 export const midpoint = (edge: string): xy.XY => {
   const [a, b] = pointsOf(edge);
-  return xy.scale(xy.translate(a, b), 0.5);
+  return xy.average(a, b);
 };
 
 /** flowOf returns where the origin of the diagram sits on the screen, and its zoom. */

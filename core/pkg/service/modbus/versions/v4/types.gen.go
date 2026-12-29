@@ -90,6 +90,8 @@ type HoldingRegisterReadChannel struct {
 	// Scale is the key of the scale that turns the reading into the value of the
 	// channel, if any.
 	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+	// Raw says where the task saves the readings, if it does.
+	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
 }
 
 func (HoldingRegisterReadChannel) isReadChannelVariant() {}
@@ -106,6 +108,8 @@ type InputRegisterReadChannel struct {
 	// Scale is the key of the scale that turns the reading into the value of the
 	// channel, if any.
 	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+	// Raw says where the task saves the readings, if it does.
+	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
 }
 
 func (InputRegisterReadChannel) isReadChannelVariant() {}

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { installation } from "@synnaxlabs/client";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { Size, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import { Core } from "@/core";
 import type { Bridge } from "@/native/bridge";
@@ -22,8 +22,32 @@ const AUTHORITY: installation.Authority = {
   expires: TimeStamp.now().add(TimeSpan.days(20 * 365)),
 };
 
+/** What a Core reports that every network can reach without encryption. */
+export const PRETEND_SETTINGS: installation.Settings = {
+  listener: { port: 9090, networks: "all", encrypted: false },
+  driver: true,
+  verbose: false,
+};
+
+/** The networks of the pretend computer. */
+export const PRETEND_NETWORKS: Core.Network[] = [
+  { name: "Ethernet", address: "192.168.1.20", network: "192.168.1.0/24" },
+  { name: "Wi-Fi", address: "10.0.4.17", network: "10.0.4.0/22" },
+];
+
+const PRETEND_DISK: installation.Disk = {
+  telemetry: Size.gigabytes(48),
+  free: Size.gigabytes(212),
+  total: Size.gigabytes(500),
+  reserve: Size.gigabytes(1),
+};
+
 /** What a new Core reports, which encrypts and serves only its own computer. */
 export const PRETEND_ENCRYPTED: Partial<installation.State> = {
+  settings: {
+    ...PRETEND_SETTINGS,
+    listener: { port: 9090, networks: "none", encrypted: true },
+  },
   addresses: [
     {
       host: "localhost",
@@ -38,6 +62,10 @@ export const PRETEND_ENCRYPTED: Partial<installation.State> = {
 
 /** What an encrypted Core reports that lets other computers connect. */
 export const PRETEND_SHARED: Partial<installation.State> = {
+  settings: {
+    ...PRETEND_SETTINGS,
+    listener: { port: 9090, networks: "all", encrypted: true },
+  },
   addresses: [
     {
       host: "localhost",
@@ -142,7 +170,6 @@ export const pretendSnapshot = (
   condition: Core.Condition = "running",
   { state, snapshot }: PretendOptions = {},
 ): Core.Snapshot => ({
-  host: "test-cell-2",
   condition,
   iconHidden: false,
   fileVault: false,
@@ -172,6 +199,8 @@ export const pretendSnapshot = (
     diskFull: false,
     consoleUpdates: false,
     data: "/Library/Application Support/synnax-core/data",
+    settings: PRETEND_SETTINGS,
+    disk: PRETEND_DISK,
     ...STATES[condition],
     ...state,
   },
@@ -195,6 +224,9 @@ export const pretend = (
   chooseFile: () => {},
   dismissUpdate: () => {},
   saveCertificate: () => {},
+  readNetworks: async () => PRETEND_NETWORKS,
+  showData: () => {},
+  showSettings: () => {},
   openConsole: () => {},
   openWindow: () => {},
   closePanel: () => {},
@@ -206,6 +238,9 @@ export const pretend = (
 
 const LONG_ERROR =
   "failed to open the engine: open /Library/Application Support/synnax-core/data/kv/000123.sst: too many open files: raise the limit of open files for the service, then start the Core again";
+
+const CONFIG_ERROR =
+  'failed to read the config: listeners.0.port: "909O" is not a number';
 
 const SCENES: Record<string, () => Core.Snapshot> = {
   idle: () => pretendSnapshot("running", { state: { activities: [] } }),
@@ -240,7 +275,26 @@ const SCENES: Record<string, () => Core.Snapshot> = {
     pretendSnapshot("running", { state: { ...PRETEND_EXPIRING, activities: [] } }),
   clock_behind: () =>
     pretendSnapshot("running", { state: { ...PRETEND_FUTURE, activities: [] } }),
-  disk_full: () => pretendSnapshot("running", { state: { diskFull: true } }),
+  config_invalid: () =>
+    pretendSnapshot("failed", {
+      state: {
+        step: "config",
+        settings: undefined,
+        disk: undefined,
+        cause: { type: "config_invalid", message: CONFIG_ERROR },
+      },
+    }),
+  many_networks: () =>
+    pretendSnapshot("running", {
+      state: { settings: { driver: true, verbose: false }, activities: [] },
+    }),
+  disk_full: () =>
+    pretendSnapshot("running", {
+      state: {
+        diskFull: true,
+        disk: { ...PRETEND_DISK, free: Size.megabytes(900) },
+      },
+    }),
   other: () =>
     pretendSnapshot("failed", {
       state: { step: "data", cause: { type: "other", message: LONG_ERROR } },
