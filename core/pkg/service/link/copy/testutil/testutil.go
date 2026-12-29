@@ -45,7 +45,7 @@ import (
 type Core struct {
 	*service.Layer
 	DB *gorp.DB
-	// Client calls the frame routes of the Core as its root user.
+	// Client writes frames on the Core as its root user.
 	Client *http.Client
 	// Errors decodes the errors of the Core.
 	Errors *errors.Codec
@@ -86,7 +86,7 @@ func open(ctx context.Context, node testutil.Node) Core {
 	return c
 }
 
-// serve serves the frame routes of c to its Client, whose user is root.
+// serve serves the write route of c to its Client, whose user is root.
 func (c *Core) serve(root user.User) {
 	GinkgoHelper()
 	channels := MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
@@ -126,29 +126,11 @@ func (c *Core) serve(root user.User) {
 		return svc.Write(apitestutil.AuthedCtx(ctx, root), stream)
 	})
 	StartRun(router.Run)
-	unary[apiframer.TimesWithDataRequest, apiframer.TimesWithDataResponse](
-		router, root, "times-with-data", svc.TimesWithData,
-	)
-	unary[apiframer.DeleteRequest, struct{}](router, root, "delete", svc.Delete)
 	server := httptest.NewServer(router)
 	DeferCleanup(server.Close)
 	c.Client = MustSucceed(http.NewClient(http.ClientConfig{
 		URL: server.URL, Transport: server.Client().Transport, Errors: c.Errors,
 	}))
-}
-
-// unary serves handle on the frame route at path as the user root.
-func unary[RQ, RS freighter.Payload](
-	router *http.Router,
-	root user.User,
-	path string,
-	handle func(context.Context, RQ) (RS, error),
-) {
-	router.NewUnaryServer[RQ, RS]("/api/v1/frame/" + path).BindHandler(
-		func(ctx context.Context, req RQ) (RS, error) {
-			return handle(apitestutil.AuthedCtx(ctx, root), req)
-		},
-	)
 }
 
 // CreateChannels creates n stored int64 channels.
