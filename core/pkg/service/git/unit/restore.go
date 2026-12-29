@@ -20,7 +20,6 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
@@ -68,8 +67,8 @@ type Restorable struct {
 // or no project of r, when it lacks a commit and cannot fetch it, and when the commit
 // has no tree or no folder of the project. It returns a validation error for no commit
 // and for a folder that is not the one of a unit. It returns an error wrapping
-// access.ErrDenied for a new project from the folder that a project has now, when
-// readable refuses that project.
+// access.ErrDenied when r has the Folder of a project that readable refuses, unless the
+// unit itself last applied from there.
 func (s *Service) ReadRestore(
 	ctx context.Context,
 	r Restore,
@@ -172,7 +171,8 @@ func (s *Service) locate(
 }
 
 // findRestore sets the last commit of out, the unit of r. When r names a project and no
-// folder, it also finds the folder of the project in files.
+// folder, it also finds the folder of the project in files. Else it returns a denial
+// for the folder of a project that readable refuses.
 func (s *Service) findRestore(
 	ctx context.Context,
 	r Restore,
@@ -199,23 +199,19 @@ func (s *Service) findRestore(
 				)
 			}
 		}
-		if p == nil && out.Path != "" {
-			for k, c := range last.commits {
-				if c.Path == out.Path && !readable(k) {
-					return errors.Wrapf(
-						access.ErrDenied,
-						"%s belongs to a project that the caller cannot retrieve",
-						out.Path,
-					)
-				}
+		// A new project has no commit.
+		if p != nil || out.Path == "" {
+			if c, ok := last.commits[lo.FromPtr(r.Project)]; ok {
+				out.Last = &c
 			}
-			// A new project has no commit.
+		}
+		isOwn := out.Last != nil && out.Last.Path == out.Path
+		if r.Folder == nil || out.Path == "" || isOwn {
 			return nil
 		}
-		if c, ok := last.commits[lo.FromPtr(r.Project)]; ok {
-			out.Last = &c
-		}
-		return nil
+		return s.checkFolder(ctx, snap, session.UnitQuery{
+			Path: out.Path, Projects: files.names(out.Path),
+		}, readable)
 	})
 }
 

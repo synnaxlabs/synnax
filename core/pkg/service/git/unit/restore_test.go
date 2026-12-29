@@ -136,21 +136,46 @@ var _ = Describe("ReadRestore", func() {
 			)
 		})
 
-		It("Should fail for a new project from the folder of a hidden one", func(
+		DescribeTable("Should fail when it belongs to another, hidden project",
+			func(ctx SpecContext, name string, applied, picks bool) {
+				hidden, stand := create(ctx, "Rig"), create(ctx, "Stand")
+				e.follow(ctx, "")
+				old := e.push(ctx, "main", "", files{
+					format: "{}", rig + "/project.json": header(name),
+				})
+				if applied {
+					e.apply(ctx, hidden, old, rig)
+				}
+				r := unit.Restore{Folder: new(rig), Commit: old}
+				if picks {
+					r.Project = stand
+				}
+				Expect(svc.ReadRestore(ctx, r, func(k project.Key) bool {
+					return k != *hidden
+				})).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					Not(MatchError(ContainSubstring(hidden.String()))),
+				))
+			},
+			Entry("that applied from it, for a new project", "Rig", true, false),
+			Entry("that applied from it, for another project", "Rig", true, true),
+			Entry("with its name, for another project", "Rig", false, true),
+			Entry("that applied from it, with a name of its own", "Stand", true, false),
+		)
+
+		It("Should be the one that also applied from it as a hidden one did", func(
 			ctx SpecContext,
 		) {
-			p := create(ctx, "Rig")
+			hidden, stand := create(ctx, "Rig"), create(ctx, "Stand")
 			e.follow(ctx, "")
 			old := e.push(ctx, "main", "", rigTree(""))
-			e.apply(ctx, p, old, rig)
+			e.apply(ctx, hidden, old, rig)
+			e.apply(ctx, stand, old, rig)
 			Expect(svc.ReadRestore(
 				ctx,
-				unit.Restore{Folder: new(rig), Commit: old},
-				func(k project.Key) bool { return k != *p },
-			)).Error().To(SatisfyAll(
-				MatchError(access.ErrDenied),
-				Not(MatchError(ContainSubstring(p.String()))),
-			))
+				unit.Restore{Project: stand, Folder: new(rig), Commit: old},
+				func(k project.Key) bool { return k != *hidden },
+			)).To(HaveField("Path", rig))
 		})
 	})
 
