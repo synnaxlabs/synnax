@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, render } from "@testing-library/react";
-import type { ReactElement } from "react";
+import type { ReactElement, SyntheticEvent } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Button } from "@/button";
@@ -230,6 +230,60 @@ describe("Button", () => {
       );
       fireEvent.click(c.getByText("Hello"));
       expect(onClick).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["disabled", { disabled: true }],
+      ["loading", { status: "loading" }],
+    ] as const)("should not follow the link of a %s button", (_, props) => {
+      const c = render(
+        <Button.Button href="#next" {...props}>
+          Hello
+        </Button.Button>,
+      );
+      expect(fireEvent.click(c.getByText("Hello"))).toBe(false);
+    });
+
+    it("should not submit its form while disabled", () => {
+      const onSubmit = vi.fn((e: SyntheticEvent) => e.preventDefault());
+      const c = render(
+        <form onSubmit={onSubmit}>
+          <Button.Button type="submit" disabled>
+            Save
+          </Button.Button>
+        </form>,
+      );
+      fireEvent.click(c.getByText("Save"));
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it("should let a nested control of a disabled button act", () => {
+      const c = render(
+        <Button.Button el="div" disabled>
+          <a href="#next">Next</a>
+        </Button.Button>,
+      );
+      expect(fireEvent.click(c.getByText("Next"))).toBe(true);
+    });
+
+    it("should follow the link of a click-preventing button", () => {
+      const c = render(
+        <Button.Button href="#next" preventClick>
+          Hello
+        </Button.Button>,
+      );
+      expect(fireEvent.click(c.getByText("Hello"))).toBe(true);
+    });
+
+    it("should submit its form when enabled", () => {
+      const onSubmit = vi.fn((e: SyntheticEvent) => e.preventDefault());
+      const c = render(
+        <form onSubmit={onSubmit}>
+          <Button.Button type="submit">Save</Button.Button>
+        </form>,
+      );
+      fireEvent.click(c.getByText("Save"));
+      expect(onSubmit).toHaveBeenCalledOnce();
     });
   });
 

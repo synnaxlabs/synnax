@@ -167,6 +167,8 @@ export const Button = <E extends ElementType = "button">(
 
   const handleClick = (e: MouseEvent<HTMLElement>) => {
     if (!propagateClick) e.stopPropagation();
+    // The chassis is never natively disabled, so its link or form submit would run.
+    if (isDisabled && ownsEvent(e)) e.preventDefault();
     if (isDisabled || preview === true || preventClick) return;
     hold.onClick(e);
   };
