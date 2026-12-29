@@ -993,8 +993,7 @@ TEST(RefInputTest, ReturnsTheSourceSeriesForAnEdgeFedReferenceInput) {
     EXPECT_EQ(reader.ref_input(0)->at<uint32_t>(0), 7u);
 }
 
-/// @brief ref_sourced should report a reference input with no edge as having no
-/// source.
+/// @brief it should report a reference input with no edge as having no source.
 TEST(RefInputTest, ReportsAReferenceInputWithNoEdgeAsUnsourced) {
     ir::IR prog;
     prog.nodes.push_back(
