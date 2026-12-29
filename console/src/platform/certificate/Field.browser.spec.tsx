@@ -565,16 +565,20 @@ describe("Certificate.Field", () => {
   });
 
   it.each([
-    ["text with no certificate", "not a certificate", "holds no PEM certificate"],
+    [
+      "text with no certificate",
+      "not a certificate",
+      "must be PEM text that starts with -----BEGIN CERTIFICATE-----",
+    ],
     [
       "a private key",
       `${CERTIFICATE.pem}${CERTIFICATE.privateKeyPem}`,
-      "holds a private key. Put the private key in its own field",
+      "contains a private key. Put the key in the Private key field",
     ],
     [
       "a damaged certificate",
       "-----BEGIN CERTIFICATE-----\nZ2FyYmFnZQ==\n-----END CERTIFICATE-----",
-      "cannot be read as a certificate",
+      "is damaged or incomplete. Copy the whole certificate again",
     ],
   ])("says at the certificate field that it refuses %s", async (_, pem, reason) => {
     const { onChange, statuses } = await renderField();
@@ -592,7 +596,9 @@ describe("Certificate.Field", () => {
     typeInto("Certificate", CERTIFICATE.pem);
     typeInto("Private key", "not a key");
     fireEvent.click(findButton("Create"));
-    await screen.findByText("Private key holds no PEM private key");
+    await screen.findByText(
+      "Private key must be PEM text with a line such as -----BEGIN PRIVATE KEY-----",
+    );
     expect(statuses).not.toContainEqual(expect.objectContaining({ variant: "error" }));
     expect(onChange).not.toHaveBeenCalled();
   });

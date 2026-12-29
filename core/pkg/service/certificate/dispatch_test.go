@@ -135,10 +135,10 @@ var _ = Describe("Dispatch", func() {
 			}, "a PEM change"),
 			Entry("with an empty PEM", func() certificate.Action {
 				return replace("")
-			}, "holds no PEM certificate"),
+			}, "must be PEM text that starts with -----BEGIN CERTIFICATE-----"),
 			Entry("with a PEM that holds a private key", func() certificate.Action {
 				return replace(string(encodeKey(newKey())))
-			}, "holds a private key. Put the private key in its own field"),
+			}, "contains a private key. Put the key in the Private key field"),
 		)
 
 		It(
