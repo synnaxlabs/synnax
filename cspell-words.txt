@@ -663,6 +663,7 @@ taskkill
 taskreporter
 taskset
 tcrc
+tdac
 tdms
 teardowns
 tedsai

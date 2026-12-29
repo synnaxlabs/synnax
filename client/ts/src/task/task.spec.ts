@@ -9,6 +9,7 @@
 
 import {
   binary,
+  DataType,
   errors,
   id,
   type MultiSeries,
@@ -349,6 +350,65 @@ describe("Task", async () => {
       await client.tasks.configure({ key, name, config, type, rack: other.key });
       expect((await createTestClient().tasks.retrieve(m.key)).rack).toBe(other.key);
     });
+    describe("channel folder", () => {
+      const createFolder = async () =>
+        await client.groups.create({ name: `Folder ${id.create()}`, scope: "channel" });
+      const base = () => ({
+        name: `task-configure-folder ${id.create()}`,
+        rack: testRack.key,
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      const storedFolder = async (key: task.Key) =>
+        (await createTestClient().tasks.retrieve(key)).channelGroup;
+
+      it("should set each folder that the caller gives", async () => {
+        const [first, second] = [await createFolder(), await createFolder()];
+        const { key } = await client.tasks.configure({
+          ...base(),
+          channelGroup: first.key,
+        });
+        expect(await storedFolder(key)).toBe(first.key);
+        await client.tasks.configure({ ...base(), key, channelGroup: second.key });
+        expect(await storedFolder(key)).toBe(second.key);
+      });
+      it("should keep a folder that another user set after the read", async () => {
+        const [first, second] = [await createFolder(), await createFolder()];
+        const held = await client.tasks.configure({
+          ...base(),
+          channelGroup: first.key,
+        });
+        await writer.tasks.configure({
+          ...base(),
+          key: held.key,
+          channelGroup: second.key,
+        });
+        await client.tasks.configure(held);
+        expect(await storedFolder(held.key)).toBe(second.key);
+      });
+      it("should create a task that was deleted after the read in its folder", async () => {
+        const folder = await createFolder();
+        const held = await client.tasks.configure({
+          ...base(),
+          channelGroup: folder.key,
+        });
+        await client.tasks.delete(held.key);
+        await client.tasks.configure(held);
+        expect(await storedFolder(held.key)).toBe(folder.key);
+      });
+      it("should save a task whose folder was deleted after the read", async () => {
+        const folder = await createFolder();
+        const held = await client.tasks.configure({
+          ...base(),
+          channelGroup: folder.key,
+        });
+        await writer.groups.delete(folder.key);
+        held.config = { routingKey: OTHER_ROUTING_KEY };
+        const { config } = await client.tasks.configure(held);
+        expect(config).toMatchObject({ routingKey: OTHER_ROUTING_KEY });
+        expect(await storedFolder(held.key)).toBeUndefined();
+      });
+    });
     describe("with schemas", () => {
       const schemas = {
         type: z.literal("pagerduty_alert"),
@@ -451,6 +511,170 @@ describe("Task", async () => {
       ).rejects.toThrow();
       const retrieved = await createTestClient().tasks.retrieve(m.key);
       expect(retrieved.config).toMatchObject({ routingKey: ROUTING_KEY });
+    });
+    describe("channels", () => {
+      const createDevice = async () =>
+        await client.labjack.devices.create({
+          rack: testRack.key,
+          name: `LabJack ${id.create()}`,
+          serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+          connection: "LJM_ctUSB",
+          model: "t7",
+          identifier: `lj_${id.create().slice(0, 8)}`,
+        });
+      const analog = (key: string, port: string, extra: object = {}) => ({
+        type: "analog",
+        key,
+        port,
+        ...extra,
+      });
+      const channelsOf = (t: task.Task) =>
+        (t.config as { channels: { channel: number }[] }).channels.map(
+          ({ channel }) => channel,
+        );
+
+      it("should make a channel for each entry of a new task that has none", async () => {
+        const dev = await createDevice();
+        const configured = await client.tasks.configure({
+          name: `task-provision-new ${id.create()}`,
+          type: "labjack_read",
+          config: {
+            device: dev.key,
+            channels: [analog("a", "AIN0"), analog("b", "AIN1", { disabled: true })],
+          },
+        });
+        const [made, skipped] = channelsOf(configured);
+        expect(skipped).toBe(0);
+        const ch = await client.channels.retrieve(made);
+        expect(ch.name).toBe(`${dev.identifier}_AIN0`);
+        expect(configured.rack).toBe(testRack.key);
+      });
+
+      it("should keep the channels of a stored task and make the missing ones", async () => {
+        const dev = await createDevice();
+        const base = {
+          name: `task-provision-stored ${id.create()}`,
+          type: "labjack_read",
+        };
+        const first = await client.tasks.configure({
+          ...base,
+          config: { device: dev.key, channels: [analog("a", "AIN0")] },
+        });
+        const [kept] = channelsOf(first);
+        const second = await client.tasks.configure({
+          ...base,
+          key: first.key,
+          config: {
+            device: dev.key,
+            channels: [analog("a", "AIN0", { channel: kept }), analog("b", "AIN1")],
+          },
+        });
+        const [a, b] = channelsOf(second);
+        expect(a).toBe(kept);
+        expect((await client.channels.retrieve(b)).name).toBe(`${dev.identifier}_AIN1`);
+      });
+
+      it("should make new channels in the folder of the task", async () => {
+        const dev = await createDevice();
+        const folder = await client.groups.create({
+          name: `task-folder ${id.create()}`,
+          scope: "channel",
+        });
+        const configured = await client.tasks.configure({
+          name: `task-provision-folder ${id.create()}`,
+          type: "labjack_read",
+          channelGroup: folder.key,
+          config: { device: dev.key, channels: [analog("a", "AIN0")] },
+        });
+        expect(configured.channelGroup).toBe(folder.key);
+        const [made] = channelsOf(configured);
+        expect((await client.channels.retrieve(made)).group).toBe(folder.key);
+      });
+
+      it("should keep neither the edit nor a channel when a provision fails", async () => {
+        const dev = await createDevice();
+        const first = await client.tasks.configure({
+          name: `task-provision-refused ${id.create()}`,
+          type: "labjack_read",
+          config: { device: dev.key, channels: [analog("a", "AIN0")] },
+        });
+        const [kept] = channelsOf(first);
+        const missing = `missing_${id.create()}`;
+        await expect(
+          client.tasks.provision(
+            first.key,
+            task.set({
+              path: ["config", "channels"],
+              value: [
+                analog("a", "AIN0", { channel: kept }),
+                analog("b", "AIN1", { channel: kept }),
+                analog("c", "AIN2", { name: missing }),
+              ],
+            }),
+          ),
+        ).rejects.toThrow("both use channel");
+        const stored = await createTestClient().tasks.retrieve(first.key);
+        expect(channelsOf(stored)).toEqual([kept]);
+        await expect(client.channels.retrieve(missing)).rejects.toThrow(NotFoundError);
+      });
+
+      it("should throw a NotFoundError when a provision names no task", async () => {
+        await expect(client.tasks.provision(uuid.create())).rejects.toThrow(
+          NotFoundError,
+        );
+      });
+
+      it("should name the channels that the next deploy makes", async () => {
+        const dev = await createDevice();
+        const { key } = await testRack.createTask({
+          name: `task-slots ${id.create()}`,
+          type: "labjack_read",
+          config: { device: dev.key, channels: [analog("a", "AIN0", { raw: {} })] },
+        });
+        const slots = await client.tasks.retrieveChannelSlots(key);
+        expect(slots.map(({ path, name }) => ({ path, name }))).toEqual([
+          {
+            path: ["config", "channels", "a", "channel"],
+            name: `${dev.identifier}_AIN0`,
+          },
+          {
+            path: ["config", "channels", "a", "raw", "channel"],
+            name: `${dev.identifier}_AIN0_raw`,
+          },
+        ]);
+        expect(slots[0].dataTypes.some((t) => t.equals(DataType.FLOAT32))).toBe(true);
+      });
+
+      it("should give the path of a slot in the form that a dispatch takes", async () => {
+        const dev = await createDevice();
+        const { key } = await testRack.createTask({
+          name: `task-slots-output ${id.create()}`,
+          type: "labjack_write",
+          config: {
+            device: dev.key,
+            channels: [{ type: "analog", key: "a", port: "DAC0" }],
+          },
+        });
+        const slots = await client.tasks.retrieveChannelSlots(key);
+        expect(slots.map(({ path }) => path.at(-1))).toEqual(
+          expect.arrayContaining(["cmdChannel", "stateChannel"]),
+        );
+      });
+
+      it("should return no slots for a config that cannot deploy", async () => {
+        const { key } = await testRack.createTask({
+          name: `task-slots-draft ${id.create()}`,
+          type: "labjack_read",
+          config: { channels: [analog("a", "AIN0")] },
+        });
+        expect(await client.tasks.retrieveChannelSlots(key)).toEqual([]);
+      });
+
+      it("should throw a NotFoundError for the slots of no task", async () => {
+        await expect(client.tasks.retrieveChannelSlots(uuid.create())).rejects.toThrow(
+          NotFoundError,
+        );
+      });
     });
   });
   describe("retrieve", () => {
@@ -559,7 +783,6 @@ describe("Task", async () => {
           serial: Math.floor(Math.random() * 0xfffffffe) + 1,
           connection: "LJM_ctUSB",
           model: "t7",
-          ports: { model: "t7" },
         });
       const createReading = async ({ key }: labjack.device.Device) =>
         await testRack.createTask({

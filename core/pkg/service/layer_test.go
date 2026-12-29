@@ -599,7 +599,6 @@ var _ = Describe("Layer", func() {
 					Serial:     470010001,
 					Connection: labjackdevice.ConnectionUSB,
 					Model:      labjackdevice.ModelT7,
-					Ports:      labjackdevice.Ports{Variant: labjackdevice.T7Ports{}},
 				}
 				Expect(gorp.NewCreate[labjackdevice.Key, *labjackdevice.Device]().
 					Entry(&d).
@@ -2174,7 +2173,6 @@ var _ = Describe("Resource search", Ordered, func() {
 			Serial:     440010001,
 			Connection: labjackdevice.ConnectionEthernet,
 			Model:      labjackdevice.ModelT4,
-			Ports:      labjackdevice.Ports{Variant: labjackdevice.T4Ports{}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[labjackdevice.Key, *labjackdevice.Device]().

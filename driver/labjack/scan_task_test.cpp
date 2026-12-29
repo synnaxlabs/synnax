@@ -97,7 +97,6 @@ TEST_F(ScannerTest, CreatesSupportedModels) {
     this->scan();
     const auto t4 = this->stored(this->serial);
     EXPECT_EQ(t4.model, lj::MODEL_T_4);
-    EXPECT_TRUE(std::holds_alternative<lj::T4Ports>(t4.ports));
     EXPECT_EQ(t4.rack, this->rack.key);
     EXPECT_EQ(t4.connection, lj::CONNECTION_USB);
     EXPECT_EQ(t4.status.value().message, "Device present");
