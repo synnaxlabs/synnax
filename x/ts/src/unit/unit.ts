@@ -17,8 +17,6 @@ const MIN_ANY_CASE = 3;
 const EXACT = new Map<string, Unit>();
 // Each symbol, alias, and name in small letters, without the ones that two units share.
 const FOLDED = new Map<string, Unit>();
-// Each of those texts with its first letter as the list has it.
-const PREFIXED = new Set<string>();
 // The other units that people write with each symbol.
 const LOOSE = new Map<string, Unit[]>();
 
@@ -26,11 +24,10 @@ const shared = new Set<string>();
 for (const unit of UNITS) {
   const texts = [unit.symbol, ...unit.aliases];
   texts.forEach((text) => EXACT.set(text, unit));
-  for (const text of [...texts, unit.name, unit.name.toLowerCase()]) {
+  for (const text of [...texts, unit.name]) {
     const folded = text.toLowerCase();
     if ((FOLDED.get(folded) ?? unit) !== unit) shared.add(folded);
     FOLDED.set(folded, unit);
-    PREFIXED.add(text.slice(0, 1) + folded.slice(1));
   }
   for (const symbol of unit.loose)
     LOOSE.set(symbol, [...(LOOSE.get(symbol) ?? []), unit]);
@@ -39,30 +36,36 @@ shared.forEach((text) => FOLDED.delete(text));
 
 /**
  * @returns the unit that text names, by its symbol, an alias, or its name. A text of
- * three or more characters matches in any case when only one unit fits, except that a
- * first m or M keeps its case unless the whole text is in capitals, because it tells
- * milli from mega. It is undefined for text that names no unit, or that could name two,
- * such as C.
+ * three or more characters matches in any case when only one unit fits. Its first m or
+ * M must then be the first letter of the symbol, because it tells milli from mega,
+ * unless the text is a name or is all in capitals. It is undefined for text that names
+ * no unit, or that could name two, such as C.
  */
 export const find = (text: string): Unit | undefined => {
   text = text
     .trim()
-    // The Greek letter and the ohm sign look the same as the characters in the list.
+    // The Greek mu, the ohm sign, the increment sign, and the dot operator look like
+    // characters in the list. Go and TypeScript fold the Turkish capital I differently.
     .replaceAll("\u03bc", "µ")
     .replaceAll("\u2126", "Ω")
+    .replaceAll("\u2206", "Δ")
+    .replaceAll("\u22c5", "·")
+    .replaceAll("\u0130", "I")
     .replaceAll("^2", "²")
     .replaceAll("^3", "³");
   const exact = EXACT.get(text);
   if (exact != null) return exact;
-  if ([...text].length < MIN_ANY_CASE) return undefined;
   const folded = text.toLowerCase();
+  const unit = FOLDED.get(folded);
+  if (unit == null || text.length < MIN_ANY_CASE) return undefined;
   if (
     folded.startsWith("m") &&
+    text[0] !== unit.symbol[0] &&
     text !== text.toUpperCase() &&
-    !PREFIXED.has(text.slice(0, 1) + folded.slice(1))
+    folded !== unit.name.toLowerCase()
   )
     return undefined;
-  return FOLDED.get(folded);
+  return unit;
 };
 
 const meanings = (unit: Unit): Unit[] => [unit, ...(LOOSE.get(unit.symbol) ?? [])];

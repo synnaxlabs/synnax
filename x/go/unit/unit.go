@@ -27,30 +27,33 @@ const minAnyCase = 3
 var variants = strings.NewReplacer(
 	"\u03bc", "µ", // The Greek letter, for the micro sign.
 	"\u2126", "Ω", // The ohm sign, for the Greek letter.
+	"\u2206", "Δ", // The increment sign, for the Greek letter.
+	"\u22c5", "·", // The dot operator, for the middle dot.
+	"\u0130", "I", // The Turkish capital, which Go and TypeScript fold differently.
 	"^2", "²",
 	"^3", "³",
 )
 
 // Find returns the unit that text names, by its symbol, an alias, or its name. A text
-// of three or more characters matches in any case when only one unit fits, except that
-// a first m or M keeps its case unless the whole text is in capitals, because it tells
-// milli from mega. Find returns false for text that names no unit, or that could name
-// two, such as C.
+// of three or more characters matches in any case when only one unit fits. Its first m
+// or M must then be the first letter of the symbol, because it tells milli from mega,
+// unless the text is a name or is all in capitals. Find returns false for text that
+// names no unit, or that could name two, such as C.
 func Find(text string) (Unit, bool) {
 	text = variants.Replace(strings.TrimSpace(text))
 	if u, ok := index.exact[text]; ok {
 		return u, true
 	}
-	if utf8.RuneCountInString(text) < minAnyCase {
-		return Unit{}, false
-	}
 	folded := strings.ToLower(text)
-	if folded[0] == 'm' && text != strings.ToUpper(text) &&
-		!index.prefixed.Contains(text[:1]+folded[1:]) {
+	u, ok := index.folded[folded]
+	if !ok || utf8.RuneCountInString(text) < minAnyCase {
 		return Unit{}, false
 	}
-	u, ok := index.folded[folded]
-	return u, ok
+	if folded[0] == 'm' && text[0] != u.Symbol[0] &&
+		text != strings.ToUpper(text) && folded != strings.ToLower(u.Name) {
+		return Unit{}, false
+	}
+	return u, true
 }
 
 // Differ reports whether a and b name two units in which one number means two things.
@@ -81,8 +84,6 @@ type lookup struct {
 	// folded maps each symbol, alias, and name in small letters to its unit, without
 	// the ones that two units share.
 	folded map[string]Unit
-	// prefixed holds each of those texts with its first letter as the list has it.
-	prefixed set.Set[string]
 	// loose maps a symbol to the other units that people write with it.
 	loose map[string][]Unit
 }
@@ -91,10 +92,9 @@ var index = newLookup()
 
 func newLookup() lookup {
 	l := lookup{
-		exact:    make(map[string]Unit),
-		folded:   make(map[string]Unit),
-		prefixed: make(set.Set[string]),
-		loose:    make(map[string][]Unit),
+		exact:  make(map[string]Unit),
+		folded: make(map[string]Unit),
+		loose:  make(map[string][]Unit),
 	}
 	shared := make(set.Set[string])
 	for _, u := range Units() {
@@ -102,15 +102,12 @@ func newLookup() lookup {
 		for _, text := range texts {
 			l.exact[text] = u
 		}
-		for _, text := range append(texts, u.Name, strings.ToLower(u.Name)) {
+		for _, text := range append(texts, u.Name) {
 			folded := strings.ToLower(text)
 			if other, ok := l.folded[folded]; ok && other.Symbol != u.Symbol {
 				shared.Add(folded)
 			}
 			l.folded[folded] = u
-			_, size := utf8.DecodeRuneInString(folded)
-			_, first := utf8.DecodeRuneInString(text)
-			l.prefixed.Add(text[:first] + folded[size:])
 		}
 		for _, symbol := range u.Loose {
 			l.loose[symbol] = append(l.loose[symbol], u)
