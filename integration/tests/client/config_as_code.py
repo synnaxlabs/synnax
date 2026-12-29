@@ -16,7 +16,8 @@ from tempfile import TemporaryDirectory
 from typing import override
 
 import synnax as sy
-from framework.test_case import TestCase
+from framework.hardware_case import HardwareCase
+from synnax import panel
 from x import net, random_name
 
 
@@ -37,29 +38,29 @@ def _edit(file: Path, old: str, new: str) -> None:
     file.write_text(text.replace(old, new), encoding="utf-8", newline="")
 
 
-def _fields(text: str) -> list[str]:
+def _indented_lines(text: str) -> list[str]:
     """Returns the indented lines of text, with one space between their columns."""
-    return [" ".join(at.split()) for at in text.splitlines() if at.startswith("  ")]
+    lines = text.splitlines()
+    return [" ".join(line.split()) for line in lines if line.startswith("  ")]
 
 
-class ConfigAsCode(TestCase):
+class ConfigAsCode(HardwareCase):
     """Moves a project from the Core to files and back, with the sy command and Git, as
     a person does.
     """
 
     @override
     def setup(self) -> None:
-        self.set_manual_timeout(120)
         self.cleanup = ExitStack()
         client = self.client
-        # A project cannot use the path of a global channel, which other tests make.
+        # A project cannot use the path of a global channel, which other tests make. The
+        # paths of a tree are in lower case.
         suffix = random_name().lower()
         # The sy command takes no password from the environment.
         self.api_key, key = client.auth.api_keys.create(f"Config as code {suffix}")
         self.cleanup.callback(client.auth.api_keys.delete, key.key)
         # No Driver has this rack, so nothing connects to the server.
-        rack = client.racks.create(name=f"Rack {suffix}")
-        self.cleanup.callback(client.racks.delete, rack.key)
+        rack = self.create_test_rack(f"Rack {suffix}")
         self.server = client.modbus.servers.create(
             sy.modbus.server.Server(
                 rack=rack.key,
@@ -69,7 +70,13 @@ class ConfigAsCode(TestCase):
                 ),
             )
         )
-        self.cleanup.callback(client.modbus.servers.delete, self.server.key)
+        self.track_test_modbus_servers([self.server.key])
+        now = sy.Timestamp.now()
+        self.fill = client.ranges.create(
+            name=f"Fill {suffix}",
+            time_range=sy.TimeRange(now, now + sy.TimeSpan.SECOND),
+        )
+        self.cleanup.callback(client.ranges.delete, self.fill.key)
         project = client.projects.create(name=f"Stand {suffix}")
         self.cleanup.callback(client.projects.delete, project.key)
         self.project = project
@@ -103,10 +110,16 @@ class ConfigAsCode(TestCase):
                 channels=[sy.log.ChannelEntry(channel=pressure.key)],
             )
         )
+        tab = panel.ResourceTab(resource=self.fill.resource_id)
+        self.panel = client.panels.create(
+            sy.Panel(
+                name="Operations",
+                project=project.key,
+                root=panel.LeafNode(tabs=[tab]),
+            )
+        )
 
-        temp = self.cleanup.enter_context(TemporaryDirectory())
-        # Git gives paths with no symbolic links.
-        self.temp = Path(temp).resolve()
+        self.temp = Path(self.cleanup.enter_context(TemporaryDirectory()))
         self.root = self.temp / "tree"
         self.unit = f"projects/{project.name.lower()}"
         self.folder = self.root / self.unit
@@ -136,16 +149,20 @@ class ConfigAsCode(TestCase):
             f"{self.unit}/channels/channels.json",
             f"{self.unit}/channels/{self.feed}/channels.json",
             f"{self.unit}/logs/events.json",
+            f"{self.unit}/panels/operations.json",
             f"{self.unit}/tasks/daq read.json",
         }
         got = set(_files(self.root))
         assert got == want, f"The export should write {want}, got {got}"
-        left_out = _fields(done.stderr)
-        server = (
-            f'{self.unit}/tasks/daq read.json device modbus_server "{self.server.name}"'
+        lines = _indented_lines(done.stderr)
+        left_out = [line for line in lines if line.startswith(self.unit)]
+        # A tree has no ranges, so no file can name one.
+        fill = (
+            f"{self.unit}/panels/operations.json root.tabs.0.resource range "
+            f'"{self.fill.name}"'
         )
-        assert left_out == [server], (
-            f"The export should list only {server!r} as left out, got {left_out}"
+        assert left_out == [fill], (
+            f"The export should list only {fill!r} as left out, got {left_out}"
         )
         self._git("init", "--quiet")
         self._commit()
@@ -158,6 +175,7 @@ class ConfigAsCode(TestCase):
     def _apply_changes(self) -> None:
         self.log("Applying a new channel name and a new sample rate")
         before = self._task_config()
+        assert before.device == self.server.key, f"The apply lost the server: {before}"
         name = f"new_{self.spare.name}"
         channels = "channels/channels.json"
         _edit(self.folder / channels, f'"{self.spare.name}"', f'"{name}"')
@@ -173,10 +191,11 @@ class ConfigAsCode(TestCase):
 
         got = self.client.channels.retrieve(self.spare.key).name
         assert got == name, f"The channel should have the name {name}, got {got}"
-        # The file does not name the server, so the apply must keep it.
         want = before.model_copy(update={"sample_rate": sy.Rate(20)})
         config = self._task_config()
         assert config == want, f"The config should be {want}, got {config}"
+        root = self.client.panels.retrieve(key=self.panel.key).root
+        assert root == self.panel.root, f"The apply should keep the tab, got {root}"
         self._expect_plan([])
 
     def _export_again(self) -> None:
@@ -193,7 +212,7 @@ class ConfigAsCode(TestCase):
         before = self._task_config()
         missing = f"{self.feed}.missing"
         _edit(self._task_file, f'"{self.feed}.pressure"', f'"{missing}"')
-        # A good change in the same commit, which must not land alone.
+        # A good change in the same commit.
         _edit(
             self.folder / "logs" / "events.json",
             '"timestamp_precision": 0,',
@@ -224,7 +243,7 @@ class ConfigAsCode(TestCase):
     def _expect_plan(self, want: list[str]) -> None:
         """Fails unless sy plan shows the lines want and no other."""
         out = self._sy("plan", self.folder, code=3 if want else 0).stdout
-        got = _fields(out)
+        got = _indented_lines(out)
         want = want or ["The Core matches the files."]
         assert got == want, f"The plan should hold {want}, got:\n{out}"
 
@@ -239,6 +258,8 @@ class ConfigAsCode(TestCase):
             "SYNNAX_CLIENT_INSECURE": "false" if conn.secure else "true",
             "SYNNAX_CLIENT_CA_CERT": conn.ca_cert or "",
         }
+        # The parent can hold the CA of another Core under the old name.
+        env.pop("SYNNAX_CA_CERT", None)
         done = subprocess.run(
             [sys.executable, "-m", "synnax", *args],
             env=env,
@@ -256,9 +277,10 @@ class ConfigAsCode(TestCase):
 
     def _git(self, *args: str) -> None:
         who = ["-c", "user.name=Ada", "-c", "user.email=ada@example.com"]
-        subprocess.run(
-            ["git", *who, *args], cwd=self.root, check=True, capture_output=True
+        done = subprocess.run(
+            ["git", *who, *args], cwd=self.root, capture_output=True, text=True
         )
+        assert done.returncode == 0, f"git {args[0]} failed: {done.stderr}"
 
     def _commit(self) -> None:
         self._git("add", "--all")
