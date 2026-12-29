@@ -498,9 +498,8 @@ func logPointers(ps state.Pointers) (out []log.Pointer, live int64) {
 // Replace of cand by it, and the version of the new segment. A packed segment is packed
 // again. A candidate of encoding is first encoded, unless encoding is off. When no
 // method shrinks it enough and no rewrite frees enough of cand, copyLive returns a nil
-// Replace. Otherwise the copy
-// is raw, padded to whole blocks. The file of a returned Replace is synced, and each
-// other file that copyLive writes is removed.
+// Replace. Otherwise the copy is raw, padded to whole blocks. The file of a returned
+// Replace is synced, and each other file that copyLive writes is removed.
 func (c *Compactor) copyLive(
 	ctx context.Context,
 	cand state.Candidate,
