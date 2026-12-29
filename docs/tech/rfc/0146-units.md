@@ -151,9 +151,9 @@ Units const Unit[] = [
   numbers, which a float holds exactly. Only the units with π have others. The division
   comes after the product, so 12 °C gives 53.6 °F and not 53.599999999999994. Two units
   whose zeros are one temperature, such as nK and K, convert by the ratio alone, because
-  273.15 taken off and added again would swallow a nanokelvin. Two units with one size
-  and one zero, such as hPa and mbar, skip the conversion. A spec works out each size
-  again from the legal definitions, such as the inch of 25.4 mm.
+  273.15 taken off and added again would swallow a number that small. Two units with one
+  size and one zero, such as hPa and mbar, skip the conversion. A spec works out each
+  size again from the legal definitions, such as the inch of 25.4 mm.
 - **Reductions**: Every size is above zero, so a conversion is a rising line. The
   minimum, the maximum, and the average of the converted samples are the converted
   minimum, maximum, and average of the stored ones.
