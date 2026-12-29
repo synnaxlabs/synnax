@@ -17,5 +17,12 @@
     "receiver": "Service",
     "name": "Transport",
     "caller": "linked-cores-copy"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/link",
+    "receiver": "Session",
+    "name": "Send",
+    "caller": "linked-cores-copy"
   }
 ]
