@@ -352,7 +352,7 @@ const DateField = ({ path, label, warning }: DateFieldProps): ReactElement => {
   return (
     <Input.Item
       label={label}
-      padHelpText={false}
+      showHelpText={false}
       helpText={warning}
       status={warning == null ? undefined : "warning"}
     >

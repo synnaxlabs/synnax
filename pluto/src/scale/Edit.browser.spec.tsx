@@ -10,8 +10,9 @@
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Scale } from "@/scale";
 import { createAsyncSynnaxWrapper } from "@/testutil";
@@ -61,16 +62,25 @@ describe("Scale.Editor", () => {
       return key;
     };
 
-    it("should warn when the calibration is in the future", async () => {
+    const dateField = (label: string): HTMLElement =>
+      screen.getByRole("button", { name: label });
+
+    const hover = async (label: string): Promise<void> =>
+      await act(async () => await userEvent.hover(dateField(label)));
+
+    it("should warn on hover when the calibration is in the future", async () => {
       await renderDates({ calibrated: today.add(TimeSpan.days(2)) });
-      expect(screen.getByText(FUTURE)).toBeTruthy();
-      expect(screen.queryByText(EARLY)).toBeNull();
+      expect(screen.queryByText(FUTURE)).toBeNull();
+      expect(dateField("Calibrated").className).toContain("warning");
+      expect(dateField("Due").className).not.toContain("warning");
+      await hover("Calibrated");
+      expect(await screen.findByText(FUTURE)).toBeTruthy();
     });
 
     it("should not warn about a calibration today that is due today", async () => {
       await renderDates({ calibrated: today, due: today });
-      expect(screen.queryByText(FUTURE)).toBeNull();
-      expect(screen.queryByText(EARLY)).toBeNull();
+      for (const label of ["Calibrated", "Due"])
+        expect(dateField(label).className).not.toContain("warning");
     });
 
     it("should warn about a due date before the calibration and still save it", async () => {
@@ -78,11 +88,11 @@ describe("Scale.Editor", () => {
         calibrated: new TimeStamp("2026-03-03T00:00:00Z"),
         due: new TimeStamp("2099-03-03T00:00:00Z"),
       });
-      expect(screen.queryByText(EARLY)).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Due" }));
       const field = screen.getByPlaceholderText("Dec 1, in 1 year");
       fireEvent.change(field, { target: { value: "2026-03-02" } });
       fireEvent.keyDown(field, { key: "Enter" });
+      await hover("Due");
       expect(await screen.findByText(EARLY)).toBeTruthy();
       await waitFor(async () =>
         expect((await createTestClient().scales.retrieve(key)).due).toEqual(
