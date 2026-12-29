@@ -10,7 +10,9 @@
 import {
   can,
   labjack,
+  link,
   type rack,
+  type resource,
   rtsp,
   serial,
   task,
@@ -35,6 +37,7 @@ import { OPCUA } from "@/feature/opcua";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { Sift } from "@/feature/sift";
 import { createServer } from "@/feature/tcp/testutil";
+import { createIdleLink } from "@/platform/core-link/testutil";
 import { createFileRack } from "@/platform/file-browser/testutil";
 import {
   settleWrites,
@@ -351,6 +354,26 @@ describe("Notifications.useForward", () => {
     await settleWrites(client);
     expect(screen.queryByText(progress)).toBeNull();
     expect(await screen.findByText(await write("error"))).toBeTruthy();
+  });
+
+  it("should notify a link only on a problem, and on a warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const create = async (): Promise<resource.ID> =>
+      link.resourceID((await createIdleLink(client, uniqueName("Central"))).key);
+    const [calm, slow, broken] = [await create(), await create(), await create()];
+    await settleWrites(client);
+    const info = await writeStatus(client, calm, "info");
+    const warning = await writeStatus(client, slow, "warning");
+    const error = await writeStatus(client, broken, "error");
+    expect(await screen.findByText(error)).toBeTruthy();
+    expect(screen.queryByText(warning)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(warning)).toBeTruthy();
+    expect(screen.queryByText(info)).toBeNull();
   });
 
   it("should notify the progress of a copy only on an error", async () => {
