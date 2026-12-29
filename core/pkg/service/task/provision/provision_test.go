@@ -582,17 +582,74 @@ var _ = Describe("Service", func() {
 			})
 		})
 
-		It("Should make a stored channel in place of a virtual one", func(
+		DescribeTable("Should keep the virtual channel of a slot", func(
+			ctx SpecContext,
+			dataType telem.DataType,
+			build func(dev device.Key, held, other channel.Key) task.Task,
+			path []string,
+		) {
+			held := createChannel(
+				ctx,
+				channel.Channel{DataType: dataType, Virtual: true},
+			)
+			other := createChannel(ctx, channel.Channel{DataType: dataType})
+			before := MustSucceed(channels.NewRetrieve().Count(ctx, db))
+			t := build(dev, held.Key(), other.Key())
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(keyAt(t, "a", path...)).To(Equal(held.Key()))
+			Expect(retrieveChannel(ctx, held.Key())).To(Equal(held))
+			Expect(channels.NewRetrieve().Count(ctx, db)).To(Equal(before))
+		},
+			Entry(
+				"command",
+				telem.Uint8T,
+				func(dev device.Key, held, other channel.Key) task.Task {
+					return writeTask(dev, digital(
+						"a", "DIO4", entry{"cmd_channel": held, "state_channel": other},
+					))
+				},
+				[]string{"cmd_channel"},
+			),
+			Entry(
+				"state",
+				telem.Uint8T,
+				func(dev device.Key, held, other channel.Key) task.Task {
+					return writeTask(dev, digital(
+						"a", "DIO4", entry{"cmd_channel": other, "state_channel": held},
+					))
+				},
+				[]string{"state_channel"},
+			),
+			Entry(
+				"read",
+				telem.Float32T,
+				func(dev device.Key, held, _ channel.Key) task.Task {
+					return readTask(dev, analog("a", "AIN0", entry{"channel": held}))
+				},
+				[]string{"channel"},
+			),
+			Entry(
+				"raw",
+				telem.Float32T,
+				func(dev device.Key, held, other channel.Key) task.Task {
+					return readTask(dev, analog("a", "AIN0", entry{
+						"channel": other, "raw": entry{"channel": held},
+					}))
+				},
+				[]string{"raw", "channel"},
+			),
+		)
+
+		It("Should change the type of a virtual channel and keep it", func(
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx, channel.Channel{
-				Name: id + "_AIN0", Virtual: true,
+				DataType: telem.Uint8T, Virtual: true,
 			})
 			t := readTask(dev, analog("a", "AIN0", entry{"channel": ch.Key()}))
 			Expect(create(ctx, &t)).To(Succeed())
-			made := retrieveChannel(ctx, keyAt(t, "a", "channel"))
-			Expect(made.Virtual).To(BeFalse())
-			Expect(made.Name).To(Equal(id + "_AIN0_2"))
+			Expect(keyAt(t, "a", "channel")).To(Equal(ch.Key()))
+			ch.DataType = telem.Float32T
 			Expect(retrieveChannel(ctx, ch.Key())).To(Equal(ch))
 		})
 	})

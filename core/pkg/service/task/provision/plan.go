@@ -186,8 +186,7 @@ func (p planner) settle(
 	st *step,
 	earlier []step,
 ) error {
-	ch, ok := p.stored[st.slot.Channel]
-	if ok && (st.slot.Disabled || ch.Virtual == st.slot.Virtual) {
+	if ch, ok := p.stored[st.slot.Channel]; ok {
 		st.channel = ch
 		if !st.slot.Disabled && !slices.Contains(st.slot.Accepts, ch.DataType) {
 			st.channel.DataType, st.change = st.slot.DataType, changeType
