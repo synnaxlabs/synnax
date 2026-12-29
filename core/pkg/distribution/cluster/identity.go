@@ -14,6 +14,7 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/gob"
@@ -52,7 +53,8 @@ var (
 )
 
 // OpenIdentity reads the identity of the Core from db. When db holds none, it creates
-// one with host key 1 and a new cluster key, reachable at the address host.
+// one with host key 1 and a new cluster key, reachable at the address host. It returns
+// storage.ErrRefused for one that it cannot read, such as one of a Core up to 0.25.
 func OpenIdentity(
 	ctx context.Context,
 	db kv.DB,
@@ -68,7 +70,11 @@ func OpenIdentity(
 	var r record
 	err = identityCodec.Decode(b, &r)
 	if err = errors.Combine(err, closer.Close()); err != nil {
-		return Identity{}, errors.Wrap(err, "failed to decode the identity of the Core")
+		return Identity{}, errors.Mark(errors.Wrap(
+			err,
+			"the data is from Core 0.25 or earlier, which this version cannot open, or "+
+				"it is damaged: failed to decode the identity of the Core",
+		), storage.ErrRefused)
 	}
 	return Identity{Key: r.ClusterKey, HostKey: r.HostKey}, nil
 }
