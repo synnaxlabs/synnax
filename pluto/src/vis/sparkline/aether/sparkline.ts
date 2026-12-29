@@ -272,7 +272,10 @@ const lastDigit = (
   { precision, notation }: Pick<LayoutProps, "precision" | "notation">,
 ): number => {
   if (notation === "standard") return 10 ** -precision;
-  return 10 ** (Math.floor(Math.log10(Math.abs(v) || 1)) - precision);
+  const exp = Math.floor(Math.log10(Math.abs(v) || 1));
+  // An engineering number puts up to three digits before its point.
+  const first = notation === "engineering" ? Math.floor(exp / 3) * 3 : exp;
+  return 10 ** (first - precision);
 };
 
 // extremesOf returns the least and greatest samples of the lines.

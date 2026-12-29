@@ -69,7 +69,6 @@ var _ = Describe("Groups", func() {
 			DB:      db,
 			Channel: channelSvc,
 			Framer:  framerSvc,
-			Control: controlSvc,
 			Status:  statusSvc,
 			Ranger:  rangerSvc,
 			GetProgram: func(

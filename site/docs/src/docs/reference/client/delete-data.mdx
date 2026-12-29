@@ -216,11 +216,17 @@ measures every channel whose data your user can read.
 
   <Fragment slot="console">
 
-Open the [delete dialog](#delete-a-time-range). Its list shows the size of the saved
-data of each channel and folder. To put the largest first, click **Name** at the top of
-the list.
+Open **Settings**, then **Disk space**, or run the "Show disk space" command from the
+[command palette](/reference/get-started/ui-overview#search-and-command-palette). The
+page shows how full the disk is, about when it will be full, and which folders fill it
+over time.
 
-  </Fragment>
+- To see what is in a folder, click its name.
+- To limit what a folder keeps, click the time in the **Deletes after** column. See
+  [Retention rules](/reference/client/retention-rules).
+- To delete data now, right-click the folder and select **Delete data**.
+
+</Fragment>
 
   <Fragment slot="python">
 
@@ -236,6 +242,15 @@ To measure only some channels, or some time ranges, give them.
 ```python
 usage = client.disk_usage(["temperature", "pressure"], [tr])
 print(usage.time_ranges[0])
+```
+
+To see how full the disk of the Core is, read `disk`. The Core stops saving telemetry
+when `free` is down to `reserve`. A Core that keeps its data in memory has no `disk`.
+
+```python
+disk = client.disk_usage().disk
+if disk is not None:
+    print(disk.free, disk.size)
 ```
 
   </Fragment>
@@ -257,6 +272,14 @@ const usage = await client.diskUsage(["temperature", "pressure"], [tr]);
 console.log(usage.timeRanges[0].toString());
 ```
 
+To see how full the disk of the Core is, read `disk`. The Core stops saving telemetry
+when `free` is down to `reserve`. A Core that keeps its data in memory has no `disk`.
+
+```typescript
+const { disk } = await client.diskUsage();
+if (disk != null) console.log(disk.free.toString(), disk.size.toString());
+```
+
   </Fragment>
 
 </Client.Tabs>
@@ -271,6 +294,8 @@ In code, the answer has these fields:
   their times in each time range that you give.
 - `unread` lists the channels whose size can be too low, because the Core could not read
   all the records of their files.
+- `disk` holds the `size` of the disk, its `free` space, and the `reserve`: the free
+  space at which the Core stops saving.
 
 <Divider.Divider x />
 

@@ -20,15 +20,24 @@ import type { Notifications } from "@/platform/notifications";
 
 const detailsZ = z.object({ unconfiguredEtherCATSlave: ethercat.slave.keyZ });
 
-/** Notifies once for each typed EtherCAT slave that the Driver finds unconfigured. */
+/**
+ * Notifies once for each unconfigured typed EtherCAT slave that arrives on the change
+ * stream and is new to the cache, such as a slave that the Driver finds.
+ */
 export const useListenForChanges = (): void => {
   const client = Synnax.use();
   const addStatus = Status.useAdder();
   const notified = useRef(new Set<ethercat.slave.Key>());
   useEffect(
     () =>
-      client?.ethercat.slaves.onSet((slave) => {
-        if (slave.identifier !== "" || notified.current.has(slave.key)) return;
+      client?.ethercat.slaves.onSet((slave, origin, added) => {
+        if (
+          origin !== "stream" ||
+          !added ||
+          slave.identifier !== "" ||
+          notified.current.has(slave.key)
+        )
+          return;
         notified.current.add(slave.key);
         addStatus<typeof detailsZ>({
           variant: "info",

@@ -591,6 +591,47 @@ Node struct {
 		Expect(content).To(MatchRegexp(`Base:\s+baseValVal,`))
 	})
 
+	It("Should rename migration variables that take a name the body declares", func() {
+		inner := func(fields string) string {
+			return "Inner struct {\n" + fields + "\n}\n"
+		}
+		probe := `
+Probe struct {
+	key uint32 @key
+	ctx Inner
+	err Inner
+	v Inner?
+	k map<string, Inner>
+	i Inner[4]
+	nv map<string, Inner>
+`
+		entry := probe + "\n\t@go marshal\n\t@go migrate\n}\n"
+		next := inner("\ta int32\n\tb int32")
+		files := generateChain(
+			"probe", inner("\ta int32")+entry, next+entry, next+probe+"}\n",
+		)
+		content := files["core/pkg/service/probe/versions/v1/migrate.gen.go"]
+		Expect(content).ToNot(BeEmpty())
+		for _, want := range []string{
+			"ctxVal, err := MigrateInner(ctx, old.Ctx)",
+			"errVal, err := MigrateInner(ctx, old.Err)",
+			"var vVal *Inner",
+			"vVal = &v",
+			"kVal := make(map[string]Inner, len(old.K))",
+			"kVal[k] = nv",
+			"var iVal [4]Inner",
+			"iVal[i] = nv",
+			"nvVal[k] = nv",
+		} {
+			Expect(content).To(ContainSubstring(want))
+		}
+		for _, want := range []string{"Ctx", "Err", "V", "K", "I", "Nv"} {
+			Expect(content).To(MatchRegexp(
+				`%s:\s+%sVal,`, want, strings.ToLower(want[:1])+want[1:],
+			))
+		}
+	})
+
 	DescribeTable(
 		"auto-copy scenarios",
 		func(

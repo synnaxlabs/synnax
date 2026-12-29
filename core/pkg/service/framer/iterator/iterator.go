@@ -13,9 +13,7 @@ package iterator
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/telem"
 )
 
 type (
@@ -45,88 +43,9 @@ type responseSegment = confluence.Segment[Response, Response]
 // ErrClosed is returned by Error when the Iterator has been closed.
 var ErrClosed = framer.ErrIteratorClosed
 
+// Iterator reads stored and calculated channels.
 type Iterator struct {
-	pipeline framer.IteratorPipeline
+	*framer.Iterator
 	// calcs runs the calculations of the read. It is nil when the read has none.
-	calcs       *pacer
-	value       []Response
-	valueFrames []framer.Frame
+	calcs *pacer
 }
-
-// Next reads all channel data occupying the next span of time. Returns true if the view
-// of the Iterator holds any valid segments.
-func (i *Iterator) Next(span telem.TimeSpan) bool {
-	i.value = i.value[:0]
-	return i.exec(Request{Command: CommandNext, Span: span}).Ack
-}
-
-// Prev reads all channel data occupying the previous span of time. Returns true if the
-// view of the Iterator holds any valid segments.
-func (i *Iterator) Prev(span telem.TimeSpan) bool {
-	i.value = i.value[:0]
-	return i.exec(Request{Command: CommandPrev, Span: span}).Ack
-}
-
-// SeekFirst seeks the Iterator the start of the Iterator range. Returns true if the
-// view of the Iterator holds any valid segments.
-func (i *Iterator) SeekFirst() bool {
-	i.value = i.value[:0]
-	return i.exec(Request{Command: CommandSeekFirst}).Ack
-}
-
-// SeekLast seeks the Iterator the end of the Iterator range. Returns true if the view
-// of the Iterator holds any valid segments.
-func (i *Iterator) SeekLast() bool {
-	i.value = i.value[:0]
-	return i.exec(Request{Command: CommandSeekLast}).Ack
-}
-
-// SeekLE seeks the Iterator to the first whose timestamp is less than or equal to the
-// given timestamp. Returns true if the view of the Iterator holds any valid segments.
-func (i *Iterator) SeekLE(stamp telem.TimeStamp) bool {
-	i.value = i.value[:0]
-	return i.exec(Request{Command: CommandSeekLE, Stamp: stamp}).Ack
-}
-
-// SeekGE seeks the Iterator to the first whose timestamp is greater than the given
-// timestamp. Returns true if the view of the Iterator holds any valid segments.
-func (i *Iterator) SeekGE(stamp telem.TimeStamp) bool {
-	i.value = i.value[:0]
-	return i.exec(Request{Command: CommandSeekGE, Stamp: stamp}).Ack
-}
-
-// Valid returns true if the Iterator is pointing at valid data and is error free.
-func (i *Iterator) Valid() bool {
-	return i.exec(Request{Command: CommandValid}).Ack
-}
-
-// Error returns any errors accumulated during the iterators lifetime.
-func (i *Iterator) Error() error {
-	return i.exec(Request{Command: CommandError}).Error
-}
-
-// Close closes the Iterator, ensuring that all in-progress reads complete before
-// closing the Source outlet. It returns the error that stopped the iterator, unless a
-// seek or SetBounds has cleared it since. Closing a closed iterator returns nil, every
-// other method returns false, and Error returns ErrClosed. All iterators must be
-// Closed, or the distribution layer will panic.
-func (i *Iterator) Close() error { return i.pipeline.Close() }
-
-// SetBounds sets the lower and upper bounds of the Iterator.
-func (i *Iterator) SetBounds(bounds telem.TimeRange) bool {
-	return i.exec(Request{Command: CommandSetBounds, Bounds: bounds}).Ack
-}
-
-func (i *Iterator) Value() framer.Frame {
-	if cap(i.valueFrames) < len(i.value) {
-		i.valueFrames = make([]framer.Frame, len(i.value))
-	} else {
-		i.valueFrames = i.valueFrames[:len(i.value)]
-	}
-	for idx, v := range i.value {
-		i.valueFrames[idx] = v.Frame
-	}
-	return frame.Merge(i.valueFrames)
-}
-
-func (i *Iterator) exec(req Request) Response { return i.pipeline.Exec(req, &i.value) }

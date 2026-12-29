@@ -121,7 +121,7 @@ func openSSH(
 // sshProtocol runs a command of Git on the host over one SSH connection.
 type sshProtocol struct {
 	conn    *conn
-	stdin   io.WriteCloser
+	stdin   *input
 	stdout  io.Reader
 	stderr  io.Reader
 	release func() bool
@@ -163,9 +163,11 @@ func (p *sshProtocol) start(
 	if err != nil {
 		return p.conn.cause(err)
 	}
-	if p.stdin, err = session.StdinPipe(); err != nil {
+	stdin, err := session.StdinPipe()
+	if err != nil {
 		return err
 	}
+	p.stdin = &input{WriteCloser: stdin}
 	stdout, err := session.StdoutPipe()
 	if err != nil {
 		return err
@@ -178,6 +180,26 @@ func (p *sshProtocol) start(
 		return p.conn.cause(err)
 	}
 	return nil
+}
+
+// input is what the command reads. The host can end the command before it reads all of
+// that, and then says why in its answer.
+type input struct {
+	io.WriteCloser
+	// ended reports whether a write came after the end of the command.
+	ended bool
+}
+
+func (i *input) Write(b []byte) (int, error) {
+	n, err := i.WriteCloser.Write(b)
+	i.ended = i.ended || errors.Is(err, io.EOF)
+	return n, err
+}
+
+func (i *input) Close() error {
+	err := i.WriteCloser.Close()
+	i.ended = i.ended || errors.Is(err, io.EOF)
+	return err
 }
 
 // output is what the command prints. It ends with the cause of a failed connection.
@@ -245,12 +267,15 @@ func (p *sshProtocol) UploadPack(
 	_ context.Context,
 	req *packp.UploadPackRequest,
 ) (*packp.UploadPackResponse, error) {
-	if err := p.request(req); err != nil {
-		return nil, p.conn.cause(err)
-	}
 	res := packp.NewUploadPackResponse(req)
-	if err := res.Decode(io.NopCloser(p.stdout)); err != nil {
-		return nil, err
+	err := p.request(req)
+	if err == nil || p.stdin.ended {
+		if refused := res.Decode(io.NopCloser(p.stdout)); refused != nil {
+			return nil, refused
+		}
+	}
+	if err != nil {
+		return nil, p.conn.cause(err)
 	}
 	return res, nil
 }
@@ -260,7 +285,8 @@ func (p *sshProtocol) receivePack(
 	write func(io.Writer) error,
 	read func(io.Reader) error,
 ) error {
-	if err := errors.Combine(write(p.stdin), p.stdin.Close()); err != nil {
+	err := errors.Combine(write(p.stdin), p.stdin.Close())
+	if err != nil && !p.stdin.ended {
 		return p.conn.cause(err)
 	}
 	return read(io.LimitReader(p.stdout, maxAnswer))

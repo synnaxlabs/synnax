@@ -2087,31 +2087,73 @@ TEST(ForwarderTest, PacesWritesAgainOnceTheBacklogOfAnOutageDrains) {
 /// @brief it should stop a write that waits behind frames that queued while the Core
 /// stalled after about the stall bound, even while the Core takes frames again.
 TEST(ForwarderTest, BoundsTheWaitOfAWriteBehindAStall) {
-    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(0));
-    Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
-    ASSERT_NIL(forwarder.opened());
-    const Deadline deadline("200 written frames");
-    while (server->written < 200) {
-        ASSERT_TRUE(deadline.check());
-        ASSERT_NIL(forwarder.write(frame(0)));
-    }
-    server->delay = std::chrono::milliseconds(30);
-    for (int i = 0; i < 500; i++)
-        ASSERT_NIL(forwarder.write(frame(0)));
-    server->delay = std::chrono::microseconds(1500);
-    ASSERT_TRUE(
-        awaited([&] { return server->written > 205; }, "server->written > 205")
+    const auto server = std::make_shared<GatedFactory>();
+    const auto clock = std::make_shared<TestClock>();
+    std::atomic<size_t> clock_reads = 0;
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN,
+         .commit_interval = x::telem::HOUR,
+         .stall_floor = 2 * x::telem::MILLISECOND,
+         .clock = [clock, &clock_reads] {
+             ++clock_reads;
+             return clock->now();
+         }}
     );
-    size_t most_taken = 0;
-    for (int i = 0; i < 20; i++) {
-        const size_t before = server->written;
+    // Without this, a failed assertion leaves the forwarder thread at the gate.
+    x::defer::defer unblock([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.opened());
+    // Frames that cost far less than the stall floor keep the bound at the floor.
+    for (size_t i = 1; i <= 3; i++) {
         ASSERT_NIL(forwarder.write(frame(0)));
-        most_taken = std::max(most_taken, server->written - before);
+        ASSERT_AWAITED_SAME(server->started.load(), i);
+        clock->advance(std::chrono::microseconds(100));
+        server->allow(1);
     }
-    // The stall bound is a few frames of the Core's cost, however long the sleep of a
-    // frame takes. Without it, a write would wait for the hundreds of frames ahead.
-    EXPECT_LT(most_taken, 50);
-    server->delay = std::chrono::milliseconds(0);
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_AWAITED_SAME(server->started.load(), 4);
+    clock->advance(std::chrono::milliseconds(30));
+    for (int i = 0; i < 100; i++)
+        ASSERT_NIL(forwarder.write(frame(0)));
+
+    // The Core takes the frame in flight and starts the next one, span later.
+    size_t started = 4;
+    const auto take_frame = [&](const std::chrono::nanoseconds span) {
+        clock->advance(span);
+        server->allow(1);
+        started++;
+        ASSERT_AWAITED_SAME(server->started.load(), started);
+    };
+    ASSERT_NO_FATAL_FAILURE(take_frame(std::chrono::milliseconds(0)));
+
+    constexpr size_t writes = 3;
+    std::atomic<size_t> returned = 0;
+    auto task = std::async(std::launch::async, [&] {
+        for (size_t i = 0; i < writes; i++) {
+            if (auto err = forwarder.write(frame(0))) return err;
+            ++returned;
+        }
+        return x::errors::NIL;
+    });
+    x::defer::defer release([&server] { server->allow(1000); });
+    // The gate holds the forwarder thread, so only a write that waits reads the clock,
+    // each time it wakes.
+    const auto write_waits = [&] {
+        const size_t before = clock_reads;
+        ASSERT_AWAITED_AT_LEAST(clock_reads.load(), before + 10);
+    };
+    for (size_t i = 0; i < writes; i++) {
+        ASSERT_NO_FATAL_FAILURE(write_waits());
+        ASSERT_NO_FATAL_FAILURE(take_frame(std::chrono::milliseconds(1)));
+        ASSERT_NO_FATAL_FAILURE(write_waits());
+        ASSERT_EQ(returned.load(), i);
+        // The write reaches the stall bound with most of the queue still ahead of it.
+        ASSERT_NO_FATAL_FAILURE(take_frame(std::chrono::milliseconds(1)));
+        ASSERT_AWAITED_SAME(returned.load(), i + 1);
+    }
+    ASSERT_NIL(task.get());
+    server->allow(1000);
     ASSERT_NIL(forwarder.close());
 }
 
@@ -2803,6 +2845,8 @@ protected:
         const size_t writes = 100000,
         const std::optional<size_t> long_frame = std::nullopt
     ) const {
+        // The forwarder filters frame 0 only when no writer is open at its write.
+        server->hold_opens = true;
         std::promise<void> filled;
         auto calls = std::make_shared<std::atomic<int>>(0);
         auto forwarder = std::make_unique<Forwarder>(
@@ -2831,6 +2875,7 @@ protected:
             }
         );
         EXPECT_NIL(forwarder->write(trio_frame(0)));
+        server->release_opens();
         server->await_started(1);
         for (size_t i = 1; i < SPILL_FRAMES; i++)
             EXPECT_NIL(forwarder->write(
@@ -12294,4 +12339,98 @@ TEST_F(ForwarderSpoolTest, SplitsARefusedFrameByTimeGroup) {
     ASSERT_TRUE(this->spool->segments().empty());
 }
 
+namespace {
+/// @brief a Core that gives channel 1 to a writer named "holder" after each authority
+/// change that it confirms, or fails the change once lost.
+class ConfirmingFactory final : public ::driver::pipeline::WriterFactory {
+    class Writer final : public ::driver::pipeline::Writer {
+        ConfirmingFactory &factory;
+
+    public:
+        explicit Writer(ConfirmingFactory &factory): factory(factory) {}
+
+        x::errors::Error write(const x::telem::Frame &) override {
+            this->factory.ops.push_back("write");
+            return x::errors::NIL;
+        }
+
+        std::
+            pair<std::vector<x::control::State<synnax::channel::Key>>, x::errors::Error>
+            confirm_authority(const ::driver::pipeline::Authorities &) override {
+            this->factory.ops.push_back("confirm");
+            if (this->factory.lost) return {{}, freighter::UNREACHABLE};
+            return {
+                {{.subject = {.name = "holder"}, .resource = 1, .authority = 200}},
+                x::errors::NIL
+            };
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    const bool lost;
+    /// @brief the calls to the writer and on_holders, in order.
+    x::sync::List<std::string> ops;
+
+    explicit ConfirmingFactory(const bool lost): lost(lost) {}
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Writer>(*this), x::errors::NIL};
+    }
+
+    /// @returns a copy of ops.
+    [[nodiscard]] std::vector<std::string> calls() const {
+        const auto all = this->ops.snapshot();
+        return {all.begin(), all.end()};
+    }
+
+    /// @brief records the names of the holders in ops.
+    [[nodiscard]] OnHolders record() {
+        return [this](const auto &holders) {
+            for (const auto &state: holders)
+                this->ops.push_back(state.subject.name);
+        };
+    }
+};
+}
+
+/// @brief it should pass the holders on once the Core confirms an authority change, in
+/// order with the frames around it.
+TEST(ForwarderTest, GivesTheHoldersAfterAConfirmedAuthorityChange) {
+    const auto server = std::make_shared<ConfirmingFactory>(false);
+    Forwarder forwarder(server, {.channels = {1}});
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_NIL(forwarder.set_authority(
+        {.keys = {1}, .authorities = {200}},
+        nullptr,
+        server->record()
+    ));
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_NIL(forwarder.close());
+    const std::vector<std::string> want{"write", "confirm", "holder", "write"};
+    ASSERT_EQ(server->calls(), want);
+}
+
+/// @brief it should give no holders when the Core is lost before it confirms.
+TEST(ForwarderTest, GivesNoHoldersWhenTheCoreIsLost) {
+    const auto server = std::make_shared<ConfirmingFactory>(true);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR}}
+    );
+    ASSERT_NIL(forwarder.set_authority(
+        {.keys = {1}, .authorities = {200}},
+        nullptr,
+        server->record()
+    ));
+    ASSERT_EVENTUALLY_EQ(server->ops.size(), 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->calls(), std::vector<std::string>{"confirm"});
+}
 }
