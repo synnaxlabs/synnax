@@ -636,6 +636,21 @@ func (c Checker) message(
 			return icd.Message{}, false, err
 		}
 	}
+	for j, b := range rm.DisabledBindings {
+		if !lo.ContainsBy(rm.Bindings, func(on icd.ReadBinding) bool {
+			return on.Field == b.Field
+		}) {
+			continue
+		}
+		if err := at(
+			validate.Errorf(
+				"field %s is enabled and disabled at the same time", fields[b.Field].name,
+			),
+			"disabled_bindings", strconv.Itoa(j), "field",
+		); err != nil {
+			return icd.Message{}, false, err
+		}
+	}
 	return msg, true, nil
 }
 

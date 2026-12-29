@@ -13,6 +13,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
@@ -32,7 +33,9 @@ var _ = Describe("Resolver.Slots", func() {
 		ic := icd.ICD{
 			Key: uuid.New(), Name: "Rig", Messages: []icd.Message{command},
 		}
-		Expect(icdSvc.NewWriter(db).Create(ctx, &ic)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return icdSvc.NewWriter(tx).Create(ctx, &ic)
+		})).To(Succeed())
 		key = ic.Key
 	})
 	slotWrite := func(bindings ...icd.WriteBinding) write.SlotWrite {

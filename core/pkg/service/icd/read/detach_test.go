@@ -100,6 +100,23 @@ var _ = Describe("Detach", func() {
 			Expect(items[1]).To(Equal(item{name: "b"}))
 		})
 
+		It("Should drop a disabled binding of a field that is gone", func(
+			ctx SpecContext,
+		) {
+			withFields(ts, state)
+			store(ctx)
+			rm := reading(ts)
+			rm.DisabledBindings = []icd.ReadBinding{
+				{Field: temp, Channel: 2}, {Field: state, Channel: 3},
+			}
+			items := []item{{reads: []icd.ReadMessage{rm}}}
+			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
+			Expect(items[0].reads[0].DisabledBindings).To(HaveExactElements(
+				HaveField("Field", state),
+			))
+			Expect(items[0].reads[0].Bindings).To(HaveLen(1))
+		})
+
 		It("Should report no change when of skips every item", func(ctx SpecContext) {
 			items := []item{{name: "a"}}
 			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeFalse())

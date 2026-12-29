@@ -45,7 +45,9 @@ var _ = Describe("Resolver.Slots", func() {
 	) []config.Slot {
 		GinkgoHelper()
 		ic := icd.ICD{Key: uuid.New(), Name: "Plant", Messages: messages}
-		Expect(icdSvc.NewWriter(db).Create(ctx, &ic)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return icdSvc.NewWriter(tx).Create(ctx, &ic)
+		})).To(Succeed())
 		return MustSucceed(resolver.Slots(ctx, db, []read.SlotRead{{
 			Read:   readAt(0, ic.Key, rms...),
 			Keys:   []string{"reads", "a"},
@@ -152,7 +154,9 @@ var _ = Describe("Resolver.Slots", func() {
 	DescribeTable("Should let fields share a channel only when the task allows it",
 		func(ctx SpecContext, key channel.Key, shared, exclusive bool) {
 			ic := icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{status}}
-			Expect(icdSvc.NewWriter(db).Create(ctx, &ic)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Create(ctx, &ic)
+			})).To(Succeed())
 			slots := MustSucceed(resolver.Slots(ctx, db, []read.SlotRead{{
 				Read:          readAt(0, ic.Key, readOf(status, bind(temp, key))),
 				VirtualShared: shared,

@@ -128,6 +128,9 @@ func check(
 	if err := checkParameters(w, msg, pass); err != nil {
 		return err
 	}
+	if err := checkDisabled(w.Message, msg, pass); err != nil {
+		return err
+	}
 	if w.Request {
 		if err := refuseChannels(w.Message, msg, pass); err != nil {
 			return err
@@ -233,6 +236,30 @@ func unvalued(msg icd.Message, key icd.FieldKey) error {
 		msg.Name,
 		name,
 	)
+}
+
+// checkDisabled passes to report a validation error for each disabled binding of wm, a
+// write of msg, whose field another binding fills.
+func checkDisabled(wm icd.WriteMessage, msg icd.Message, report report) error {
+	for j, b := range wm.DisabledBindings {
+		key := b.Base().Field
+		if !lo.ContainsBy(wm.Bindings, func(on icd.WriteBinding) bool {
+			return on.Base().Field == key
+		}) {
+			continue
+		}
+		f, _ := lo.Find(msg.Payload.FieldBases(), func(f icd.BaseField) bool {
+			return f.Key == key
+		})
+		err := report(
+			[]string{"disabled_bindings", strconv.Itoa(j), "field"},
+			validate.Errorf("field %s is enabled and disabled at the same time", f.Name),
+		)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // refuseChannels passes to report, at the binding, a validation error for each channel

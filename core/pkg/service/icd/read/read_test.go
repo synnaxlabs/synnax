@@ -711,6 +711,16 @@ var _ = Describe("Read", func() {
 					"reads.0.messages.0.message",
 					"the ICD Plant does not have the message",
 				),
+				Entry("a field that is enabled and disabled",
+					func() icd.ReadMessage {
+						b := icd.ReadBinding{Field: temp.Base().Key, Channel: 1}
+						rm := readOf(status, b)
+						rm.DisabledBindings = []icd.ReadBinding{b}
+						return rm
+					}(),
+					"reads.0.messages.0.disabled_bindings.0.field",
+					"is enabled and disabled at the same time",
+				),
 				Entry("a field that the message lacks",
 					readOf(status, icd.ReadBinding{Field: uuid.New()}),
 					"reads.0.messages.0.bindings.0.field",

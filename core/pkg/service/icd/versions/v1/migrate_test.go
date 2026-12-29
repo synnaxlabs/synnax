@@ -455,7 +455,7 @@ var _ = Describe("LiftReadMessage", func() {
 				{Field: uuid.New(), Channel: 5},
 			},
 		}
-		m := MustSucceed(v1.LiftReadMessage(ctx, old, map[channel.Key]v0.Channel{
+		m := MustSucceed(v1.LiftReadMessage(ctx, old, nil, map[channel.Key]v0.Channel{
 			3: {DataType: telem.TimestampT, Index: true, IndexKey: 3, Removed: true},
 			4: {DataType: telem.Float32T, IndexKey: 3},
 		}))
@@ -478,10 +478,26 @@ var _ = Describe("LiftReadMessage", func() {
 			Bindings: []v0.ReadBinding{
 				{Field: index, Channel: 3}, {Field: value, Channel: 4},
 			},
-		}, map[channel.Key]v0.Channel{3: {Removed: true}}))
+		}, nil, map[channel.Key]v0.Channel{3: {Removed: true}}))
 		Expect(m.Time).To(HaveValue(Equal(index)))
 		Expect(m.Bindings).To(Equal([]v1.ReadBinding{{Field: value, Channel: 4}}))
 	})
+
+	It("Should keep the bindings of the disabled fields but not of a removed channel",
+		func(ctx SpecContext) {
+			value, spare, index := uuid.New(), uuid.New(), uuid.New()
+			m := MustSucceed(v1.LiftReadMessage(ctx, v0.ReadMessage{
+				Message:  uuid.New(),
+				Bindings: []v0.ReadBinding{{Field: value, Channel: 4}},
+			}, []v0.ReadBinding{
+				{Field: spare, Channel: 5}, {Field: index, Channel: 3},
+			}, map[channel.Key]v0.Channel{3: {Removed: true}}))
+			Expect(m.Bindings).To(Equal([]v1.ReadBinding{{Field: value, Channel: 4}}))
+			Expect(m.DisabledBindings).To(Equal([]v1.ReadBinding{
+				{Field: spare, Channel: 5},
+			}))
+		},
+	)
 })
 
 var _ = Describe("MigrateReadMessage", func() {
