@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 // flowSeriesPath is the file with the programs of these specs. A C++ spec runs the same
@@ -154,6 +153,7 @@ var _ = Describe("Series in a flow", func() {
 		h := newFlowHarness(ctx, prelude+`x -> pair()`, telem.Float64T, telem.Float64T)
 		defer h.Close(ctx)
 		h.Step(ctx, 100, telem.NewSeriesV(1.0))
-		Expect(MustBeOk(h.Flush())).To(BeZero())
+		_, changed := h.Flush()
+		Expect(changed).To(BeFalse())
 	})
 })
