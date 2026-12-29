@@ -13,23 +13,42 @@ import { describe, expect, it } from "vitest";
 
 import { unit } from "@/unit";
 
-// The Core gives the same answers. The canonical copy lives in x/testdata/unit.
-const CASES_URL = new URL("../../../testdata/unit/differ.json", import.meta.url);
+// The Core gives the same answers. The canonical copies live in x/testdata/unit.
+const readCases = <T>(file: string): T[] =>
+  JSON.parse(
+    readFileSync(new URL(`../../../testdata/unit/${file}`, import.meta.url), "utf-8"),
+  ) as T[];
 
-interface Case {
+interface FindCase {
+  name: string;
+  text: string;
+  symbol: string | null;
+}
+
+interface DifferCase {
   name: string;
   a: string;
   b: string;
   differ: boolean;
 }
 
-const cases = JSON.parse(readFileSync(CASES_URL, "utf-8")) as Case[];
-
 describe("unit", () => {
+  describe("find", () => {
+    it.each(readCases<FindCase>("find.json"))(
+      "should give the shared answer for $name",
+      ({ text, symbol }) => {
+        expect(unit.find(text)?.symbol ?? null).toBe(symbol);
+      },
+    );
+  });
+
   describe("differ", () => {
-    it.each(cases)("should give the shared answer for $name", ({ a, b, differ }) => {
-      expect(unit.differ(a, b)).toBe(differ);
-      expect(unit.differ(b, a)).toBe(differ);
-    });
+    it.each(readCases<DifferCase>("differ.json"))(
+      "should give the shared answer for $name",
+      ({ a, b, differ }) => {
+        expect(unit.differ(a, b)).toBe(differ);
+        expect(unit.differ(b, a)).toBe(differ);
+      },
+    );
   });
 });

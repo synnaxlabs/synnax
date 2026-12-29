@@ -15,6 +15,7 @@ import (
 	"go/parser"
 	"go/token"
 	"math"
+	"slices"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,8 +26,14 @@ import (
 	"github.com/synnaxlabs/x/unit"
 )
 
+// ambiguous holds the names that the shared list leaves out, because people use each
+// for
+// two units: ton for 1,000 kg and for 2,000 lb, the others for powers of 1,000 and of
+// 1,024 bytes.
+var ambiguous = []string{"ton", "KB", "MB", "GB"}
+
 // registryEntries returns one entry per unit name in the source of the registry, so a
-// unit that only Arc has fails.
+// unit that only Arc has fails. It leaves out the ambiguous names.
 func registryEntries() []TableEntry {
 	GinkgoHelper()
 	file := MustSucceed(parser.ParseFile(
@@ -43,7 +50,9 @@ func registryEntries() []TableEntry {
 		}
 		if key, ok := pair.Key.(*ast.BasicLit); ok {
 			name := MustSucceed(strconv.Unquote(key.Value))
-			entries = append(entries, Entry(name, name))
+			if !slices.Contains(ambiguous, name) {
+				entries = append(entries, Entry(name, name))
+			}
 		}
 		return false
 	})
@@ -147,6 +156,14 @@ var _ = Describe("Registry", func() {
 		},
 		registryEntries(),
 	)
+
+	It("Should hold each name that the shared list leaves out", func() {
+		for _, name := range ambiguous {
+			MustBeOK(units.Resolve(name))
+			_, ok := unit.Find(name)
+			Expect(ok).To(BeFalse(), name)
+		}
+	})
 
 	Specify("Mutating a Unit Entry Should not Modify Value in Registry", func() {
 		u := MustBeOK(units.Resolve("m"))
