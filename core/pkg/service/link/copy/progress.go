@@ -206,8 +206,6 @@ type progress struct {
 	deletes *engine.Deletes
 	// unsaved is set while a change waits for the next save of the registry.
 	unsaved atomic.Bool
-	// working is set while a task copies.
-	working atomic.Bool
 	mu      sync.Mutex
 	// stored is true once a status holds the progress.
 	stored bool
@@ -220,7 +218,7 @@ type progress struct {
 	left set.Set[channel.Key]
 	// keepsDeleted is true when the other Core makes no deletes.
 	keepsDeleted bool
-	// engine is the engine that copies, if any.
+	// engine is the engine that copies, and nil while the task does not work.
 	engine *engine.Engine
 }
 
@@ -433,13 +431,11 @@ func (p *progress) follow(e *engine.Engine) (stop func(context.Context)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.engine = e
-	p.working.Store(true)
 	return func(ctx context.Context) {
 		p.save(ctx)
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		p.engine = nil
-		p.working.Store(false)
 	}
 }
 
@@ -487,7 +483,7 @@ func (p *progress) save(ctx context.Context) {
 			ended = true
 			return p.cfg.Status.NewWriter(tx).Delete(ctx, ProgressKey(p.there))
 		}
-		if !p.working.Load() {
+		if p.engine == nil {
 			held, err := p.isHeld(ctx, tx)
 			if err != nil || !held {
 				return err
