@@ -115,21 +115,6 @@ inline SampleWriter writer_for(const x::telem::DataType &data_type) {
     return nullptr;
 }
 
-/// @brief returns a series of data_type that holds a copy of the samples in bytes.
-inline x::telem::Series
-unpack_series(const x::telem::DataType &data_type, const std::string_view bytes) {
-    if (data_type.is_variable())
-        return x::telem::Series::from_bytes(
-            data_type,
-            bytes.size(),
-            {reinterpret_cast<const std::uint8_t *>(bytes.data()), bytes.size()}
-        );
-    x::telem::Series series(data_type, bytes.size() / data_type.density());
-    series.resize(series.cap());
-    if (!bytes.empty()) std::memcpy(series.data(), bytes.data(), bytes.size());
-    return series;
-}
-
 class Node : public node::Node {
     ir::Node ir;
     state::Node state;
@@ -250,7 +235,7 @@ private:
     int32_t input_handle(const size_t i, const std::string_view sample) {
         if (const auto &element = this->elements[i]; element.has_value())
             return static_cast<int32_t>(
-                this->series_state->store(unpack_series(*element, sample))
+                this->series_state->store(stl::series::unpack(*element, sample))
             );
         return static_cast<int32_t>(this->str_state->create(std::string(sample)));
     }
