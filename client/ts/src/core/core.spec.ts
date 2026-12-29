@@ -43,7 +43,7 @@ describe("core", () => {
     it("should need update on the Core", async () => {
       const reader = await createTestClientWithPolicy(client, {
         name: "test",
-        objects: [{ type: "builtin", key: "core" }],
+        objects: [core.RESOURCE_ID],
         actions: ["retrieve"],
       });
       await expect(reader.core.rename("Core B")).rejects.toThrow(AccessDeniedError);

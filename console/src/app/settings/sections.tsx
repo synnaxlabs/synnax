@@ -24,6 +24,7 @@ import {
 } from "@/app/settings/items";
 import { Account } from "@/feature/account";
 import { Core } from "@/feature/core";
+import { CoreLink } from "@/feature/core-link";
 import { Disk } from "@/feature/disk";
 import { License } from "@/feature/license";
 import { Persist } from "@/feature/persist";
@@ -72,6 +73,7 @@ const Certificates = (): ReactElement => {
 const About = (): ReactElement => (
   <>
     <Core.Settings />
+    <CoreLink.Cores />
     <Version.Settings />
   </>
 );
