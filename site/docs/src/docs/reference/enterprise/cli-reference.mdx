@@ -1180,6 +1180,26 @@ The command changes nothing when the folder is not empty, is on another computer
 on a disk with too little space. The same holds when a user who is not an administrator
 could open the files or move the folder.
 
+### service use-data
+
+On Windows and macOS, gives the service a copy of the data of a Core that a person
+started by hand. See
+[Use the data of an older Core](/reference/enterprise/service#use-the-data-of-an-older-core).
+Run it as an administrator:
+
+```bash
+synnax service use-data ~/synnax-data
+```
+
+When a Core runs on that folder, the command stops it first and takes over its address,
+certificates, license, and Driver settings. The service then starts with the copy, and
+its former data stays in its folder. `synnax service status` shows the progress and the
+result. When the service does not start with the copy, it goes back to its former data
+and settings. The older folder stays as it is.
+
+The command changes nothing when the folder holds no data of a Core, when the disk has
+too little space for the copy, or when it cannot stop the older Core.
+
 ### service status
 
 Shows whether the service is installed and running, its version, its data folder, log
