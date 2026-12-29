@@ -571,28 +571,34 @@ describe("Panel.Selector", () => {
   });
 
   describe("rename", () => {
-    it("should show at the pill why the Core refuses a taken name", async () => {
-      const proj = await client.projects.create({ name: uniqueName("project") });
-      const target = await createProjectPanel(proj.key, { name: "target" });
-      const other = await createProjectPanel(proj.key, { name: "other" });
-      let statuses: Status.NotificationSpec[] = [];
-      await renderStrip(
-        [target, other],
-        proj.key,
-        <CaptureStatuses onStatuses={(s) => (statuses = s)} />,
-      );
-      fireEvent.contextMenu(screen.getByText(target.name));
-      fireEvent.click(await screen.findByText("Rename"));
-      const field = await awaitTextEditingElement();
-      await act(async () => commitTextEdit(field, other.name));
-      const reason = `A panel named ${other.name} already exists`;
-      expect((await screen.findByRole("alert")).textContent).toBe(reason);
-      expect(pillNames().sort()).toEqual([other.name, target.name].sort());
-      expect((await client.panels.retrieve(target.key)).name).toBe(target.name);
-      expect(statuses).toEqual([]);
-      fireEvent.pointerDown(document.body);
-      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-    });
+    it.each([
+      ["click", () => fireEvent.pointerDown(document.body)],
+      ["key", () => fireEvent.keyDown(document.body, { key: "a" })],
+    ])(
+      "should show why the Core refuses a taken name until a %s",
+      async (_, dismiss) => {
+        const proj = await client.projects.create({ name: uniqueName("project") });
+        const target = await createProjectPanel(proj.key, { name: "target" });
+        const other = await createProjectPanel(proj.key, { name: "other" });
+        let statuses: Status.NotificationSpec[] = [];
+        await renderStrip(
+          [target, other],
+          proj.key,
+          <CaptureStatuses onStatuses={(s) => (statuses = s)} />,
+        );
+        fireEvent.contextMenu(screen.getByText(target.name));
+        fireEvent.click(await screen.findByText("Rename"));
+        const field = await awaitTextEditingElement();
+        await act(async () => commitTextEdit(field, other.name));
+        const reason = `A panel named ${other.name} already exists`;
+        expect((await screen.findByRole("alert")).textContent).toBe(reason);
+        expect(pillNames().sort()).toEqual([other.name, target.name].sort());
+        expect((await client.panels.retrieve(target.key)).name).toBe(target.name);
+        expect(statuses).toEqual([]);
+        dismiss();
+        await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      },
+    );
   });
 
   // Deleting the selected panel hands the window to the panel beside it in the
