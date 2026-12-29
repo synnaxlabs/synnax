@@ -1524,7 +1524,10 @@ func (p *Plugin) processDelegationTranslator(
 	}
 
 	underlyingGoName := naming.GetGoName(actualStruct)
-	underlyingGoAlias, underlyingPBAlias, ok := addUnderlyingImports(actualStruct, data)
+	underlyingGoAlias, underlyingPBPrefix, ok := addUnderlyingImports(
+		actualStruct,
+		data,
+	)
 	if !ok {
 		return nil
 	}
@@ -1545,17 +1548,13 @@ func (p *Plugin) processDelegationTranslator(
 	}
 
 	return &delegationTranslatorData{
-		Name:             goName,
-		GoType:           goType,
-		TypeParams:       typeParams,
-		UnderlyingName:   underlyingPBName,
-		UnderlyingGoType: underlyingGoType,
-		UnderlyingPBType: fmt.Sprintf(
-			"%s.%s",
-			underlyingPBAlias,
-			underlyingPBName,
-		),
-		UnderlyingTranslatorPrefix: underlyingPBAlias + ".",
+		Name:                       goName,
+		GoType:                     goType,
+		TypeParams:                 typeParams,
+		UnderlyingName:             underlyingPBName,
+		UnderlyingGoType:           underlyingGoType,
+		UnderlyingPBType:           underlyingPBPrefix + underlyingPBName,
+		UnderlyingTranslatorPrefix: underlyingPBPrefix,
 		HasError:                   !isHand(actualStruct, data.table),
 	}
 }
@@ -1570,12 +1569,12 @@ func genericGoType(alias, name string, typeParamNames []string) string {
 }
 
 // addUnderlyingImports imports the Go and pb packages of the struct that a delegating
-// typedef wraps and returns their aliases. It returns false when either package is
-// unknown.
+// typedef wraps, unless they are the packages of the file, and returns the Go alias and
+// the prefix of the pb names. It returns false when either package is unknown.
 func addUnderlyingImports(
 	actualStruct resolution.Type,
 	data *templateData,
-) (goAlias, pbAlias string, ok bool) {
+) (goAlias, pbPrefix string, ok bool) {
 	underlyingPBPath := output.GetPBPath(actualStruct)
 	if underlyingPBPath == "" {
 		_, underlyingPBPath = findStructWithPB(actualStruct, data.table)
@@ -1587,14 +1586,17 @@ func addUnderlyingImports(
 	if underlyingGoPath == "" {
 		return "", "", false
 	}
-	underlyingGoImportPath := resolveGoImportPath(underlyingGoPath, data.repoRoot)
-	goAlias = naming.DerivePackageAlias(underlyingGoPath, data.parentAlias)
-	data.AddInternal(goAlias, underlyingGoImportPath)
-
-	underlyingPBImportPath := resolveGoImportPath(underlyingPBPath, data.repoRoot)
-	pbAlias = goAlias + "_pb"
-	data.AddInternal(pbAlias, underlyingPBImportPath)
-	return goAlias, pbAlias, true
+	goAlias = data.parentAlias
+	if underlyingGoPath != data.ParentGoPath {
+		goAlias = naming.DerivePackageAlias(underlyingGoPath, data.parentAlias)
+		data.AddInternal(goAlias, resolveGoImportPath(underlyingGoPath, data.repoRoot))
+	}
+	if underlyingPBPath == data.OutputPath {
+		return goAlias, "", true
+	}
+	pbAlias := goAlias + "_pb"
+	data.AddInternal(pbAlias, resolveGoImportPath(underlyingPBPath, data.repoRoot))
+	return goAlias, pbAlias + ".", true
 }
 
 func (p *Plugin) generateFixedSizeUint8ArrayConversion(
