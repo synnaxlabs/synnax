@@ -210,10 +210,17 @@ describe("Resource", () => {
         const target: resource.ID = { type: "label", key: uuid.create() };
         return { id: target, name: `pump ${i}` };
       });
-      const send = vi.fn(async (_target: string, req: resource.SearchParams) => {
-        const limit = req.limit == null || req.limit === 0 ? 100 : req.limit;
-        return { resources: matches.slice(0, limit) };
-      });
+      const send = vi.fn(
+        async (
+          _target: string,
+          req: resource.SearchParams,
+          _reqZ: unknown,
+          resZ: { parse: (value: unknown) => unknown },
+        ) => {
+          const limit = req.limit == null || req.limit === 0 ? 100 : req.limit;
+          return resZ.parse({ resources: matches.slice(0, limit) });
+        },
+      );
       const { cache } = createStreamedCache();
       const resources = new resource.Client({
         unary: { send, use: vi.fn() } as never,
@@ -227,7 +234,8 @@ describe("Resource", () => {
       const { resources } = createFakeCore();
       const list = resources.watch({ searchTerm: "pump" });
       expect((await list.retrieve()).records).toHaveLength(100);
-      expect((await list.more(50)).records).toHaveLength(150);
+      const { records } = await list.more(50);
+      expect(new Set(records.map((r) => r.key)).size).toEqual(150);
     });
 
     it("should read a limit of zero as the Core's default limit", async () => {
