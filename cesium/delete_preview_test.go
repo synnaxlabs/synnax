@@ -32,7 +32,12 @@ import (
 var _ = Describe("PreviewDelete", func() {
 	const blockSize = 8 * blockSamples
 	var r *usageRoot
-	BeforeEach(func(ctx SpecContext) { r = createUsageRoot(ctx, xfs.NewMem()) })
+	BeforeEach(func(ctx SpecContext) {
+		// The preview cannot know what packing saves, so with no room to encode, and
+		// with samples that no method shrinks, each copy is raw.
+		r = createUsageRoot(ctx, xfs.NewMem(),
+			cesium.WithRewriteRoom(func() telem.Size { return 0 }))
+	})
 
 	stored := func(ctx context.Context) (size telem.Size) {
 		GinkgoHelper()
@@ -217,6 +222,7 @@ var _ = Describe("PreviewDelete", func() {
 	It("Should free the packed file of a clock only with its last stamp", func(
 		ctx SpecContext,
 	) {
+		r = createUsageRoot(ctx, xfs.NewMem())
 		r.write(ctx, 0, 4*blockSamples, usageIndex)
 		r.write(ctx, farAhead, 1, usageIndex)
 		Eventually(func() telem.Size { return r.fileSize() }).
