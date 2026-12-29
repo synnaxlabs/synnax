@@ -9,7 +9,7 @@
 
 import { type channel, ethercat } from "@synnaxlabs/client";
 
-import { Slave } from "@/feature/ethercat/slave";
+import { SelectList } from "@/feature/ethercat/slave/Select";
 import {
   getEntryLabel,
   type PDOType,
@@ -22,7 +22,7 @@ const KINDS: PDOType[] = ["inputs", "outputs"];
 
 /** The PDO entries of EtherCAT slaves, which channels can move between. */
 export const PORT_SOURCE: Device.PortSource = {
-  List: Slave.SelectList,
+  List: SelectList,
   ports: {
     retrieve: async (client, key) => {
       const [slave, channels] = await Promise.all([
