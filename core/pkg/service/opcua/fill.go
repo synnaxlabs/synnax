@@ -31,7 +31,7 @@ import (
 type nodeFiller struct {
 	config.Filler
 	devices map[device.Key]legacyProperties
-	// held holds the data type of each channel that an entry holds.
+	// held holds the data type of each channel that an entry of a read task holds.
 	held map[channel.Key]telem.DataType
 	// reads and writes hold the node IDs that the tasks of each device name.
 	reads, writes map[device.Key]set.Set[string]
@@ -114,7 +114,7 @@ func disableReplaced(
 }
 
 // readNodes collects the node IDs that the stored tasks name, and returns the channels
-// that their entries hold.
+// that the entries of the read tasks hold.
 func (f nodeFiller) readNodes(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -147,7 +147,6 @@ func (f nodeFiller) readNodes(
 	for _, c := range writes {
 		for _, ch := range c.Channels {
 			add(f.writes, c.Device, ch.NodeID)
-			held.Add(ch.CmdChannel)
 		}
 	}
 	return held, nil
@@ -207,7 +206,7 @@ func (f nodeFiller) fillWrite(c *v2.WriteConfig) bool {
 	filled := false
 	for i := range c.Channels {
 		ch := &c.Channels[i]
-		if f.clearType(&ch.DataType, ch.CmdChannel) || f.Take(
+		if f.Take(
 			&ch.CmdChannel,
 			mapped(ch.NodeID),
 			nodeTypes(ch.DataType),

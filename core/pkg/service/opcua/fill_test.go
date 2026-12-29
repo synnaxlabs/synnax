@@ -282,7 +282,7 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 		Expect(got[0].CmdChannel).To(Equal(float[0]))
 	})
 
-	DescribeTable("Should take the type off an entry whose channel it refuses",
+	DescribeTable("Should take the type off an input whose channel it refuses",
 		func(
 			ctx SpecContext,
 			name string,
@@ -295,16 +295,10 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 				NodeName: name,
 				DataType: stored,
 			}
-			dev := store(ctx, nil, nil)
-			key := putRead(ctx, dev, v2.ReadChannel{
+			key := putRead(ctx, store(ctx, nil, nil), v2.ReadChannel{
 				BaseChannel: node, Channel: text,
 			})
-			got := write(
-				ctx, dev, v2.WriteChannel{BaseChannel: node, CmdChannel: text},
-			)
-			Expect(got).To(HaveLen(1))
-			Expect(got[0].DataType).To(Equal(expected))
-			Expect(got[0].CmdChannel).To(Equal(text))
+			open(ctx)
 			channels := readConfig(ctx, key).Channels
 			Expect(channels).To(HaveLen(1))
 			Expect(channels[0].DataType).To(Equal(expected))
@@ -315,6 +309,19 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 		Entry("a text", "Label", telem.StringT, new(telem.StringT)),
 		Entry("a UUID, which a text holds", "ID", telem.UUIDT, new(telem.UUIDT)),
 	)
+
+	It("Should keep the type of an output whose command is of another kind", func(
+		ctx SpecContext,
+	) {
+		got := write(ctx, store(ctx, nil, nil), v2.WriteChannel{
+			BaseChannel: v2.BaseChannel{
+				Key: "a", NodeID: "NS=2;I=8", NodeName: "Speed", DataType: telem.Int16T,
+			},
+			CmdChannel: text,
+		})
+		Expect(got[0].DataType).To(HaveValue(Equal(telem.Int16T)))
+		Expect(got[0].CmdChannel).To(Equal(text))
+	})
 
 	It("Should keep the type of an entry whose channel is another number", func(
 		ctx SpecContext,

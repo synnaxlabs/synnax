@@ -242,6 +242,38 @@ class TestOPCReadTask:
         for key in (read.key, command.key):
             assert client.channels.retrieve(key).data_type == data_type
 
+    @pytest.mark.parametrize(
+        ("node_type", "command_type"),
+        [
+            (sy.DataType.BOOLEAN, sy.DataType.FLOAT32),
+            (sy.DataType.FLOAT32, sy.DataType.BOOLEAN),
+            (sy.DataType.FLOAT32, sy.DataType.STRING),
+        ],
+    )
+    def test_configure_an_output_with_a_command_of_another_kind(
+        self,
+        client: sy.Synnax,
+        opc_server: sy.opcua.server.Key,
+        node_type: sy.DataType,
+        command_type: sy.DataType,
+    ) -> None:
+        """Should keep the command channel and its data type."""
+        command = client.channels.create(
+            name=random_name(), data_type=command_type, virtual=True
+        )
+        client.tasks.configure(
+            sy.opcua.WriteTask(
+                name=random_name(),
+                device=opc_server,
+                channels=[
+                    sy.opcua.WriteChannel(
+                        node_id="NS=2;I=9", data_type=node_type, cmd_channel=command.key
+                    )
+                ],
+            )
+        )
+        assert client.channels.retrieve(command.key).data_type == command_type
+
     def test_configure_a_float_entry_on_an_integer_channel(
         self, client: sy.Synnax, opc_server: sy.opcua.server.Key
     ) -> None:

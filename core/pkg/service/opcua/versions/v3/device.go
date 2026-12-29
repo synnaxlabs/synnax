@@ -60,8 +60,7 @@ func MigrateReadConfig(ctx context.Context, old v2.ReadConfig) (ReadConfig, erro
 
 // dataType returns the data type of ch, or nil when a script named none. The clients
 // then stored float32, and the Driver used the type of the channel. Such an entry has
-// no
-// node name, which the Console always stores.
+// no node name, which the Console always stores.
 func dataType(ch v2.BaseChannel) *telem.DataType {
 	if ch.DataType == "" || ch.NodeName == "" && ch.DataType == telem.Float32T {
 		return nil

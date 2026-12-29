@@ -29,7 +29,7 @@ const baseChannelZSchema = z.object({
   nodeName: z.string().default(""),
   /**
    * dataType is the data type of the values of the node. Absent takes the type of the
-   * channel that the entry holds, or float32 for a new channel. With a scale, the
+   * channel that the entry holds, or float32 for a new channel. With a scale, a new
    * channel is a float64.
    */
   dataType: zod.nullToUndefined(z.string()),

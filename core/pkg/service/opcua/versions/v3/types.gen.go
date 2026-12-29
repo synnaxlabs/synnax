@@ -39,7 +39,7 @@ type BaseChannel struct {
 	// NodeName is the browse name of the OPC UA node.
 	NodeName string `json:"node_name" msgpack:"node_name"`
 	// DataType is the data type of the values of the node. Absent takes the type of the
-	// channel that the entry holds, or float32 for a new channel. With a scale, the
+	// channel that the entry holds, or float32 for a new channel. With a scale, a new
 	// channel is a float64.
 	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
 }

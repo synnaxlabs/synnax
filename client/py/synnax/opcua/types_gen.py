@@ -32,7 +32,7 @@ class BaseChannel(BaseModel):
         node_name: Is the browse name of the OPC UA node.
         data_type: Is the data type of the values of the node. Absent takes the type of
             the channel that the entry holds, or float32 for a new channel. With a
-            scale, the channel is a float64.
+            scale, a new channel is a float64.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))

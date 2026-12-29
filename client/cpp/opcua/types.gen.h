@@ -49,7 +49,7 @@ struct BaseChannel {
     std::string node_name = "";
     /// @brief data_type is the data type of the values of the node. Absent takes the
     /// type of the channel that the entry holds, or float32 for a new channel. With a
-    /// scale, the channel is a float64.
+    /// scale, a new channel is a float64.
     std::optional<::x::telem::DataType> data_type;
 
     static BaseChannel parse(x::json::Parser parser);
