@@ -488,7 +488,7 @@ export const reuse = async ({
  * @returns write, a new write of next, with the command channels that before, a write
  * of prior, has for the fields at the same pointers.
  */
-export const keepChannels = (
+const keepChannels = (
   write: icd.WriteMessage,
   next: icd.Message,
   before: icd.WriteMessage,

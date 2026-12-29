@@ -12,6 +12,7 @@ import {
   createTestClient,
   createTestClientWithRole,
   holdChanges,
+  newStoredChannel,
   trackRequests,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
@@ -665,6 +666,57 @@ describe("Kafka Write form", () => {
           message: {
             message: message.key,
             bindings: [{ type: "channel", field: level.key, channel: 0 }],
+          },
+        },
+      ]),
+    );
+  });
+
+  it("should keep the command channels of the same pointers under another message format", async () => {
+    const [speed, spare, mode] = [
+      createField("speed", "integer"),
+      createField("spare", "integer"),
+      createField("mode", "string"),
+    ];
+    const [speedChannel, spareChannel] = await Promise.all([
+      newStoredChannel(client),
+      newStoredChannel(client),
+    ]);
+    const { message, target } = await createTarget([speed, spare, mode]);
+    const next = [
+      createField("speed", "integer"),
+      createField("spare", "integer"),
+      createField("mode", "string"),
+    ];
+    const other = await createTarget(next);
+    const { draft } = await renderWrite([
+      {
+        ...target,
+        message: icd.writeMessageZ.parse({
+          message: message.key,
+          bindings: [
+            { type: "channel", field: speed.key, channel: speedChannel.key },
+            { type: "value", field: mode.key, value: { type: "string", value: "on" } },
+          ],
+          disabledBindings: [
+            { type: "channel", field: spare.key, channel: spareChannel.key },
+          ],
+        }),
+      },
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*No key/ }));
+    await pickMessageFormat(message.name, other.message.name, other.ic.name);
+    await waitFor(async () =>
+      expect(await retrieveTargets(draft.key)).toMatchObject([
+        {
+          icd: other.ic.key,
+          message: {
+            message: other.message.key,
+            bindings: [
+              { type: "channel", field: next[0].key, channel: speedChannel.key },
+              { type: "channel", field: next[1].key, channel: spareChannel.key },
+              { type: "channel", field: next[2].key, channel: 0 },
+            ],
           },
         },
       ]),

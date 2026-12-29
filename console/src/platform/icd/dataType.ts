@@ -124,12 +124,3 @@ export const defaultDataType = (field: Field, through?: scale.Key): string =>
   through != null || isScaled(field)
     ? DataType.FLOAT64.toString()
     : DEFAULT_DATA_TYPES[valueKind(field)];
-
-/**
- * @returns the data type of the channel that deploying creates for a binding of field.
- * A binding with an empty or absent data type takes the default of field.
- */
-export const bindingDataType = (
-  { dataType = "", scale: through }: { dataType?: string; scale?: scale.Key },
-  field: Field,
-): string => (dataType === "" ? defaultDataType(field, through) : dataType);

@@ -77,11 +77,9 @@ describe("ICD data types", () => {
   );
 
   it.each(casesOf(table.defaults))(
-    "should give a binding of a $format field $field that names no data type $dataType",
+    "should give the channel of a $format field $field the type $dataType by default",
     ({ format, field, dataType }) => {
-      expect(ICD.bindingDataType({ dataType: "" }, fieldOf(format, field))).toBe(
-        dataType,
-      );
+      expect(ICD.defaultDataType(fieldOf(format, field))).toBe(dataType);
     },
   );
 
@@ -109,20 +107,10 @@ describe("ICD data types", () => {
       },
     );
 
-    it("should give a binding that names no data type a float64 channel", () => {
-      expect(
-        ICD.bindingDataType({ scale: THROUGH }, jsonFieldOf({ type: "integer" })),
-      ).toBe("float64");
+    it("should give the channel the type float64 by default", () => {
+      expect(ICD.defaultDataType(jsonFieldOf({ type: "integer" }), THROUGH)).toBe(
+        "float64",
+      );
     });
-  });
-
-  it("should keep the data type of a binding that names one", () => {
-    expect(
-      ICD.bindingDataType({ dataType: "float32" }, fieldOf("json", { type: "float" })),
-    ).toBe("float32");
-  });
-
-  it("should give a binding with an absent data type the default of its field", () => {
-    expect(ICD.bindingDataType({}, fieldOf("json", { type: "integer" }))).toBe("int64");
   });
 });

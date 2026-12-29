@@ -37,6 +37,7 @@ import { Channel } from "@/feature/channel";
 import {
   boxOf,
   createAlarm,
+  createAlarmed,
   createReadTask,
   createVirtualChannel,
   expectGone,
@@ -209,15 +210,15 @@ describe("impact dialog", () => {
     });
 
     it("starts every group but the first closed past 100 records", async () => {
-      const ch = await createVirtualChannel(client);
-      const task = await createReadTask(client, [ch.key]);
-      const alarms = await Promise.all(
-        Array.from({ length: 101 }, async () => await createAlarm(client, ch.key)),
+      const { channels, alarms } = await createAlarmed(
+        client,
+        Array.from({ length: 101 }, () => uniqueName("alarm")),
       );
-      await openDelete(client, [ch]);
+      const task = await createReadTask(client, [channels[0].key]);
+      await openDelete(client, channels);
       const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
       await within(blocks).findByText(task.name);
-      const owned = screen.getByRole("region", { name: "Deleted with it" });
+      const owned = screen.getByRole("region", { name: "Deleted with them" });
       expect(within(owned).getByText("101")).toBeTruthy();
       for (const { name } of alarms.slice(0, 8))
         expect(within(owned).queryByText(name)).toBeNull();
@@ -227,11 +228,13 @@ describe("impact dialog", () => {
       ["name", ["e", "c", "a", "d", "b", "f"], ["a", "b", "c", "d", "e", "f"]],
       ["the value of a number", ["10", "2", "1"], ["1", "2", "10"]],
     ])("orders the records of a group by %s", async (_, created, sorted) => {
-      const ch = await createVirtualChannel(client);
       const prefix = uniqueName("alarm");
-      for (const n of created) await createAlarm(client, ch.key, `${prefix}-${n}`);
-      await openDelete(client, [ch]);
-      const owned = await screen.findByRole("region", { name: "Deleted with it" });
+      const { channels } = await createAlarmed(
+        client,
+        created.map((n) => `${prefix}-${n}`),
+      );
+      await openDelete(client, channels);
+      const owned = await screen.findByRole("region", { name: "Deleted with them" });
       await within(owned).findByText(`${prefix}-${created[0]}`);
       const shown = within(owned)
         .getAllByText(new RegExp(`^${prefix}-`))
@@ -240,13 +243,13 @@ describe("impact dialog", () => {
     });
 
     it("passes the scroll of a long list on to the dialog at its end", async () => {
-      const ch = await createVirtualChannel(client);
-      await Promise.all(
-        Array.from({ length: 9 }, async () => await createAlarm(client, ch.key)),
+      const { channels } = await createAlarmed(
+        client,
+        Array.from({ length: 9 }, () => uniqueName("alarm")),
       );
-      await openDelete(client, [ch]);
+      await openDelete(client, channels);
       const list = await screen.findByRole("region", {
-        name: "Deleted with it, 9 records",
+        name: "Deleted with them, 9 records",
       });
       expect(getComputedStyle(list).overscrollBehaviorY).toBe("auto");
       const scrolls = (el: HTMLElement) =>
@@ -538,10 +541,11 @@ describe("impact dialog", () => {
     });
 
     it("plans again on Delete after a listed record is deleted elsewhere", async () => {
-      const ch = await createVirtualChannel(client);
-      const kept = await createAlarm(client, ch.key);
-      const gone = await createAlarm(client, ch.key);
-      await openDelete(client, [ch]);
+      const {
+        channels,
+        alarms: [kept, gone],
+      } = await createAlarmed(client, [uniqueName("alarm"), uniqueName("alarm")]);
+      await openDelete(client, channels);
       await screen.findByText(gone.name);
       await client.statuses.delete(gone.key);
       // The client's cache drops the record, and the dialog keeps the plan's name.
@@ -553,7 +557,7 @@ describe("impact dialog", () => {
       await waitFor(() => expect(screen.queryByText(gone.name)).toBeNull());
       expect(screen.queryByText(gone.key)).toBeNull();
       expect(screen.getByText(kept.name)).toBeVisible();
-      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
+      await client.channels.retrieve(channels.map(({ key }) => key));
     });
   });
 

@@ -32,7 +32,7 @@ const VIRTUAL_HELP =
   "This is a virtual channel, so its values are not saved. Pick New channel to save them.";
 
 /** @returns the scale that a task reads the field through, if the field takes one. */
-export const scaleOf = (
+const scaleOf = (
   field: Field,
   binding?: Pick<icd.ReadBinding, "scale">,
 ): icd.ReadBinding["scale"] => (takesScale(field) ? binding?.scale : undefined);

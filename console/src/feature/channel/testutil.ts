@@ -146,6 +146,20 @@ export const createAlarm = async (
     owner: channel.resourceID(key),
   });
 
+/** Creates a channel for each name, with an alarm of that name that it owns. */
+export const createAlarmed = async (
+  client: Synnax,
+  names: string[],
+): Promise<{ channels: channel.Channel[]; alarms: status.Status[] }> => {
+  const channels = await Promise.all(
+    names.map(async () => await createVirtualChannel(client)),
+  );
+  const alarms = await Promise.all(
+    channels.map(async ({ key }, i) => await createAlarm(client, key, names[i])),
+  );
+  return { channels, alarms };
+};
+
 /** The spinner that the delete dialog shows while its first plan is slow. */
 const LISTING = "Listing the records that this delete touches";
 
