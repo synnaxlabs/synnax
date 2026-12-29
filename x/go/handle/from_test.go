@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/handle"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // beValid matches a handle that the schema accepts.
@@ -28,6 +29,7 @@ var _ = Describe("From", func() {
 			made := handle.From(name, "task")
 			Expect(made).To(Equal(expected))
 			Expect(made).To(beValid())
+			Expect(handle.Check(made)).To(Succeed())
 			Expect(handle.From(made, "task")).To(Equal(expected))
 		},
 		Entry("with a space", "DAQ Read", handle.Handle("daq_read")),
@@ -39,6 +41,9 @@ var _ = Describe("From", func() {
 		Entry("with an accent", "Kühlkreis é", handle.Handle("kuhlkreis_e")),
 		Entry("with an accent as its own rune", "Ku\u0308hl", handle.Handle("kuhl")),
 		Entry("with a letter that folds to two", "Maß", handle.Handle("mass")),
+		Entry("that is a device name of Windows", "COM1", handle.Handle("_com1")),
+		Entry("that is the file of a folder", "Folder", handle.Handle("_folder")),
+		Entry("that starts with a device name", "Con 2", handle.Handle("con_2")),
 		Entry("with a path in it", "a.b#c", handle.Handle("a_b_c")),
 		Entry("with a dash", "PT-FU-01", handle.Handle("pt_fu_01")),
 		Entry("with invalid UTF-8", "a\xffb", handle.Handle("a_b")),
@@ -50,6 +55,27 @@ var _ = Describe("From", func() {
 			strings.Repeat("a", 62)+" b",
 			strings.Repeat("a", 62),
 		),
+	)
+})
+
+var _ = Describe("Check", func() {
+	DescribeTable("Should refuse a word that cannot name a file",
+		func(h handle.Handle) {
+			Expect(handle.Check(h)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("%s is a reserved word", h)),
+			))
+		},
+		Entry("the file of a folder", handle.Handle("folder")),
+		Entry("a device name of Windows", handle.Handle("con")),
+		Entry("a numbered device name of Windows", handle.Handle("lpt9")),
+	)
+
+	DescribeTable("Should accept any other handle",
+		func(h handle.Handle) { Expect(handle.Check(h)).To(Succeed()) },
+		Entry("a word", handle.Handle("daq_read")),
+		Entry("a reserved word with an underscore", handle.Handle("_con")),
+		Entry("no handle", handle.Handle("")),
 	)
 })
 

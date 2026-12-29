@@ -141,6 +141,15 @@ var _ = Describe("HandledTable", func() {
 			Expect(create(ctx, p)).To(Equal(handle.Handle("daq")))
 		})
 
+		It("Should refuse a handle that cannot name a file", func(ctx SpecContext) {
+			p := named("1", "DAQ Read")
+			p.Handle = "com1"
+			Expect(create(ctx, p)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("handle: com1 is a reserved word")),
+			))
+		})
+
 		It("Should leave the refusal of a taken handle to the create", func(
 			ctx SpecContext,
 		) {

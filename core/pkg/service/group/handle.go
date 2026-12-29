@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/handle"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // handleSpacePrefix starts the name of each space of handles.
@@ -59,11 +60,15 @@ type HandledTable[K gorp.Key, E gorp.Entry[K]] struct {
 // Take gives e a handle from its name when it has none. When another entry holds that
 // handle at the place of e, Take gives e the first number that is free, such as
 // daq_read_2. It leaves a handle that e has as it is, and the create of e fails when
-// that one is taken.
+// that one is taken. It returns an error wrapping validate.ErrValidation for a handle
+// that cannot name a file.
 func (t HandledTable[K, E]) Take(ctx context.Context, tx gorp.Tx, e E) error {
 	s, ok := t.SiblingOf(e)
-	if !ok || s.Name != "" {
+	if !ok {
 		return nil
+	}
+	if s.Name != "" {
+		return validate.PathedError(handle.Check(s.Name), "handle")
 	}
 	free, err := t.free(t.NameOf(e), s, func(s Sibling) (bool, error) {
 		return withoutClash(t.Index.Taken(ctx, tx, s))

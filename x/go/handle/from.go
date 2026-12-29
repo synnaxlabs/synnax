@@ -16,16 +16,42 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/filename"
+	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
 
-// maxLength is the longest handle that the schema accepts.
-const maxLength = 63
+const (
+	// maxLength is the longest handle that the schema accepts.
+	maxLength = 63
+	// folder is the file that holds the name of a folder.
+	folder = "folder"
+)
+
+// reserved reports whether no file of a record can have the name h.
+func reserved(h Handle) bool { return h == folder || filename.IsReserved(h) }
+
+// Check returns an error wrapping validate.ErrValidation when h cannot name a file: the
+// word folder, or a device name of Windows such as com1. The schema checks the
+// characters and the length of a handle.
+func Check(h Handle) error {
+	if reserved(h) {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"%s is a reserved word. Use another handle, such as _%s",
+			h,
+			h,
+		)
+	}
+	return nil
+}
 
 // From returns the handle of a record with the given name, such as daq_read for
 // "DAQ Read". It drops accents and turns each stretch of other characters into one
-// underscore. It returns fallback when the name holds no letter or digit of a handle.
+// underscore. It puts an underscore before a first digit and before a word that Check
+// refuses. It returns fallback when the name holds no letter or digit of a handle.
 func From(name string, fallback Handle) Handle {
 	var b strings.Builder
 	b.Grow(len(name))
@@ -51,7 +77,11 @@ func From(name string, fallback Handle) Handle {
 	if b.Len() == 0 {
 		return fallback
 	}
-	return cut(b.String(), maxLength)
+	made := cut(b.String(), maxLength)
+	if reserved(made) {
+		return "_" + made
+	}
+	return made
 }
 
 // Numbered returns base with the number n after it, such as daq_read_2. It cuts base
