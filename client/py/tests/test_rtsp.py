@@ -214,6 +214,30 @@ class TestReadTask:
         with pytest.raises(sy.ValidationError, match="a camera needs a video channel"):
             client.tasks.configure(task)
 
+    def test_configure_creates_the_channel(
+        self, client: sy.Synnax, rtsp_camera: sy.rtsp.camera.Camera
+    ) -> None:
+        """Should create the video channel of a task that names none."""
+        task = sy.rtsp.ReadTask(
+            name=f"Video {uuid4()}", device=rtsp_camera.key, path="/live"
+        )
+        client.tasks.configure(task)
+        got = sy.rtsp.ReadTask(client.tasks.retrieve(name=task.name))
+        channel = client.channels.retrieve(got.config.channel)
+        assert channel.data_type == sy.DataType.VIDEO
+
+    def test_configure_with_no_camera(self, client: sy.Synnax) -> None:
+        """Should refuse a task that names no camera."""
+        task = sy.rtsp.ReadTask(name=f"Video {uuid4()}", path="/live")
+        with pytest.raises(sy.ValidationError, match="choose a camera"):
+            client.tasks.configure(task)
+
+    def test_configure_with_a_missing_camera(self, client: sy.Synnax) -> None:
+        """Should refuse a task whose camera does not exist."""
+        task = sy.rtsp.ReadTask(name=f"Video {uuid4()}", device=uuid4(), path="/live")
+        with pytest.raises(sy.ValidationError, match="does not exist"):
+            client.tasks.configure(task)
+
     def test_rejects_a_device_that_is_not_a_key(self) -> None:
         """Should reject a device that is not a camera key."""
         with pytest.raises(ValidationError):
