@@ -246,6 +246,7 @@ const DEFAULT_TASK_FORM_VALUES: TaskFormValues = {
   name: "Test Task",
   type: "test",
   configHash: "",
+  tares: [],
   status: createTaskStatus({
     variant: "disabled",
     message: "Task not deployed",
@@ -448,6 +449,8 @@ export const renderInTaskFormWithClient = async (
     client,
     preloadedState,
     store,
+    telemetry: true,
+    additionalRegistry: latestSample.REGISTRY,
   });
   const panelKey = uuid.create();
   const tabKey = uuid.create();
@@ -812,8 +815,8 @@ export const awaitCommand = async (
 };
 
 /**
- * Runs the action, then resolves with the arguments of the tare command that it sends
- * to the task.
+ * Runs the action, then answers the tare command that it sends to the task as a Driver
+ * does, and resolves with the arguments of the command.
  */
 export const awaitTare = async (
   client: Synnax,
@@ -823,7 +826,14 @@ export const awaitTare = async (
   const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
   try {
     await action();
-    return (await awaitCommand(streamer, taskKey, "tare")).args;
+    const cmd = await awaitCommand(streamer, taskKey, "tare");
+    await client.statuses.set(
+      createTaskStatus({
+        owner: task.resourceID(taskKey),
+        details: { cmd: cmd.key, running: true },
+      }),
+    );
+    return cmd.args;
   } finally {
     streamer.close();
   }

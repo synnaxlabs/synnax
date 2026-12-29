@@ -868,6 +868,7 @@ export const AIChannelForm = ({ type, path, channelsPath }: AIChannelFormProps) 
       <InputScaling
         path={path}
         scalePath={path.scale}
+        rawPath={path.raw}
         channelsPath={channelsPath}
         device={device}
         kind={ANALOG_INPUT}

@@ -15,6 +15,7 @@
 
 #include "client/cpp/synnax.h"
 
+#include "driver/bus/inputs.h"
 #include "driver/bus/tasks.h"
 #include "driver/icd/retrieve.h"
 
@@ -99,8 +100,12 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     if (receiver_err) return {common::ConfigureResult{}, receiver_err};
     auto [claim, claim_err] = claims.claim(device, task);
     if (claim_err) return {common::ConfigureResult{}, claim_err};
-    auto bound = resources.inputs_of(entries);
-    if (const auto err = common::bind_curves(ctx->client->scales, bound))
+    auto bound = inputs_of(entries, resources, device);
+    if (const auto err = common::bind_inputs(
+            ctx->client->channels,
+            ctx->client->scales,
+            bound
+        ))
         return {common::ConfigureResult{}, err};
     return {
         common::ConfigureResult{

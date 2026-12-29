@@ -35,6 +35,16 @@ func (rc *ReadChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&rc.Channel, c.Next())
 	case "scale":
 		return patch.OptionalValue(&rc.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || rc.Raw == nil {
+			return patch.OptionalValue(&rc.Raw, c)
+		}
+		next := *rc.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		rc.Raw = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -55,6 +65,12 @@ func (rc *ReadChannel) HashContent(h *content.Hash) {
 	} else {
 		h.Bool(true)
 		h.Bytes((*rc.Scale)[:])
+	}
+	if rc.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		rc.Raw.HashContent(h)
 	}
 }
 

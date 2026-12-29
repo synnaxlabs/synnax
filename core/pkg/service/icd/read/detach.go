@@ -129,7 +129,7 @@ func (r Resolver) CheckStart(
 	if err != nil {
 		return err
 	}
-	var scaled []scale.Input
+	var scaled []scale.Use
 	for _, rd := range reads {
 		ic, ok := icds[rd.ICD]
 		if !ok {
@@ -153,12 +153,12 @@ func (r Resolver) CheckStart(
 }
 
 // scaledInputs returns the fields of msg that bindings bind with a scale.
-func scaledInputs(msg icd.Message, bindings []icd.ReadBinding) []scale.Input {
-	var inputs []scale.Input
+func scaledInputs(msg icd.Message, bindings []icd.ReadBinding) []scale.Use {
+	var inputs []scale.Use
 	fields := fieldsOf(msg.Payload)
 	for _, b := range bindings {
 		if f, ok := fields[b.Field]; ok && b.Scale != nil {
-			inputs = append(inputs, scale.Input{
+			inputs = append(inputs, scale.Use{
 				Name:  fmt.Sprintf("field %s of message %q", f.name, msg.Name),
 				Unit:  f.unit,
 				Scale: *b.Scale,

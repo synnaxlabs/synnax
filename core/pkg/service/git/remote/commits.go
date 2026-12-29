@@ -11,7 +11,6 @@ package remote
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
@@ -37,11 +36,8 @@ func (s *Service) FetchCommits(
 		}
 		return nil, err
 	}
-	var client *http.Client
-	if t.tls != nil {
-		client = host.NewClient(t.tls, host.Dialer{Silence: s.cfg.Silence})
-		defer client.CloseIdleConnections()
-	}
+	client, closeClient := s.newClient(t)
+	defer closeClient()
 	var (
 		f        = &fetcher{Service: s}
 		failures = make(map[git.Hash]string)
@@ -61,7 +57,9 @@ func (s *Service) FetchCommits(
 		// Over SSH, a session downloads one pack.
 		var session *host.Session
 		if refused == nil {
-			session, refused = f.connect(ctx, client, t)
+			session, refused = f.connect(
+				ctx, client, t, host.Read, host.OpenSSH, host.OpenHTTPS,
+			)
 		}
 		failure := refused
 		if failure == nil {

@@ -6,6 +6,7 @@ addf
 addopts
 advapi
 advfirewall
+adyen
 aexpression
 affordances
 airtd
@@ -13,6 +14,7 @@ alamostestutil
 algoliasearch
 alives
 allclose
+altssh
 analysistest
 anlg
 anypb
@@ -25,7 +27,6 @@ apibus
 apicalculation
 apicertificate
 apichannel
-apicleanup
 apicolor
 apicontrol
 apicontroller
@@ -54,6 +55,7 @@ apirack
 apiranger
 apiremote
 apiresource
+apiretention
 apirole
 apiscale
 apischematic
@@ -119,6 +121,7 @@ bluenviron
 bonilla
 bootout
 bootstrapper
+brandur
 bsdtar
 bubblewrap
 bufbuild
@@ -146,6 +149,7 @@ caplog
 capsys
 caretless
 casn
+CBOM
 ccontext
 cdab
 cdaq
@@ -169,8 +173,8 @@ checkpointer
 ches
 choco
 cigps
+CISA
 ckpt
-cleanupruntime
 clks
 closability
 closables
@@ -179,12 +183,14 @@ cmdinst
 cmdstart
 cmux
 cnsa
+coalescer
 codesign
 codesys
 codingame
 coeffs
 coldflow
 collab
+colorpb
 colortestutil
 colorv
 configdc
@@ -193,6 +199,7 @@ configmarker
 confluencetestutil
 controllerpb
 copyrightignore
+coredumpctl
 coverprofile
 cpath
 cppjson
@@ -202,6 +209,7 @@ cpptypes
 cpufreq
 cpuset
 cquery
+crand
 crashable
 crdt
 crio
@@ -260,6 +268,8 @@ dewesoft
 dframes
 diffable
 differencer
+diskpart
+diskutil
 disps
 distchannel
 distframer
@@ -328,6 +338,8 @@ fhttp
 fhttptestutil
 fieldtest
 findstr
+fipsinstall
+fipsmodule
 flatnonzero
 flippable
 flowmeters
@@ -423,6 +435,7 @@ handleid
 handlepos
 hascomponent
 hasdc
+hashers
 headerimage
 headerless
 healthpb
@@ -439,8 +452,11 @@ hotfire
 hotfires
 hotspot
 hotspots
+hotwire
 hresult
+hstring
 htmls
+httpapi
 httprequest
 httpserverversions
 httptestutil
@@ -472,6 +488,7 @@ ioav
 iovs
 issubdtype
 itemless
+jdoe
 jitless
 journalctl
 jsonjson
@@ -496,6 +513,7 @@ kfake
 kilosecond
 kiloseconds
 kolkata
+kratos
 kvaser
 kvfs
 labelversions
@@ -557,6 +575,7 @@ marshalers
 massflow
 masterpb
 mbar
+Mbed
 mbedtls
 mbxprot
 megasecond
@@ -578,6 +597,7 @@ mldsa
 mlkem
 mmcss
 mmin
+mntonname
 mochi
 modbus
 modbusserver
@@ -625,6 +645,7 @@ nlohmann
 nmake
 nmea
 noautostart
+nobrowse
 nodesselection
 nodiscard
 nodrag
@@ -652,6 +673,7 @@ oidx
 okalias
 okdot
 oldlayout
+oldnew
 olet
 omittable
 omitzero
@@ -669,6 +691,7 @@ opfs
 oracleparser
 orientable
 overlayable
+overrange
 owrite
 packfile
 packp
@@ -721,6 +744,7 @@ prerenders
 pressurant
 projectv
 projectversions
+prosys
 protowire
 prrt
 prüfstand
@@ -752,6 +776,7 @@ rdynamic
 readback
 rebindable
 reboiler
+receivepack
 recenters
 recompiles
 reconfig
@@ -783,9 +808,11 @@ repost
 reqwest
 rescanned
 respan
+resynced
 retarget
 retargeted
 retargets
+retentionruntime
 rigetti
 rngs
 rnode
@@ -826,6 +853,7 @@ sddl
 secrettestutil
 secretversions
 sectestutil
+SECUREBITS
 securitycert
 sedosaur
 seldon
@@ -837,6 +865,7 @@ servercapabilities
 serverpb
 servertestutil
 servicecolor
+servicecolorpb
 servicetls
 setpoints
 shapekind
@@ -846,6 +875,7 @@ shownormal
 siftenvironment
 siftenvironmentversions
 siftstack
+siftv
 siifind
 siigetbyte
 siistring
@@ -860,6 +890,7 @@ soem
 soheilhy
 sparkline
 sparklines
+sparseimage
 spatialv
 spctl
 splitn
@@ -905,12 +936,12 @@ suspendable
 svcarc
 svcauth
 svcchannel
-svccleanup
 svccontroller
 svcdevice
 svcframer
 svclayer
 svcnode
+svcretention
 svcs
 svcscale
 svcserver
@@ -968,6 +999,7 @@ tetratelabs
 textutil
 thans
 thermowell
+thingpb
 thrmcpl
 thrmstr
 timegroup
@@ -989,6 +1021,7 @@ trustme
 truststore
 tsan
 tsfs
+tstill
 tstypes
 turbopump
 twmb
@@ -1080,17 +1113,21 @@ uuidt
 valtype
 valuerank
 vcan
+vdisk
 versionless
 versiontest
+vhdx
 videoversions
 viewversions
 vmihailenco
 vmsgpack
+volname
 vsym
 vxcan
 wago
 warningf
 wazero
+wdac
 webglcontextlost
 webglcontextrestored
 websocketserver

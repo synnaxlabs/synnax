@@ -17,16 +17,43 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
+	Describe("Tare", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v5.Tare) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v5.Tare
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v5.Tare{
+				Channel: channel.Key(2),
+				Offset:  2.5,
+				Input:   "test_3",
+				Time:    telem.TimeStamp(5),
+			}),
+			Entry("zero values", v5.Tare{
+				Channel: channel.Key(0),
+				Offset:  0,
+				Input:   "",
+				Time:    telem.TimeStamp(0),
+			}),
+		)
+	})
 	Describe("Task", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v5.Task) {
@@ -45,8 +72,16 @@ var _ = Describe("Codec", func() {
 				Type:       "test_4",
 				Config:     msgpack.EncodedJSON{"key_5": "value_5"},
 				ConfigHash: "test_6",
-				Internal:   true,
-				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				Tares: []v5.Tare{
+					{
+						Channel: channel.Key(9),
+						Offset:  9.5,
+						Input:   "test_10",
+						Time:    telem.TimeStamp(12),
+					},
+				},
+				Internal: false,
+				Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 			}),
 			Entry("zero values", v5.Task{
 				Key:        uuid.Nil(),
@@ -55,8 +90,20 @@ var _ = Describe("Codec", func() {
 				Type:       "",
 				Config:     msgpack.EncodedJSON{},
 				ConfigHash: "",
+				Tares:      []v5.Tare{},
 				Internal:   false,
 				Project:    nil,
+			}),
+			Entry("empty collections", v5.Task{
+				Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Rack:       new(rack.Key(3)),
+				Name:       "test_3",
+				Type:       "test_4",
+				Config:     msgpack.EncodedJSON{"key_5": "value_5"},
+				ConfigHash: "test_6",
+				Tares:      []v5.Tare{},
+				Internal:   false,
+				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -66,6 +113,28 @@ var _ = Describe("Codec", func() {
 	})
 })
 
+func BenchmarkEncodeDecodeTare(b *testing.B) {
+	seed := v5.Tare{
+		Channel: channel.Key(2),
+		Offset:  2.5,
+		Input:   "test_3",
+		Time:    telem.TimeStamp(5),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v5.Tare
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeTask(b *testing.B) {
 	seed := v5.Task{
 		Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -74,8 +143,16 @@ func BenchmarkEncodeDecodeTask(b *testing.B) {
 		Type:       "test_4",
 		Config:     msgpack.EncodedJSON{"key_5": "value_5"},
 		ConfigHash: "test_6",
-		Internal:   true,
-		Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+		Tares: []v5.Tare{
+			{
+				Channel: channel.Key(9),
+				Offset:  9.5,
+				Input:   "test_10",
+				Time:    telem.TimeStamp(12),
+			},
+		},
+		Internal: false,
+		Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -92,6 +169,55 @@ func BenchmarkEncodeDecodeTask(b *testing.B) {
 	}
 }
 
+func FuzzDecodeTare(f *testing.F) {
+	{
+		seed := v5.Tare{
+			Channel: channel.Key(2),
+			Offset:  2.5,
+			Input:   "test_3",
+			Time:    telem.TimeStamp(5),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v5.Tare{
+			Channel: channel.Key(0),
+			Offset:  0,
+			Input:   "",
+			Time:    telem.TimeStamp(0),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v5.Tare
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v5.Tare
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeTask(f *testing.F) {
 	{
 		seed := v5.Task{
@@ -101,8 +227,16 @@ func FuzzDecodeTask(f *testing.F) {
 			Type:       "test_4",
 			Config:     msgpack.EncodedJSON{"key_5": "value_5"},
 			ConfigHash: "test_6",
-			Internal:   true,
-			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			Tares: []v5.Tare{
+				{
+					Channel: channel.Key(9),
+					Offset:  9.5,
+					Input:   "test_10",
+					Time:    telem.TimeStamp(12),
+				},
+			},
+			Internal: false,
+			Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -118,8 +252,27 @@ func FuzzDecodeTask(f *testing.F) {
 			Type:       "",
 			Config:     msgpack.EncodedJSON{},
 			ConfigHash: "",
+			Tares:      []v5.Tare{},
 			Internal:   false,
 			Project:    nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v5.Task{
+			Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Rack:       new(rack.Key(3)),
+			Name:       "test_3",
+			Type:       "test_4",
+			Config:     msgpack.EncodedJSON{"key_5": "value_5"},
+			ConfigHash: "test_6",
+			Tares:      []v5.Tare{},
+			Internal:   false,
+			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

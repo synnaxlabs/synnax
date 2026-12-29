@@ -2024,7 +2024,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Arc", resource.TypeArc),
 		Entry("Calculation", resource.TypeCalculation),
 		Entry("Channel", resource.TypeChannel),
-		Entry("CleanupRule", resource.TypeCleanupRule),
+		Entry("RetentionRule", resource.TypeRetentionRule),
 		Entry("Color", resource.TypeColor),
 		Entry("Commit", resource.TypeCommit),
 		Entry("Enumeration", resource.TypeEnumeration),
@@ -2474,6 +2474,18 @@ var _ = Describe("LayerConfig", func() {
 			MatchError(ContainSubstring(dir)),
 		))
 	})
+
+	It(
+		"Should keep SecretsKeyResetAllowed when a later config leaves it unset",
+		func() {
+			cfg := service.LayerConfig{SecretsKeyResetAllowed: true}.
+				Override(service.LayerConfig{})
+			Expect(cfg.SecretsKeyResetAllowed).To(BeTrue())
+			cfg = service.LayerConfig{}.
+				Override(service.LayerConfig{SecretsKeyResetAllowed: true})
+			Expect(cfg.SecretsKeyResetAllowed).To(BeTrue())
+		},
+	)
 
 	Describe("Wrong secrets key", func() {
 		storedKeys := func(node testutil.Node) []string {

@@ -28,7 +28,7 @@ import type { framer } from "@/framer";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { join } from "@/framer/cache/join";
-import { plot as cachePlot } from "@/framer/cache/plot";
+import { plot } from "@/framer/cache/plot";
 import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
@@ -99,14 +99,14 @@ const expectTimed = (key: channel.Key, { series, time }: framer.Snapshot): void 
 };
 
 // Returns the time ranges of the series that the plot draws, oldest first.
-const drawnRanges = (points: cachePlot.Plot): TimeRange[] =>
+const drawnRanges = (points: plot.Plot): TimeRange[] =>
   points
     .value()
     .series.series.map((s) => s.timeRange)
     .sort((a, b) => TimeRange.sort(a, b));
 
 // Returns the largest span inside the snapshot that no series draws.
-const largestGap = (points: cachePlot.Plot): bigint => {
+const largestGap = (points: plot.Plot): bigint => {
   const sorted = drawnRanges(points);
   let end = sorted[0].end.valueOf();
   let gap = 0n;
@@ -217,7 +217,7 @@ const createPlot = (
     breaker: BREAKER,
   });
   const joiner = new join.Joiner({ joins, reader, streamer, now, breaker: BREAKER });
-  const props: cachePlot.Props = {
+  const props: plot.Props = {
     store,
     joins,
     reader,
@@ -240,13 +240,13 @@ const createPlot = (
     now,
     breaker: maxRetries == null ? BREAKER : { ...BREAKER, maxRetries },
   };
-  const open = new Set<cachePlot.Plot>();
+  const open = new Set<plot.Plot>();
   const subscribe = (
     key: channel.Key,
     window: Window,
     limit: framer.PlotLimit,
-  ): cachePlot.Plot => {
-    const points: cachePlot.Plot = new cachePlot.Plot(props, key, window, limit, () =>
+  ): plot.Plot => {
+    const points: plot.Plot = new plot.Plot(props, key, window, limit, () =>
       setTimeout(() => {
         if (open.has(points)) points.value();
       }, 0),
@@ -255,7 +255,7 @@ const createPlot = (
     points.value();
     return points;
   };
-  const unsubscribe = (points: cachePlot.Plot): void => {
+  const unsubscribe = (points: plot.Plot): void => {
     open.delete(points);
     points.close();
   };
@@ -274,7 +274,7 @@ const createPlot = (
     joined: async (key: channel.Key): Promise<void> =>
       await expect.poll(() => joins.joined(key), POLL).toBe(true),
     /** Whether the newest series that the plot draws is the buffer of the stream. */
-    servesBuffer: (points: cachePlot.Plot): boolean =>
+    servesBuffer: (points: plot.Plot): boolean =>
       points.value().series.series.at(-1) ===
       (store.open(points.key)?.buffer?.leadingBuffer ?? null),
     [Symbol.asyncDispose]: async () => {
@@ -289,11 +289,11 @@ const createPlot = (
   };
 };
 
-const loads = async (points: cachePlot.Plot): Promise<void> =>
+const loads = async (points: plot.Plot): Promise<void> =>
   await expect.poll(() => points.value().status.variant, POLL).toBe("success");
 
 // Waits until the plot ends at a time.
-const endsAt = async (points: cachePlot.Plot, end: TimeStamp): Promise<void> =>
+const endsAt = async (points: plot.Plot, end: TimeStamp): Promise<void> =>
   await expect.poll(() => points.value().end?.valueOf(), POLL).toBe(end.valueOf());
 
 describe("Plot", () => {
@@ -740,8 +740,12 @@ describe("Plot", () => {
 
   describe("calculation", () => {
     // Streams half a second at a time until the Core commits the time.
-    const streamPast = async (core: SyntheticCore, time: TimeStamp): Promise<void> => {
-      const committed = time.add(cacheReader.CALCULATION_COMMIT_MARGIN);
+    const streamPast = async (
+      core: SyntheticCore,
+      store: cacheStore.Store,
+      time: TimeStamp,
+    ): Promise<void> => {
+      const committed = time.add(store.commitMargin(core.calculated!.key));
       while (!core.now().after(committed)) {
         core.advance(TimeSpan.milliseconds(500));
         await sleep.sleep(TimeSpan.milliseconds(5));
@@ -780,7 +784,7 @@ describe("Plot", () => {
         const reach = range.end.sub(TimeSpan.seconds(20));
         stalled = true;
         // The block gives way to history once the commit point passes it.
-        await streamPast(core, range.end);
+        await streamPast(core, h.store, range.end);
         await expect
           .poll(() => refills.some((tr) => tr.start.equals(range.start)), POLL)
           .toBe(true);
@@ -824,7 +828,7 @@ describe("Plot", () => {
       const NOW = end.sub(TimeSpan.milliseconds(500));
 
       // Returns the drawn values whose stamps are in the trusted range.
-      const drawn = (points: cachePlot.Plot): number[] => {
+      const drawn = (points: plot.Plot): number[] => {
         const { series, time } = points.value();
         return series.series.flatMap((s, i) =>
           Array.from(s, Number).filter((_, j) => {
@@ -845,7 +849,7 @@ describe("Plot", () => {
         core.pause([key], TimeSpan.milliseconds(500));
         // An input that arrives late changes the history of the trusted samples.
         core.rewrite(key, trusted, 1000);
-        await streamPast(core, end);
+        await streamPast(core, h.store, end);
         await expect
           .poll(() => drawn(points).filter((v) => v > 500).length, POLL)
           .toBe(count);
@@ -863,7 +867,7 @@ describe("Plot", () => {
         await expect.poll(() => drawn(points).length, POLL).toBeGreaterThanOrEqual(149);
         const count = drawn(points).length;
         core.rewrite(key, trusted, 1000);
-        await streamPast(core, end);
+        await streamPast(core, h.store, end);
         await expect
           .poll(() => drawn(points).filter((v) => v > 500).length, POLL)
           .toBe(count);
@@ -893,7 +897,7 @@ describe("Plot", () => {
         await h.joined(key);
         const count = drawn(points).length;
         expect(count).toBeGreaterThanOrEqual(99);
-        await streamPast(core, end);
+        await streamPast(core, h.store, end);
         await expect
           .poll(() => drawn(points).filter((v) => v > 500).length, POLL)
           .toBe(count);
@@ -955,6 +959,28 @@ describe("Plot", () => {
       );
       expect(x.length).toBeGreaterThan(0);
       expect(y).toEqual(x);
+    });
+
+    it("should read no tiles of the samples the store drops while the view settles", async () => {
+      const core = createFast();
+      await using h = createPlot(core, { store: { liveSamples: LIVE_SAMPLES } });
+      const key = core.index.key;
+      const points = h.subscribe(key, LIVE, TILED);
+      await h.joined(key);
+      await streamOn(core, 100, PAUSE);
+      await loads(points);
+      await sleep.sleep(QUIET);
+      const reads = h.tileReads().length;
+      points.update(LIVE, { ...TILED, settling: true });
+      const kept = h.store.floor(key)?.kept;
+      await streamOn(core, 100, PAUSE);
+      expect(h.store.floor(key)?.kept?.after(kept!)).toBe(true);
+      points.value();
+      await sleep.sleep(QUIET);
+      expect(h.tileReads()).toHaveLength(reads);
+      points.update(LIVE, TILED);
+      points.value();
+      await expect.poll(() => h.tileReads().length, POLL).toBeGreaterThan(reads);
     });
 
     it("should draw the samples the store drops until their tiles land", async () => {
@@ -1496,10 +1522,10 @@ describe("Plot", () => {
     // One sample every 2 s, as the Core's metrics write them.
     const createSparse = (props: Partial<SyntheticCoreProps> = {}): SyntheticCore =>
       createCore({ rate: Rate.hz(0.5), ...props });
-    const stamps = (points: cachePlot.Plot): bigint[] =>
+    const stamps = (points: plot.Plot): bigint[] =>
       Array.from(points.value().series, (s) => s as bigint);
     // Waits until the plot draws only the samples of the numbers.
-    const draws = async (points: cachePlot.Plot, ...samples: number[]): Promise<void> =>
+    const draws = async (points: plot.Plot, ...samples: number[]): Promise<void> =>
       await expect
         .poll(() => stamps(points), POLL)
         .toEqual(samples.map((i) => at(i).valueOf()));

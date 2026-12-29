@@ -3,5 +3,5 @@ section: breaking
 topic: Python client
 ---
 
-- The `synnax.ranger.kv` module is now `synnax.ranger.metadata`. The client uses the new
-  `/range/metadata/*` routes, so it needs a Core of the same release.
+- `Range.children` is now the method `Range.retrieve_children()`, the same name as
+  `retrieveChildren()` in the TypeScript client. It reads from the Core on each call.

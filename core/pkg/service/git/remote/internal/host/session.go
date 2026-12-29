@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Package host speaks to the host of a Git repository, such as GitHub or GitLab. It
-// reads branches and downloads packs over HTTPS and SSH, and asks the host about a
-// credential. It stores nothing.
+// reads branches, fetches and pushes packs over HTTPS and SSH, and asks the host about
+// a credential. It stores nothing.
 package host
 
 import (

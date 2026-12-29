@@ -75,15 +75,38 @@ func receiveSeries(
 	}).Should(Succeed())
 }
 
+// createChannel creates ch.
+func createChannel(ctx context.Context, ch *channel.Channel) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).Create(ctx, ch)
+	})).To(Succeed())
+}
+
+// receivePayloads receives set payloads until one names name, and returns each payload
+// of that frame that names it.
+func receivePayloads(
+	responses confluence.Outlet[framer.StreamerResponse],
+	name string,
+) []map[string]any {
+	GinkgoHelper()
+	var payloads []map[string]any
+	receiveSeries(responses, func(g Gomega, s telem.Series) {
+		g.Expect(s.DecodeJSON[map[string]any]()).To(ContainElement(
+			HaveKeyWithValue("name", name),
+			&payloads,
+		))
+	})
+	return payloads
+}
+
 var _ = Describe("Signals", func() {
 	It("Should propagate a channel creation to the set channel", func(ctx SpecContext) {
 		responses := openStreamer(ctx, "sy_channel_set")
 		ch := channel.Channel{
 			Name: UniqueChannelName(), DataType: telem.Float64T,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		createChannel(ctx, &ch)
 		receiveSeries(responses, func(g Gomega, s telem.Series) {
 			g.Expect(s.DecodeJSON[channelPayload]()).To(ContainElement(
 				channelPayload{Name: ch.Name, Leaseholder: node.KeyBootstrapper},
@@ -98,17 +121,9 @@ var _ = Describe("Signals", func() {
 			ch := channel.Channel{
 				Name: UniqueChannelName(), DataType: telem.Float64T,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
-			var payloads []map[string]any
-			receiveSeries(responses, func(g Gomega, s telem.Series) {
-				g.Expect(s.DecodeJSON[map[string]any]()).To(ContainElement(
-					HaveKeyWithValue("name", ch.Name),
-					&payloads,
-				))
-			})
-			Expect(payloads).To(ConsistOf(Not(HaveKey("operations"))))
+			createChannel(ctx, &ch)
+			Expect(receivePayloads(responses, ch.Name)).
+				To(ConsistOf(Not(HaveKey("operations"))))
 		},
 	)
 
@@ -155,9 +170,7 @@ var _ = Describe("Signals", func() {
 			ch := channel.Channel{
 				Name: UniqueChannelName(), DataType: telem.Float64T,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			createChannel(ctx, &ch)
 			responses := openStreamer(ctx, "sy_channel_delete")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)

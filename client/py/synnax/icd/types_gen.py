@@ -435,12 +435,14 @@ class ReadBinding(BaseModel):
             channel exists.
         scale: Is the key of the scale that turns the reading into the value of the
             channel, if any.
+        raw: Says where the task saves the readings, if it does.
     """
 
     field: FieldKey
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     data_type: telem.DataType | None = None
     scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 class WriteBaseBinding(BaseModel):
@@ -691,8 +693,8 @@ class HTTPRequest(BaseModel):
         parameters: Are the headers, query parameters, and path parameters of the
             request.
         idempotent: Is true when the server takes a request sent twice as one, so a task
-            may send it again after the server may have acted on it. A GET, HEAD, PUT,
-            or DELETE request is idempotent whatever this value is.
+            may send it again after the server may have acted on it. A request of any
+            method but POST and PATCH is idempotent whatever this value is.
     """
 
     method: http_.Method = "GET"

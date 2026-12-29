@@ -294,6 +294,7 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
     expanded,
     onExpand: setExpanded,
     treeRef,
+    tareable: true,
   });
 
   /**
@@ -355,6 +356,7 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
         format={format}
         prefix={sourcePrefix(prefix, entries, entry.key)}
         scales={scalesOf(entries)}
+        tareable
       />
     );
   } else if (entry != null && format != null && current?.kind === "message") {

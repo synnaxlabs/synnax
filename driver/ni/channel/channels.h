@@ -10,11 +10,14 @@
 #pragma once
 
 #include <algorithm>
+#include <concepts>
+#include <format>
 #include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -28,6 +31,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/spatial/types.gen.h"
 
+#include "driver/common/input.h"
 #include "driver/ni/channel/units.h"
 #include "driver/ni/channel/verify.h"
 #include "driver/ni/daqmx/sugared.h"
@@ -1334,6 +1338,28 @@ auto visit_leaf(const F &f, const U &u) {
     );
 }
 
+/// @returns the place of a channel on the device at dev_loc, such as "Dev1/ai0" or
+/// "Dev1/port0/line1".
+template<typename U>
+std::string location(const std::string &dev_loc, const U &channel) {
+    return visit_leaf(
+        [&](const auto &cfg) {
+            using Leaf = std::decay_t<decltype(cfg)>;
+            if constexpr (requires { cfg.line; })
+                return std::format("{}/port{}/line{}", dev_loc, cfg.port, cfg.line);
+            else if constexpr (std::derived_from<Leaf, ::synnax::ni::BaseAIChannel>)
+                return std::format("{}/ai{}", dev_loc, cfg.port);
+            else if constexpr (std::derived_from<Leaf, ::synnax::ni::BaseCIChannel>)
+                return std::format("{}/ctr{}", dev_loc, cfg.port);
+            else if constexpr (std::derived_from<Leaf, ::synnax::ni::BaseAOChannel>)
+                return std::format("{}/ao{}", dev_loc, cfg.port);
+            else
+                return dev_loc + "/temperature sensor";
+        },
+        channel
+    );
+}
+
 /// @brief an input channel: the parsed wire configuration plus the runtime
 /// state the task binds before applying it to the hardware.
 struct Input {
@@ -1348,19 +1374,17 @@ struct Input {
     std::string daqmx_name;
     /// @brief the key of the Synnax channel acquired data is written to.
     synnax::channel::Key synnax_key = 0;
-    /// @brief the resolved Synnax channel, bound by the owning task.
-    synnax::channel::Channel ch;
-    /// @brief the physical device location, bound by the owning task.
+    /// @brief the physical device location, set by the owning task.
     std::string dev_loc;
     /// @brief the parsed wire configuration.
     InputUnion channel;
-    /// @brief the key of the scale that turns a reading into a value of the Synnax
-    /// channel, or nullopt when the channel holds the readings.
-    std::optional<synnax::scale::Key> scale;
+    /// @brief what the owning task does with the readings. The task sets its channel.
+    common::Input input;
 
-    void bind_remote_info(const synnax::channel::Channel &c, const std::string &loc) {
-        this->ch = c;
-        this->dev_loc = loc;
+    /// @returns the place of the channel, such as "Dev1/ai0". The task binds the device
+    /// first.
+    [[nodiscard]] std::string location() const {
+        return channel::location(this->dev_loc, this->channel);
     }
 
     [[nodiscard]] x::errors::Error
@@ -1416,6 +1440,12 @@ struct Output {
     /// @brief the inverse of scale over the range of the output, bound by the owning
     /// task.
     std::optional<x::curve::Inverse> inverse;
+
+    /// @returns the place of the channel, such as "Dev1/ao0". The task binds the device
+    /// first.
+    [[nodiscard]] std::string location() const {
+        return channel::location(this->dev_loc, this->channel);
+    }
 
     void bind_remote_info(const synnax::channel::Channel &c, const std::string &loc) {
         this->state_ch = c;
@@ -1485,10 +1515,12 @@ parse_input(x::json::Parser &cfg, const std::string &task_type) {
             out->enabled = !v.disabled;
             out->synnax_key = v.channel;
             out->dev_key = v.device;
-            if constexpr (requires { v.scale; }) out->scale = v.scale;
+            if constexpr (requires { v.scale; }) out->input.scale = v.scale;
+            if constexpr (requires { v.raw; }) out->input.raw = v.raw;
         },
         out->channel
     );
+    out->input.settings = common::reading_settings(cfg.get_json());
     return out;
 }
 

@@ -827,6 +827,8 @@ const readBindingZSchema = z.object({
    * if any.
    */
   scale: zod.nullToUndefined(scale.keyZ),
+  /** raw says where the task saves the readings, if it does. */
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type ReadBindingZSchema = typeof readBindingZSchema;
 export interface ReadBindingZ extends ReadBindingZSchema {}
@@ -963,8 +965,8 @@ const httpRequestZSchema = z.object({
   parameters: httpParameterZ.array().default(() => []),
   /**
    * idempotent is true when the server takes a request sent twice as one, so a task may
-   * send it again after the server may have acted on it. A GET, HEAD, PUT, or DELETE
-   * request is idempotent whatever this value is.
+   * send it again after the server may have acted on it. A request of any method but
+   * POST and PATCH is idempotent whatever this value is.
    */
   idempotent: z.boolean().default(false),
 });

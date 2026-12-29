@@ -21,7 +21,7 @@ import {
   bounds,
   DataType,
   deep,
-  type payload,
+  payload,
   TimeSpan,
   TimeStamp,
   unique,
@@ -264,14 +264,12 @@ const suit = (
 
 type ValueMatch = Exclude<icd.JSONMatch, { type: "present" }>;
 
-const NUMBER_TYPES: readonly string[] = ["float", "integer", "unsigned"];
-
 /** @returns rule's value as a value of field, or undefined if field cannot hold it. */
 const ruleValue = (
   rule: ValueMatch,
   field: icd.JSONField,
 ): icd.WriteValue | undefined => {
-  const numeric = NUMBER_TYPES.includes(rule.type) && NUMBER_TYPES.includes(field.type);
+  const numeric = payload.isNumber(rule.type) && payload.isNumber(field.type);
   if (!numeric && rule.type !== field.type) return undefined;
   let value: unknown = rule.value;
   if (numeric) value = field.type === "float" ? Number(rule.value) : String(rule.value);

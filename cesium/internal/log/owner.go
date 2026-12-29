@@ -26,8 +26,9 @@ import (
 )
 
 var (
-	// errFull is the error of an entry that does not fit in the log file. Only deletes
-	// and Restarts use the delete reserve at the end of the file.
+	// errFull is the error of an entry that does not fit in the log file. Only deletes,
+	// Seals of AddDeleteSeal, and Restarts use the delete reserve at the end of the
+	// file.
 	errFull = errors.New("log file is full")
 	// ErrClosed is the error of an entry appended after Run starts to stop.
 	ErrClosed = errors.New("log is closed")
@@ -131,7 +132,8 @@ type Config struct {
 	// [REQUIRED]
 	Prepare func(next uint64)
 	// PrepareRetry is the least time after the file of the next log fails, in its
-	// Prepare or at its header, until the log asks for it again, as Prepared says.
+	// Prepare, at its open, or at its header, until the log asks for it again, as
+	// Prepared says.
 	//
 	// [OPTIONAL] Default: 1 second
 	PrepareRetry time.Duration
@@ -161,10 +163,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	PrevCRC uint32
-	// DeleteReserve is the space at the end of the log file that only deletes and
-	// Restarts may use, a whole number of blocks from MinDeleteReserve to
-	// MaxDeleteReserve. Start and Resume refuse a log file smaller than MinFileSizeAt
-	// of it, so a live log smaller than that does not resume at a larger reserve.
+	// DeleteReserve is the space at the end of the log file that only deletes, the
+	// Seals of Entry.AddDeleteSeal, and Restarts may use, a whole number of blocks from
+	// MinDeleteReserve to MaxDeleteReserve. Start and Resume refuse a log file smaller
+	// than MinFileSizeAt of it, so a live log smaller than that does not resume at a
+	// larger reserve.
 	//
 	// [OPTIONAL] Default: DeleteReserve
 	DeleteReserve int64
@@ -267,7 +270,11 @@ func Start(cfg Config) (*Log, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = l.open(cfg.Generation); err != nil {
+	file, size, err := l.openFile(cfg.Generation)
+	if err != nil {
+		return nil, err
+	}
+	if err = l.begin(file, size, cfg.Generation); err != nil {
 		return nil, err
 	}
 	return l, nil
@@ -342,14 +349,10 @@ func (l *Log) openFile(generation uint64) (xfs.File, int64, error) {
 	return file, size, nil
 }
 
-// open opens the prepared file of the log of generation, writes and syncs both copies
-// of its header, and makes it the file that frames go to. A failed sync of the header
-// returns an error that wraps ErrSyncFailed.
-func (l *Log) open(generation uint64) error {
-	file, size, err := l.openFile(generation)
-	if err != nil {
-		return err
-	}
+// begin writes and syncs both copies of the header of the log of generation to file, of
+// size bytes, and makes it the file that frames go to. On an error, it closes file. A
+// failed sync of the header returns an error that wraps ErrSyncFailed.
+func (l *Log) begin(file xfs.File, size int64, generation uint64) error {
 	h := Header{
 		DB:         l.cfg.DB,
 		Generation: generation,
@@ -357,7 +360,8 @@ func (l *Log) open(generation uint64) error {
 		Size:       uint64(size),
 		PrevCRC:    l.tail.prevCRC,
 	}
-	if err = WriteHeader(file, h); err == nil {
+	err := WriteHeader(file, h)
+	if err == nil {
 		if err = file.Sync(); err != nil {
 			err = errors.Join(ErrSyncFailed, err)
 		}
@@ -383,11 +387,11 @@ func (a Ack) Wait() (uint64, error) {
 }
 
 // Append queues a copy of the bytes of e and its records, and returns at once. Entries
-// reach the log in the order of their Append calls. An entry of deletes and Restarts
-// alone may use the delete reserve at the end of the file. After a failed sync, every
-// entry fails with that error until a restart. After a refused entry that holds a
-// Commit, the caller must take back the segments of that Commit before it appends
-// another Commit of them.
+// reach the log in the order of their Append calls. An entry of only deletes, Seals of
+// AddDeleteSeal, and Restarts may use the delete reserve at the end of the file. After
+// a failed sync, every entry fails with that error until a restart. After a refused
+// entry that holds a Commit, the caller must take back the segments of that Commit
+// before it appends another Commit of them.
 func (l *Log) Append(e *Entry) Ack {
 	a := Ack{done: make(chan result, 1)}
 	l.mu.Lock()
@@ -705,7 +709,7 @@ func (l *Log) writeFrame(start int64) error {
 // block of the log.
 func (l *Log) mark(clean bool) {
 	l.frame = Frame{Sequence: l.tail.seq, PrevCRC: l.tail.prevCRC, Clean: clean}
-	start := (l.tail.lastEnd + BlockSize - 1) &^ (BlockSize - 1)
+	start := NextBlock(l.tail.lastEnd)
 	if start+int64(l.frame.Size()) > l.size {
 		return
 	}

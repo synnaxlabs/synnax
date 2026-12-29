@@ -212,6 +212,23 @@ func BenchmarkReadOneClock(b *testing.B) {
 	}
 }
 
+// BenchmarkReadAuto reads every sample of the data channels of one clock in chunks of
+// an automatic span.
+func BenchmarkReadAuto(b *testing.B) {
+	const n = 200_000
+	for _, count := range []int{1, 10, 500} {
+		b.Run(fmt.Sprintf("keys=%d", count), func(b *testing.B) {
+			db := openBenchDB(b, true)
+			keys := benchRange(1, 1+count)
+			storeMillis(b, db, keys, n, 0)
+			b.ReportAllocs()
+			for b.Loop() {
+				readAll(b, db, keys[1:], n*count)
+			}
+		})
+	}
+}
+
 // BenchmarkReadWindow reads samples samples of a data channel of stamps samples from a
 // random stamp, which looks the stamp up in its clock. The block cache holds a clock of
 // 1M stamps. A clock of 10M stamps passes its budget, since it holds 80 MB.

@@ -63,6 +63,7 @@ var _ = Describe("Codec", func() {
 				Range:           1.5,
 				NegChan:         new(uint16(3)),
 				Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Raw:             new(scale.RawReadings{Channel: channel.Key(6)}),
 			}}),
 			Entry("digital variant", v4.ReadChannel{Variant: v4.DigitalReadChannel{BaseReadChannel: fullyPopulatedBaseReadChannel}}),
 			Entry("thermocouple variant", v4.ReadChannel{Variant: v4.ThermocoupleReadChannel{
@@ -74,6 +75,7 @@ var _ = Describe("Codec", func() {
 				CJCOffset:        5.5,
 				Units:            v4.TemperatureUnits("C"),
 				Scale:            new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Raw:              new(scale.RawReadings{Channel: channel.Key(10)}),
 			}}),
 		)
 	})
@@ -101,10 +103,11 @@ var _ = Describe("Codec", func() {
 						Range:           8.5,
 						NegChan:         new(uint16(10)),
 						Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+						Raw:             new(scale.RawReadings{Channel: channel.Key(13)}),
 					}},
 				},
-				DeviceScanBacklogWarnOnCount: new(uint32(12)),
-				LjmScanBacklogWarnOnCount:    new(uint32(13)),
+				DeviceScanBacklogWarnOnCount: new(uint32(14)),
+				LjmScanBacklogWarnOnCount:    new(uint32(15)),
 			}),
 			Entry("zero values", v4.ReadConfig{
 				Key:                          uuid.Nil(),
@@ -206,6 +209,7 @@ func BenchmarkEncodeDecodeReadChannel(b *testing.B) {
 		Range:           1.5,
 		NegChan:         new(uint16(3)),
 		Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+		Raw:             new(scale.RawReadings{Channel: channel.Key(6)}),
 	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -236,10 +240,11 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 				Range:           8.5,
 				NegChan:         new(uint16(10)),
 				Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+				Raw:             new(scale.RawReadings{Channel: channel.Key(13)}),
 			}},
 		},
-		DeviceScanBacklogWarnOnCount: new(uint32(12)),
-		LjmScanBacklogWarnOnCount:    new(uint32(13)),
+		DeviceScanBacklogWarnOnCount: new(uint32(14)),
+		LjmScanBacklogWarnOnCount:    new(uint32(15)),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -312,6 +317,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			Range:           1.5,
 			NegChan:         new(uint16(3)),
 			Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+			Raw:             new(scale.RawReadings{Channel: channel.Key(6)}),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -337,6 +343,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			CJCOffset:        5.5,
 			Units:            v4.TemperatureUnits("C"),
 			Scale:            new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			Raw:              new(scale.RawReadings{Channel: channel.Key(10)}),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -381,10 +388,11 @@ func FuzzDecodeReadConfig(f *testing.F) {
 					Range:           8.5,
 					NegChan:         new(uint16(10)),
 					Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+					Raw:             new(scale.RawReadings{Channel: channel.Key(13)}),
 				}},
 			},
-			DeviceScanBacklogWarnOnCount: new(uint32(12)),
-			LjmScanBacklogWarnOnCount:    new(uint32(13)),
+			DeviceScanBacklogWarnOnCount: new(uint32(14)),
+			LjmScanBacklogWarnOnCount:    new(uint32(15)),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

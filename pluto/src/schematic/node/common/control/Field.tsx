@@ -33,12 +33,14 @@ export interface Readback {
   stale: boolean;
   /** received is true once a sample of the state channel has arrived. */
   received: boolean;
+  /** unmatched is true when the symbol has no name for the value it reads back. */
+  unmatched?: boolean;
   offNominal?: boolean;
 }
 
 export interface UseFieldReturn extends Pick<
   FieldProps,
-  "channels" | "deleted" | "stale"
+  "channels" | "deleted" | "stale" | "missing" | "unmatched"
 > {
   /** guard returns a send function that takes no command while another has control. */
   guard: ReturnType<typeof usePart>["guard"];
@@ -56,7 +58,7 @@ export const useField = (
     name,
     config: { commandChannel, stateChannel, disabled },
   }: Pick<NodeProps<FieldConfig>, "nodeKey" | "name" | "config">,
-  { stale, received, offNominal }: Readback,
+  { stale, received, unmatched = false, offNominal }: Readback,
 ): UseFieldReturn => {
   const deleted = Channel.useAnyDeleted([stateChannel, commandChannel]);
   const channels = disabled ? [] : [commandChannel];
@@ -65,9 +67,20 @@ export const useField = (
     control: primitive.isNonZero(commandChannel) && !disabled,
     reading: primitive.isNonZero(stateChannel),
     offNominal,
-    lost: lost || Lens.isLost({ channel: stateChannel, stale, received, deleted }),
+    lost:
+      lost ||
+      unmatched ||
+      Lens.isLost({ channel: stateChannel, stale, received, deleted }),
   });
-  return { channels, deleted, stale, guard, disabled: disabled || deleted };
+  return {
+    channels,
+    deleted,
+    stale,
+    missing: !received && !deleted,
+    unmatched: unmatched && !deleted,
+    guard,
+    disabled: disabled || deleted,
+  };
 };
 
 export interface FieldProps
@@ -77,7 +90,12 @@ export interface FieldProps
       "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected" | "config"
     >,
     Pick<Shell.ShellProps, "children">,
-    Required<Pick<Shell.ShellProps, "deleted" | "stale">> {
+    Required<Pick<Shell.ShellProps, "deleted">>,
+    Pick<Readback, "stale"> {
+  /** Whether the state channel has sent nothing yet. */
+  missing: boolean;
+  /** Whether the symbol has no name for the value of the state channel. */
+  unmatched: boolean;
   /** channels are the channels that the symbol sends commands to. */
   channels: channel.Key[];
 }
@@ -86,11 +104,17 @@ export interface FieldProps
  * Field is the shell of a symbol that sends commands and reads back a value, with its
  * control state. A drag changes the inline size of the symbol.
  */
-export const Field = ({ channels, ...rest }: FieldProps): ReactElement => {
+export const Field = ({
+  channels,
+  stale,
+  missing,
+  unmatched,
+  ...rest
+}: FieldProps): ReactElement => {
   const {
     nodeKey,
     onConfigChange,
-    config: { control, inlineSize },
+    config: { control, inlineSize, stateChannel },
     deleted,
   } = rest;
   const resize = Grid.useInlineResize(inlineSize, (inlineSize) =>
@@ -100,6 +124,9 @@ export const Field = ({ channels, ...rest }: FieldProps): ReactElement => {
     <Shell.Shell
       {...rest}
       grid={{ allowRotate: false, ...resize }}
+      stale={stale ? [stateChannel] : []}
+      missing={missing ? [stateChannel] : []}
+      unmatched={unmatched ? [stateChannel] : []}
       leading={
         <State
           nodeKey={nodeKey}

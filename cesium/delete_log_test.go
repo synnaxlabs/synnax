@@ -1179,7 +1179,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		write(ctx, 10, 11, 12)
 		Expect(db.DeleteTimeRange(ctx, keys, nil, span(10, 13))).To(Succeed())
 		// The switch to log 2 seals every open segment that no writer holds.
-		switchLog(ctx, db, fs, GenerateChannelKey(), minLogFileSize)
+		switchLog(ctx, db, fs, GenerateChannelKey())
 		// The close of a writer takes the segments that left the state, and each is
 		// unlinked once the log covers the record that took it out.
 		write(ctx, 20, 21)

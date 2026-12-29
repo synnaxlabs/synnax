@@ -513,8 +513,7 @@ TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
 /// one.
 TEST_F(ModbusWriteTest, testRetriesAfterDroppedConnection) {
     this->setup_task_config();
-    testutil::SlaveConfig slave_cfg;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     x::json::json task_cfg = write_config(
@@ -622,8 +621,7 @@ TEST_F(ModbusWriteTest, testValueWiderThanMaxWriteRegistersRejected) {
 /// @brief it should split coil and register writes at the write limits of the server.
 TEST_F(ModbusWriteTest, testSplitsWritesAtServerLimits) {
     this->setup_task_config();
-    testutil::SlaveConfig slave_cfg;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
@@ -664,8 +662,7 @@ TEST_F(ModbusWriteTest, testSplitsWritesAtServerLimits) {
 TEST_F(ModbusWriteTest, testSingleWritesAcceptValueWiderThanMaxWriteRegisters) {
     this->reg_ch.data_type = x::telem::FLOAT32_T;
     this->setup_task_config();
-    testutil::SlaveConfig slave_cfg;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
@@ -776,8 +773,7 @@ TEST_F(ModbusWriteTest, testRegisterBitWrite) {
 /// a register bit share to each of them, as the data type of each.
 TEST_F(ModbusWriteTest, testSharedCommandChannel) {
     this->setup_task_config();
-    testutil::SlaveConfig slave_cfg;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     x::json::json task_cfg = write_config(
@@ -806,8 +802,7 @@ TEST_F(ModbusWriteTest, testSharedCommandChannel) {
 /// command as its own data type.
 TEST_F(ModbusWriteTest, testSharedCommandChannelRegisterTypes) {
     this->setup_task_config();
-    testutil::SlaveConfig slave_cfg;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     const auto cmd_ch = create_virtual_channel(
