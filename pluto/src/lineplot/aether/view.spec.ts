@@ -644,6 +644,17 @@ describe("the view of a live plot", () => {
       expectShown([(x.lower - START) / S, (x.upper - START) / S], [20, 40]);
     });
 
+    it("should give the position of a view that stays on a linear axis", () => {
+      const p = mount({ x1: [growing(100)] }, { type: "linear" });
+      const stays = view(0.2, 0.4);
+      p.set({ viewport: stays });
+      p.move(growing(200));
+      const persisted = p.plot.getPersistedView(stays);
+      if (persisted.variant !== "position") throw new Error("expected a position");
+      expect(persisted.x.lower).toBeCloseTo(0.1);
+      expect(persisted.x.upper).toBeCloseTo(0.2);
+    });
+
     it("should give the position of a plot with no live window", () => {
       const p = mount({ x1: [{ lower: 0, upper: 100 }] });
       p.set({ viewport: view(0.2, 0.4) });

@@ -188,11 +188,13 @@ describe("LinePlot view", () => {
   });
 
   it("should store the position of a view that follows", async () => {
-    const { stored, zoomIn } = await render({ getPersistedView: () => POSITION });
+    const { stored, zoomIn } = await render({});
     zoomIn();
-    await waitFor(() =>
-      expect(stored()).toEqual([{ renderTrigger: 0, view: POSITION }]),
-    );
+    await waitFor(() => expect(stored()).toHaveLength(1));
+    const view = stored()[0]?.view;
+    if (view?.variant !== "position") throw new Error("expected a position");
+    expect(bounds.span(view.x)).toBeLessThan(1);
+    expect(bounds.span(view.y)).toBeLessThan(1);
   });
 
   it("should drop the times of a zoom in a pause when the pause ends", async () => {
