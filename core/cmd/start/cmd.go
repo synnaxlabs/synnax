@@ -302,7 +302,7 @@ func GetCoreConfigFromViper(
 			telem.Size(viper.GetInt64(FlagDiskReserve)) * telem.Megabyte,
 		)
 	}
-	// A Core installed before the flag existed has no value for it.
+	// The config file of a service has no line for the default.
 	if viper.IsSet(FlagBackgroundDiskRate) {
 		cfg.backgroundDiskRate = new(
 			telem.Size(viper.GetInt64(FlagBackgroundDiskRate)) * telem.Megabyte,
