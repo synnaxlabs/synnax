@@ -18,6 +18,7 @@ import { deep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
+  cleanup,
   fireEvent,
   getConfig,
   screen,
@@ -1084,6 +1085,20 @@ describe("wrapForm", () => {
         },
       );
     });
+  });
+
+  it("should log no failed read of the channel slots once the form closes", async () => {
+    const client = createTestClient();
+    const { key: taskKey } = await createTask(client);
+    const answer = Promise.withResolvers<task.ChannelSlot[]>();
+    const read = vi.spyOn(client.tasks, "retrieveChannelSlots");
+    onTestFinished(() => read.mockRestore());
+    read.mockReturnValue(answer.promise);
+    await renderTaskFormTab(createRenderer({ onConfigure: null }), { client, taskKey });
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    cleanup();
+    answer.reject(new Error("The client closed"));
+    await expect(answer.promise).rejects.toThrow("The client closed");
   });
 
   describe("deploy failure", () => {
