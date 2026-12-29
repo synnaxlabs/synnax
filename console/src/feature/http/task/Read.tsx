@@ -30,7 +30,6 @@ import {
   type Dispatch,
   type FC,
   type PropsWithChildren,
-  type ReactElement,
   type ReactNode,
   type RefObject,
   type SetStateAction,
@@ -42,12 +41,7 @@ import { Server } from "@/feature/http/server";
 import { type Additions, type Source, useAddData } from "@/feature/http/task/AddData";
 import { DEFAULT_READ_NAME } from "@/feature/http/task/create";
 import { EndpointItem, EndpointLabel } from "@/feature/http/task/EndpointLabel";
-import {
-  createRequest,
-  heldOf,
-  httpOf,
-  replyName,
-} from "@/feature/http/task/request";
+import { createRequest, heldOf, httpOf, replyName } from "@/feature/http/task/request";
 import { RequestFields } from "@/feature/http/task/RequestFields";
 import {
   deployReadConfigZ,
@@ -289,9 +283,7 @@ const EndpointDetails: FC<EndpointDetailsProps> = ({
           actions={
             !isPreview && (
               <>
-                {encoding != null && (
-                  <ICD.AddField onClick={onAddField} />
-                )}
+                {encoding != null && <ICD.AddField onClick={onAddField} />}
                 {icdKey != null && request == null && (
                   <Button.Button variant="text" size="small" onClick={onAddRequest}>
                     <Icon.Add />
@@ -593,10 +585,10 @@ const Endpoints: FC<EndpointsProps> = ({
             : ICD.fieldsToBind(added, time);
         ctx.set(
           path,
-          toBind.reduce<icd.ReadMessage>(
-            (r, f) => ICD.withRead(r, f.key, true),
-            { ...prior, time },
-          ),
+          toBind.reduce<icd.ReadMessage>((r, f) => ICD.withRead(r, f.key, true), {
+            ...prior,
+            time,
+          }),
         );
         tree.expand(key);
       }
@@ -718,14 +710,14 @@ const Content = ({ device }: { device: http.server.Server }) => {
   const made = useRef(new Set<string>());
   const reading = endpoints.filter(readsICD);
   const body = (
-      <Endpoints
-        device={device}
-        selected={selected}
-        onSelect={setSelected}
-        expanded={expanded}
-        onExpand={setExpanded}
-        made={made}
-      />
+    <Endpoints
+      device={device}
+      selected={selected}
+      onSelect={setSelected}
+      expanded={expanded}
+      onExpand={setExpanded}
+      made={made}
+    />
   );
   return (
     <ICD.WithFormats icdKeys={reading.map((ep) => ep.icd)}>{body}</ICD.WithFormats>

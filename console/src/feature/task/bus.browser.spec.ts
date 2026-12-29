@@ -23,7 +23,6 @@ import { createSocket } from "@/feature/udp/testutil";
 import { WebSocket } from "@/feature/websocket";
 import { createServer as createWebSocketServer } from "@/feature/websocket/testutil";
 import type { Bus } from "@/platform/bus";
-import { ICD } from "@/platform/icd";
 import {
   createEntry,
   createICDReaderClient,

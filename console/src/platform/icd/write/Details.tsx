@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, icd } from "@synnaxlabs/client";
+import type { icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -16,7 +16,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { ICD } from "@synnaxlabs/pluto";
-import { DataType, deep, type payload, primitive } from "@synnaxlabs/x";
+import { DataType, deep, type payload } from "@synnaxlabs/x";
 import { type FC, type ReactElement, type ReactNode, useState } from "react";
 
 import { CSS } from "@/platform/css";

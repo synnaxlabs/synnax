@@ -21,12 +21,9 @@ import * as z from "zod";
 import { ICD } from "@/platform/icd";
 import {
   createEntry,
-  createModeEntry,
-  createModeField,
   expectRefused,
   pickMessage,
   pickNewMessage,
-  setField,
   typeText,
 } from "@/platform/icd/testutil";
 import { createScale, pickScale } from "@/platform/scale/testutil";

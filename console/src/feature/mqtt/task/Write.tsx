@@ -165,7 +165,7 @@ const PlainTargetPane = ({
   const message = ICD.useMessage(target.icd, target.message.message);
   const pick = ICD.Write.usePick();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    pick(icdKey, picked, (sent) =>
+    pick(target, icdKey, picked, (sent) =>
       set(path, { ...target, icd: icdKey, message: sent }),
     );
   // A message that this form created and no other target sends follows its topic while
@@ -224,12 +224,7 @@ interface TargetPaneProps
     PaneProps<WriteTarget>,
     Pick<PlainTargetPaneProps, "onAddField" | "created"> {}
 
-const TargetPane: FC<TargetPaneProps> = ({
-  path,
-  deviceName,
-  onAddField,
-  created,
-}) => {
+const TargetPane: FC<TargetPaneProps> = ({ path, deviceName, onAddField, created }) => {
   const type = PForm.useFieldValue(path.type);
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>

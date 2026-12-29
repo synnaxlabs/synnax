@@ -146,7 +146,7 @@ const MessageDetails = ({ epKey, onAddField }: DetailsProps) => {
   const pick = ICD.Write.usePick();
   const giveRequest = useGiveRequest();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    pick(icdKey, picked, (sent) => {
+    pick(ep, icdKey, picked, (sent) => {
       set(path, { ...ep, icd: icdKey, message: sent });
       giveRequest(icdKey, picked);
     });
@@ -177,7 +177,7 @@ const MessagePick = ({ epKey }: { epKey: string }) => {
   const pick = ICD.Write.usePick();
   const giveRequest = useGiveRequest();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    pick(icdKey, picked, (sent) => {
+    pick(ep, icdKey, picked, (sent) => {
       set(path, { ...ep, icd: icdKey, message: sent });
       giveRequest(icdKey, picked);
     });

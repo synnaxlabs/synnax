@@ -20,12 +20,13 @@ import {
   type EditParams,
   formatOf,
   type Formats,
+  heldMessage,
   type Inserter,
   useFormats,
 } from "@/platform/icd/Formats";
 import { createMessage } from "@/platform/icd/inferred";
 import { rawBounds } from "@/platform/icd/range";
-import { type Field, jsonFields, writeFields } from "@/platform/icd/read";
+import { type Field, jsonFields, moveBindings, writeFields } from "@/platform/icd/read";
 import { Reuse } from "@/platform/icd/reuse";
 import { addHomeMessages, type AddHomeMessagesResult } from "@/platform/icd/sources";
 
@@ -287,10 +288,7 @@ export const channelField = (
  * the field of channelField does, because the Core refuses a message that binds no
  * channels.
  */
-const suit = (
-  bindings: icd.WriteBinding[],
-  message: icd.Message,
-): icd.WriteMessage => {
+const suit = (bindings: icd.WriteBinding[], message: icd.Message): icd.WriteMessage => {
   const fields = writeFields(message);
   const keys = new Set(fields.map(({ key }) => key));
   const kept = bindings.filter(({ field }) => keys.has(field));
@@ -487,10 +485,41 @@ export const reuse = async ({
 };
 
 /**
+ * @returns write, a new write of next, with the command channels that before, a write of
+ * prior, has for the fields at the same pointers.
+ */
+export const keepChannels = (
+  write: icd.WriteMessage,
+  next: icd.Message,
+  before: icd.WriteMessage,
+  prior: icd.Message,
+): icd.WriteMessage => {
+  const kept = moveBindings(
+    [...before.bindings, ...before.disabledBindings],
+    prior,
+    next,
+  ).filter(({ type }) => type === "channel");
+  return {
+    ...write,
+    bindings: write.bindings.map((b) =>
+      b.type === "channel" ? (kept.find(({ field }) => field === b.field) ?? b) : b,
+    ),
+  };
+};
+
+/** What sends a message, before a pick changes its format. */
+interface Sender {
+  icd?: icd.Key;
+  message?: icd.WriteMessage;
+}
+
+/**
  * @returns a function that sends the message of a format pick, as send does, then
- * calls onSent with its write. A failure shows an error status.
+ * calls onSent with its write. The write keeps the command channels of from for the
+ * fields at the same pointers. A failure shows an error status.
  */
 export const usePick = (): ((
+  from: Sender,
   key: icd.Key,
   message: icd.Message,
   onSent: (write: icd.WriteMessage) => void,
@@ -498,10 +527,19 @@ export const usePick = (): ((
   const client = PSynnax.use();
   const formats = useFormats();
   const handleError = Status.useErrorHandler();
-  return (key, message, onSent) =>
+  return (from, key, message, onSent) =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
-      onSent(await send({ client, formats, icd: key, message }));
+      const prior =
+        from.icd == null || from.message == null
+          ? undefined
+          : heldMessage(formats, from.icd, from.message.message);
+      const write = await send({ client, formats, icd: key, message });
+      onSent(
+        prior == null || from.message == null
+          ? write
+          : keepChannels(write, message, from.message, prior),
+      );
     }, "Failed to pick message format");
 };
 

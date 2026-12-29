@@ -9,7 +9,7 @@
 
 import { icd, type scale, type Synnax } from "@synnaxlabs/client";
 import { ICD } from "@synnaxlabs/pluto";
-import { array, DataType, type deep, map, type record, unique } from "@synnaxlabs/x";
+import { array, DataType, type deep, map, payload, unique } from "@synnaxlabs/x";
 
 import { converts } from "@/platform/icd/dataType";
 import { Task } from "@/platform/task";
@@ -178,7 +178,10 @@ export const withRead = (
   const from = on ? disabledBindings : bindings;
   const to = on ? bindings : disabledBindings;
   const rest = from.filter((b) => !isField(b));
-  const moved = [...to.filter((b) => !isField(b)), from.find(isField) ?? icd.readBindingZ.parse({ field })];
+  const moved = [
+    ...to.filter((b) => !isField(b)),
+    from.find(isField) ?? icd.readBindingZ.parse({ field }),
+  ];
   return on
     ? { ...read, bindings: moved, disabledBindings: rest }
     : { ...read, bindings: rest, disabledBindings: moved };
@@ -194,6 +197,28 @@ export const withoutField = (
   bindings: bindings.filter((b) => b.field !== field),
   disabledBindings: disabledBindings.filter((b) => b.field !== field),
 });
+
+/**
+ * @returns bindings of the fields of prior, each moved to the field of next at the same
+ * pointer. A binding goes when next has no such field, or one of another kind, such as
+ * a string in place of a number.
+ */
+export const moveBindings = <B extends { field: icd.FieldKey }>(
+  bindings: B[],
+  prior: icd.Message,
+  next: icd.Message,
+): B[] => {
+  const from = jsonFields(prior);
+  const to = jsonFields(next);
+  return bindings.flatMap((b) => {
+    const was = from.find(({ key }) => key === b.field);
+    const is = to.find(({ pointer }) => pointer === was?.pointer);
+    if (was == null || is == null) return [];
+    const fits =
+      is.type === was.type || (payload.isNumber(is.type) && payload.isNumber(was.type));
+    return fits ? [{ ...b, field: is.key }] : [];
+  });
+};
 
 /** @returns read with each field that it reads or switched off on a new channel. */
 export const unbindMessage = (read: icd.ReadMessage): icd.ReadMessage => ({

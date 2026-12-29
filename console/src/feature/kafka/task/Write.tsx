@@ -110,18 +110,14 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
   const message = ICD.useMessage(target.icd, target.message.message);
   const pick = ICD.Write.usePick();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    pick(icdKey, picked, (sent) =>
+    pick(target, icdKey, picked, (sent) =>
       set(path, { ...target, icd: icdKey, message: sent }),
     );
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
         <PForm.Section title="Produce">
-          <PForm.TextField
-            path={path.topic}
-            label="Topic"
-            padHelpText={false}
-          />
+          <PForm.TextField path={path.topic} label="Topic" padHelpText={false} />
           <PForm.TextField
             path={path.recordKey}
             label="Record key"

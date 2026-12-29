@@ -42,6 +42,7 @@ import {
   type ReadSource,
   type TreeField,
   treeFieldOf,
+  moveBindings,
   unbindMessage,
   withoutField,
   withRead,
@@ -414,6 +415,12 @@ export const use = <
     const source = ctx.get(path).value;
     const [prior] = source.messages;
     if (source.icd === icdKey && prior.message === message.key) return;
+    const was = heldMessage(formats, source.icd, prior.message);
+    // Each field that reads takes the binding of the field that was at its pointer.
+    const disabledBindings =
+      was == null
+        ? []
+        : moveBindings([...prior.bindings, ...prior.disabledBindings], was, message);
     const fields = message.payload.fields;
     const readable = fields.filter(isReadable);
     const timestamps = fields.filter((f) => "type" in f && f.type === "timestamp");
@@ -433,7 +440,7 @@ export const use = <
     ctx.batch(() => {
       ctx.set(path.icd, icdKey);
       ctx.set(path.messages, [
-        { message: message.key, bindings: [], disabledBindings: [] },
+        { message: message.key, bindings: [], disabledBindings },
       ]);
       for (const field of readable) read(sourceKey, 0, treeFieldOf(field), true);
       if (time != null)
@@ -700,9 +707,7 @@ export const use = <
         keys={keys}
         onRemove={onRemove}
         deleteMenuItem={deleteMenuItem}
-        onEnable={
-          off.length > 0 ? () => setEnabled(switchable, true) : undefined
-        }
+        onEnable={off.length > 0 ? () => setEnabled(switchable, true) : undefined}
         onDisable={
           switchable.some(isEnabled) ? () => setEnabled(switchable, false) : undefined
         }

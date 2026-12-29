@@ -131,7 +131,7 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
       ),
     });
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    pick(icdKey, picked, (sent) => {
+    pick(get(path).value, icdKey, picked, (sent) => {
       const current = get(path).value;
       if (current.message.message !== sent.message) leave(current);
       const period = cycleNanos(picked);
