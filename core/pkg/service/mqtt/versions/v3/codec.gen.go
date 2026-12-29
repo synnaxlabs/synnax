@@ -305,6 +305,14 @@ func (re ReadEntry) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
+		if v.Raw != nil {
+			w.Bool(true)
+			if err := v.Raw.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
 	default:
 		return errors.Newf("ReadEntry: nil or unknown variant %T", re.Variant)
 	}
@@ -403,6 +411,19 @@ func (re *ReadEntry) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 				v.Scale = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.RawReadings
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.Raw = &hv
 			}
 		}
 		re.Variant = v

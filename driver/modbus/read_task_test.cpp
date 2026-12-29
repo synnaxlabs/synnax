@@ -22,6 +22,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/testutil.h"
 #include "driver/modbus/device/device.h"
 #include "driver/modbus/modbus.h"
 #include "driver/modbus/read_task.h"
@@ -589,8 +590,9 @@ TEST_F(ModbusReadTest, testHoldingRegisterRead) {
     ASSERT_EQ(fr.at<uint16_t>(data_channel.key, 0), 12345);
 }
 
-/// @brief it should write the value of each scaled register in the type of its channel.
-/// An integer channel gets the value without its fraction, as the task warns.
+/// @brief it should write the value of each scaled register in the type of its channel,
+/// and save the register itself. An integer channel gets the value without its
+/// fraction, as the task warns.
 TEST_F(ModbusReadTest, testScalesRegisters) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.holding_registers[0] = 25;
@@ -612,6 +614,11 @@ TEST_F(ModbusReadTest, testScalesRegisters) {
         j["scale"] = scale.key.to_string();
         cfg["channels"].push_back(j);
     }
+    std::vector<synnax::channel::Channel> raw;
+    for (auto &ch: cfg["channels"]) {
+        raw.push_back(create_virtual_channel(*this->client, x::telem::FLOAT64_T));
+        ch["raw"] = {{"channel", raw.back().key}};
+    }
 
     auto read_task = ASSERT_NIL_P(
         this->create_read_task("scales", cfg, this->mock_factory)
@@ -622,6 +629,8 @@ TEST_F(ModbusReadTest, testScalesRegisters) {
     const auto &fr = this->mock_factory->writes->at(0);
     EXPECT_FLOAT_EQ(fr.at<float>(real.key, 0), 102.5F);
     EXPECT_EQ(fr.at<std::int16_t>(whole.key, 0), 102);
+    for (const auto &ch: raw)
+        EXPECT_EQ(fr.at<double>(ch.key, 0), 25);
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         this->ctx->snapshot().back().message,
         "Scaled values lose their fraction",
@@ -629,6 +638,45 @@ TEST_F(ModbusReadTest, testScalesRegisters) {
         std::chrono::milliseconds(5)
     );
     read_task->stop("stop_cmd", true);
+}
+
+/// @brief it should end the tare of a channel when a setting that changes its readings
+/// changes, and keep it for a new name.
+TEST_F(ModbusReadTest, testTareEndsWithTheSettings) {
+    const auto ch = create_virtual_channel(*this->client, x::telem::FLOAT64_T);
+    const auto other = ASSERT_NIL_P(
+        testutil::create_server(
+            *this->client,
+            this->rack.key,
+            device::ConnectionConfig{"127.0.0.1", 1502, false, true}
+        )
+    );
+    auto config = this->create_base_config();
+    config["channels"].push_back(create_channel_config("holding_register", ch, 0));
+    const auto input_of = [&](const x::json::json &j) {
+        x::json::Parser parser(j);
+        const ReadTaskConfig cfg(this->client, parser);
+        EXPECT_NIL(parser.error());
+        return cfg.inputs.at(0);
+    };
+    common::expect_tare_ends(
+        config,
+        input_of,
+        {
+            {"/channels/0/address", 1},
+            {"/channels/0/type", "input_register"},
+            {"/channels/0/data_type", "int64"},
+            {"/channels/0/words_swapped", true},
+            {"/device", other.key.to_string()},
+        },
+        {{"/channels/0/key", "other"},
+         {"/channels/0/name", "PT-1"},
+         {"/sample_rate", 50}}
+    );
+    // The word order of the server applies to a channel that sets none.
+    EXPECT_EQ(input_of(config).settings.at("swap_words"), false);
+    config["device"] = other.key.to_string();
+    EXPECT_EQ(input_of(config).settings.at("swap_words"), true);
 }
 
 /// @brief it should refuse a channel whose scale the Core does not hold.

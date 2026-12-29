@@ -371,7 +371,7 @@ Resistance struct {
     @go marshal
 }
 
-BaseAIChannel struct extends Scaled {
+BaseAIChannel struct extends ScaledInput {
     key      string = create {
         @doc value "uniquely identifies the channel within the task."
         @key
@@ -383,7 +383,7 @@ BaseAIChannel struct extends Scaled {
         @doc value "is true when the channel is excluded from acquisition."
     }
     channel  channel.Key = 0 {
-        @doc value     "is the Synnax channel that raw samples are written to."
+        @doc value     "is the Synnax channel that samples are written to."
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
@@ -804,7 +804,7 @@ ZIndex struct {
     @go marshal
 }
 
-BaseCIChannel struct extends Scaled {
+BaseCIChannel struct extends ScaledInput {
     key      string = create {
         @doc value "uniquely identifies the channel within the task."
         @key
@@ -816,7 +816,7 @@ BaseCIChannel struct extends Scaled {
         @doc value "is true when the channel is excluded from acquisition."
     }
     channel  channel.Key = 0 {
-        @doc value     "is the Synnax channel that raw samples are written to."
+        @doc value     "is the Synnax channel that samples are written to."
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
@@ -1146,7 +1146,7 @@ DIChannel struct {
         @doc value "is true when the channel is excluded from acquisition."
     }
     channel  channel.Key = 0 {
-        @doc value     "is the Synnax channel that raw samples are written to."
+        @doc value     "is the Synnax channel that samples are written to."
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
@@ -1391,4 +1391,15 @@ Scaled struct {
     @go marshal
     @py hand
     @py include "client/py/synnax/ni/scaled"
+    @ts hand
+    @ts include "client/ts/src/ni/scaled"
+}
+
+ScaledInput struct extends Scaled {
+    raw scale.RawReadings? {
+        @doc value "says where the task saves the readings, if it does."
+    }
+
+    @doc value  "holds the scale of an input and where its readings are saved."
+    @go marshal
 }

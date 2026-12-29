@@ -166,11 +166,12 @@ class TestPausedReader:
         with keep_alive_client.open_streamer(virtual_channel.key) as s:
             _write(client, virtual_channel, 50)
             time.sleep(TIMEOUT * 2)
-            received = 0
-            while received < 50:
+            received: list[object] = []
+            while len(received) < 50:
                 frame = s.read(timeout=TIMEOUT)
                 assert frame is not None
-                received += len(frame[virtual_channel.key])
+                received.extend(frame[virtual_channel.key])
+            assert received == [float(i) for i in range(50)]
 
     @pytest.mark.asyncio
     async def test_async_streamer(
@@ -184,11 +185,12 @@ class TestPausedReader:
         s = await keep_alive_client.open_async_streamer(virtual_channel.key)
         _write(client, virtual_channel, 50)
         time.sleep(TIMEOUT * 2)
-        received = 0
-        while received < 50:
+        received: list[object] = []
+        while len(received) < 50:
             async with asyncio.timeout(TIMEOUT):
                 frame = await s.read()
-            received += len(frame[virtual_channel.key])
+            received.extend(frame[virtual_channel.key])
+        assert received == [float(i) for i in range(50)]
         await s.close()
 
     def test_idle_streamer(

@@ -27,6 +27,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/testutil.h"
 #include "driver/labjack/device/mock.h"
 #include "driver/labjack/read_task.h"
 #include "driver/labjack/testutil.h"
@@ -61,7 +62,7 @@ TEST(TestReadChannelParse, testAIChan) {
     ASSERT_EQ(ai_chan->enabled, true);
     ASSERT_EQ(ai_chan->synnax_key, 1);
     ASSERT_EQ(ai_chan->range, 5);
-    ASSERT_EQ(ai_chan->scale.value().to_string(), SCALE_KEY);
+    ASSERT_EQ(ai_chan->input.scale.value().to_string(), SCALE_KEY);
 }
 
 /// @brief it should parse digital input channel configuration.
@@ -114,7 +115,7 @@ TEST(TestReadChannelParse, testTCChan) {
     ASSERT_EQ(tc_chan->cjc_source, DEVICE_CJC_SOURCE);
     ASSERT_EQ(tc_chan->cjc_slope, 1);
     ASSERT_EQ(tc_chan->cjc_offset, 0);
-    ASSERT_EQ(tc_chan->scale.value().to_string(), SCALE_KEY);
+    ASSERT_EQ(tc_chan->input.scale.value().to_string(), SCALE_KEY);
 }
 
 /// @brief parses a K-type thermocouple channel on the port.
@@ -543,6 +544,42 @@ TEST(TestReadTaskConfigParse, testBasicReadTaskConfigParse) {
     ASSERT_EQ(ai_chan->enabled, true);
     ASSERT_EQ(ai_chan->synnax_key, ai_ch.key);
     ASSERT_EQ(ai_chan->range, 10);
+}
+
+/// @brief it should end the tare of a channel when a setting that changes its readings
+/// changes, and keep it for a new name.
+TEST(TestReadTaskConfigParse, testTareEndsWithTheSettings) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    const auto dev = create_task_device(*client, rack.key);
+    const auto other = create_task_device(*client, rack.key);
+    const auto ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("tared"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    auto config = basic_read_task_config(dev.key.to_string());
+    config["channels"].erase(1);
+    config["channels"].erase(1);
+    config["channels"][0]["channel"] = ch.key;
+    common::expect_tare_ends(
+        config,
+        [&](const x::json::json &j) {
+            x::json::Parser parser(j);
+            const ReadTaskConfig cfg(client, parser);
+            EXPECT_NIL(parser.error());
+            return cfg.inputs.at(0);
+        },
+        {
+            {"/channels/0/port", "AIN2"},
+            {"/channels/0/units", "C"},
+            {"/channels/0/cjc_offset", 1},
+            {"/device", other.key.to_string()},
+        },
+        {{"/channels/0/key", "other"},
+         {"/channels/0/name", "PT-1"},
+         {"/sample_rate", 20}}
+    );
 }
 
 /// @brief it should reject invalid channel type in read task configuration.
@@ -1359,8 +1396,8 @@ TEST_F(ReadTaskTest, testUnarySourceConverts) {
     ASSERT_NIL(source.stop());
 }
 
-/// @brief it should read a scaled channel as float64 and give its curve to the task,
-/// for a channel of any number type.
+/// @brief it should read a scaled channel as float64 and give its curve and the channel
+/// of its raw readings to the task, for a channel of any number type.
 TEST_F(ReadTaskTest, testUnarySourceReadsScaledChannels) {
     const auto scale = synnax::scale::testutil::line(100);
     this->client->scales = synnax::scale::testutil::client({scale});
@@ -1369,12 +1406,18 @@ TEST_F(ReadTaskTest, testUnarySourceReadsScaledChannels) {
     ai["scale"] = scale.key.to_string();
     auto tc = this->thermocouple("AIN0");
     tc["scale"] = scale.key.to_string();
+    const auto raw = create_virtual_channel(*this->client, x::telem::FLOAT64_T);
+    const auto raw_tc = create_virtual_channel(*this->client, x::telem::FLOAT64_T);
+    ai["raw"] = {{"channel", raw.key}};
+    tc["raw"] = {{"channel", raw_tc.key}};
     auto cfg = ASSERT_NIL_P(this->parse(T7, x::json::json::array({tc, ai})));
     this->dev
         ->read_values = {{"AIN0", 0.001}, {"AIN1", 2.5}, {"TEMPERATURE_DEVICE_K", 300}};
     UnarySource source(this->devs, std::move(cfg));
     for (const auto &input: source.inputs())
         EXPECT_EQ(std::get<x::curve::LinearCurve>(input.curve.value()).slope, 100);
+    EXPECT_EQ(source.inputs().at(0).raw_ch.value().key, raw_tc.key);
+    EXPECT_EQ(source.inputs().at(1).raw_ch.value().key, raw.key);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     x::telem::Frame fr(0);
     ASSERT_NIL(read_once(source, fr).error);

@@ -18,7 +18,6 @@
 
 #include "client/cpp/channel/channel.h"
 #include "x/cpp/curve/curve.h"
-#include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/frame.h"
 
@@ -45,12 +44,6 @@ class Scaler {
     /// @brief returns the name of ch and its data type.
     static std::string label(const synnax::channel::Channel &ch) {
         return ch.name + " (" + ch.data_type.name() + ")";
-    }
-
-    /// @brief returns the names in labels after the word "channel" or "channels".
-    static std::string list(const std::set<std::string> &labels) {
-        return (labels.size() == 1 ? "channel " : "channels ") +
-               x::strings::join({labels.begin(), labels.end()}, ", ");
     }
 
 public:
@@ -103,7 +96,7 @@ public:
             return {
                 .message = "Scaled values do not fit",
                 .description = "Some scaled values are out of the range of " +
-                               list(this->misfits) +
+                               list_channels(this->misfits) +
                                ", so the Driver writes the closest value that fits. "
                                "Check the scale, or use a float64 channel.",
             };
@@ -112,7 +105,8 @@ public:
                 .message = "Scaled values lose their fraction",
                 .description =
                     "The Driver drops the fraction of each scaled value in " +
-                    list(this->truncated) + ". To keep it, use a float channel.",
+                    list_channels(this->truncated) +
+                    ". To keep it, use a float channel.",
             };
         return {};
     }

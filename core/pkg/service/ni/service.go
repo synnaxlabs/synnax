@@ -60,12 +60,15 @@ type ServiceConfig struct {
 	// Channel names the record of each scale that an old config held for a channel. A
 	// record takes the name of its task when Channel is nil.
 	//
-	// [REQUIRED when Legacy is set]
+	// [REQUIRED] when Legacy is set.
 	Channel *channel.Service
 	// Scale stores the scales that analog and counter inputs and analog outputs use.
 	//
 	// [REQUIRED]
 	Scale *scale.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -242,7 +245,7 @@ func (s *Service) analogReadServiceConfig(
 			scaledAnalogInputs,
 		),
 		HashedTables:    append(device.HashedTables(), scale.HashedTables()...),
-		CheckReferences: s.checkScales(scaledAnalogInputs),
+		CheckReferences: s.scales.CheckReferences(scaledAnalogInputs),
 		ResolveEntry: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
@@ -300,7 +303,7 @@ func (s *Service) analogWriteServiceConfig(
 			scaledAnalogOutputs,
 		),
 		HashedTables:    append(device.HashedTables(), scale.HashedTables()...),
-		CheckReferences: s.checkScales(scaledAnalogOutputs),
+		CheckReferences: s.scales.CheckReferences(scaledAnalogOutputs),
 		ResolveEntry: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
@@ -353,7 +356,7 @@ func (s *Service) counterReadServiceConfig(
 			scaledCounterInputs,
 		),
 		HashedTables:    append(device.HashedTables(), scale.HashedTables()...),
-		CheckReferences: s.checkScales(scaledCounterInputs),
+		CheckReferences: s.scales.CheckReferences(scaledCounterInputs),
 		ResolveEntry: func(
 			ctx context.Context,
 			snap gorp.Snapshot,

@@ -29,7 +29,7 @@ import (
 // the next one.
 const tokenMargin = 5 * time.Minute
 
-// target is what a fetch needs, read in one snapshot.
+// target is what a fetch or a push needs, read in one snapshot.
 type target struct {
 	remote Remote
 	url    *url.URL
@@ -101,36 +101,43 @@ func credential(r Remote) secret.Key {
 type cachedToken struct {
 	host.Token
 	url, clientID, privateKey string
+	access                    host.Access
 }
 
-// connect opens a session with the remote. client is nil for a remote over SSH.
-func (f *fetcher) connect(
+// connect opens a session with the remote through viaSSH or viaHTTPS. access is what
+// the session does. client is nil for a remote over SSH.
+func (f *fetcher) connect[S any](
 	ctx context.Context,
 	client *http.Client,
 	t target,
-) (*host.Session, error) {
+	access host.Access,
+	viaSSH func(context.Context, *url.URL, host.Key, host.Dialer) (S, error),
+	viaHTTPS func(
+		context.Context, *http.Client, *url.URL, host.Password,
+	) (S, error),
+) (session S, err error) {
 	var password host.Password
 	switch auth := t.remote.Auth.Variant.(type) {
 	case SSHAuth:
-		return host.OpenSSH(
+		return viaSSH(
 			ctx,
 			t.url,
 			host.Key{Private: t.secret, Host: auth.HostKey},
 			host.Dialer{Silence: f.cfg.Silence},
 		)
 	case GithubAppAuth:
-		token, err := f.appToken(ctx, client, t, auth.ClientID)
-		if err != nil {
-			return nil, err
+		if password, err = f.appToken(
+			ctx, client, t, auth.ClientID, access,
+		); err != nil {
+			return session, err
 		}
-		password = token
 	case GitlabTokenAuth:
 		// GitLab reads only the token and takes any user name.
 		password = host.Password{Username: "oauth2", Password: string(t.secret)}
 	case TokenAuth:
 		password = host.Password{Username: auth.Username, Password: string(t.secret)}
 	}
-	session, err := host.OpenHTTPS(ctx, client, t.url, password)
+	session, err = viaHTTPS(ctx, client, t.url, password)
 	if errors.Is(err, host.ErrCredential) {
 		// GitHub can end the token of an App early, so the next fetch asks for another.
 		f.token = cachedToken{}
@@ -145,21 +152,24 @@ func (f *fetcher) appToken(
 	client *http.Client,
 	t target,
 	clientID string,
+	access host.Access,
 ) (host.Password, error) {
 	next := cachedToken{
 		url:        t.remote.URL,
 		clientID:   clientID,
 		privateKey: string(t.secret),
+		access:     access,
 	}
 	now := f.cfg.Now().Time()
 	if f.token.url == next.url && f.token.clientID == next.clientID &&
 		f.token.privateKey == next.privateKey &&
+		(f.token.access == next.access || f.token.access == host.Write) &&
 		now.Before(f.token.Expires.Add(-tokenMargin)) {
 		return f.token.Password, nil
 	}
 	app := host.App{ClientID: clientID, PrivateKey: t.secret}
 	var err error
-	if next.Token, err = app.Token(ctx, client, t.url, now); err != nil {
+	if next.Token, err = app.Token(ctx, client, t.url, access, now); err != nil {
 		return host.Password{}, err
 	}
 	f.token = next

@@ -17,6 +17,6 @@ import "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions/v2"
 type Key = v2.Key
 
 // Policy is an access control policy that defines which actions are permitted on which
-// resources. Each policy belongs to one role, and a subject holds the policies of each
-// role in its roles.
+// resources. Each policy belongs to one role, and a subject holds the policies of its
+// role.
 type Policy = v2.Policy

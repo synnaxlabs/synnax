@@ -178,9 +178,27 @@ AttachWarning union on type {
             means that a unit has applied no commit, so the range does not record it.
         """
     }
+    commit_missing {
+        project project.Key? {
+            @doc value "is the project that is the unit. Absent for the Global tier."
+        }
+        hash    string       {
+            @doc value "is the hash of the commit."
+        }
+        reason  string       {
+            @doc value """
+                says why the Core could not fetch the commit and what to do now.
+            """
+        }
+
+        @doc value """
+            means that the range records the commit of a unit, but the Core does not
+            hold it, so nobody can open that version from the range.
+        """
+    }
 
     @cpp omit
-    @doc value "is a part of the configuration that an attach could not record."
+    @doc value "is a part of the configuration that an attach could not record or keep."
     @pb omit
 }
 

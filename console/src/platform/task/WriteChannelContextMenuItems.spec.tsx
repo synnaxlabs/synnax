@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax as Client } from "@synnaxlabs/client";
+import type { Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { deep } from "@synnaxlabs/x";
@@ -37,7 +37,7 @@ const client = createTestClient();
 const roles = new RoleClients(client);
 
 const renderMenuWithNames = async (
-  as: Client = client,
+  as: Synnax = client,
 ): Promise<RenderInTaskFormWithClientResult> =>
   await renderInTaskFormWithClient(
     <>

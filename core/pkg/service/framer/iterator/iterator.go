@@ -46,7 +46,9 @@ type responseSegment = confluence.Segment[Response, Response]
 var ErrClosed = framer.ErrIteratorClosed
 
 type Iterator struct {
-	pipeline    framer.IteratorPipeline
+	pipeline framer.IteratorPipeline
+	// calcs runs the calculations of the read. It is nil when the read has none.
+	calcs       *pacer
 	value       []Response
 	valueFrames []framer.Frame
 }

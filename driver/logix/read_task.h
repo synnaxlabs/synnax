@@ -76,6 +76,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             "device"
         );
         if (!device.has_value()) parser.field_err("device", "this field is required");
+        const auto device_key = device.has_value() ? device->to_string() : "";
         std::set<synnax::channel::Key> claimed;
         std::vector<std::pair<x::json::Parser, synnax::channel::Key>> bindings;
         parser.iter("channels", [&](x::json::Parser &cp) {
@@ -89,7 +90,11 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 cp.field_err("channel", "another channel in the task reads into it");
             bindings.emplace_back(cp, channel.channel);
             this->channels.push_back({channel.tag, std::move(address)});
-            this->inputs.push_back({.scale = channel.scale});
+            this->inputs.push_back({
+                .scale = channel.scale,
+                .raw = channel.raw,
+                .settings = common::reading_settings(cp.get_json(), device_key),
+            });
         });
         if (this->channels.empty())
             parser.field_err("channels", "task must have at least one enabled channel");
@@ -115,7 +120,11 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 );
             this->inputs[i].ch = std::move(retrieved[i]);
         }
-        if (const auto scale_err = common::bind_curves(client->scales, this->inputs))
+        if (const auto scale_err = common::bind_inputs(
+                client->channels,
+                client->scales,
+                this->inputs
+            ))
             parser.field_err("channels", scale_err.data());
     }
 

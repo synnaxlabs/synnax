@@ -10,7 +10,7 @@
 import { channel, DataType, type framer } from "@synnaxlabs/client";
 import { createTestClient, failRequests } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { sleep, TimeRange, type TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
@@ -27,6 +27,10 @@ import {
   type RenderModalOpenerOptions,
 } from "@/platform/modals/testutil";
 import { createTestRange } from "@/platform/range/testutil";
+import {
+  createTestSavedData,
+  type TestSavedData,
+} from "@/platform/saved-data/testutil";
 import { CaptureStatuses, createTestClientWithGrants, resizePage } from "@/testutil";
 
 const client = createTestClient();
@@ -47,34 +51,8 @@ const open = async (
   return handle;
 };
 
-/**
- * @returns the second of the minute, in a minute that no other spec uses. A dialog
- * reads the ranges of every spec on the Core, so each spec needs its own time.
- */
-const createClock = (): ((second: number) => TimeStamp) => {
-  const start = TimeStamp.seconds(Math.floor(Math.random() * 1e7) * 60);
-  return (second) => start.add(TimeSpan.seconds(second));
-};
-
-interface Written {
-  ch: channel.Channel;
-  at: (second: number) => TimeStamp;
-  /** @returns the time from one second to another. */
-  between: (start: number, end: number) => TimeRange;
-}
-
-/** Creates a channel that holds 1 to 10, one sample each second. */
-const createWritten = async (init: Partial<channel.New> = {}): Promise<Written> => {
-  const ch = await client.channels.create({
-    name: uniqueName("data"),
-    dataType: DataType.FLOAT64,
-    ...init,
-  });
-  const at = createClock();
-  const seconds = Array.from({ length: 10 }, (_, i) => i + 1);
-  await client.write(at(1), { time: seconds.map(at), [ch.key]: seconds });
-  return { ch, at, between: (start, end) => new TimeRange(at(start), at(end)) };
-};
+const createWritten = async (init?: Partial<channel.New>): Promise<TestSavedData> =>
+  await createTestSavedData(client, init);
 
 const samplesOf = async ({ key }: channel.Channel): Promise<number[]> =>
   Array.from(await client.read(TimeRange.MAX, key)).map(Number);

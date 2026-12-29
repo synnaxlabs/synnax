@@ -9,7 +9,6 @@
 
 import { resource, type scale } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Scale } from "@synnaxlabs/pluto";
 import { unique } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -29,47 +28,23 @@ const Delete = ({
   // A list drops a deleted scale, so the dialog shows no error before it closes.
   const live = Scale.useResultList({ where: { key: { in: keys } }, includeUses: true });
   const { update: remove, variant } = Scale.useDelete({ afterSuccess: () => close() });
-  const busy = variant === "loading";
-  Modals.useBusy(busy);
   const users = unique.by(
     (live.data ?? []).flatMap(({ uses }) => uses ?? []),
     (id) => resource.idToString(id),
   );
-  const inUse = users.length > 0;
-  const single = scales.length === 1 ? scales[0] : undefined;
-  let message = `Are you sure you want to delete ${single?.name ?? `${scales.length} scales`}?`;
-  let description = "This action cannot be undone.";
-  if (inUse) {
-    message =
-      single == null ? "Some of these scales are in use" : `${single.name} is in use`;
-    description = "Pick another scale in each of these tasks first.";
-  }
   return (
-    <Modals.ConfirmLayout
+    <UsedBy.DeleteLayout
       title="Scale.Delete"
       icon={<Icon.Scale />}
-      message={message}
-      description={description}
-      confirm={{
-        label: "Delete",
-        variant: busy ? "loading" : "error",
-        disabled: live.variant !== "success" || inUse,
-      }}
-      cancel={{ disabled: busy }}
-      onConfirm={() => remove(keys)}
-      onCancel={() => close()}
-    >
-      {live.variant === "error" && (
-        <Status.Summary level="small" status={live.status} />
-      )}
-      {inUse && (
-        <UsedBy.List
-          kind="scale"
-          uses={users.map((id) => ({ id }))}
-          onSelect={() => close()}
-        />
-      )}
-    </Modals.ConfirmLayout>
+      kind="scale"
+      items={scales}
+      users={users}
+      read={live}
+      remedy="Pick another scale in each of these tasks first."
+      busy={variant === "loading"}
+      onDelete={() => remove(keys)}
+      onClose={() => close()}
+    />
   );
 };
 

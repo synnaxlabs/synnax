@@ -17,18 +17,18 @@ import (
 // AppendGate tracks active seeks, reads, writer syncs, writer closes and range deletes.
 // It excludes idle iterators and calls to emit. Use newAppendGate.
 type AppendGate struct {
-	// mu guards closed, bound, and next, so no Enter adds to active after close starts
-	// to wait.
+	// mu makes Enter and close exclude each other, so no Enter adds to active after
+	// close starts to wait.
 	mu     sync.Mutex
-	closed bool
 	active sync.WaitGroup
-	// bound holds the cancel of each ctx that Bind returned and that is not released.
-	bound map[uint64]context.CancelFunc
-	next  uint64
+	// closing ends when close starts, by a call of end.
+	closing context.Context
+	end     context.CancelFunc
 }
 
 func newAppendGate() *AppendGate {
-	return &AppendGate{bound: make(map[uint64]context.CancelFunc)}
+	closing, end := context.WithCancel(context.Background())
+	return &AppendGate{closing: closing, end: end}
 }
 
 // Enter starts a call, and returns false once close starts. A call that enters calls
@@ -36,7 +36,7 @@ func newAppendGate() *AppendGate {
 func (g *AppendGate) Enter() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.closed {
+	if g.ClosingStarted() {
 		return false
 	}
 	g.active.Add(1)
@@ -50,38 +50,21 @@ func (g *AppendGate) Exit() { g.active.Done() }
 // calls in progress to end.
 func (g *AppendGate) close() {
 	g.mu.Lock()
-	g.closed = true
-	for _, cancel := range g.bound {
-		cancel()
-	}
+	g.end()
 	g.mu.Unlock()
 	g.active.Wait()
 }
 
-// Bind returns ctx, which also ends when close starts, and the function that releases
-// it.
+// Bind returns ctx, which also ends a moment after close starts, and the function that
+// releases it. Use it only to end a wait, and read ClosingStarted for the cause.
 func (g *AppendGate) Bind(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(ctx)
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.closed {
-		cancel()
-		return ctx, cancel
-	}
-	id := g.next
-	g.next++
-	g.bound[id] = cancel
+	stop := context.AfterFunc(g.closing, cancel)
 	return ctx, func() {
-		g.mu.Lock()
-		delete(g.bound, id)
-		g.mu.Unlock()
+		stop()
 		cancel()
 	}
 }
 
 // ClosingStarted reports whether close started, after which Enter refuses each call.
-func (g *AppendGate) ClosingStarted() bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.closed
-}
+func (g *AppendGate) ClosingStarted() bool { return g.closing.Err() != nil }

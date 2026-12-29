@@ -45,8 +45,6 @@ const (
 	logSwitchInterval = 24 * time.Hour
 	// restartRetryInterval is the wait between two tries of a refused recovery entry.
 	restartRetryInterval = time.Second
-	// StampSize is the stream bytes of one stamp of a clock.
-	StampSize = 8
 )
 
 // Engine is the pointer log layout of a DB: the state owner, the log owner, the
@@ -153,8 +151,7 @@ func OpenEngine(
 	cfg *EngineConfig,
 	convert converter,
 ) (*Engine, *state.Snapshot, error) {
-	r := &recovery.Recovery{FS: cfg.FS, LogSize: cfg.LogFileSize, Held: cfg.Identity}
-	old, err := r.List()
+	r, old, err := recovery.Open(&cfg.RootConfig)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -306,7 +303,7 @@ func (e *Engine) recover(r *recovery.Recovery) (err error) {
 		checks  Tails
 		records []log.Record
 	)
-	if !r.Clean || r.FrameStart()+log.FrameHeaderSize > r.Size {
+	if !r.StoppedClean() {
 		checks = e.scanTails()
 		if len(checks.damaged) > 0 {
 			records = e.repairTails(e.State.ReplaySnapshot(), &checks)
@@ -315,8 +312,6 @@ func (e *Engine) recover(r *recovery.Recovery) (err error) {
 	}
 	if err = r.Restart(records); err != nil {
 		checks.report(e, nil)
-		r.Buf, r.Last, r.Following = nil, nil, nil
-		r.Dec = log.Decoder{}
 		e.deferRestart(pendingRestart{r: r, records: records, causes: checks.errs}, err)
 		return nil
 	}
@@ -346,6 +341,7 @@ func (e *Engine) resume(r *recovery.Recovery) (err error) {
 		Generation:    r.Gen,
 		Sequence:      r.First,
 		DeleteReserve: e.Reserve,
+		Clock:         e.Clock,
 		After:         e.State.Done(),
 	}
 	if r.Fresh {
@@ -593,8 +589,8 @@ type Background struct {
 	// Segment gets each segment that the orphan pass finds, before Start.
 	Segment func(channel.Key, state.Segment)
 	// Start starts the work once the orphan pass is done, which would remove a file in
-	// progress. The work ends with ctx or at the returned stop, which waits for it.
-	Start func(ctx context.Context) (stop func())
+	// progress. The work ends with ctx, and the returned wait waits for that end.
+	Start func(ctx context.Context) (wait func())
 	// RemoveDeleted removes the files of the deleted keys.
 	RemoveDeleted func(ctx context.Context)
 }
@@ -603,12 +599,12 @@ type Background struct {
 // runs the orphan pass first, then starts work, and removes the files of the deleted
 // keys for each ask of AskDelete.
 //
-// The stop first stops work, and waits for it to end. It then waits for the writer
-// syncs, writer closes, and range deletes in progress, then stops the state, so no Seal
-// reaches the log after it stops, then the log, so that its queued entries and its mark
-// reach the file, then the checkpointer. It then stops cover from removing files, and
-// waits for the unlinks in flight, so no file goes after Run returns. The next Open
-// removes the files that a read still held.
+// The stop first waits for work to end. It then waits for the writer syncs, writer
+// closes, and range deletes in progress, then stops the state, so no Seal reaches the
+// log after it stops, then the log, so that its queued entries and its mark reach the
+// file, then the checkpointer. It then stops cover from removing files, and waits for
+// the unlinks in flight, so no file goes after Run returns. The next Open removes the
+// files that a read still held.
 func (e *Engine) Run(ctx context.Context, work Background) error {
 	count := e.Register()
 	if e.pending.Load() != nil {
@@ -650,9 +646,9 @@ func (e *Engine) Run(ctx context.Context, work Background) error {
 	e.orphanPass(work.Segment)
 	e.Unregister(count)
 	close(e.Ready)
-	stop := work.Start(ctx)
+	wait := work.Start(ctx)
 	e.serve(ctx, work.RemoveDeleted)
-	stop()
+	wait()
 	close(served)
 	if waitErr := g.Wait(); invariants.Enabled && waitErr != nil &&
 		stateErr == nil && logErr == nil {
@@ -663,12 +659,20 @@ func (e *Engine) Run(ctx context.Context, work Background) error {
 	return e.finish(errors.Join(logErr, stateErr))
 }
 
+// ExecWait runs job on the executor, and returns its error once it ends. No job may
+// call it, since the executor can run one job at a time.
+func (e *Engine) ExecWait(job func() error) error {
+	done := make(chan error, 1)
+	e.Exec(func() { done <- job() })
+	return <-done
+}
+
 // orphanPass runs the orphan pass on the executor, and gives segment each segment that
 // it finds. It reports a failed pass to the error handler.
 func (e *Engine) orphanPass(segment func(channel.Key, state.Segment)) {
-	orphaned := make(chan error, 1)
-	e.Exec(func() { orphaned <- e.orphans(e.orphanHead, segment) })
-	if err := <-orphaned; err != nil {
+	if err := e.ExecWait(func() error {
+		return e.orphans(e.orphanHead, segment)
+	}); err != nil {
 		e.ErrorHandler(errors.Mark(errors.Wrap(
 			err,
 			"the orphan pass failed, and the next start runs it again",
@@ -1128,17 +1132,19 @@ func (e *Engine) NextPointer(
 	from telem.TimeStamp,
 ) (state.Ref, bool, error) {
 	ch := e.State.Channel(key)
+	if ch != nil && ch.PartedLast >= from {
+		count := e.Register()
+		defer e.Unregister(count)
+		ch = e.LoadChannel(key)
+	}
 	if ch == nil || ch.Last() < from {
 		return state.Ref{}, false, nil
 	}
-	if ch.PartedLast < from {
-		next, ok := nextHeld(ch, from)
-		return next, ok, nil
+	next, found := nextHeld(ch, from)
+	if ch.Oldest == 0 || ch.PartedLast < from {
+		return next, found, nil
 	}
-	count := e.Register()
-	defer e.Unregister(count)
-	_, next, ok, err := e.loadNext(key, from)
-	return next, ok, err
+	return e.Ckpt.Cache().Next(ch, from, next)
 }
 
 // PartAfter confirms a possible backfill against parts alone. A failed read goes to the
@@ -1164,26 +1170,6 @@ func (e *Engine) LoadChannel(key channel.Key) *state.Channel {
 	var chs [1]*state.Channel
 	e.State.Load([]channel.Key{key}, chs[:])
 	return chs[0]
-}
-
-// loadNext searches both the retained pointers and the parts under the caller's count.
-func (e *Engine) loadNext(
-	key channel.Key,
-	from telem.TimeStamp,
-) (*state.Channel, state.Ref, bool, error) {
-	ch := e.LoadChannel(key)
-	if ch == nil || ch.Last() < from {
-		return ch, state.Ref{}, false, nil
-	}
-	next, found := nextHeld(ch, from)
-	if ch.Oldest == 0 || ch.PartedLast < from {
-		return ch, next, found, nil
-	}
-	next, found, err := e.Ckpt.Cache().Next(ch, from, next)
-	if err != nil {
-		return nil, state.Ref{}, false, err
-	}
-	return ch, next, found, nil
 }
 
 // nextHeld returns the pointer that NextPointer returns, of those of the segments that

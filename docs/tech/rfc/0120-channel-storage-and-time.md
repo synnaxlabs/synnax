@@ -540,7 +540,7 @@ names no clock key.
   series that the reader keeps goes past the stamps of the clock in that frame. Only a
   writer that sets the clock and alignment of its own series, as a calculation session
   does, can send such a frame: a `time_of` writer sends each value in one frame with its
-  time. The write tap and each streamer keep the time series of an owed clock until they
+  time. The relay and each streamer keep the time series of an owed clock until they
   reach the end of that data series. A reader stops being owed the clock at that end,
   when the time series of the clock start a later domain, or when the channel of that
   data series leaves the keys of the reader or becomes untimed. The writer of a source
@@ -591,10 +591,10 @@ names no clock key.
   frame's kept timed data series as it walks them, then keeps each time series that one
   of them names, with no set kept across frames, so the first stamps of a new clock and
   a clock move need no update: 0 allocations and about 2 ns a frame over `KeepKeys`
-  today. The relay (`core/pkg/distribution/framer/relay/streamer.go:297`), its write tap
-  (`relay/tap.go:197`), the calculation transform, and the iterator's calculation step
-  take the rule. A spec streams only a data key and gets its time after a handoff and
-  after a pause move.
+  today. The relay (`core/pkg/distribution/framer/relay/relay.go:220`), its streamers
+  (`relay/streamer.go:283`), the calculation transform, and the iterator's calculation
+  step take the rule. A spec streams only a data key and gets its time after a handoff
+  and after a pause move.
 - **Requests**: A request names channel keys only. Clients stop sending
   `TimestampsIncluded` and adding index keys at Phases 46 and 49
   (`client/ts/src/framer/reader.ts:177-188`,

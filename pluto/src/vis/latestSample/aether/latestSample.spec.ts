@@ -105,6 +105,61 @@ describe("latestSample/aether/LatestSample", () => {
     expect(h.state.sample?.time).toEqual(START.add(TimeSpan.milliseconds(100)));
   });
 
+  describe("paired source", () => {
+    const setupPair = (end: TimeStamp | null) => {
+      const source = telemTest.source<number>(1);
+      source.end = START;
+      const paired = telemTest.source<number>(10);
+      paired.end = end ?? undefined;
+      const h = renderAether(latestSample.LatestSample, {
+        state: {
+          source: telemTest.numberSourceSpec(source),
+          paired: telemTest.numberSourceSpec(paired),
+        },
+      });
+      return { h, source, paired };
+    };
+
+    it("should report the two values of one time together", () => {
+      const { h, source, paired } = setupPair(START);
+      expect(h.state.sample).toEqual({ time: START, value: 1, paired: 10 });
+      const setState = vi.spyOn(h.component, "setState");
+      const next = START.add(TimeSpan.SECOND);
+      // One frame changes both sources before the first of them notifies.
+      [source.end, paired.end] = [next, next];
+      paired.setValue(20);
+      source.setValue(source.value().data);
+      expect(h.state.sample).toEqual({ time: next, value: 1, paired: 20 });
+      expect(setState).toHaveBeenCalledOnce();
+    });
+
+    it("should report the value alone while the times differ", () => {
+      const { h, source } = setupPair(START);
+      const next = START.add(TimeSpan.SECOND);
+      source.end = next;
+      source.setValue(2);
+      expect(h.state.sample).toEqual({ time: next, value: 2 });
+    });
+
+    it("should add a paired value that arrives after the report", () => {
+      const { h, paired } = setupPair(null);
+      expect(h.state.sample).toEqual({ time: START, value: 1 });
+      paired.end = START;
+      paired.setValue(20);
+      expect(h.state.sample).toEqual({ time: START, value: 1, paired: 20 });
+    });
+
+    it("should stop listening and clean up the paired source on delete", () => {
+      const { h, paired } = setupPair(null);
+      const cleanup = vi.spyOn(paired, "cleanup");
+      h.unmount();
+      expect(cleanup).toHaveBeenCalledOnce();
+      paired.end = START;
+      paired.setValue(20);
+      expect(h.state.sample).toEqual({ time: START, value: 1 });
+    });
+  });
+
   it("should stop listening and clean up the source on delete", () => {
     const { h, source, arrive } = setup();
     const cleanup = vi.spyOn(source, "cleanup");
