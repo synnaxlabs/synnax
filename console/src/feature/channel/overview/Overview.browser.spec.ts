@@ -33,6 +33,7 @@ import { createTaskStatus } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import {
   awaitTextEditingElement,
+  MONACO_TIMEOUT,
   queryIcon,
   resolveFocusedTab,
   uniqueToken,
@@ -356,17 +357,27 @@ describe("Channel.Overview", () => {
       expect(querySection("Calculation")).toBeNull();
     });
 
-    it("should show the expression of a calculated channel and open its editor", async () => {
-      const ch = await createTestCalculatedChannel(client);
-      await renderOverview(ch.key, { items: ITEMS });
-      const section = await findSection("Calculation");
-      await waitFor(() => expect(section.textContent).toContain("return 1"));
-      expect(querySection("Source")).toBeNull();
-      const edit = queryIcon(section, "edit")?.closest("button");
-      assertDefined(edit);
-      await act(async () => fireEvent.click(edit));
-      await waitFor(() => expect(isModalDrawn()).toBe(true));
-    });
+    it(
+      "should show the expression of a calculated channel and open its editor",
+      { timeout: MONACO_TIMEOUT },
+      async () => {
+        const ch = await createTestCalculatedChannel(client);
+        await renderOverview(ch.key, { items: ITEMS });
+        const section = await findSection("Calculation");
+        await waitFor(() => expect(section.textContent).toContain("return 1"));
+        expect(querySection("Source")).toBeNull();
+        const edit = queryIcon(section, "edit")?.closest("button");
+        assertDefined(edit);
+        await act(async () => fireEvent.click(edit));
+        await waitFor(() => expect(isModalDrawn()).toBe(true));
+        // Monaco loads after the modal draws, and slows the input of the next spec.
+        await waitFor(
+          () =>
+            expect(document.querySelector(".pluto-editor .view-lines")).not.toBeNull(),
+          { timeout: MONACO_TIMEOUT },
+        );
+      },
+    );
   });
 
   describe("name", () => {
