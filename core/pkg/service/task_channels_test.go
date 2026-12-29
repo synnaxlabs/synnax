@@ -126,6 +126,83 @@ var _ = Describe("Channels of a task", Ordered, func() {
 		return ch
 	}
 
+	// create stores a task with entries on the device.
+	create := func(
+		ctx context.Context,
+		device, taskType string,
+		entries ...any,
+	) task.Key {
+		GinkgoHelper()
+		t := task.Task{
+			Name: uuid.New().String(),
+			Rack: new(rk),
+			Type: taskType,
+			Config: msgpack.EncodedJSON{
+				"device": devices[device].String(), "channels": entries,
+			},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.TaskProvision.NewWriter(tx).Create(ctx, &t)
+		})).To(Succeed())
+		return t.Key
+	}
+
+	// deploy gives the task its channels, and returns its stored entries.
+	deploy := func(ctx context.Context, key task.Key) []any {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := layer.TaskProvision.NewWriter(tx).Apply(ctx, key)
+			return err
+		})).To(Succeed())
+		var stored task.Task
+		Expect(layer.Task.NewRetrieve().
+			Where(task.MatchKeys(key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		channels, ok := stored.Config["channels"].([]any)
+		Expect(ok).To(BeTrue())
+		return channels
+	}
+
+	// The Driver takes a state channel that two outputs share.
+	It("Should deploy an EtherCAT task with two outputs on one state channel", func(
+		ctx SpecContext,
+	) {
+		first, second, state := createVirtual(
+			ctx,
+		), createVirtual(
+			ctx,
+		), createVirtual(
+			ctx,
+		)
+		output := func(key string, subIndex int, cmd channel.Channel) map[string]any {
+			return map[string]any{
+				"key":           key,
+				"type":          "entry",
+				"device":        devices["ethercat"].String(),
+				"index":         0x7000,
+				"sub_index":     subIndex,
+				"data_type":     "float32",
+				"bit_length":    32,
+				"cmd_channel":   cmd.Key(),
+				"state_channel": state.Key(),
+			}
+		}
+		holds := func(cmd channel.Channel) OmegaMatcher {
+			return SatisfyAll(
+				HaveKeyWithValue("cmd_channel", BeEquivalentTo(cmd.Key())),
+				HaveKeyWithValue("state_channel", BeEquivalentTo(state.Key())),
+			)
+		}
+		key := create(
+			ctx, "ethercat", "ethercat_write",
+			output("a", 1, first), output("b", 2, second),
+		)
+		for range 2 {
+			Expect(deploy(ctx, key)).To(HaveExactElements(holds(first), holds(second)))
+		}
+	})
+
 	// A script may give a task a virtual channel, as the NI write examples of v0.62.1
 	// do with a command.
 	DescribeTable("Should keep a virtual channel at a deploy",
@@ -141,29 +218,7 @@ var _ = Describe("Channels of a task", Ordered, func() {
 				held[f] = createVirtual(ctx)
 				entry[f] = held[f].Key()
 			}
-			t := task.Task{
-				Name: uuid.New().String(),
-				Rack: new(rk),
-				Type: taskType,
-				Config: msgpack.EncodedJSON{
-					"device": devices[device].String(), "channels": []any{entry},
-				},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := layer.TaskProvision.NewWriter(tx)
-				if err := w.Create(ctx, &t); err != nil {
-					return err
-				}
-				_, err := w.Apply(ctx, t.Key)
-				return err
-			})).To(Succeed())
-			var stored task.Task
-			Expect(layer.Task.NewRetrieve().
-				Where(task.MatchKeys(t.Key)).
-				Entry(&stored).
-				Exec(ctx, db)).To(Succeed())
-			channels, ok := stored.Config["channels"].([]any)
-			Expect(ok).To(BeTrue())
+			channels := deploy(ctx, create(ctx, device, taskType, entry))
 			Expect(channels).To(HaveLen(1))
 			for f, ch := range held {
 				Expect(channels[0]).To(HaveKeyWithValue(f, BeEquivalentTo(ch.Key())))
