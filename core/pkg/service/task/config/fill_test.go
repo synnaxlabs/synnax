@@ -127,6 +127,23 @@ var _ = Describe("Filler", Ordered, func() {
 	})
 })
 
+var _ = Describe("Mapped", func() {
+	channels := map[string]channel.Key{"tankPV": 1, "motor_r_p_m": 2, "fan_speed": 3}
+
+	DescribeTable("Should return the channel of an address",
+		func(address string, expected channel.Key) {
+			Expect(config.Mapped(channels, set.New("fan_speed"), address)).
+				To(Equal(expected))
+		},
+		Entry("under the address", "tankPV", channel.Key(1)),
+		Entry("under its snake case", "motorRPM", channel.Key(2)),
+		Entry("that another entry names", "fan_speed", channel.Key(3)),
+		Entry("but not under the address of another entry",
+			"fanSpeed", channel.Key(0)),
+		Entry("that the map does not hold", "valve", channel.Key(0)),
+	)
+})
+
 var _ = Describe("FieldsOf", func() {
 	type variant struct{ Name string }
 

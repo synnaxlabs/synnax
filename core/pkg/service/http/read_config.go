@@ -409,15 +409,14 @@ func icdsOf(
 // base URL of the device. It is empty when ic has no such message with an HTTP
 // request.
 func endpointName(ic icd.ICD, w icd.WriteMessage) string {
-	r, ok := requestOf(ic, w.Message, w.Bindings)
+	method, path, ok := requestOf(ic, w)
 	if !ok {
 		return ""
 	}
-	method := string(r.method)
-	if r.path == "" {
-		return "new " + method + " endpoint"
+	if path == "" {
+		return "new " + string(method) + " endpoint"
 	}
-	return "endpoint " + method + " " + r.path
+	return "endpoint " + string(method) + " " + path
 }
 
 // readName names the read endpoint ep after its request in icds.
@@ -428,18 +427,23 @@ func readName(ep ReadEndpoint, icds map[icd.Key]icd.ICD) string {
 	return endpointName(icds[*ep.ICD], *ep.Request)
 }
 
+// readOf returns the read of ep, endpoint i of a config, which names an ICD.
+func readOf(i int, ep ReadEndpoint, icds map[icd.Key]icd.ICD) read.Read {
+	return read.Read{
+		Path:     []string{"endpoints", strconv.Itoa(i)},
+		Name:     readName(ep, icds),
+		ICD:      *ep.ICD,
+		Messages: ep.Messages,
+	}
+}
+
 // readsOf returns the read of each enabled endpoint of cfg that names an ICD, named
 // after its request in icds.
 func readsOf(cfg *ReadConfig, icds map[icd.Key]icd.ICD) []read.Read {
 	var reads []read.Read
 	for i, ep := range cfg.Endpoints {
 		if !ep.Disabled && ep.ICD != nil {
-			reads = append(reads, read.Read{
-				Path:     []string{"endpoints", strconv.Itoa(i)},
-				Name:     readName(ep, icds),
-				ICD:      *ep.ICD,
-				Messages: ep.Messages,
-			})
+			reads = append(reads, readOf(i, ep, icds))
 		}
 	}
 	return reads
