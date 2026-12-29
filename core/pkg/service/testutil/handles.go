@@ -11,11 +11,13 @@ package testutil
 
 import (
 	"context"
+	"strings"
 	"uuid"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -35,6 +37,8 @@ type Handles[K gorp.Key, E gorp.Entry[K]] struct {
 	Create func(ctx context.Context, tx gorp.Tx, e E) error
 	// Stored returns the stored record with key.
 	Stored func(ctx context.Context, tx gorp.Tx, key K) (E, error)
+	// Matched returns the stored records whose handle matches where.
+	Matched func(ctx context.Context, tx gorp.Tx, where filter.String) ([]E, error)
 	// FillHandles is the method of the service.
 	FillHandles func(ctx context.Context, tx gorp.Tx) error
 }
@@ -91,6 +95,30 @@ func DescribeHandles[K gorp.Key, E gorp.Entry[K]](
 					gomega.MatchError(gomega.ContainSubstring("Handle must hold only")),
 				))
 		})
+
+		ginkgo.DescribeTable("Should retrieve by handle", func(
+			ctx ginkgo.SpecContext,
+			where func(made handle.Handle) filter.String,
+		) {
+			target := h.New(name, "")
+			gomega.Expect(h.Create(ctx, tx, target)).To(gomega.Succeed())
+			gomega.Expect(h.Create(ctx, tx, h.New(name+" B", ""))).To(gomega.Succeed())
+			found := testutil.MustSucceed(h.Matched(ctx, tx, where(made)))
+			gomega.Expect(found).To(gomega.HaveLen(1))
+			gomega.Expect(found[0].GorpKey()).To(gomega.Equal(target.GorpKey()))
+		},
+			ginkgo.Entry("that is equal", func(made handle.Handle) filter.String {
+				return filter.String{Eq: &made}
+			}),
+			ginkgo.Entry("that is in a list", func(made handle.Handle) filter.String {
+				return filter.String{In: []string{made, "no_such_handle"}}
+			}),
+			ginkgo.Entry("in other letters", func(made handle.Handle) filter.String {
+				return filter.String{
+					Eq: new(strings.ToUpper(made)), CaseInsensitive: true,
+				}
+			}),
+		)
 
 		ginkgo.It("Should fill the handles of an older release", func(
 			ctx ginkgo.SpecContext,

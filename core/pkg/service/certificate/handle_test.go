@@ -14,9 +14,11 @@ import (
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -49,6 +51,19 @@ var _ = svctestutil.DescribeHandles(func(
 				Entry(&e).
 				Exec(ctx, tx)
 			return &e, err
+		},
+		Matched: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			where filter.String,
+		) ([]*certificate.Certificate, error) {
+			match, err := certificate.MatchWhere(certificate.Where{Handle: &where})
+			if err != nil {
+				return nil, err
+			}
+			var es []certificate.Certificate
+			err = env.svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+			return lo.ToSlicePtr(es), err
 		},
 		FillHandles: env.svc.FillHandles,
 	}
