@@ -1304,6 +1304,51 @@ var _ = Describe("@ref", func() {
 		})
 
 		It(
+			"Should reset a required union with a missing target to its default",
+			func() {
+				generate(`
+				Label struct {
+					fill swatch.Ref = { type = "fixed", value = "red" }
+				}
+			`, `
+				label Label
+				title Label = { fill = { type = "fixed", value = "blue" } }
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t swatch.Key) {",
+						"if v7, ok := e.Label.Fill.Variant.(swatch.NamedRef); ok && v7.Key == t {",
+						"var d8 ReadConfig",
+						"d8.SetDefaults()",
+						"e.Label.Fill = d8.Label.Fill",
+					)
+			},
+		)
+
+		It("Should take the default of the element that holds the union", func() {
+			generate(`
+				Label struct {
+					fill swatch.Ref = { type = "fixed", value = "red" }
+				}
+				Marker union on type {
+					spot { label Label }
+					plain {}
+				}
+			`, `
+				labels  Label[]
+				by_name map<string, Label>
+				label   Label?
+				markers Marker[]
+			`).
+				ToContain(
+					"var d8 Label",
+				)
+		})
+
+		It("Should not detach from a required union with no default", func() {
+			generate("", "fill swatch.Ref").ToNotContain("Detach:")
+		})
+
+		It(
 			"Should write back the variant that holds a union it inlines",
 			func() {
 				generate(`

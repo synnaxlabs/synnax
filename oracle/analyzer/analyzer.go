@@ -499,6 +499,7 @@ func finalizeOwnTypes(c *analysisCtx) {
 	checkIdentDefaultResolves(c)
 	checkUnitDefaults(c)
 	checkBytesDefaults(c)
+	checkUUIDDefaults(c)
 	checkUnionDefaultConstructible(c)
 	checkArrayDefaultSize(c)
 	checkDefaultGroups(c)

@@ -11,6 +11,7 @@ package analyzer
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/samber/lo"
@@ -176,64 +177,72 @@ func checkUnionDefaultConstructible(c *analysisCtx) {
 func constructible(f resolution.Field) bool { return f.Default != nil || f.Optional }
 
 // checkArrayDefaultSize enforces that a fixed-size array in a field's own default has
-// exactly as many elements as the array. It checks the default itself, array elements,
-// and the fields of a struct literal whose type is a struct, an alias of one, or a
-// union variant. It does not check a struct literal typed through a type parameter, a
-// distinct type, or a map, nor a default that a struct inherits.
+// exactly as many elements as the array.
 func checkArrayDefaultSize(c *analysisCtx) {
-	forEachDefaultedField(c, func(typ resolution.Type, f resolution.Field) {
-		checkArraySizes(c, typ, f, f.Type, *f.Default)
+	forEachDefaultValue(c, func(
+		typ resolution.Type,
+		f resolution.Field,
+		ref resolution.TypeRef,
+		val resolution.ExpressionValue,
+	) {
+		if val.Kind != resolution.ValueKindArray {
+			return
+		}
+		size, ok := resolution.ArraySize(ref, c.table)
+		if !ok || int64(len(val.Elements)) == size {
+			return
+		}
+		c.diag.Add(diagnostics.Errorf(
+			nil,
+			"default of field %q in %q has an array of %d elements, but its type "+
+				"holds exactly %d",
+			f.Name,
+			typ.Name,
+			len(val.Elements),
+			size,
+		))
 	})
 }
 
-func checkArraySizes(
-	c *analysisCtx,
+// forEachDefaultValue calls fn for each value in the default of every field that
+// forEachDefaultedField visits: the default itself, the elements of an array, and the
+// fields of a struct literal whose type is a struct, an alias of one, or a union
+// variant. It does not visit the fields of a literal typed through a type parameter, a
+// distinct type, or a map, nor a default that a struct inherits. fn gets the field f of
+// typ that holds the default, and the value val with its type ref.
+func forEachDefaultValue(c *analysisCtx, fn func(
 	typ resolution.Type,
 	f resolution.Field,
 	ref resolution.TypeRef,
 	val resolution.ExpressionValue,
+),
 ) {
-	switch val.Kind {
-	case resolution.ValueKindArray:
-		size, ok := resolution.ArraySize(ref, c.table)
-		if ok && int64(len(val.Elements)) != size {
-			c.diag.Add(diagnostics.Errorf(
-				nil,
-				"default of field %q in %q has an array of %d elements, but its type "+
-					"holds exactly %d",
-				f.Name,
-				typ.Name,
-				len(val.Elements),
-				size,
-			))
-		}
-		elem, ok := resolution.ArrayElement(ref, c.table)
-		if !ok {
-			return
-		}
-		for _, el := range val.Elements {
-			checkArraySizes(c, typ, f, elem, el)
-		}
-	case resolution.ValueKindStruct:
-		fields, ok := literalFields(ref, val, c.table)
-		if !ok {
-			return
-		}
-		for _, fv := range val.Fields {
-			if field, ok := lo.Find(fields, func(field resolution.Field) bool {
-				return field.Name == fv.Name
-			}); ok {
-				checkArraySizes(c, typ, f, field.Type, fv.Value)
+	forEachDefaultedField(c, func(typ resolution.Type, f resolution.Field) {
+		var walk func(ref resolution.TypeRef, val resolution.ExpressionValue)
+		walk = func(ref resolution.TypeRef, val resolution.ExpressionValue) {
+			fn(typ, f, ref, val)
+			if elem, ok := resolution.ArrayElement(ref, c.table); ok {
+				for _, el := range val.Elements {
+					walk(elem, el)
+				}
+			}
+			if val.Kind != resolution.ValueKindStruct {
+				return
+			}
+			fields, ok := literalFields(ref, val, c.table)
+			if !ok {
+				return
+			}
+			for _, fv := range val.Fields {
+				if field, ok := lo.Find(fields, func(field resolution.Field) bool {
+					return field.Name == fv.Name
+				}); ok {
+					walk(field.Type, fv.Value)
+				}
 			}
 		}
-	case resolution.ValueKindString,
-		resolution.ValueKindInt,
-		resolution.ValueKindFloat,
-		resolution.ValueKindBool,
-		resolution.ValueKindIdent:
-	default:
-		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
-	}
+		walk(f.Type, *f.Default)
+	})
 }
 
 // literalFields returns the fields that a struct literal val of type ref can set: the
@@ -531,6 +540,36 @@ func checkBytesDefaults(c *analysisCtx) {
 				"takes no other default",
 			f.Name,
 			typ.Name,
+		))
+	})
+}
+
+// uuidPattern matches the text of a UUID as the Core writes it.
+var uuidPattern = regexp.MustCompile(
+	`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`,
+)
+
+// checkUUIDDefaults enforces that a string in a default of a uuid, or of a type over a
+// uuid, is the text of a UUID. The generated Go and Python parse it, so any other text
+// fails when the default is made.
+func checkUUIDDefaults(c *analysisCtx) {
+	forEachDefaultValue(c, func(
+		typ resolution.Type,
+		f resolution.Field,
+		ref resolution.TypeRef,
+		val resolution.ExpressionValue,
+	) {
+		if val.Kind != resolution.ValueKindString ||
+			resolution.PrimitiveBase(ref, c.table) != "uuid" ||
+			uuidPattern.MatchString(val.StringValue) {
+			return
+		}
+		c.diag.Add(diagnostics.Errorf(
+			nil,
+			"default of field %q in %q holds %q, which is not a UUID",
+			f.Name,
+			typ.Name,
+			val.StringValue,
 		))
 	})
 }
