@@ -184,7 +184,7 @@ type Source struct {
 	// applies to it: its own, then that of its folder, of each folder above, of its
 	// project, and of the Core. One of a project, a folder, or the Core leaves out
 	// virtual and built-in channels, the copies of other Cores, and the metrics of this
-	// Core, which a source of their folder copies.
+	// Core, which no source can name.
 	Item *Item `json:"item,omitzero" msgpack:"item,omitempty"`
 	// Every copies one of this many samples of the clock of each channel.
 	Every uint32 `json:"every" msgpack:"every"`
