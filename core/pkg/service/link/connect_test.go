@@ -289,6 +289,10 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 		c.refuse(w, auth.ErrInvalidCredentials)
 		return
 	}
+	if err := c.guests.failure(); err != nil {
+		c.refuse(w, err)
+		return
+	}
 	session, opened := map[string]any{}, ""
 	if req.Scope == nil || strings.Contains(req.Scope.Name, ", through ") {
 		session["key"], opened = c.guests.open(req.Scope)
@@ -577,9 +581,9 @@ var _ = Describe("Connections", func() {
 			reason := "Core A runs 9.41.0 and this Core runs " + version.Get()
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(reason))
 			Expect(b.get(ctx, key, "/name")).Error().To(SatisfyAll(
-				MatchError(link.ErrRelease),
+				MatchError(link.ErrDown),
 				MatchError(ContainSubstring(reason)),
-				Not(MatchError(link.ErrDown)),
+				Not(MatchError(ContainSubstring("the link is down"))),
 			))
 		})
 
@@ -1079,18 +1083,21 @@ var _ = Describe("Connections", func() {
 
 var _ = Describe("ErrorProvider", func() {
 	codec := errors.NewCodec(link.ErrorProvider())
-	DescribeTable("Should keep an error and its text over the wire",
-		func(err, kind error) {
-			Expect(codec.Decode(codec.Encode(err, false))).To(SatisfyAll(
-				MatchError(kind), MatchError(err.Error()),
+	DescribeTable("Should keep an error, its type, and its text over the wire",
+		func(sent errors.Payload) {
+			err := codec.Decode(sent)
+			Expect(err).To(SatisfyAll(
+				MatchError(link.ErrDown), MatchError(sent.Data),
 			))
+			Expect(codec.Encode(err, false)).To(Equal(sent))
 		},
-		Entry("down", link.ErrDown, link.ErrDown),
+		Entry("down", codec.Encode(link.ErrDown, false)),
 		Entry("down, with the Core",
-			errors.Wrap(link.ErrDown, "Core A"), link.ErrDown),
-		Entry("release", link.ErrRelease, link.ErrRelease),
-		Entry("release, with the Cores",
-			errors.Wrap(link.ErrRelease, "Core A runs 0.64.0"), link.ErrRelease),
+			codec.Encode(errors.Wrap(link.ErrDown, "Core A"), false)),
+		Entry("down, with a cause in other words",
+			errors.Payload{Type: "sy.link.down", Data: "Core A refused the key"}),
+		Entry("another release",
+			errors.Payload{Type: "sy.link.release", Data: "Core A runs 0.64.0"}),
 	)
 
 	It("Should leave other errors to other providers", func() {

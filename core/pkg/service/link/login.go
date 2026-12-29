@@ -46,8 +46,8 @@ type checkResponse struct {
 	NodeVersion string `json:"node_version"`
 }
 
-// checkRelease returns ErrRelease when the Core that client calls, which people here
-// call name, runs another minor release than ours.
+// checkRelease returns a releaseError when the Core that client calls, which people
+// here call name, runs another minor release than ours.
 func checkRelease(
 	ctx context.Context,
 	client *http.Client,

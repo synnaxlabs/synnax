@@ -63,7 +63,7 @@ type peer struct {
 	// ctx ends when the link changes, when it is deleted, or when Run ends.
 	ctx    context.Context
 	cancel context.CancelFunc
-	// refusal is the ErrRelease for which the link is not connected, or nil.
+	// refusal is the releaseError for which the link is not connected, or nil.
 	refusal atomic.Pointer[error]
 	// token is the login for each try to dial, until the other Core refuses it. Only
 	// the goroutine that dials uses it. A login for each try would store a session on
@@ -493,7 +493,7 @@ func (s *Service) report(p *peer, cause error) {
 	if p.ctx.Err() != nil {
 		return
 	}
-	if errors.Is(cause, ErrRelease) {
+	if _, ok := errors.AsType[releaseError](cause); ok {
 		p.refusal.Store(&cause)
 	} else {
 		p.refusal.Store(nil)

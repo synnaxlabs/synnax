@@ -304,18 +304,22 @@ var _ = Describe("Session", func() {
 			a.guests.refuseKey()
 			Expect(b.link.Session(ctx, key)).Error().To(SatisfyAll(
 				MatchError(link.ErrDown),
-				MatchError(ContainSubstring("Core A refused the key of this Core")),
+				MatchError(
+					"Core A refused the key of this Core, so the call was not sent",
+				),
 			))
 		})
 
-		It("Should fail with ErrRelease for a Core of another release",
+		It("Should fail with ErrDown for a Core of another release",
 			func(ctx SpecContext) {
 				a.version.Store(new("9.41.0"))
 				other := b.dial(ctx, a, "Core A after its update", false)
 				Eventually(b.statusOf).WithArguments(ctx, other).
 					Should(beDown("runs 9.41.0"))
-				Expect(b.link.Session(ctx, other)).
-					Error().To(MatchError(link.ErrRelease))
+				Expect(b.link.Session(ctx, other)).Error().To(SatisfyAll(
+					MatchError(link.ErrDown),
+					MatchError(ContainSubstring("runs 9.41.0 and this Core runs")),
+				))
 			})
 
 		It("Should return the error of its context", func(ctx SpecContext) {
