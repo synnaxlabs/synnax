@@ -99,10 +99,9 @@ type FactoryConfig struct {
 }
 
 var (
-	_                    config.Config[FactoryConfig] = FactoryConfig{}
-	defaultFactoryConfig                              = FactoryConfig{
-		SaveInterval: 10 * telem.Second,
-	}
+	_ config.Config[FactoryConfig] = FactoryConfig{}
+
+	defaultFactoryConfig = FactoryConfig{SaveInterval: 10 * telem.Second}
 )
 
 // Override implements config.Config.

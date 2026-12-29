@@ -169,14 +169,19 @@ func (s *sender) deleteTask(ctx context.Context, t task.Task) {
 	})).To(Succeed())
 }
 
+// progressKey returns the stored key of the progress of the copy to to.
+func progressKey(to testutil.Core) status.Key {
+	return "link_copy:" + to.ClusterKey.String()
+}
+
 // progressTo returns the status that holds the progress of the copy to to.
 func (s *sender) progressTo(
 	ctx context.Context,
 	to testutil.Core,
-) (linkcopy.ProgressStatus, error) {
-	var stat linkcopy.ProgressStatus
+) (status.Status[linkcopy.Details], error) {
+	var stat status.Status[linkcopy.Details]
 	err := s.Status.NewRetrieve[linkcopy.Details]().
-		Where(status.MatchKeys[linkcopy.Details](linkcopy.ProgressKey(to.ClusterKey))).
+		Where(status.MatchKeys[linkcopy.Details](progressKey(to))).
 		Entry(&stat).
 		Exec(ctx, s.DB)
 	return stat, err
@@ -489,7 +494,7 @@ var _ = Describe("Copy", func() {
 			stop()
 			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return here.Status.NewWriter(tx).
-					Delete(ctx, linkcopy.ProgressKey(other.ClusterKey))
+					Delete(ctx, progressKey(other))
 			})).To(Succeed())
 			stop = here.start(ctx, t)
 			here.arrive(ctx, other, keys, 1, 2)

@@ -47,14 +47,11 @@ const changeSaveInterval = time.Second
 // Spans that it joins cost a question to the other Core, never a sample sent twice.
 const maxFills = 10_000
 
-// ProgressStatus is the status that holds how far the copy to another Core has got.
-type ProgressStatus = status.Status[Details]
-
-// ProgressKey returns the key of the progress status of the copy to the Core with
+// progressKey returns the key of the progress status of the copy to the Core with
 // cluster key there. Deleting the status while the task is stopped makes the task copy
 // everything again that the other Core does not hold, also the channels that a person
 // deleted there.
-func ProgressKey(there uuid.UUID) status.Key {
+func progressKey(there uuid.UUID) status.Key {
 	return progressKeyPrefix + there.String()
 }
 
@@ -69,7 +66,7 @@ type registry struct {
 
 func openRegistry(ctx context.Context, cfg FactoryConfig) (*registry, error) {
 	r := &registry{cfg: cfg, byCore: make(map[uuid.UUID]*progress)}
-	var saved []ProgressStatus
+	var saved []status.Status[Details]
 	if err := cfg.Status.NewRetrieve[Details]().
 		WherePrefix(progressKeyPrefix).
 		Entries(&saved).
@@ -210,7 +207,7 @@ type progress struct {
 	// stored is true once a status holds the progress.
 	stored bool
 	// status holds the task, the start, and the text. The other fields hold the rest.
-	status    ProgressStatus
+	status    status.Status[Details]
 	positions map[channel.Key]telem.TimeStamp
 	// deleted holds the channels here whose copy a person deleted there.
 	deleted set.Set[channel.Key]
@@ -235,7 +232,7 @@ func newProgress(cfg FactoryConfig, there uuid.UUID) *progress {
 }
 
 // load replaces the progress with the saved one.
-func (p *progress) load(s ProgressStatus) {
+func (p *progress) load(s status.Status[Details]) {
 	p.status, p.stored = s, true
 	for _, pos := range s.Details.Positions {
 		for _, key := range pos.Channels {
@@ -294,7 +291,7 @@ func (p *progress) claim(
 		p.forgetLocked()
 	}
 	start := p.status.Details.Start
-	p.status.Key, p.status.Variant = ProgressKey(p.there), status.VariantInfo
+	p.status.Key, p.status.Variant = progressKey(p.there), status.VariantInfo
 	p.status.Name, p.status.Message = t.Name, progressMessage(name)
 	p.status.Details.Task, p.status.Details.Link = t.Key, cfg.Link
 	p.status.Details.Start = cfg.From
@@ -363,7 +360,7 @@ func (p *progress) release(ctx context.Context, key task.Key) error {
 		return nil
 	}
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return p.cfg.Status.NewWriter(tx).Delete(ctx, ProgressKey(p.there))
+		return p.cfg.Status.NewWriter(tx).Delete(ctx, progressKey(p.there))
 	}); err != nil {
 		return err
 	}
@@ -443,7 +440,7 @@ func (p *progress) follow(e *engine.Engine) (stop func(context.Context)) {
 func (p *progress) isHeld(ctx context.Context, snap gorp.Snapshot) (bool, error) {
 	var stored []status.Status[Details]
 	err := p.cfg.Status.NewRetrieve[Details]().
-		Where(status.MatchKeys[Details](ProgressKey(p.there))).
+		Where(status.MatchKeys[Details](progressKey(p.there))).
 		SkipMissingKeys().
 		Entries(&stored).
 		Exec(ctx, snap)
@@ -481,7 +478,7 @@ func (p *progress) save(ctx context.Context) {
 		}
 		if !exists {
 			ended = true
-			return p.cfg.Status.NewWriter(tx).Delete(ctx, ProgressKey(p.there))
+			return p.cfg.Status.NewWriter(tx).Delete(ctx, progressKey(p.there))
 		}
 		if p.engine == nil {
 			held, err := p.isHeld(ctx, tx)
