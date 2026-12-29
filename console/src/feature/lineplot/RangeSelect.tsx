@@ -452,7 +452,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
           >
             {renderTag}
           </Select.MultipleTrigger>
-          <Select.Dialog>
+          <Select.Dialog aria-label="Options for Ranges">
             <WindowSearch
               onSearch={(next) => {
                 setTerm({ term: next, typedAt: clock() });

@@ -114,6 +114,11 @@ describe("MovePicker.use", () => {
     );
   });
 
+  it("should name its list", async () => {
+    await createHarness();
+    expect(await screen.findByRole("listbox", { name: "Panels" })).toBeTruthy();
+  });
+
   it("should mint a panel holding the tab when New panel is picked", async () => {
     const { store, source, tab } = await createHarness();
     const item = await screen.findByText("New panel");

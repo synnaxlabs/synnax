@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { strings } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { plural } from "pluralize";
 
@@ -30,9 +31,10 @@ export const findOption = async (
   const matches = (option: HTMLElement, text: string) =>
     option.textContent?.toLowerCase().includes(text.toLowerCase()) === true;
   return await waitFor(() => {
-    const options = within(within(dialog).getByRole("listbox")).queryAllByRole(
-      "option",
-    );
+    const list = within(dialog).getByRole("listbox", {
+      name: `Options for ${strings.capitalize(resourceName)}`,
+    });
+    const options = within(list).queryAllByRole("option");
     const option = options.find((o) => matches(o, name));
     if (option == null || !options.every((o) => matches(o, term)))
       throw new Error(`the search for ${term} has not answered`);
