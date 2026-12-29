@@ -43,6 +43,7 @@ import (
 // of its task, and deleting the task deletes the record.
 type Store interface {
 	channelReader
+	fitChecker
 	// Type returns the task type whose records the store owns.
 	Type() string
 	// Prepare decodes data into the store's record type under key and validates it
@@ -88,13 +89,6 @@ type Store interface {
 	// the referenced records that ServiceConfig.HashReferences reads through snap. It
 	// returns an error wrapping query.ErrNotFound when no record exists.
 	Hash(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) (string, error)
-	// CheckStart returns the error of ServiceConfig.CheckReferences for the record
-	// stored under key, read through snap, or nil when the store sets none. It returns
-	// an error wrapping query.ErrNotFound when no record exists.
-	CheckStart(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) error
-	// Check returns the error of CheckStart, and with none, the error of
-	// ServiceConfig.CheckUnits.
-	Check(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) error
 	// Detach runs ServiceConfig.DetachReferences on the record stored under key, read
 	// through tx, and stores the result when it changed. It reports whether it did. It
 	// returns an error wrapping query.ErrNotFound when no record exists.
@@ -129,6 +123,18 @@ type channelReader interface {
 	// deploy order, or an error wrapping query.ErrNotFound when no record exists. It
 	// returns none for a type that sets no ServiceConfig.Slots.
 	Slots(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) ([]Slot, error)
+}
+
+// fitChecker is the part of Store that checks a stored record against the records that
+// it references.
+type fitChecker interface {
+	// CheckStart returns the error of ServiceConfig.CheckReferences for the record
+	// stored under key, read through snap, or nil when the store sets none. It returns
+	// an error wrapping query.ErrNotFound when no record exists.
+	CheckStart(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) error
+	// Check returns the error of CheckStart, and with none, the error of
+	// ServiceConfig.CheckUnits.
+	Check(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) error
 }
 
 // Hooks holds the functions that a Store runs in the transactions that affect its
