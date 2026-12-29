@@ -5,7 +5,11 @@
 - **Related**:
   [RFC 0112 - Named colors and enumerations](0112-named-colors-and-enums.md),
   [RFC 0131 - Schematic design language](0131-schematic-design-language.md),
+  [RFC 0135 - Configuration as code](0135-configuration-as-code.md),
   [RFC 0141 - Table formatting and editing](0141-table-formatting.md)
+
+Plan review: 2026-12-29, the stored shape stands. Line plots and logs now go first and
+tables last, and four claims about what draws today are fixed.
 
 ## 0 Summary
 
@@ -90,6 +94,9 @@ On an axis they are `label_style` and `label_color`.
   its text. Buttons, inputs, and selects keep their size steps for the same reason.
 - **Versions**: Table 7, schematic 14, line plot 11, and log 6 have not shipped
   (`core/v0.62.2` holds 6, 13, 10, and 5), so they change in place.
+- **Client API**: These fields leave the Python and TypeScript clients, so a script that
+  sets one needs an edit. The actions `SetTitleLevel` and `SetAxisLabelLevel` of a line
+  plot take a style instead, and a log gets an action for its style.
 
 A trial sync on `main` generates the shape in Go, TypeScript, and Python. It shows two
 gaps in Oracle, which phase 2 closes. A UUID in a union's default is a plain string in
@@ -111,8 +118,10 @@ They follow the rules of the built-in named colors
 changed at start, open to edits, with "Restore default", and never deleted. So the
 default of a field always exists.
 
-A new table readout grows from 14 to 16 px, and a new text box and a new log from 13 to
-14 px.
+New text then differs from new text today. A table readout grows from 14 to 16 px, and a
+text box and a log from 13 to 14 px. The weight of a readout goes from 400 to 500, of a
+plot title from 500 to 600, of a node name from 450 to 400, and of a line name from 600
+to 400.
 
 ### 3.2 What draws
 
@@ -120,17 +129,19 @@ A new table readout grows from 14 to 16 px, and a new text box and a new log fro
   color, then the color of its style, then the theme. Automatic text on a fill (RFC 0141
   §3.6) applies only when neither the item nor its style has a color.
 - **Sizes that follow the text**: The height of a readout's box, the size of its units,
-  and the line height each follow the size in pixels, on a curve through today's values.
-  So a converted size draws the same box as before.
-- **Loading**: The provider that loads the named colors also loads the styles, so a
-  document opens with its styles and no text jumps.
+  and the line height each follow the size in pixels, on a curve through the five sizes
+  that the controls offer. So a converted size draws the same box as before, except a
+  readout at `h1`, `p`, or `tiny`, which only a client can store.
+- **Loading**: The provider that loads the named colors also loads the styles, at
+  connect. Until they are in, and for a role that cannot read them, text on a style
+  draws at 14 px and 400, so a value is never hidden.
 
 The React side resolves a reference to a size, a weight, and a color, and passes them to
 the canvas in the state that holds the level today. Nothing changes for each sample.
 
 An edit to a style reaches open documents live. A schematic readout or text box grows
 from its top left corner, as it does after a size change by hand, so tight ones can
-overlap. The editor says how many places use the style before a person changes it.
+overlap. The editor says how many documents use the style before a person changes it.
 
 ### 3.3 The picker
 
@@ -144,8 +155,9 @@ the color picker:
   style again.
 
 The Color field sits beside the picker. Its Auto shows the color of the style. The
-editor of a style shows "Used by N", from `uses`. With several items selected, the
-picker shows "Mixed" when they differ, and a pick changes all of them.
+editor of a style shows "Used by N", from `uses`, which counts a document once however
+many of its items use the style. With several items selected, the picker shows "Mixed"
+when they differ, and a pick changes all of them.
 
 - **Bold**: Cmd+B in a table sets the weight, so it takes a cell off its style.
 - **A change of type**: A cell that is on the starting style of its type moves to the
@@ -164,7 +176,13 @@ color, because the reference holds no color. When the style has one, the delete 
 says so.
 
 An import with a style that the Core lacks takes the default of the field, as an import
-with an unknown named color goes back to the theme.
+with an unknown named color goes back to the theme. An import with a style of another
+project is refused, as for every link (RFC 0135 §4.2). A bundle leaves out the styles
+that its project holds, as it does the named colors.
+
+A paste into another project or another Core can meet a style that the document cannot
+use. The clipboard carries the size and the weight of each style, and the paste takes
+them instead.
 
 ### 3.5 Migration
 
@@ -177,9 +195,11 @@ A level becomes a `fixed` reference with the size it draws at today:
 The weight is the one that draws today, which depends on the place:
 
 - **Text cells** keep their stored weight, rounded.
-- **Text on the page** (node names, text boxes, plot titles) takes the weight that the
-  theme gives the level: 500 for `h1` to `h4`, 450 for `h5`, and 400 below.
-- **Text on the canvas** (readouts, scales, axis labels, line names, logs) takes 400.
+- **Text on the page** (node names, text boxes, plot titles, axis labels, and readouts
+  that were state indicators) takes the weight that the theme gives the level: 500 for
+  `h1` to `h4`, 450 for `h5`, and 400 below.
+- **Text on the canvas** (every other readout, scales, logs) takes 400.
+- **Lines** have no name in 0.62.2, so each takes the default.
 
 An existing log becomes 13 px at 400. Imports of older files take the same path. No text
 moves to a built-in style, even when the values match, because an edit to that style
@@ -196,24 +216,32 @@ RFC 0141. Export the documents first, and convert the files.
 
 ## 5 Implementation phases
 
-Each phase lands alone and has a caller for all it adds. Phase 2 starts after the
-alignment of table cells (SY-8594), which edits the same fields. Phases 3 and 4 touch
-different documents, so they can go at once.
+Each phase lands alone. The `Ref` and "Used by" come with phase 2, their first caller.
 
-- **Specs**: Phase 1 covers the built-ins, access, "Used by", and a link into another
-  project. Phases 2 to 4 each open documents from 0.62.2 and check every level against
-  the size, the weight, and the box that 0.62.2 draws. Each also covers a delete, an
-  unknown style in an import, undo, and two people who edit one item.
+Line plots and logs go first. They need every shared part (both changes to Oracle, the
+picker, the provider, and sizes in pixels on the page and the canvas), and they share no
+file with the table work in progress (SY-8594 to SY-8597). Phase 3 starts after SY-8594,
+which edits the drawing of a value that tables and schematics share. It moves that
+drawing to pixels, so it also edits the call in `pluto/src/table`. Phase 4 starts after
+SY-8597.
+
+- **Specs**: Phase 1 covers the built-ins, access, and names. Phase 2 adds "Used by" and
+  a link into another project. Phases 2 to 4 each open documents from 0.62.2 and check
+  every level against the size, the weight, and the box that `main` draws before the
+  phase. Each also covers a delete, an undo after that delete, an unknown style in an
+  import, and two people who edit one item. Phases 3 and 4 cover a paste into another
+  project.
 - **Speed**: An edit to a style that 240 of 480 cells use draws in 42 ms at the median,
-  with a floor of 21 ms, in a prototype on the dev server. Phase 2 measures the same on
+  with a floor of 21 ms, in a prototype on the dev server. Phase 4 measures the same on
   a production build, with the time to open 1,000 cells and to save one of them, against
   `main`. Phase 3 measures the largest example schematic.
-- **Look**: Each phase shows light and dark captures. Phase 4 is the first place that
-  Heading and Note show on a plot, so it goes to the author live.
+- **Look**: Each phase shows light and dark captures. Phase 2 is the first place that
+  Heading and Note show on a plot, and phase 3 makes new line names lighter, so both go
+  to the author live.
 
-| Phase | Scope                                       | Touches                                                                                                                                                                                         | Depends on |
-| ----- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add text styles to the Core and the Library | `schemas/synnax`, `core/pkg/service/text`, `core/pkg/service/access`, `core/pkg/api/text`, `client`, `pluto/src/text`, `console/src/feature/text`, `docs/agents`, `site/docs`                   | -          |
-| 2     | Use text styles in tables                   | `oracle`, `schemas/synnax`, `core/pkg/service/table`, `client`, `lyra/src/theme`, `pluto/src/text`, `pluto/src/table`, `pluto/src/vis`, `console/src/feature/table`, `docs/agents`, `site/docs` | 1          |
-| 3     | Use text styles in schematics               | `schemas/synnax`, `core/pkg/service/schematic`, `client`, `pluto/src/schematic`, `console/src/feature/schematic`, `site/docs`                                                                   | 2          |
-| 4     | Use text styles in line plots and logs      | `schemas/synnax`, `core/pkg/service/lineplot`, `core/pkg/service/log`, `client`, `pluto/src/lineplot`, `pluto/src/log`, `console/src/feature/lineplot`, `console/src/feature/log`, `site/docs`  | 2          |
+| Phase | Scope                                       | Touches                                                                                                                                                                                                                                                                                                                                                | Depends on |
+| ----- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| 1     | Add text styles to the Core and the Library | `schemas/synnax`, `core/pkg/service/text`, `core/pkg/service/access`, `core/pkg/service/project/bundle`, `core/pkg/service/resource`, `core/pkg/service/layer.go`, `core/pkg/api`, `core/pkg/transport`, `client`, `lyra/src/icon`, `pluto/src/text`, `console/src/feature/text`, `console/src/app/library`, `integration`, `docs/agents`, `site/docs` | -          |
+| 2     | Use text styles in line plots and logs      | `oracle`, `schemas/synnax`, `core/pkg/service/text`, `core/pkg/service/lineplot`, `core/pkg/service/log`, `client`, `lyra/src/theme`, `pluto/src/text`, `pluto/src/lineplot`, `pluto/src/log`, `console/src/feature/text`, `console/src/feature/lineplot`, `console/src/feature/log`, `docs/agents`, `site/docs`                                       | 1          |
+| 3     | Use text styles in schematics               | `schemas/synnax`, `core/pkg/service/schematic`, `client`, `pluto/src/schematic`, `pluto/src/vis`, `pluto/src/table`, `console/src/feature/schematic`, `docs/agents`, `site/docs`                                                                                                                                                                       | 2          |
+| 4     | Use text styles in tables                   | `schemas/synnax`, `core/pkg/service/table`, `client`, `pluto/src/table`, `console/src/feature/table`, `docs/agents`, `site/docs`                                                                                                                                                                                                                       | 3          |
