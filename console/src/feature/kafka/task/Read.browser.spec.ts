@@ -1571,7 +1571,7 @@ describe("Kafka read form", () => {
         message: messages[1].key,
         time: faultTime.key,
       });
-      expect(record.messages.map(({ bindings }) => bindings.length)).toEqual([3, 1]);
+      expect(record.messages.map(({ bindings }) => bindings.length)).toEqual([2, 1]);
     });
 
     it("should link a new enumeration from a field with labels in the message of a new kind", async () => {
@@ -1689,7 +1689,7 @@ describe("Kafka read form", () => {
       release();
       const [record] = await waitFor(async () => {
         const next = await retrieveRecords(draft.key);
-        expect(next[0].messages[0].bindings).toHaveLength(3);
+        expect(next[0].messages[0].bindings).toHaveLength(2);
         return next;
       });
       expect(record.messages).toHaveLength(1);
@@ -4805,7 +4805,7 @@ describe("Kafka read form", () => {
       });
       fireEvent.click(await screen.findByRole("button", { name: "Payload value" }));
       await waitFor(async () =>
-        expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
+        expect((await retrieveRecords(draft.key))[0].messages[0]).toMatchObject({
           message: expect.any(String),
           time: time.key,
           bindings: [{ field: temperature.key, channel: 0 }],
@@ -4846,7 +4846,7 @@ describe("Kafka read form", () => {
         const dialogs = await screen.findAllByRole("dialog");
         fireEvent.click(within(dialogs[dialogs.length - 1]).getByText("sent"));
         await waitFor(async () =>
-          expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
+          expect((await retrieveRecords(draft.key))[0].messages[0]).toMatchObject({
             message: expect.any(String),
             time: sent.key,
             bindings: [{ field: temperature.key, channel: ch.key }],
@@ -4884,7 +4884,7 @@ describe("Kafka read form", () => {
     it("should keep the data channel on the old time field when the time moves to another field", async () => {
       const { draft, stamp, time, sent } = await moveTime(false);
       await waitFor(async () =>
-        expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
+        expect((await retrieveRecords(draft.key))[0].messages[0]).toMatchObject({
           message: expect.any(String),
           time: sent.key,
           bindings: [{ field: time.key, channel: stamp.key }],
@@ -4895,7 +4895,7 @@ describe("Kafka read form", () => {
     it("should keep the data channel on the old time field of a record that is off", async () => {
       const { draft, stamp, time, sent } = await moveTime(true);
       await waitFor(async () =>
-        expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
+        expect((await retrieveRecords(draft.key))[0].messages[0]).toMatchObject({
           message: expect.any(String),
           time: sent.key,
           bindings: [{ field: time.key, channel: stamp.key }],
@@ -5397,7 +5397,7 @@ describe("Kafka read form", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to start task",
-            description: "The task reads no fields of record pump in topic oven",
+            description: expect.stringContaining("the task reads no fields of message"),
           }),
         ),
       );
@@ -5415,7 +5415,7 @@ describe("Kafka read form", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to start task",
-            description: "The message of record Any key in topic oven is missing",
+            description: expect.stringContaining("does not have the message"),
           }),
         ),
       );

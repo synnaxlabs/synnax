@@ -195,7 +195,11 @@ describe("Write", () => {
       parameters: [],
       idempotent: false,
     });
-    expect(endpoints[0].message).toEqual({ message: ic.messages[0].key, bindings: [] });
+    expect(endpoints[0].message).toEqual({
+      message: ic.messages[0].key,
+      bindings: [],
+      disabledBindings: [],
+    });
   }, 30_000);
 
   it("should add the message of a second endpoint to the ICD of the first", async () => {

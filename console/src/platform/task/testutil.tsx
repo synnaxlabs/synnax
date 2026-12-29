@@ -625,7 +625,10 @@ export const preloadForms = async (forms: Forms): Promise<void> => {
  * it from the render helper of any spec that queries form fields.
  */
 export const awaitEditableForm = async (): Promise<void> => {
-  await screen.findByRole("textbox", { name: "Name" });
+  // The selected entry can have a Name field too, which comes after the task's.
+  await waitFor(() =>
+    expect(screen.getAllByRole("textbox", { name: "Name" })[0]).toBeEnabled(),
+  );
 };
 
 /**

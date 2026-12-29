@@ -769,7 +769,7 @@ describe("Kafka Write form", () => {
     ["topic", "plant.pumps", "plant.valves"],
     ["record key", "pump-1", "pump-2"],
   ])(
-    "should give a deployed target new command channels when its %s changes",
+    "should keep the command channels of a deployed target when its %s changes",
     async (_, from, to) => {
       const speed = createField("speed", "float");
       const { target } = await createTarget([speed], { recordKey: "pump-1" });
@@ -788,8 +788,7 @@ describe("Kafka Write form", () => {
         target: { value: to },
       });
       const [next] = boundChannels((await deployWrite(container, first.draft.key))[0]);
-      expect(next).not.toBe(0);
-      expect(next).not.toBe(stored);
+      expect(next).toBe(stored);
     },
   );
 

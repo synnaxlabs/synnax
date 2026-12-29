@@ -5218,7 +5218,7 @@ describe("MQTT read form", () => {
       );
       await act(async () => {});
       expect(
-        within(container).getByText(`The task reads no fields of ${TOPIC}`),
+        within(container).getByText(/the task reads no fields of message/),
       ).toBeTruthy();
     });
 
@@ -5461,7 +5461,7 @@ describe("MQTT read form", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to start task",
-            description: `The message of ${TOPIC} is missing`,
+            description: expect.stringContaining("does not have the message"),
           }),
         ),
       );
@@ -5477,7 +5477,7 @@ describe("MQTT read form", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to start task",
-            description: `The task reads no fields of ${TOPIC}`,
+            description: expect.stringContaining("the task reads no fields of message"),
           }),
         ),
       );

@@ -138,6 +138,11 @@ var _ = Describe("Channels that a v0.62.1 device stores", func() {
 				}},
 			})),
 		)).To(Succeed())
+		// A spec that lifts only writes leaves the staged read, which the next lift of
+		// reads would take.
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.Delete(ctx, v5.StagedFieldsKVKey(key))).To(Succeed())
+		})
 	}
 
 	Describe("Reads", func() {

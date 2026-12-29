@@ -113,7 +113,8 @@ func (w Writer) Create(ctx context.Context, t *task.Task) error {
 // An enabled slot with no channel gets a new one in the channel folder of the task, or
 // at the top level when the task names none. Apply returns an error wrapping
 // validate.ErrValidation, with the path of the slot in the task, when two enabled slots
-// write one channel or a new channel is not valid.
+// write one channel, a new channel is not valid, or the config does not fit a record
+// that it references, such as a message that its ICD no longer holds.
 func (w Writer) Apply(
 	ctx context.Context,
 	key task.Key,
@@ -137,13 +138,35 @@ func (w Writer) Apply(
 		return task.Task{}, err
 	}
 	sets, err := w.makeChannels(ctx, steps)
-	if err != nil || len(sets) == 0 {
-		return t, err
-	}
-	if _, err = tasks.Apply(ctx, key, sets...); err != nil {
+	if err != nil {
 		return task.Task{}, err
 	}
-	return w.retrieve(ctx, key)
+	if len(sets) > 0 {
+		if _, err = tasks.Apply(ctx, key, sets...); err != nil {
+			return task.Task{}, err
+		}
+		if t, err = w.retrieve(ctx, key); err != nil {
+			return task.Task{}, err
+		}
+	}
+	if err = w.checkFit(ctx, t); err != nil {
+		return task.Task{}, err
+	}
+	return t, nil
+}
+
+// checkFit refuses a config that does not fit a record that it references. Its start
+// would fail after it stopped the instance that is deployed now.
+func (w Writer) checkFit(ctx context.Context, t task.Task) error {
+	store, ok := w.svc.cfg.Configs.Store(t.Type)
+	if !ok {
+		return errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
+	}
+	err := store.Check(ctx, w.tx, t.Key)
+	if _, ok := errors.AsType[validate.PathError](err); ok {
+		return validate.PathedError(err, "config")
+	}
+	return err
 }
 
 func (w Writer) retrieve(ctx context.Context, key task.Key) (t task.Task, err error) {

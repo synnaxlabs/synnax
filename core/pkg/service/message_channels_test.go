@@ -6,6 +6,7 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
 package service_test
 
 import (
@@ -140,15 +141,9 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		Expect(t.Config.Unmarshal(stored)).To(Succeed())
 	}
 
-	// deploy stores a task that reads bindings from topic, gives it its channels, and
-	// returns the bindings as they are stored.
-	deploy := func(
-		ctx context.Context,
-		topic string,
-		bindings ...icd.ReadBinding,
-	) []icd.ReadBinding {
-		GinkgoHelper()
-		cfg := kafka.ReadConfig{
+	// readOf returns the config of a task that reads bindings from topic.
+	readOf := func(topic string, bindings ...icd.ReadBinding) kafka.ReadConfig {
+		return kafka.ReadConfig{
 			Device:      new(plant.Key),
 			StartOffset: kafka.StartOffsetLatest,
 			Topics: []kafka.ReadTopic{{
@@ -163,8 +158,18 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 				}},
 			}},
 		}
+	}
+
+	// deploy stores a task that reads bindings from topic, gives it its channels, and
+	// returns the bindings as they are stored.
+	deploy := func(
+		ctx context.Context,
+		topic string,
+		bindings ...icd.ReadBinding,
+	) []icd.ReadBinding {
+		GinkgoHelper()
 		var stored kafka.ReadConfig
-		create(ctx, kafka.ReadTaskType, cfg, &stored)
+		create(ctx, kafka.ReadTaskType, readOf(topic, bindings...), &stored)
 		return stored.Topics[0].Records[0].Messages[0].Bindings
 	}
 
@@ -173,13 +178,8 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 			ctx, "oven", icd.ReadBinding{Field: temp}, icd.ReadBinding{Field: mode},
 		)
 		Expect(bound).To(HaveLen(2))
-		first, second := retrieve(
-			ctx,
-			bound[0].Channel,
-		), retrieve(
-			ctx,
-			bound[1].Channel,
-		)
+		first := retrieve(ctx, bound[0].Channel)
+		second := retrieve(ctx, bound[1].Channel)
 		Expect(first.Name).To(Equal("Plant_1_oven_temp"))
 		Expect(first.DataType).To(Equal(telem.Float64T))
 		Expect(first.Virtual).To(BeFalse())
@@ -215,9 +215,30 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		Expect(retrieve(ctx, live[0].Key())).To(Equal(live[0]))
 	})
 
+	It("Should refuse a message that binds no field before the task starts", func(
+		ctx SpecContext,
+	) {
+		t := task.Task{
+			Name:   uuid.New().String(),
+			Rack:   new(plant.Rack),
+			Type:   kafka.ReadTaskType,
+			Config: MustSucceed(msgpack.NewEncodedJSON(readOf("idle"))),
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Task.NewWriter(tx).Create(ctx, &t)
+		})).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := layer.TaskProvision.NewWriter(tx).Apply(ctx, t.Key)
+			return err
+		})).To(MatchError(
+			"config.topics.0.records.0.messages.0: the task reads no fields of message " +
+				`"Status"`,
+		))
+	})
+
 	It("Should make the channels of an MQTT topic and of a tag", func(ctx SpecContext) {
 		plain := mqtt.PlainReadEntry{
-			Topic: "line/1", QoS: mqtt.QoSAtMostOnce, ICD: ic.Key,
+			Topic: "line/1", Qos: mqtt.QoSAtMostOnce, ICD: ic.Key,
 			Messages: []icd.ReadMessage{{
 				Message:  ic.Messages[0].Key,
 				Bindings: []icd.ReadBinding{{Field: temp}},
@@ -249,7 +270,8 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		ctx SpecContext,
 	) {
 		plain := mqtt.PlainWriteTarget{
-			Topic: "line/2", ICD: ic.Key, Message: icd.WriteMessage{
+			Topic: "line/2", Qos: mqtt.QoSAtMostOnce, ICD: ic.Key,
+			Message: icd.WriteMessage{
 				Message: ic.Messages[0].Key,
 				Bindings: lo.Map(
 					[]icd.FieldKey{temp, mode, text},

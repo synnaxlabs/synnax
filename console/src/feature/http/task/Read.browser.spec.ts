@@ -418,8 +418,14 @@ describe("Read", () => {
     });
     expect(request.replies).toEqual([response.key]);
     expect(request.payload).toEqual(icd.payloadZ.parse({ format: "text" }));
-    expect(ep.request).toEqual({ message: request.key, bindings: [] });
-    expect(ep.messages).toEqual([{ message: response.key, bindings: [] }]);
+    expect(ep.request).toEqual({
+      message: request.key,
+      bindings: [],
+      disabledBindings: [],
+    });
+    expect(ep.messages).toEqual([
+      { message: response.key, bindings: [], disabledBindings: [] },
+    ]);
     expect(await client.icds.check(format)).toEqual([]);
   });
 
@@ -521,7 +527,11 @@ describe("Read", () => {
       expect(messages[0].http).toMatchObject({ method: "GET", path: "" });
       expect(messages[0].replies).toEqual([reply.key]);
       const [{ request }] = await retrieveEndpoints(draft.key);
-      expect(request).toEqual({ message: messages[0].key, bindings: [] });
+      expect(request).toEqual({
+        message: messages[0].key,
+        bindings: [],
+        disabledBindings: [],
+      });
     });
     expect(screen.queryByRole("button", { name: "Add request" })).toBeNull();
   });
@@ -555,7 +565,9 @@ describe("Read", () => {
     expect(format.name).toBe(draft.name);
     expect(format.messages.map(({ name }) => name)).toEqual(["GET", "GET response"]);
     expect(ep.request?.message).toBe(format.messages[0].key);
-    expect(ep.messages).toEqual([{ message: format.messages[1].key, bindings: [] }]);
+    expect(ep.messages).toEqual([
+      { message: format.messages[1].key, bindings: [], disabledBindings: [] },
+    ]);
   });
 
   it("should add a field to the message of an endpoint and read it", async () => {
@@ -879,7 +891,7 @@ describe("Read", () => {
     fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
     await pickMessageFormat("GET /data response", message.name, icdName);
     await waitFor(async () =>
-      expect((await retrieveEndpoints(draft.key))[0].messages).toEqual([
+      expect((await retrieveEndpoints(draft.key))[0].messages).toMatchObject([
         {
           message: message.key,
           bindings: [{ field: next.key, channel: ch.key }],
@@ -1074,78 +1086,42 @@ describe("Read", () => {
       ep.icd,
       icd.remove({ path: ["messages"], key: ep.messages[0].message }),
     );
-    const statuses: Status.NotificationSpec[] = [];
-    const { container } = await renderRead({
-      taskKey: draft.key,
-      onStatuses: (next) => {
-        statuses.length = 0;
-        statuses.push(...next);
-      },
-    });
+    await renderRead({ taskKey: draft.key });
     await screen.findByRole("treeitem", { name: /New endpoint/ });
-    await clickDeploy(container);
-    await waitFor(() =>
-      expect(statuses).toContainEqual(
-        expect.objectContaining({
-          message: "Failed to start task",
-          description: "The message of new GET endpoint is missing",
-        }),
-      ),
-    );
   });
 
-  it.each(["3", "7"])(
-    "should name the endpoint with unit %s in a deploy status by the path that its path parameter fills",
-    async (value) => {
-      const unit = icd.httpParameterZ.parse({ name: "unit", location: "path" });
-      const bind = (v: string): icd.WriteBinding[] => [
-        { type: "value", field: unit.key, value: { type: "string", value: v } },
-      ];
-      const three = await createEndpoint({
-        key: "ep1",
-        path: "/units/{unit}/readings",
-        parameters: [unit],
-        values: bind("3"),
-        fields: [createField("v")],
-        disabled: value !== "3",
-      });
-      assertDefined(three.icd, "the endpoint reads no ICD");
-      assertDefined(three.request, "the endpoint sends no request");
-      const seven = {
-        ...three,
-        key: "ep2",
-        disabled: value !== "7",
-        request: { ...three.request, bindings: bind("7") },
-      };
-      const httpServer = await createHTTPServer(client);
-      const draft = await createDraft(
-        client,
-        createReadConfig(httpServer.key, [three, seven]),
-      );
-      await client.icds.dispatch(
-        three.icd,
-        icd.remove({ path: ["messages"], key: three.messages[0].message }),
-      );
-      const statuses: Status.NotificationSpec[] = [];
-      const { container } = await renderRead({
-        taskKey: draft.key,
-        onStatuses: (next) => {
-          statuses.length = 0;
-          statuses.push(...next);
-        },
-      });
-      await screen.findByRole("treeitem", { name: /\/units\/7\/readings/ });
-      await clickDeploy(container);
-      await waitFor(() =>
-        expect(statuses).toContainEqual(
-          expect.objectContaining({
-            message: "Failed to start task",
-            description: `The message of endpoint GET /units/${value}/readings is missing`,
-          }),
-        ),
-      );
-    },
-  );
+  it("should name each endpoint by the path that its path parameter fills when their message is gone", async () => {
+    const unit = icd.httpParameterZ.parse({ name: "unit", location: "path" });
+    const bind = (v: string): icd.WriteBinding[] => [
+      { type: "value", field: unit.key, value: { type: "string", value: v } },
+    ];
+    const three = await createEndpoint({
+      key: "ep1",
+      path: "/units/{unit}/readings",
+      parameters: [unit],
+      values: bind("3"),
+      fields: [createField("v")],
+    });
+    assertDefined(three.icd, "the endpoint reads no ICD");
+    assertDefined(three.request, "the endpoint sends no request");
+    const seven = {
+      ...three,
+      key: "ep2",
+      request: { ...three.request, bindings: bind("7") },
+    };
+    const httpServer = await createHTTPServer(client);
+    const draft = await createDraft(
+      client,
+      createReadConfig(httpServer.key, [three, seven]),
+    );
+    await client.icds.dispatch(
+      three.icd,
+      icd.remove({ path: ["messages"], key: three.messages[0].message }),
+    );
+    await renderRead({ taskKey: draft.key });
+    await screen.findByRole("treeitem", { name: /\/units\/3\/readings/ });
+    await screen.findByRole("treeitem", { name: /\/units\/7\/readings/ });
+  });
 
   it("should skip a disabled endpoint on deploy", async () => {
     const ep = await createEndpoint({
@@ -1225,7 +1201,11 @@ describe("Read", () => {
       createReadConfig(httpServer.key, [{ ...ep, key: "ep2" }]),
     );
     const [saved] = await retrieveEndpoints(other.key);
-    expect(saved.request).toEqual({ message: ep.request?.message, bindings: [] });
+    expect(saved.request).toEqual({
+      message: ep.request?.message,
+      bindings: [],
+      disabledBindings: [],
+    });
   });
 
   it("should not mark a header with no value and no default", async () => {

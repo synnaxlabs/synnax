@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -86,6 +87,16 @@ var _ = Describe("Delete checks", func() {
 			}
 			Expect(held).To(ContainElement(oldTime.Key()))
 			Expect(taredChannelsOf(ctx, layer, db, tared.Key)).To(Equal(held))
+			// The delete of the time channel would take the tare off the task.
+			Expect(MustSucceed(layer.Impact.Plan(
+				ctx,
+				db,
+				channel.ResourceIDsFromKeys([]channel.Key{oldTime.Key()}),
+				impact.PlanOptions{},
+			)).Entries).To(ConsistOf(SatisfyAll(
+				HaveField("Record", task.ResourceID(tared.Key)),
+				HaveField("Effect", impact.EffectDetach),
+			)))
 		},
 	)
 })

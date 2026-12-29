@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { mqtt, type Synnax, task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -210,7 +210,7 @@ describe("MQTT Edge form", () => {
 
   it("should take the commands of a tag from the channel that the user picks", async () => {
     const ch = await createDataChannel();
-    const cmd = await createDataChannel();
+    const cmd = await newStoredChannel(client);
     const { draft } = await renderEdge([
       createTag("t1", {
         name: "setpoint",
