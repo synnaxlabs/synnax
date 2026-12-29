@@ -94,6 +94,9 @@ func declareField(
 	// A function cannot read a value that the compiler does not fold.
 	if sym := ctx.Scope.FindChild(name); sym != nil && sym.IsComputed() &&
 		sym.Type.IsValid() {
-		ctx.Diagnostics.Add(structs.NotConstant(field, variable.Struct))
+		ctx.Diagnostics.Add(codes.StructValue.Atf(
+			field.Value, "the value of field '%s' of struct '%s' must be a constant",
+			field.Param.Name, variable.Struct.Name,
+		))
 	}
 }

@@ -319,11 +319,18 @@ var _ = Describe("Arguments", func() {
 				"fill(tank{log = a_log, pt = a_pt, limit = b_pt}, 2)",
 				"field 'limit' of struct 'tank' cannot be a channel",
 			),
-			Entry(
-				"a calculation for a value field",
-				"fill(tank{log = a_log, pt = a_pt, limit = 2 * 3}, 2)",
-				"the value of field 'limit' of struct 'tank' must be a constant",
-			),
 		)
+
+		It("Should take a calculation as the value of a value field", func(
+			ctx SpecContext,
+		) {
+			aCtx, fnType, args := analyzed(
+				ctx, `r := fill(tank{log = a_log, pt = a_pt, limit = 2 * 3}, 2)`,
+			)
+			_, fields := structs.Expand(aCtx, "func", "fill", fnType, args, "")
+			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(fields[2].Name).To(Equal("t.limit"))
+			Expect(fields[2].Expr.GetText()).To(Equal("2*3"))
+		})
 	})
 })

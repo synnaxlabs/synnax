@@ -812,7 +812,8 @@ start_b => b_run
 - A struct declaration and a struct variable are valid only at the top level, and a
   struct variable cannot be reassigned.
 - A field has a channel type or a value type, and it has no default. A `chan` field can
-  be read and written. A value field can only be read, and its value is a constant.
+  be read and written. A value field can only be read, and in a struct variable its
+  value is a constant.
 - A struct value gives each field one time, by name, and its `{` touches the struct
   name. It is the whole value of a top-level variable or the argument for a struct
   parameter.

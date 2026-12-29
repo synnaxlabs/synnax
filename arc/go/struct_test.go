@@ -309,6 +309,88 @@ trig => b_run
 		Expect(lastI64(out, bOut)).To(Equal(int64(407)))
 	})
 
+	DescribeTable("Should take a value that is no constant in a struct value",
+		func(ctx SpecContext, source string, want int64) {
+			out := run(ctx, `
+func report(t tank) {
+    t.out = i64(t.pt + t.limit)
+}
+`+source+`
+trig => a_run
+`)
+			Expect(lastI64(out, aOut)).To(Equal(want))
+		},
+		Entry("a calculation", `
+sequence fill(t tank) {
+    stage open {
+        report(tank{pt = t.pt, out = t.out, limit = 2 * 150})
+    }
+}
+
+a_run := fill(tank{pt = a_pt, out = a_out, limit = 1})
+`, int64(305)),
+		Entry("a field of a struct parameter", `
+sequence fill(t tank) {
+    stage open {
+        report(tank{pt = t.pt, out = t.out, limit = t.limit})
+    }
+}
+
+a_run := fill(tank{pt = a_pt, out = a_out, limit = 300})
+`, int64(305)),
+		Entry("a calculation with a field of a struct parameter", `
+sequence fill(t tank) {
+    stage open {
+        report(tank{pt = t.pt, out = t.out, limit = t.limit + 50})
+    }
+}
+
+a_run := fill(tank{pt = a_pt, out = a_out, limit = 300})
+`, int64(355)),
+		Entry("a value parameter", `
+sequence fill(max f32) {
+    stage open {
+        report(tank{pt = a_pt, out = a_out, limit = max})
+    }
+}
+
+a_run := fill(300)
+`, int64(305)),
+		Entry("a top-level variable", `
+base f32 := 300
+
+sequence fill(t tank) {
+    stage open {
+        report(tank{pt = t.pt, out = t.out, limit = base})
+    }
+}
+
+a_run := fill(tank{pt = a_pt, out = a_out, limit = 1})
+`, int64(305)),
+		Entry("a calculation in the call of a sequence", `
+sequence fill(t tank) {
+    stage open {
+        report(t)
+    }
+}
+
+a_run := fill(tank{pt = a_pt, out = a_out, limit = 2 * 150})
+`, int64(305)),
+		Entry("a calculation in a function", `
+func double(t tank) {
+    report(tank{pt = t.pt, out = t.out, limit = t.limit * 2})
+}
+
+sequence fill(t tank) {
+    stage open {
+        double(t)
+    }
+}
+
+a_run := fill(tank{pt = a_pt, out = a_out, limit = 150})
+`, int64(305)),
+	)
+
 	DescribeTable(
 		"Should run a function of a stage again on a new sample of its channel",
 		func(ctx SpecContext, source string) {
