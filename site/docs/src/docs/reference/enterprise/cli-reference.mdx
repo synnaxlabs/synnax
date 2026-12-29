@@ -70,10 +70,18 @@ Turns off TLS. Users still log in. Do not use it in production.
 
 <Field.Item name="--fips" env="SYNNAX_FIPS">
 
-Refuses password hashes that NIST does not approve: Argon2id and bcrypt. The Core stores
-new passwords with PBKDF2 with or without this flag. Without it, the Core stores an
-Argon2id or bcrypt password again with PBKDF2 at the user's next login. With it, an
-administrator must set such a password again.
+Runs the Core in FIPS mode on Linux and macOS: the Core does its cryptography with a
+validated module, the Go Cryptographic Module. On Windows, the module does not run in
+FIPS mode yet, and the Core logs a warning. The embedded Driver does not run in FIPS
+mode. The value is `true` or `false`, and the Core does not start with another value.
+
+With this flag, the Core refuses these items on every system:
+
+- **Argon2id and bcrypt password hashes**: An administrator must set such a password
+  again. Without the flag, the Core stores it again with PBKDF2 at the user's next
+  login. New passwords use PBKDF2 with or without the flag.
+- **License keys with Argon2id fingerprints**: The Core logs a link to get a new key. A
+  key with no fingerprint works.
 
 </Field.Item>
 

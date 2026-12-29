@@ -10,6 +10,7 @@
 package security
 
 import (
+	"crypto/fips140"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
@@ -198,7 +199,7 @@ func (p *secureProvider) warnRefused(hello *tls.ClientHelloInfo) bool {
 }
 
 // warnFutureRefusal logs a warning, once for each remote host and reason, when the
-// next release will refuse a client that this release accepts.
+// next release will refuse a client that this release accepts only without FIPS mode.
 func (p *secureProvider) warnFutureRefusal(hello *tls.ClientHelloInfo) {
 	reason := helloRefusal(hello)
 	if reason == "" {
@@ -206,8 +207,12 @@ func (p *secureProvider) warnFutureRefusal(hello *tls.ClientHelloInfo) {
 	}
 	host := remoteHost(hello.Conn)
 	if p.future.add(host + " " + reason) {
+		msg := "the next release will refuse"
+		if fips140.Enabled() {
+			msg = "FIPS mode refuses"
+		}
 		p.L.Warn(
-			"the next release will refuse this TLS client, because "+reason+
+			msg+" this TLS client, because "+reason+
 				". Update the client runtime to one that offers P-256 or an "+
 				"ML-KEM group, and AES-GCM",
 			zap.String("remote_host", host),

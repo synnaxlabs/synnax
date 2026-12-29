@@ -106,7 +106,9 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool(
 		FlagFIPS,
 		false,
-		"Refuse password hashes that NIST does not approve: bcrypt and Argon2id",
+		"Run the Core in FIPS mode on Linux and macOS. It then refuses TLS clients, "+
+			"password hashes, and license keys that need an algorithm that NIST does "+
+			"not approve",
 	)
 	cmd.Flags().String(
 		flagKeyExchange,

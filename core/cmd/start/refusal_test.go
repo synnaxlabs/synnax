@@ -117,7 +117,7 @@ func runWithArgon2idUser(
 	}
 }
 
-const userWarning = "the next release will refuse this user in FIPS mode"
+const userWarning = "FIPS mode refuses this user"
 
 var _ = Describe("Refusal warnings", func() {
 	It("Should start with --fips and name a user with an Argon2id hash", func(
@@ -133,14 +133,14 @@ var _ = Describe("Refusal warnings", func() {
 	It("Should not name the user in the normal mode", func(ctx SpecContext) {
 		logs, stop := runWithArgon2idUser(ctx, nil, false)
 		stop()
-		Expect(logs.FilterMessage(userWarning).All()).To(BeEmpty())
+		Expect(logs.FilterMessageSnippet("this user").All()).To(BeEmpty())
 		Expect(logs.FilterMessageSnippet("--fips=false").All()).To(BeEmpty())
 	})
 
 	It("Should start and log a check that fails", func(ctx SpecContext) {
 		logs, stop := runWithArgon2idUser(ctx, new(true), true)
 		failed := logs.FilterMessage(
-			"failed to check what the next release will refuse",
+			"failed to check what FIPS mode or the next release refuses",
 		).All()
 		users := logs.FilterMessage(userWarning).All()
 		stop()

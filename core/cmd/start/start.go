@@ -844,9 +844,9 @@ func (b *boot) startReporters(ctx context.Context) {
 	}, nil)
 }
 
-// warnRefusals logs what the next release refuses. With FIPS mode from --fips or the
-// operating system, that includes what FIPS mode refuses. It logs each error, so the
-// Core starts in every case.
+// warnRefusals logs what FIPS mode refuses, when --fips turns it on, and what the next
+// release refuses. In FIPS mode of the operating system, that includes what FIPS mode
+// refuses. It logs each error, so the Core starts in every case.
 func (b *boot) warnRefusals(ctx context.Context) {
 	fips := security.ResolveFIPSMode(
 		b.cfg.Instrumentation,
@@ -856,7 +856,9 @@ func (b *boot) warnRefusals(ctx context.Context) {
 	refusals, err := b.service.Refusals(ctx, b.distribution.DB, fips)
 	for _, r := range refusals {
 		msg := "the next release will refuse this " + r.Kind
-		if fips {
+		if lo.FromPtr(b.cfg.fips) {
+			msg = "FIPS mode refuses this " + r.Kind
+		} else if fips {
 			msg += " in FIPS mode"
 		}
 		b.cfg.L.Warn(
@@ -867,7 +869,7 @@ func (b *boot) warnRefusals(ctx context.Context) {
 	}
 	if err != nil {
 		b.cfg.L.Error(
-			"failed to check what the next release will refuse",
+			"failed to check what FIPS mode or the next release refuses",
 			zap.Error(err),
 		)
 	}

@@ -83,7 +83,7 @@ var _ = Describe("FIPS mode", func() {
 	})
 
 	It("Should refuse a TLS client that offers only X25519", func() {
-		_, addr := startFIPS(
+		session, addr := startFIPS(
 			"--fips",
 			"--insecure=false",
 			"--auto-cert",
@@ -103,6 +103,8 @@ var _ = Describe("FIPS mode", func() {
 		Expect(dial(tls.CurveP256)).To(Succeed())
 		Expect(dial(tls.X25519)).
 			To(MatchError(ContainSubstring("handshake failure")))
+		Eventually(func() string { return string(session.Out.Contents()) }).
+			Should(ContainSubstring("FIPS mode refuses this TLS client"))
 	})
 
 	It("Should fail when the second start is not in FIPS mode", func() {
