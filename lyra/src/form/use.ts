@@ -86,10 +86,10 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
   // The changes of the open batch, settled together when it closes.
   const batchRef = useRef<Change[] | null>(null);
 
-  const finish = (changes: Change[], prevHasTouched: boolean) => {
+  const finish = (changes: Change[], prevHasTouched: boolean, valid: boolean) => {
     changes.forEach(({ path, prev, silent }) => {
       if (!silent)
-        onChangeRef.current?.({ values: ref.current.values, path, prev, valid: true });
+        onChangeRef.current?.({ values: ref.current.values, path, prev, valid });
     });
     ref.current.notify();
     const hasTouched = ref.current.hasBeenTouched;
@@ -97,15 +97,16 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
   };
 
   const settle = (changes: Change[], prevHasTouched: boolean) => {
+    let valid: boolean;
     try {
-      ref.current.validate();
+      valid = ref.current.validate();
     } catch (_) {
       return handleError(async () => {
-        await ref.current.validateAsync();
-        finish(changes, prevHasTouched);
+        const asyncValid = await ref.current.validateAsync();
+        finish(changes, prevHasTouched, asyncValid);
       }, "Failed to validate form");
     }
-    finish(changes, prevHasTouched);
+    finish(changes, prevHasTouched, valid);
   };
   const settleRef = useSyncedRef(settle);
 

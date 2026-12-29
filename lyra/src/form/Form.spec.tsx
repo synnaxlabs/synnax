@@ -8,7 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { compare, deep, type record } from "@synnaxlabs/x";
-import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -153,6 +160,50 @@ describe("Form", () => {
         expect(result.current.get(path.age).value).toBe(43);
         expect(result.current.get(path.nested.ssn).value).toBe("123-45-6786");
         expect(result.current.get(path.array[0].name).value).toBe("Jane Doe");
+      });
+    });
+
+    describe("onChange", () => {
+      it("should report a write that fails validation as invalid", () => {
+        const onChange = vi.fn();
+        const { result } = renderBasicForm({ onChange });
+        result.current.set(path.name, "");
+        expect(onChange).toHaveBeenCalledWith(
+          expect.objectContaining({ path: "name", valid: false }),
+        );
+      });
+
+      it("should report a write that passes validation as valid", () => {
+        const onChange = vi.fn();
+        const { result } = renderBasicForm({ onChange });
+        result.current.set(path.name, "Jane Doe");
+        expect(onChange).toHaveBeenCalledWith(
+          expect.objectContaining({ path: "name", valid: true }),
+        );
+      });
+
+      it("should report a write that fails async validation as invalid", async () => {
+        const onChange = vi.fn();
+        const schema = z.object({
+          name: z.string().refine(async (v) => v !== "taken"),
+        });
+        const { result } = renderHook(() =>
+          Form.use({ values: { name: "free" }, schema, onChange }),
+        );
+        result.current.set(deep.path<z.infer<typeof schema>>().name, "taken");
+        await waitFor(() => expect(onChange).toHaveBeenCalled());
+        expect(onChange.mock.calls[0][0].valid).toBe(false);
+      });
+
+      it("should report each write of an invalid batch as invalid", () => {
+        const onChange = vi.fn();
+        const { result } = renderBasicForm({ onChange });
+        result.current.batch(() => {
+          result.current.set(path.name, "");
+          result.current.set(path.age, 43);
+        });
+        expect(onChange).toHaveBeenCalledTimes(2);
+        onChange.mock.calls.forEach(([params]) => expect(params.valid).toBe(false));
       });
     });
 
