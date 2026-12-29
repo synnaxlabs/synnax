@@ -417,7 +417,7 @@ const otherSubject = "this connection is for another user"
 
 func accepts(ctx context.Context, subject resource.ID) bool {
 	only, ok := ctx.Value(subjectKey{}).(resource.ID)
-	return !ok || only != (resource.ID{})
+	return !ok || only == subject
 }
 
 // LogIn checks the proof with the authenticator for its method and opens a session for
