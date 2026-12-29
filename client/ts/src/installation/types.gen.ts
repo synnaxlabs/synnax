@@ -174,6 +174,11 @@ export interface GoBack extends z.infer<typeof goBackZ> {}
 const setupZSchema = z.object({
   /** username is the username of the user that needs a password. */
   username: z.string(),
+  /**
+   * shared is whether the user still has the password that every Core up to 0.62 had,
+   * in place of one that this Core made. A person can keep that password.
+   */
+  shared: z.boolean().default(false),
 });
 type SetupZSchema = typeof setupZSchema;
 export interface SetupZ extends SetupZSchema {}
@@ -263,7 +268,7 @@ export interface UpdateZ extends UpdateZSchema {}
 export const updateZ: UpdateZ = updateZSchema;
 export interface Update extends z.infer<typeof updateZ> {}
 const moveZSchema = z.object({
-  /** from is the folder that held the data before the move. */
+  /** from is the folder that the Core used before the move. */
   from: z.string(),
   /** to is the new folder of the data. */
   to: z.string(),
@@ -281,10 +286,15 @@ const moveZSchema = z.object({
   updated: telem.timeStampZ,
   /** error is why the move failed. The Core then uses the old folder. */
   error: z.string().optional(),
+  /**
+   * older is whether the new folder gets a copy of the data of an older Core, which a
+   * person started by hand, in place of the data in the old folder.
+   */
+  older: z.boolean().default(false),
 });
 type MoveZSchema = typeof moveZSchema;
 export interface MoveZ extends MoveZSchema {}
-/** Move is the last move of the data of an installed Core to another folder. */
+/** Move is the last move of an installed Core to another folder of data. */
 export const moveZ: MoveZ = moveZSchema;
 export interface Move extends z.infer<typeof moveZ> {}
 const olderDataZSchema = z.object({
@@ -611,7 +621,7 @@ const stateZSchema = z.object({
   ca: authorityZ.optional(),
   /**
    * setup is the first setup, while the password that the Core made at its first start
-   * still logs in.
+   * still logs in, or the shared one in data of a Core up to 0.62.
    */
   setup: setupZ.optional(),
   /**

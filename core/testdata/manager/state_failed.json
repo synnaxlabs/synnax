@@ -21,6 +21,6 @@
     "loses_telemetry": true,
     "removes_tool": true
   },
-  "setup": { "username": "synnax" },
+  "setup": { "username": "synnax", "shared": false },
   "console_updates": false
 }

@@ -645,6 +645,9 @@ type GoBack struct {
 type Setup struct {
 	// Username is the username of the user that needs a password.
 	Username string `json:"username" msgpack:"username"`
+	// Shared is whether the user still has the password that every Core up to 0.62 had,
+	// in place of one that this Core made. A person can keep that password.
+	Shared bool `json:"shared" msgpack:"shared"`
 }
 
 // ListenerSettings is how clients reach the Core.
@@ -721,7 +724,7 @@ type State struct {
 	// read it.
 	Ca *Authority `json:"ca,omitzero" msgpack:"ca,omitempty"`
 	// Setup is the first setup, while the password that the Core made at its first
-	// start still logs in.
+	// start still logs in, or the shared one in data of a Core up to 0.62.
 	Setup *Setup `json:"setup,omitzero" msgpack:"setup,omitempty"`
 	// ConsoleUpdates is whether the Core lets an administrator update it from the
 	// Console. The setting in the config file decides, and this only shows it.
@@ -894,9 +897,9 @@ func (m MovePhase) IsValid() bool {
 	}
 }
 
-// Move is the last move of the data of an installed Core to another folder.
+// Move is the last move of an installed Core to another folder of data.
 type Move struct {
-	// From is the folder that held the data before the move.
+	// From is the folder that the Core used before the move.
 	From string `json:"from" msgpack:"from"`
 	// To is the new folder of the data.
 	To string `json:"to" msgpack:"to"`
@@ -914,6 +917,9 @@ type Move struct {
 	Updated telem.TimeStamp `json:"updated" msgpack:"updated"`
 	// Error is why the move failed. The Core then uses the old folder.
 	Error *string `json:"error,omitzero" msgpack:"error,omitempty"`
+	// Older is whether the new folder gets a copy of the data of an older Core, which a
+	// person started by hand, in place of the data in the old folder.
+	Older bool `json:"older" msgpack:"older"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

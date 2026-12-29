@@ -11,6 +11,7 @@ package setup_test
 
 import (
 	"context"
+	"crypto/cipher"
 	"io"
 	"os"
 	"path/filepath"
@@ -35,6 +36,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // slowDB is a database whose reads wait while a spec holds reads.
@@ -70,6 +72,7 @@ var _ = Describe("ServiceConfig", func() {
 			Password:     &password.Service{},
 			Username:     "synnax",
 			PasswordFile: "root-password",
+			Interval:     time.Minute,
 		}
 	}
 
@@ -79,15 +82,17 @@ var _ = Describe("ServiceConfig", func() {
 			Password:     &password.Service{},
 			Username:     "root",
 			PasswordFile: "other",
+			Interval:     time.Second,
 		}.Override(other)
 		Expect(merged.Password).To(BeIdenticalTo(other.Password))
 		Expect(merged.Username).To(Equal("synnax"))
 		Expect(merged.PasswordFile).To(Equal("root-password"))
+		Expect(merged.Interval).To(Equal(time.Minute))
 	})
 
 	It("Should need no file without a username", func() {
-		Expect(setup.ServiceConfig{Password: &password.Service{}}.Validate()).
-			To(Succeed())
+		Expect(setup.NewService(setup.ServiceConfig{Password: &password.Service{}})).
+			ToNot(BeNil())
 	})
 
 	DescribeTable("Should fail when a field is missing",
@@ -102,6 +107,9 @@ var _ = Describe("ServiceConfig", func() {
 		Entry("password file", func(c *setup.ServiceConfig) {
 			c.PasswordFile = ""
 		}, "password_file: required with a username"),
+		Entry("interval", func(c *setup.ServiceConfig) {
+			c.Interval = -1
+		}, "interval: must be positive"),
 	)
 })
 
@@ -114,6 +122,7 @@ var _ = Describe("Service", func() {
 		disk      *slowDB
 		db        *gorp.DB
 		passwords *password.Service
+		sealer    cipher.AEAD
 		cfg       setup.ServiceConfig
 		logs      *observer.ObservedLogs
 	)
@@ -139,8 +148,9 @@ var _ = Describe("Service", func() {
 			DB:   db,
 			Name: string(resource.TypeUser),
 		}))
+		sealer = secrettestutil.NewCipher()
 		passwords = MustOpen(password.OpenService(ctx, password.ServiceConfig{
-			Cipher:              secrettestutil.NewCipher(),
+			Cipher:              sealer,
 			DB:                  db,
 			WeakHashes:          new(true),
 			MaxConcurrentHashes: 1,
@@ -182,12 +192,49 @@ var _ = Describe("Service", func() {
 	) {
 		reports := watch(ctx)
 		Eventually(reports).Should(Receive(left))
-		By("Not reporting it again after the change of another password")
+		By("Reporting the same after the change of another password")
 		set(ctx, other, "alice", "synnax-password")
+		Eventually(reports).Should(Receive(left))
 		By("Reporting that nothing is left")
 		set(ctx, root, username, "a password of a person")
 		Eventually(reports).Should(Receive(BeNil()))
 		Eventually(reports).Should(BeClosed())
+	})
+
+	It("Should report the shared password until a person keeps it", func(
+		ctx SpecContext,
+	) {
+		cfg.Interval = time.Millisecond
+		// The password is too short for a new one, so it is a stored one.
+		var stored password.Password
+		Expect(passwords.NewRetrieve().Where(password.MatchSubjects(root)).
+			Entry(&stored).Exec(ctx, db)).To(Succeed())
+		stored.Hash = sealer.Seal(nil, nil, MustSucceed(bcrypt.GenerateFromPassword(
+			[]byte(setup.SharedPassword), bcrypt.MinCost,
+		)), stored.Key[:])
+		Expect(gorp.WrapWriter[password.Key, *password.Password](db).
+			Set(ctx, &stored)).To(Succeed())
+		Expect(os.WriteFile(cfg.PasswordFile, []byte(setup.SharedPassword), 0o600)).
+			To(Succeed())
+		reports := watch(ctx)
+		Eventually(reports).Should(Receive(Equal(
+			&installation.Setup{Username: username, Shared: true},
+		)))
+		Expect(cfg.PasswordFile).To(BeAnExistingFile())
+		Expect(os.Remove(cfg.PasswordFile)).To(Succeed())
+		Eventually(reports).Should(Receive(BeNil()))
+		Eventually(reports).Should(BeClosed())
+	})
+
+	It("Should delete the shared password when the user has another one", func(
+		ctx SpecContext,
+	) {
+		Expect(os.WriteFile(cfg.PasswordFile, []byte(setup.SharedPassword), 0o600)).
+			To(Succeed())
+		reports := watch(ctx)
+		Eventually(reports).Should(Receive(BeNil()))
+		Eventually(reports).Should(BeClosed())
+		Expect(cfg.PasswordFile).ToNot(BeAnExistingFile())
 	})
 
 	It("Should end with its context", func(ctx SpecContext) {
@@ -199,10 +246,12 @@ var _ = Describe("Service", func() {
 	})
 
 	DescribeTable(
-		"Should report nothing when nothing is left",
+		"Should report at once that nothing is left",
 		func(ctx SpecContext, change func(ctx SpecContext)) {
 			change(ctx)
-			Eventually(watch(ctx)).Should(BeClosed())
+			reports := watch(ctx)
+			Eventually(reports).Should(Receive(BeNil()))
+			Eventually(reports).Should(BeClosed())
 			Expect(logs.Len()).To(BeZero())
 		},
 		Entry("the password changed, and the file stayed", func(ctx SpecContext) {
@@ -229,7 +278,8 @@ var _ = Describe("Service", func() {
 		Expect(os.Remove(cfg.PasswordFile)).To(Succeed())
 		Expect(os.Mkdir(cfg.PasswordFile, 0o700)).To(Succeed())
 		reports := watch(ctx)
-		Eventually(logs.Len).Should(Equal(1))
+		Eventually(reports).Should(Receive(BeNil()))
+		Expect(logs.Len()).To(Equal(1))
 		Expect(logs.All()[0].Message).
 			To(Equal("failed to find if the first setup is left"))
 		Expect(os.Remove(cfg.PasswordFile)).To(Succeed())

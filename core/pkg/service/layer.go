@@ -2760,10 +2760,7 @@ func publishRootPassword(cfg LayerConfig, creds auth.Credentials) error {
 	return nil
 }
 
-// sharedRootPassword is the root password that every Core had before it generated one.
-const sharedRootPassword = "seldon"
-
-// warnSharedRootPassword logs a warning when the root password is sharedRootPassword.
+// warnSharedRootPassword logs a warning when the root password is setup.SharedPassword.
 // An empty creds.Password means the stored one.
 func warnSharedRootPassword(
 	ctx context.Context,
@@ -2771,7 +2768,7 @@ func warnSharedRootPassword(
 	passwords *password.Service,
 	creds auth.Credentials,
 ) error {
-	if creds.Password == sharedRootPassword {
+	if creds.Password == setup.SharedPassword {
 		l.Warn(
 			"the root password in the start settings is the old shared default. Set "+
 				"another --password or password config key",
@@ -2782,7 +2779,7 @@ func warnSharedRootPassword(
 	if creds.Password != "" {
 		return nil
 	}
-	creds.Password = sharedRootPassword
+	creds.Password = setup.SharedPassword
 	_, err := passwords.Authenticate(ctx, auth.Proof{
 		Variant: auth.PasswordProof{Credentials: creds},
 	})

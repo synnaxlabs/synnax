@@ -8,13 +8,15 @@
 // included in the file licenses/APL.txt.
 
 // Package setup finds what a person must still do before the first login: the Core made
-// the password of the root user itself, and nobody set another one yet.
+// the password of the root user itself, or got the shared one with the data of an older
+// Core, and nobody set another one yet.
 package setup
 
 import (
 	"context"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -23,10 +25,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
+
+// SharedPassword is the password of the root user that every Core had before it made
+// one.
+const SharedPassword = "seldon"
 
 // ServiceConfig is the configuration for creating a Service.
 type ServiceConfig struct {
@@ -43,10 +50,15 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Username string
-	// PasswordFile is the file that got the password that the Core made.
+	// PasswordFile is the file with the password that the Core made, or with the
+	// SharedPassword. A person who keeps the shared one deletes the file.
 	//
 	// [OPTIONAL] - Required with a Username.
 	PasswordFile string
+	// Interval is the time between two looks for the file.
+	//
+	// [OPTIONAL] - Defaults to 1 second.
+	Interval time.Duration
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -57,6 +69,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Password = override.Nil(c.Password, other.Password)
 	c.Username = override.String(c.Username, other.Username)
 	c.PasswordFile = override.String(c.PasswordFile, other.PasswordFile)
+	c.Interval = override.Numeric(c.Interval, other.Interval)
 	return c
 }
 
@@ -69,6 +82,7 @@ func (c ServiceConfig) Validate() error {
 		c.Username != "" && c.PasswordFile == "",
 		"required with a username",
 	)
+	v.Positive("interval", c.Interval)
 	return v.Error()
 }
 
@@ -77,18 +91,20 @@ type Service struct{ cfg ServiceConfig }
 
 // NewService creates a Service from the given configurations.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{}, cfgs...)
+	cfg, err := config.New(ServiceConfig{Interval: time.Second}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{cfg: cfg}, nil
 }
 
-// Watch calls report with the setup when it is left, and with nil once it is done. It
-// returns when nothing is left, or when ctx ends. Watch tries the password in the file
-// only at the start and after a change of a password, because each try costs a hash.
+// Watch calls report with the setup that is left, or with nil, and again when that
+// changes. It returns when nothing is left, or when ctx ends. Watch tries the password
+// in the file only at the start and after a change of a password, because each try
+// costs a hash. It deletes a file with a SharedPassword that does not log in.
 func (s *Service) Watch(ctx context.Context, report func(*installation.Setup)) error {
 	if s.cfg.Username == "" {
+		report(nil)
 		return nil
 	}
 	changed := make(chan struct{}, 1)
@@ -105,42 +121,46 @@ func (s *Service) Watch(ctx context.Context, report func(*installation.Setup)) e
 		},
 	)
 	defer disconnect()
-	reported := false
+	ticker := time.NewTicker(s.cfg.Interval)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-ticker.C:
+			// A person can keep the password, which changes no password.
+			if _, err := os.Lstat(s.cfg.PasswordFile); !errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 		case <-changed:
 		}
 		left, err := s.left(ctx)
-		switch {
-		case ctx.Err() != nil:
+		if ctx.Err() != nil {
 			return nil
-		case errors.Is(err, auth.ErrBusy):
+		}
+		if errors.Is(err, auth.ErrBusy) {
 			// The password service already waited for a free slot.
 			signal()
-		case err != nil:
+			continue
+		}
+		if err != nil {
 			s.cfg.L.Warn("failed to find if the first setup is left", zap.Error(err))
-		case !left:
-			if reported {
-				report(nil)
-			}
+		}
+		report(left)
+		if left == nil && err == nil {
 			return nil
-		case !reported:
-			reported = true
-			report(&installation.Setup{Username: s.cfg.Username})
 		}
 	}
 }
 
-// left reports whether the password in the file logs in.
-func (s *Service) left(ctx context.Context) (bool, error) {
+// left returns the setup when the password in the file logs in.
+func (s *Service) left(ctx context.Context) (*installation.Setup, error) {
 	made, err := os.ReadFile(filepath.Clean(s.cfg.PasswordFile))
 	if errors.Is(err, os.ErrNotExist) || (err == nil && len(made) == 0) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	_, err = s.cfg.Password.Authenticate(ctx, auth.Proof{
 		Variant: auth.PasswordProof{Credentials: auth.Credentials{
@@ -148,8 +168,16 @@ func (s *Service) left(ctx context.Context) (bool, error) {
 			Password: string(made),
 		}},
 	})
+	shared := string(made) == SharedPassword
 	if errors.Is(err, auth.ErrInvalidCredentials) {
-		return false, nil
+		if shared {
+			// The file only asked the question, and would name a wrong password.
+			return nil, xfs.RemoveFile(s.cfg.PasswordFile)
+		}
+		return nil, nil
 	}
-	return err == nil, err
+	if err != nil {
+		return nil, err
+	}
+	return &installation.Setup{Username: s.cfg.Username, Shared: shared}, nil
 }
