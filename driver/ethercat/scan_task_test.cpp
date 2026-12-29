@@ -970,6 +970,21 @@ TEST_F(EtherCATScanStatusTest, KeepsTheSlaveWhoseSerialReadFails) {
     EXPECT_EQ(this->slaves().size(), 1);
 }
 
+/// @brief it should give the stored slave only to the slave that reads its serial
+/// number, when a slave of its model with an unread serial number takes its position.
+TEST_F(EtherCATScanStatusTest, GivesTheStoredSlaveToTheSlaveThatReadsItsSerial) {
+    this->master->replace_slave(1, identity(1, 0x2, 0));
+    this->master->set_starting(1, true);
+    this->master->add_slave(identity(2, 0x2, 777));
+    const auto stored = this->store(identity(1, 0x2, 777));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
+    const auto order = this->master_on().slaves;
+    ASSERT_EQ(order.size(), 2);
+    EXPECT_NE(order.at(0), stored.key);
+    EXPECT_EQ(order.at(1), stored.key);
+    EXPECT_EQ(this->slave_at(2).serial, 777U);
+}
+
 /// @brief it should keep the stored fields of a slave below PRE-OP, show that it is
 /// starting up, and read it at the next rediscovery.
 TEST_F(EtherCATScanStatusTest, ShowsASlaveBelowPreOpAsStartingUp) {

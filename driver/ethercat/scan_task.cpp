@@ -650,7 +650,7 @@ Scanner::Found Scanner::found_slaves(
         [&](const auto &s) { return s.master == stored.key; }
     );
     // A slave whose serial number the master could not read takes the serial number of
-    // the stored slave of its model at its position.
+    // the stored slave of its model at its position, unless a found slave reads it.
     for (std::size_t pos = 0; pos < found.size() && pos < stored.slaves.size(); pos++) {
         if (!bus.slaves[pos].serial_unread()) continue;
         auto &s = found[pos];
@@ -659,8 +659,13 @@ Scanner::Found Scanner::found_slaves(
             stored.slaves[pos],
             &SlaveResource::key
         );
+        const auto same_unit = [&](const SlaveResource &o) {
+            return o.vendor_id == st->vendor_id && o.product_code == st->product_code &&
+                   o.serial == st->serial;
+        };
         if (st != on_master.end() && st->vendor_id == s.vendor_id &&
-            st->product_code == s.product_code)
+            st->product_code == s.product_code &&
+            (st->serial == 0 || std::ranges::none_of(rack, same_unit)))
             s.serial = st->serial;
     }
     assign_bus_keys(found, stored, on_master, rack);
