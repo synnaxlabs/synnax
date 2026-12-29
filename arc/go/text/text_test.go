@@ -8731,6 +8731,12 @@ time.wait(duration=500ms) -> output`
 				"f64",
 			),
 			Entry("as an argument", "gen()", "input -> pick(gen())", "f64"),
+			Entry(
+				"as an argument that an expression computes",
+				"[1.0, 2.0] * 2.0",
+				"input -> pick(s=[1.0, 2.0] * 2.0)",
+				"f64",
+			),
 			Entry("in a routing table", "gen()",
 				"input > 1.0 -> select() -> {true: gen()}", "f64"),
 			Entry(
