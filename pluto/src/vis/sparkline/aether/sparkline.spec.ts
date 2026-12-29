@@ -432,6 +432,15 @@ describe("sparkline", () => {
       ).toBeCloseTo(1);
     });
 
+    it("should take the last digit of an engineering number from its mantissa", () => {
+      // 12.00ᴇ3 to 12.05ᴇ3 moves by five of its last digits.
+      const thousands = Array.from({ length: 100 }, (_, i) => 12_000 + i * 0.5);
+      const average = createPoints(thousands);
+      expect(
+        heightOf(layoutOf({ average }, { precision: 2, notation: "engineering" })),
+      ).toBeCloseTo(1);
+    });
+
     it("should fit every line on one scale", () => {
       const others = [createPoints([100, 100, 100])];
       const layout = layoutOf({ average: createPoints([0, 1, 2]), others });

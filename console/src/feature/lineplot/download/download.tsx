@@ -108,8 +108,11 @@ export const usePlot = (key: string): (() => void) => {
       if (client == null) throw new DisconnectedError();
       const live = windows.some((w) => w.variant === "dynamic");
       const end = live ? await readEdge(client, channelsOf(lines)) : TimeStamp.now();
+      // A merge of no ranges runs from the end of time back to its start.
       const timeRanges = breaksHidden
-        ? [TimeRange.merge(...windows.map((w) => resolveWindow(w, end)))]
+        ? windows.length === 0
+          ? []
+          : [TimeRange.merge(...windows.map((w) => resolveWindow(w, end)))]
         : LinePlot.shownSpans(windows, {
             now: TimeStamp.now(),
             newest: end,

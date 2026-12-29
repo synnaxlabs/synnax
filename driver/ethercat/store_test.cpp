@@ -161,6 +161,24 @@ TEST(Store, AssignBusKeysPrefersBusPosition) {
     ASSERT_NE(found[0].key, first.key);
 }
 
+/// @brief it should match slaves by bus position when their serial number repeats on
+/// their master, even when the rack shows the serial number once.
+TEST(Store, AssignBusKeysMatchesARepeatOnTheMasterByPosition) {
+    auto first = zero_serial(1);
+    first.key = x::uuid::create();
+    first.serial = 777;
+    auto second = zero_serial(1);
+    second.key = x::uuid::create();
+    const MasterResource stored{.slaves = {first.key, second.key}};
+    auto reader = zero_serial(1);
+    reader.serial = 777;
+    const std::vector rack{zero_serial(1), reader};
+    std::vector found{reader, reader};
+    assign_bus_keys(found, stored, {first, second}, rack);
+    ASSERT_EQ(found[0].key, first.key);
+    ASSERT_EQ(found[1].key, second.key);
+}
+
 /// @brief it should set only the master identity fields that changed, and never the
 /// bus order that the merge keeps.
 TEST(Store, MasterSetsOnlyChangedIdentityFields) {

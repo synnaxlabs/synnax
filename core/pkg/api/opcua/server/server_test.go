@@ -225,11 +225,12 @@ var _ = Describe("Service", func() {
 					if err != nil {
 						return nil, err
 					}
-					named := make([]testutil.Named[server.Key], len(res.Servers))
-					for i, e := range res.Servers {
-						named[i] = testutil.Named[server.Key]{Key: e.Key, Name: e.Name}
-					}
-					return named, nil
+					return lo.Map(
+						res.Servers,
+						func(e server.Server, _ int) testutil.Named[server.Key] {
+							return testutil.Named[server.Key]{Key: e.Key, Name: e.Name}
+						},
+					), nil
 				},
 			}
 		})

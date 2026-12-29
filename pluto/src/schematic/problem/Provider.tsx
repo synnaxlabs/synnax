@@ -44,8 +44,7 @@ Context.displayName = "Schematic.ProblemContext";
  */
 export const useCauses = (): Cause[] => use(Context);
 
-const sorted = (keys: channel.Key[]): channel.Key[] =>
-  unique.unique(keys).sort((a, b) => a - b);
+const sorted = (keys: number[]): number[] => unique.unique(keys).sort((a, b) => a - b);
 
 // The records of one question, or undefined while its answer is on the way. A question
 // that nobody asks has none, and so has one that failed: a symbol then says only what
@@ -83,9 +82,7 @@ const useRecords = (
     ),
   );
   const down = useMemoArray(
-    unique
-      .unique((tasks ?? []).flatMap((t) => (isWorking(t) ? [] : (t.rack ?? []))))
-      .sort((a, b) => a - b),
+    sorted((tasks ?? []).flatMap((t) => (isWorking(t) ? [] : (t.rack ?? [])))),
   );
   const racks = answerOf(
     Rack.useResultMultiple(
