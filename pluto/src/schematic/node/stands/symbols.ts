@@ -27,16 +27,8 @@ export const DEFINITIONS: Record<string, Custom.Definition> = {
     label: "Hybrid rocket motor",
     spec: drawFixed("hybridMotor", "fire"),
   },
-  composite_bottle: {
-    name: "Composite bottle",
-    spec: drawFixed("composite", "still"),
-    vessel: true,
-  },
-  steel_bottle: {
-    name: "Steel bottle",
-    spec: drawFixed("steel", "still"),
-    vessel: true,
-  },
+  composite_bottle: { name: "Composite bottle", spec: drawFixed("composite", "still") },
+  steel_bottle: { name: "Steel bottle", spec: drawFixed("steel", "still") },
   quick_disconnect: {
     name: "Quick disconnect",
     ...defineOnLine("disconnect", "report"),

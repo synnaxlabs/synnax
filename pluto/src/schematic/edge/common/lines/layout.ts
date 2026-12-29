@@ -69,7 +69,7 @@ export interface Body {
   arms?: location.Outer[];
   /** wall is the wall of a container, which marks where a line passes through it. */
   wall?: walls.Wall;
-  /** inline is true for a symbol that a pipe runs on through, such as a meter or a
+  /** inline is true for a symbol that a tube runs on through, such as a meter or a
    * check valve. */
   inline?: boolean;
 }
@@ -699,9 +699,9 @@ const previewJoin = (
 };
 
 /** joinPipes returns the lines that make one pipe, as sets of their keys. A pipe runs
- * on through a tee, through a part on the line, and through an inline symbol where
- * exactly two lines meet. A tube never joins a signal, and a pipe a person is still
- * drawing joins no other. */
+ * on through a tee and through a part on the line. A tube also runs on through an
+ * inline symbol where exactly two tubes meet. A tube never joins a signal, and a pipe a
+ * person is still drawing joins no other. */
 const joinPipes = (
   pipes: readonly Pipe[],
   bodies: ReadonlyMap<string, Body>,
@@ -719,8 +719,8 @@ const joinPipes = (
     for (const [node, [first, ...rest]] of at) {
       const { routing, inline } = bodies.get(node) ?? {};
       const runsOn = routing === "center" || routing === "under";
-      if (runsOn || (inline === true && rest.length === 1))
-        rest.forEach((key) => sets.union(key, first));
+      const through = inline === true && at === tubes && rest.length === 1;
+      if (runsOn || through) rest.forEach((key) => sets.union(key, first));
     }
   return sets;
 };

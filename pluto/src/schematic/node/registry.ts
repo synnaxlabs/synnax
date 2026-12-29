@@ -492,14 +492,10 @@ export const withReadoutShown = (
   return { ...config, readout: showReadout(state, config.readout, shown) };
 };
 
-/** @returns whether a pipe runs on through the symbol that the config draws. It does
- * through a built-in that takes no command, such as a meter or a check valve, unless it
- * is a vessel. */
-export const isInline = (config: Config): boolean => {
-  if (config.variant !== SYMBOL_VARIANT) return false;
-  const definition = definitionOf(config.spec);
-  return definition?.spec.commands.length === 0 && definition.vessel !== true;
-};
+/** @returns whether a pipe runs on through the symbol that the config draws, such as a
+ * meter or a check valve. */
+export const isInline = (config: Config): boolean =>
+  config.variant === SYMBOL_VARIANT && definitionOf(config.spec)?.inline === true;
 
 /** @returns how lines treat the symbol that the config draws. */
 export const routingOf = (config: Config): Routing => {

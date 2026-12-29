@@ -82,29 +82,47 @@ describe("Schematic.Node.teeLookOf", () => {
 });
 
 describe("Schematic.Node.isInline", () => {
-  it.each(["check_valve", "flowmeter_general"])("should be true for %s", (name) => {
-    expect(Node.isInline(createBuiltin(name))).toBe(true);
+  const INLINE = [...Node.BUILTINS.keys()].filter((name) =>
+    Node.isInline(createBuiltin(name)),
+  );
+
+  const symbolsOf = (group: string): string[] =>
+    Object.values(Node.SET_GROUPS)
+      .flat()
+      .filter(({ name }) => name === group)
+      .flatMap(({ symbols }) => symbols)
+      .filter((name) => Node.BUILTINS.has(name));
+
+  it.each([
+    ...symbolsOf("Flowmeters"),
+    "check_valve",
+    "regulator",
+    "mass_flow_controller",
+    "iso_check_valve",
+    "iso_filter",
+  ])("should be true for %s, which has one stream", (name) => {
+    expect(INLINE).toContain(name);
   });
 
-  it.each(["valve", "pump"])(
-    "should be false for %s, which takes a command",
-    (name) => {
-      expect(Node.isInline(createBuiltin(name))).toBe(false);
-    },
-  );
+  it("should be true for no symbol that takes a command", () => {
+    const commanded = INLINE.filter(
+      (name) => Node.BUILTINS.get(name)?.commands.length !== 0,
+    );
+    expect(commanded).toEqual([]);
+  });
 
-  const VESSELS = Object.values(Node.SET_GROUPS)
-    .flat()
-    .filter(({ name }) => name === "Vessels")
-    .flatMap(({ symbols }) => symbols)
-    .filter((name) => Node.BUILTINS.has(name));
-
-  it.each([...VESSELS, "dewar", "phase_separator"])(
-    "should be false for %s, which is a vessel",
-    (name) => {
-      expect(Node.isInline(createBuiltin(name))).toBe(false);
-    },
-  );
+  it.each([
+    ["Vessels", symbolsOf("Vessels")],
+    ["Heat exchangers", ["heat_exchanger_general", "heat_exchanger_jacketed"]],
+    ["Cryogenics", ["dewar", "phase_separator", "cold_trap"]],
+    ["Propulsion", ["injector"]],
+    ["Sensors", ["differential_pressure_transmitter"]],
+    ["Power", symbolsOf("Power")],
+    ["Control hardware", symbolsOf("Control hardware")],
+  ])("should be false for symbols of %s with more than one stream", (_, names) => {
+    expect(names.every((name) => Node.BUILTINS.has(name))).toBe(true);
+    expect(names.filter((name) => INLINE.includes(name))).toEqual([]);
+  });
 
   it("should be false for a custom symbol", () => {
     const spec = { type: "custom", key: uuid.create() };

@@ -143,10 +143,12 @@ describe("Lines.layout", () => {
     const groupsAt = (
       middle: Lines.Body,
       {
+        left,
         right,
         below = [],
         down,
       }: {
+        left?: Partial<Lines.Pipe>;
         right?: Partial<Lines.Pipe>;
         below?: string[];
         down?: Partial<Lines.Pipe>;
@@ -155,7 +157,7 @@ describe("Lines.layout", () => {
       const lines = layout(
         [A, middle, B, body("d", { x: 200, y: 300 })],
         [
-          pipe("left", A_TO_B.source, end("m", 200, 20, "left")),
+          pipe("left", A_TO_B.source, end("m", 200, 20, "left"), left),
           pipe("right", end("m", 240, 20, "right"), A_TO_B.target, right),
           ...below.map((key) =>
             pipe(key, end("m", 220, 40, "bottom"), end("d", 220, 300, "top"), down),
@@ -188,6 +190,13 @@ describe("Lines.layout", () => {
     it("should end a pipe at an inline symbol where three lines meet", () => {
       const meter = { ...body("m", MIDDLE), inline: true };
       expect(new Set(groupsAt(meter, { below: ["down"] })).size).toBe(3);
+    });
+
+    it("should end a signal at an inline symbol", () => {
+      const meter = { ...body("m", MIDDLE), inline: true };
+      const [left, right] = groupsAt(meter, { left: WIRE, right: WIRE });
+      expect(left).toBeDefined();
+      expect(right).not.toEqual(left);
     });
 
     it("should keep a pipe whole while a person draws a line from its middle", () => {

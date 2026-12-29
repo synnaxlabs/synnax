@@ -272,10 +272,10 @@
   of the lines that lost data, on a solid ground, and its hover panel gives the reason.
   Where no stretch is 60 px long, it shows none when a symbol at the end of a line has a
   problem.
-- A pipe runs on through a tee, a part on the line, and a symbol that takes no command
-  where two lines meet, such as a meter or a check valve. It ends at every other symbol,
-  and at each vessel. A line that a person still draws changes no pipe. The list of
-  causes counts a pipe as one symbol.
+- A pipe runs on through a tee, a part on the line, and a meter, a check valve, or a
+  regulator where two lines meet. It ends at every other symbol, because a wrong join
+  hides a loss, and a missed join only draws one more badge. A line that a person still
+  draws changes no pipe. The list of causes counts a pipe as one symbol.
 - Rejected for pipes: a badge on each line, which puts three around a tee, a see-through
   badge, and no badge on a pipe with a lost symbol on it, which leaves most lost pipes
   without one.
