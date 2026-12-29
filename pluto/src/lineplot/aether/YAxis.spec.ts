@@ -95,6 +95,7 @@ const xCtx = (
     container: region,
     hold,
     resets: 0,
+    openTimes: null,
     breaksHidden,
     openBreaks: [],
     region,
@@ -207,6 +208,7 @@ describe("YAxis", () => {
       container: REGION,
       hold: false,
       resets: 0,
+      openTimes: null,
       breaksHidden: false,
       openBreaks: [],
       region: REGION,
@@ -733,6 +735,7 @@ describe("XAxis", () => {
       breaksHidden: false,
       viewport: box.DECIMAL,
       resets: 0,
+      openTimes: null,
       openBreaks,
     });
     const segmentBounds = (x: lineplot.XAxis) =>
@@ -927,6 +930,7 @@ describe("XAxis", () => {
       breaksHidden: false,
       viewport: box.DECIMAL,
       resets: 0,
+      openTimes: null,
       openBreaks,
     });
     const view = (lower: number, upper: number): box.Box =>

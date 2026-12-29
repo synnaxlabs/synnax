@@ -26,7 +26,6 @@ import type { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import {
   box,
   type color,
-  location,
   TimeRange,
   TimeSpan,
   TimeStamp,
@@ -471,20 +470,11 @@ const Internal = (): ReactElement => {
   // Only setViewport bumps the trigger. A stored viewport came from the plot itself.
   const [applied, setApplied] = useState(vis.viewport);
   if (applied.renderTrigger !== vis.viewport.renderTrigger) setApplied(vis.viewport);
-  const initialViewport = box.reRoot(
-    box.construct(applied.pan, applied.zoom),
-    location.BOTTOM_LEFT,
-  );
 
   Zoom.useResetOnRangeChange({ key });
   const linePlotRef = useRef<Base.FrameRef | null>(null);
 
   const handleError = Status.useErrorHandler();
-
-  // The session outlives the space of a viewport, so it stores a box across the home
-  // view.
-  const toHome = async (b: box.Box): Promise<box.Box> =>
-    (await linePlotRef.current?.getHomeViewport(b)) ?? b;
 
   const handleViewportChange = useDebouncedCallback(
     ({ box: b, stage, mode }: Viewport.UseEvent) => {
@@ -492,14 +482,8 @@ const Internal = (): ReactElement => {
       if (mode === "select") dispatch(Session.LinePlot.setSelection({ key, box: b }));
       else
         handleError(async () => {
-          const home = await toHome(b);
-          dispatch(
-            Session.LinePlot.storeViewport({
-              key,
-              pan: box.bottomLeft(home),
-              zoom: box.dims(home),
-            }),
-          );
+          const view = await linePlotRef.current?.getPersistedView(b);
+          if (view != null) dispatch(Session.LinePlot.storeViewport({ key, ...view }));
         }, "Failed to store the view of the plot");
     },
     VIEWPORT_DEBOUNCE,
@@ -514,16 +498,9 @@ const Internal = (): ReactElement => {
     // A view stored after the change would hold the times of the layout before it.
     handleViewportChange.flush();
     handleError(async () => {
-      const home = await toHome(viewport);
-      dispatch(
-        Session.LinePlot.storeBreaks({
-          key,
-          open,
-          pan: box.bottomLeft(home),
-          zoom: box.dims(home),
-          selection,
-        }),
-      );
+      const view = await linePlotRef.current?.getPersistedView(viewport);
+      if (view != null)
+        dispatch(Session.LinePlot.storeBreaks({ key, open, selection, ...view }));
     }, "Failed to store the breaks of the plot");
   };
 
@@ -596,7 +573,7 @@ const Internal = (): ReactElement => {
           enableMeasure={clickMode === "measure"}
           measureMode={vis.measure.mode}
           onMeasureModeChange={handleMeasureModeChange}
-          initialViewport={initialViewport}
+          initialView={applied}
           onViewportChange={handleViewportChange}
           viewportGestures={gestures}
           rangeProviderProps={rangeProviderProps}

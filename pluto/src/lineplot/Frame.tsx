@@ -69,6 +69,8 @@ export interface ContextValue {
   removeLine: (key: string) => void;
   lines: LineSpec[];
   setViewport: (viewport: Viewport.UseEvent) => void;
+  /** Resets the viewport to a view, such as one from FrameRef.getPersistedView. */
+  openView: (view: lineplot.PersistedView) => void;
   /** Sends the pointer over the element to the plot and its tools. */
   pointerRef: RefCallback<HTMLElement>;
   viewportElement: HTMLElement | null;
@@ -177,11 +179,10 @@ export interface FrameRef {
    */
   getXPositions: (values: bounds.Bounds) => Promise<lineplot.AxesBounds>;
   /**
-   * Returns the box across the current home view that holds the times on x1 of a
-   * viewport that onViewportChange gave. Store that box, as the space of a viewport
-   * lasts only as long as the plot is mounted.
+   * Returns the view that shows a viewport of onViewportChange after a new mount. Store
+   * that view, as the space of a viewport lasts only as long as the plot is mounted.
    */
-  getHomeViewport: (viewport: box.Box) => Promise<box.Box>;
+  getPersistedView: (viewport: box.Box) => Promise<lineplot.PersistedView>;
   /** Zooms to x, in decimal space, like ContextValue.toggleZoom. */
   toggleZoom: ContextValue["toggleZoom"];
   /** Opens or closes every break of x1, with the same times kept in view. */
@@ -351,13 +352,17 @@ export const Frame = ({
     onZoomedChange?.(key);
   };
 
-  const applyViewport = (args: Viewport.UseEvent, reset = false) => {
+  const applyViewport = (
+    args: Viewport.UseEvent,
+    reset = false,
+    openTimes: lineplot.Times | null = null,
+  ) => {
     if (changesView(args)) {
       appliedRef.current = args.box;
       setState((prev) => ({
         ...prev,
         viewport: args.box,
-        resets: reset ? prev.resets + 1 : prev.resets,
+        ...(reset ? { resets: prev.resets + 1, openTimes } : {}),
       }));
     }
     viewportHandlers.current.forEach((_, handler) => handler(args));
@@ -476,7 +481,10 @@ export const Frame = ({
     };
   };
 
-  const dispatchViewport: Viewport.UseHandler = (args) => {
+  const dispatchViewport = (
+    args: Viewport.UseEvent,
+    openTimes: lineplot.Times | null = null,
+  ) => {
     if (changesView(args) && zoomHistory.current.length > 0) {
       zoomHistory.current = [];
       setZoomedKey(null);
@@ -486,9 +494,21 @@ export const Frame = ({
     else if (changesView(args) || args.stage === "end") selectionRef.current = box.ZERO;
     if (args.mode === "zoomReset") closeBreaks();
     // A zoom that starts is the initial view of the viewport. A gesture only ends one.
-    applyViewport(args, args.mode === "zoomReset" || args.stage === "start");
+    const reset = args.mode === "zoomReset" || args.stage === "start";
+    applyViewport(args, reset, openTimes);
     onViewportChange?.(args);
   };
+
+  const openView: ContextValue["openView"] = (view) =>
+    dispatchViewport(
+      {
+        box: lineplot.viewportOf(view),
+        mode: "zoom",
+        cursor: xy.ZERO,
+        stage: "start",
+      },
+      lineplot.timesOf(view.x),
+    );
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     onPointerDown?.(e);
@@ -577,11 +597,11 @@ export const Frame = ({
     () => ({
       getXBounds: methods.getXBounds,
       getXPositions: methods.getXPositions,
-      getHomeViewport: methods.getHomeViewport,
+      getPersistedView: methods.getPersistedView,
       toggleZoom: (key, x) => toggleZoomRef.current(key, x),
       setAllBreaks: (open) => setAllBreaksRef.current(open),
     }),
-    [methods.getXBounds, methods.getXPositions, methods.getHomeViewport],
+    [methods.getXBounds, methods.getXPositions, methods.getPersistedView],
   );
 
   const id = `line-plot-${aetherKey}`;
@@ -593,6 +613,7 @@ export const Frame = ({
     setLine,
     removeLine,
     setViewport,
+    openView,
     pointerRef,
     viewportElement,
     setViewportElement,

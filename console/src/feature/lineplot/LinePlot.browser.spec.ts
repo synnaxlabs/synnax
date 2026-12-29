@@ -149,7 +149,15 @@ describe("LinePlot context menu", () => {
 });
 
 describe("LinePlot view", () => {
-  const HOME = box.construct(-2, 0, 0.5, 1);
+  const y = { lower: 0, upper: 1 };
+  const POSITION: lineplot.PersistedView = {
+    x: { variant: "position", lower: 0.5, upper: 1 },
+    y,
+  };
+  const TIMES: lineplot.PersistedView = {
+    x: { variant: "time", timeRange: { start: 100, end: 200 } },
+    y,
+  };
 
   // render renders a plot with worker answers, and records each stored viewport.
   const render = async (answers: WorkerAnswers) => {
@@ -171,27 +179,32 @@ describe("LinePlot view", () => {
     return { state, stored: () => stored.slice(1), zoomIn };
   };
 
-  const viewportOf = (b: box.Box) =>
-    expect.objectContaining({ pan: box.bottomLeft(b), zoom: box.dims(b) });
-
-  it("should store the box of a zoom across the current home view", async () => {
-    const { stored, zoomIn } = await render({ getHomeViewport: () => HOME });
+  it("should store the times of a view that stays", async () => {
+    const { stored, zoomIn } = await render({ getPersistedView: () => TIMES });
     zoomIn();
-    await waitFor(() => expect(stored()).toEqual([viewportOf(HOME)]));
+    await waitFor(() => expect(stored()).toEqual([{ renderTrigger: 0, ...TIMES }]));
   });
 
-  it("should store the box of a break change after that of the zoom before it", async () => {
+  it("should store the position of a view that follows", async () => {
+    const { stored, zoomIn } = await render({ getPersistedView: () => POSITION });
+    zoomIn();
+    await waitFor(() => expect(stored()).toEqual([{ renderTrigger: 0, ...POSITION }]));
+  });
+
+  it("should store the view of a break change after that of the zoom before it", async () => {
     const viewport = box.construct(0.25, 0, 0.5, 1);
-    const zoomHome = box.construct(-3, 0, 0.5, 1);
     const { state, stored, zoomIn } = await render({
       breakChange: { openBreaks: [5], viewport, held: [], selection: box.ZERO },
-      getHomeViewport: (b) => (box.equals(b, viewport) ? HOME : zoomHome),
+      getPersistedView: (b) => (box.equals(b, viewport) ? TIMES : POSITION),
     });
     openPlotMenu();
     const open = await screen.findByText("Open all breaks");
     zoomIn();
     fireEvent.click(open);
     await waitFor(() => expect(state()?.breaks.open).toEqual([5]));
-    expect(stored()).toEqual([viewportOf(zoomHome), viewportOf(HOME)]);
+    expect(stored()).toEqual([
+      { renderTrigger: 0, ...POSITION },
+      { renderTrigger: 0, ...TIMES },
+    ]);
   });
 });

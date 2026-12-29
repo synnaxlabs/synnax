@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { aetherTest } from "@/aether/testutil";
 import { lineplot } from "@/lineplot/aether";
 import { lineplotTest } from "@/lineplot/aether/testutil";
-import type { telem } from "@/telem/aether";
+import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { buildStack } from "@/testutil/internal";
 import { line } from "@/vis/line/aether";
@@ -28,7 +28,11 @@ interface Window {
   lower: number;
   upper: number;
   edge?: telem.Edge;
+  /** Set while the data of the window loads. */
+  loading?: boolean;
 }
+
+const LOADING = { ...telem.SUCCESS_STATUS, variant: "loading" } as const;
 
 const view = (
   lower: number,
@@ -104,6 +108,7 @@ describe("the view of a live plot", () => {
           new MultiSeries(),
         ]);
         x.edge = w.edge;
+        x.status = w.loading === true ? LOADING : telem.SUCCESS_STATUS;
         stack.driver.update([...base, key, "y1", `l${i}`], line.Line.TYPE, {
           x: {
             type: telemTest.TestSource.TYPE,
@@ -134,6 +139,7 @@ describe("the view of a live plot", () => {
       /** Moves window i of an axis, and draws a frame. */
       move: (w: Window, i = 0, key = "x1"): void => {
         sources[key][i].edge = w.edge;
+        sources[key][i].status = w.loading === true ? LOADING : telem.SUCCESS_STATUS;
         sources[key][i].setValue([absolute(w), new MultiSeries()]);
         frame();
       },
@@ -525,22 +531,227 @@ describe("the view of a live plot", () => {
       p.set({ viewport: view(positions.x1.lower, positions.x1.upper), hold: true });
       expectShown(p.shown(), [450, 460]);
     });
+  });
 
-    it("should give the box of a view across the current home view", () => {
+  // The times on x1 between two seconds from START.
+  const times = (lower: number, upper: number): lineplot.Times => ({
+    variant: "time",
+    timeRange: { start: START + lower * S, end: START + upper * S },
+  });
+
+  describe("persisted", () => {
+    const y = { lower: 0.2, upper: 0.7 };
+    const secondsOf = (x: lineplot.PersistedX): [number, number] => {
+      if (x.variant !== "time") throw new Error(`expected times, got ${x.variant}`);
+      return [(x.timeRange.start - START) / S, (x.timeRange.end - START) / S];
+    };
+
+    it("should give the times of a view that stays", () => {
       const p = mount({ x1: [rolling(100)] });
-      const stays = view(0.2, 0.4);
+      const stays = view(0.2, 0.4, y);
       p.set({ viewport: stays });
       p.move(rolling(130));
-      const home = box.xBounds(p.plot.getHomeViewport(stays));
-      expect(home.lower).toBeCloseTo(-0.1);
-      expect(home.upper).toBeCloseTo(0.1);
+      const persisted = p.plot.getPersistedView(stays);
+      expectShown(secondsOf(persisted.x), [20, 40]);
+      expect(persisted.y).toEqual(y);
     });
 
-    it("should give the same box for a plot with no live window", () => {
+    it("should give the position of a view that follows", () => {
+      const p = mount({ x1: [growing(100)] });
+      const follows = view(0.8, 1, y);
+      p.set({ viewport: follows });
+      p.move(growing(200));
+      const { x } = p.plot.getPersistedView(follows);
+      if (x.variant !== "position") throw new Error(`expected a position`);
+      expect(x.lower).toBeCloseTo(0.9);
+      expect(x.upper).toBeCloseTo(1);
+    });
+
+    it("should give the position of the live home view", () => {
+      const p = mount({ x1: [rolling(100)] });
+      p.move(rolling(130));
+      expect(p.plot.getPersistedView(box.DECIMAL)).toEqual(lineplot.HOME_VIEW);
+    });
+
+    it("should give the times of a zoom in a pause", () => {
+      const p = mount({ x1: [rolling(100)] });
+      p.set({ hold: true });
+      p.move(rolling(130));
+      p.set({ viewport: view(0.8, 1) });
+      const { x } = p.plot.getPersistedView(view(0.8, 1));
+      expectShown(secondsOf(x), [80, 100]);
+    });
+
+    it("should give the span from zero of a view that stays on a relative axis", () => {
+      const p = mount({ x1: [growing(100)] }, { type: "relative" });
+      const stays = view(0.2, 0.4);
+      p.set({ viewport: stays });
+      p.move(growing(200));
+      const { x } = p.plot.getPersistedView(stays);
+      if (x.variant !== "relative") throw new Error(`expected a relative span`);
+      expectShown([(x.lower - START) / S, (x.upper - START) / S], [20, 40]);
+    });
+
+    it("should give the position of a plot with no live window", () => {
       const p = mount({ x1: [{ lower: 0, upper: 100 }] });
-      const zoomed = view(0.2, 0.4);
-      p.set({ viewport: zoomed });
-      expect(p.plot.getHomeViewport(zoomed)).toEqual(zoomed);
+      p.set({ viewport: view(0.2, 0.4) });
+      expect(p.plot.getPersistedView(view(0.2, 0.4)).x).toEqual({
+        variant: "position",
+        lower: 0.2,
+        upper: 0.4,
+      });
+    });
+
+    it("should give the times it opened on while the data loads", () => {
+      const p = mount(
+        { x1: [{ ...rolling(500), loading: true }] },
+        { resets: 1, openTimes: times(20, 40) },
+      );
+      expectShown(secondsOf(p.plot.getPersistedView(box.DECIMAL).x), [20, 40]);
+    });
+  });
+
+  describe("opened on times", () => {
+    const open = (windows: Window[], state: Record<string, unknown> = {}) =>
+      mount({ x1: windows }, { resets: 1, openTimes: times(20, 40), ...state });
+
+    it("should show times outside the live window, and keep them", () => {
+      const p = open([rolling(500)]);
+      expectShown(p.shown(), [20, 40]);
+      p.move(rolling(1000));
+      expectShown(p.shown(), [20, 40]);
+    });
+
+    it("should follow when the newest sample is in the times", () => {
+      const p = open([rolling(35)]);
+      expectShown(p.shown(), [20, 40]);
+      p.move(rolling(100));
+      expectShown(p.shown(), [85, 105]);
+    });
+
+    it("should keep the times while the data loads", () => {
+      const loading = { lower: -Infinity, upper: Infinity, loading: true };
+      const p = open([loading]);
+      expectShown(p.shown(), [20, 40]);
+      p.move({ ...rolling(35), loading: true });
+      p.move({ ...rolling(300), loading: true });
+      expectShown(p.shown(), [20, 40]);
+      p.move(rolling(500));
+      expectShown(p.shown(), [20, 40]);
+      expectShown(p.home(), [400, 500]);
+      p.move(rolling(600));
+      expectShown(p.shown(), [20, 40]);
+    });
+
+    it("should keep a zoom made while the data loads", () => {
+      const p = open([{ ...rolling(500), loading: true }]);
+      p.set({ viewport: view(0.5, 1) });
+      expectShown(p.shown(), [30, 40]);
+      p.move(rolling(600));
+      expectShown(p.shown(), [30, 40]);
+    });
+
+    it("should pan and zoom from the times", () => {
+      const p = open([rolling(500)]);
+      p.set({ viewport: view(-0.5, 0.5) });
+      expectShown(p.shown(), [10, 30]);
+    });
+
+    it("should go live on a reset", () => {
+      const p = open([rolling(500)]);
+      p.set({ viewport: box.DECIMAL, resets: 2, openTimes: null });
+      expectShown(p.shown(), [400, 500]);
+      p.move(rolling(600));
+      expectShown(p.shown(), [500, 600]);
+    });
+
+    it("should show the times on a range that ended", () => {
+      const p = open([{ lower: 0, upper: 900 }]);
+      expectShown(p.shown(), [20, 40]);
+      expectShown(p.home(), [0, 900]);
+    });
+
+    it("should show the times when the lines hold no data", () => {
+      const p = open([{ lower: Infinity, upper: -Infinity }]);
+      expectShown(p.shown(), [20, 40]);
+      p.set({});
+      expectShown(p.shown(), [20, 40]);
+    });
+
+    it("should show the times in a pause, then go live on a release", () => {
+      const p = open([rolling(500)], { hold: true });
+      p.move(rolling(600));
+      expectShown(p.shown(), [20, 40]);
+      p.set({ hold: false, viewport: box.DECIMAL, resets: 2, openTimes: null });
+      expectShown(p.shown(), [500, 600]);
+    });
+
+    it("should return to the times after a zoom to a range", () => {
+      const p = open([rolling(500)]);
+      p.set({ viewport: view(2, 3), hold: true });
+      p.move(rolling(600));
+      p.set({ viewport: box.DECIMAL, hold: false });
+      expectShown(p.shown(), [20, 40]);
+    });
+
+    it("should show a span from zero on a relative axis", () => {
+      const openTimes: lineplot.Times = {
+        variant: "relative",
+        lower: START + 20 * S,
+        upper: START + 40 * S,
+      };
+      const p = open([growing(500)], { type: "relative", openTimes });
+      expectShown(p.shown(), [20, 40]);
+      p.move(growing(600));
+      expectShown(p.shown(), [20, 40]);
+    });
+
+    it.each(["relative", "linear"])(
+      "should show the home view of a %s axis, which has no such times",
+      (type) => {
+        const p = open([growing(500)], { type });
+        expectShown(p.shown(), [0, 500]);
+      },
+    );
+
+    it("should show the live home view of any other x axis", () => {
+      const p = mount(
+        { x1: [rolling(500)], x2: [rolling(500, 200)] },
+        { resets: 1, openTimes: times(20, 40) },
+      );
+      expectShown(p.shown("x1"), [20, 40]);
+      expectShown(p.shown("x2"), [300, 500]);
+    });
+
+    describe("with breaks", () => {
+      const DAY = 86_400;
+      const windows: Window[] = [{ lower: 0, upper: 100 }, rolling(DAY)];
+
+      it("should show times in an earlier window", () => {
+        const p = open(windows);
+        expectShown(p.shown(), [20, 40]);
+      });
+
+      it("should show times in an open break", () => {
+        const p = open(windows, {
+          openBreaks: [START + 105 * S],
+          openTimes: times(1000, 2000),
+        });
+        expect(p.plot.state.breaks).toEqual({ open: 1, closed: 0 });
+        expectShown(p.shown(), [1000, 2000]);
+      });
+
+      it("should show times in a gap whose break is hidden", () => {
+        const p = open(windows, { breaksHidden: true, openTimes: times(1000, 2000) });
+        expectShown(p.shown(), [1000, 2000]);
+      });
+
+      it("should go live when a closed break hides the times", () => {
+        const p = open(windows, { openTimes: times(1000, 2000) });
+        expect(p.shown()[1]).toBeCloseTo(DAY, 3);
+        p.move(rolling(DAY + 30), 1);
+        expect(p.shown()[1]).toBeCloseTo(DAY + 30, 3);
+      });
     });
   });
 });

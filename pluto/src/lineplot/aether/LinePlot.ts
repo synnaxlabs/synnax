@@ -16,6 +16,11 @@ import { aether } from "@/aether/aether";
 import { AXES, type AxisLayoutContext, BREAKS } from "@/lineplot/aether/axis";
 import { place, type Placement, type Tracks, tracksZ } from "@/lineplot/aether/frame";
 import {
+  openTimesZ,
+  persistedViewZ,
+  type PersistedView,
+} from "@/lineplot/aether/persistedView";
+import {
   type BreaksChange,
   breaksChangeZ,
   type BreaksRequest,
@@ -55,6 +60,11 @@ export const linePlotStateZ = z.object({
    * current home view.
    */
   resets: z.number().default(0),
+  /**
+   * The times on x1 that the last reset opens on, which take the full width of the
+   * viewport, or null for the times of the viewport.
+   */
+  openTimes: openTimesZ,
   hold: z.boolean().default(false),
   /** Set when x1 shows its gaps at their true width, with no breaks. */
   breaksHidden: z.boolean().default(false),
@@ -103,10 +113,10 @@ export const linePlotMethodsZ = {
     output: breaksChangeZ.nullable(),
   }),
   /**
-   * Returns the box across the current home view that holds the times on x1 of a
-   * viewport of the plot. A plot that mounts with that box shows the same view.
+   * Returns what a later mount needs to show a viewport of the plot. A view that
+   * follows the newest data gives a position, and a view that stays gives its times.
    */
-  getHomeViewport: z.function({ input: z.tuple([box.box]), output: box.box }),
+  getPersistedView: z.function({ input: z.tuple([box.box]), output: persistedViewZ }),
   /** Returns the decimal positions across the home view of the seams of x1. */
   getSeams: z.function({ input: z.tuple([]), output: z.array(z.number()) }),
   /**
@@ -139,7 +149,7 @@ const isX1 = (a: XAxis): boolean => (a.state.axisKey ?? a.key) === "x1";
 
 // axisProps returns the props that the x axis a lays out with.
 const axisProps = <P extends CoordinatesProps>(a: XAxis, props: P): P =>
-  isX1(a) ? props : { ...props, breaksHidden: true };
+  isX1(a) ? props : { ...props, breaksHidden: true, openTimes: null };
 
 // The passes of the plot, bottom to top. Raised lines draw over the lines of every
 // axis, and the range tooltip over the bands of the breaks.
@@ -296,10 +306,15 @@ export class LinePlot
     return x1.breaks(this.state, req);
   }
 
-  getHomeViewport(viewport: box.Box): box.Box {
+  getPersistedView(viewport: box.Box): PersistedView {
     const x1 = this.axes.find(isX1);
-    if (x1 == null) return viewport;
-    return x1.homeViewport({ ...this.state, viewport });
+    return {
+      x: x1?.persistedX({ ...this.state, viewport }) ?? {
+        variant: "position",
+        ...box.xBounds(viewport),
+      },
+      y: box.yBounds(viewport),
+    };
   }
 
   getXBounds(positions: bounds.Bounds): AxesBounds {

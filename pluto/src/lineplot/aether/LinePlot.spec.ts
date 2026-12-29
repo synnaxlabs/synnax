@@ -930,6 +930,7 @@ describe("LinePlot trace spans", () => {
     container: box.construct(0, 0, 1000, 500),
     viewport: box.DECIMAL,
     resets: 0,
+    openTimes: null,
     hold: false,
     breaksHidden: true,
     openBreaks: [],
@@ -984,7 +985,10 @@ describe("LinePlot against a Core", () => {
     return { data, home: new TimeRange(start, start.add(DURATION)) };
   };
 
-  const mount = (props: telem.ChannelDataProps) => {
+  const mount = (
+    props: telem.ChannelDataProps,
+    openTimes: lineplot.Times | null = null,
+  ) => {
     const stack = buildStack({
       registry: {
         [telem.PROVIDER_TYPE]: telem.Provider,
@@ -1005,9 +1009,13 @@ describe("LinePlot against a Core", () => {
       stack.driver.update(base, lineplot.LinePlot.TYPE, {
         container: box.construct(0, 0, 1000, 500),
         viewport,
+        openTimes,
       });
     setViewport(box.DECIMAL);
-    stack.driver.update([...base, "x1"], lineplot.XAxis.TYPE, { location: "bottom" });
+    stack.driver.update([...base, "x1"], lineplot.XAxis.TYPE, {
+      location: "bottom",
+      type: "time",
+    });
     stack.driver.update([...base, "x1", "y1"], lineplot.YAxis.TYPE, {
       location: "left",
     });
@@ -1133,10 +1141,11 @@ describe("LinePlot against a Core", () => {
 
   it("should keep the samples of a zoom that the live window leaves", async () => {
     const data = await newStoredChannel(synnax, DataType.FLOAT32);
-    const { plot, render, xBounds, find, setViewport } = mount({
+    const props = {
       channel: data.key,
       window: dynamicWindow(TimeSpan.milliseconds(500)),
-    });
+    };
+    const { plot, render, xBounds, find, setViewport } = mount(props);
     await expect
       .poll(
         () => {
@@ -1190,6 +1199,16 @@ describe("LinePlot against a Core", () => {
         .toBeLessThan(Number(TimeSpan.milliseconds(20).valueOf()));
       // The box of the zoom still holds the same times.
       expect(plot.getXBounds(zoom).x1).toEqual(before);
+      // A new mount opens on the same times and loads their samples.
+      const { x } = plot.getPersistedView(box.construct(0.2, 0, 0.4, 1));
+      const reopened = mount(props, lineplot.timesOf(x));
+      await expect
+        .poll(() => Math.max(...gaps(reopened.find, targets)), { timeout: 10_000 })
+        .toBeLessThan(Number(TimeSpan.milliseconds(20).valueOf()));
+      const shown = reopened.plot.getXBounds(bounds.DECIMAL).x1;
+      expect(reopened.xBounds().lower).toBeGreaterThan(shown.upper);
+      expect(shown.lower).toBeCloseTo(before.lower, -4);
+      expect(shown.upper).toBeCloseTo(before.upper, -4);
     } finally {
       await writer.close();
     }

@@ -29,6 +29,7 @@ import {
   type Trace,
 } from "@/lineplot/aether/coordinates";
 import type { Strip } from "@/lineplot/aether/frame";
+import { type PersistedX, toTimes, valuesOf } from "@/lineplot/aether/persistedView";
 import { next, type View } from "@/lineplot/aether/view";
 import { YAxis, type YAxisLayout } from "@/lineplot/aether/YAxis";
 import { range } from "@/lineplot/range/aether";
@@ -88,7 +89,7 @@ const BREAK_HIT_DISTANCE = axis.BREAK_WIDTH / 2 + 2;
 /** The plot state that sets the coordinates of an x axis. */
 export type CoordinatesProps = Pick<
   AxisProps,
-  "hold" | "viewport" | "resets" | "breaksHidden" | "openBreaks"
+  "hold" | "viewport" | "resets" | "openTimes" | "breaksHidden" | "openBreaks"
 >;
 
 /** What an x axis draws in a frame. */
@@ -259,15 +260,21 @@ export class XAxis
   }
 
   /**
-   * @returns the box across the current home view that holds the same values as the
-   * viewport of props. The two differ once live data moves past a zoomed view.
+   * @returns the x of the viewport of props, for a later mount: its times when the view
+   * keeps them, as in a pause, or else its position across the current home view.
    */
-  homeViewport(props: CoordinatesProps): box.Box {
+  persistedX(props: CoordinatesProps): PersistedX {
     const { viewport, hold } = props;
     const { view, traces } = this.iCoordinates(props);
-    if (view == null || view.motion === "home") return viewport;
+    const position = (b: box.Box): PersistedX => ({
+      variant: "position",
+      ...box.xBounds(b),
+    });
+    if (view == null || view.motion === "home") return position(viewport);
+    const times = toTimes(this.state.type, view.values);
+    if (times != null && (view.motion === "stay" || hold)) return times;
     const [pieces] = this.iSegments(hold, () => traces, view.collapsed);
-    return remap(view.coordinates, place(pieces, props), viewport, true);
+    return position(remap(view.coordinates, place(pieces, props), viewport, true));
   }
 
   /**
@@ -340,6 +347,7 @@ export class XAxis
     hold,
     viewport,
     resets,
+    openTimes,
     breaksHidden,
     openBreaks,
   }: CoordinatesProps): {
@@ -364,7 +372,11 @@ export class XAxis
       return new Coordinates(segments, viewport, s, gaps, extent);
     };
     const prev = this.internal.view;
-    const newest = newestSample(traces) ?? prev?.newest;
+    const openValues = valuesOf(type, openTimes);
+    let newest = newestSample(traces) ?? prev?.newest;
+    // An axis with no live data has a view only to show the times it opens on.
+    if (openValues != null && (prev == null || prev.opening === true))
+      newest = newestSample(traces) ?? pieces[pieces.length - 1].upper;
     const view =
       newest == null
         ? undefined
@@ -376,6 +388,8 @@ export class XAxis
             openBreaks,
             collapsed,
             hold,
+            openValues,
+            loading: traces.length === 0 || traces.some((t) => t.loading),
             create,
           });
     return {

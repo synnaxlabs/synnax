@@ -23,6 +23,7 @@ import * as z from "zod";
 import { aether } from "@/aether/aether";
 import { collapse } from "@/lineplot/aether/coordinates";
 import { type Axis, labelSize, type Tracks } from "@/lineplot/aether/frame";
+import type { Times } from "@/lineplot/aether/persistedView";
 import type { View } from "@/lineplot/aether/view";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
@@ -70,6 +71,8 @@ export interface AxisProps {
   viewport: box.Box;
   /** Counts the resets of the viewport to a box across the current home view. */
   resets: number;
+  /** The times that the view opens on at the last reset, or null. */
+  openTimes: Times | null;
   container: box.Box;
   hold: boolean;
   /** Set when a time axis shows its gaps at their true width, with no breaks. */
