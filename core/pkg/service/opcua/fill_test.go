@@ -191,9 +191,10 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 			field("NS=2;S=Pump", "Flow", float[1]),
 			field("NS=2;S=Fan", "Temp", float[2]),
 		}}, nil)
-		flow, bare := entry("NS=2;S=Pump", 0), entry("NS=2;S=Pump", 0)
-		flow.Field = "Flow"
-		Expect(read(ctx, dev, flow, bare)).To(Equal([]channel.Key{float[1], 0}))
+		temp, flow := entry("NS=2;S=Pump", 0), entry("NS=2;S=Pump", 0)
+		temp.Field, flow.Field = "Temp", "Flow"
+		Expect(read(ctx, dev, temp, flow, entry("NS=2;S=Pump", 0))).
+			To(Equal([]channel.Key{float[0], float[1], 0}))
 	})
 
 	It("Should keep the channel that an entry holds", func(ctx SpecContext) {
