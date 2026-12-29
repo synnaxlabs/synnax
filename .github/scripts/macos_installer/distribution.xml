@@ -62,7 +62,7 @@ function check() {
             "Synnax Core needs a Mac with Apple silicon, such as an M1 or a newer chip."
         );
     // The service checks the exact versions again. This only tells the person sooner.
-    var tool = system.files.bundleAtPath("/Applications/Synnax Core.app");
+    var tool = system.files.bundleAtPath("/Applications/Synnax Core Manager.app");
     var installed = tool && tool.CFBundleShortVersionString;
     if (
         installed &&

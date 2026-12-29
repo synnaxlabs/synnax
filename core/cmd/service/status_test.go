@@ -13,6 +13,8 @@ package service_test
 
 import (
 	"bytes"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -291,5 +293,73 @@ var _ = Describe("FormatStatus", func() {
 		))
 		info.ProcessID = 42
 		Expect(format(info)).ToNot(ContainSubstring("Recent warnings/errors:"))
+	})
+
+	Describe("The copies that each user can read", func() {
+		var info service.StatusInfo
+		write := func(name, content string) string {
+			GinkgoHelper()
+			path := filepath.Join(GinkgoT().TempDir(), name)
+			Expect(os.WriteFile(path, []byte(content), 0o600)).To(Succeed())
+			return path
+		}
+		BeforeEach(func() {
+			info = service.StatusInfo{
+				Copies: installation.CopyPaths{
+					Config: write("config.yaml", "data: /from/copy\n"),
+				},
+				ConfigPath: "/closed/config.yaml",
+			}
+		})
+
+		It(
+			"Should show the settings to a user who cannot read the config file",
+			func() {
+				info.ConfigError = fs.ErrPermission
+				Expect(format(info)).To(And(
+					ContainSubstring("Config file:  /closed/config.yaml\n"),
+					ContainSubstring("Data dir:     /from/copy\n"),
+					Not(ContainSubstring("Only an administrator")),
+				))
+			},
+		)
+
+		It("Should show the settings of the config file to a user who can", func() {
+			info.DataDir = "/from/file"
+			Expect(format(info)).To(And(
+				ContainSubstring("Data dir:     /from/file\n"),
+				Not(ContainSubstring("/from/copy")),
+			))
+		})
+
+		It("Should not hide an error of the config file", func() {
+			info.ConfigError = errors.New("line 3 is wrong")
+			Expect(format(info)).To(And(
+				ContainSubstring("(Error reading config: line 3 is wrong)\n"),
+				Not(ContainSubstring("/from/copy")),
+			))
+		})
+
+		DescribeTable("Should say who can read the config file without a copy",
+			func(copies installation.CopyPaths) {
+				info.Copies, info.ConfigError = copies, fs.ErrPermission
+				Expect(format(info)).To(ContainSubstring(
+					"(Only an administrator can read it)\n",
+				))
+			},
+			Entry("when the Core makes none", installation.CopyPaths{}),
+			Entry("when it is not there", installation.CopyPaths{Config: "/no/copy"}),
+		)
+
+		It("Should show the last errors from the copy of the log", func() {
+			line := `{"level":"error","ts":2,"msg":"%s"}` + "\n"
+			info.Installed, info.State = true, "Stopped"
+			info.LogFile = write("synnax.log", fmt.Sprintf(line, "from the file"))
+			info.Copies.Log = write("copy.log", fmt.Sprintf(line, "from the copy"))
+			Expect(format(info)).To(And(
+				ContainSubstring("from the copy"),
+				Not(ContainSubstring("from the file")),
+			))
+		})
 	})
 })

@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -182,6 +183,30 @@ var _ = Describe("Files", func() {
 			Entry("an update that goes on", "update.json"),
 			Entry("an update that the Core refuses", "update_refused.json"),
 		)
+
+		It("Should find no update in a new folder", func() {
+			Expect(installation.CheckUpdate(dir)).To(Succeed())
+		})
+
+		DescribeTable("Should find an update that goes on",
+			func(phase installation.UpdatePhase, matcher types.GomegaMatcher) {
+				working := update
+				working.Phase = phase
+				Expect(installation.WriteUpdate(dir, working)).To(Succeed())
+				Expect(installation.CheckUpdate(dir)).To(matcher)
+			},
+			Entry("one that waits", installation.UpdatePhaseWaiting, Succeed()),
+			Entry("one that works", installation.UpdatePhaseRunning, MatchError(
+				"an update or an undo of the Core is in progress",
+			)),
+			Entry("one that is done", installation.UpdatePhaseDone, Succeed()),
+			Entry("one that failed", installation.UpdatePhaseFailed, Succeed()),
+		)
+
+		It("Should not count an updater that ended", func() {
+			put("update.json", string(readSample("update.json")))
+			Expect(installation.CheckUpdate(dir)).To(Succeed())
+		})
 
 		It("Should reject an update with no phase", func() {
 			Expect(installation.WriteUpdate(dir, installation.Update{

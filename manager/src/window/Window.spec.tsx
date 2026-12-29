@@ -143,18 +143,23 @@ describe("Window", () => {
     });
 
     it.each<[Core.Condition, string[]]>([
-      ["running", ["Restart", "Stop", "Allow updates from the Console"]],
+      ["running", ["Allow updates from the Console"]],
       ["held", ["Start Core"]],
       ["stopped", []],
-      ["failed", ["Use another port"]],
-    ])("should mark what needs an administrator when it is %s", (condition, names) => {
-      renderWindow(pretendSnapshot(condition));
-      const locked = screen
+      ["failed", []],
+    ])("should mark what opens UAC when it is %s", (condition, names) => {
+      renderWindow(pretendSnapshot(condition), "windows");
+      const marked = screen
         .queryAllByLabelText("Needs an administrator")
-        .map((lock) =>
-          lock.closest("button, .manager-window__line")?.textContent.trim(),
+        .map((shield) =>
+          shield.closest("button, .manager-window__line")?.textContent.trim(),
         );
-      expect(locked).toEqual([...names, "Log", "Save support file"]);
+      expect(marked).toEqual(names);
+    });
+
+    it("should mark nothing on macOS", () => {
+      renderWindow(pretendSnapshot("held"));
+      expect(screen.queryByLabelText("Needs an administrator")).toBeNull();
     });
 
     it("should show the start steps of a Core that cannot start", () => {
@@ -219,7 +224,7 @@ describe("Window", () => {
       const { showIcon } = renderWindow(
         pretendSnapshot("running", { snapshot: { iconHidden: true } }),
       );
-      fireEvent.click(button("Show icon"));
+      fireEvent.click(button("Add to Menu Bar"));
       expect(showIcon).toHaveBeenCalledOnce();
     });
 
@@ -455,14 +460,14 @@ describe("Window", () => {
       const { change, setCore } = renderWindow(withFirewall(false), "windows");
       const warning = /^Windows Firewall may block other computers/;
       expect(screen.getByText(warning)).toBeTruthy();
-      fireEvent.click(button(/^Add rule/));
+      fireEvent.click(button(/Add rule$/));
       expect(change).toHaveBeenCalledExactlyOnceWith({
         type: "set_other_computers",
         on: true,
       });
       setCore(withFirewall(true));
       expect(screen.queryByText(warning)).toBeNull();
-      expect(screen.queryByRole("button", { name: /^Add rule/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /Add rule$/ })).toBeNull();
     });
   });
 
@@ -769,12 +774,12 @@ describe("Window", () => {
   describe("title bar", () => {
     it("should draw a title for the buttons of macOS", () => {
       renderWindow(pretendSnapshot(), "macos");
-      expect(screen.getByText("Synnax Core")).toBeTruthy();
+      expect(screen.getByText("Synnax Core Manager")).toBeTruthy();
     });
 
     it("should leave the title bar to Windows", () => {
       renderWindow(pretendSnapshot(), "windows");
-      expect(screen.queryByText("Synnax Core")).toBeNull();
+      expect(screen.queryByText("Synnax Core Manager")).toBeNull();
       expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
     });
   });

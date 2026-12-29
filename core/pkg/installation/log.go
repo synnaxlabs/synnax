@@ -31,8 +31,12 @@ import (
 
 // ReadLog returns the end of the log of the Core: whole lines in order of time, up to
 // limit bytes. The log is the file at path and the older files that the Core moved
-// aside, which stand beside it. ReadLog returns no bytes when there is no log.
+// aside, which stand beside it. ReadLog returns no bytes when there is no log, or when
+// path is empty.
 func ReadLog(path string, limit int) (_ []byte, err error) {
+	if path == "" {
+		return nil, nil
+	}
 	// Windows lets the Core move a log aside while this root has it open.
 	dir, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {

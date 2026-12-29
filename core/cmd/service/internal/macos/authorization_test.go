@@ -69,8 +69,6 @@ var _ = Describe("Authorization", func() {
 			Set: func(setting, value string) error {
 				return call("set " + setting + " to " + value)
 			},
-			Log:         func() ([]byte, error) { return []byte("one\n"), call("log") },
-			SupportFile: func() ([]byte, error) { return []byte("PK"), call("support") },
 		}
 	})
 	// ask sends request over a socket, and returns the answer and the error of Answer.
@@ -97,13 +95,17 @@ var _ = Describe("Authorization", func() {
 		return string(answer), err
 	}
 
+	It("Should restart the Core with no authorization", func() {
+		Expect(ask("restart\n")).To(Equal("ok\n"))
+		Expect(calls).To(Equal([]string{"restart"}))
+	})
+
 	DescribeTable("Should do what an administrator asks for",
 		func(line, call string) {
 			Expect(ask(line + "\n" + approved)).To(Equal("ok\n"))
 			Expect(calls).To(Equal([]string{call}))
 		},
 		Entry("start under a hold", "start-held", "start-held"),
-		Entry("restart", "restart", "restart"),
 		Entry("change the port", "set port 9091", "set port to 9091"),
 		Entry("encrypt", "set encryption on", "set encryption to on"),
 	)
@@ -131,18 +133,8 @@ var _ = Describe("Authorization", func() {
 			"set other-computers to off",
 			"set console-updates to on",
 			"set console-updates to off",
-			"log",
-			"support",
 		))
 	})
-
-	DescribeTable("Should send the bytes of a file to an administrator",
-		func(line, want string) {
-			Expect(ask(line + "\n" + approved)).To(Equal(want))
-		},
-		Entry("the log", "log", "ok 4\none\n"),
-		Entry("the support file", "support-file", "ok 2\nPK"),
-	)
 
 	DescribeTable("Should give another process the rest of the request",
 		func(line, args string) {
@@ -208,10 +200,7 @@ var _ = Describe("Authorization", func() {
 		},
 		Entry("start under a hold", "start-held"),
 		Entry("stop", "stop"),
-		Entry("restart", "restart"),
 		Entry("change the port", "set port 9091"),
-		Entry("read the log", "log"),
-		Entry("read the support file", "support-file"),
 		Entry("update", "update 0.64.0"),
 		Entry("update from a file", "update-file"),
 		Entry("update now", "update-resume"),
@@ -241,7 +230,7 @@ var _ = Describe("Authorization", func() {
 
 	It("Should tell why an action failed, in one line", func() {
 		actions.Restart = func() error { return errors.New("the Core\ndid not stop") }
-		Expect(ask("restart\n" + approved)).To(Equal("the Core did not stop\n"))
+		Expect(ask("restart\n")).To(Equal("the Core did not stop\n"))
 	})
 
 	Describe("Rule", func() {
@@ -261,7 +250,7 @@ var _ = Describe("Authorization", func() {
 			Expect(value("shared")).To(Equal("false"))
 			Expect(value("timeout")).To(Equal("30"))
 			Expect(value("default-prompt.en")).
-				To(Equal("Synnax Core wants to make a change."))
+				To(Equal("Synnax Core Manager wants to make a change."))
 		})
 
 		It("Should replace a rule that another user added", func() {

@@ -106,7 +106,7 @@ Function ServiceOptionsPage
     ${NSD_CreateText} 0 58u 100% 12u "$DataDir"
     Pop $DataDirText
 
-    ${NSD_CreateLabel} 0 78u 100% 48u "As a service, Synnax works in the background and comes with the Synnax Core window, where you start, stop, and update it. You find the window in the Start menu and at the right end of the taskbar."
+    ${NSD_CreateLabel} 0 78u 100% 48u "As a service, Synnax works in the background and comes with Synnax Core Manager, where you start, stop, and update it. You find it in the Start menu and at the right end of the taskbar."
 
     nsDialogs::Show
 FunctionEnd
@@ -309,7 +309,7 @@ Section "MainSection" SEC01
         ; After an update from a Core with no tool, the new Core adds it once it serves.
         ${For} $0 1 20
             ${If} ${FileExists} "${TOOL}"
-                StrCpy $FinishText "$FinishText Click Finish to open the Synnax Core window. It shows the state of the Core and what to do next."
+                StrCpy $FinishText "$FinishText Click Finish to open Synnax Core Manager. It shows the state of the Core and what to do next."
                 ${Break}
             ${EndIf}
             Sleep 1000

@@ -14,12 +14,18 @@ package service_test
 import (
 	"bufio"
 	"bytes"
+	"encoding/json/v2"
+	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service"
+	"github.com/synnaxlabs/x/encoding/zip"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/sys/unix"
 )
@@ -68,12 +74,73 @@ var _ = Describe("macOS service", func() {
 		Entry("uninstall", "uninstall"),
 		Entry("stop", "stop"),
 		Entry("hold", "stop", "--hold"),
-		Entry("restart", "restart"),
 		Entry("set", "set", "port", "9091"),
-		Entry("log", "log"),
-		Entry("support file", "support-file"),
 		Entry("setup", "setup"),
 	)
+
+	It("Should save a support file for each user", func() {
+		dir := GinkgoT().TempDir()
+		path := filepath.Join(dir, "support.zip")
+		Expect(execute("support-file", path)).To(ContainSubstring(path))
+		folder := MustOpen(os.OpenRoot(dir))
+		var files zip.Files
+		Expect(zip.Codec.Decode(
+			MustSucceed(folder.ReadFile("support.zip")), &files,
+		)).To(Succeed())
+		Expect(files).To(And(HaveKey("summary.json"), HaveKey("service.txt")))
+	})
+
+	It("Should know each command that the management tool can start", func() {
+		var contract struct {
+			MacOS struct {
+				UserCommands []string `json:"user_commands"`
+			} `json:"macos"`
+		}
+		Expect(json.Unmarshal(
+			MustSucceed(os.ReadFile("../../testdata/manager/requests.json")),
+			&contract,
+		)).To(Succeed())
+		Expect(contract.MacOS.UserCommands).To(HaveLen(2))
+		for _, line := range contract.MacOS.UserCommands {
+			args := strings.Fields(strings.TrimPrefix(line, "service "))
+			cmd, rest := MustSucceed2(
+				service.NewCmd().Find(append(args, "--answer", "-")),
+			)
+			Expect(cmd.Name()).To(Equal(args[0]))
+			Expect(cmd.ParseFlags(rest)).To(Succeed(), line)
+			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
+		}
+	})
+
+	It("Should print the log for each user", func() {
+		if installed {
+			Skip("this computer has the Core service")
+		}
+		Expect(execute("log")).Error().
+			To(MatchError("the log of the Core is empty"))
+	})
+
+	It("Should send the support file to the management tool", func() {
+		conns := MustSucceed(unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0))
+		tool := DeferClose(os.NewFile(uintptr(conns[0]), "tool"))
+		answers := make(chan []byte, 1)
+		go func() {
+			defer GinkgoRecover()
+			answers <- MustSucceed(io.ReadAll(tool))
+		}()
+		cmd := service.NewCmd()
+		cmd.SetArgs([]string{"support-file", "--answer", "-"})
+		in := os.NewFile(uintptr(conns[1]), "command")
+		cmd.SetIn(in)
+		Expect(cmd.Execute()).To(Succeed())
+		Expect(in.Close()).To(Succeed())
+		var answer []byte
+		Eventually(answers).Should(Receive(&answer))
+		line, data, found := bytes.Cut(answer, []byte("\n"))
+		Expect(found).To(BeTrue())
+		Expect(string(line)).To(Equal(fmt.Sprintf("ok %d", len(data))))
+		Expect(string(data)).To(HavePrefix("PK"))
+	})
 
 	It("Should give the management tool the result of an uninstall", func() {
 		if os.Geteuid() == 0 {

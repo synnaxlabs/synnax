@@ -444,6 +444,7 @@ hotfires
 hotspot
 hotspots
 hresult
+hstring
 htmls
 httpapi
 httprequest

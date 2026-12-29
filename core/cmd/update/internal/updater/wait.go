@@ -130,7 +130,7 @@ func (u Updater) HandOver(ctx context.Context, ask func() error) error {
 	for {
 		select {
 		case <-ctx.Done():
-			c.say("The update goes on. The Synnax Core window shows its steps.")
+			c.say("The update goes on. Synnax Core Manager shows its steps.")
 			return c.errors(nil)
 		case <-ticker.C:
 		}
