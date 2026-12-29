@@ -24,6 +24,7 @@ type LineHandlers = Pick<
 export interface LegendRange {
   key: string;
   name: string;
+  /** The color of each line of the range. With none, each line shows its own color. */
   color?: color.Crude;
   /** The time that the range draws at zero. A range with none does not draw. */
   zero?: TimeStamp;
@@ -49,21 +50,10 @@ export interface LegendProps extends Omit<
   onHoverChange?: Base.EntriesProps["onHoverChange"];
 }
 
-const groupLines = (lines: LineSpec[]): Base.GroupData[] => {
-  const groupInfo: Record<string, LineSpec[]> = {};
-  for (const line of lines) {
-    const group = groupInfo[line.legendGroup];
-    if (group != null) group.push(line);
-    else groupInfo[line.legendGroup] = [line];
-  }
-  const groups = Object.entries(groupInfo).map(([key, data]) => ({
-    key,
-    name: key,
-    data,
-  }));
-  groups.sort(compare.by((g) => g.name));
-  return groups;
-};
+const groupLines = (lines: LineSpec[]): Base.GroupData[] =>
+  [...Map.groupBy(lines, (l) => l.legendGroup)]
+    .map(([key, data]) => ({ key, name: key, data }))
+    .sort(compare.by((g) => g.name));
 
 const ABSOLUTE_ONLY = "Shows in absolute time only";
 
@@ -96,10 +86,11 @@ const groupRanges = (
     note: zero == null ? ABSOLUTE_ONLY : undefined,
     data: lines
       .filter((l) => l.legendGroup === key)
-      .map(({ key, label, visible, axis }) => ({
+      .map(({ key, label, visible, axis, color: lineColor }) => ({
         key,
         label,
         visible,
+        color: color == null ? lineColor : undefined,
         start:
           !axisNamed || axis == null ? undefined : (
             <Text.Text level="small" color={9} weight={500}>
@@ -132,11 +123,9 @@ export const Legend = ({
     return (
       <Base.Grouped
         data={groupRanges(ranges, lines, hiddenRanges)}
-        onVisibleChange={onLineVisibleChange}
-        onLabelChange={onLineLabelChange}
+        {...handlers}
         onGroupVisibleChange={onRangeVisibleChange}
         onGroupColorChange={onRangeColorChange}
-        onHoverChange={onHoverChange}
         nested
         {...rest}
       />

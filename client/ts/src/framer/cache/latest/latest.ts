@@ -24,7 +24,7 @@ import {
 } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
-import { NotFoundError, UnsupportedError } from "@/errors";
+import { UnsupportedError } from "@/errors";
 import type { ChannelRetriever } from "@/framer/adapter";
 import { block } from "@/framer/cache/block";
 import { dynamic } from "@/framer/cache/dynamic";
@@ -579,7 +579,6 @@ export class Latest {
     while (this.running === run)
       try {
         const [payload] = await retrieveChannels([this.key]);
-        if (payload == null) throw new NotFoundError(`channel ${this.key} not found`);
         this.props.store.setChannel(payload);
         // A load that replaced this one takes the kind too. A closed latest has none.
         if (this.running == null) return;

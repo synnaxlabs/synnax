@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -112,6 +113,7 @@ var _ = Describe("Service", func() {
 			DB:          db,
 			ImEx:        imex.NewService(),
 			Enumeration: enumerations,
+			Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -527,8 +529,10 @@ var _ = Describe("Service", func() {
 					icdRecord("a", f.ic, readMessage(f.m, binding(f.m, 1, f.value))),
 					icdRecord("b", f.ic, readMessage(f.m, binding(f.m, 1, f.value))),
 				}
-			}, "topics.0.records.1.messages.0.bindings.0.channel", "is also written by "+
-				"topics.0.records.0.messages.0.bindings.0.channel"),
+			}, "topics.0.records.1.messages.0.bindings.0.channel",
+				`field temp of message Status (topic "plant": record key "a") and `+
+					`field temp of message Status (topic "plant": record key "b") `+
+					"both use channel "),
 		)
 
 		Describe("A save after an ICD edit removes the message of a record", func() {

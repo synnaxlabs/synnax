@@ -557,6 +557,16 @@ class TestRangeClient:
         assert res.name == "Dispatched"
         assert res.color is None
 
+    def test_attach_configuration_without_commit(self, client: sy.Synnax) -> None:
+        """Should refuse an attach when no unit of the Core has applied a commit."""
+        rng = client.ranges.create(
+            name=random_name(),
+            time_range=sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND),
+        )
+        with pytest.raises(sy.ValidationError, match="has applied a commit"):
+            rng.attach_configuration()
+        assert client.ranges.retrieve(key=rng.key).configuration is None
+
     def test_create_rejects_empty_name(self, client: sy.Synnax) -> None:
         """Should reject creation of a range with an empty name (Pydantic
         min_length=1)

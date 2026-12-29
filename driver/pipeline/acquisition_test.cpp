@@ -367,6 +367,45 @@ TEST(AcquisitionPipeline, WritesFailedFrameToReopenedWriter) {
         EXPECT_EQ(written[i].at<uint64_t>(1, 0), i);
 }
 
+/// @brief a source that keeps each used frame that the pipeline gives it.
+class ReusingSource final : public Source {
+    std::uint64_t count = 0;
+
+public:
+    x::sync::List<x::telem::Frame> used;
+
+    x::errors::Error
+    read(x::breaker::Breaker &, x::telem::Frame &fr, Authorities &) override {
+        EXPECT_TRUE(fr.empty());
+        if (this->count == 3) return errors::NOMINAL_SHUTDOWN_ERROR;
+        fr.emplace(1, x::telem::Series(this->count++));
+        return x::errors::NIL;
+    }
+
+    x::telem::Frame reuse(x::telem::Frame frame) override {
+        this->used.push_back(std::move(frame));
+        return {};
+    }
+};
+
+/// @brief it should give each written frame to the source with its old series, so the
+/// source chooses the thread that frees them.
+TEST(AcquisitionPipeline, GivesUsedFramesToTheSource) {
+    const auto source = std::make_shared<ReusingSource>();
+    auto pipeline = create_acquisition(
+        std::make_shared<testutil::WriterFactory>(
+            std::make_shared<x::sync::List<x::telem::Frame>>()
+        ),
+        source,
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_EQ(source->used.size(), 3);
+    for (std::uint64_t i = 0; i < 3; i++)
+        EXPECT_EQ(source->used.at(i).at<std::uint64_t>(1, 0), i);
+}
+
 /// @brief it should give the reopened writer each sample and its stamp once, when a
 /// failed write holds two clocks and each frame next to it holds only one.
 TEST(AcquisitionPipeline, RetriesBothClocksBetweenSingleClockFrames) {

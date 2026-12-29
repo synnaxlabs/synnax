@@ -76,6 +76,7 @@ linters:
     - contextcheck # SY-6109
     - fatcontext # SY-6109
     - noctx # SY-6109
+    - configmarker # On once the existing config fields have markers.
   settings:
     asasalint:
       use-builtin-exclusions: false
@@ -137,6 +138,7 @@ linters:
         - G402 # Broker trust is a user setting: MQTT can skip certificate checks.
         - G404 # Seeded specs need a reproducible math/rand; no secret comes from it.
         - G407 # gosec reads the nil nonce that NewGCMWithRandomNonce requires as fixed.
+        - G504 # net/http/cgi drops the Proxy header since Go 1.6.3.
         - G505 # SHA-1 makes v5 UUIDs and certificate fingerprints, not security checks.
         - G710 # Redirects keep the request path; gosec flags any path from a request.
       config:
@@ -277,6 +279,12 @@ linters:
           Requires a test helper that calls Expect, Eventually, Fail, or a testutil
           assertion such as MustSucceed to open with GinkgoHelper(), so that a failure
           names the spec that called the helper.
+      configmarker:
+        type: "module"
+        description: >
+          Requires each exported or embedded field of a config, a type T with the
+          methods Override(T) T and Validate() error, to end its doc comment with a
+          blank // line and a [REQUIRED] or [OPTIONAL] line.
   exclusions:
     rules:
       # golangci-lint loads a module plugin only through register.Plugin in init().

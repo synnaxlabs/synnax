@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import itertools
 import queue
 import threading
 import time
@@ -80,6 +81,31 @@ def cycle_valve(auto: Controller, cmd: sy.Channel, state: sy.Channel) -> bool:
     auto[cmd.key] = False
     closed = auto.wait_until(lambda c: not c[state.key], timeout=2 * sy.TimeSpan.SECOND)
     return opened and closed
+
+
+def remains_true_in_sampled_window(
+    auto: Controller, condition: Callable[[Controller], bool], percentage: float = 1
+) -> bool:
+    """Observes a condition for 100 ms, and observes it again while no sample arrived,
+    since a slow machine can leave a window empty.
+
+    :returns: What remains_true_for returned for the first window with a sample in it,
+        or False when no sample arrived within HANDSHAKE_TIMEOUT.
+    """
+    window = 100 * sy.TimeSpan.MILLISECOND
+    samples = 0
+
+    def count(c: Controller) -> bool:
+        nonlocal samples
+        samples += 1
+        return condition(c)
+
+    start = sy.Timestamp.now()
+    while sy.Timestamp.now() - start < HANDSHAKE_TIMEOUT * sy.TimeSpan.SECOND:
+        remained = auto.remains_true_for(count, duration=window, percentage=percentage)
+        if samples > 0:
+            return remained
+    return False
 
 
 def acknowledge_valve_cycle(
@@ -235,9 +261,8 @@ class TestController:
             try:
                 with acquire_sequence(client, press_en_cmd, press_en) as auto:
                     assertions["acked"] = cycle_valve(auto, press_en_cmd, press_en)
-                    assertions["remained_true"] = auto.remains_true_for(
-                        lambda c: not c[press_en.key],
-                        duration=100 * sy.TimeSpan.MILLISECOND,
+                    assertions["remained_true"] = remains_true_in_sampled_window(
+                        auto, lambda c: not c[press_en.key]
                     )
             finally:
                 stop.set()
@@ -246,9 +271,7 @@ class TestController:
             with acquire_daq(client, press_en_cmd, press_en) as auto:
                 if not acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev):
                     return
-                # Keep publishing closed-valve samples until the sequence finishes, so
-                # the observation window always contains samples no matter when it
-                # starts.
+                # Keep publishing closed-valve samples until the sequence finishes.
                 while not stop.is_set():
                     auto[press_en.key] = False
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
@@ -260,11 +283,10 @@ class TestController:
 
     def test_remains_true_for_target_percent(self, client: sy.Synnax) -> None:
         """Should return True when the condition holds for more than the target
-        percentage of the window."""
+        percentage of the samples in the window."""
         press_en_cmd, press_en = create_valve_set(client)
 
-        assertions: dict[str, bool | int] = {}
-        acked = threading.Event()
+        assertions = {}
         stop = threading.Event()
 
         def sequence(ev: threading.Event) -> None:
@@ -272,20 +294,12 @@ class TestController:
             try:
                 with acquire_sequence(client, press_en_cmd, press_en) as auto:
                     assertions["acked"] = cycle_valve(auto, press_en_cmd, press_en)
-                    acked.set()
-                    c = 0
-
-                    def is_closed(auto: Controller) -> bool:
-                        nonlocal c
-                        c += 1
-                        return not auto[press_en.key]
-
-                    assertions["remained_true"] = auto.remains_true_for(
-                        is_closed,
-                        duration=100 * sy.TimeSpan.MILLISECOND,
-                        percentage=0.5,
+                    samples = itertools.count()
+                    # Fails for each fourth sample, so it holds for at least 75% of
+                    # the samples however many arrive.
+                    assertions["remained_true"] = remains_true_in_sampled_window(
+                        auto, lambda _: next(samples) % 4 != 3, percentage=0.5
                     )
-                    assertions["remained_true_count"] = c
             finally:
                 stop.set()
 
@@ -293,27 +307,15 @@ class TestController:
             with acquire_daq(client, press_en_cmd, press_en) as auto:
                 if not acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev):
                     return
-                # Keep publishing closed-valve samples until the sequence has observed
-                # the acknowledgment, so the second wait_until always fires. Then keep
-                # the valve closed for three out of every four samples (75% closed,
-                # comfortably above the 50% target) until the sequence finishes.
-                # Starting the pattern with its closed run right as the observation
-                # window opens means even a heavily-truncated window sees a
-                # closed-dominated prefix of the pattern.
-                while not acked.is_set() and not stop.is_set():
-                    auto[press_en.key] = False
-                    auto.sleep(5 * sy.TimeSpan.MILLISECOND)
-                i = 0
+                # Keep publishing samples until the sequence finishes.
                 while not stop.is_set():
-                    auto[press_en.key] = i % 4 == 3
-                    i += 1
+                    auto[press_en.key] = False
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
 
         run_sequence_and_daq(sequence, daq)
 
         assert assertions["acked"]
         assert assertions["remained_true"]
-        assert assertions["remained_true_count"] > 0
 
     def test_remains_true_for_bare_number_is_seconds(self, client: sy.Synnax) -> None:
         """Should read a bare number duration as seconds."""

@@ -11,14 +11,11 @@ package state_test
 
 import (
 	"context"
-	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
-	"github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -47,109 +44,41 @@ func ckClocksSegment(id uint64, clock uint32, first telem.TimeStamp) state.Segme
 	}
 }
 
-// ckClocksLog stands in for the log owner: it makes each entry that the state appends
-// durable, in order, with the Reserve and Seal records the entry holds.
-type ckClocksLog struct {
-	entries chan []log.Record
-	unknown atomic.Int64
-	// failed holds the first error that Durable returned.
-	failed chan error
-}
-
-func (l *ckClocksLog) append(e *log.Entry) {
-	var (
-		d    log.Decoder
-		recs []log.Record
-	)
-	if _, err := d.Reset(e.Bytes()); err != nil {
-		l.unknown.Add(1)
-		return
-	}
-	for {
-		r, ok, err := d.Next()
-		if err != nil {
-			l.unknown.Add(1)
-			return
-		}
-		if !ok {
-			break
-		}
-		switch r := r.(type) {
-		case *log.Reserve:
-			c := *r
-			recs = append(recs, &c)
-		case *log.Seal:
-			c := *r
-			recs = append(recs, &c)
-		default:
-			l.unknown.Add(1)
-		}
-	}
-	l.entries <- recs
-}
-
 // ckClocksOpen opens and runs a state whose head holds ckClocksKey with a segment of
 // clock 9, one of clock 4, and another of clock 9, and then more.
-func ckClocksOpen(ctx context.Context, more ...state.Segment) *state.State {
+func ckClocksOpen(more ...state.Segment) *state.State {
 	GinkgoHelper()
-	segs := append([]state.Segment{
+	h := head(1000, 1000)
+	h.Sequence = 1
+	h.Channels = []*state.Channel{state.NewChannel(ckClocksKey, append([]state.Segment{
 		ckClocksSegment(1, 9, 100),
 		ckClocksSegment(2, 4, 200),
 		ckClocksSegment(3, 9, 300),
-	}, more...)
-	l := &ckClocksLog{
-		entries: make(chan []log.Record, 64),
-		failed:  make(chan error, 1),
-	}
-	s := MustSucceed(state.Open(state.Config{
-		Versions: set.New[uint16](1),
-		Version:  testutil.Version(1),
-		Append:   l.append,
-		Executor: func(f func()) { f() },
-		OnHead:   func(uint64, *state.Snapshot) {},
-	}, &state.Snapshot{
-		Sequence: 1,
-		Limits:   state.Limits{Segments: 1000, Alignments: 1000},
-		Channels: []*state.Channel{state.NewChannel(ckClocksKey, segs...)},
-	}))
-	runCtx, stop := context.WithCancel(ctx)
-	ran := make(chan error, 1)
-	go func() { ran <- s.Run(runCtx) }()
-	delivered := make(chan struct{})
-	go func() {
-		defer close(delivered)
-		seq := uint64(1)
-		for recs := range l.entries {
-			seq++
-			if err := s.Durable(seq, recs); err != nil {
-				select {
-				case l.failed <- err:
-				default:
-				}
-			}
-		}
-	}()
+	}, more...)...)}
+	a := &appended{}
+	cfg := config(a)
+	cfg.Executor = func(f func()) { f() }
+	// A take back gives out a dead segment, which a state with no OnDead drops.
+	cfg.OnDead = nil
+	a.s, a.seq = MustSucceed(state.Open(cfg, h)), h.Sequence
 	DeferCleanup(func() {
-		Expect(l.failed).ToNot(Receive())
-		stop()
-		Eventually(ran).Should(Receive(Not(HaveOccurred())))
-		close(l.entries)
-		Eventually(delivered).Should(BeClosed())
-		Expect(l.unknown.Load()).To(BeZero())
+		for _, records := range a.all() {
+			Expect(records).To(HaveEach(BeAssignableToTypeOf(&log.Reserve{})))
+		}
 	})
-	return s
+	run(a.s)
+	return a.s
 }
 
 // ckClocksWriter opens a writer of ckClocksKey on clock, whose claim starts at start,
 // and gives it a new segment.
 func ckClocksWriter(
-	ctx context.Context,
 	s *state.State,
 	clock uint32,
 	start telem.TimeStamp,
 ) *state.Writer {
 	GinkgoHelper()
-	w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
+	w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
 		Keys:    []state.WriterKey{{Key: ckClocksKey, DataType: ckClocksType}},
 		Clock:   clock,
 		Start:   start,
@@ -170,7 +99,7 @@ var _ = Describe("Clocks of a key", func() {
 		Expect(state.NewChannel(ckClocksKey, segs...).Clocks()).
 			To(Equal([]uint32{4, 9}))
 		Expect(state.NewChannel(ckClocksKey).Clocks()).To(BeEmpty())
-		s := ckClocksOpen(context.Background())
+		s := ckClocksOpen()
 		Expect(s.Channel(ckClocksKey).Clocks()).To(Equal([]uint32{4, 9}))
 		snap := MustSucceed(s.Snapshot())
 		Expect(snap.Channels).To(HaveLen(1))
@@ -180,17 +109,16 @@ var _ = Describe("Clocks of a key", func() {
 	It(
 		"Should add the clock of a new segment and leave a held Channel as it was",
 		func() {
-			ctx := context.Background()
-			s := ckClocksOpen(ctx)
+			s := ckClocksOpen()
 			held := s.Channel(ckClocksKey)
-			ckClocksWriter(ctx, s, 6, 1000)
+			ckClocksWriter(s, 6, 1000)
 			Expect(s.Channel(ckClocksKey).Clocks()).To(Equal([]uint32{4, 6, 9}))
 			Expect(held.Clocks()).To(Equal([]uint32{4, 9}))
 			held = s.Channel(ckClocksKey)
-			ckClocksWriter(ctx, s, 2, 2000)
+			ckClocksWriter(s, 2, 2000)
 			Expect(s.Channel(ckClocksKey).Clocks()).To(Equal([]uint32{2, 4, 6, 9}))
 			Expect(held.Clocks()).To(Equal([]uint32{4, 6, 9}))
-			ckClocksWriter(ctx, s, 9, 3000)
+			ckClocksWriter(s, 9, 3000)
 			Expect(s.Channel(ckClocksKey).Clocks()).To(Equal([]uint32{2, 4, 6, 9}))
 		},
 	)
@@ -198,9 +126,8 @@ var _ = Describe("Clocks of a key", func() {
 	It(
 		"Should drop the clock of a taken back segment that no other segment names",
 		func() {
-			ctx := context.Background()
-			s := ckClocksOpen(ctx)
-			w := ckClocksWriter(ctx, s, 6, 1000)
+			s := ckClocksOpen()
+			w := ckClocksWriter(s, 6, 1000)
 			held := s.Channel(ckClocksKey)
 			Expect(held.Clocks()).To(Equal([]uint32{4, 6, 9}))
 			MustSucceed2(w.TakeBack())
@@ -212,9 +139,8 @@ var _ = Describe("Clocks of a key", func() {
 	It(
 		"Should keep the clock of a taken back segment that another segment names",
 		func() {
-			ctx := context.Background()
-			s := ckClocksOpen(ctx)
-			w := ckClocksWriter(ctx, s, 4, 1000)
+			s := ckClocksOpen()
+			w := ckClocksWriter(s, 4, 1000)
 			Expect(s.Channel(ckClocksKey).Clocks()).To(Equal([]uint32{4, 9}))
 			MustSucceed2(w.TakeBack())
 			Expect(s.Channel(ckClocksKey).Clocks()).To(Equal([]uint32{4, 9}))
@@ -224,17 +150,16 @@ var _ = Describe("Clocks of a key", func() {
 	It(
 		"Should leave a held Channel as it was when a clock joins after a removal",
 		func() {
-			ctx := context.Background()
-			s := ckClocksOpen(ctx)
-			w := ckClocksWriter(ctx, s, 6, 1000)
+			s := ckClocksOpen()
+			w := ckClocksWriter(s, 6, 1000)
 			MustSucceed2(w.TakeBack())
 			held := s.Channel(ckClocksKey)
 			Expect(held.Clocks()).To(Equal([]uint32{4, 9}))
-			ckClocksWriter(ctx, s, 2, 2000)
+			ckClocksWriter(s, 2, 2000)
 			Expect(s.Channel(ckClocksKey).Clocks()).To(Equal([]uint32{2, 4, 9}))
 			Expect(held.Clocks()).To(Equal([]uint32{4, 9}))
 			held = s.Channel(ckClocksKey)
-			ckClocksWriter(ctx, s, 5, 3000)
+			ckClocksWriter(s, 5, 3000)
 			Expect(s.Channel(ckClocksKey).Clocks()).To(Equal([]uint32{2, 4, 5, 9}))
 			Expect(held.Clocks()).To(Equal([]uint32{2, 4, 9}))
 		},
@@ -264,16 +189,15 @@ var _ = Describe("Variable types of a key", func() {
 	)
 
 	It("Should report a variable type that the state opens with", func() {
-		s := ckClocksOpen(context.Background(), text(4, 400))
+		s := ckClocksOpen(text(4, 400))
 		Expect(s.Channel(ckClocksKey).Variable()).To(BeTrue())
 	})
 
 	It("Should follow the segments of a writer of a variable type", func() {
-		ctx := context.Background()
-		s := ckClocksOpen(ctx)
+		s := ckClocksOpen()
 		held := s.Channel(ckClocksKey)
 		Expect(held.Variable()).To(BeFalse())
-		w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
+		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
 			Keys: []state.WriterKey{{
 				Key: ckClocksKey, DataType: uint8(telem.CodeOf(telem.StringT)),
 			}},

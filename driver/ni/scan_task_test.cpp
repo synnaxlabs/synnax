@@ -994,6 +994,71 @@ TEST(ScannerTest, testCompletesHardwareOnLaterRead) {
     EXPECT_EQ(s.dmx->reads(), 2);
 }
 
+/// @brief a scanner whose NI-DAQmx library is too old until old is false.
+struct OldLibraryScanner {
+    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
+        new_test_client()
+    );
+    synnax::rack::Rack rack = create_rack(*this->client);
+    bool old = true;
+    Scanner scanner;
+
+    explicit OldLibraryScanner(const std::vector<FakeAPI::Resource> &resources):
+        scanner(
+            loaded(std::make_shared<FakeAPI>(resources)),
+            std::make_shared<x::lib::Lazy<daqmx::SugaredAPI>>(
+                [this]()
+                    -> std::pair<std::shared_ptr<daqmx::SugaredAPI>, x::errors::Error> {
+                    if (this->old)
+                        return {
+                            nullptr,
+                            driver::errors::old_lib(
+                                daqmx::LIBRARY_INFO,
+                                "DAQmxTaskControl"
+                            )
+                        };
+                    return {
+                        std::make_shared<daqmx::SugaredAPI>(
+                            std::make_shared<daqmx::MockAPI>()
+                        ),
+                        x::errors::NIL
+                    };
+                }
+            ),
+            scan_config(),
+            synnax::task::Task{.rack = this->rack.key},
+            std::make_unique<Resources>(
+                std::make_unique<ChassisStore>(this->client),
+                std::make_unique<DeviceStore>(this->client),
+                this->rack.key
+            )
+        ) {}
+};
+
+/// @brief it should report an NI-DAQmx library that is too old on a scan that finds no
+/// devices.
+TEST(ScannerTest, testReportsOldLibraryWithoutDevices) {
+    OldLibraryScanner s({});
+    const auto err = s.scanner.scan(common::ScannerContext{});
+    ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
+    EXPECT_TRUE(err.data().contains("too old"));
+    s.old = false;
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{.count = 1}));
+}
+
+/// @brief it should save the devices it finds when the NI-DAQmx library is too old.
+TEST(ScannerTest, testStoresDevicesWithOldLibrary) {
+    OldLibraryScanner s({{unique_serial(), "NI 9485"}});
+    ASSERT_OCCURRED_AS(
+        s.scanner.scan(common::ScannerContext{}),
+        common::PARTIAL_SCAN_ERROR
+    );
+    const auto devices = ASSERT_NIL_P(
+        s.client->ni.devices.retrieve(synnax::ni::device::Where{.rack = s.rack.key})
+    );
+    EXPECT_EQ(devices.size(), 1);
+}
+
 /// @brief it should start the scanner without the System Configuration library, warn
 /// while the library does not load, and clear the warning on the first scan after it
 /// loads.
@@ -1002,7 +1067,10 @@ TEST(ScannerTest, testWarnsUntilLibraryLoads) {
     std::atomic<int> loads = 0;
     Factory factory(
         []() -> std::pair<std::shared_ptr<daqmx::SugaredAPI>, x::errors::Error> {
-            return {nullptr, driver::errors::missing_lib(daqmx::LIBRARY_INFO)};
+            return {
+                std::make_shared<daqmx::SugaredAPI>(std::make_shared<daqmx::MockAPI>()),
+                x::errors::NIL
+            };
         },
         [&loads]() -> std::pair<std::shared_ptr<syscfg::SugaredAPI>, x::errors::Error> {
             if (loads++ == 0)

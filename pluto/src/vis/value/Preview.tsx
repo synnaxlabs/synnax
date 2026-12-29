@@ -107,7 +107,7 @@ const Live = ({ gutter }: LiveProps): ReactElement => (
 interface StoppedProps extends PreviewProps, LiveProps {}
 
 const Stopped = ({ channel, gutter }: StoppedProps): ReactElement | null => {
-  const last = LatestSample.use({ channel });
+  const last = LatestSample.use({ channel })?.time;
   // The age counts on the local clock, so the stamp moves by the measured skew.
   const { clockSkew } = Synnax.useConnectionStatus().details;
   if (last == null) return null;

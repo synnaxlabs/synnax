@@ -27,6 +27,7 @@ var _ = Describe("ServiceConfig", func() {
 			DB:                &gorp.DB{},
 			RBAC:              &rbac.Service{},
 			Held:              []string{"held"},
+			Credentials:       []string{"held"},
 			Owned:             []string{"owned"},
 			OwnedPlaces:       []string{"place"},
 			Carriers:          map[string]string{"carrier": "place"},
@@ -93,6 +94,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Held).To(Equal(cfg.Held))
+			Expect(merged.Credentials).To(Equal(cfg.Credentials))
 			Expect(merged.Owned).To(Equal(cfg.Owned))
 			Expect(merged.OwnedPlaces).To(Equal(cfg.OwnedPlaces))
 			Expect(merged.Carriers).To(Equal(cfg.Carriers))
@@ -109,6 +111,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Held).To(Equal(cfg.Held))
+			Expect(merged.Credentials).To(Equal(cfg.Credentials))
 			Expect(merged.Owned).To(Equal(cfg.Owned))
 			Expect(merged.OwnedPlaces).To(Equal(cfg.OwnedPlaces))
 			Expect(merged.Carriers).To(Equal(cfg.Carriers))

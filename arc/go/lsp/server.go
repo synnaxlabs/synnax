@@ -83,17 +83,17 @@ type Config struct {
 	// [OPTIONAL]
 	OnExternalChange observe.Observable[struct{}]
 	// RepublishTimeout is the maximum time to wait for a republish operation to
-	// complete. If zero, defaults to 30 seconds.
+	// complete.
 	//
 	// [OPTIONAL] - Defaults to 30 seconds.
 	RepublishTimeout time.Duration
 	// DebounceDelay is the trailing-edge delay after the last keystroke before
-	// diagnostics are published. Defaults to 200ms.
+	// diagnostics are published.
 	//
 	// [OPTIONAL] - Defaults to 200ms.
 	DebounceDelay time.Duration
-	// MaxDebounceDelay caps the total delay from the first unprocessed change, ensuring
-	// fast typists still get periodic diagnostic updates. Defaults to 1s.
+	// MaxDebounceDelay caps the total delay from the first unprocessed change, so fast
+	// typists still get periodic diagnostic updates.
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	MaxDebounceDelay time.Duration
@@ -317,13 +317,8 @@ func (s *Server) SetClient(client protocol.Client) {
 	}
 }
 
-// getDocument returns an immutable snapshot of the document with the given URI, and
-// true if found, or nil and false if not found. The returned *Document is a copy taken
-// under the read lock, so callers may read its fields (IR, Content, Diagnostics, ...)
-// without further locking: analysis replaces these fields on the live document under
-// the write lock, and a reader holding the snapshot is unaffected. Callers must not
-// mutate the returned document — writes do not reach the live document and would be
-// lost.
+// getDocument returns a copy of the document at docURI, taken under the read lock, so
+// callers may read its fields without a lock. A write to the copy is lost.
 func (s *Server) getDocument(docURI uri.URI) (*document, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

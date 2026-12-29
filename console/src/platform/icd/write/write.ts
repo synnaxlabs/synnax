@@ -16,12 +16,12 @@ import {
 } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
-import { ICD as PICD, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
+import { ICD, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
 import {
   bounds,
   DataType,
   deep,
-  type payload,
+  payload,
   TimeSpan,
   TimeStamp,
   unique,
@@ -264,14 +264,12 @@ const suit = (
 
 type ValueMatch = Exclude<icd.JSONMatch, { type: "present" }>;
 
-const NUMBER_TYPES: readonly string[] = ["float", "integer", "unsigned"];
-
 /** @returns rule's value as a value of field, or undefined if field cannot hold it. */
 const ruleValue = (
   rule: ValueMatch,
   field: icd.JSONField,
 ): icd.WriteValue | undefined => {
-  const numeric = NUMBER_TYPES.includes(rule.type) && NUMBER_TYPES.includes(field.type);
+  const numeric = payload.isNumber(rule.type) && payload.isNumber(field.type);
   if (!numeric && rule.type !== field.type) return undefined;
   let value: unknown = rule.value;
   if (numeric) value = field.type === "float" ? Number(rule.value) : String(rule.value);
@@ -383,7 +381,7 @@ export const send = async ({
     { ...message, payload: { ...message.payload, fields: fields.map(sendWriteTime) } },
     bound,
   );
-  const { payload } = PICD.formPath.messages[message.key];
+  const { payload } = ICD.formPath.messages[message.key];
   const held = deep.variant(payload, "format", "json").fields;
   const paths = fields
     .filter((f) => takesWriteTime(f) && !write.bindings.some((b) => b.field === f.key))
@@ -683,7 +681,7 @@ export const useOthers = <C extends DeviceConfig>(
   const type = Form.useFieldValue(Task.formPath.type);
   const tasks = PTask.useMultiple({ where: { type: { eq: type } } });
   const configs = othersOf(tasks, { task: key, device }, params);
-  const icds = PICD.useMultiple({ keys: icdsOf(configs, params) });
+  const icds = ICD.useMultiple({ keys: icdsOf(configs, params) });
   const messages: Messages = new Map(icds.map((i) => [i.key, i.messages]));
   return configs.flatMap((config) => params.targetsOf(config, messages));
 };

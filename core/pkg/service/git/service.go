@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	xtime "github.com/synnaxlabs/x/time"
@@ -99,6 +100,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 
 // Close closes the service.
 func (s *Service) Close() error { return s.closer.Close() }
+
+// Observe returns an observable that notifies callers when a branch moves.
+func (s *Service) Observe() observe.Observable[gorp.TxReader[string, *Ref]] {
+	return s.refs.Observe()
+}
 
 // NewReader returns a Reader of the repository as snap holds it. For reads by hash
 // alone, pass the DB: an object never changes, and a snapshot stops each write to the

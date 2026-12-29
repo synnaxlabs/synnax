@@ -32,6 +32,9 @@ const minInterval = time.Second
 
 // SweeperConfig is the configuration for creating a Sweeper.
 type SweeperConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// DB holds the idempotency records.
 	//

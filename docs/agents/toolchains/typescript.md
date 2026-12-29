@@ -97,9 +97,9 @@ subject:
 
 - **Wrapping the same name**: a file whose own primary export shares the exact name of
   the lower-layer component it wraps aliases that import to `Base` (`Tree as Base` in a
-  Tree wrapper, `Status as Base` in Pluto's `status` over lyra's, `Toolbar as Base` in a
-  Toolbar wrapper, `Schematic as Base` in a Schematic tree adapter). `Base.<Member>`
-  reads as "the underlying implementation."
+  Tree wrapper, `Toolbar as Base` in a Toolbar wrapper, `Schematic as Base` in the
+  Console's Schematic component). `Base.<Member>` reads as "the underlying
+  implementation."
 - **Secondary collision**: when the colliding import isn't the file's own primary
   subject (a type built on top of it, a companion `Props` type, an unrelated same-named
   import), alias it to `Base` + the identifier (`Store as BaseStore`,
@@ -112,7 +112,7 @@ subject:
   `Platform` for console's `platform/` layer (`Device as PlatformDevice`,
   `Nav as PlatformNav`), `Client`/`client` for `@synnaxlabs/client` (`Synnax as Client`,
   `table as clientTable`), `X` for `@synnaxlabs/x` (`TimeSpan as XTimeSpan`), and the
-  short name of any other third-party package (`Position as RFPosition` for
+  short name of any other third-party package (`Handle as RFHandle` for
   `@xyflow/react`). The file's own identifier keeps the bare name; only the import is
   aliased.
 

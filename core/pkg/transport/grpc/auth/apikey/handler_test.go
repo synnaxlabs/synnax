@@ -26,6 +26,7 @@ import (
 	grpcapikey "github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -215,7 +216,10 @@ var _ = Describe("APIKey", func() {
 			Expect(keyDelete.RequestTranslator.Backward(
 				ctx,
 				&grpcauth.APIKeyDeleteRequest{Keys: []string{"bad"}},
-			)).Error().To(MatchError(errInvalidUUID))
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(errInvalidUUID)),
+			))
 		})
 	})
 })

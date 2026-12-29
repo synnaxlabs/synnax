@@ -19,6 +19,7 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/modbus/server/types.gen.h"
+#include "client/cpp/scale/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
@@ -176,6 +177,11 @@ struct DiscreteInputReadChannel : public BaseReadChannel {
 /// registers.
 struct HoldingRegisterReadChannel : public BaseReadChannel, public RegisterValue {
     std::string type = "holding_register";
+    /// @brief scale is the key of the scale that turns the reading into the value of
+    /// the channel, if any.
+    std::optional<::synnax::scale::Key> scale;
+    /// @brief raw says where the task saves the readings, if it does.
+    std::optional<::synnax::scale::RawReadings> raw;
 
     static HoldingRegisterReadChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -185,6 +191,11 @@ struct HoldingRegisterReadChannel : public BaseReadChannel, public RegisterValue
 /// registers.
 struct InputRegisterReadChannel : public BaseReadChannel, public RegisterValue {
     std::string type = "input_register";
+    /// @brief scale is the key of the scale that turns the reading into the value of
+    /// the channel, if any.
+    std::optional<::synnax::scale::Key> scale;
+    /// @brief raw says where the task saves the readings, if it does.
+    std::optional<::synnax::scale::RawReadings> raw;
 
     static InputRegisterReadChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

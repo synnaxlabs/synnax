@@ -190,36 +190,52 @@ var _ = Describe("NameErrors", func() {
 	})
 })
 
-var _ = Describe("HasError", func() {
+var _ = Describe("ErrorKey", func() {
 	DescribeTable(
-		"Should report whether an error holds a channel error",
-		func(err error, expected bool) {
-			Expect(channel.HasError(err)).To(Equal(expected))
+		"Should return the key of the first channel error in an error",
+		func(err error, expected channel.Key) {
+			Expect(MustBeOK(channel.ErrorKey(err))).To(Equal(expected))
 		},
 		Entry(
 			"a Cesium channel error",
 			cesium.ChannelError{Key: 1, Err: errors.New("bad")},
-			true,
+			channel.Key(1),
 		),
 		Entry(
 			"a distribution channel error",
-			distchannel.Error{Key: 1, Err: errors.New("bad")},
-			true,
+			distchannel.Error{Key: 2, Err: errors.New("bad")},
+			channel.Key(2),
 		),
 		Entry(
 			"a wrapped channel error",
-			errors.Wrap(distchannel.Error{Key: 1, Err: errors.New("bad")}, "write"),
-			true,
+			errors.Wrap(distchannel.Error{Key: 3, Err: errors.New("bad")}, "write"),
+			channel.Key(3),
 		),
 		Entry(
 			"a join that holds a channel error",
 			errors.Join(
 				errors.New("other"),
-				cesium.ChannelError{Key: 1, Err: errors.New("bad")},
+				cesium.ChannelError{Key: 4, Err: errors.New("bad")},
 			),
-			true,
+			channel.Key(4),
 		),
-		Entry("an error with no channel error", errors.New("no channel here"), false),
-		Entry("nil", nil, false),
+		Entry(
+			"a join that holds two channel errors",
+			errors.Join(
+				cesium.ChannelError{Key: 5, Err: errors.New("bad")},
+				cesium.ChannelError{Key: 6, Err: errors.New("bad")},
+			),
+			channel.Key(5),
+		),
+	)
+	DescribeTable(
+		"Should report false for an error with no channel error",
+		func(err error) {
+			key, ok := channel.ErrorKey(err)
+			Expect(ok).To(BeFalse())
+			Expect(key).To(BeZero())
+		},
+		Entry("another error", errors.New("no channel here")),
+		Entry("nil", nil),
 	)
 })

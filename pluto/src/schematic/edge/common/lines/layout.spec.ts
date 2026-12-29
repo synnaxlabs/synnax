@@ -135,6 +135,100 @@ describe("Lines.layout", () => {
     expect(ab.fittings?.[0]).toEqual({ look: "welded", at: 49 - ab.points[0].x });
   });
 
+  describe("pipe groups", () => {
+    const MIDDLE = { x: 200, y: 0 };
+    const WIRE = { draw: {}, wire: true } satisfies Partial<Lines.Pipe>;
+
+    /** Lays out a line on each side of a middle symbol, and more from its bottom. */
+    const groupsAt = (
+      middle: Lines.Body,
+      {
+        left,
+        right,
+        below = [],
+        down,
+      }: {
+        left?: Partial<Lines.Pipe>;
+        right?: Partial<Lines.Pipe>;
+        below?: string[];
+        down?: Partial<Lines.Pipe>;
+      } = {},
+    ): (string | undefined)[] => {
+      const lines = layout(
+        [A, middle, B, body("d", { x: 200, y: 300 })],
+        [
+          pipe("left", A_TO_B.source, end("m", 200, 20, "left"), left),
+          pipe("right", end("m", 240, 20, "right"), A_TO_B.target, right),
+          ...below.map((key) =>
+            pipe(key, end("m", 220, 40, "bottom"), end("d", 220, 300, "top"), down),
+          ),
+        ],
+      );
+      return ["left", "right", ...below].map((key) => lines.get(key)?.pipeGroup);
+    };
+
+    it.each<[string, Partial<Lines.Body>]>([
+      ["a tee", { routing: "center" }],
+      ["a part that sits on its pipe", { routing: "under" }],
+      ["an inline symbol", { inline: true }],
+    ])("should run a pipe on through %s", (_, middle) => {
+      const [left, right] = groupsAt({ ...body("m", MIDDLE), ...middle });
+      expect(left).toBeDefined();
+      expect(right).toEqual(left);
+    });
+
+    it("should end a pipe at any other symbol", () => {
+      const [left, right] = groupsAt(body("m", MIDDLE));
+      expect(right).not.toEqual(left);
+    });
+
+    it("should run a pipe on through every arm of a tee", () => {
+      const groups = groupsAt(body("m", MIDDLE, "center"), { below: ["down"] });
+      expect(new Set(groups).size).toBe(1);
+    });
+
+    it("should end a pipe at an inline symbol where three lines meet", () => {
+      const meter = { ...body("m", MIDDLE), inline: true };
+      expect(new Set(groupsAt(meter, { below: ["down"] })).size).toBe(3);
+    });
+
+    it("should end a signal at an inline symbol", () => {
+      const meter = { ...body("m", MIDDLE), inline: true };
+      const [left, right] = groupsAt(meter, { left: WIRE, right: WIRE });
+      expect(left).toBeDefined();
+      expect(right).not.toEqual(left);
+    });
+
+    it("should keep a pipe whole while a person draws a line from its middle", () => {
+      const meter = { ...body("m", MIDDLE), inline: true };
+      const [left, right] = groupsAt(meter, {
+        below: ["draft"],
+        down: { unfinished: true },
+      });
+      expect(right).toEqual(left);
+    });
+
+    it("should join no pipes through a line that a person still draws", () => {
+      const lines = layout(
+        [A, body("m", MIDDLE, "center"), body("n", { x: 200, y: 200 }, "center"), B],
+        [
+          pipe("left", A_TO_B.source, end("m", 200, 20, "left")),
+          pipe("right", end("n", 240, 220, "right"), A_TO_B.target),
+          pipe("draft", end("m", 220, 40, "bottom"), end("n", 220, 200, "top"), {
+            unfinished: true,
+          }),
+        ],
+      );
+      expect(lines.get("left")?.pipeGroup).toBeDefined();
+      expect(lines.get("right")?.pipeGroup).not.toEqual(lines.get("left")?.pipeGroup);
+    });
+
+    it("should not join a tube to a signal", () => {
+      const [left, right] = groupsAt(body("m", MIDDLE, "center"), { right: WIRE });
+      expect(right).not.toEqual(left);
+    });
+  });
+
   it("should draw a straight line between two facing handles", () => {
     expect(layout([A, B], [A_TO_B]).get("ab")?.points).toEqual([
       { x: 38, y: 20 },

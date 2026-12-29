@@ -251,11 +251,10 @@ class Overview(Surface):
         """
         self.open_csv_download_modal()
 
-        click_past(self.layout.page.get_by_text("Select channels to download"))
-        search_input = self.layout.page.locator("input[placeholder*='Search']")
-        search_input.fill(channel)
-        self.layout.select_from_dropdown(channel)
-        self.layout.press_escape()
+        self.layout.page.get_by_placeholder("Search channels...").fill(channel)
+        # A search draws a folder with one match in one line, as "folder.channel".
+        name = re.compile(rf"(^Select |\.){re.escape(channel)}$")
+        click_past(self.layout.page.get_by_role("checkbox", name=name))
 
         download_button = self.layout.page.get_by_role("button", name="Download").last
 

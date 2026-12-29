@@ -54,6 +54,8 @@ interface CreateFormParams<D extends FormDevice, C extends ConfigZ> {
     holder: Holder,
     task: task.Key,
   ) => Promise<void>;
+  /** Returns the inputs of a config, for a task that reads. */
+  inputs?: Task.WrapFormParams<ReturnType<typeof createSchemas<string, C>>>["inputs"];
   /** Returns the tooltip of Redeploy. Runs under the form. */
   useRedeployTooltip: () => string | undefined;
 }
@@ -67,6 +69,7 @@ export const createForm = <D extends FormDevice, C extends ConfigZ>({
   schemas,
   Content,
   configure,
+  inputs,
   useRedeployTooltip,
 }: CreateFormParams<D, C>) => {
   const Form = Device.wrapTaskForm({
@@ -78,13 +81,14 @@ export const createForm = <D extends FormDevice, C extends ConfigZ>({
   });
   const onConfigure: Task.OnConfigure<C> = async (client, config, _, key) => {
     if (config.device == null) throw new Error("Device is required");
-    const holder = await channels.retrieve(client, config.device);
-    // A deploy that fails partway keeps the channels it made for the next one.
-    const before = deep.copy({ read: holder.read, write: holder.write });
+    const stored = await channels.retrieve(client, config.device);
+    // The client can freeze its record, and configure writes new channels into holder.
+    const holder = deep.copy(stored);
     try {
       await configure(client, config, holder, key);
     } finally {
-      await channels.store(client, holder, before);
+      // A deploy that fails partway keeps the channels it made for the next one.
+      await channels.store(client, holder, stored);
     }
     return [config, holder.rack];
   };
@@ -95,6 +99,7 @@ export const createForm = <D extends FormDevice, C extends ConfigZ>({
     deployConfigZ: schemas.config.extend({ device: Task.deviceKeyZ }),
     type: schemas.type.value,
     onConfigure,
+    inputs,
     useRedeployTooltip,
   });
 };

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type Synnax as Client } from "@synnaxlabs/client";
+import { channel, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { canvas, latestSample, value } from "@synnaxlabs/pluto/ether";
 import type { PropsWithChildren, ReactElement } from "react";
@@ -33,7 +33,7 @@ const AETHER_REGISTRY = {
 
 export interface RenderOverviewOptions {
   /** The client that the page uses. */
-  as?: Client;
+  as?: Synnax;
   /** The tree items that name and open each type of record. */
   items?: Tree.Items;
 }

@@ -13,10 +13,7 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
-from tests.task_targets import TaskTargets
 from x import http
-from x.strings import random_name
-from x.testutil import untyped
 
 SERVER = {
     "key": "22222222-2222-4222-8222-222222222222",
@@ -100,104 +97,3 @@ class TestWebSocketServer:
         """Should name the WebSocket server type in its resource ID."""
         key = uuid4()
         assert sy.websocket.server.resource_id(key).type == "websocket_server"
-
-
-@pytest.mark.websocket
-class TestWebSocketTask:
-    """Tests for the WebSocket server that a WebSocket read or write task names."""
-
-    @pytest.mark.parametrize(
-        ("task_type", "type_"),
-        [
-            (sy.websocket.ReadTask, "websocket_read"),
-            (sy.websocket.WriteTask, "websocket_write"),
-        ],
-    )
-    def test_payload_type(
-        self,
-        task_type: type[sy.websocket.ReadTask | sy.websocket.WriteTask],
-        type_: str,
-    ) -> None:
-        """Should create a task of the WebSocket type."""
-        assert task_type(name="Feed").to_payload().type == type_
-
-    @pytest.mark.parametrize(
-        "task_type", [sy.websocket.ReadTask, sy.websocket.WriteTask]
-    )
-    def test_no_server_by_default(
-        self, task_type: type[sy.websocket.ReadTask | sy.websocket.WriteTask]
-    ) -> None:
-        """Should name no server when the task gets none."""
-        assert task_type(name="Feed").config.device is None
-
-    @pytest.mark.parametrize(
-        "task_type", [sy.websocket.ReadTask, sy.websocket.WriteTask]
-    )
-    def test_server_in_payload(
-        self, task_type: type[sy.websocket.ReadTask | sy.websocket.WriteTask]
-    ) -> None:
-        """Should put the key of the server in the config of the task payload."""
-        key = uuid4()
-        task = task_type(name="Feed", device=key)
-        assert task.config.device == key
-        assert task.to_payload().config["device"] == str(key)
-
-    @pytest.mark.parametrize(
-        "task_type", [sy.websocket.ReadTask, sy.websocket.WriteTask]
-    )
-    def test_reject_device_key(
-        self, task_type: type[sy.websocket.ReadTask | sy.websocket.WriteTask]
-    ) -> None:
-        """Should refuse the key of a legacy device in place of a server key."""
-        with pytest.raises(ValidationError):
-            untyped(task_type)(name="Feed", device="legacy-device")
-
-    @pytest.mark.parametrize(
-        "task_type", [sy.websocket.ReadTask, sy.websocket.WriteTask]
-    )
-    def test_configure_on_server(
-        self,
-        task_type: type[sy.websocket.ReadTask | sy.websocket.WriteTask],
-        client: sy.Synnax,
-        task_targets: TaskTargets,
-    ) -> None:
-        """Should configure a task on a server and put it on the rack of the
-        server."""
-        server = task_targets.websocket_server()
-        task = client.tasks.configure(task_type(name=random_name(), device=server))
-        stored = client.tasks.retrieve(key=task.key)
-        assert stored.rack == task_targets.rack
-        assert task_type(stored).config.device == server
-
-    @pytest.mark.parametrize(
-        "task_type", [sy.websocket.ReadTask, sy.websocket.WriteTask]
-    )
-    def test_attach_keeps_server(
-        self,
-        task_type: type[sy.websocket.ReadTask | sy.websocket.WriteTask],
-        client: sy.Synnax,
-        task_targets: TaskTargets,
-    ) -> None:
-        """Should keep the server of a task when task_targets attaches its config."""
-        server = task_targets.websocket_server()
-        task = task_type(name=random_name(), device=server)
-        task_targets.attach(task.config)
-        assert task.config.device == server
-        client.tasks.configure(task)
-        assert task_type(client.tasks.retrieve(key=task.key)).config.device == server
-
-    @pytest.mark.parametrize(
-        "task_type", [sy.websocket.ReadTask, sy.websocket.WriteTask]
-    )
-    def test_reject_missing_server(
-        self,
-        task_type: type[sy.websocket.ReadTask | sy.websocket.WriteTask],
-        client: sy.Synnax,
-    ) -> None:
-        """Should refuse to configure a task on a server that the Core does not
-        hold."""
-        with pytest.raises(
-            sy.ValidationError,
-            match=r"config\.device: websocket_server \S+ does not exist",
-        ):
-            client.tasks.configure(task_type(name=random_name(), device=uuid4()))

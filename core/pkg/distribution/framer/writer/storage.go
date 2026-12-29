@@ -53,35 +53,16 @@ func (s *Service) newStorage(
 		return nil, nil, err
 	}
 	withDataTypes(cfg, channels)
-	var source *channel.Channel
-	if cfg.TimeOf != 0 {
-		sources, err := s.storedRecords(ctx, channel.Keys{cfg.TimeOf})
-		if err != nil {
-			releaseStored()
-			return nil, nil, err
-		}
-		source = &sources[0]
+	source, err := s.timeSource(ctx, cfg.TimeOf)
+	if err != nil {
+		releaseStored()
+		return nil, nil, err
 	}
 	ws := s.clockWriters(cfg, channels, source)
 	// The gates open after the Cesium writers, which can block, so that no other
 	// session's transfer or write waits on them.
-	var shared *cesium.Writer
-	if len(ws) > 0 && ws[0].shares {
-		shared, err = s.openShared(ctx, cfg, ws)
-	} else {
-		err = s.openOwn(ctx, cfg, ws)
-	}
-	var picked PickedClocks
-	if err == nil {
-		if picked, err = pickedClocks(ws, shared); err != nil && shared != nil {
-			unlock := lockEntries(ws)
-			err = errors.Join(err, s.controls.closeShared(ctx, ws, shared))
-			unlock()
-		}
-	}
+	shared, picked, err := s.openWriters(ctx, cfg, ws)
 	if err != nil {
-		err = errors.Combine(s.controls.nameHolder(err), closeOwn(ctx, ws))
-		s.controls.releaseGroups(ws)
 		releaseStored()
 		return nil, nil, err
 	}
@@ -114,6 +95,50 @@ func (s *Service) newStorage(
 		leased,
 		releaseStored,
 	), picked, nil
+}
+
+// timeSource returns the record of key, the time_of source of a session, or nil when
+// key is zero.
+func (s *Service) timeSource(
+	ctx context.Context,
+	key channel.Key,
+) (*channel.Channel, error) {
+	if key == 0 {
+		return nil, nil
+	}
+	sources, err := s.storedRecords(ctx, channel.Keys{key})
+	if err != nil {
+		return nil, err
+	}
+	return &sources[0], nil
+}
+
+// openWriters opens the Cesium writers of ws, and returns the shared one, or nil when
+// each handle has its own, and the clock that storage picked for each channel. On a
+// failure, it closes the writers that opened and releases the groups of ws.
+func (s *Service) openWriters(
+	ctx context.Context,
+	cfg Config,
+	ws []*clockWriter,
+) (shared *cesium.Writer, picked PickedClocks, err error) {
+	if len(ws) > 0 && ws[0].shares {
+		shared, err = s.openShared(ctx, cfg, ws)
+	} else {
+		err = s.openOwn(ctx, cfg, ws)
+	}
+	if err == nil {
+		if picked, err = pickedClocks(ws, shared); err != nil && shared != nil {
+			unlock := lockEntries(ws)
+			err = errors.Join(err, s.controls.closeShared(ctx, ws, shared))
+			unlock()
+		}
+	}
+	if err != nil {
+		err = errors.Combine(s.controls.nameHolder(err), closeOwn(ctx, ws))
+		s.controls.releaseGroups(ws)
+		return nil, nil, err
+	}
+	return shared, picked, nil
 }
 
 // clockWriters returns the handle of the session of cfg on each group of channels,

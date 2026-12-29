@@ -11,8 +11,10 @@ import "@/schematic/edge/common/segmented/Segmented.css";
 
 import type { schematic } from "@synnaxlabs/client";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
+import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Text } from "@synnaxlabs/lyra/text";
-import { box, xy } from "@synnaxlabs/x";
+import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
+import { box, deep, xy } from "@synnaxlabs/x";
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -67,11 +69,56 @@ const CORNER = 8;
 /** HALO is how far the halo of a line under the cursor reaches past each side. */
 const HALO = 4;
 
-interface Dragging {
-  points: xy.XY[];
+/** Grabbed is the part of a path that starts at points[index], or the corner there. */
+interface Grabbed {
   index: number;
-  /** corner is true when the drag moves points[index], not the part after it. */
   corner: boolean;
+}
+
+/** Picked is the part or the corner of a selected line that the arrow keys move. It
+ * keeps a point on it, because its index changes when parts beside it join. */
+interface Picked {
+  corner: boolean;
+  at: xy.XY;
+}
+
+const pick = (points: xy.XY[], { index, corner }: Grabbed): Picked => ({
+  corner,
+  at: corner
+    ? points[index]
+    : xy.scale(xy.translate(points[index], points[index + 1]), 0.5),
+});
+
+/** grabbedAt returns the part or the corner of a path nearest a pick. */
+const grabbedAt = (points: xy.XY[], { corner, at }: Picked): Grabbed | null => {
+  if (!corner) {
+    const part = Path.nearest(points, at)?.part;
+    return part == null ? null : { index: part, corner };
+  }
+  let index = 0;
+  for (let i = 1; i < points.length - 1; i++)
+    if (index === 0 || xy.distance(points[i], at) < xy.distance(points[index], at))
+      index = i;
+  return index === 0 ? null : { index, corner };
+};
+
+/** sameEnds reports whether two paths run between the same two points. */
+const sameEnds = (a: xy.XY[], b: xy.XY[]): boolean =>
+  xy.equals(a[0], b[0]) && xy.equals(a[a.length - 1], b[b.length - 1]);
+
+/** Nudging is a series of arrow key presses. Each press moves the part from where the
+ * series started, as a drag does, so parts that join on the way come apart again. */
+interface Nudging extends Grabbed {
+  points: xy.XY[];
+  by: xy.XY;
+  /** picked and bends are what the last press left. Any other change, or a symbol that
+   * moves an end of the line, ends the series. */
+  picked: Picked;
+  bends: xy.XY[];
+}
+
+interface Dragging extends Grabbed {
+  points: xy.XY[];
   /** select is true when the drag started on the body of a line that is not
    * selected. */
   select: boolean;
@@ -80,6 +127,7 @@ interface Dragging {
 interface Slid {
   bends: xy.XY[];
   guides: Pen.Guide[];
+  picked: Picked;
 }
 
 /** cursorOf is the resize cursor that moves a part from a to b sideways. */
@@ -174,11 +222,13 @@ export const Edge = ({
   const line = Lines.useLine(edgeKey);
   const flow = useReactFlow();
   const { nodesStore, optionsStore } = useReactFlowStoreApi();
-  const { editable } = Diagram.useContext();
+  const { editable, container, snap } = Diagram.useContext();
   const sourceHot = Lines.useHot(sourceNode);
   const targetHot = Lines.useHot(targetNode);
   const dragRef = useRef<Dragging | null>(null);
   const slideRef = useRef<Sliding | null>(null);
+  const nudgingRef = useRef<Nudging | null>(null);
+  const [picked, setPicked] = useState<Picked | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const label = "label" in config ? config.label : null;
 
@@ -265,7 +315,11 @@ export const Edge = ({
         Pen.corner(points, index, xy.sub(snapped.at, a), stub),
         { reach: SPECK, stub },
       );
-      return { bends: next.slice(1, -1), guides: snapped.guides };
+      return {
+        bends: next.slice(1, -1),
+        guides: snapped.guides,
+        picked: { corner: true, at: snapped.at },
+      };
     }
     const n = xy.normal(xy.sub(points[index + 1], a));
     let by = moved.x * n.x + moved.y * n.y;
@@ -293,32 +347,38 @@ export const Edge = ({
       reach: SPECK,
       stub,
     });
-    return { bends: next.slice(1, -1), guides };
+    return {
+      bends: next.slice(1, -1),
+      guides,
+      picked: { corner: false, at: Pen.slidTo(points, index, by, stub) },
+    };
+  };
+
+  /** grabbedBy returns what a press takes: the corner or the part of the handle under
+   * it, or the part nearest it on the body. */
+  const grabbedBy = (client: xy.XY, el: Element): Grabbed | null => {
+    if (line == null) return null;
+    const corner = el.getAttribute(CORNER_ATTRIBUTE);
+    const index =
+      corner ??
+      el.getAttribute(PART_ATTRIBUTE) ??
+      Path.nearest(line.points, flow.screenToFlowPosition(client))?.part;
+    return index == null ? null : { index: Number(index), corner: corner != null };
   };
 
   const dragStart = Cursor.useDrag({
     onStart: (start: xy.XY, el: HTMLElement) => {
-      if (line == null) return;
-      const corner = el.getAttribute(CORNER_ATTRIBUTE);
-      const part = el.getAttribute(PART_ATTRIBUTE);
-      // A press on the body slides the part nearest it.
-      const index =
-        corner ??
-        part ??
-        Path.nearest(line.points, flow.screenToFlowPosition(start))?.part;
-      if (index == null) return;
-      dragRef.current = {
-        index: Number(index),
-        points: line.points,
-        corner: corner != null,
-        select: corner == null && part == null && !selected,
-      };
+      const grabbed = grabbedBy(start, el);
+      if (line == null || grabbed == null) return;
+      // The handles draw only on a selected line.
+      dragRef.current = { ...grabbed, points: line.points, select: !selected };
     },
     onMove: (b: box.Box) => {
       const next = move(b);
       if (next == null) return;
       lines.drag(edgeKey, next.bends);
       lines.setGuides(next.guides);
+      setPicked(next.picked);
     },
     // The final corners come from the release box, not from state: the last move and
     // the end run in one task, so the move's state has not rendered yet.
@@ -329,6 +389,7 @@ export const Edge = ({
       lines.setGuides([]);
       if (next == null) return;
       onChange({ bends: next.bends, segments: [] });
+      setPicked(next.picked);
       lines.release(edgeKey);
       // A selected line draws in another layer, which would drop the pointer, so the
       // drag selects the line only on release.
@@ -336,13 +397,78 @@ export const Edge = ({
     },
   });
 
+  const nudge = (direction: xy.XY, shift: boolean): void => {
+    if (line == null || picked == null) return;
+    const { bends = [] } = config;
+    const { stub } = Route.DEFAULT_OPTIONS;
+    let from = nudgingRef.current;
+    if (
+      from == null ||
+      from.picked !== picked ||
+      !deep.equal(from.bends, bends) ||
+      !sameEnds(from.points, line.points)
+    ) {
+      const grabbed = grabbedAt(line.points, picked);
+      if (grabbed == null) return;
+      from = { ...grabbed, points: line.points, by: xy.ZERO, picked, bends };
+    }
+    const { points, index, corner } = from;
+    const { disabled } = snap;
+    const at = xy.translate(points[index], from.by);
+    const by = xy.translate(
+      from.by,
+      Diagram.snap.step({ disabled, at, direction, shift }),
+    );
+    const next = Pen.nudge(points, { index, corner, by, stub });
+    // A part does not move along itself, and stops where the path has no more room.
+    if (next == null || deep.equal(next, line.points)) return;
+    const n = xy.normal(xy.sub(points[index + 1], points[index]));
+    const change = {
+      picked: {
+        corner,
+        at: corner
+          ? xy.translate(points[index], by)
+          : Pen.slidTo(points, index, xy.dot(by, n), stub),
+      },
+      bends: next.slice(1, -1),
+    };
+    nudgingRef.current = { ...from, ...change, by };
+    setPicked(change.picked);
+    onChange({ bends: change.bends, segments: [] });
+  };
+  const nudgeRef = useSyncedRef(nudge);
+  const canNudge = editable && selected && grips && picked != null;
+  useEffect(() => {
+    if (!canNudge || container == null) return;
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      const direction = Diagram.snap.arrowOf(e.key);
+      if (direction == null || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (isInputOrContentEditable(e)) return;
+      e.preventDefault();
+      nudgeRef.current(direction, e.shiftKey);
+    };
+    container.addEventListener("keydown", handleKeyDown);
+    return () => container.removeEventListener("keydown", handleKeyDown);
+  }, [canNudge, container, nudgeRef]);
+  useEffect(() => {
+    if (!selected) return;
+    return () => setPicked(null);
+  }, [selected]);
+
   if (line == null || line.points.length < 2) return null;
   const { points } = line;
+  // A press picks what the arrow keys move, and a drag moves it.
+  const handleGrab = (e: PointerEvent): void => {
+    if (e.button !== 0) return;
+    const grabbed = grabbedBy(xy.construct(e), e.currentTarget);
+    if (grabbed != null) setPicked(pick(points, grabbed));
+    dragStart(e);
+  };
   // A drag on the body slides the part under the pointer. A press that stays still is a
   // click, and an ⌥-press draws a branch through the pen.
   const handleBodyPointerDown = (e: PointerEvent<SVGGElement>): void => {
     if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
-    dragStart(e);
+    handleGrab(e);
   };
   const handleCornerDoubleClick = (e: MouseEvent, i: number): void => {
     e.stopPropagation();
@@ -410,7 +536,8 @@ export const Edge = ({
         <>
           <Grips
             points={points}
-            onDragStart={dragStart}
+            picked={picked == null ? null : grabbedAt(points, picked)}
+            onGrab={handleGrab}
             onCornerDoubleClick={handleCornerDoubleClick}
           />
           <Ends
@@ -466,20 +593,26 @@ const Ends = ({ edgeKey, points, sourceNode, targetNode }: EndsProps): ReactElem
 
 interface GripsProps {
   points: xy.XY[];
-  onDragStart: Cursor.UseDragStart;
+  picked: Grabbed | null;
+  onGrab: (e: PointerEvent) => void;
   onCornerDoubleClick: (e: MouseEvent, corner: number) => void;
 }
 
 /** Grips draws a handle on each part and corner of a selected line, at one size on
- * screen at every zoom. */
+ * screen at every zoom. The handle of the picked one is filled. */
 const Grips = ({
   points,
-  onDragStart,
+  picked,
+  onGrab,
   onCornerDoubleClick,
 }: GripsProps): ReactElement => {
   const k = 1 / useViewportStore(Diagram.selectZoom);
   const handle = HANDLE * k;
   const corner = CORNER * k;
+  const fillOf = (index: number, corner: boolean): string =>
+    picked?.index === index && picked.corner === corner
+      ? "var(--pluto-primary-z)"
+      : "var(--pluto-gray-l0)";
   return (
     <>
       {points.slice(1).map((b, i) => {
@@ -491,7 +624,7 @@ const Grips = ({
           <Fragment key={i}>
             <rect
               className={CSS.BE("diagram-edge-handle", "background")}
-              fill="var(--pluto-gray-l0)"
+              fill={fillOf(i, false)}
               stroke="var(--pluto-primary-z)"
               strokeWidth={k}
               x={p.x - handle / 2}
@@ -515,7 +648,7 @@ const Grips = ({
                   CSS.BEM("diagram-edge-handle", "dragger", cursorOf(a, b)),
                   Cursor.DRAG_CLASS,
                 )}
-                onPointerDown={onDragStart}
+                onPointerDown={onGrab}
               />
             </foreignObject>
           </Fragment>
@@ -525,7 +658,7 @@ const Grips = ({
         <Fragment key={`corner-${i}`}>
           <rect
             className={CSS.BE("diagram-edge-handle", "background")}
-            fill="var(--pluto-gray-l0)"
+            fill={fillOf(i + 1, true)}
             stroke="var(--pluto-primary-z)"
             strokeWidth={k}
             x={p.x - corner / 2}
@@ -548,7 +681,7 @@ const Grips = ({
                 CSS.BEM("diagram-edge-handle", "dragger", "move"),
                 Cursor.DRAG_CLASS,
               )}
-              onPointerDown={onDragStart}
+              onPointerDown={onGrab}
               onDoubleClick={(e) => onCornerDoubleClick(e, i + 1)}
             />
           </foreignObject>
