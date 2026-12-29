@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { channel, type Synnax } from "@synnaxlabs/client";
-import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
+import { DataType, deep, primitive } from "@synnaxlabs/x";
 
 import { firstFree, numberedNames } from "@/platform/task/numberedNames";
 
