@@ -231,8 +231,10 @@ func (t *copyTask) prepare(
 	if cluster == there.here {
 		return target{}, errSelf
 	}
-	to := target{name: name, cluster: cluster, progress: t.progress.at(cluster)}
-	if err = to.progress.claim(ctx, t.task, t.cfg, name); err != nil {
+	to := target{name: name, cluster: cluster}
+	if to.progress, err = t.progress.claim(
+		ctx, cluster, t.task, t.cfg, name,
+	); err != nil {
 		return target{}, err
 	}
 	here, stored, err := t.resolve(ctx)

@@ -143,11 +143,12 @@ func (c FactoryConfig) Validate() error {
 // it adds the samples that storage gets late, and the deletes, to the progress of each
 // copy, also while its task is stopped. It is safe for concurrent use.
 type Factory struct {
-	cfg        FactoryConfig
-	progress   *registry
-	disconnect observe.Disconnect
-	guard      lifetime.Guard
-	mu         sync.Mutex
+	cfg      FactoryConfig
+	progress *registry
+	// disconnects end the calls of the progress for changes of samples and of tasks.
+	disconnects []observe.Disconnect
+	guard       lifetime.Guard
+	mu          sync.Mutex
 	// stop ends the ctx of a running Run.
 	stop context.CancelCauseFunc
 	// running counts the Run that Close waits for.
@@ -168,7 +169,10 @@ func OpenFactory(ctx context.Context, cfgs ...FactoryConfig) (*Factory, error) {
 	if f.progress, err = openRegistry(ctx, cfg); err != nil {
 		return nil, err
 	}
-	f.disconnect = cfg.Framer.OnHistoryChange(f.progress.onHistoryChange)
+	f.disconnects = []observe.Disconnect{
+		cfg.Framer.OnHistoryChange(f.progress.onHistoryChange),
+		cfg.Task.Observe().OnChange(f.progress.onTaskChange),
+	}
 	return f, nil
 }
 
@@ -207,7 +211,9 @@ func (f *Factory) Close() error {
 	f.running.Wait()
 	first, err := f.guard.Close()
 	if first {
-		f.disconnect()
+		for _, disconnect := range f.disconnects {
+			disconnect()
+		}
 		// The ctx of Run has ended, and the changes must still be saved.
 		f.progress.save(context.Background())
 	}

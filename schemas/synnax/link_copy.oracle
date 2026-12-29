@@ -134,6 +134,9 @@ Details struct {
     task      task.Key           {
         @doc value "is the key of the task that copies to the other Core."
     }
+    link      link.Key           {
+        @doc value "is the key of the link by which the task reached that Core."
+    }
     start     telem.TimeStamp    {
         @doc value """
             is the time from which on every sample to copy is sent or in the fills.

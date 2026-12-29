@@ -28,6 +28,11 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
+// maxOpen is the most requests of a Writer that wait for an answer, and the room for
+// their answers. The other Core stops to read when its answers find no room, and a
+// Write that waits for it takes none.
+const maxOpen = 1024
+
 // errClosed is why a Writer ended when the other Core gave no reason.
 var errClosed = errors.New("the other Core closed the writer")
 
@@ -200,7 +205,7 @@ func (w *Writer) reopen(ctx context.Context, groups []channel.Keys) error {
 	for i, keys := range groups {
 		w.groups[i] = group{keys: keys, clock: opened.Clocks[i]}
 	}
-	w.stream, w.answers, w.failed = stream, make(chan Response, 16), nil
+	w.stream, w.answers, w.failed = stream, make(chan Response, maxOpen), nil
 	go w.listen(stream, w.answers)
 	return nil
 }
@@ -226,28 +231,37 @@ type piece struct {
 // pieces returns the pieces of fr in the order of their alignments. It returns an error
 // when fr does not hold the stamps of a series.
 func (w *Writer) pieces(fr framer.Frame) ([]*piece, error) {
-	var pieces []*piece
+	type place struct {
+		clock  uint32
+		bounds telem.AlignmentBounds
+	}
+	var (
+		pieces []*piece
+		placed = make(map[place]*piece)
+		stamps = make(map[uint32][]telem.Series)
+	)
 	for i, key := range fr.RawKeys() {
 		s := fr.RawSeriesAt(i)
 		if _, copied := w.cfg.Copies[key]; !copied || s.Len() == 0 {
 			continue
 		}
-		bounds := s.AlignmentBounds()
-		p, ok := lo.Find(pieces, func(p *piece) bool {
-			return p.clock == s.Clock && p.bounds == bounds
-		})
+		at := place{clock: s.Clock, bounds: s.AlignmentBounds()}
+		p, ok := placed[at]
 		if !ok {
-			stamps, held := stampsOf(fr, s)
+			if _, read := stamps[s.Clock]; !read {
+				stamps[s.Clock] = fr.Get(channel.Key(s.Clock)).Series
+			}
+			own, held := stampsOf(stamps[s.Clock], s)
 			if !held {
 				return nil, errors.New("some samples came without their times")
 			}
 			p = &piece{
 				clock:  s.Clock,
-				bounds: bounds,
-				stamps: stamps,
+				bounds: at.bounds,
+				stamps: own,
 				series: make(map[channel.Key]telem.Series),
 			}
-			pieces = append(pieces, p)
+			placed[at], pieces = p, append(pieces, p)
 		}
 		p.series[key] = s
 	}
@@ -257,10 +271,10 @@ func (w *Writer) pieces(fr framer.Frame) ([]*piece, error) {
 	return pieces, nil
 }
 
-// stampsOf returns the time of each sample of s, a series of fr.
-func stampsOf(fr framer.Frame, s telem.Series) (telem.Series, bool) {
+// stampsOf returns the time of each sample of s, from the series of its clock.
+func stampsOf(clock []telem.Series, s telem.Series) (telem.Series, bool) {
 	want := s.AlignmentBounds()
-	for _, stamps := range fr.Get(channel.Key(s.Clock)).Series {
+	for _, stamps := range clock {
 		held := stamps.AlignmentBounds()
 		if held.Lower > want.Lower || held.Upper < want.Upper {
 			continue
@@ -369,6 +383,9 @@ func (w *Writer) writePiece(ctx context.Context, p *piece, breaks bool) error {
 		return nil
 	}
 	if len(ends) > 0 {
+		if err := w.makeRoom(); err != nil {
+			return err
+		}
 		w.endings = append(w.endings, ends)
 		if err := w.stream.Send(Request{
 			Command: framer.WriterCommandEndDomain,
@@ -433,6 +450,19 @@ func (w *Writer) Positions() map[channel.Key]telem.TimeStamp {
 	return maps.Clone(w.from)
 }
 
+// makeRoom takes answers until there is room for the one to another request. It returns
+// io.EOF when the writer on the other Core ended.
+func (w *Writer) makeRoom() error {
+	for len(w.commits)+len(w.endings) >= maxOpen {
+		res, ok := <-w.answers
+		if !ok {
+			return io.EOF
+		}
+		w.Answer(res)
+	}
+	return nil
+}
+
 // Answers returns the channel of the answers of the other Core. The caller must give
 // each one to Answer. It closes when the writer there ends, and Err then returns why. A
 // Write can replace it.
@@ -450,6 +480,9 @@ func (w *Writer) Err() error {
 // Commit asks the other Core to store what the Writer wrote. OnStore or OnRefuse gets
 // the outcome from Answer.
 func (w *Writer) Commit() error {
+	if err := w.makeRoom(); err != nil {
+		return err
+	}
 	w.commits = append(w.commits, w.written)
 	w.written = make(map[channel.Key]telem.TimeRange)
 	return w.stream.Send(Request{Command: framer.WriterCommandCommit})
