@@ -13,8 +13,8 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import type { Target } from "@/platform/retention/tree";
 import { useRuleModal } from "@/platform/retention/useRuleModal";
-import type { Target } from "@/platform/retention/useScope";
 
 /** Opens the retention rule of the item. Absent when the user cannot see rules. */
 export const RuleMenuItem = (target: Target): ReactElement | null => {

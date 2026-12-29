@@ -21,19 +21,23 @@ import type { TimelineState } from "@/platform/saved-data/useTimeline";
 const B = "saved-data-timeline";
 
 export interface CardProps extends PropsWithChildren {
-  timeline: TimelineState;
+  timeline: Pick<TimelineState, "pointer" | "size">;
+  /** Whether the card can be as high as the timeline, so it stays near the top. */
+  tall?: boolean;
 }
 
 /** A card beside the pointer, on the side that has room. */
 export const Card = ({
   timeline: { pointer, size },
+  tall = false,
   children,
 }: CardProps): ReactElement | null => {
   if (pointer == null) return null;
   const style: CSSProperties = {};
   if (pointer.x > size.width * 0.6) style.right = size.width - pointer.x + 14;
   else style.left = pointer.x + 14;
-  if (pointer.y > size.height * 0.45) style.bottom = size.height - pointer.y + 10;
+  if (tall) style.top = Math.min(pointer.y, size.height * 0.15);
+  else if (pointer.y > size.height * 0.45) style.bottom = size.height - pointer.y + 10;
   else style.top = pointer.y + 14;
   return (
     <div className={CSS.BE(B, "card")} style={style}>
@@ -60,6 +64,7 @@ export const RangeCard = ({
 );
 
 export interface BarCardProps extends CardProps {
+  timeline: TimelineState;
   bar: Bar;
 }
 

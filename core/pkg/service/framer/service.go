@@ -347,6 +347,10 @@ func (s *Service) DiskUsage(
 	return s.cfg.Framer.DiskUsage(ctx, keys, timeRanges...)
 }
 
+// DiskSpace returns the space of the disk that holds the samples, or false when it is
+// not known, as for samples in memory.
+func (s *Service) DiskSpace() (framer.DiskSpace, bool) { return s.cfg.Framer.DiskSpace() }
+
 // ControlStates returns the state of control over each channel that a writer controls.
 func (s *Service) ControlStates() []ControlState { return s.cfg.Framer.ControlStates() }
 

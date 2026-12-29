@@ -475,7 +475,7 @@ export class Client {
    * @returns the disk space that the samples of the given channels use, and their size
    * in each of the time ranges.
    * @param channels - The channels to measure. Defaults to every channel that the user
-   * can read.
+   * can read. An empty list asks the Core nothing, so the answer holds no disk.
    * @param timeRanges - The time ranges to measure. Defaults to all time.
    * @param opts - see {@link channel.ProjectOptions}.
    */

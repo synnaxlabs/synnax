@@ -19,7 +19,7 @@ import synnax as sy
 from alamos import NOOP
 from freighter import URL, HTTPStatusError
 from synnax.exceptions import create_registry
-from synnax.framer import Deleter
+from synnax.framer import Deleter, DiskSpace, DiskUsage
 from synnax.transport import Transport
 from tests.channel import create_stored
 from x.strings import random_name
@@ -221,6 +221,21 @@ class TestDiskUsage:
         none = client.disk_usage([], [sy.TimeRange.MAX])
         assert none.channels == []
         assert none.time_ranges == [0]
+
+    def test_disk(self) -> None:
+        """Should hold the space of the disk that the Core sends, and None without it"""
+        usage = {
+            "channels": [],
+            "clocks": {"size": 0, "deleted": 0},
+            "time_ranges": [],
+            "unread": [],
+        }
+        disk = {"size": 100, "free": 40, "reserve": 5}
+        read = DiskUsage.model_validate({**usage, "disk": disk}).disk
+        assert read == DiskSpace(
+            size=sy.Size(100), free=sy.Size(40), reserve=sy.Size(5)
+        )
+        assert DiskUsage.model_validate(usage).disk is None
 
 
 @pytest.mark.framer

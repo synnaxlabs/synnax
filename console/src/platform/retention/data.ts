@@ -33,6 +33,32 @@ export interface SourceResult {
 
 const NO_CHANNELS: Source = { ranges: [] };
 
+export interface RangesResult {
+  /** Absent until they load. */
+  ranges?: LabeledRange[];
+  error?: Error;
+}
+
+/** Reads the ranges in the time, and follows each change. No time reads nothing. */
+export const useRangesIn = (time?: TimeRange): RangesResult => {
+  const near = Ranger.useResultList(
+    time == null ? null : { where: { overlaps: time } },
+  );
+  // Another time is another query. The last answer stays until the next one loads, so
+  // that what is drawn from it does too.
+  const [last, setLast] = useState(near.data);
+  if (near.data != null && near.data !== last) setLast(near.data);
+  if (near.variant === "error") return { error: near.status.details.error };
+  return {
+    ranges: (near.data ?? last)?.map(({ key, name, timeRange, labels = [] }) => ({
+      key,
+      name,
+      timeRange,
+      labels,
+    })),
+  };
+};
+
 /** Reads the saved data of the channels, and follows the ranges around it. */
 export const useSource = (channels?: channel.Key[]): SourceResult => {
   const client = Synnax.use();
@@ -45,14 +71,7 @@ export const useSource = (channels?: channel.Key[]): SourceResult => {
     async () => await client!.diskUsage(channels),
   );
   const stored = usage.value == null ? undefined : SavedData.storedIn(usage.value);
-  const near = Ranger.useResultList(
-    stored == null ? null : { where: { overlaps: stored } },
-  );
-  // Other channels hold data over another time, which is another query. The last answer
-  // stays until the next one loads, so that the timeline does too.
-  const [last, setLast] = useState(near.data);
-  if (near.data != null && near.data !== last) setLast(near.data);
-  const all = near.data ?? last;
+  const { ranges: all, error } = useRangesIn(stored);
   const times = all?.map(({ key, timeRange }) => ({ key, timeRange })) ?? [];
   const held = SavedData.useLoaded(
     selection == null || stored == null || all == null
@@ -71,15 +90,13 @@ export const useSource = (channels?: channel.Key[]): SourceResult => {
   );
   if (channels?.length === 0) return { source: NO_CHANNELS, retry: usage.retry };
   if (usage.error != null) return { error: usage.error, retry: usage.retry };
-  if (near.variant === "error") return { error: near.status.details.error };
+  if (error != null) return { error };
   if (held.error != null) return { error: held.error, retry: held.retry };
   const { retry } = usage;
   if (usage.value == null) return { retry };
   if (stored == null) return { source: NO_CHANNELS, retry };
   if (all == null || held.value == null) return { retry };
-  const ranges = all
-    .filter(({ key }) => held.value!.has(key))
-    .map(({ key, name, timeRange, labels = [] }) => ({ key, name, timeRange, labels }));
+  const ranges = all.filter(({ key }) => held.value!.has(key));
   return { source: { stored, ranges }, retry };
 };
 

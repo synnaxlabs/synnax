@@ -15,6 +15,7 @@ from synnax.framer.streamer import AsyncStreamer, Streamer
 from synnax.framer.usage import (
     ChannelUsage,
     DeletePreview,
+    DiskSpace,
     DiskUsage,
     RangeLoss,
     Usage,
@@ -38,6 +39,7 @@ __all__ = [
     "CrudeFrame",
     "DeletePreview",
     "Deleter",
+    "DiskSpace",
     "DiskUsage",
     "Frame",
     "Iterator",

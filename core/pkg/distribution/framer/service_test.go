@@ -190,6 +190,22 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("DiskSpace", func() {
+		It("Should return the space that the storage layer tells", func() {
+			space := framer.DiskSpace{Size: 100, Free: 40, Reserve: 5}
+			svc := MustSucceed(framer.OpenService(framer.ServiceConfig{
+				TS:        store.TS,
+				DiskSpace: func() (framer.DiskSpace, bool) { return space, true },
+			}))
+			Expect(MustBeOK(svc.DiskSpace())).To(Equal(space))
+		})
+
+		It("Should know no disk by default", func() {
+			_, ok := svc.DiskSpace()
+			Expect(ok).To(BeFalse())
+		})
+	})
+
 	Describe("Stored samples", func() {
 		var (
 			used, empty = channel.NewKey(1, 1), channel.NewKey(1, 2)

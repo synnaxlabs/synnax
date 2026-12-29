@@ -23,7 +23,6 @@ import type { Bar } from "@/platform/saved-data/data";
 import {
   type Chip,
   CHIP_WIDTH,
-  extentOf,
   isCovered,
   type Layout,
   type PlacedRange,
@@ -31,7 +30,7 @@ import {
   sizeTicks,
   yOf,
 } from "@/platform/saved-data/layout";
-import { Block, crisp } from "@/platform/saved-data/marks";
+import { crisp, Over } from "@/platform/saved-data/marks";
 import { RangeBar } from "@/platform/saved-data/RangeBar";
 import { zoom } from "@/platform/saved-data/time";
 import type { TimelineState } from "@/platform/saved-data/useTimeline";
@@ -111,7 +110,7 @@ export const Timeline = ({
   onPointerCancel,
   children,
 }: TimelineProps): ReactElement => {
-  const { layout, size, drawn, step, error, retry, resizeRef, surfaceRef } = timeline;
+  const { layout, size, drawn, resizeRef, surfaceRef } = timeline;
   const shown = layout.right > layout.left;
   return (
     <Flex.Box y empty full className={CSS.B(B)}>
@@ -143,13 +142,7 @@ export const Timeline = ({
             <svg width={size.width} height={size.height}>
               <Axes timeline={timeline} chips={chips}>
                 {behind}
-                {over != null && (
-                  <Block
-                    layout={layout}
-                    extent={extentOf(layout, over)}
-                    className={CSS.BE(B, "over")}
-                  />
-                )}
+                {over != null && <Over layout={layout} view={over} />}
                 {bars}
               </Axes>
               {handles}
@@ -183,23 +176,7 @@ export const Timeline = ({
       </div>
       <Flex.Box x align="center" justify="between" className={CSS.BE(B, "foot")}>
         <Flex.Box x align="center" gap="large" className={CSS.BE(B, "legend")}>
-          {error == null ? (
-            <>
-              <Text.Text level="small" color={9}>
-                Saved data{step != null && ` per ${step.name}`}
-              </Text.Text>
-              {legend}
-            </>
-          ) : (
-            <>
-              <Text.Text level="small" status="error">
-                Failed to read the saved data
-              </Text.Text>
-              <Button.Button size="small" variant="text" onClick={retry}>
-                Try again
-              </Button.Button>
-            </>
-          )}
+          <Caption timeline={timeline}>{legend}</Caption>
         </Flex.Box>
         <Flex.Box x align="center" gap="large">
           {hint != null && (
@@ -214,15 +191,48 @@ export const Timeline = ({
   );
 };
 
-interface AxesProps extends PropsWithChildren {
-  timeline: TimelineState;
-  chips: Chip[];
+export interface CaptionProps extends PropsWithChildren {
+  timeline: Pick<TimelineState, "step" | "error" | "retry">;
+}
+
+/** Says what the bars show, or that they did not load. */
+export const Caption = ({
+  timeline: { step, error, retry },
+  children,
+}: CaptionProps): ReactElement => {
+  if (error != null)
+    return (
+      <>
+        <Text.Text level="small" status="error">
+          Failed to read the saved data
+        </Text.Text>
+        <Button.Button size="small" variant="text" onClick={retry}>
+          Try again
+        </Button.Button>
+      </>
+    );
+  return (
+    <>
+      <Text.Text level="small" color={9}>
+        Saved data{step != null && ` per ${step.name}`}
+      </Text.Text>
+      {children}
+    </>
+  );
+};
+
+const NO_CHIPS: Chip[] = [];
+
+export interface AxesProps extends PropsWithChildren {
+  timeline: Pick<TimelineState, "layout" | "most">;
+  /** They cover the labels under them. */
+  chips?: Chip[];
 }
 
 /** Draws the grid behind the children, and the axes over them. */
-const Axes = ({
+export const Axes = ({
   timeline: { layout, most },
-  chips,
+  chips = NO_CHIPS,
   children,
 }: AxesProps): ReactElement => {
   const { left, right, top, bottom } = layout;
