@@ -2609,7 +2609,10 @@ func uuidDeleter[W interface {
 				return nil, gorp.DeleteEffects{}, err
 			}
 			effects, err := plan(ctx, snap, keys)
-			return ids, effects, err
+			if err != nil {
+				return nil, gorp.DeleteEffects{}, err
+			}
+			return ids, effects, nil
 		},
 		Delete: func(
 			ctx context.Context,
@@ -2637,13 +2640,16 @@ func userDeleter(svc *user.Service, resources *resource.Service) impact.Deleter 
 			keys []user.Key,
 		) (gorp.DeleteEffects, error) {
 			effects, err := svc.PlanDelete(ctx, snap, keys)
+			if err != nil {
+				return gorp.DeleteEffects{}, err
+			}
 			effects.Cascades = lo.Filter(
 				effects.Cascades,
 				func(e gorp.DeleteEffect, _ int) bool {
 					return resources.Provides(resource.Type(e.Holder.Table))
 				},
 			)
-			return effects, err
+			return effects, nil
 		},
 		svc.NewWriter,
 	)

@@ -57,6 +57,7 @@ var _ = Describe("Link deletes", Ordered, func() {
 	everything := []resource.ID{
 		{Type: resource.TypeCoreLink},
 		{Type: resource.TypeUser},
+		{Type: resource.TypeRole},
 		{Type: resource.TypeSecret},
 		{Type: resource.TypeStatus},
 		{Type: resource.TypeTask},
@@ -239,6 +240,9 @@ var _ = Describe("Link deletes", Ordered, func() {
 		u := CreateUser(ctx, db, layer)
 		GrantRetrieve(ctx, db, layer, u, everything...)
 		GrantWrites(ctx, db, layer, u, resource.ID{Type: resource.TypeCoreLink})
+		// A role holds its users, so the delete of a user changes its role.
+		Grant(ctx, db, layer, u, []access.Action{access.ActionUpdate},
+			resource.ID{Type: resource.TypeRole})
 		Expect(apply(ctx, u, apiimpact.ApplyRequest{
 			Change: deleteOf(l.ResourceID(), far.ResourceID()),
 		})).Error().To(Denied(u, access.ActionDelete, far.ResourceID()))
