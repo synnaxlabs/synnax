@@ -26,7 +26,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	legacyversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
+	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
@@ -508,8 +508,8 @@ var _ = Describe("Cutover", func() {
 	Describe("A device that a v0.62.1 Core stored", func() {
 		BeforeEach(func(ctx SpecContext) {
 			var released []gorp.Migration
-			for _, m := range legacyversions.NewMigrations(
-				legacyversions.MigrationsConfig{},
+			for _, m := range deviceversions.NewMigrations(
+				deviceversions.MigrationsConfig{},
 			) {
 				released = append(released, migrate.New(
 					m.Key(),

@@ -321,6 +321,6 @@ var _ = Describe("Service", func() {
 		},
 		Entry("of a draft with no path", ""),
 		Entry("of the root", "/"),
-		Entry("with a query", "/axis-media/media.amp?videocodec=h264"),
+		Entry("with a query", "/axis-media/media.amp?camera=1"),
 	)
 })
