@@ -33,8 +33,7 @@ type failure struct {
 }
 
 // neighbor returns the first token before t, or after it when step is 1, that the
-// parser
-// reads. It returns nil when there is none.
+// parser reads. It returns nil when there is none.
 func (f failure) neighbor(t antlr.Token, step int) antlr.Token {
 	for i := t.GetTokenIndex() + step; i >= 0 && i < len(f.tokens); i += step {
 		if f.tokens[i].GetChannel() == antlr.TokenDefaultChannel {
@@ -42,52 +41,6 @@ func (f failure) neighbor(t antlr.Token, step int) antlr.Token {
 		}
 	}
 	return nil
-}
-
-// canBeName reports whether word can be a name that its writer chose. A keyword after
-// a line that is not complete, such as `return` after `x := 1 +`, is not one, although
-// an identifier in its place completes that line.
-func (f failure) canBeName(word antlr.Token) bool {
-	if word.GetTokenType() == ArcLexerIDENTIFIER || !isWord(word.GetText()) {
-		return false
-	}
-	before := f.neighbor(word, -1)
-	if before == nil || before.GetLine() == word.GetLine() || endsLine(before) {
-		return true
-	}
-	after := f.neighbor(word, 1)
-	switch after.GetTokenType() {
-	case ArcLexerDECLARE, ArcLexerSTATE_DECLARE, ArcLexerASSIGN, ArcLexerARROW,
-		ArcLexerTRANSITION, ArcLexerCOLON:
-		return true
-	}
-	// A type and a '(' is a cast, which can follow `return`.
-	next := f.neighbor(after, 1)
-	return startsType(after) && next.GetTokenType() != ArcLexerLPAREN &&
-		next.GetTokenType() != ArcParserCALL_LPAREN
-}
-
-// endsLine reports whether a complete line can end with t.
-func endsLine(t antlr.Token) bool {
-	switch t.GetTokenType() {
-	case ArcLexerIDENTIFIER, ArcLexerCHANNEL_PATH, ArcLexerINTEGER_LITERAL,
-		ArcLexerFLOAT_LITERAL, ArcLexerSTR_LITERAL, ArcLexerSTR_LITERAL_MULTI,
-		ArcLexerTRUE, ArcLexerFALSE, ArcLexerNEXT, ArcLexerBREAK, ArcLexerCONTINUE,
-		ArcLexerRPAREN, ArcLexerRBRACKET, ArcLexerRBRACE, ArcLexerLBRACE:
-		return true
-	}
-	return false
-}
-
-// startsType reports whether t is the first word of a type.
-func startsType(t antlr.Token) bool {
-	switch t.GetTokenType() {
-	case ArcLexerI8, ArcLexerI16, ArcLexerI32, ArcLexerI64, ArcLexerU8, ArcLexerU16,
-		ArcLexerU32, ArcLexerU64, ArcLexerF32, ArcLexerF64, ArcLexerSTR, ArcLexerBOOL,
-		ArcLexerSERIES, ArcLexerCHAN:
-		return true
-	}
-	return false
 }
 
 // reservedNames returns an error for each reserved word that source uses as a name, for
@@ -111,13 +64,13 @@ func findReserved(
 	if f.token == nil || limit == 0 {
 		return nil
 	}
-	words := []antlr.Token{f.token, f.neighbor(f.token, -1)}
 	// Source that stops after a keyword is not complete, so the keyword is not a name.
-	if t := f.token.GetTokenType(); t == antlr.TokenEOF || t == ArcLexerRBRACE {
-		words = nil
+	if stops(f.token) {
+		return nil
 	}
-	for _, word := range words {
-		if word == nil || !f.canBeName(word) {
+	for _, word := range []antlr.Token{f.token, f.neighbor(f.token, -1)} {
+		if word == nil || word.GetTokenType() == ArcLexerIDENTIFIER ||
+			!isWord(word.GetText()) || followsUnfinishedLine(source, f, word, parse) {
 			continue
 		}
 		// An identifier of the same length keeps the position of each other token.
@@ -130,8 +83,12 @@ func findReserved(
 				continue
 			}
 			rest = findReserved(renamed, next, parse, limit-1)
-			line := renamed[word.GetStop()+1 : next.token.GetStart()]
-			if len(rest) == 0 && limit > 1 && !slices.Contains(line, '\n') {
+			sameLine := !slices.Contains(
+				renamed[word.GetStop()+1:next.token.GetStart()], '\n',
+			)
+			// A bracket with no end takes in the lines after it.
+			open := stops(next.token) && opensList(f.neighbor(word, -1))
+			if len(rest) == 0 && limit > 1 && (sameLine || open) {
 				continue
 			}
 		}
@@ -140,6 +97,47 @@ func findReserved(
 		)
 	}
 	return nil
+}
+
+// stops reports whether t ends a block or the source.
+func stops(t antlr.Token) bool {
+	return t.GetTokenType() == antlr.TokenEOF || t.GetTokenType() == ArcLexerRBRACE
+}
+
+// opensList reports whether t, which can be nil, comes before an item in brackets.
+func opensList(t antlr.Token) bool {
+	if t == nil {
+		return false
+	}
+	switch t.GetTokenType() {
+	case ArcLexerLPAREN, ArcParserCALL_LPAREN, ArcLexerLBRACKET, ArcLexerCOMMA:
+		return true
+	}
+	return false
+}
+
+// followsUnfinishedLine reports whether word is a correct keyword at the start of a
+// line and the line before it has no end, such as `return y` after `x := 1 +`. An
+// identifier before word then makes both lines correct.
+func followsUnfinishedLine(
+	source []rune,
+	f failure,
+	word antlr.Token,
+	parse func(source string) (bool, failure),
+) bool {
+	before := f.neighbor(word, -1)
+	if before == nil || before.GetLine() == word.GetLine() {
+		return false
+	}
+	const operand = "_ "
+	finished := slices.Insert(slices.Clone(source), word.GetStart(), []rune(operand)...)
+	ok, next := parse(string(finished))
+	if ok || next.token == nil {
+		return ok
+	}
+	end := word.GetStop() + 1 + len(operand)
+	return next.token.GetStart() > end &&
+		slices.Contains(finished[end:next.token.GetStart()], '\n')
 }
 
 // reservedError returns the error for word, a name in source. next is the failure of

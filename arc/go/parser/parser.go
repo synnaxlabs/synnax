@@ -463,8 +463,7 @@ func lexerPosition(source []rune, position Position) func(line, column int) (int
 }
 
 // checkEnd adds an error when a parse with no error stops before the end of stream.
-// Only
-// the program rule ends at EOF, so the parse of any other rule can.
+// Only the program rule ends at EOF, so the parse of any other rule can stop early.
 func (e *errorListener) checkEnd(stream antlr.TokenStream) {
 	next := stream.LT(1)
 	if !e.Ok() || next.GetTokenType() == antlr.TokenEOF {

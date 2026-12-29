@@ -82,7 +82,8 @@ var _ = Describe("Reserved words as names", func() {
 		Entry("the target of a flow", "trig -> struct\n"),
 		Entry("a value", "x := struct\n"),
 		Entry("an operand", "x := struct + 1\n"),
-		Entry("an entry of an authority block", "authority (struct 5)"),
+		Entry("an entry of an authority block", "authority (\n    struct 5\n)"),
+		Entry("an argument on its own line", "x := f(\n    struct\n)"),
 	)
 
 	DescribeTable("Should report each other reserved word that is a name",
@@ -147,6 +148,9 @@ var _ = Describe("Reserved words as names", func() {
 			Expect(messages).To(Equal([]string{reserved("struct")}))
 		},
 		Entry("a parameter", "func f(\n    a f64,\n    struct f64,\n) {\n}"),
+		Entry("a parameter that takes a struct",
+			"func f(\n    a f64,\n    struct tank,\n) {\n}"),
+		Entry("a module", "import (\n    math\n    struct\n)"),
 		Entry(
 			"a field of a struct",
 			"struct tank {\n    a f64,\n    struct chan f64,\n}",
