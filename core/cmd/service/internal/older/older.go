@@ -9,9 +9,9 @@
 
 //go:build windows || darwin
 
-// Package older finds the data of a Core that a person started by hand, so that the
-// installed Core can work on with it. It has the rights of the person, and it changes
-// nothing.
+// Package older finds the data of a Core that a person started by hand, and sends it to
+// the installed Core. It has the rights of the person, and it changes nothing in the
+// folder of that Core.
 package older
 
 import (

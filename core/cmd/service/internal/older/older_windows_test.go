@@ -21,9 +21,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// haveHolder matches no process, because Windows does not tell which one holds a lock.
-func haveHolder(uint32) OmegaMatcher { return BeNil() }
-
 var _ = Describe("Find on Windows", func() {
 	var (
 		cfg     older.Config

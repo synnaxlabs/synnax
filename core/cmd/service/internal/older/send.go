@@ -26,9 +26,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// ErrInUse is returned when a Core works with the data, and may not be stopped.
-var ErrInUse = errors.New("a Core works with this data now")
-
 // ErrOutput is returned when nobody reads the data any more.
 var ErrOutput = errors.New("nobody reads the data")
 
@@ -93,8 +90,8 @@ type SendConfig struct {
 	//
 	// [REQUIRED]
 	Folder string
-	// Stop lets Send stop a Core that works with the data. Without it, Send returns
-	// ErrInUse for such a Core.
+	// Stop lets Send stop a Core that works with the data. Without it, Send returns an
+	// error for such a Core.
 	//
 	// [OPTIONAL]
 	Stop bool
@@ -190,7 +187,7 @@ func (c SendConfig) stop(ctx context.Context, f *folder) (*storage.Source, error
 		return source, err
 	}
 	if !c.Stop {
-		return nil, ErrInUse
+		return nil, errors.New("a Core works with this data now")
 	}
 	// The Core can be another one by now, and a wrong process must not get the stop.
 	holder, err := readLock(filepath.Join(c.Folder, "kv", "LOCK"))

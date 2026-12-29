@@ -312,8 +312,6 @@ const olderDataZSchema = z.object({
   written: telem.timeStampZ,
   /** running is whether a Core works with the folder now. */
   running: z.boolean(),
-  /** process is the ID of the process of that Core, when the search can read it. */
-  process: z.uint32().optional(),
   /**
    * listen is where the Core of the folder listens, as a Core that runs or a config
    * file says. It is absent when neither names the folder, so nobody knows the settings

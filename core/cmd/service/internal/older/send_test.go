@@ -96,7 +96,7 @@ var _ = Describe("The data in one folder", func() {
 
 	Describe("Look", func() {
 		It("Should describe the data of a Core that runs", func(ctx SpecContext) {
-			id := startCore("-i", "-l", "0.0.0.0:9091")
+			startCore("-i", "-l", "0.0.0.0:9091")
 			look := MustSucceed(older.Look(ctx, cfg.Config, data))
 			Expect(look).To(Equal(installation.OlderData{
 				Path: data,
@@ -104,7 +104,6 @@ var _ = Describe("The data in one folder", func() {
 				// The lock of the Core is a new file.
 				Written: look.Written,
 				Running: true,
-				Process: &id,
 				Listen:  new("0.0.0.0:9091"),
 			}))
 		})

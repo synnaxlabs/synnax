@@ -128,7 +128,6 @@ describe("Native.tauri", () => {
       size: "48000000000",
       written: String(STARTED),
       running: true,
-      process: 3141,
       listen: "0.0.0.0:9090",
     };
 

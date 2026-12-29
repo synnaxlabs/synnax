@@ -943,8 +943,6 @@ type OlderData struct {
 	Written telem.TimeStamp `json:"written" msgpack:"written"`
 	// Running is whether a Core works with the folder now.
 	Running bool `json:"running" msgpack:"running"`
-	// Process is the ID of the process of that Core, when the search can read it.
-	Process *uint32 `json:"process,omitzero" msgpack:"process,omitempty"`
 	// Listen is where the Core of the folder listens, as a Core that runs or a config
 	// file says. It is absent when neither names the folder, so nobody knows the
 	// settings of its Core.

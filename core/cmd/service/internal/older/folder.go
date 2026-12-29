@@ -54,10 +54,6 @@ func (f *folder) isAt(path string) bool {
 }
 
 func (f *folder) record() installation.OlderData {
-	process := f.process
-	if process == nil {
-		process = f.lock.process
-	}
 	var listen *string
 	if f.settings != nil {
 		listen = new(listener.Addresses(f.settings.Viper))
@@ -67,7 +63,6 @@ func (f *folder) record() installation.OlderData {
 		Size:    f.size,
 		Written: telem.NewTimeStamp(f.written),
 		Running: f.running(),
-		Process: process,
 		Listen:  listen,
 	}
 }

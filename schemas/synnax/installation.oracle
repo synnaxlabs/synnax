@@ -517,11 +517,6 @@ OlderData struct {
     running bool            {
         @doc value "is whether a Core works with the folder now."
     }
-    process uint32?         {
-        @doc value """
-            is the ID of the process of that Core, when the search can read it.
-        """
-    }
     listen  string?         {
         @doc value """
             is where the Core of the folder listens, as a Core that runs or a config

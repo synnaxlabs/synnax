@@ -22,9 +22,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// haveHolder matches the process with the given ID that holds a lock.
-func haveHolder(id uint32) OmegaMatcher { return HaveValue(Equal(id)) }
-
 var _ = Describe("Find on macOS", func() {
 	var (
 		root string

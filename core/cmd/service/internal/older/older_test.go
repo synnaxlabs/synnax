@@ -163,15 +163,12 @@ var _ = Describe("Find", func() {
 			"Should give its folder and its address",
 			func(ctx SpecContext, start func(data string) older.Process, listen string) {
 				data := makeData(filepath.Join(root, "bench", "synnax-data"), written)
-				p := start(data)
-				p.ID = 4242
-				setProcesses(p)
+				setProcesses(start(data))
 				Expect(find(ctx)).To(HaveExactElements(installation.OlderData{
 					Path:    data,
 					Size:    new(10 * telem.Byte),
 					Written: telem.NewTimeStamp(written),
 					Running: true,
-					Process: new(uint32(4242)),
 					Listen:  &listen,
 				}))
 				Expect(out.String()).To(BeEmpty())
@@ -362,10 +359,9 @@ var _ = Describe("Find", func() {
 			lock := filepath.Join(data, "kv", "LOCK")
 			writeFile(lock, "")
 			Expect(find(ctx)).To(HaveExactElements(HaveField("Running", false)))
-			id := startHolder(lock)
+			startHolder(lock)
 			Expect(find(ctx)).To(HaveExactElements(And(
 				HaveField("Running", true),
-				HaveField("Process", haveHolder(id)),
 				HaveField("Listen", BeNil()),
 			)))
 			Expect(out.String()).To(BeEmpty())
@@ -380,7 +376,6 @@ var _ = Describe("Find", func() {
 				Expect(find(ctx)).To(HaveExactElements(And(
 					HaveField("Path", data),
 					HaveField("Running", false),
-					HaveField("Process", BeNil()),
 					HaveField("Listen", HaveValue(Equal("0.0.0.0:9090"))),
 				)))
 			},
@@ -431,11 +426,11 @@ var _ = Describe("Find", func() {
 		data := makeData(filepath.Join(cfg.Home, "synnax-data"), written)
 		writeFile(cfg.ConfigPath, "data: '"+data+"'\nlisten: :9091\n")
 		setProcesses(older.Process{
-			ID: 7, Args: []string{"synnax", "start", "-d", data, "-l", ":9092"},
+			Args: []string{"synnax", "start", "-d", data, "-l", ":9092"},
 		})
 		Expect(find(ctx)).To(HaveExactElements(And(
 			HaveField("Path", data),
-			HaveField("Process", HaveValue(Equal(uint32(7)))),
+			HaveField("Running", true),
 			HaveField("Listen", HaveValue(Equal(":9092"))),
 		)))
 	})
