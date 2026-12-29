@@ -76,9 +76,3 @@
 .pluto-lines--drawing .react-flow__node {
     cursor: crosshair;
 }
-
-.pluto-lines__lost-data {
-    position: absolute;
-    transform: translate(-50%, -50%);
-    pointer-events: none;
-}

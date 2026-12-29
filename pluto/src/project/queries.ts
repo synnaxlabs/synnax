@@ -20,6 +20,7 @@ import { array, deep, record, verbs } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import { Flux } from "@/flux";
+import { flux } from "@/flux/aether";
 
 const RESOURCE_NAME = "project";
 const PLURAL_RESOURCE_NAME = "projects";
@@ -49,6 +50,15 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
   onChange: ({ client, query: { keys } }, handler) =>
     client.projects.watch(keys).onChange(handler),
   getCached: ({ client, query: { keys } }) => client.projects.watch(keys).getCached(),
+});
+
+/** The projects that match the query. A change to a project updates the answer. */
+export const { useResult: useResultList } = Flux.createRetrieve<
+  project.RetrieveMultipleParams,
+  project.Project[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  ...flux.listReads(({ client, query }) => client.projects.watch(query)),
 });
 
 export type DeleteParams = project.Key | project.Key[];

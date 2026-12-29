@@ -14,6 +14,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { deep } from "@synnaxlabs/x";
 import type { ReactNode } from "react";
 
+import { Connection } from "@/platform/connection";
 import { Framer } from "@/platform/framer";
 import { Rack } from "@/platform/rack";
 import { Bar } from "@/platform/task/controls/Bar";
@@ -89,6 +90,7 @@ export const Controls = ({
   ...props
 }: ControlsProps) => {
   const taskStatus = useStatus();
+  const knownStatus = Connection.useKnownStatus(taskStatus);
   const configHash = Form.useFieldValue(formPath.configHash);
   const running = useIsRunning();
   const key = useKey();
@@ -116,7 +118,7 @@ export const Controls = ({
     onStop();
   };
 
-  let shownStatus: status.Status | undefined = taskStatus;
+  let shownStatus = knownStatus;
   // The start command goes out only after the config saves, which can take seconds.
   if (configuring)
     shownStatus = status.create({
@@ -129,6 +131,7 @@ export const Controls = ({
     isFailureCurrent(failure, { status: taskStatus, configHash })
   )
     shownStatus = failure.status;
+  else if (knownStatus !== taskStatus) shownStatus = knownStatus;
   else if (warning != null && !running)
     shownStatus = status.create({
       name: taskStatus?.name ?? "",

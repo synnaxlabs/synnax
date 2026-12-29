@@ -26,6 +26,21 @@ import (
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
+// crashPair returns a strict crash image of disk, which keeps only its durable state,
+// and a lossy one, which also keeps a random part of the rest. key seeds both.
+func crashPair(disk *fault.FS, key uint64) (strict, lossy *fault.FS, err error) {
+	if strict, err = disk.Crash(fault.CrashConfig{RunKey: key}); err != nil {
+		return nil, nil, err
+	}
+	lossy, err = disk.Crash(fault.CrashConfig{
+		RunKey:            key,
+		DataSurvivalRate:  0.5,
+		TornRate:          0.25,
+		EntrySurvivalRate: 0.5,
+	})
+	return strict, lossy, err
+}
+
 type rewriteImage struct {
 	strict, lossy *fault.FS
 	// wants are the values that the image may hold.
@@ -56,18 +71,7 @@ func (im *rewriteImages) take() {
 	if len(im.wants) == 0 || im.err != nil {
 		return
 	}
-	key := uint64(len(im.list)) + 1
-	strict, err := im.disk.Crash(fault.CrashConfig{RunKey: key})
-	if err != nil {
-		im.err = err
-		return
-	}
-	lossy, err := im.disk.Crash(fault.CrashConfig{
-		RunKey:            key,
-		DataSurvivalRate:  0.5,
-		TornRate:          0.25,
-		EntrySurvivalRate: 0.5,
-	})
+	strict, lossy, err := crashPair(im.disk, uint64(len(im.list))+1)
 	if err != nil {
 		im.err = err
 		return

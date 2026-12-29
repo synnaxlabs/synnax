@@ -113,12 +113,7 @@ func readSeconds(
 	GinkgoHelper()
 	read := func(tr telem.TimeRange) []int64 {
 		GinkgoHelper()
-		series := MustSucceed(db.Read(ctx, tr, key)).Get(key)
-		got := make([]int64, 0, series.Len())
-		for _, s := range series.Series {
-			got = append(got, s.Unmarshal[int64]()...)
-		}
-		return got
+		return int64s(MustSucceed(db.Read(ctx, tr, key)), key)
 	}
 	all := read(telem.TimeRangeMax)
 	for _, s := range all {

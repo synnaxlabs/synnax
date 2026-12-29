@@ -50,8 +50,8 @@ const (
 	updateInterval       = 100 * time.Millisecond
 )
 
-// MaxVersion is the length of the longest version that a client can ask for.
-const MaxVersion = 40
+// maxVersion is the length of the longest version that a client can ask for.
+const maxVersion = 40
 
 // ErrUnconfirmed is returned when an updater started, but update.json did not show its
 // update before the request ended. The updater can still begin.
@@ -71,8 +71,9 @@ type UpdateOptions struct {
 // update.json shows it.
 //
 // Update refuses when the Core has an UpdateBlock, for a version that is not newer than
-// its own or that the Core refuses, while another update goes on or waits, and under a
-// hold. It returns ErrUnconfirmed when it cannot tell whether the update began.
+// its own or that the Core refuses, while another update goes on or waits, during a
+// move of the data, and under a hold. It returns ErrUnconfirmed when it cannot tell
+// whether the update began.
 func (s *Service) Update(ctx context.Context, to string, opts UpdateOptions) error {
 	release, err := s.acquire(opts.Encrypted)
 	if err != nil {
@@ -154,12 +155,12 @@ func (b UpdateBlock) err() error {
 	case UpdateBlockSettingOff:
 		return invalid(
 			"updates from the Console are off. An administrator can turn them on in " +
-				"the Synnax Core tool on the computer of the Core",
+				"Synnax Core Manager on the computer of the Core",
 		)
 	case UpdateBlockNotEncrypted:
 		return invalid(
 			"the connection to the Core is not encrypted. Connect with TLS, or use " +
-				"the Synnax Core tool on the computer of the Core",
+				"Synnax Core Manager on the computer of the Core",
 		)
 	default:
 		return invalid("the Core cannot update: " + string(b))
@@ -169,7 +170,7 @@ func (b UpdateBlock) err() error {
 func (s *Service) checkVersion(to string) error {
 	own := s.cfg.Reporter.cfg.Version
 	switch {
-	case !version.Valid(to) || len(to) > MaxVersion:
+	case !version.Valid(to) || len(to) > maxVersion:
 		return invalid("the version is not one of a release, such as 0.64.0")
 	case version.Compare(to, own) < 0:
 		return invalid("Core " + to + " is older than this Core, which is " + own)
@@ -189,8 +190,8 @@ func (s *Service) checkNotRefused(to string) error {
 		return err
 	}
 	return invalid("an update to Core " + to + " failed before. Fix the cause. Then " +
-		"allow this version again on the computer of the Core, in the Synnax Core " +
-		"tool or with `synnax update retry`")
+		"allow this version again on the computer of the Core, in Synnax Core Manager " +
+		"or with `synnax update retry`")
 }
 
 // refusedVersion returns the version whose update of the data in dir failed. It returns
@@ -243,6 +244,16 @@ func (s *Service) checkWaiting() error {
 		return nil
 	}
 	return errors.Combine(update.checkEnded(), errNotWaiting)
+}
+
+// CheckUpdate returns an error while an updater changes the version of the Core with
+// the state folder dir. An update that waits does not count.
+func CheckUpdate(dir string) error {
+	update, err := ReadUpdate(dir)
+	if err != nil || update == nil {
+		return err
+	}
+	return update.checkEnded()
 }
 
 // checkEnded returns an error while the updater of u works.
@@ -305,6 +316,10 @@ func (s *Service) startUpdater(
 		if err := check(); err != nil {
 			return err
 		}
+		// The updater cannot work during a move of the data.
+		if err := CheckMove(s.cfg.Reporter.cfg.Dir); err != nil {
+			return err
+		}
 		return s.cfg.Updater.Check()
 	}
 	if err := checkAll(); err != nil {
@@ -326,7 +341,7 @@ func (s *Service) startUpdater(
 	}
 	return errors.New(
 		"the updater ended before it began the update. Try again. If it ends again, " +
-			"use the Synnax Core tool on the computer of the Core",
+			"use Synnax Core Manager on the computer of the Core",
 	)
 }
 

@@ -10,7 +10,12 @@
 import numpy as np
 
 import synnax as sy
-from tests.hitl.arc_timing import Bound, measure_past_pause
+from tests.hitl.arc_timing import (
+    MAX_LISTED_FIRES,
+    Bound,
+    describe_late_fires,
+    measure_past_pause,
+)
 
 _BOUND = Bound("high", 100 * sy.Rate.HZ, max_us=300, p99_us=10)
 _FIRES = 1500
@@ -90,6 +95,45 @@ class TestLate:
 
     def test_should_find_an_early_fire(self) -> None:
         assert _BOUND.late(np.full(200, 9_600.0), 0, self.WARMUP, self.COUNT)
+
+
+class TestDescribeLateFires:
+    START = 1_798_530_606_000_000_000
+    """2026-12-29 07:50:06 UTC, in nanoseconds."""
+
+    def _describe(self, spacing: np.ndarray, warmup: int = 0) -> str | None:
+        """Returns the description of a run that stored all of spacing."""
+        times = self.START + np.cumsum(spacing * 1000).astype(np.int64)
+        return describe_late_fires(_BOUND, spacing[warmup:], spacing, times)
+
+    def test_should_describe_nothing_when_no_fire_is_late(self) -> None:
+        assert self._describe(np.full(200, 10_300.0)) is None
+
+    def test_should_give_the_time_and_stray_of_a_late_fire(self) -> None:
+        spacing = np.full(200, 10_000.0)
+        spacing[99:101] = 10_517.2, 9_482.9
+        assert self._describe(spacing) == (
+            "2 spacings strayed over 300 µs. The fires that end them (UTC, stray): "
+            "07:50:07.000517 (+517.2 µs), 07:50:07.010000 (-517.1 µs)."
+        )
+
+    def test_should_ignore_a_late_fire_in_the_warmup(self) -> None:
+        spacing = np.full(200, 10_000.0)
+        spacing[50] = 12_000
+        assert self._describe(spacing, warmup=100) is None
+
+    def test_should_cap_the_list(self) -> None:
+        report = self._describe(np.full(200, 11_000.0))
+        assert report is not None
+        assert report.startswith("200 spacings strayed")
+        assert report.count("+1000.0 µs") == MAX_LISTED_FIRES
+        assert report.endswith(f", and {200 - MAX_LISTED_FIRES} more.")
+
+    def test_should_say_when_the_core_stored_no_late_fire(self) -> None:
+        empty = np.array([], dtype=np.int64)
+        report = describe_late_fires(_BOUND, np.full(1, 11_000.0), empty, empty)
+        assert report is not None
+        assert "not in the stored data" in report
 
 
 class TestMeasurePastPause:

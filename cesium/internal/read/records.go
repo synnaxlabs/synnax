@@ -175,6 +175,26 @@ func SegmentsReaching(
 	return segs, true, nil
 }
 
+// SegmentReaching returns the segment id of those that SegmentsReaching returns, and
+// false when it is not among them. Call it between a register and its unregister. It
+// returns the errors of SegmentsReaching.
+func SegmentReaching(
+	e *store.Engine,
+	key channel.Key,
+	id uint64,
+	first, last telem.TimeStamp,
+) (state.Segment, bool, error) {
+	segs, _, err := SegmentsReaching(e, key, first, last)
+	if err != nil {
+		return state.Segment{}, false, err
+	}
+	i := slices.IndexFunc(segs, func(s state.Segment) bool { return s.ID == id })
+	if i < 0 {
+		return state.Segment{}, false, nil
+	}
+	return segs[i], true, nil
+}
+
 // CopySize returns the size of the file of a raw copy of live stream bytes of seg, a
 // version 0 segment of key.
 func CopySize(
