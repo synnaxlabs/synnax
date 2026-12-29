@@ -116,6 +116,8 @@ class Test:
     # Address of the Core the test ran on.
     core: str | None = None
     metrics: dict[str, float] = field(default_factory=dict)
+    failed_metrics: dict[str, float] = field(default_factory=dict)
+    """The metrics of the failed first attempt of a test that ran again."""
 
     def __str__(self) -> str:
         """Return display name for test result."""

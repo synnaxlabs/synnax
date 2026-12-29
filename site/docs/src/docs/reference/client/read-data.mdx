@@ -102,6 +102,10 @@ a `min_max` read, it numbers them instead. In Python, a frame that you read by k
 finds a channel by its name. To work with the result, see
 [Series and frames](/reference/client/series-and-frames).
 
+When several projects have a channel with the name that you read, give `project` the key
+or the name of the project. See
+[channels in a project](/reference/channels#channels-in-a-project).
+
 <Divider.Divider x />
 
 ## Read the latest samples
@@ -507,15 +511,26 @@ Another task can close the iterator while a loop reads it. The loop then raises
 <Field.List>
 
 <Field.Item name="chunk_size" id="python-chunk-size" type="int" default="100000">
-  The largest number of samples of each channel that one chunk reads. With a stride, the
-  count is of the samples before the stride. With a limit, the count is of the points.
-  Use a smaller number when one chunk of all channels is [larger than 256
-  MB](/reference/client/troubleshooting#stream-holds-more-than-268435456bytes-of-unread-messages).
+  The largest number of samples of each channel that one chunk reads. A chunk of many
+  channels reads fewer. With a stride, the count is of the samples before the stride.
+  With a limit, the count is of the points.
 </Field.Item>
 
 <Field.Item name="reduction" id="python-reduction" type="Reduction" default="None">
   Makes the Core send fewer samples, as [Read fewer samples](#read-fewer-samples) shows.
   With no reduction, the iterator keeps all samples.
+</Field.Item>
+
+<Field.Item
+  name="project"
+  id="python-project"
+  type="UUID | str | Project"
+  default="None"
+>
+  The project to find each channel name in: its key, its name, or the `Project`. A name
+  starts at the top of the project or of Global. Without it, a name that several
+  projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
+  [channels in a project](/reference/channels#channels-in-a-project).
 </Field.Item>
 
 </Field.List>
@@ -527,13 +542,21 @@ Another task can close the iterator while a loop reads it. The loop then raises
 <Field.List>
 
 <Field.Item name="chunkSize" id="typescript-chunk-size" type="number" default="100000">
-  The largest number of samples of each channel that one chunk reads. With a stride, the
-  count is of the samples before the stride. With a limit, the count is of the points.
+  The largest number of samples of each channel that one chunk reads. A chunk of many
+  channels reads fewer. With a stride, the count is of the samples before the stride.
+  With a limit, the count is of the points.
 </Field.Item>
 
 <Field.Item name="reduction" id="typescript-reduction" type="Reduction">
   Makes the Core send fewer samples, as [Read fewer samples](#read-fewer-samples) shows.
   With no reduction, the iterator keeps all samples.
+</Field.Item>
+
+<Field.Item name="project" id="typescript-project" type="string | Project">
+  The project to find each channel name in: its key, its name, or the `Project`. A name
+  starts at the top of the project or of Global. Without it, a name that several
+  projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
+  [channels in a project](/reference/channels#channels-in-a-project).
 </Field.Item>
 
 </Field.List>

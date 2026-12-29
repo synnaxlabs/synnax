@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -50,7 +51,7 @@ func openMoveBench(b *testing.B) moveBench {
 	db := gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec))
 	stop := xtestutil.GoRun(ctx, db.Run)
 	m := moveBench{db: db}
-	services := make(io.MultiCloser, 0, 4)
+	services := make(io.MultiCloser, 0, 5)
 	var err error
 	closeAll := func() error {
 		return errors.Join(services.Close(), stop(), db.Close(), node.Close())
@@ -90,9 +91,15 @@ func openMoveBench(b *testing.B) moveBench {
 	if err = m.channels.Heal(ctx); err != nil {
 		b.Fatalf("failed to start healing: %v", err)
 	}
+	rules, err := retention.OpenService(ctx, retention.ServiceConfig{DB: db})
+	if err != nil {
+		b.Fatalf("failed to open the retention rules: %v", err)
+	}
+	services = append(services, rules)
 	if m.svc, err = tree.OpenService(ctx, tree.ServiceConfig{
 		Channel:     m.channels,
 		Group:       m.groups,
+		Retention:   rules,
 		RecordOf:    recordOf,
 		DB:          m.db,
 		TextHolders: map[resource.Type]tree.TextHolder{},

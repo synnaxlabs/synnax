@@ -32,8 +32,10 @@ import { LinesProvider, type LinesProviderProps } from "@/schematic/LinesProvide
 import { useLock } from "@/schematic/lock";
 import { Menu } from "@/schematic/menu";
 import { Node } from "@/schematic/node";
+import { PipeIndicators } from "@/schematic/PipeIndicators";
 import { Placement } from "@/schematic/placement";
 import { port } from "@/schematic/port";
+import { Problem } from "@/schematic/problem";
 import {
   useAllEdges,
   useAllNodes,
@@ -285,6 +287,7 @@ const Canvas = ({
           {editable && <Convert />}
           {filter}
           {!editable && lens !== "all" && <LineHover />}
+          <PipeIndicators explained={!editable && !tooltipsDisabled} />
           {!editable && !tooltipsDisabled && <HoverTooltip />}
           {nodes.length === 0 && emptyContent != null && (
             <Flex.Box center className={CSS.BE("schematic", "empty")}>
@@ -298,10 +301,19 @@ const Canvas = ({
   );
 };
 
-interface ProviderProps extends PropsWithChildren, Pick<LinesProviderProps, "snap"> {}
+interface ProviderProps
+  extends
+    PropsWithChildren,
+    Pick<LinesProviderProps, "snap">,
+    Pick<Problem.ProviderProps, "visible" | "editable"> {}
 
 /** Provider holds what the symbols and the lines of the schematic read. */
-const Provider = ({ snap, children }: ProviderProps): ReactElement => {
+const Provider = ({
+  snap,
+  visible,
+  editable,
+  children,
+}: ProviderProps): ReactElement => {
   const parentOf = useParentOf();
   const locked = useLocked();
   const lock = useLock();
@@ -313,9 +325,13 @@ const Provider = ({ snap, children }: ProviderProps): ReactElement => {
       >
         <HighlightProvider>
           <DragScope>
-            <LinesProvider snap={snap}>
-              <Tooltip.Provider>{children}</Tooltip.Provider>
-            </LinesProvider>
+            <Node.Indicator.Provider visible={visible}>
+              <Problem.Provider visible={visible} editable={editable}>
+                <LinesProvider snap={snap}>
+                  <Tooltip.Provider>{children}</Tooltip.Provider>
+                </LinesProvider>
+              </Problem.Provider>
+            </Node.Indicator.Provider>
           </DragScope>
         </HighlightProvider>
       </Node.GroupBox.Locked.Context>
@@ -325,12 +341,12 @@ const Provider = ({ snap, children }: ProviderProps): ReactElement => {
 
 /** Schematic draws the schematic in scope, for a person to operate or to edit. */
 export const Schematic = (props: SchematicProps): ReactElement => {
-  const { editable, lens = "all", snap } = props;
+  const { editable, visible, lens = "all", snap } = props;
   return (
     <Lens.Provider lens={editable ? "all" : lens}>
       <Control.Focus />
       <Diagram.Provider>
-        <Provider snap={snap}>
+        <Provider snap={snap} visible={visible} editable={editable}>
           <Canvas {...props} />
         </Provider>
       </Diagram.Provider>

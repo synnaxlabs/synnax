@@ -2059,6 +2059,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Arc", resource.TypeArc),
 		Entry("Calculation", resource.TypeCalculation),
 		Entry("Channel", resource.TypeChannel),
+		Entry("RetentionRule", resource.TypeRetentionRule),
 		Entry("Color", resource.TypeColor),
 		Entry("Commit", resource.TypeCommit),
 		Entry("Enumeration", resource.TypeEnumeration),

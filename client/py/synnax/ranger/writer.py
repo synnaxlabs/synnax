@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from alamos import NOOP, Instrumentation, trace
 from freighter import Empty, UnaryClient
 from synnax.ranger import actions_gen
-from synnax.ranger.types_gen import Key, Payload
+from synnax.ranger.types_gen import AttachWarning, Key, Payload
 from synnax.util import DeleteRequest, DispatchRequest
 
 
@@ -22,6 +22,14 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     ranges: list[Payload] = []
+
+
+class _AttachConfigurationRequest(BaseModel):
+    key: Key
+
+
+class _AttachConfigurationResponse(BaseModel):
+    warnings: list[AttachWarning]
 
 
 class Writer:
@@ -41,6 +49,13 @@ class Writer:
     def create(self, ranges: list[Payload]) -> list[Payload]:
         req = _CreateRequest(ranges=ranges)
         return self._client.send("/range/create", req, _CreateResponse).ranges
+
+    @trace("debug", key="range.attach_configuration")
+    def attach_configuration(self, key: Key) -> list[AttachWarning]:
+        req = _AttachConfigurationRequest(key=key)
+        return self._client.send(
+            "/range/attach-configuration", req, _AttachConfigurationResponse
+        ).warnings
 
     @trace("debug", key="range.delete")
     def delete(self, keys: list[Key]) -> None:

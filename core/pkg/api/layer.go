@@ -73,6 +73,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger"
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
+	"github.com/synnaxlabs/synnax/pkg/api/retention"
 	rtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/api/scale"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
@@ -91,6 +92,7 @@ import (
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
+	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
@@ -212,6 +214,11 @@ type Transport struct {
 	RangeDelete   freighter.UnaryServer[ranger.DeleteRequest, struct{}]
 	// RangeDispatch applies path actions to a range.
 	RangeDispatch freighter.UnaryServer[ranger.DispatchRequest, ranger.DispatchResponse]
+	// RangeAttachConfiguration stores the commit of each unit of the Core on a range.
+	RangeAttachConfiguration freighter.UnaryServer[
+		ranger.AttachConfigurationRequest,
+		ranger.AttachConfigurationResponse,
+	]
 	// KV
 	KVCreate   freighter.UnaryServer[kv.CreateRequest, kv.CreateResponse]
 	KVRetrieve freighter.UnaryServer[kv.RetrieveRequest, kv.RetrieveResponse]
@@ -298,6 +305,16 @@ type Transport struct {
 	ColorDispatch freighter.UnaryServer[color.DispatchRequest, color.DispatchResponse]
 	// ColorRetrieveBuiltins returns the shipped values of the built-in named colors.
 	ColorRetrieveBuiltins freighter.UnaryServer[struct{}, color.RetrieveBuiltinsResponse]
+	// RETENTION RULE
+	RetentionRuleCreate   freighter.UnaryServer[retention.CreateRequest, retention.CreateResponse]
+	RetentionRuleRetrieve freighter.UnaryServer[retention.RetrieveRequest, retention.RetrieveResponse]
+	RetentionRuleDelete   freighter.UnaryServer[retention.DeleteRequest, struct{}]
+	// RetentionRuleDispatch applies path actions to a retention rule.
+	RetentionRuleDispatch freighter.UnaryServer[retention.DispatchRequest, struct{}]
+	// RetentionRulePreview returns what a retention rule would delete.
+	RetentionRulePreview freighter.UnaryServer[retention.PreviewRequest, svcretention.Preview]
+	// RetentionRuleApplied returns the retention rules that apply to channels.
+	RetentionRuleApplied freighter.UnaryServer[retention.AppliedRequest, retention.AppliedResponse]
 	// CALCULATION
 	CalculationCreate freighter.UnaryServer[
 		calculation.CreateRequest,
@@ -351,6 +368,8 @@ type Transport struct {
 	TaskDelete   freighter.UnaryServer[task.DeleteRequest, struct{}]
 	// TaskDispatch applies path actions to a task.
 	TaskDispatch freighter.UnaryServer[task.DispatchRequest, task.DispatchResponse]
+	// TaskTare stores and removes the tares of a task.
+	TaskTare freighter.UnaryServer[task.TareRequest, struct{}]
 	// NI DEVICE
 	NIDeviceCreate   freighter.UnaryServer[nidevice.CreateRequest, nidevice.CreateResponse]
 	NIDeviceRetrieve freighter.UnaryServer[nidevice.RetrieveRequest, nidevice.RetrieveResponse]
@@ -428,6 +447,7 @@ type Transport struct {
 
 	// GIT UNIT
 	GitUnitRetrieve freighter.UnaryServer[unit.RetrieveRequest, unit.RetrieveResponse]
+	GitPush         freighter.UnaryServer[unit.PushRequest, unit.PushResponse]
 
 	// SIFT ENVIRONMENT
 	SiftEnvironmentCreate freighter.UnaryServer[
@@ -643,6 +663,7 @@ type Layer struct {
 	Table           *table.Service
 	Panel           *panel.Service
 	Label           *label.Service
+	Retention       *retention.Service
 	Color           *color.Service
 	Enumeration     *enumeration.Service
 	Scale           *scale.Service
@@ -823,6 +844,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.RangeRetrieve,
 		t.RangeDelete,
 		t.RangeDispatch,
+		t.RangeAttachConfiguration,
 
 		// KV
 		t.KVCreate,
@@ -906,6 +928,14 @@ func (l *Layer) BindTo(t Transport) {
 		t.ColorDispatch,
 		t.ColorRetrieveBuiltins,
 
+		// RETENTION RULE
+		t.RetentionRuleCreate,
+		t.RetentionRuleRetrieve,
+		t.RetentionRuleDelete,
+		t.RetentionRuleDispatch,
+		t.RetentionRulePreview,
+		t.RetentionRuleApplied,
+
 		// CALCULATION
 		t.CalculationCreate,
 		t.CalculationRetrieve,
@@ -937,6 +967,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.TaskRetrieve,
 		t.TaskDelete,
 		t.TaskDispatch,
+		t.TaskTare,
 
 		// NI DEVICE
 		t.NIDeviceCreate,
@@ -1007,6 +1038,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.GitRemoteDispatch,
 		t.GitRemoteDelete,
 		t.GitUnitRetrieve,
+		t.GitPush,
 
 		// SIFT ENVIRONMENT
 		t.SiftEnvironmentCreate,
@@ -1278,6 +1310,11 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Create(l.binder, t.RangeCreate, l.Range.Create, l.Range.Replay())
 	t.RangeDelete.BindHandler(bind.Write(l.binder, l.Range.Delete))
 	t.RangeDispatch.BindHandler(bind.Write(l.binder, l.Range.Dispatch))
+	t.RangeAttachConfiguration.BindHandler(
+		bind.WriteUncheckedPrepared(
+			db, l.Range.PrepareAttachConfiguration, l.Range.AttachConfiguration,
+		),
+	)
 
 	// KV
 	t.KVCreate.BindHandler(bind.Write(l.binder, l.KV.Create))
@@ -1369,6 +1406,19 @@ func (l *Layer) BindTo(t Transport) {
 	t.ColorDispatch.BindHandler(bind.Write(l.binder, l.Color.Dispatch))
 	t.ColorRetrieveBuiltins.BindHandler(l.Color.RetrieveBuiltins)
 
+	// RETENTION RULE
+	bind.Create(
+		l.binder,
+		t.RetentionRuleCreate,
+		l.Retention.Create,
+		l.Retention.Replay(),
+	)
+	bind.Retrieve(l.binder, t.RetentionRuleRetrieve, l.Retention.Retrieve)
+	t.RetentionRuleDelete.BindHandler(bind.Write(l.binder, l.Retention.Delete))
+	t.RetentionRuleDispatch.BindHandler(bind.Write(l.binder, l.Retention.Dispatch))
+	t.RetentionRulePreview.BindHandler(l.Retention.Preview)
+	bind.Retrieve(l.binder, t.RetentionRuleApplied, l.Retention.Applied)
+
 	// CALCULATION
 	t.CalculationCreate.BindHandler(
 		bind.WriteRetrievable(l.binder, l.Calculation.Create),
@@ -1411,6 +1461,7 @@ func (l *Layer) BindTo(t Transport) {
 		bind.WritePrepared(l.binder, l.Task.PrepareDelete, l.Task.Delete),
 	)
 	t.TaskDispatch.BindHandler(bind.Write(l.binder, l.Task.Dispatch))
+	t.TaskTare.BindHandler(bind.Write(l.binder, l.Task.Tare))
 
 	// NI DEVICE
 	bind.Create(l.binder, t.NIDeviceCreate, l.NIDevice.Create, l.NIDevice.Replay())
@@ -1538,6 +1589,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.GitUnitRetrieve,
 		l.GitUnit.RetrieveHandler(l.binder),
 	)
+	t.GitPush.BindHandler(l.GitUnit.PushHandler(l.binder))
 
 	// SIFT ENVIRONMENT
 	bind.Create(
@@ -1702,6 +1754,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		DB:                cfg.Distribution.DB,
 		RBAC:              cfg.Service.RBAC,
 		Held:              auth.HeldTables(),
+		Credentials:       auth.CredentialTables(),
 		Owned:             append(panel.OwnedTables(), certificate.OwnedTables()...),
 		OwnedPlaces:       panel.OwnedPlaces(),
 		Carriers:          project.Carriers(),
@@ -1861,7 +1914,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Range, err = ranger.NewService(ranger.ServiceConfig{
-		Ranger: cfg.Service.Ranger,
+		DB:            cfg.Distribution.DB,
+		Ranger:        cfg.Service.Ranger,
+		Configuration: cfg.Service.RangeConfiguration,
+		RBAC:          cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}
@@ -1919,6 +1975,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.Color, err = color.NewService(color.ServiceConfig{
 		Color: cfg.Service.Color,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Retention, err = retention.NewService(retention.ServiceConfig{
+		Retention: cfg.Service.Retention,
+		Runtime:   cfg.Service.RetentionRuntime,
+		DB:        cfg.Distribution.DB,
+		RBAC:      cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}
@@ -2054,7 +2118,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.GitUnit, err = unit.NewService(unit.ServiceConfig{
-		Unit: cfg.Service.GitUnit,
+		Unit:   cfg.Service.GitUnit,
+		Remote: cfg.Service.GitRemote,
 	}); err != nil {
 		return nil, err
 	}

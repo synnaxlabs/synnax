@@ -191,6 +191,30 @@ var _ = Describe("Provision", func() {
 			[]access.Action{access.ActionRetrieve},
 		),
 		Entry(
+			"Owner retention rules",
+			"Owner",
+			resource.TypeRetentionRule,
+			access.AllActions,
+		),
+		Entry(
+			"Engineer retention rules",
+			"Engineer Edit Access",
+			resource.TypeRetentionRule,
+			access.AllActions,
+		),
+		Entry(
+			"Operator retention rules",
+			"Operator View Access",
+			resource.TypeRetentionRule,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Viewer retention rules",
+			"Viewer",
+			resource.TypeRetentionRule,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
 			"Driver ICDs",
 			"Driver ICD View Access",
 			resource.TypeICD,

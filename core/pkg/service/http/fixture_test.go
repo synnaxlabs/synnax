@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -144,6 +145,9 @@ var _ = Describe("Fixture", func() {
 				DB:          fresh,
 				ImEx:        imex.NewService(),
 				Enumeration: enumerations,
+				Scale: MustOpen(
+					scale.OpenService(ctx, scale.ServiceConfig{DB: fresh}),
+				),
 			}))
 			secrets := secrettestutil.OpenService(ctx, fresh)
 			certs := MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{

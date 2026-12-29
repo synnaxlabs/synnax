@@ -77,6 +77,17 @@ var _ = Describe("Core", func() {
 		))
 	})
 
+	It("Should not start when its secrets folder does not exist", func(
+		ctx SpecContext,
+	) {
+		viper.Set(start.FlagMem, true)
+		viper.Set(
+			start.FlagSecretsDir,
+			filepath.Join(GinkgoT().TempDir(), "missing"),
+		)
+		Expect(newCore().Run(ctx)).To(MatchError(os.ErrNotExist))
+	})
+
 	It("Should not be created with an invalid configuration", func() {
 		Expect(start.New()).Error().To(MatchError(validate.ErrValidation))
 	})
@@ -336,6 +347,10 @@ var _ = Describe("Core", func() {
 				Should(And(
 					HaveField("Phase", installation.PhaseRunning),
 					HaveField("DiskFull", BeTrue()),
+					HaveField("Disk", HaveValue(And(
+						HaveField("Total", BeNumerically(">", 0)),
+						HaveField("Reserve", 100*telem.Terabyte),
+					))),
 				))
 			core.Stop()
 			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))

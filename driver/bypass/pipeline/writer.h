@@ -182,11 +182,9 @@ public:
 
     /// @brief publishes fr to the bus and moves it into the queue for the Core.
     /// @returns the Core error that stopped delivery, if any.
-    [[nodiscard]] x::errors::Error write_and_clear(x::telem::Frame &fr) override {
+    [[nodiscard]] x::errors::Error write_and_swap(x::telem::Frame &fr) override {
         auto routed = this->route(fr);
-        if (auto err = this->forwarder->write(fr, std::move(routed))) return err;
-        fr.clear();
-        return x::errors::NIL;
+        return this->forwarder->write(fr, std::move(routed));
     }
 
     /// @brief the bus already has the frame, so it goes to the Core only.

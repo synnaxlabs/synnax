@@ -47,6 +47,12 @@ import {
   selectedIn,
 } from "@/platform/icd/testutil";
 import {
+  createScale,
+  expectRawChannel,
+  pickScale,
+  saveRawReading,
+} from "@/platform/scale/testutil";
+import {
   clickDeploy,
   clickFailedDeploy,
   deployAndAwaitTask,
@@ -475,6 +481,28 @@ const STATE_TOPIC = {
         },
       ],
       count: 3,
+    },
+  ],
+  retained: true,
+};
+
+/** A browsed topic with one float temperature. */
+const TEMPERATURE_TOPIC = {
+  topic: TOPIC,
+  payload: '{"temperature": 1}',
+  shapes: [
+    {
+      fields: [
+        {
+          pointer: "/temperature",
+          type: "number",
+          kind: "float",
+          sample: "1",
+          enumLabels: [],
+          optional: false,
+        },
+      ],
+      count: 1,
     },
   ],
   retained: true,
@@ -2634,27 +2662,7 @@ describe("MQTT read form", () => {
     const { dev } = await renderRead();
     const scanner = await openScanner(client, dev.rack);
     const dialog = await openAddData();
-    const scanned = {
-      topic: TOPIC,
-      payload: '{"temperature": 1}',
-      shapes: [
-        {
-          fields: [
-            {
-              pointer: "/temperature",
-              type: "number",
-              kind: "float",
-              sample: "1",
-              enumLabels: [],
-              optional: false,
-            },
-          ],
-          count: 1,
-        },
-      ],
-      retained: true,
-    };
-    await scanner.answer({ data: { topics: [scanned], truncated: false } });
+    await scanner.answer({ data: { topics: [TEMPERATURE_TOPIC], truncated: false } });
     expect(treatment(await dialog.findByText("plant"))).toBe("prose");
   });
 
@@ -3581,23 +3589,35 @@ describe("MQTT read form", () => {
   });
 
   describe("duplicate", () => {
-    /** Creates a topic that reads temperature into a channel, and not pressure. */
+    /** What a copy of a field that saves its raw readings writes before a deploy. */
+    const UNBOUND = { channel: 0, raw: { channel: 0 } };
+
+    /**
+     * Creates a topic that reads temperature, with its raw readings, into channels, and
+     * not pressure. bound is the binding of temperature.
+     */
     const createBoundEntry = async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("temperature"),
-        dataType: DataType.FLOAT64,
-        virtual: true,
-      });
+      const name = uniqueName("temperature");
+      const [ch, raw] = await client.channels.create(
+        [name, `${name}_raw`].map((n) => ({
+          name: n,
+          dataType: DataType.FLOAT64,
+          virtual: true,
+        })),
+      );
       const temperature = createField("temperature", "float");
       const entry = await createEntry({
         fields: [temperature, createField("pressure", "float")],
         bound: { [temperature.key]: ch.key },
       });
-      return { ch, temperature, entry };
+      const [message] = entry.messages;
+      const bound = { ...message.bindings[0], raw: { channel: raw.key } };
+      message.bindings = [bound];
+      return { temperature, entry, bound };
     };
 
     it("should copy a field after it and read the copy into a new channel", async () => {
-      const { ch, temperature, entry } = await createBoundEntry();
+      const { temperature, entry, bound } = await createBoundEntry();
       const { draft, dev } = await renderRead({ entries: [entry] });
       fireEvent.contextMenu(
         await screen.findByRole("treeitem", { name: /^temperature/ }),
@@ -3616,8 +3636,8 @@ describe("MQTT read form", () => {
       expect(copy.key).not.toBe(temperature.key);
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: temperature.key, channel: ch.key },
-          { field: copy.key, channel: 0 },
+          bound,
+          { field: copy.key, ...UNBOUND },
         ]),
       );
       await screen.findByRole("treeitem", { name: /^temperature_2/, selected: true });
@@ -3625,7 +3645,7 @@ describe("MQTT read form", () => {
     });
 
     it("should copy a field once for each topic that reads its message", async () => {
-      const { ch, temperature, entry } = await createBoundEntry();
+      const { temperature, entry, bound } = await createBoundEntry();
       const kiln = mqtt.plainReadEntryZ.parse({
         ...entry,
         key: uuid.create(),
@@ -3662,10 +3682,7 @@ describe("MQTT read form", () => {
             (e) => plainOf(e).messages[0].bindings,
           ),
         ).toEqual([
-          [
-            { field: temperature.key, channel: ch.key },
-            { field: copy.key, channel: 0 },
-          ],
+          [bound, { field: copy.key, ...UNBOUND }],
           [
             { field: temperature.key, channel: 0 },
             { field: copy.key, channel: 0 },
@@ -3675,7 +3692,7 @@ describe("MQTT read form", () => {
     });
 
     it("should read the copy only in the topic of the chosen field", async () => {
-      const { ch, temperature, entry } = await createBoundEntry();
+      const { temperature, entry, bound } = await createBoundEntry();
       const kiln = mqtt.plainReadEntryZ.parse({
         ...entry,
         key: uuid.create(),
@@ -3704,10 +3721,7 @@ describe("MQTT read form", () => {
             (e) => plainOf(e).messages[0].bindings,
           ),
         ).toEqual([
-          [
-            { field: temperature.key, channel: ch.key },
-            { field: copy.key, channel: 0 },
-          ],
+          [bound, { field: copy.key, ...UNBOUND }],
           [{ field: temperature.key, channel: 0 }],
         ]),
       );
@@ -3732,7 +3746,7 @@ describe("MQTT read form", () => {
         messages: [
           {
             ...original.messages[0],
-            bindings: [{ field: temperature.key, channel: 0 }],
+            bindings: [{ field: temperature.key, ...UNBOUND }],
           },
         ],
       });
@@ -5494,7 +5508,7 @@ describe("MQTT read form", () => {
     });
   });
 
-  it("should say the numbered name that a typed tag channel name saves as", async () => {
+  it("should say the numbered names that a typed tag channel name saves as", async () => {
     const typed = uniqueName("flow");
     const { dev } = await renderRead({
       entries: [createTagEntry("flow")],
@@ -5511,6 +5525,8 @@ describe("MQTT read form", () => {
     const input = await screen.findByPlaceholderText(`${dev.name}_plant_line1_flow`);
     fireEvent.change(input, { target: { value: typed } });
     await screen.findByText(`Saves as ${typed}_2`);
+    await saveRawReading();
+    await screen.findByText(`${typed}_2_raw`);
   });
 
   it("should say the numbered name that a name typed in an earlier tag saves as", async () => {
@@ -5728,27 +5744,9 @@ describe("MQTT read form", () => {
       const { dev } = await renderRead();
       const scanner = await openScanner(client, dev.rack);
       const dialog = await openAddData();
-      const topic = {
-        topic: TOPIC,
-        payload: '{"temperature": 1}',
-        shapes: [
-          {
-            fields: [
-              {
-                pointer: "/temperature",
-                type: "number",
-                kind: "float",
-                sample: "1",
-                enumLabels: [],
-                optional: false,
-              },
-            ],
-            count: 1,
-          },
-        ],
-        retained: true,
-      };
-      await scanner.answer({ data: { topics: [topic], truncated: false } });
+      await scanner.answer({
+        data: { topics: [TEMPERATURE_TOPIC], truncated: false },
+      });
       const temperature = await dialog.findByRole("checkbox", {
         name: "Record temperature",
       });
@@ -6473,6 +6471,36 @@ describe("MQTT read form", () => {
       expect(bound).not.toBe(0);
       expect(bound).not.toBe(ch.key);
       expect(sparkplugOf(created.config.entries[0]).channel).toBe(ch.key);
+    });
+
+    it("should create a channel that keeps the fraction of a tag it scales", async () => {
+      const s = await createScale(client);
+      const { container, draft } = await renderRead({
+        entries: [createTagEntry("raw", { dataType: "int32" })],
+      });
+      fireEvent.click(await screen.findByRole("treeitem", { name: /raw/ }));
+      await pickScale(s.name);
+      expect(await screen.findByText("float64")).toBeTruthy();
+      const created = await deploy(container, draft.key);
+      const tag = sparkplugOf(created.config.entries[0]);
+      expect(tag.scale).toBe(s.key);
+      const { dataType } = await client.channels.retrieve(tag.channel);
+      expect(dataType.toString()).toBe("float64");
+    });
+
+    it("should save the raw readings of a tag and of a field beside their values", async () => {
+      const temperature = createField("temperature", "float");
+      const { container, draft } = await renderRead({
+        entries: [createTagEntry("flow"), await createEntry({ fields: [temperature] })],
+      });
+      fireEvent.click(await screen.findByRole("treeitem", { name: /flow/ }));
+      await saveRawReading();
+      fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
+      await saveRawReading();
+      const { config } = await deploy(container, draft.key);
+      const [tag, entry] = config.entries;
+      await expectRawChannel(client, sparkplugOf(tag));
+      await expectRawChannel(client, plainOf(entry).messages[0].bindings[0]);
     });
 
     it("should create a data channel for each tag", async () => {

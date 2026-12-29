@@ -24,9 +24,13 @@ export interface TreeItemContentProps extends Omit<Tree.ContentProps, "icon"> {
   /** The logo of the device's integration. */
   logo: ReactElement;
   deviceStatus?: Status.IndicatorProps["status"];
+  /** Whether nothing checks the device, so its status holds in an outage. */
+  connectionless?: boolean;
   /** Where the device sits. Hidden when empty. */
   location: string;
   locationFormat?: Location.Format;
+  /** Shows before the location while the device is open, such as {@link FreePorts}. */
+  ports?: ReactElement;
   /** Whether a rename can edit the name in the row. */
   renamable?: boolean;
 }
@@ -37,12 +41,15 @@ export const TreeItemContent = ({
   className,
   logo,
   deviceStatus,
+  connectionless,
   location,
   locationFormat,
+  ports,
   renamable = false,
   ...rest
 }: TreeItemContentProps): ReactElement => {
   const highlight = Tree.useHighlight();
+  const { nodes } = PTree.useContext("Device.TreeItemContent");
   return (
     <PTree.Item className={CSS.cls(className, CSS.B("device-tree-item"))} {...rest}>
       <Flex.Box x grow align="center" className={CSS.B("name-location")}>
@@ -58,6 +65,7 @@ export const TreeItemContent = ({
           highlight={highlight}
         />
         <Tree.MatchGroup id={resource.id} />
+        {nodes[rest.index].expanded && ports}
         {location !== "" && (
           <Location.Location
             value={location}
@@ -66,7 +74,7 @@ export const TreeItemContent = ({
           />
         )}
       </Flex.Box>
-      <Status.Indicator status={deviceStatus} />
+      <Status.Indicator status={deviceStatus} connectionless={connectionless} />
     </PTree.Item>
   );
 };

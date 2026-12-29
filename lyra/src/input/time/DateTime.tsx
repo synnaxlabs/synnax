@@ -12,7 +12,7 @@ import "@/input/time/Time.css";
 import {
   type StringTimeRange,
   type StringTimeStamp,
-  TimeSpan as XTimeSpan,
+  TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
@@ -65,7 +65,7 @@ export interface DateTimeProps
    * more makes the input pick whole days. Each value is then midnight UTC of its day,
    * so it names the same day in every time zone.
    */
-  resolution?: XTimeSpan;
+  resolution?: TimeSpan;
   /**
    * Renders a value equal to this as an empty input and commits it when the field is
    * cleared.
@@ -142,7 +142,7 @@ export const DateTime = ({
 }: DateTimeProps): ReactElement => {
   const isEmpty = value == null || (emptyValue != null && value === emptyValue);
   const wholeDays =
-    resolution != null && resolution.valueOf() >= XTimeSpan.DAY.valueOf();
+    resolution != null && resolution.valueOf() >= TimeSpan.DAY.valueOf();
   // The editor works in local time, so a whole day is local midnight inside it.
   const read = (v: StringTimeStamp): TimeStamp =>
     wholeDays ? TelemText.fromUTCDay(v) : new TimeStamp(v);

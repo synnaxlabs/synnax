@@ -35,7 +35,19 @@ const merge = (base: unknown, source: unknown): unknown => {
 export const override = <T>(base: T, ...overrides: Array<Partial<T>>): T =>
   overrides.reduce<T>((merged, source) => merge(merged, source) as T, base);
 
+// Schemas that wrap one inner schema, whose fields merge as the inner schema's do.
+const WRAPPERS = new Set(["optional", "nullable", "default", "prefault", "readonly"]);
+
 const mergeValidFields = (base: any, override: any, schema: any): any => {
+  if (WRAPPERS.has(schema.def?.type))
+    return mergeValidFields(base, override, schema.def.innerType);
+  // The pipe of zod.nullToUndefined keeps the shape of its input. Other transforms can
+  // change it.
+  if (
+    schema.def?.type === "pipe" &&
+    schema.def.out.def.transform === narrow.nullToUndefined
+  )
+    return mergeValidFields(base, override, schema.def.in);
   if (schema.def?.type === "union")
     return schema.def.options.reduce(
       (merged: any, option: any) => mergeValidFields(merged, override, option),

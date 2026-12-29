@@ -15,7 +15,7 @@ describe("curveZ", () => {
   it("should reject a map curve with an empty range of readings", () => {
     const result = curve.curveZ.safeParse({
       type: "map",
-      preScaled: { lower: 1, upper: 1 },
+      raw: { lower: 1, upper: 1 },
       scaled: { lower: 0, upper: 1 },
     });
     expect(result.success).toBe(false);
@@ -24,8 +24,8 @@ describe("curveZ", () => {
     const result = curve.curveZ.safeParse({
       type: "table",
       breakpoints: [
-        { preScaled: 1, scaled: 0 },
-        { preScaled: 1, scaled: 1 },
+        { raw: 1, scaled: 0 },
+        { raw: 1, scaled: 1 },
       ],
     });
     expect(result.success).toBe(false);
@@ -38,7 +38,7 @@ describe("curveZ", () => {
   it("should accept a map curve with an inverted range of values", () => {
     const result = curve.curveZ.safeParse({
       type: "map",
-      preScaled: { lower: 0, upper: 1 },
+      raw: { lower: 0, upper: 1 },
       scaled: { lower: 1, upper: 0 },
     });
     expect(result.success).toBe(true);

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { scale } from "@synnaxlabs/client";
+import { NotFoundError, scale } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id, TimeStamp } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -23,15 +23,15 @@ const remote = createTestClient();
 
 const PRESSURE: scale.New["curve"] = {
   type: "map",
-  preScaled: { lower: 0.5, upper: 4.5 },
+  raw: { lower: 0.5, upper: 4.5 },
   scaled: { lower: 0, upper: 500 },
 };
 
 const createScale = async (extra: Partial<scale.New> = {}): Promise<scale.Scale> =>
   await remote.scales.create({
     name: `scale-${id.create()}`,
-    inputUnit: "V",
-    outputUnit: "psi",
+    rawUnit: "V",
+    scaledUnit: "psi",
     curve: PRESSURE,
     ...extra,
   });
@@ -130,13 +130,27 @@ describe("queries", () => {
       });
       expect(result.current.variant).toEqual("success");
       const stored = await createTestClient().scales.retrieve(name);
-      expect(stored.inputUnit).toBe("V");
+      expect(stored.rawUnit).toBe("V");
       // A draft leaves each reading as it is.
       expect(stored.curve).toEqual({
         type: "map",
-        preScaled: { lower: 0, upper: 10 },
+        raw: { lower: 0, upper: 10 },
         scaled: { lower: 0, upper: 10 },
       });
+    });
+
+    it("should number a name that another scale has", async () => {
+      const { name } = await createScale();
+      const { result } = renderHook(Scale.useCreate, { wrapper });
+      await act(async () => {
+        await result.current.updateAsync(
+          Scale.createDraft(name, "V", { lower: 0, upper: 10 }),
+        );
+      });
+      expect(result.current.variant).toEqual("success");
+      expect((await createTestClient().scales.retrieve(`${name} (1)`)).rawUnit).toBe(
+        "V",
+      );
     });
   });
 
@@ -173,7 +187,9 @@ describe("queries", () => {
         await result.current.updateAsync(created.key);
       });
       expect(result.current.variant).toEqual("success");
-      await expect(createTestClient().scales.retrieve(created.key)).rejects.toThrow();
+      await expect(createTestClient().scales.retrieve(created.key)).rejects.toThrow(
+        NotFoundError,
+      );
     });
   });
 

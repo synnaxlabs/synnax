@@ -319,6 +319,7 @@ var _ = Describe("Replace of a version 0 segment", func() {
 			Expect(next.Replay(10, entry)).To(Succeed())
 			segs, kills := live()
 			Expect(segs).To(copied(9))
+			Expect(next.Channel(6).Size()).To(Equal(telem.Size(12)))
 			Expect(kills).To(ContainElement(HaveField("Segment", uint64(3))))
 			Expect(after.takeDead(next)).To(HaveExactElements(SatisfyAll(
 				HaveField("Segment", uint64(3)),

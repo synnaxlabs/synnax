@@ -567,7 +567,7 @@ describe("caCert", () => {
       retry: { maxRetries: 0 },
       onInternalError: () => {},
     });
-    await expect(client.connect()).rejects.toThrow();
+    await expect(client.connect()).rejects.toThrow(UntrustedCertificate);
     const err = await client.channels.retrieve(["ch"]).catch((e: unknown) => e);
     expect(DisconnectedError.matches(err)).toBe(true);
     expect(err).toHaveProperty("cause", expect.any(UntrustedCertificate));
@@ -782,7 +782,7 @@ describe("connect", () => {
 
   it("should reject against an unreachable cluster after the retry budget", async () => {
     const client = createTestClient({ port: 9999, retry: FAST_RETRY });
-    await expect(client.connect()).rejects.toThrow();
+    await expect(client.connect()).rejects.toSatisfy(Unreachable.matches);
     await client.close();
   });
 
