@@ -36,12 +36,12 @@ type Iterator struct {
 }
 
 // New starts stream and returns an Iterator over it, which the caller must close. The
-// Iterator stops when ctx ends, so ctx must outlive every use of it.
+// Iterator stops when ctx ends, so ctx must outlive every use of it. A panic of stream
+// stops the Iterator with an error.
 func New(
 	ctx context.Context,
 	ins alamos.Instrumentation,
 	stream StreamIterator,
-	opts ...confluence.Option,
 ) *Iterator {
 	sCtx, cancel := signal.WithCancel(ctx, signal.WithInstrumentation(ins))
 	req := confluence.NewStream[Request]()
@@ -49,11 +49,12 @@ func New(
 	res := confluence.NewStream[Response](1)
 	stream.InFrom(req)
 	stream.OutTo(res)
-	stream.Flow(sCtx, append(
-		opts,
+	stream.Flow(
+		sCtx,
 		confluence.CloseOutputInletsOnExit(),
 		confluence.CancelOnFail(),
-	)...)
+		confluence.RecoverWithErrOnPanic(),
+	)
 	return &Iterator{pipeline: Pipeline{
 		Requests:  req,
 		Responses: res,

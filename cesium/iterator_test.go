@@ -2005,7 +2005,7 @@ var _ = Describe("Iterator Behavior", func() {
 						To(Equal(channels[0]))
 					Expect(emitted).To(Equal(1))
 					faulty.SetOptions()
-					Expect(i.Close()).To(Succeed())
+					Expect(i.Close()).To(MatchError(ErrFault))
 				},
 					Entry("an index and its data channel", []int{0, 1}),
 					Entry("a data channel alone", []int{1}),

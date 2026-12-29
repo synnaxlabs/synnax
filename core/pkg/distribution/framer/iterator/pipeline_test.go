@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
@@ -237,5 +238,40 @@ var _ = Describe("Pipeline", func() {
 			Expect(p.Exec(iterator.Request{}, &value).Error).To(MatchError(errRead))
 			Expect(p.Close()).To(MatchError(errRead))
 		})
+	})
+})
+
+var _ = Describe("New", func() {
+	// open returns an Iterator over a stream that answers each request with f.
+	open := func(
+		ctx context.Context,
+		f func() iterator.Response,
+	) *iterator.Iterator {
+		stream := &confluence.LinearTransform[iterator.Request, iterator.Response]{}
+		stream.Transform = func(
+			context.Context,
+			iterator.Request,
+		) (iterator.Response, bool, error) {
+			return f(), true, nil
+		}
+		return iterator.New(ctx, alamos.Instrumentation{}, stream)
+	}
+
+	It("Should run commands on the stream until Close", func(ctx SpecContext) {
+		iter := open(ctx, func() iterator.Response {
+			return iterator.Response{Variant: iterator.ResponseVariantAck, Ack: true}
+		})
+		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Close()).To(Succeed())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		Expect(iter.Error()).To(MatchError(iterator.ErrClosed))
+	})
+
+	It("Should turn a panic of the stream into its error", func(ctx SpecContext) {
+		iter := open(ctx, func() iterator.Response { panic("the read broke") })
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		Expect(iter.Error()).To(MatchError(ContainSubstring("the read broke")))
+		Expect(iter.Close()).To(MatchError(ContainSubstring("the read broke")))
 	})
 })

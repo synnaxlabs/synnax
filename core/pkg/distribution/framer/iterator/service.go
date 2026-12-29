@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
@@ -141,12 +140,7 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return New(
-		ctx,
-		s.cfg.Instrumentation,
-		stream,
-		confluence.RecoverWithErrOnPanic(),
-	), nil
+	return New(ctx, s.cfg.Instrumentation, stream), nil
 }
 
 // ClockGroups returns keys in groups whose samples in tr are on the same clocks, or in

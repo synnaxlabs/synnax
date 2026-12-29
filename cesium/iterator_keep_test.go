@@ -20,6 +20,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -192,6 +193,18 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 				Expect(takes()).To(Equal(3))
 			},
 		)
+
+		It("Should read on after a chunked read whose caller failed", func(
+			ctx SpecContext,
+		) {
+			next(ctx, 10, 11)
+			errCaller := errors.New("the caller failed")
+			Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
+				return errCaller
+			})).Error().To(MatchError(errCaller))
+			Expect(iter.Error()).To(Succeed())
+			next(ctx, 30, 31)
+		})
 
 		It("Should fail the call after a delete of the channel of the read",
 			func(ctx SpecContext) {

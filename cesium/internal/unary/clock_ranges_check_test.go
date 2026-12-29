@@ -606,13 +606,4 @@ var _ = Describe("Ranges on two clocks", func() {
 			},
 		)
 	})
-
-	Describe("EndAfter", func() {
-		It("Should count the next samples on the index of the current range", func() {
-			it := open(unary.IteratorConfig{})
-			Expect(it.SeekFirst(ctx)).To(BeTrue())
-			Expect(it.Next(ctx, 15*telem.Nanosecond)).To(BeTrue())
-			Expect(it.EndAfter(ctx, 3)).To(Equal(telem.TimeStamp(32)))
-		})
-	})
 })

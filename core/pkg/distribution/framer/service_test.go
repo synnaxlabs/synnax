@@ -17,10 +17,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -441,6 +443,25 @@ var _ = Describe("Service", func() {
 				},
 			)
 		})
+	})
+})
+
+var _ = Describe("NewIterator", func() {
+	It("Should run the commands of the Iterator on the stream", func(ctx SpecContext) {
+		stream := &confluence.LinearTransform[iterator.Request, iterator.Response]{}
+		stream.Transform = func(
+			_ context.Context,
+			req iterator.Request,
+		) (iterator.Response, bool, error) {
+			return iterator.Response{
+				Variant: iterator.ResponseVariantAck,
+				Ack:     req.Command == iterator.CommandSeekFirst,
+			}, true, nil
+		}
+		iter := framer.NewIterator(ctx, alamos.Instrumentation{}, stream)
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.SeekLast()).To(BeFalse())
+		Expect(iter.Close()).To(Succeed())
 	})
 })
 

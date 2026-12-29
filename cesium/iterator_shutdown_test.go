@@ -91,8 +91,13 @@ var _ = Describe("Pointer log read shutdown", func() {
 				Expect(read(ctx, 4*telem.Second, emit)).Error().To(MatchError(wantErr))
 			}
 			Expect(values).To(Equal([]int64{101, 202, 303, 404}[:size]))
-			Expect(it.Error()).To(Succeed())
-			Expect(it.Close()).To(Succeed())
+			if wantErr != nil && emitErr == nil {
+				Expect(it.Error()).To(MatchError(wantErr))
+				Expect(it.Close()).To(MatchError(wantErr))
+			} else {
+				Expect(it.Error()).To(Succeed())
+				Expect(it.Close()).To(Succeed())
+			}
 		},
 		Entry("before another chunk", false, int64(2), nil, cesium.ErrDBClosed),
 		Entry("before another reverse chunk", true, int64(2), nil, cesium.ErrDBClosed),
@@ -325,9 +330,6 @@ func TestShutdownRefusesReads(t *testing.T) {
 					g.Expect(ok).To(BeFalse())
 					g.Expect(err).To(MatchError(cesium.ErrDBClosed))
 					g.Expect(emits).To(BeZero())
-					g.Expect(it.Error()).To(Succeed())
-					g.Expect(it.Close()).To(Succeed())
-					return
 				}
 				g.Expect(it.Error()).To(MatchError(cesium.ErrDBClosed))
 				if op == "SetBounds" {
