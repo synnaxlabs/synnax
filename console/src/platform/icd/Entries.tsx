@@ -18,18 +18,11 @@ import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD, Synnax } from "@synnaxlabs/pluto";
 import { deep, payload } from "@synnaxlabs/x";
-import {
-  type PropsWithChildren,
-  type ReactElement,
-  type RefObject,
-  useRef,
-  useState,
-} from "react";
+import { type ReactElement, type RefObject, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { MessageLabel } from "@/platform/icd/Bindings";
-import { type BoundMessage, messageOf } from "@/platform/icd/configure";
 import {
   AddField,
   FieldDetails,
@@ -38,7 +31,6 @@ import {
   MessageSections,
   type MessageSectionsProps,
 } from "@/platform/icd/Details";
-import { planEntries } from "@/platform/icd/entryChannels";
 import {
   type FormatForm,
   messagesOf,
@@ -49,8 +41,7 @@ import {
 } from "@/platform/icd/Formats";
 import { MessageFormatField } from "@/platform/icd/MessageFormatField";
 import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
-import { type PlannedRead, Plans } from "@/platform/icd/Plans";
-import { type Field, type Messages, readFields, scalesOf } from "@/platform/icd/read";
+import { messageOf, type Messages, scalesOf } from "@/platform/icd/read";
 import { Requests } from "@/platform/icd/Requests";
 import {
   addHomeMessages,
@@ -58,7 +49,6 @@ import {
   numberedName,
   sourcePrefix,
 } from "@/platform/icd/sources";
-import { Stored } from "@/platform/icd/stored";
 import { initialExpanded } from "@/platform/icd/tree/nodes";
 import { use } from "@/platform/icd/tree/use";
 import { Task } from "@/platform/task";
@@ -425,48 +415,6 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
   );
 };
 
-interface EntryPlansProps extends PropsWithChildren {
-  prefix: string;
-  /** The channels that the device stores for each message. */
-  stored: Task.StoredChannels["read"];
-}
-
-/**
- * Plans the channels of every message that an enabled entry reads, together and as
- * deploying plans them, for the tree and the panes.
- */
-const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement => {
-  const entries = Form.useFieldValue(ENTRIES);
-  const messages = useMessages();
-  const bound = entries
-    .filter(({ disabled }) => !disabled)
-    .flatMap((source) =>
-      source.messages.flatMap((read, r): BoundMessage<bus.ReadEntry>[] => {
-        const message = messageOf(messages, source, r);
-        if (message == null) return [];
-        const fields = readFields<Field>(message.payload.fields, read);
-        return [{ source, read: r, message, fields }];
-      }),
-    );
-  const sources = bound.map(({ source, read, message }) => ({
-    key: source.key,
-    position: read,
-    read: source.messages[read],
-    message,
-    prefix: sourcePrefix(prefix, entries, source.key),
-    props: stored[Stored.key(source.key, source.messages[read].message)],
-  }));
-  const plans = Task.useChannelPlans(sources, (planner) =>
-    planEntries(planner, prefix, entries, bound, stored),
-  );
-  const reads = bound.map(({ source, read }, i): PlannedRead => ({
-    path: entryPath(source.key),
-    read,
-    plan: plans[i],
-  }));
-  return <Plans plans={reads}>{children}</Plans>;
-};
-
 /**
  * The entries of a task that reads ICD messages from a port, a socket, or a CAN bus, at
  * `config.entries` of its form. Each entry reads messages of one ICD. It can send the
@@ -480,9 +428,7 @@ export const Entries = ({ device }: EntriesProps): ReactElement => {
   const prefix = channel.escapeInvalidName(device.name);
   return (
     <WithFormats icdKeys={entries.map((e) => e.icd)}>
-      <EntryPlans prefix={prefix} stored={device.read}>
-        <Panes device={device} prefix={prefix} />
-      </EntryPlans>
+      <Panes device={device} prefix={prefix} />
     </WithFormats>
   );
 };

@@ -68,7 +68,13 @@ export const ChannelNameField = ({
   key === 0 ? (
     <Unbound {...rest} label={label} defaultName={defaultName} skipped={skipped} />
   ) : (
-    <Bound {...rest} label={label} channel={key} defaultName={defaultName} skipped={skipped} />
+    <Bound
+      {...rest}
+      label={label}
+      channel={key}
+      defaultName={defaultName}
+      skipped={skipped}
+    />
   );
 
 interface StoredProps extends Omit<
@@ -139,11 +145,7 @@ const Named = ({
   startContent,
   helpText,
 }: NamedProps) => (
-  <Input.Item
-    label={label}
-    padHelpText={false}
-    {...(helpText != null && { helpText })}
-  >
+  <Input.Item label={label} padHelpText={false} {...(helpText != null && { helpText })}>
     <Input.Text
       value={name}
       onChange={onNameChange}

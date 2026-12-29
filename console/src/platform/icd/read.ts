@@ -34,6 +34,16 @@ export const mostRead = (sources: Pick<ReadSource, "icd">[]): icd.Key | undefine
 /** The messages of each ICD, by ICD key. */
 export type Messages = Map<icd.Key, icd.Message[]>;
 
+/** @returns a message that the source reads, from the source's own ICD. */
+export const messageOf = (
+  messages: Messages,
+  source: ReadSource,
+  read: number,
+): icd.Message | undefined =>
+  messages
+    .get(source.icd)
+    ?.find(({ key }) => key === source.messages.at(read)?.message);
+
 /** A field of a message of any format. */
 export type Field = icd.JSONField | icd.TextField | icd.BinaryField;
 
