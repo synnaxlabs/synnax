@@ -79,6 +79,8 @@ mask := data > 2.0 // [false, false, true] (series bool)
   a compile error (`E2012`), such as `[1, 2] + [1]` or `[] + [1]`. Any other mismatch,
   such as one with the length of a variable, a slice, or a call, is a runtime error
 - Comparisons return `series bool` elementwise
+- A `series str` has `+`, `==`, and `!=`, with a series or a `str` on either side. It
+  has no other operators
 - `and` and `or` apply elementwise to `series bool` operands. A `bool` operand on either
   side applies to each element. When any operand is a series, every operand runs: there
   is no short-circuit

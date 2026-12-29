@@ -9,7 +9,7 @@
 
 export { useFocus, useFocused, useIsFaded } from "@/vis/problem/focus";
 export { Provider, type ProviderProps, useCauses } from "@/vis/problem/Provider";
-export { ICONS, Reason, type ReasonProps } from "@/vis/problem/Reason";
+export { ICONS, Reason, type ReasonProps, toneOf } from "@/vis/problem/Reason";
 export {
   isShown,
   type Lost,
