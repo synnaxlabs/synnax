@@ -182,7 +182,7 @@ const VariantCell = memo(
             box={b}
             borderRadius={borderRadius}
             fill={fill}
-            place={align ?? Cell.defaultPlace(config)}
+            align={align}
             bottomInset={bottomInset}
             onChange={handleChange}
             {...config}

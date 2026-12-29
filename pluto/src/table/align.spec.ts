@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { table } from "@synnaxlabs/client";
+import { type channel, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { id, location } from "@synnaxlabs/x";
+import { DataType, id, location } from "@synnaxlabs/x";
 import { act, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -22,12 +22,12 @@ const TOP_RIGHT: location.XY = { x: "right", y: "top" };
 
 describe("useAlign", () => {
   // A row with a text, a number, a number beside its sparkline, and a button.
-  const setup = async (cellKeys: string[]) => {
+  const setup = async (cellKeys: string[], channel: channel.Key = 0) => {
     const project = await client.projects.create({ name: `align ${id.create()}` });
     const configs = {
       text: { variant: "text" },
       number: { variant: "readout" },
-      spark: { variant: "readout", sparkline: { visible: true } },
+      spark: { variant: "readout", channel, sparkline: { visible: true } },
       button: { variant: "button" },
     };
     const { key } = await client.tables.create({
@@ -69,6 +69,16 @@ describe("useAlign", () => {
     const { places, stored } = await setup(["text", "number", "spark"]);
     expect(places()).toEqual([location.CENTER, location.CENTER, location.CENTER_LEFT]);
     expect(stored()).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it("should give the center for text, which hides its sparkline", async () => {
+    const { key: channel } = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.STRING,
+      virtual: true,
+    });
+    const { places } = await setup(["spark"], channel);
+    await waitFor(() => expect(places()).toEqual([location.CENTER]));
   });
 
   it("should keep the place of each cell on the other axis", async () => {

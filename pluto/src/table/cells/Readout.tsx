@@ -21,7 +21,7 @@ import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Content } from "@/table/cells/Cell";
 import type { VariantProps } from "@/table/cells/Cells";
-import { FLEX, middleOf, SIDE } from "@/table/cells/place";
+import { defaultPlace, FLEX, middleOf, SIDE } from "@/table/cells/place";
 import { Problems, type ProblemsProps } from "@/table/cells/Problems";
 import { telem } from "@/telem/aether";
 import { BandStrip } from "@/vis/bandStrip";
@@ -34,8 +34,10 @@ import { Value } from "@/vis/value";
 
 interface KindProps
   extends
-    VariantProps<table.ReadoutCellConfig>,
+    Omit<VariantProps<table.ReadoutCellConfig>, "align">,
     Omit<BaseReadout.UseKindReturn, "kind"> {
+  /** Where the reading goes. */
+  place: location.XY;
   /** Whether the cell fades while a person looks at others. */
   faded: boolean;
 }
@@ -403,9 +405,13 @@ const KINDS: Record<BaseReadout.Kind, FC<KindProps>> = {
 };
 
 /** Readout is a cell that shows the latest sample of any channel. */
-export const Readout = (props: VariantProps<table.ReadoutCellConfig>): ReactElement => {
+export const Readout = ({
+  align,
+  ...props
+}: VariantProps<table.ReadoutCellConfig>): ReactElement => {
   const { kind, ...loaded } = BaseReadout.useKind(props);
   const faded = Problem.useIsFaded(props.cellKey);
   const Kind = KINDS[kind];
-  return <Kind {...props} {...loaded} faded={faded} />;
+  const place = align ?? defaultPlace(props, kind === "text");
+  return <Kind {...props} {...loaded} place={place} faded={faded} />;
 };

@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { channel } from "@synnaxlabs/client";
 import type { location } from "@synnaxlabs/x";
 
+import { Channel } from "@/channel";
 import { Cell } from "@/table/cells";
 import { setCellAlign } from "@/table/format";
 import {
@@ -29,15 +31,36 @@ export interface UseAlignReturn {
   align: (change: Partial<location.XY>) => void;
 }
 
+// A sparkline moves the default place, but a channel with text hides it.
+const sparklineChannels = (
+  configs: ReadonlyMap<string, Cell.Config>,
+): channel.Key[] => [
+  ...new Set(
+    [...configs.values()].flatMap((config) =>
+      config.variant === "readout" && config.channel !== 0 && config.sparkline.visible
+        ? [config.channel]
+        : [],
+    ),
+  ),
+];
+
 const useAlignBase = ({ key, cellKeys }: CellsParams): UseAlignReturn => {
   const rows = useFormats({ key });
   const configs = useCells({ key, cellKeys });
   const dispatch = useSingleDispatch({ key });
+  const channels = sparklineChannels(configs);
+  const { data } = Channel.useResultMultiple(
+    channels.length === 0 ? null : { where: { key: { in: channels } } },
+  );
+  const texts = new Set(
+    data?.flatMap(({ key, dataType }) => (dataType.isVariable ? [key] : [])),
+  );
   const cells = rows.flatMap(({ key: row, cells }) =>
     cells.flatMap((cell) => {
       const config = configs.get(cell.key);
       if (config == null || !Cell.REGISTRY[config.variant].alignable) return [];
-      return [{ row, cell, place: cell.align ?? Cell.defaultPlace(config) }];
+      const isText = config.variant === "readout" && texts.has(config.channel);
+      return [{ row, cell, place: cell.align ?? Cell.defaultPlace(config, isText) }];
     }),
   );
   return {

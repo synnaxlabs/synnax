@@ -74,7 +74,7 @@ func migrateAlign(a v6.FlexAlignment) *spatial.LocationXY {
 		at.X = spatial.XCenterLocationLeft
 	case v6.FlexAlignmentEnd:
 		at.X = spatial.XCenterLocationRight
-	default:
+	case v6.FlexAlignmentCenter:
 		return nil
 	}
 	return &at

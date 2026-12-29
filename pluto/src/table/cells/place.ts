@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { table } from "@synnaxlabs/client";
 import type { theme } from "@synnaxlabs/lyra/theme";
-import type { location } from "@synnaxlabs/x";
+import { location } from "@synnaxlabs/x";
 
 import { value } from "@/vis/value/aether";
 
@@ -29,6 +30,18 @@ export const FLEX = {
   right: "end",
   bottom: "end",
 } as const;
+
+/**
+ * @returns the place of the content of a cell that has no alignment. A readout that
+ * shows text or a name keeps the settings of its sparkline, but draws none.
+ */
+export const defaultPlace = (config: table.CellConfig, isText: boolean): location.XY =>
+  config.variant === "readout" &&
+  !isText &&
+  config.enumeration == null &&
+  config.sparkline.visible
+    ? location.CENTER_LEFT
+    : location.CENTER;
 
 export interface MiddleOptions extends Pick<value.MiddleOptions, "height"> {
   place: location.XY;

@@ -9,7 +9,7 @@
 
 import { type channel, NotFoundError, table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { deep, location, type record } from "@synnaxlabs/x";
+import { deep, type record } from "@synnaxlabs/x";
 import type { FC } from "react";
 import type { z } from "zod";
 
@@ -219,12 +219,6 @@ export const clearChannelFacts = (config: Config): Config => {
 /** @returns whether a cell has no channel and no text. Its settings do not count. */
 export const isEmpty = (config: Config): boolean =>
   deep.equal(config, clearContent(config));
-
-/** @returns the place of the content of a cell that has no alignment. */
-export const defaultPlace = (config: Config): location.XY =>
-  config.variant === "readout" && config.enumeration == null && config.sparkline.visible
-    ? location.CENTER_LEFT
-    : location.CENTER;
 
 /**
  * @returns the config of a cell after a change to another variant. A field that both

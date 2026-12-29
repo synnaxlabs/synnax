@@ -66,7 +66,7 @@ const renderReadout = (
       <table>
         <tbody>
           <tr>
-            <TestCell config={{ variant: "readout", ...config }} place={place} />
+            <TestCell config={{ variant: "readout", ...config }} align={place} />
           </tr>
         </tbody>
       </table>
