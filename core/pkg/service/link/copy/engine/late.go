@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -192,6 +193,11 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	whole, err := s.write(ctx, part, reads)
 	if errors.Is(err, cesium.ErrWriteConflict) {
 		return true, s.ask(ctx, part)
+	}
+	if errors.Is(err, control.ErrHeld) {
+		// A writer that ended can hold its time until it closed there.
+		s.update(func(st *State) { st.Err = err })
+		return false, nil
 	}
 	if err != nil {
 		return false, err

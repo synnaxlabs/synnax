@@ -473,7 +473,7 @@ var _ = Describe("Writer", func() {
 		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
 		holds(10 * telem.SecondTS)
 		commit(w)
-		Expect(store(13)).To(MatchError(ContainSubstring("holds it")))
+		Expect(store(13)).To(MatchError(control.ErrHeld))
 		Expect(w.Write(ctx, frame(clock, 5, 0, here, 16))).To(Succeed())
 		holds(10 * telem.SecondTS)
 		commit(w)

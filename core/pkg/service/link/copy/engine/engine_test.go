@@ -674,6 +674,21 @@ var _ = Describe("Engine", func() {
 		arrive(ctx, values...)
 	})
 
+	It("Should wait without a new start while a writer there holds the time", func(
+		ctx SpecContext,
+	) {
+		w := openOn(ctx, to, copies, svcframer.WriterModePersistStream)
+		writeTo(w, copies, 9)
+		store(ctx, svcframer.WriterModePersistStream, 10, 11)
+		e, _ := start(ctx)
+		Eventually(func() error { return e.State().Err }).
+			WithTimeout(10 * time.Second).
+			Should(MatchError(control.ErrHeld))
+		Expect(w.Close()).To(Succeed())
+		arrive(ctx, 9, 10, 11)
+		Expect(attempts.Load()).To(BeEquivalentTo(1))
+	})
+
 	It("Should report no failure once the other Core has every sample", func(
 		ctx SpecContext,
 	) {

@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	transport "github.com/synnaxlabs/synnax/pkg/transport/http/framer"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
@@ -73,6 +74,7 @@ func open(ctx context.Context, node testutil.Node) Core {
 			freighter.ErrorProvider(),
 			cesium.ErrorProvider(),
 			storage.ErrorProvider(),
+			control.ErrorProvider(),
 			validate.ErrorProvider(),
 		),
 	}

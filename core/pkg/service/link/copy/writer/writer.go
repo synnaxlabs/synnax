@@ -179,8 +179,10 @@ func newErrorCodec() *errors.Codec {
 	return errors.NewCodec(
 		freighter.ErrorProvider(),
 		query.ErrorProvider(),
-		// An overlap is also a validation error, and must decode as an overlap.
+		// An overlap and a held time are also validation errors, and must decode as
+		// what they are.
 		cesium.ErrorProvider(),
+		control.ErrorProvider(),
 		storage.ErrorProvider(),
 		validate.ErrorProvider(),
 		auth.ErrorProvider(),
