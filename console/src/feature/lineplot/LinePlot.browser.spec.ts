@@ -9,9 +9,9 @@
 
 import { DataType, lineplot } from "@synnaxlabs/client";
 import type { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
-import { box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { bounds, box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
@@ -177,7 +177,7 @@ describe("LinePlot view", () => {
       const { x, y } = box.center(box.construct(mask));
       fireEvent.wheel(mask, { deltaY: -100, clientX: x, clientY: y });
     };
-    return { state, stored: () => stored.slice(1), zoomIn };
+    return { key, store, state, stored: () => stored.slice(1), zoomIn };
   };
 
   it("should store the times of a view that stays", async () => {
@@ -190,6 +190,27 @@ describe("LinePlot view", () => {
     const { stored, zoomIn } = await render({ getPersistedView: () => POSITION });
     zoomIn();
     await waitFor(() => expect(stored()).toEqual([{ renderTrigger: 0, ...POSITION }]));
+  });
+
+  it("should drop the times of a zoom in a pause when the pause ends", async () => {
+    const HOME: pLineplot.PersistedView = {
+      x: { variant: "position", ...bounds.DECIMAL },
+      y,
+    };
+    const { key, store, state, stored, zoomIn } = await render({
+      getPersistedView: (b) => (box.equals(b, box.DECIMAL) ? HOME : TIMES),
+    });
+    act(() => {
+      store.dispatch(Session.LinePlot.setControlHold({ key, hold: true }));
+    });
+    zoomIn();
+    await waitFor(() => expect(stored()).toEqual([{ renderTrigger: 0, ...TIMES }]));
+    act(() => {
+      store.dispatch(Session.LinePlot.setControlHold({ key, hold: false }));
+    });
+    await waitFor(() =>
+      expect(state()?.viewport).toEqual({ renderTrigger: 0, ...HOME }),
+    );
   });
 
   it("should store the view of a break change after that of the zoom before it", async () => {

@@ -478,7 +478,8 @@ const Internal = (): ReactElement => {
 
   const handleViewportChange = useDebouncedCallback(
     ({ box: b, stage, mode }: Viewport.UseEvent) => {
-      if (stage !== "end") return;
+      // A reset that the plot makes, such as at the end of a pause, only starts.
+      if (stage !== "end" && mode !== "zoomReset") return;
       if (mode === "select") dispatch(Session.LinePlot.setSelection({ key, box: b }));
       else
         handleError(async () => {
