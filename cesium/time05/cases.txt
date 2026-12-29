@@ -1,5 +1,19 @@
 [
  {
+  "id": "run-end",
+  "file": "internal/index/domain.go",
+  "old": "\t\treturn max(end, ref+1), true, 0, err\n",
+  "new": "\t\tif broken(\"run-end\") && end <= ref {\n\t\t\treturn 0, true, 0, errors.New(\"the end stands still\")\n\t\t}\n\t\treturn max(end, ref+1), true, 0, err\n",
+  "drop": [
+   "Should end each chunk after a run of equal timestamps Next",
+   "Should end each chunk after a run of equal timestamps Prev"
+  ],
+  "keep": [
+   "Should return each sample once, and the run in one chunk, with Next of numbers, in a fixed span",
+   "Should return each sample once, and the run in one chunk, with Prev of numbers, in a fixed span"
+  ]
+ },
+ {
   "id": "f-close",
   "file": "iterator.go",
   "old": "\tfor _, u := range i.internal {\n\t\terr = errors.Join(err, u.Close())\n\t}\n\ti.view.Free()\n",
