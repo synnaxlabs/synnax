@@ -834,7 +834,7 @@ describe("actions.Controller", () => {
         reducer(
           state,
           acts.flatMap((a) =>
-            a.type === "set"
+            a.type === "child"
               ? keysOf(state, a.key).map((key) => set(key, a.value))
               : [a],
           ),
@@ -843,7 +843,7 @@ describe("actions.Controller", () => {
         const store = setupStore({ reduce: setAll });
         const { docs, controller } = store;
         prime(docs, "k", { a: 1 });
-        await controller.dispatch("k", [set("all", 0)]);
+        await controller.dispatch("k", [{ type: "child", key: "all", value: 0 }]);
         expect(await controller.undo("k")).toBe(true);
         await controller.dispatch("k", [set("b", 2)], { unrecorded: true });
         expect(await controller.redo("k")).toBe(true);
