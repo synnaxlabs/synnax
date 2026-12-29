@@ -28,6 +28,7 @@ export const INTEGRATIONS = [
   "http",
   "kafka",
   "labjack",
+  "link",
   "logix",
   "modbus",
   "mqtt",

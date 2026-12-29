@@ -15,4 +15,4 @@ import "github.com/synnaxlabs/gorp/migrate"
 
 // Migration carries each stored session into the version 4 format with no scope, so it
 // may do what it could before.
-var Migration = migrate.NewEntry("v63_session_scope", autoMigrateSession)
+var Migration = migrate.NewEntry("v64_session_scope", autoMigrateSession)

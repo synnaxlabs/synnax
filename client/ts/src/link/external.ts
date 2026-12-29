@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/link/actions.gen";
+export * from "@/link/backup";
 export * from "@/link/client";
 export { linkCopy as copy } from "@/link/copy";
 export * from "@/link/types.gen";

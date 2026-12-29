@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
@@ -37,12 +38,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-const (
-	// TaskType is the type of a task that copies channels to a linked Core.
-	TaskType = "link_copy"
-	// integration is the name of the integration that runs the tasks of links.
-	integration = "link"
-)
+// TaskType is the type of a task that copies channels to a linked Core.
+const TaskType = "link_copy"
 
 // FactoryConfig is the configuration of a Factory.
 type FactoryConfig struct {
@@ -221,7 +218,7 @@ func (f *Factory) Close() error {
 }
 
 // Name implements driver.Factory.
-func (f *Factory) Name() string { return integration }
+func (f *Factory) Name() string { return string(rack.IntegrationLink) }
 
 // InitialTasks implements driver.Factory.
 func (f *Factory) InitialTasks() []task.Task { return nil }

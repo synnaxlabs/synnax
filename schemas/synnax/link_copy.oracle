@@ -210,11 +210,12 @@ PlannedProject struct {
     there   uuid?        {
         @doc value """
             is the key of the project on the other Core. Absent when the start of the
-            task creates the project.
+            task creates the project, and for the Global tier when no person picked a
+            project for it.
         """
     }
     name    string       {
-        @doc value "is the name of the project on the other Core."
+        @doc value "is the name of the project on the other Core, or Global."
     }
 
     @doc value "is where the copies of the channels of a project go."
@@ -239,13 +240,13 @@ TakenPath struct {
 
 Plan struct {
     projects PlannedProject[] {
-        @doc value """
-            are the projects that get copies. The Global tier is in it only when a
-            person picked a project for it.
-        """
+        @doc value "are the projects that get copies, in the order of their names."
     }
     taken    TakenPath[]      {
-        @doc value "are the paths that stop channels from being copied or renamed."
+        @doc value """
+            are the paths that stop channels from being copied or renamed. The task
+            starts all the same, and copies the others.
+        """
     }
 
     @doc value "is what the start of a copy task does on the other Core."
