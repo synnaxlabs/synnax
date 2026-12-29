@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -99,6 +100,7 @@ var (
 		MaxInterval:  10 * time.Second,
 		Scale:        2,
 		MaxRetries:   breaker.InfiniteRetries,
+		Clock:        xtime.Real,
 	}}
 )
 
