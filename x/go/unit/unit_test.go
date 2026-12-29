@@ -23,6 +23,7 @@ import (
 
 // differEntries returns the cases that the TypeScript specs read too.
 func differEntries() []TableEntry {
+	GinkgoHelper()
 	var cases []struct {
 		Name   string `json:"name"`
 		A      string `json:"a"`

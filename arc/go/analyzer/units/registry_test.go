@@ -28,17 +28,20 @@ import (
 // registryEntries returns one entry per unit name in the source of the registry, so a
 // unit that only Arc has fails.
 func registryEntries() []TableEntry {
+	GinkgoHelper()
 	file := MustSucceed(parser.ParseFile(
 		token.NewFileSet(), "registry.go", nil, parser.SkipObjectResolution,
 	))
 	var entries []TableEntry
 	ast.Inspect(file, func(n ast.Node) bool {
-		spec, ok := n.(*ast.ValueSpec)
-		if !ok || spec.Names[0].Name != "registry" {
+		if spec, ok := n.(*ast.ValueSpec); ok {
+			return spec.Names[0].Name == "registry"
+		}
+		pair, ok := n.(*ast.KeyValueExpr)
+		if !ok {
 			return true
 		}
-		for _, element := range spec.Values[0].(*ast.CompositeLit).Elts {
-			key := element.(*ast.KeyValueExpr).Key.(*ast.BasicLit)
+		if key, ok := pair.Key.(*ast.BasicLit); ok {
 			name := MustSucceed(strconv.Unquote(key.Value))
 			entries = append(entries, Entry(name, name))
 		}
