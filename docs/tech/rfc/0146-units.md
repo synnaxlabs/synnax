@@ -77,7 +77,7 @@ Channel struct {
   Each path that adds an entry reads and writes the channel in one Gorp transaction,
   which holds the write lock, so no two get one key.
 - **Text**: The Core trims it and stores the symbol of a unit that the list knows
-  (§3.2), so `PSI ` and `psi` are one unit. Empty text is no unit, whatever its key.
+  (§3.2), so `PSI ` and `psi` are one unit. Empty text is no unit, except on key 65535.
 - **Two entries with one text are one unit**, such as psi and old data that a person
   labels psi. Every compare is by unit, never by key, so a read joins them and a plot
   draws one line. A text that a client names means the current entry when that has the
@@ -312,9 +312,10 @@ now convert.
 
 When `unit` leaves an entry that has text, for another unit or for none, the Core writes
 the old unit into each record of this table that uses the channel and names no unit for
-it, in the same transaction. It finds a symbol, cell, or axis by its link to the
-channel, and an automation or calculation by its text, as a rename does. The links of an
-Arc come from its last compile that succeeded, so they miss one with an error in it.
+it, in the same transaction. It finds a symbol, a cell, an axis, or a node of a graph by
+its link to the channel, and an automation or calculation in text by the paths in it, as
+a rename does (`core/pkg/service/channel/tree/text.go`). So it also finds an Arc with an
+error in it, which the links of its last good compile can miss.
 
 | Record                          | Where the unit goes             | Then                                                       |
 | ------------------------------- | ------------------------------- | ---------------------------------------------------------- |
