@@ -20,6 +20,7 @@ import {
 /** The Console's Arc colors that are too faint in the code of a page, made readable. */
 const READABLE: Record<string, string> = {
   [tokens.keyword.dark]: "#e5508a",
+  [tokens.sequence.dark]: "#ad66ff",
   [tokens.function.light]: "#2f66ba",
   [tokens.type.light]: "#0b7a69",
   [tokens.channel.light]: "#0070b1",
