@@ -3927,6 +3927,38 @@ var _ = Describe("Repair", func() {
 				int64(13), int64(14), int64(15)),
 		)
 
+		It("Should take the unit of a segment with no Create from its copy", func(
+			ctx SpecContext,
+		) {
+			units = map[cesium.ChannelKey]uint16{data: 7}
+			capped = []cesium.Option{cesium.WithFileSizeCap(extra + 48)}
+			var (
+				name string
+				old  []byte
+			)
+			session(ctx, func(db *cesium.DB) {
+				commitFrames(ctx, db, keys, 10*telem.SecondTS,
+					frameAt(keys, dense(10, 11)), frame(keys, 12, 13),
+					frame(keys, 14, 15))
+				before := segmentIDs(data)[0]
+				name = segmentPath(data, before)
+				old = MustSucceed(xfs.ReadFile(fs, name))
+				del(ctx, db, keys[1:], 10, 12)
+				Eventually(func() []uint64 { return segmentIDs(data) }).
+					ShouldNot(ContainElement(before))
+			})
+			within(ctx, func(*cesium.DB) {})
+			// A crash before the removal of the old file leaves it.
+			Expect(xfs.WriteFile(fs, name, old)).To(Succeed())
+			breakCommits(0)
+			rep := MustSucceed(repair(ctx, yes))
+			Expect(rep.LostUnits).To(BeEmpty())
+			Expect(rep.Skipped).ToNot(ContainElement(HaveField("Kind", "Replace")))
+			f := readKeys(ctx, data)
+			Expect(samplesOf(f, data)).To(Equal([]int64{12, 13, 14, 15}))
+			Expect(f.Get(data).Series).To(HaveEach(HaveField("Unit", uint16(7))))
+		})
+
 		It("Should not place the data of a gap when the copy of its clock fails its "+
 			"check", func(ctx SpecContext) {
 			lostCopy(ctx, true, func() {

@@ -197,7 +197,7 @@ type Writer struct {
 	// The fields below belong to the owner.
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
-	types  map[uint32]WriterKey
+	keys   map[uint32]WriterKey
 	// last holds the last pointer of the segment of each key that w claims and sealed
 	// last. A commit in the next segment of the key can go on with it.
 	last map[uint32]Pointer
@@ -297,7 +297,7 @@ func (s *State) requestOpen(
 		s:         s,
 		cfg:       cfg,
 		done:      make(chan error, 1),
-		types:     make(map[uint32]WriterKey, len(cfg.Keys)),
+		keys:      make(map[uint32]WriterKey, len(cfg.Keys)),
 		unclaimed: map[uint32]error{},
 	}
 	if !checkOnly {
@@ -306,7 +306,7 @@ func (s *State) requestOpen(
 		w.last = map[uint32]Pointer{}
 	}
 	for _, k := range cfg.Keys {
-		w.types[k.Key] = k
+		w.keys[k.Key] = k
 	}
 	if err := s.admitted(ctx, &w.pre, w.done, func() (<-chan struct{}, error) {
 		return s.openWriter(w, checkOnly)
@@ -321,7 +321,7 @@ func (s *State) requestOpen(
 func (s *State) openWriter(w *Writer, checkOnly bool) (<-chan struct{}, error) {
 	clear(w.unclaimed)
 	start, end := w.claimFrom(w.cfg.Start)
-	keys := slices.Collect(maps.Keys(w.types))
+	keys := slices.Collect(maps.Keys(w.keys))
 	if !checkOnly || w.cfg.Clock != 0 {
 		keys = append(keys, w.cfg.Clock)
 	}
@@ -336,7 +336,7 @@ func (s *State) openWriter(w *Writer, checkOnly bool) (<-chan struct{}, error) {
 		if _, ok := w.unclaimed[key]; ok {
 			continue
 		}
-		_, written := w.types[key]
+		_, written := w.keys[key]
 		c := &claim{
 			w:       w,
 			start:   start,
@@ -352,7 +352,7 @@ func (s *State) openWriter(w *Writer, checkOnly bool) (<-chan struct{}, error) {
 	}
 	s.takeOver(w)
 	s.storeKeysIfChanged()
-	s.reserveForOpen(len(w.types))
+	s.reserveForOpen(len(w.keys))
 	return nil, nil
 }
 
@@ -390,7 +390,7 @@ func (s *State) admit(
 			}
 		}
 	}
-	if _, written := w.types[w.cfg.Clock]; !written {
+	if _, written := w.keys[w.cfg.Clock]; !written {
 		if released := s.cutting(w.cfg.Clock, start); released != nil {
 			return released, nil
 		}
@@ -566,14 +566,14 @@ func (c *core) liveIntent(keys []uint32) error {
 // takeOver gives w, for each key it writes, an open segment that no writer holds, whose
 // commits are all durable, and whose last stamp is before the start of w, with the
 // clock, data type, unit, and version of w. It takes the segment whose last pointer
-// ends the
-// stretch that the clock keeps, so w can go on with that stretch, or else the first.
+// ends the stretch that the clock keeps, so w can go on with that stretch, or else the
+// first.
 //
 // When w does not write its clock, its commits can go on with a stretch of another
 // writer, and then cover the time since the last pointer of the segment. So the key
 // must store nothing between that pointer and the start.
 func (s *State) takeOver(w *Writer) {
-	for key, k := range w.types {
+	for key, k := range w.keys {
 		if _, ok := w.unclaimed[key]; !ok {
 			s.takeOverKey(w, k, w.cfg.Start)
 		}
@@ -585,7 +585,7 @@ func (s *State) takeOver(w *Writer) {
 func (s *State) takeOverKey(w *Writer, k WriterKey, start telem.TimeStamp) {
 	kept := s.core.stretches[w.cfg.Clock]
 	end := telem.NewAlignment(kept.Number, kept.Next)
-	_, clocked := w.types[w.cfg.Clock]
+	_, clocked := w.keys[w.cfg.Clock]
 	var taken *segEntry
 	for _, seg := range s.core.channels[k.Key].segs {
 		if seg.holder != nil || seg.vis.Sealed || seg.vis.Clock != w.cfg.Clock ||
@@ -710,7 +710,7 @@ func (w *Writer) NewSegment(key uint32) (uint64, error) {
 }
 
 func (s *State) checkNewSegment(r *segmentRequest) error {
-	k, ok := r.w.types[r.key]
+	k, ok := r.w.keys[r.key]
 	switch {
 	case !ok:
 		return errors.Wrapf(
@@ -1096,7 +1096,7 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 		g.length, g.tailCRC, g.changed = slot.Length, slot.TailCRC, true
 	}
 	clock := w.cfg.Clock
-	if _, written := w.types[clock]; written {
+	if _, written := w.keys[clock]; written {
 		return nil
 	}
 	// The pin of the clock keeps a delete from the stamps of c only when c reaches them
@@ -1799,7 +1799,7 @@ func (s *State) moveTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, err
 		passClaim(w, to, key)
 		delete(w.last, key)
 		if _, held := to.held[key]; !held {
-			s.takeOverKey(to, to.types[key], start)
+			s.takeOverKey(to, to.keys[key], start)
 		}
 	}
 	return nil, true, nil
@@ -1859,7 +1859,7 @@ func (s *State) claimFree(
 		w.claims[key] = c
 		ch.claims = append(ch.claims, c)
 		delete(w.unclaimed, key)
-		s.takeOverKey(w, w.types[key], start)
+		s.takeOverKey(w, w.keys[key], start)
 	}
 	return claimed, nil, nil
 }

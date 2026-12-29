@@ -144,6 +144,17 @@ func (rp *repairer) loseUnit(key channel.Key) {
 	}
 }
 
+// unitOfCopy returns the unit of the copy that a later Replace makes of segment, and
+// false when none does.
+func (rp *repairer) unitOfCopy(segment uint64) (uint16, bool) {
+	r, ok := rp.after.replaced[segment]
+	if !ok {
+		return 0, false
+	}
+	cr, ok := rp.after.created[r.New]
+	return cr.Unit, ok
+}
+
 // apply puts p into the state in place of the lost entries up to sequence: limits above
 // every value of the later entries and of the files, the placed segments, a commit for
 // each clock write at a fresh alignment or at the alignment of its copy, and the end of
@@ -171,8 +182,11 @@ func (rp *repairer) apply(sequence uint64, placed []placement, p *plan) error {
 		}
 		// The checksums that place a file do not cover its unit. Stamps have none.
 		if pl.key != pl.cfg.Clock {
-			c.Unit = telem.UnknownUnit
-			rp.loseUnit(pl.key)
+			var ok bool
+			if c.Unit, ok = rp.unitOfCopy(pl.id); !ok {
+				c.Unit = telem.UnknownUnit
+				rp.loseUnit(pl.key)
+			}
 		}
 		rb.Creates = append(rb.Creates, c)
 	}
