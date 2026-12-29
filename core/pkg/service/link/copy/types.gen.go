@@ -14,6 +14,7 @@ package copy
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/telem"
@@ -74,6 +75,8 @@ type Delete struct {
 type Details struct {
 	// Task is the key of the task that copies to the other Core.
 	Task task.Key `json:"task" msgpack:"task"`
+	// Link is the key of the link by which the task reached that Core.
+	Link link.Key `json:"link" msgpack:"link"`
 	// Start is the time from which on every sample to copy is sent or in the fills.
 	Start telem.TimeStamp `json:"start" msgpack:"start"`
 	// Positions holds how far each channel is copied. A channel that the task no longer

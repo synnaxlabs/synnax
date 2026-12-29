@@ -105,6 +105,8 @@ export const ITEM_SCHEMAS: {
 const detailsZSchema = z.object({
   /** task is the key of the task that copies to the other Core. */
   task: task.keyZ,
+  /** link is the key of the link by which the task reached that Core. */
+  link: link.keyZ,
   /** start is the time from which on every sample to copy is sent or in the fills. */
   start: telem.timeStampZ,
   /**
