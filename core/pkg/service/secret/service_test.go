@@ -307,6 +307,24 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("PlanDelete", func() {
+		It("Should list each record that references the secret", func(ctx SpecContext) {
+			e := newEnv(ctx)
+			s := e.createStored(ctx, "Password", "hunter2")
+			e.openDevices(ctx)
+			keys := []secret.Key{s.Base().Key}
+			Expect(MustSucceed(e.svc.PlanDelete(ctx, e.db, keys)).Restricts).
+				To(BeEmpty())
+			Expect(gorp.NewCreate[string, *device]().
+				Entry(&device{Key: "d1", Password: s.Base().Key}).
+				Exec(ctx, e.db)).To(Succeed())
+			effects := MustSucceed(e.svc.PlanDelete(ctx, e.db, keys))
+			Expect(effects.Restricts).To(HaveLen(1))
+			Expect(effects.Restricts[0].Holder).
+				To(Equal(gorp.Target{Table: "device", Key: "d1"}))
+		})
+	})
+
 	Describe("Changes", func() {
 		It(
 			"Should return the create, rename, and delete that a commit makes",

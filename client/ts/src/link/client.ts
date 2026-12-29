@@ -59,7 +59,7 @@ export interface ClientConfig extends statused.Config {
 }
 
 const LINES: Lines = {
-  users: ({ route }, users) => route.type === "answer" && users.includes(route.user),
+  users: ({ route: { user } }, users) => user != null && users.includes(user),
 };
 
 /**

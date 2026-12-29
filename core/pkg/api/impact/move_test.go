@@ -347,8 +347,8 @@ var _ = Describe("Channel moves", Ordered, func() {
 		}
 		returns := func(ctx SpecContext, id resource.ID) string {
 			GinkgoHelper()
-			keys := MustSucceed(arc.KeysFromResourceIDs([]resource.ID{id}))
-			src, ok := MustSucceed2(layer.Arc.ReadText(ctx, db, keys[0]))
+			key := MustSucceed(resource.ParseUUIDKey(id))
+			src, ok := MustSucceed2(layer.Arc.ReadText(ctx, db, key))
 			Expect(ok).To(BeTrue())
 			return src.Source
 		}

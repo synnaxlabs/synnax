@@ -180,6 +180,17 @@ var _ = Describe("Writer", func() {
 			Expect(exists(ctx, a.Key)).To(BeFalse())
 			Expect(exists(ctx, b.Key)).To(BeFalse())
 		})
+		It("Should plan the delete of users and of unknown keys", func(
+			ctx SpecContext,
+		) {
+			created := MustSucceed(w.Create(ctx, user.User{Name: "a", Role: member}))
+			effects := MustSucceed(
+				svc.PlanDelete(ctx, tx, []user.Key{created.Key, uuid.New()}),
+			)
+			Expect(effects.Restricts).To(BeEmpty())
+			Expect(effects.Cascades).To(BeEmpty())
+			Expect(exists(ctx, created.Key)).To(BeTrue())
+		})
 		It("Should not delete a root user", func(ctx SpecContext) {
 			// Insert a root user directly via the raw Gorp writer because
 			// Writer.Create rejects RootUser=true.
@@ -187,10 +198,13 @@ var _ = Describe("Writer", func() {
 			Expect(
 				gorp.WrapWriter[user.Key, *user.User](tx).Set(ctx, &rootUser),
 			).To(Succeed())
-			Expect(w.Delete(ctx, rootUser.Key)).To(SatisfyAll(
+			refused := SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("cannot delete root user")),
-			))
+			)
+			Expect(w.Delete(ctx, rootUser.Key)).To(refused)
+			Expect(svc.PlanDelete(ctx, tx, []user.Key{rootUser.Key})).Error().
+				To(refused)
 		})
 		It("Should be a no-op when the user does not exist", func(ctx SpecContext) {
 			Expect(w.Delete(ctx, uuid.New())).To(Succeed())

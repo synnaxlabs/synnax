@@ -81,6 +81,6 @@ type Where struct {
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
-	// Users matches the links that any of the given users opens.
+	// Users matches the links that name any of the given users.
 	Users []user.Key `json:"users,omitzero" msgpack:"users,omitempty"`
 }

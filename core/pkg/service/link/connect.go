@@ -284,7 +284,7 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 		s.report(p, nil)
 		return nil
 	}
-	if route.TwoWay {
+	if route.User != nil {
 		cfg.URL += "?" + serveParam + "=true"
 		served, err := conn.Dial(opening, cfg)
 		if err != nil {

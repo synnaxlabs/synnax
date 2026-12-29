@@ -244,7 +244,9 @@ class Client:
         an import has more than MAX_IMPORT_PICKS picks, TooLargeError when the request
         is larger than Freighter's REQUEST_SIZE_LIMIT, before it sends it, or the Core
         or a proxy on the way refuses it as too large, and AccessDenied, which names no
-        record, when the plan holds a record that the caller cannot retrieve.
+        record, when the plan holds a record that the caller cannot retrieve. When the
+        plan for the delete of one record raises it, a record that the caller cannot
+        see uses that one, so keep it.
         """
         if isinstance(change, ImportChange):
             params = ImportPlanParams(
