@@ -427,8 +427,7 @@ func (s *pass) createRanges(ctx context.Context) error {
 }
 
 // update sends the pairs of the new ranges, and what differs in the others. It holds
-// the
-// pairs of a few ranges at a time when they are large.
+// the pairs of a few ranges at a time when they are large.
 func (s *pass) update(ctx context.Context) error {
 	var (
 		part   []ranger.Range
@@ -458,8 +457,7 @@ func (s *pass) update(ctx context.Context) error {
 }
 
 // valuesThere returns the values there of the pairs of the ranges with keys, by the
-// keys
-// of the pairs.
+// keys of the pairs.
 func (s *pass) valuesThere(
 	ctx context.Context,
 	keys []ranger.Key,
