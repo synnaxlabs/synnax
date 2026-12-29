@@ -200,8 +200,13 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			t := createTask(ctx, g.Key)
 			u := createUser(
 				ctx,
-				[]access.Action{access.ActionRetrieve, access.ActionDelete},
+				[]access.Action{
+					access.ActionRetrieve,
+					access.ActionUpdate,
+					access.ActionDelete,
+				},
 				g.ResourceID(),
+				task.ResourceID(t),
 			)
 			planned := MustSucceed(plan(
 				AuthedCtx(ctx, u),
