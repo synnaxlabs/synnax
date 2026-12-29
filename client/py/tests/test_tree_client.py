@@ -16,9 +16,7 @@ from pathlib import Path
 import pytest
 
 import synnax as sy
-from alamos import NOOP
-from synnax.exceptions import TooLargeError, create_registry
-from synnax.transport import Transport
+from synnax.exceptions import TooLargeError
 from tests.git import commit, git, init, write
 from tests.http_core import HTTPCore
 
@@ -40,7 +38,7 @@ class Core(HTTPCore):
         return sy.tree.Client(
             client=self.http,
             files=self.http,
-            projects=sy.project.Client(client=self.http, file_transport=self.http),
+            projects=sy.project.Client(client=self.http, files=self.http),
         )
 
     def reply_export(self, files: dict[str, str], *unnamed: dict[str, object]) -> None:
@@ -87,19 +85,11 @@ def test_slow_core(core: Core, root: Path) -> None:
     """Should wait longer than the read timeout for an export, a plan, and an apply, and
     send each one once.
     """
-    transport = Transport(
-        url=core.url,
-        instrumentation=NOOP,
-        registry=create_registry(),
-        read_timeout=0.1,
-        replayable=lambda _target, _params: True,
-    )
     tree = sy.tree.Client(
         client=core.http,
-        files=transport.no_read_timeout,
-        projects=sy.project.Client(client=core.http, file_transport=core.http),
+        files=core.slow().no_read_timeout,
+        projects=sy.project.Client(client=core.http, files=core.http),
     )
-    core.delay = 0.3
     core.reply_export(FILES)
     assert tree.export(root).not_written == []
     core.reply_find()

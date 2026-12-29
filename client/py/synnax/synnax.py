@@ -275,7 +275,7 @@ class Synnax(framer.Client):
         :param open_timeout: The time to wait for a connection. A bare number is
             seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
-            The methods of ``tree`` wait for the files of a tree with no limit.
+            The methods of ``tree`` and ``projects`` wait for files with no limit.
         :param keep_alive: The time between the keep-alives that the Core sends on each
             stream. Zero asks for none, and a nonzero time must be at least one second.
             A bare number is seconds.
@@ -634,7 +634,7 @@ class Synnax(framer.Client):
     def projects(self) -> project.Client:
         return project.Client(
             client=self._transport.unary,
-            file_transport=self._transport.file_transport,
+            files=self._transport.no_read_timeout,
         )
 
     @_Lazy

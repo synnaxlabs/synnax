@@ -93,7 +93,7 @@ def core(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Core]:
     )
     commit(root)
     c = Core(root)
-    projects = sy.project.Client(client=c.http, file_transport=c.http)
+    projects = sy.project.Client(client=c.http, files=c.http)
     client = SimpleNamespace(
         projects=projects,
         racks=sy.rack.Client(client=c.http),

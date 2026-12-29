@@ -14,7 +14,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from alamos import NOOP, Instrumentation
-from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
+from freighter import Empty, HTTPClient, RequestTooLarge, UnaryClient
 from synnax import imex
 from synnax.exceptions import TooLargeError, _too_large
 from synnax.project import actions_gen
@@ -61,18 +61,24 @@ class Client:
     """
 
     _client: UnaryClient
-    _file_transport: FileTransport
+    _files: HTTPClient
     instrumentation: Instrumentation = NOOP
 
     def __init__(
         self,
         *,
         client: UnaryClient,
-        file_transport: FileTransport,
+        files: HTTPClient,
         instrumentation: Instrumentation = NOOP,
     ) -> None:
+        """
+        :param client: Sends each request that moves no files.
+        :param files: Moves the files of a project. The Core can need long for a large
+            project, so it must have no read timeout.
+        :param instrumentation: Traces the calls.
+        """
         self._client = client
-        self._file_transport = file_transport
+        self._files = files
         self.instrumentation = instrumentation
 
     @overload
@@ -177,7 +183,7 @@ class Client:
             each, such as a tab with a range. An import gets none of them.
         :raises NotFoundError: If no project exists for key.
         """
-        res = self._client.send(
+        res = self._files.send(
             "/project/export",
             _ExportRequest(key=key, encoding=encoding),
             imex.ExportedFiles,
@@ -214,7 +220,7 @@ class Client:
             have.
         """
         try:
-            return self._file_transport.upload(
+            return self._files.upload(
                 "/project/import",
                 source,
                 _ImportResponse,
