@@ -1140,7 +1140,7 @@ describe("Read channel field", () => {
     ]);
     await clickFailedDeploy(container);
     fireEvent.click(await findChannelListItem("AIN1"));
-    expect(await screen.findByText(/cannot contain/)).toBeTruthy();
+    expect(await screen.findByText(/must hold a visible character/)).toBeTruthy();
     expect((await readConfig(draft.key)).channels.map((c) => c.channel)).toEqual([
       0, 0,
     ]);
