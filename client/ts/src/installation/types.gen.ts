@@ -201,9 +201,11 @@ const diskZSchema = z.object({
   telemetry: telem.sizeZ,
   /** free is the free space. */
   free: telem.sizeZ,
-  /** total is the size of the disk. */
-  total: telem.sizeZ,
-  /** reserve is the free space at which the Core stops saving. */
+  /** size is the size of the disk. */
+  size: telem.sizeZ,
+  /**
+   * reserve is the free space at which the Core stops saving. With zero it never stops.
+   */
   reserve: telem.sizeZ,
 });
 type DiskZSchema = typeof diskZSchema;

@@ -680,9 +680,10 @@ type Disk struct {
 	Telemetry telem.Size `json:"telemetry" msgpack:"telemetry"`
 	// Free is the free space.
 	Free telem.Size `json:"free" msgpack:"free"`
-	// Total is the size of the disk.
-	Total telem.Size `json:"total" msgpack:"total"`
-	// Reserve is the free space at which the Core stops saving.
+	// Size is the size of the disk.
+	Size telem.Size `json:"size" msgpack:"size"`
+	// Reserve is the free space at which the Core stops saving. With zero it never
+	// stops.
 	Reserve telem.Size `json:"reserve" msgpack:"reserve"`
 }
 

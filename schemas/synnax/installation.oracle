@@ -255,11 +255,13 @@ Disk struct {
     free      telem.Size {
         @doc value "is the free space."
     }
-    total     telem.Size {
+    size      telem.Size {
         @doc value "is the size of the disk."
     }
     reserve   telem.Size {
-        @doc value "is the free space at which the Core stops saving."
+        @doc value """
+            is the free space at which the Core stops saving. With zero it never stops.
+        """
     }
 
     @doc value "is how the disk that holds the data of a Core is used."

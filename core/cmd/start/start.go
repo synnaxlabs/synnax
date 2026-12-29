@@ -657,7 +657,7 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 			b.cfg.Reporter.Disk(installation.Disk{
 				Telemetry: telemetry,
 				Free:      disk.Free,
-				Total:     disk.Size,
+				Size:      disk.Size,
 				Reserve:   disk.Reserve,
 			})
 		},
