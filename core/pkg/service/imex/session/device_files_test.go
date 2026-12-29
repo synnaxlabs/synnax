@@ -387,6 +387,13 @@ var _ = Describe("Device files", func() {
 			) string {
 				return replace(file, `"key":"front"`, `"key":"back"`)
 			}),
+			Entry("on a channel whose stored key an earlier binding took", func(
+				file string,
+			) string {
+				return replace(
+					replace(file, `"key":"front",`, ""), "pump_flow", "pump_speed",
+				)
+			}),
 		)
 	})
 

@@ -186,6 +186,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		rk     rack.Key
 		ecat   master.Master
 		temp   channel.Key
+		flow   channel.Key
 		stand3 project.Key
 		stand4 project.Key
 	)
@@ -203,20 +204,22 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			rack.IntegrationSift,
 		}}
 		ecat = master.Master{Name: "Fridge bus", Interface: "eth0"}
-		ch := channel.Channel{
-			Name: "fridge_temp", DataType: telem.Float32T, Virtual: true,
+		channels := []channel.Channel{
+			{Name: "fridge_temp", DataType: telem.Float32T, Virtual: true},
+			{Name: "fridge_flow", DataType: telem.Float32T, Virtual: true},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
 				return err
 			}
 			rk, ecat.Rack = r.Key, r.Key
-			if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+			if err := layer.Channel.NewWriter(tx).
+				CreateMany(ctx, &channels); err != nil {
 				return err
 			}
 			return layer.EtherCAT.Masters.NewWriter(tx).Create(ctx, &ecat)
 		})).To(Succeed())
-		temp = ch.Key()
+		temp, flow = channels[0].Key(), channels[1].Key()
 	})
 	BeforeEach(func(ctx SpecContext) {
 		create := func() project.Key {
@@ -559,6 +562,14 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Reads: []opcua.Read{{
 						Key: temp.String(), Node: "nsu=urn:plc;s=Temp", Channel: temp,
 					}},
+					Writes: []opcua.Write{{
+						Key: temp.String(), Node: "nsu=urn:plc;s=Set", Channel: temp,
+					}},
+					Unresolved: []opcua.Unresolved{{Variant: opcua.ReadUnresolved{
+						Read: opcua.Read{
+							Key: flow.String(), Node: "ns=2;s=Flow", Channel: flow,
+						},
+					}}},
 				})
 			},
 			writer: func(tx gorp.Tx) opcua.Writer {

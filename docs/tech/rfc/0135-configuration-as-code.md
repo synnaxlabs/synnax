@@ -140,8 +140,9 @@ projects/stand_3/panels/operations.json
   (`schemas/synnax/pagerduty.oracle:23`). Export leaves a marked field out, and apply
   keeps the record's value, so it never shows as a change or a conflict. The plan lists
   each marked link that a new record starts without. The channels that a device keeps
-  are marked too, since the files of its tasks hold them (§4.3). The mark is NEW. Its
-  nearest analog is `@go wire omit`, which keeps a secret's value off the wire.
+  are marked too, except those of an RTSP camera, since the files of its tasks hold them
+  (§4.3). The mark is NEW. Its nearest analog is `@go wire omit`, which keeps a secret's
+  value off the wire.
 - **Built-in records**: Every Core has the built-in colors, each with a fixed key, and a
   person can edit one (stored-data principle 10.14). Its file holds its shipped name in
   `builtin` and matches by it, so a renamed one is not created twice. A built-in color
@@ -195,9 +196,9 @@ that chassis or master, and not on the projects. The Driver writes such a move a
 scan, and it has no access to projects. So a role that can edit devices but no project
 can also move a module to another project through its chassis. Of the built-in roles,
 only the Driver can. A module or slave keeps its project when its new chassis or master
-is global. When it is wired to channels of the project that it would leave, the Core
-refuses the move (§4.2), and the scan task shows the error until a person changes the
-wiring.
+is global. When its map of channels holds channels of the project that it would leave,
+the Core refuses the move (§4.2), and the scan task shows the error until a person
+changes the tasks that use those channels.
 
 ### 4.2 Paths, names, and links
 
@@ -319,10 +320,10 @@ of the project that it leaves, so a move keeps them.
 
 A device file holds the fields that people set (§4.0). Devices come in two kinds:
 
-| Kind                | Types                                                                                                  | In the file                                                                        | Only in the Core                                                                                                          |
-| ------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Found by the Driver | NI chassis and device, LabJack, EtherCAT master and slave                                              | Name, identifier, and settings such as the startup parameters of an EtherCAT slave | Rack, serial, model, resource name, alias, chassis, the port list of a scan, all else that a scan reads, and the channels |
-| Set up by a person  | CAN bus, HTTP, Kafka, Logix, Modbus, MQTT, OPC UA, RTSP camera, serial port, Sift, TCP, UDP, WebSocket | Name, and the connection, with each secret and certificate by name                 | Rack, the server trust of an OPC UA server, and the channels, except those of an RTSP camera                              |
+| Kind                | Types                                                                                                  | In the file                                                                        | Only in the Core                                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Found by the Driver | NI chassis and device, LabJack, EtherCAT master and slave                                              | Name, identifier, and settings such as the startup parameters of an EtherCAT slave | Rack, serial, model, resource name, alias, chassis, the port list of a scan, all else that a scan reads, the channels, and the Mux80 flag of a LabJack T7 |
+| Set up by a person  | CAN bus, HTTP, Kafka, Logix, Modbus, MQTT, OPC UA, RTSP camera, serial port, Sift, TCP, UDP, WebSocket | Name, and the connection, with each secret and certificate by name                 | Rack, the server trust of an OPC UA server, and the channels, except those of an RTSP camera                                                              |
 
 The Driver keeps the first kind in step with its scans, and writes only the fields in
 the last column (`driver/common/sync.h:86-91`). The path of a file holds the device's
@@ -346,11 +347,12 @@ resets the trust.
 
 - **Wiring lives in the task**: A task entry names the device, the port or the address,
   how to sample it, and the path of its channel. It is the only link between a port and
-  a channel. A device still keeps a map of the channels of its last deployed tasks. RFC
-  0120 Phase 54 removes that map, and until then the file of the device leaves it out.
+  a channel. A device still keeps a map of the channels of its last deployed tasks. The
+  build of RFC 0120 Phase 54 removes that map (§6.11), and until then the file of the
+  device leaves it out.
 - **RTSP cameras**: The read task of a camera names a stream and no channel
   (`schemas/synnax/rtsp.oracle:26`), so the file of the camera holds the channel of each
-  stream, with the key of the binding. Phase 54 gives the task a channel, and the
+  stream, with the key of the binding. The same build gives the task a channel, and the
   channels then leave the file of the camera too.
 - **Missing channels**: An apply refuses a path that no channel file and no record
   defines, and the error names the path (stored-data principle 11.3). Once RFC 0120
@@ -473,12 +475,13 @@ resets the trust.
 
 A copy brings a tree, or one project's folder, from another Core as new records. It
 never deletes. Device files travel without hardware facts, and the task files carry the
-wiring. The plan lists each copied device, and a person matches it to found hardware on
-the target once (§4.3). A device that a person set up travels with its connection, which
-still points at the source's equipment. So the plan shows each copied connection, and a
-person confirms or changes it before the copy applies. Racks, hardware facts, and secret
-values never travel. The copy binds secrets and certificates by name. The plan lists
-each link with no match on the target, such as a secret or a global channel.
+wiring, except that of an RTSP camera, which its own file carries (§4.3). The plan lists
+each copied device, and a person matches it to found hardware on the target once (§4.3).
+A device that a person set up travels with its connection, which still points at the
+source's equipment. So the plan shows each copied connection, and a person confirms or
+changes it before the copy applies. Racks, hardware facts, and secret values never
+travel. The copy binds secrets and certificates by name. The plan lists each link with
+no match on the target, such as a secret or a global channel.
 
 A copy carries each custom symbol, named color, and enumeration that its views use. A
 copy of a whole tree keeps the tier of each one. A copy of one project makes each one a
@@ -692,7 +695,9 @@ a tree from the last stable release.
 11. **Wiring in the task**: A task entry already names the device, the port, and the
     scaling of a channel, so a map on the device would be a second copy of the link. RFC
     0081 put such port maps on typed devices, and CODESYS keeps I/O mapping on the
-    device. The cost: a reviewer opens the files of the tasks to see what uses a port.
+    device. This decision changes RFC 0120, whose §4.9 item 3 and ownership table give
+    the link to the device: Phase 54 there writes the channel into the task instead. The
+    cost: a reviewer opens the files of the tasks to see what uses a port.
 12. **Device names unique in a project's path space**: Names unique across the whole
     Core would force every stand to rename identical hardware. The cost: a search of the
     whole Core must show the project.
