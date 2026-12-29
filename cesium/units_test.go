@@ -84,6 +84,21 @@ var _ = Describe("Units", func() {
 		return out
 	}
 
+	// span returns the range of samples of unit at each second from start to end.
+	span := func(unit uint16, start, end telem.TimeStamp) cesium.UnitRange {
+		return cesium.UnitRange{
+			Unit:      unit,
+			TimeRange: telem.TimeRange{Start: start * s, End: (end-1)*s + 1},
+		}
+	}
+	// goOn returns a span that starts at the end of the one before it, a second
+	// before its first sample.
+	goOn := func(unit uint16, start, end telem.TimeStamp) cesium.UnitRange {
+		u := span(unit, start, end)
+		u.TimeRange.Start = (start-1)*s + 1
+		return u
+	}
+
 	Describe("On a small DB", func() {
 		var (
 			fs        xfs.FS
@@ -200,6 +215,69 @@ var _ = Describe("Units", func() {
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 			Expect(fr.Get(data).Series).To(ConsistOf(HaveField("Unit", BeZero())))
 		})
+
+		Describe("DB.Units", func() {
+			BeforeEach(func(ctx SpecContext) {
+				write(ctx, psi, 10, telem.NewSeriesV(1.0, 2, 3))
+				write(ctx, psi, 20, telem.NewSeriesV(4.0, 5))
+				write(ctx, bar, 30, telem.NewSeriesV(6.0, 7))
+				write(ctx, 0, 40, telem.NewSeriesV(8.0))
+				write(ctx, psi, 50, telem.NewSeriesV(9.0))
+			})
+
+			DescribeTable("Should give the stretches of a time range in time order",
+				func(ctx SpecContext, tr telem.TimeRange, want ...cesium.UnitRange) {
+					Expect(db.Units(ctx, data, tr)).To(HaveExactElements(want))
+				},
+				Entry("over every sample", telem.TimeRangeMax,
+					span(psi, 10, 22),
+					span(bar, 30, 32),
+					span(0, 40, 41),
+					span(psi, 50, 51),
+				),
+				Entry("cut at both ends", (11*s).Range(31*s),
+					span(psi, 11, 22),
+					cesium.UnitRange{Unit: bar, TimeRange: (30 * s).Range(31 * s)},
+				),
+				Entry("with no sample", (32*s).Range(40*s)),
+				Entry("of no length", (30*s).Range(30*s)),
+			)
+
+			It("Should give a unit between two stretches of another", func(
+				ctx SpecContext,
+			) {
+				write(ctx, bar, 15, telem.NewSeriesV(3.5))
+				Expect(db.Units(ctx, data, (0 * s).Range(25*s))).
+					To(Equal([]cesium.UnitRange{
+						span(psi, 10, 13),
+						span(bar, 15, 16),
+						span(psi, 20, 22),
+					}))
+			})
+
+			It("Should give nothing for a channel with no samples", func(
+				ctx SpecContext,
+			) {
+				Expect(db.Units(ctx, GenerateChannelKey(), telem.TimeRangeMax)).
+					To(BeEmpty())
+			})
+
+			It("Should return the error of a context that ended", func(
+				ctx SpecContext,
+			) {
+				ended, cancel := context.WithCancel(ctx)
+				cancel()
+				Expect(db.Units(ended, data, telem.TimeRangeMax)).Error().
+					To(MatchError(context.Canceled))
+			})
+		})
+	})
+
+	It("Should fail DB.Units after Close", func(ctx SpecContext) {
+		db := openDBOnFS(ctx, xfs.NewMem())
+		Expect(db.Close(ctx)).To(Succeed())
+		Expect(db.Units(ctx, 1, telem.TimeRangeMax)).Error().
+			To(MatchError(cesium.ErrDBClosed))
 	})
 
 	Describe("In a log, a head, and parts", func() {
@@ -275,6 +353,24 @@ var _ = Describe("Units", func() {
 			Entry("in the log", false),
 			Entry("in parts", true),
 		)
+
+		It("Should return the error of a part that it cannot read", func(
+			ctx SpecContext,
+		) {
+			park(ctx)
+			r.reopen(ctx)
+			r.hook.set(0, nil, errPartLoad)
+			Expect(r.db.Units(ctx, data, telem.TimeRangeMax)).Error().To(SatisfyAll(
+				MatchError(errPartLoad),
+				MatchError(ContainSubstring("channel 2 in parts")),
+			))
+			r.hook.set(0, nil, nil)
+			Expect(
+				r.db.Units(ctx, data, telem.TimeRangeMax),
+			).To(Equal([]cesium.UnitRange{
+				span(psi, 10, 13), goOn(bar, 13, 16), goOn(0, 16, 19),
+			}))
+		})
 	})
 
 	DescribeTable("Should keep the unit of a segment that a rewrite copies",
