@@ -18,19 +18,18 @@ import (
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/graph"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -268,26 +267,10 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 	if err != nil {
 		return nil, err
 	}
-	sCtx, cancel := signal.WithCancel(
-		ctx,
-		signal.WithInstrumentation(s.cfg.Instrumentation),
-	)
-	req := confluence.NewStream[Request]()
-	// One slot lets the stream read its next chunk while the caller takes the last.
-	res := confluence.NewStream[Response](1)
-	stream.InFrom(req)
-	stream.OutTo(res)
-	stream.Flow(
-		sCtx,
-		confluence.CloseOutputInletsOnExit(),
-		confluence.CancelOnFail(),
-	)
-	return &Iterator{calcs: calcs, pipeline: framer.IteratorPipeline{
-		Requests:  req,
-		Responses: res,
-		Shutdown:  cancel,
-		WaitGroup: sCtx,
-	}}, nil
+	return &Iterator{
+		Iterator: iterator.New(ctx, stream, s.cfg.Instrumentation),
+		calcs:    calcs,
+	}, nil
 }
 
 // openCalculated returns a pacer that runs the calculations that cfg requests, whose

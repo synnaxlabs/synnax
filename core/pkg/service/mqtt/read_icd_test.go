@@ -738,9 +738,10 @@ var _ = Describe("Read task ICD messages", func() {
 				icdEntry("plant/a", f.ic, read), icdEntry("plant/b", f.ic, read),
 			)
 			Expect(configureErr(ctx, cfg)).To(MatchError(ContainSubstring(fmt.Sprintf(
-				"entries.1.messages.0.bindings.0.channel: channel %d is also written "+
-					"by entries.0.messages.0.bindings.0.channel",
-				f.data[0].Key(),
+				"entries.1.messages.0.bindings.0.channel: field temp of message "+
+					"Status (topic \"plant/a\") and field temp of message Status "+
+					"(topic \"plant/b\") both use channel %s. Give each its own channel",
+				f.data[0].Name,
 			))))
 		})
 
