@@ -1530,10 +1530,10 @@ func broken() {
 					Error().To(MatchError(ContainSubstring("no viable alternative")))
 			})
 
-			It("Should reject a flow statement inside a function body", func() {
+			It("Should reject a chain of flows inside a function body", func() {
 				Expect(parser.Parse(`func test() {
 					x := 0
-					1 -> x
+					1 -> x -> x
 				}`)).Error().To(MatchError(ContainSubstring("'->'")))
 			})
 		})

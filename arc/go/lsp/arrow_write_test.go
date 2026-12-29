@@ -130,7 +130,7 @@ var _ = Describe("A write with an arrow in a function", func() {
 		Entry("a partial name of a value", "    1.0 -> ga"),
 		Entry("a partial name of a channel that is read-only", "    1.0 -> ca"),
 		Entry("a partial name of a function or a module", "    1.0 -> ma"),
-		Entry("a struct", "    1.0 -> t", "t"),
+		Entry("a struct", "    1.0 -> t", "t", "t.vlv", "rig.tank 1"),
 		Entry("the fields of a struct", "    1.0 -> t.", "vlv"),
 		Entry("a partial name of a field", "    1.0 -> t.v", "vlv"),
 		Entry("the fields of a module", "    1.0 -> math."),

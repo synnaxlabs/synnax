@@ -1249,6 +1249,11 @@ var _ = Describe("Formatter", func() {
 				"func f(){\n'b-1'='a-1'*2\n}\n",
 				"func f() {\n    'b-1' = 'a-1' * 2\n}\n",
 			),
+			Entry("a negative value at the start of a block",
+				"func f(){\n-1->a\nif x {\n-2->a\n}\n-3->a\n}\n",
+				"func f() {\n    -1 -> a\n    if x {\n        -2 -> a\n    }\n"+
+					"    -3 -> a\n}\n",
+			),
 			Entry("a call argument", "f( 'a-1','b-1' )\n", "f('a-1', 'b-1')\n"),
 			Entry("an authority list",
 				"authority ('a-1' 100 'b-1' 200)\n",

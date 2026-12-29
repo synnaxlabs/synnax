@@ -55,10 +55,10 @@ var _ = Describe("A write with an arrow in a function body", func() {
 		{Key: press, DataType: telem.Float64T},
 		{Key: path, DataType: telem.Float64T},
 		{Key: label, DataType: telem.StringT},
-		{Key: valve, DataType: telem.BoolT},
+		{Key: valve, DataType: telem.BooleanT},
 	}
 	// A line `write(value, target)` of a source below becomes a write in either form.
-	writes := regexp.MustCompile(`write\((.*), ([^,]+)\)\n`)
+	writes := regexp.MustCompile(`write\((.*), ([^,\n]+)\)\n`)
 	compile := func(ctx SpecContext, src, form string) arc.Program {
 		GinkgoHelper()
 		return compileWithModules(

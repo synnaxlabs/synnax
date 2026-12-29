@@ -52,6 +52,9 @@ type printer struct {
 	atLineStart       bool
 	prevLine          int
 	lastWasUnaryMinus bool
+	// afterTarget is true after the name that follows a `->`. In a function body, that
+	// name ends the write.
+	afterTarget       bool
 	indentCache       []string
 	delimiterStack    []int
 	braceContextStack []braceContext
@@ -431,7 +434,14 @@ func (p *printer) emitToken(
 		p.handleDefault(tok, idx, tokens)
 	}
 
-	p.lastWasUnaryMinus = p.isUnaryMinus(tokType)
+	p.lastWasUnaryMinus = p.isUnaryMinus(tokType) ||
+		tokType == parser.ArcLexerMINUS && p.afterTarget && p.inFuncBody()
+	p.afterTarget = p.lastTokenType == parser.ArcLexerARROW &&
+		(tokType == parser.ArcLexerIDENTIFIER ||
+			tokType == parser.ArcLexerCHANNEL_PATH) ||
+		p.afterTarget && (tokType == parser.ArcLexerDOT ||
+			tokType == parser.ArcLexerIDENTIFIER &&
+				p.lastTokenType == parser.ArcLexerDOT)
 	p.lastTokenType = tokType
 	p.prevLine = lastLine(tok)
 }
@@ -520,7 +530,7 @@ func (p *printer) isTriggerList(idx int, tokens []antlr.Token) bool {
 func (p *printer) isInputValuesParen(idx int, tokens []antlr.Token) bool {
 	if idx < 1 || tokens[idx-1].GetTokenType() != parser.ArcLexerIDENTIFIER ||
 		!p.tokensAdjacent(tokens[idx-1], tokens[idx]) ||
-		slices.Contains(p.braceContextStack, braceContextFuncBody) {
+		p.inFuncBody() {
 		return false
 	}
 	// Walk back through the preceding expression to find the enclosing
@@ -1412,6 +1422,10 @@ func (p *printer) isBinaryOperator(tokType int) bool {
 	return false
 }
 
+func (p *printer) inFuncBody() bool {
+	return slices.Contains(p.braceContextStack, braceContextFuncBody)
+}
+
 func (p *printer) isUnaryMinus(tokType int) bool {
 	if tokType != parser.ArcLexerMINUS {
 		return false
@@ -1420,7 +1434,8 @@ func (p *printer) isUnaryMinus(tokType int) bool {
 		return true
 	}
 	switch p.lastTokenType {
-	case parser.ArcLexerLPAREN, parser.ArcLexerLBRACKET, parser.ArcLexerCOMMA,
+	case parser.ArcLexerLPAREN, parser.ArcLexerLBRACKET, parser.ArcLexerLBRACE,
+		parser.ArcLexerRBRACE, parser.ArcLexerCOMMA,
 		parser.ArcLexerCOLON, parser.ArcLexerRETURN, parser.ArcLexerDECLARE,
 		parser.ArcLexerSTATE_DECLARE, parser.ArcLexerASSIGN,
 		parser.ArcLexerPLUS, parser.ArcLexerSTAR, parser.ArcLexerSLASH, parser.ArcLexerPERCENT,

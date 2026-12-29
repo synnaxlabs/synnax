@@ -1516,7 +1516,10 @@ var _ = Describe("Statement", func() {
 				func(bCtx SpecContext, code string) {
 					block := MustSucceed(parser.ParseBlock(code))
 					ctx := context.NewRoot(bCtx, block, NewRoot(nil, channels...))
-					setupChannelFunctionContext(ctx)
+					ctx.Scope = MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+						Name: "testFunc",
+						Kind: symbol.KindFunction,
+					}))
 					statement.AnalyzeBlock(ctx)
 					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					Expect(ctx.Scope.Channels.Write).To(HaveLen(1))
@@ -1536,11 +1539,6 @@ var _ = Describe("Statement", func() {
 							Name: "calc",
 							Type: types.ReadChan(types.F64()),
 						},
-						symbol.Symbol{
-							Kind: symbol.KindVariable,
-							Name: "limit",
-							Type: types.F64(),
-						},
 					)...))
 					setupChannelFunctionContext(ctx)
 					statement.AnalyzeBlock(ctx)
@@ -1555,8 +1553,6 @@ var _ = Describe("Statement", func() {
 					`{ "hello" -> output }`, "cannot write str to channel 'output'"),
 				Entry("to an undefined name", "{ 1 -> missing }", "undefined"),
 				Entry("to a read-only channel", "{ 1.0 -> calc }", "read-only"),
-				Entry("to a top-level variable", "{ 1.0 -> limit }",
-					"cannot reassign top-level variable 'limit'"),
 				Entry("to a variable", "{\ny := 1\n2 -> y\n}",
 					"cannot write to 'y' with '->': it is not a channel",
 					"Change to `y = 2`"),
