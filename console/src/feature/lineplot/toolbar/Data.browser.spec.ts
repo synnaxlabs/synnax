@@ -264,6 +264,19 @@ describe("lineplot/toolbar/Data", () => {
       expect(within(liveOption()).getByText(label(TimeSpan.hours(2)))).toBeDefined();
       fireEvent.change(input, { target: { value: "the past hour" } });
       expect(within(liveOption()).getByText(label(TimeSpan.HOUR))).toBeDefined();
+      fireEvent.change(input, { target: { value: "last min" } });
+      expect(within(liveOption()).getByText(label(TimeSpan.MINUTE))).toBeDefined();
+    });
+
+    it.each([
+      "previous hour",
+      "this past hour",
+      "in the last hour",
+      "within the past hour",
+    ])("lists a live option for %s", async (term) => {
+      await renderData([]);
+      search(term);
+      expect(within(liveOption()).getByText(label(TimeSpan.HOUR))).toBeDefined();
     });
 
     it("says no ranges match a search that finds none", async () => {
@@ -554,6 +567,13 @@ describe("lineplot/toolbar/Data", () => {
         fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
       });
       await expectRanges(key, [{ variant: "key", key: range.key }]);
+    });
+
+    it("lists the clock hour for this hour", async () => {
+      await renderAtNow([]);
+      search("this hour");
+      const option = await fixedOption();
+      expect(within(option).getByText("15:00 → 16:00")).toBeDefined();
     });
 
     it("keeps last week a fixed calendar week", async () => {
