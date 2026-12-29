@@ -14,6 +14,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import type { Flux } from "@synnaxlabs/pluto";
 import { useState } from "react";
 
@@ -61,6 +62,7 @@ const Rename = ({
 }: Session.Modals.ContentProps<RenameParams, string>) => {
   const [name, setName] = useState(initialValue);
   const nameRef = useSyncedRef(name);
+  const handleError = Status.useErrorHandler();
   const [saving, setSaving] = useState(false);
   useBusy(saving);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -75,14 +77,21 @@ const Rename = ({
   };
   const commit = async () => {
     if (save == null) return close(name);
-    setSaving(true);
-    const saved = await save(name, {
+    const opts: Flux.UpdateOptions = {
       onRefused: ({ field, message }) => {
         if (field !== "name" || nameRef.current !== name) return false;
         setError(message);
         return true;
       },
-    }).finally(() => setSaving(false));
+    };
+    setSaving(true);
+    let saved = false;
+    try {
+      saved = await save(name, opts);
+    } catch (e) {
+      handleError(e, "Failed to save name");
+    }
+    setSaving(false);
     if (saved) close(name);
   };
   return (

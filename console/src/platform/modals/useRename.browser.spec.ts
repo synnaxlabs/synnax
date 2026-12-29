@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { Status } from "@synnaxlabs/lyra/status";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { createElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Modals } from "@/platform/modals";
@@ -16,6 +18,7 @@ import {
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { CaptureStatuses } from "@/testutil";
 
 const openRename = async (
   params: Modals.RenameParams = {},
@@ -120,6 +123,40 @@ describe("Rename", () => {
       await act(async () => resolve());
       expect(shown).toHaveBeenCalledExactlyOnceWith(false);
       expect(screen.queryByText("Name is taken")).toBeNull();
+    });
+
+    it("should report a save that rejects and let the user save again", async () => {
+      let statuses: Status.NotificationSpec[] = [];
+      const save = vi
+        .fn<() => Promise<boolean>>()
+        .mockRejectedValueOnce(new Error("connection lost"))
+        .mockResolvedValue(true);
+      const handle = await renderModalOpener(
+        Modals.useRename,
+        [{ initialValue: "plot", save }],
+        {
+          extra: createElement(CaptureStatuses, { onStatuses: (s) => (statuses = s) }),
+        },
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(statuses).toEqual([
+          expect.objectContaining({
+            variant: "error",
+            message: "Failed to save name",
+            description: "connection lost",
+          }),
+        ]),
+      );
+      expect(getInput().value).toEqual("plot");
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Save" }).getAttribute("aria-disabled"),
+        ).toBeNull(),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+      await expect(handle.result()).resolves.toEqual("plot");
     });
 
     it("should stay open on a dismiss while it saves", async () => {
