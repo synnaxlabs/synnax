@@ -307,6 +307,31 @@ var _ = Describe("The channels that a legacy device stores", func() {
 			),
 		)
 
+		It("Should fill every target of one tag, and keep a channel that targets share",
+			func(ctx SpecContext) {
+				held := target(mqtt.ChannelWriteCommand{Channel: speed.Key()})
+				none := target(mqtt.NoneWriteCommand{})
+				cfg := mqtt.WriteConfig{
+					Key:     uuid.New(),
+					Device:  new(device.TypedKey(dev.Key)),
+					Targets: []mqtt.WriteTarget{none, none, held, held},
+				}
+				Expect(gorp.WrapWriter[uuid.UUID, *mqtt.WriteConfig](db).
+					Set(ctx, &cfg)).To(Succeed())
+				move(ctx, map[string]any{"write": map[string]any{
+					"spBv1.0/g/n/d/Speed": cmd.Key(),
+				}}, alamos.Instrumentation{})
+				var got mqtt.WriteConfig
+				Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *mqtt.WriteConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *mqtt.WriteConfig](cfg.Key)), &got).
+					Exec(ctx, db)).To(Succeed())
+				filled := target(mqtt.ChannelWriteCommand{Channel: cmd.Key()})
+				Expect(got.Targets).To(Equal(
+					[]mqtt.WriteTarget{filled, filled, held, held},
+				))
+			},
+		)
+
 		It("Should fill a tag of an edge task that names its command, and leave one "+
 			"with no command", func(ctx SpecContext) {
 			tag := func(name string, c mqtt.EdgeCommandVariant) mqtt.EdgeTag {

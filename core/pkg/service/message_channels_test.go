@@ -292,6 +292,65 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		Expect(ch.DataType).To(Equal(telem.Float32T))
 	})
 
+	It("Should keep one command channel on each MQTT target that holds it", func(
+		ctx SpecContext,
+	) {
+		shared := channel.Channel{
+			Name: "line_set", DataType: telem.Float64T, Virtual: true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Create(ctx, &shared)
+		})).To(Succeed())
+		plain := func(topic string) mqtt.WriteTarget {
+			t := mqtt.PlainWriteTarget{
+				Topic: topic, ICD: ic.Key, Message: icd.WriteMessage{
+					Message: ic.Messages[0].Key,
+					Bindings: []icd.WriteBinding{{Variant: icd.ChannelWriteBinding{
+						WriteBaseBinding: icd.WriteBaseBinding{Field: temp},
+						Channel:          shared.Key(),
+					}}},
+				},
+			}
+			t.Key = topic
+			return mqtt.WriteTarget{Variant: t}
+		}
+		tag := func(name string) mqtt.WriteTarget {
+			t := mqtt.SparkplugWriteTarget{
+				Group:    "plant",
+				EdgeNode: "edge",
+				Tag:      name,
+				TagType:  mqtt.SparkplugDataTypeDouble,
+				Command: mqtt.WriteCommand{
+					Variant: mqtt.ChannelWriteCommand{Channel: shared.Key()},
+				},
+			}
+			t.Key = name
+			return mqtt.WriteTarget{Variant: t}
+		}
+		targets := []mqtt.WriteTarget{
+			plain("line/1"), plain("line/2"), tag("setPV"), tag("set_p_v"),
+		}
+		var stored mqtt.WriteConfig
+		create(ctx, mqtt.WriteTaskType, mqtt.WriteConfig{
+			Device: new(site.Key), Targets: targets,
+		}, &stored)
+		Expect(lo.Map(stored.Targets, func(t mqtt.WriteTarget, _ int) channel.Key {
+			switch t := t.Variant.(type) {
+			case mqtt.PlainWriteTarget:
+				if b, ok := t.Message.Bindings[0].Variant.(icd.ChannelWriteBinding); ok {
+					return b.Channel
+				}
+			case mqtt.SparkplugWriteTarget:
+				if c, ok := t.Command.Variant.(mqtt.ChannelWriteCommand); ok {
+					return c.Channel
+				}
+			}
+			return 0
+		})).To(Equal(
+			[]channel.Key{shared.Key(), shared.Key(), shared.Key(), shared.Key()},
+		))
+	})
+
 	It("Should make the command channels of the tags of an edge node", func(
 		ctx SpecContext,
 	) {
@@ -376,11 +435,12 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 			})).To(Succeed())
 		})
 
-		// read returns an endpoint that sends request and reads the number of the reply.
+		// read returns an endpoint that sends request and reads the number of the
+		// reply.
 		read := func(request icd.WriteMessage) http.ReadEndpoint {
 			return http.ReadEndpoint{
-				Key: uuid.New().String(),
-				ICD: &service.Key,
+				Key:     uuid.New().String(),
+				ICD:     &service.Key,
 				Request: &request,
 				Messages: []icd.ReadMessage{{
 					Message:  service.Messages[0].Key,

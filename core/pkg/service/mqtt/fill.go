@@ -280,20 +280,13 @@ func tagTypes(t SparkplugDataType) []telem.DataType {
 	})
 }
 
-// fillWrite gives the commands of the tags of c their channels.
+// fillWrite gives the commands of the tags of c their channels. Targets can share a
+// command channel, so no channel is in use.
 func (f channelFiller) fillWrite(c *WriteConfig) bool {
 	if c.Device == nil {
 		return false
 	}
-	stored, used, filled := f.devices[*c.Device].Write, make(
-		set.Set[channel.Key],
-	), false
-	for _, tg := range c.Targets {
-		if t, ok := tg.Variant.(SparkplugWriteTarget); ok && !t.Disabled {
-			key, _ := commandChannel(t)
-			used.Add(key)
-		}
-	}
+	stored, filled := f.devices[*c.Device].Write, false
 	for i, tg := range c.Targets {
 		t, ok := tg.Variant.(SparkplugWriteTarget)
 		if !ok {
@@ -301,6 +294,7 @@ func (f channelFiller) fillWrite(c *WriteConfig) bool {
 		}
 		key, _ := commandChannel(t)
 		ch := stored[tagPath(t.Group, t.EdgeNode, t.Device, t.Tag)]
+		used := make(set.Set[channel.Key])
 		if f.Take(&key, ch, tagTypes(t.TagType), t.Disabled, used) {
 			t.Command.Variant = ChannelWriteCommand{Channel: key}
 			c.Targets[i].Variant, filled = t, true
@@ -336,17 +330,12 @@ func (f channelFiller) fillEdge(c *EdgeConfig) bool {
 }
 
 // fillTargets gives the staged plain targets of a write config of the device with key
-// dev their command channels.
+// dev their command channels, which targets can share.
 func (f channelFiller) fillTargets(dev *broker.Key, targets []v3.InlineTarget) {
 	if dev == nil {
 		return
 	}
-	stored, used := f.devices[*dev].Write, make(set.Set[channel.Key])
-	for _, t := range targets {
-		if !t.Disabled {
-			used.Add(t.Channel.Channel)
-		}
-	}
+	stored := f.devices[*dev].Write
 	for i := range targets {
 		t := &targets[i]
 		f.Take(
@@ -354,7 +343,7 @@ func (f channelFiller) fillTargets(dev *broker.Key, targets []v3.InlineTarget) {
 			stored[t.Topic],
 			codec.ChannelTypes(),
 			t.Disabled,
-			used,
+			make(set.Set[channel.Key]),
 		)
 	}
 }

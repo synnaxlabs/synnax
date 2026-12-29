@@ -55,7 +55,6 @@ const Sources: FC = () => {
       sourceOf: (e) => (e.type === "plain" ? e : null),
       pathOf: topicPath,
       SourceItem,
-      bindingOf: (_, __, { key }) => icd.readBindingZ.parse({ field: key }),
       tareable: true,
       messageName: () => "Message",
       made,
@@ -100,9 +99,7 @@ const Form: FC = () => {
   if (icdKeys.length === 0) return null;
   return (
     <ICD.WithFormats icdKeys={icdKeys}>
-      <ICD.Plans plans={[]}>
-        <Sources />
-      </ICD.Plans>
+      <Sources />
     </ICD.WithFormats>
   );
 };
