@@ -123,12 +123,29 @@ var _ = Describe("Reveal", func() {
 		data := "comment\n" + string(key) + pemText
 		Expect(chainOf(ctx, holding([]byte(data)))).To(Equal([]byte(pemText)))
 	})
-	It("Should refuse a file that holds no certificate", func(ctx SpecContext) {
-		c := e.create(ctx, holding([]byte("not a certificate")), nil)
-		Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("holds no certificate")),
-		))
+	DescribeTable("Should refuse a file that holds no whole certificate",
+		func(ctx SpecContext, data func() []byte, msg string) {
+			c := e.create(ctx, holding(data()), nil)
+			Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(fileOf(c).Path+msg)),
+				MatchError(Not(ContainSubstring("x509"))),
+			))
+		},
+		Entry("text", func() []byte { return []byte("not a certificate") },
+			" must be a certificate in PEM or DER format"),
+		Entry("a cut PEM certificate", func() []byte { return []byte(pemText[:200]) },
+			" is damaged or incomplete. Copy the whole certificate again"),
+		Entry("a cut DER certificate", func() []byte {
+			block, _ := pem.Decode([]byte(pemText))
+			return block.Bytes[:len(block.Bytes)-16]
+		}, " is damaged or incomplete. Copy the whole certificate again"),
+	)
+	It("Should keep the whole certificates of a file that also holds a cut one", func(
+		ctx SpecContext,
+	) {
+		data := pemText[:200] + "\n" + pemText
+		Expect(chainOf(ctx, holding([]byte(data)))).To(Equal([]byte(pemText)))
 	})
 	It("Should refuse a path that is not a regular file", func(ctx SpecContext) {
 		c := e.create(ctx, atPath(coreRack, GinkgoT().TempDir()), nil)
