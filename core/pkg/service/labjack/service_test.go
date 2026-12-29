@@ -35,10 +35,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctask "github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -253,6 +255,67 @@ var _ = Describe("Service", func() {
 					MatchError(ContainSubstring("port DAC0 is in V, but its scale")),
 				))
 			})
+		})
+	})
+
+	Describe("Replaced devices", func() {
+		var next device.Device
+		BeforeEach(func(ctx SpecContext) {
+			next = device.Device{
+				Rack:       dev.Rack,
+				Name:       "New " + uuid.New().String(),
+				Serial:     rand.Uint32(),
+				Connection: device.ConnectionUSB,
+				Model:      dev.Model,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Devices.NewWriter(tx).Create(ctx, &next)
+			})).To(Succeed())
+		})
+		replace := func(ctx context.Context) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Devices.NewWriter(tx).Replace(ctx, dev.Key, next.Key)
+			})
+		}
+		hash := func(ctx context.Context, key task.Key) string {
+			GinkgoHelper()
+			var t svctask.Task
+			Expect(tasks.NewRetrieve().
+				Where(svctask.MatchKeys(key)).
+				Entry(&t).
+				Exec(ctx, db)).To(Succeed())
+			Expect(t.ConfigHash).ToNot(BeEmpty())
+			return t.ConfigHash
+		}
+
+		DescribeTable("Should change the config hash of a task only with the hardware "+
+			"of its device",
+			func(ctx SpecContext, store func() config.Store) {
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": dev.Key,
+				}))
+				before := hash(ctx, key)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Devices.NewWriter(tx).Apply(ctx, dev.Key,
+						device.NewSetAction(device.SetPayload{
+							Path:  []string{"name"},
+							Value: "Renamed " + uuid.New().String(),
+						}))
+				})).To(Succeed())
+				Expect(hash(ctx, key)).To(Equal(before))
+				Expect(replace(ctx)).To(Succeed())
+				Expect(hash(ctx, key)).ToNot(Equal(before))
+			},
+			Entry("read", func() config.Store { return svc.Read }),
+			Entry("write", func() config.Store { return svc.Write }),
+		)
+
+		It("Should refuse a replacement that a task uses", func(ctx SpecContext) {
+			MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": next.Key,
+			}))
+			_, restricted := errors.AsType[gorp.RestrictError](replace(ctx))
+			Expect(restricted).To(BeTrue())
 		})
 	})
 

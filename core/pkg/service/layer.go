@@ -423,7 +423,7 @@ type Layer struct {
 	// WebSocket owns the WebSocket servers and the stored configuration records of the
 	// WebSocket task types.
 	WebSocket *websocket.Service
-	// TaskStopper stops running tasks ahead of a delete.
+	// TaskStopper stops running tasks ahead of a delete or a replace.
 	TaskStopper *task.Stopper
 	// TaskProvision makes the channels that the configs of tasks leave out.
 	TaskProvision *provision.Service

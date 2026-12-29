@@ -10,6 +10,7 @@
 import { ni, rack, resource, status, type Synnax, task } from "@synnaxlabs/client";
 import { waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Access, Errors, Flux } from "@synnaxlabs/pluto";
@@ -35,7 +36,9 @@ import type {
 } from "@/platform/device/adapter";
 import { createChangeIdentifierMenuItem } from "@/platform/device/ChangeIdentifierMenuItem";
 import { createConfigureMenuItem } from "@/platform/device/ConfigureMenuItem";
-import type { Hardware } from "@/platform/device/integration";
+import { createUseReplace } from "@/platform/device/createUseReplace";
+import type { Found, Hardware } from "@/platform/device/integration";
+import { createReplaceMenuItem } from "@/platform/device/ReplaceMenuItem";
 import { Select, type SelectProps } from "@/platform/device/Select";
 import { Modals } from "@/platform/modals";
 import { createTaskStatus } from "@/platform/task/testutil";
@@ -89,6 +92,34 @@ const useConfigurable = (key: string): Configurable => {
   };
 };
 
+const { useResult: useTestDevices } = Flux.createRetrieve<
+  ni.device.RetrieveRequest,
+  ni.device.Device[]
+>({
+  name: "Test devices",
+  normalizeQuery: (query) => ({ includeStatus: true, ...query }),
+  retrieve: async ({ client, query }) =>
+    (await client.ni.devices.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.ni.devices.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) => client.ni.devices.watch(query).getCached()?.records,
+});
+
+const ALL = {};
+
+const useFound = (): Found[] | undefined =>
+  useTestDevices(ALL).data?.map((d) => ({
+    key: d.key,
+    name: d.name,
+    model: d.model,
+    rack: d.rack,
+    location: d.alias,
+    configured: d.identifier != null,
+    connected: d.status?.details.connected === true,
+    status: d.status,
+    fit: `${d.rack}/${d.model}`,
+  }));
+
 /**
  * Binds the configure form and menu items to the NI device table, where
  * `createTestDevice` makes its devices. It reports the make `acme` to analytics and
@@ -116,6 +147,13 @@ export const ADAPTER: Adapter = {
       return data;
     },
   }).useUpdate,
+  useFound,
+  useReplace: createUseReplace({
+    name: "Test device",
+    replace: async (client, { key, replacement }) =>
+      await client.ni.devices.replace(key, replacement),
+    affected: (_, key) => [ni.device.resourceID(key)],
+  }),
 };
 
 /** The configure menu item of the test devices, through {@link ADAPTER}. */
@@ -125,6 +163,12 @@ export const ConfigureMenuItem = createConfigureMenuItem(ADAPTER);
 export const ChangeIdentifierMenuItem = createChangeIdentifierMenuItem({
   adapter: ADAPTER,
   icon: "Hardware",
+});
+
+/** The replace menu item of the test devices, through {@link ADAPTER}. */
+export const ReplaceMenuItem = createReplaceMenuItem({
+  adapter: ADAPTER,
+  icon: <Icon.Device />,
 });
 
 export interface CreateGrantProbeProps {

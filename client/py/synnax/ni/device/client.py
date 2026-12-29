@@ -25,7 +25,14 @@ from synnax.ni.device.types_gen import (
     RetrieveResponse,
     Where,
 )
-from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
+from synnax.util import (
+    DeleteRequest,
+    DispatchRequest,
+    ReplaceRequest,
+    request_where,
+    returns_one,
+    sole,
+)
 from x.lists import normalize
 
 SET_CHANNEL = "sy_ni_device_set"
@@ -192,6 +199,24 @@ class Client:
         """
         req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/ni/device/delete", req, Empty)
+
+    def replace(self, key: Key, replacement: Key) -> None:
+        """Gives a device the hardware of another device, then deletes the other one.
+
+        Use it when a new unit takes the place of a broken one. The device keeps its
+        name, tasks, and channels. Start its tasks again to use the new hardware.
+
+        :param key: The key of the device to keep.
+        :param replacement: The key of the device whose hardware moves to the first.
+        :raises NotFoundError: If either device does not exist.
+        :raises ValidationError: If the devices differ in model or rack, or a task uses
+            the replacement.
+        """
+        self._client.send(
+            "/ni/device/replace",
+            ReplaceRequest[Key](key=key, replacement=replacement),
+            Empty,
+        )
 
     def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
         """Moves NI devices into a group, or out of their group when group is None.
