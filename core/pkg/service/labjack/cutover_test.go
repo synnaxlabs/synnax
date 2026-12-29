@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	labjackv2 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v2"
 	labjackv3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
 	labjackv4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -484,6 +485,140 @@ var _ = Describe("Cutover", func() {
 				FilterField(zap.String("channel", "tc")).
 				Len()).To(Equal(1))
 		})
+	})
+
+	Describe("A read config that a Core before 0.61 stored", func() {
+		const serial = "470010001"
+
+		analog := func(key, port string, negChan int32) labjackv2.ReadChannel {
+			return labjackv2.ReadChannel{Variant: labjackv2.AnalogReadChannel{
+				BaseReadChannel: labjackv2.BaseReadChannel{Key: key, Port: port},
+				Range:           10,
+				NegChan:         negChan,
+				Scale:           taskv2.Scale{Variant: taskv2.NoneScale{}},
+			}}
+		}
+		digital := labjackv2.ReadChannel{Variant: labjackv2.DigitalReadChannel{
+			BaseReadChannel: labjackv2.BaseReadChannel{Key: "a", Port: "DIO4"},
+		}}
+		lifted := func(key, port string, negChan *uint16) labjack.ReadChannel {
+			return labjack.ReadChannel{Variant: labjack.AnalogReadChannel{
+				BaseReadChannel: labjack.BaseReadChannel{Key: key, Port: port},
+				Range:           10,
+				NegChan:         negChan,
+			}}
+		}
+		liftedDigital := labjack.ReadChannel{Variant: labjack.DigitalReadChannel{
+			BaseReadChannel: labjack.BaseReadChannel{Key: "a", Port: "DIO4"},
+		}}
+
+		DescribeTable("Should move to the current shape with its device", func(
+			ctx SpecContext, old labjackv2.ReadConfig, expected labjack.ReadConfig,
+		) {
+			createLegacy(ctx, legacy.Device{Key: serial})
+			old.Key, old.Device = uuid.New(), serial
+			inTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[uuid.UUID, *labjackv2.ReadConfig]().
+					Entry(&old).
+					Exec(ctx, tx)
+			})
+			openObserved(ctx)
+			var got labjack.ReadConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](old.Key)),
+				&got,
+			).Exec(ctx, node.DB)).To(Succeed())
+			expected.Key, expected.Device = old.Key, new(legacy.TypedKey(serial))
+			Expect(got).To(Equal(expected))
+		},
+			Entry(
+				"a single-ended analog input",
+				labjackv2.ReadConfig{
+					Channels: []labjackv2.ReadChannel{analog("a", "AIN0", 199)},
+				},
+				labjack.ReadConfig{
+					Channels: []labjack.ReadChannel{lifted("a", "AIN0", nil)},
+				},
+			),
+			Entry(
+				"a differential analog input",
+				labjackv2.ReadConfig{
+					Channels: []labjackv2.ReadChannel{analog("a", "AIN0", 1)},
+				},
+				labjack.ReadConfig{
+					Channels: []labjack.ReadChannel{
+						lifted("a", "AIN0", new(uint16(1))),
+					},
+				},
+			),
+			Entry(
+				"an analog input with 0 as its negative channel",
+				labjackv2.ReadConfig{
+					Channels: []labjackv2.ReadChannel{analog("a", "AIN0", 0)},
+				},
+				labjack.ReadConfig{
+					Channels: []labjack.ReadChannel{lifted("a", "AIN0", nil)},
+				},
+			),
+			Entry(
+				"two analog inputs",
+				labjackv2.ReadConfig{Channels: []labjackv2.ReadChannel{
+					analog("a", "AIN0", 199), analog("b", "AIN2", 199),
+				}},
+				labjack.ReadConfig{Channels: []labjack.ReadChannel{
+					lifted("a", "AIN0", nil), lifted("b", "AIN2", nil),
+				}},
+			),
+			Entry(
+				"a thermocouple input",
+				labjackv2.ReadConfig{Channels: []labjackv2.ReadChannel{{
+					Variant: labjackv2.ThermocoupleReadChannel{
+						BaseReadChannel: labjackv2.BaseReadChannel{
+							Key: "a", Port: "AIN0",
+						},
+						ThermocoupleType: labjackv2.ThermocoupleTypeJ,
+						NegChan:          199,
+						CJCSource:        "AIN4",
+						CJCSlope:         2,
+						CJCOffset:        3,
+						Units:            labjackv2.TemperatureUnitsFahrenheit,
+						Scale:            taskv2.Scale{Variant: taskv2.NoneScale{}},
+					},
+				}}},
+				labjack.ReadConfig{Channels: []labjack.ReadChannel{{
+					Variant: labjack.ThermocoupleReadChannel{
+						BaseReadChannel: labjack.BaseReadChannel{
+							Key: "a", Port: "AIN0",
+						},
+						ThermocoupleType: "J",
+						CJCSource:        "AIN4",
+						CJCSlope:         2,
+						CJCOffset:        3,
+						Units:            labjack.TemperatureUnitsFahrenheit,
+					},
+				}}},
+			),
+			Entry(
+				"a digital input",
+				labjackv2.ReadConfig{Channels: []labjackv2.ReadChannel{digital}},
+				labjack.ReadConfig{Channels: []labjack.ReadChannel{liftedDigital}},
+			),
+			Entry(
+				"a digital input and both backlog counts",
+				labjackv2.ReadConfig{
+					Channels:                     []labjackv2.ReadChannel{digital},
+					DeviceScanBacklogWarnOnCount: 100,
+					LjmScanBacklogWarnOnCount:    200,
+				},
+				labjack.ReadConfig{
+					Channels:                     []labjack.ReadChannel{liftedDigital},
+					DeviceScanBacklogWarnOnCount: new(uint32(100)),
+					LjmScanBacklogWarnOnCount:    new(uint32(200)),
+				},
+			),
+			Entry("no inputs", labjackv2.ReadConfig{}, labjack.ReadConfig{}),
+		)
 	})
 
 	Describe("The scales of a stored read config", func() {
