@@ -1593,6 +1593,7 @@ jobs:
       sign_binaries: ${{ inputs.sign_binaries }}
       release_tag: ${{ inputs.release_tag }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets: &tauri_secrets
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -1625,6 +1626,7 @@ jobs:
       app_version: ${{ inputs.desktop_version }}
       sign_binaries: ${{ inputs.sign_binaries }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets:
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
@@ -1658,6 +1660,7 @@ jobs:
       app_version: ${{ inputs.desktop_version }}
       sign_binaries: ${{ inputs.sign_binaries }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets: *tauri_secrets
 
@@ -1680,5 +1683,6 @@ jobs:
       app_version: ${{ inputs.desktop_version }}
       sign_binaries: ${{ inputs.sign_binaries }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets: *tauri_secrets

@@ -21,7 +21,7 @@ if [[ $core =~ /actions/runs/([0-9]+) ]]; then
     ids=$("$(dirname "$0")/gh_api.sh" --paginate \
         "repos/$repo/actions/runs/$run/artifacts" --jq \
         '.artifacts[] | select(.expired | not)
-        | select(.name | test("^synnax-core-(v.+-)?windows$")) | .id')
+        | select(.name | test("^synnax-core-((tag-)?v.+-)?windows$")) | .id')
     count=$(wc -w <<< "$ids" | tr -d ' ')
     if [[ $count != 1 ]]; then
         echo "::error::Run $run has $count Windows Core artifacts, not 1." >&2
