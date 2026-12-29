@@ -16,8 +16,10 @@ import {
   type Synnax,
 } from "@synnaxlabs/client";
 import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { createElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -36,7 +38,7 @@ import {
   pressEscape,
   renderModalOpener,
 } from "@/platform/modals/testutil";
-import { getInputItem, MONACO_TIMEOUT } from "@/testutil";
+import { CaptureStatuses, getInputItem, MONACO_TIMEOUT } from "@/testutil";
 
 const client = createTestClient();
 
@@ -50,13 +52,21 @@ const expressionOf = async (
   return (await from.calculations.retrieve({ key: payload.calculation })).expression;
 };
 
+interface OpenModalOptions {
+  analytics?: Analytics.Sink;
+  /** Receives the status notifications on each change. */
+  onStatuses?: (statuses: Status.NotificationSpec[]) => void;
+}
+
 const openModal = async (
   params?: Channel.CalculatedModalParams,
-  analytics?: Analytics.Sink,
+  { analytics, onStatuses }: OpenModalOptions = {},
 ): Promise<ModalOpenerHandle<void>> => {
   const handle = await renderModalOpener(Channel.useCalculatedModal, [params ?? {}], {
     client,
     analytics,
+    extra:
+      onStatuses == null ? undefined : createElement(CaptureStatuses, { onStatuses }),
   });
   await screen.findByPlaceholderText("Channel name");
   // The expression editor suspends until Monaco loads, and Monaco draws its text layer
@@ -228,6 +238,26 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     });
   });
 
+  describe("an expression that the Core refuses", () => {
+    it("should show a short error at the expression and no toast", async () => {
+      let statuses: Status.NotificationSpec[] = [];
+      await openModal({}, { onStatuses: (next) => (statuses = next) });
+      const name = uniqueName("calc_refused");
+      typeName(name);
+      const missing = uniqueName("missing");
+      await typeExpression(`return ${missing} * 2`);
+      fireEvent.click(findButton("Create"));
+      expect(
+        await screen.findByText(new RegExp(`^Undefined symbol: ${missing}`)),
+      ).toBeTruthy();
+      expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
+      expect(screen.queryByText("Failed to create calculated channel")).toBeNull();
+      expect(await client.channels.retrieve({ where: { name: { eq: name } } })).toEqual(
+        [],
+      );
+    });
+  });
+
   describe("create more", () => {
     it("should clear the form and focus the name for the next channel", async () => {
       await openModal();
@@ -296,7 +326,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       const name = uniqueName("calc");
       const ch = await newCalculatedChannel(client, "return 2", name);
       const analytics = createTestSink();
-      await openModal({ channelKey: ch.key }, analytics);
+      await openModal({ channelKey: ch.key }, { analytics });
       await waitFor(() => expect(nameInput().value).toBe(name));
       const next = uniqueName("calc_renamed");
       typeName(next);

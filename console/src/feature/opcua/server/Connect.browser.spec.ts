@@ -10,6 +10,7 @@
 import { type rack, task, TimeSpan } from "@synnaxlabs/client";
 import {
   CERTIFICATE,
+  createRunningRack,
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
@@ -23,7 +24,6 @@ import { page, server as browser } from "vitest/browser";
 import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
 import type { Device } from "@/platform/device";
-import { createRunningRack } from "@/platform/device/testutil";
 import {
   findButton,
   findLastButton,

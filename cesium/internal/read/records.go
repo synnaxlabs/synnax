@@ -123,9 +123,8 @@ func DiskSizes(
 		// Its pointers keep the offsets of raw samples, so take the live share of the
 		// raw bytes up to the end of the last live sample. Only the footer of the file
 		// holds the raw length, so samples deleted after that end count as live.
-		last := seg.Pointers.At(seg.Pointers.Len() - 1)
 		live = telem.Size(Scale(
-			uint64(file), uint64(live), uint64(last.Offset)+uint64(last.Length),
+			uint64(file), uint64(live), uint64(seg.Pointers.End()),
 		))
 	case seg.Version == segment.ProgressionVersion:
 		// Its pointers keep the offsets of raw stamps, so they do not tell how much of
