@@ -275,6 +275,17 @@ describe("Cell.Readout kinds", () => {
       });
     });
 
+    it("should show a space that a person types before the units", async () => {
+      const channel = await createChannel();
+      const widthOf = async (units: string) => {
+        const s = await setup({ channel, units });
+        await s.send(1);
+        await expectShown(s, { number: "1.00", page: units });
+        return s.find(".pluto-table__units").offsetWidth;
+      };
+      expect(await widthOf(" psi")).toBeGreaterThan(await widthOf("psi"));
+    });
+
     it("should show dashes and the units until a number arrives", async () => {
       const channel = await createChannel();
       const s = await setup({ channel, units: "psi" });
@@ -727,24 +738,54 @@ describe("Cell.Readout kinds", () => {
       expect(await lefts(8.5, "8.50")).toEqual(await lefts(-1234.5, "1234.50"));
     });
 
+    const expectClock = async (side: "left" | "right", s: Setup) => {
+      await expect
+        .poll(() => s.has(".pluto-stale-badge"), { timeout: 5000 })
+        .toBe(true);
+      const badge = box.construct(s.find(".pluto-stale-badge"));
+      expect(box[side](badge)).toBe(box[side](box.construct(s.find("td"))));
+    };
+    const stalenessTimeout = TimeSpan.seconds(1).nanoseconds;
+    const sparkline = table.sparklineZ.parse({ visible: true });
+
     it.each([
       ["right", location.CENTER_LEFT],
-      ["right", { x: "left", y: "top" }],
+      ["right", location.TOP_LEFT],
       ["left", location.CENTER_RIGHT],
       ["left", location.CENTER],
     ] as const)(
       "should show the clock at the %s of a cell at %o",
       async (side, place) => {
-        const stalenessTimeout = TimeSpan.seconds(1).nanoseconds;
         const channel = await createChannel();
         const s = await setup({ channel, stalenessTimeout }, { cell: TALL, place });
         await s.send(1);
-        await expect
-          .poll(() => s.has(".pluto-stale-badge"), { timeout: 5000 })
-          .toBe(true);
-        const badge = box.construct(s.find(".pluto-stale-badge"));
-        expect(box[side](badge)).toBe(box[side](box.construct(s.find("td"))));
+        await expectClock(side, s);
       },
     );
+
+    it.each([
+      ["left", location.CENTER_LEFT],
+      ["right", location.TOP_LEFT],
+    ] as const)(
+      "should show the clock at the %s beside a sparkline and a number at %o",
+      async (side, place) => {
+        const channel = await createChannel();
+        const config = { channel, stalenessTimeout, sparkline };
+        const s = await setup(config, { cell: TALL, place });
+        await s.send(1);
+        await expectClock(side, s);
+      },
+    );
+
+    it("should show the clock clear of a name that hides its sparkline", async () => {
+      const channel = await createChannel(DataType.UINT8);
+      const enumeration = await createNames(createEntry("Open", 1));
+      const s = await setup(
+        { channel, enumeration, stalenessTimeout, sparkline },
+        { cell: TALL, place: location.CENTER_LEFT },
+      );
+      await s.send(1);
+      await expectClock("right", s);
+    });
   });
 });

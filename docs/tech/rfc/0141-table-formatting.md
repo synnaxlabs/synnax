@@ -69,10 +69,10 @@ Table struct { ..., gridlines Gridlines = GridlinesAlways }
   `fill_color` of a control stays in its config, because it colors the control.
 - **The alignment moves to the cell**: `align` has a horizontal and a vertical part, and
   replaces the `align` of the text config and `sparkline.value_location`. Text and
-  readouts then line up in one column with one setting. Absent keeps the place that each
-  cell has in 0.62: the left center for a number beside a visible sparkline, and the
-  center for all other content. A choice of the center is stored, so it also centers a
-  number beside a sparkline. A control fills its cell and ignores the field.
+  readouts then line up in one column with one setting. Absent means the left center for
+  a number beside a visible sparkline, and the center for all other content, as in 0.62.
+  A choice of the center is stored, so it also centers a number beside a sparkline. A
+  control fills its cell and ignores the field.
 - **Links**: Each color is a `color.Ref`. The generated reference check covers the fill
   and all four edges, so a deleted named color becomes its fixed value.
 - **Edits**: `fill_color`, `borders`, `align`, and `gridlines` take path actions

@@ -260,10 +260,12 @@ describe("problems of a table", () => {
     it("should show under the pointer, and only for a cell with a problem", async () => {
       const [lost, live] = [await createChannel(), await createChannel()];
       const writer = await createFailedTask(lost);
+      // The one sample of the live cell stays fresh, however slow the pointer is.
+      const stalenessTimeout = TimeSpan.HOUR.nanoseconds;
       const s = await setup(
         {
           lost: { variant: "readout", channel: lost.key },
-          live: { variant: "readout", channel: live.key },
+          live: { variant: "readout", channel: live.key, stalenessTimeout },
           name: { variant: "text", value: "Pressure" },
         },
         { values: { [live.key]: 1 } },

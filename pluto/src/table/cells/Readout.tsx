@@ -93,7 +93,6 @@ interface FrameProps
       | "bottomInset"
       | "level"
       | "place"
-      | "sparkline"
       | "unreadable"
       | "deleted"
       | "faded"
@@ -101,6 +100,8 @@ interface FrameProps
     Pick<ProblemsProps, "stale" | "received" | "unmatched"> {
   /** What the bar under the content shows. A cell with no bar leaves it out. */
   bar?: ReactNode;
+  /** Whether the cell draws a sparkline. Only a number does. */
+  hasSparkline?: boolean;
   children?: ReactNode;
 }
 
@@ -111,7 +112,6 @@ const Frame = ({
   bottomInset = 0,
   level,
   place,
-  sparkline,
   unreadable,
   deleted,
   faded,
@@ -119,6 +119,7 @@ const Frame = ({
   received,
   unmatched,
   bar,
+  hasSparkline = false,
   children,
 }: FrameProps): ReactElement => {
   const t = Theming.use();
@@ -135,7 +136,7 @@ const Frame = ({
   };
   // The clock never covers the start of a reading. A number beside a sparkline starts
   // clear of it, unless it is at the top.
-  const isCovered = place.x === "left" && (place.y === "top" || !sparkline.visible);
+  const isCovered = place.x === "left" && (place.y === "top" || !hasSparkline);
   return (
     <Content kind="readout" faded={faded} style={style}>
       {deleted && <Channel.Deleted />}
@@ -247,6 +248,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
       {...props}
       stale={stale}
       received={received}
+      hasSparkline={sparkline.visible}
       bar={
         hasRedline ? (
           <BandStrip.BandStrip

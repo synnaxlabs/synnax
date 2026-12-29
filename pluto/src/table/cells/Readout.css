@@ -24,7 +24,9 @@
 .pluto-table__units {
     position: absolute;
     padding-left: 1rem;
-    white-space: nowrap;
+
+    /* The canvas leaves room for each space in the units too. */
+    white-space: pre;
 }
 
 /* The readout sizes it, to match the fill that the canvas draws over it. */

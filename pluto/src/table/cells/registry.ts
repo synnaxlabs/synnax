@@ -222,7 +222,7 @@ export const isEmpty = (config: Config): boolean =>
 
 /** @returns the place of the content of a cell that has no alignment. */
 export const defaultPlace = (config: Config): location.XY =>
-  config.variant === "readout" && config.sparkline.visible
+  config.variant === "readout" && config.enumeration == null && config.sparkline.visible
     ? location.CENTER_LEFT
     : location.CENTER;
 
