@@ -13,6 +13,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/synnaxlabs/synnax/pkg/version"
@@ -27,27 +28,18 @@ import (
 )
 
 const (
-	// rebuildDir is the directory in the data directory that a Rebuild unpacks the
-	// backup into. Its name differs from restoreMarkerFile in more than case, because
-	// macOS and Windows take two such names for one.
-	rebuildDir = restoreMarkerFile + ".unpacked"
 	// lostFoundDir is the directory that Linux makes at the top of a disk.
 	lostFoundDir = "lost+found"
-	// rebuiltFile is the file in the data directory that a Rebuild leaves for
-	// setRebuilt.
-	rebuiltFile = "REBUILT"
 	// rebuildMark is what restoreMarkerFile holds for a Rebuild. No backup has this
 	// name. An empty file does not mark a Rebuild: a Core before 0.63.0 did not sync
 	// the file, so a power loss during its Restore can leave it empty.
 	rebuildMark = "rebuild"
 )
 
-// rebuiltKey is the key that the first start after a Rebuild sets in the key-value
-// store and that TakeRebuilt deletes. rebuiltFile alone is not enough, because an undo
-// can put back the store from before the first start, with the auto start of each task
-// on. That is the undo of a first start that failed, and also `synnax update undo` long
-// after one that worked, when the file is gone. The key is in the store before the
-// backup of the update, so each undo brings it back.
+// rebuiltKey is the key that a Rebuild sets in the key-value store and that TakeRebuilt
+// deletes. It is in the store before the backup of an update, so an undo that puts back
+// the store from before the first start, with the auto start of each task on, brings
+// the key back too.
 var rebuiltKey = []byte("core.rebuilt")
 
 // errRebuilding refuses data that a Rebuild did not finish. No Core opened it.
@@ -72,8 +64,14 @@ type RebuildConfig struct {
 	//
 	// [REQUIRED]
 	CheckStore func(ctx context.Context, store kv.DB) error
+	// ChangeStore changes the metadata store of the backup, after CheckStore and before
+	// Rebuild changes the data. A Rebuild that starts over calls it on a new copy of
+	// the backup, so the data holds its changes once.
+	//
+	// [REQUIRED]
+	ChangeStore func(ctx context.Context, store kv.DB) error
 	// WriteKeyFile writes the file KeyFilename to the data directory. Rebuild calls it
-	// after CheckStore, while no Core can open the data.
+	// after ChangeStore, while no Core can open the data.
 	//
 	// [REQUIRED]
 	WriteKeyFile func() error
@@ -92,6 +90,7 @@ func (c RebuildConfig) Override(other RebuildConfig) RebuildConfig {
 	c.Backup = override.Nil(c.Backup, other.Backup)
 	c.Confirm = override.Nil(c.Confirm, other.Confirm)
 	c.CheckStore = override.Nil(c.CheckStore, other.CheckStore)
+	c.ChangeStore = override.Nil(c.ChangeStore, other.ChangeStore)
 	c.WriteKeyFile = override.Nil(c.WriteKeyFile, other.WriteKeyFile)
 	c.KeyFilename = override.String(c.KeyFilename, other.KeyFilename)
 	return c
@@ -103,6 +102,7 @@ func (c RebuildConfig) Validate() error {
 	v.NotNil("backup", c.Backup)
 	v.NotNil("confirm", c.Confirm)
 	v.NotNil("check_store", c.CheckStore)
+	v.NotNil("change_store", c.ChangeStore)
 	v.NotNil("write_key_file", c.WriteKeyFile)
 	v.NotEmptyString("key_filename", c.KeyFilename)
 	return v.Error()
@@ -112,7 +112,7 @@ func (c RebuildConfig) Validate() error {
 // records the version of the backup. It makes the directory when there is none. The
 // metadata store then holds the records and the identity of the lost Core, and
 // TakeRebuilt returns true once. The backup holds no telemetry, so the time-series
-// store starts empty.
+// store starts empty. Rebuild holds the metadata store in memory while it works.
 //
 // It reports whether it put the backup back, which is false with a nil error when
 // Confirm returns false. It returns an error that wraps validate.ErrValidation when the
@@ -217,7 +217,7 @@ func checkBackupVersion(current, recorded string) error {
 }
 
 // checkRebuildRoom returns ErrDiskFull when the disk of the data directory has no room
-// for a backup of size bytes, which a Rebuild unpacks and then copies.
+// for a backup of size bytes.
 func (b *Backups) checkRebuildRoom(size uint64) error {
 	usage, err := b.cfg.KVFS.GetDiskUsage(b.cfg.Dirname)
 	if errors.Is(err, vfs.ErrUnsupported) {
@@ -226,8 +226,8 @@ func (b *Backups) checkRebuildRoom(size uint64) error {
 	if err != nil {
 		return err
 	}
-	if needed := 2 * size; usage.AvailBytes < needed {
-		return backupRoomError{needed: needed, available: usage.AvailBytes}
+	if usage.AvailBytes < size {
+		return backupRoomError{needed: size, available: usage.AvailBytes}
 	}
 	return nil
 }
@@ -252,7 +252,6 @@ func (b *Backups) checkEmpty(keyFilename string) error {
 	for _, name := range entries {
 		switch name {
 		case lockFile,
-			rebuildDir,
 			lostFoundDir,
 			keyFilename,
 			restoreMarkerFile + ".tmp":
@@ -304,13 +303,15 @@ func (b *Backups) rebuild(
 	ctx context.Context,
 	cfg RebuildConfig,
 	recorded string,
-) (err error) {
-	defer func() { err = errors.Combine(err, xfs.Remove(b.fs, rebuildDir)) }()
-	src, err := b.extractTo(rebuildDir, cfg.Backup)
+) error {
+	mem, err := unpackStore(cfg.Backup)
 	if err != nil {
 		return err
 	}
-	if err = b.checkRebuildStore(ctx, cfg); err != nil {
+	if err = b.checkRebuildStore(ctx, cfg, mem); err != nil {
+		return err
+	}
+	if err = b.changeRebuildStore(ctx, cfg, mem); err != nil {
 		return err
 	}
 	if err = ctx.Err(); err != nil {
@@ -319,56 +320,97 @@ func (b *Backups) rebuild(
 	if err = xfs.WriteFile(b.fs, restoreMarkerFile, []byte(rebuildMark)); err != nil {
 		return err
 	}
-	if err = xfs.WriteFile(b.fs, rebuiltFile, nil); err != nil {
-		return err
-	}
 	if err = cfg.WriteKeyFile(); err != nil {
 		return err
 	}
-	if err = b.replaceKV(src); err != nil {
-		return err
-	}
-	// Nothing removes the copy after the marker goes.
-	if err = xfs.Remove(b.fs, rebuildDir); err != nil {
+	if err = b.replaceKV(func(dst xfs.FS) error {
+		return writeStore(mem, dst)
+	}); err != nil {
 		return err
 	}
 	return b.finishRestore(recorded)
 }
 
-// checkRebuildStore calls CheckStore of cfg on the unpacked metadata store.
-func (b *Backups) checkRebuildStore(ctx context.Context, cfg RebuildConfig) error {
-	dir := b.cfg.KVFS.PathJoin(b.cfg.Dirname, rebuildDir, kvDir)
-	store, err := openReadOnly(b.cfg.KVFS, dir, b.cfg.Child("kv"))
+// unpackStore returns a filesystem in memory that holds the metadata store of the
+// backup in r, in kvDir. Pebble writes to a store when it opens it, and tries a write
+// that fails again without end, so on a full disk the open would never return.
+func unpackStore(r io.Reader) (*vfs.MemFS, error) {
+	mem := vfs.NewMem()
+	if err := mem.MkdirAll(kvDir, 0o700); err != nil {
+		return nil, err
+	}
+	if err := visitArchive(
+		r,
+		func(entry string) bool {
+			return strings.HasPrefix(entry, kvDir+"/") && restorable(entry)
+		},
+		func(entry string, _ bool, r io.Reader) error {
+			f, err := mem.Create(entry, vfs.WriteCategoryUnspecified)
+			if err != nil {
+				return err
+			}
+			_, err = io.Copy(f, r)
+			return errors.Combine(err, f.Close())
+		},
+	); err != nil {
+		return nil, err
+	}
+	return mem, nil
+}
+
+// writeStore writes the metadata store in mem to dst, and syncs it.
+func writeStore(mem *vfs.MemFS, dst xfs.FS) error {
+	names, err := mem.List(kvDir)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		data, err := mem.UnsafeGetFileDataBuffer(mem.PathJoin(kvDir, name))
+		if err != nil {
+			return err
+		}
+		if err = xfs.WriteFile(dst, name, data); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkRebuildStore calls CheckStore of cfg on the metadata store in fs.
+func (b *Backups) checkRebuildStore(
+	ctx context.Context,
+	cfg RebuildConfig,
+	fs vfs.FS,
+) error {
+	store, err := openReadOnly(fs, kvDir, b.cfg.Child("kv"))
 	if err != nil {
 		return err
 	}
 	return errors.Combine(cfg.CheckStore(ctx, store), store.Close())
 }
 
-// setRebuilt sets rebuiltKey in the metadata store when a Rebuild left rebuiltFile,
-// then removes the file. A start that stops between the two does both again. Call it
-// before the backup of an update, so that the undo brings the key back.
-func (b *Backups) setRebuilt(ctx context.Context) error {
-	exists, err := b.fs.Exists(rebuiltFile)
-	if err != nil || !exists {
-		return err
-	}
-	dir := b.cfg.KVFS.PathJoin(b.cfg.Dirname, kvDir)
-	if err = changeStore(b.cfg.KVFS, dir, b.cfg.Child("kv"), func(store kv.DB) error {
-		return store.Set(ctx, rebuiltKey, []byte{})
-	}); err != nil {
-		return err
-	}
-	if err = xfs.Remove(b.fs, rebuiltFile); err != nil {
-		return err
-	}
-	// The file must not come back after TakeRebuilt deleted the key.
-	return b.fs.SyncDir("")
+// changeRebuildStore calls ChangeStore of cfg on the metadata store in fs, and sets
+// rebuiltKey in it.
+func (b *Backups) changeRebuildStore(
+	ctx context.Context,
+	cfg RebuildConfig,
+	fs vfs.FS,
+) error {
+	return changeStore(
+		unlockedFS{FS: fs},
+		kvDir,
+		b.cfg.Child("kv"),
+		func(store kv.DB) error {
+			if err := cfg.ChangeStore(ctx, store); err != nil {
+				return err
+			}
+			return store.Set(ctx, rebuiltKey, []byte{})
+		},
+	)
 }
 
 // TakeRebuilt reports whether a Rebuild made the metadata store of tx, and deletes what
-// says so in tx. After tx commits, it returns false. The store must come from
-// OpenLayer.
+// says so in tx. After tx commits, it returns false.
 func TakeRebuilt(ctx context.Context, tx kv.Tx) (bool, error) {
 	_, closer, err := tx.Get(rebuiltKey)
 	if errors.Is(err, query.ErrNotFound) {
