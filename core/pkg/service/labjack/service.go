@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -137,14 +138,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if cfg.Legacy != nil {
-		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
-			Instrumentation: cfg.Instrumentation,
-			DB:              cfg.DB,
-			Namespace:       "labjack_cutover",
-			Migrations: []gorp.Migration{
-				s.legacyMigration(cfg.Legacy, cfg.Status, cfg.Channel),
-			},
-		}); !ok(err, nil) {
+		if err = s.cutover(ctx, cfg); !ok(err, nil) {
 			return nil, err
 		}
 	}
@@ -152,6 +146,28 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// cutover moves the legacy devices into the device table. It first brings the stored
+// read configs to v3, the shape that the move reads, which a Core before 0.61 did not
+// store. The table of the read configs then skips that migration.
+func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
+	if err := gorp.Migrate(ctx, gorp.MigrateConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.DB,
+		Namespace:       types.Name[ReadConfig](),
+		Migrations:      []gorp.Migration{v3.ReadMigration},
+	}); err != nil {
+		return err
+	}
+	return gorp.Migrate(ctx, gorp.MigrateConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.DB,
+		Namespace:       "labjack_cutover",
+		Migrations: []gorp.Migration{
+			s.legacyMigration(cfg.Legacy, cfg.Status, cfg.Channel),
+		},
+	})
 }
 
 // openTasks opens the config store of each task type of s. It gives each to ok, the
