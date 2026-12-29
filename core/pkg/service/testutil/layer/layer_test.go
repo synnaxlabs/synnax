@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/git/remote/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -49,6 +50,21 @@ var _ = Describe("Layer", func() {
 				Entry(&stat).
 				Exec(ctx, node.DB)).To(Succeed())
 			Expect(stat.Details.Running).To(BeTrue())
+		})
+	})
+
+	Describe("FollowGit", func() {
+		It("should let the layer fetch from the host", func(ctx SpecContext) {
+			node := disttestutil.NewNode(ctx)
+			l := MustOpenContext(layer.Open(ctx, node))
+			repository := testutil.NewRepository()
+			head := repository.Commit(map[string]string{"config/synnax.json": "{}"})
+			layer.FollowGit(ctx, node.DB, l, repository.ServeHTTPS(nil), "config")
+			Expect(l.GitRemote.Fetch(ctx)).To(SatisfyAll(
+				HaveField("Theirs", head),
+				HaveField("Remote.Branch", "main"),
+				HaveField("Remote.Folder", "config"),
+			))
 		})
 	})
 })

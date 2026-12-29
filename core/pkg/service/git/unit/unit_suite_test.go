@@ -11,7 +11,6 @@ package unit_test
 
 import (
 	"context"
-	"encoding/pem"
 	"sort"
 	"strings"
 	"testing"
@@ -28,7 +27,6 @@ import (
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
@@ -231,33 +229,7 @@ func (e *env) apply(ctx context.Context, p *project.Key, hash git.Hash, at strin
 // configuration.
 func (e *env) connect(ctx context.Context, r testutil.Repository, folder string) {
 	GinkgoHelper()
-	s := r.ServeHTTPS(nil)
-	trusted := certificate.Certificate{Variant: certificate.StoredCertificate{
-		Base: certificate.Base{Name: "Git host"},
-		Pem: string(pem.EncodeToMemory(&pem.Block{
-			Type: "CERTIFICATE", Bytes: s.Certificate().Raw,
-		})),
-	}}
-	e.write(ctx, func(tx gorp.Tx) error {
-		return e.Certificate.NewWriter(tx).Create(ctx, &trusted, nil)
-	})
-	stored := remote.Remote{
-		URL:    s.Repository().String(),
-		Branch: "main",
-		Folder: folder,
-		Auth: remote.Auth{Variant: remote.TokenAuth{
-			TLS: tls.TLS{ServerTrust: tls.ServerTrust{
-				Variant: tls.CertificateAuthorityServerTrust{
-					Certificate: trusted.Base().Key,
-				},
-			}},
-			Username: testutil.Username,
-			Token:    e.secret(ctx, testutil.Password),
-		}},
-	}
-	e.write(ctx, func(tx gorp.Tx) error {
-		return e.GitRemote.NewWriter(tx).Create(ctx, &stored)
-	})
+	layer.FollowGit(ctx, e.db, e.Layer, r.ServeHTTPS(nil), folder)
 }
 
 // user stores a new user with name.

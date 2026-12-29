@@ -11,6 +11,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
 import { git } from "@/git";
+import type { impact } from "@/impact";
 import { query } from "@/query";
 import { PushStreamer } from "@/testutil";
 
@@ -31,7 +32,8 @@ const answering = (res: unknown) => {
         return resZ.parse(res);
       },
     );
-  const client = new git.Client({ unary: { send, use: vi.fn() }, cache });
+  const unary = { send, use: vi.fn() };
+  const client = new git.Client({ unary, unaryNoRetry: unary, cache });
   return { client, requests };
 };
 
@@ -109,6 +111,80 @@ describe("git.Client", () => {
       const { client, requests } = answering({ push });
       expect(await client.push()).toEqual(push);
       expect(requests).toEqual([["/git/push", undefined]]);
+    });
+  });
+
+  describe("pull", () => {
+    const PLAN: impact.PullPlan = {
+      project: PROJECT,
+      lines: [],
+      holders: { entries: [], kept: 0, token: "", records: [] },
+      token: "5e",
+      path: "projects/rig",
+      commit: COMMIT,
+      candidates: [],
+    };
+    const PICKS: impact.UnitPick[] = [{ path: "logs/events.json", choice: "apply" }];
+    const HOLDER: impact.Pick = {
+      record: { type: "schematic", key: PROJECT },
+      effect: "delete",
+    };
+    const NOTHING = {
+      path: "",
+      newProject: false,
+      noBase: false,
+      picks: [],
+      holderPicks: {},
+    };
+
+    it.each<[string, git.Pull | undefined, object]>([
+      ["the Global tier with no options", undefined, NOTHING],
+      ["a project", { project: PROJECT }, { ...NOTHING, project: PROJECT }],
+      [
+        "a folder into a new project at a commit with no base",
+        { path: "projects/rig", commit: COMMIT, newProject: true, noBase: true },
+        {
+          ...NOTHING,
+          path: "projects/rig",
+          commit: COMMIT,
+          newProject: true,
+          noBase: true,
+        },
+      ],
+    ])("should plan a pull of %s", async (_, pull, req) => {
+      const { client, requests } = answering(PLAN);
+      expect(await client.planPull(pull)).toEqual(PLAN);
+      expect(requests).toEqual([["/impact/pull/plan", req]]);
+    });
+
+    it("should pull with the token and the picks of the plan", async () => {
+      const { client, requests } = answering(PLAN);
+      const pull = { project: PROJECT, commit: COMMIT };
+      const options = { picks: PICKS, holderPicks: [HOLDER] };
+      await client.planPull(pull, options);
+      expect(await client.pull(pull, { ...options, token: "5e" })).toEqual(PLAN);
+      const req = {
+        ...NOTHING,
+        ...pull,
+        picks: PICKS,
+        holderPicks: { [`schematic:${PROJECT}`]: "delete" },
+      };
+      expect(requests).toEqual([
+        ["/impact/pull/plan", req],
+        ["/impact/pull/apply", { ...req, token: "5e" }],
+      ]);
+    });
+
+    it("should refuse two picks for one path before any request", async () => {
+      const { client, requests } = answering(PLAN);
+      const picks = [...PICKS, ...PICKS];
+      await expect(client.planPull({}, { picks })).rejects.toThrow(
+        "two picks for the path logs/events.json",
+      );
+      await expect(client.pull({}, { picks, token: "5e" })).rejects.toThrow(
+        "two picks for the path logs/events.json",
+      );
+      expect(requests).toEqual([]);
     });
   });
 });

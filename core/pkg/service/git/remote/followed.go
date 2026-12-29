@@ -11,6 +11,7 @@ package remote
 
 import (
 	"context"
+	"strings"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
@@ -30,7 +31,27 @@ type Followed struct {
 // Followed returns the branch that the Core follows. It fetches when no fetch brought
 // the branch yet, because only the host knows whether the repository is empty. It
 // returns an error wrapping query.ErrNotFound when the Core has no remote.
-func (s *Service) Followed(ctx context.Context) (f Followed, err error) {
+func (s *Service) Followed(ctx context.Context) (Followed, error) {
+	return s.followed(ctx, func(t target) bool { return t.head == "" })
+}
+
+// Fetch fetches the branch that the Core follows, then returns it. It returns an error
+// wrapping query.ErrNotFound when the Core has no remote, and one that says what a
+// person can do now when the fetch fails.
+func (s *Service) Fetch(ctx context.Context) (Followed, error) {
+	f, err := s.followed(ctx, func(target) bool { return true })
+	if next := fix(err); next != "" && !errors.Is(err, git.ErrMoved) {
+		err = errors.Wrap(err, strings.TrimSuffix(next, "."))
+	}
+	return f, err
+}
+
+// followed returns the branch that the Core follows. It fetches first when stale says
+// so of the remote.
+func (s *Service) followed(
+	ctx context.Context,
+	stale func(target) bool,
+) (f Followed, err error) {
 	fetch := fetcher{Service: s}
 	for range attempts {
 		var (
@@ -44,7 +65,7 @@ func (s *Service) Followed(ctx context.Context) (f Followed, err error) {
 			return Followed{}, errNoRemote
 		}
 		f = Followed{Remote: t.remote, Theirs: t.head}
-		if t.head == "" {
+		if stale(t) {
 			client, closeClient := s.newClient(t)
 			f.Theirs, err = fetch.update(ctx, client, t)
 			closeClient()

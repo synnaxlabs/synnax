@@ -78,6 +78,7 @@ func openRoutes(db *gorp.DB, layer *service.Layer) (*apiimpact.Service, *bind.Se
 		Resource: layer.Resource,
 		ImEx:     layer.ImEx,
 		Applier:  layer.Applier,
+		GitUnit:  layer.GitUnit,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 		IdempotencySecret: []byte("secret"),

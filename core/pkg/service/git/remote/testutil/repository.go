@@ -105,6 +105,16 @@ func (r Repository) Commit(files map[string]string) string {
 	return r.Git(nil, "rev-parse", "HEAD")
 }
 
+// Remove deletes the files at paths in a new commit, as Commit makes it.
+func (r Repository) Remove(paths ...string) string {
+	ginkgo.GinkgoHelper()
+	for _, p := range paths {
+		gomega.Expect(os.Remove(filepath.Join(r.work, filepath.FromSlash(p)))).
+			To(gomega.Succeed())
+	}
+	return r.Commit(nil)
+}
+
 // CommitLost commits files, then moves the branch back, so that no branch holds the
 // commit. A squash merge leaves the commits of a pull request like this. It returns the
 // hash of the commit. The repository must hold a commit before.

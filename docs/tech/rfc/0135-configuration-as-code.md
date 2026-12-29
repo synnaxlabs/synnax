@@ -585,7 +585,10 @@ Milestone 2 adds a Git repository to the Core.
   change back. A unit whose files the branch never held shows that instead of a number.
   The Core computes the list and stores none of it.
 - **Pull**: A person pulls one unit, from the remote's head of the branch that the Core
-  follows. The Core shows the plan of §4.4, then applies.
+  follows. The Core shows the plan of §4.4, then applies. The plan fetches the branch,
+  and the apply takes the commit of the plan, so a push between the two changes nothing.
+  A pull never goes back: when the branch holds the unit's stored commit after the
+  commit of the pull, the person must plan again.
 - **Commit and push**: The commit dialog lists changed records by project, each with a
   check box. When the Core already knows that Git has another change of a checked file,
   the commit fails with "pull first" and stores nothing. The records stay as they are,

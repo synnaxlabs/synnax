@@ -189,6 +189,13 @@ type Transport struct {
 	ImpactUnitPlan freighter.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]
 	// ImpactUnitApply applies the files of its body with the caller's picks.
 	ImpactUnitApply freighter.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]
+	// ImpactPullPlan returns what a pull of a unit from Git would do.
+	ImpactPullPlan freighter.UnaryServer[apiimpact.PullPlanRequest, apiimpact.PullPlan]
+	// ImpactPullApply pulls a unit from Git with the caller's picks.
+	ImpactPullApply freighter.UnaryServer[
+		apiimpact.PullApplyRequest,
+		apiimpact.PullPlan,
+	]
 	// ChannelCountLimited returns how many channels count against the license channel
 	// limit.
 	ChannelCountLimited freighter.UnaryServer[
@@ -831,6 +838,8 @@ func (l *Layer) BindTo(t Transport) {
 		t.ImpactUnitFind,
 		t.ImpactUnitPlan,
 		t.ImpactUnitApply,
+		t.ImpactPullPlan,
+		t.ImpactPullApply,
 		t.ChannelCountLimited,
 		t.ChannelDispatch,
 
@@ -1282,6 +1291,12 @@ func (l *Layer) BindTo(t Transport) {
 		l.Impact.UnitPlanHandler(l.binder),
 	)
 	t.ImpactUnitApply.BindHandler(l.Impact.UnitApplyHandler(l.binder))
+	bind.RetrieveHandler(
+		l.binder,
+		t.ImpactPullPlan,
+		l.Impact.PullPlanHandler(l.binder),
+	)
+	t.ImpactPullApply.BindHandler(l.Impact.PullApplyHandler(l.binder))
 	bind.Retrieve(l.binder, t.ChannelCountLimited, l.Channel.CountLimited)
 	t.ChannelDispatch.BindHandler(bind.WritePrepared(
 		l.binder,
@@ -1906,6 +1921,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Resource: cfg.Service.Resource,
 		ImEx:     cfg.Service.ImEx,
 		Applier:  cfg.Service.Applier,
+		GitUnit:  cfg.Service.GitUnit,
 	}); err != nil {
 		return nil, err
 	}
