@@ -18,7 +18,6 @@ import { Access, type Flux, Panel, Synnax } from "@synnaxlabs/pluto";
 import type { location } from "@synnaxlabs/x";
 
 import { useGetIconKey } from "@/platform/panel/tab";
-import { DEFAULT_NAME, useNames } from "@/platform/panel/useNames";
 import { Session } from "@/session";
 
 /** Where in a panel's mosaic a tab lands. */
@@ -89,7 +88,6 @@ export const useOpenTabs = (): OpenTabs => {
   const parentTabKey = Panel.useOptionalTabKey();
   const client = Synnax.use();
   const getIconKey = useGetIconKey();
-  const { createFree } = useNames();
   // insertIntoExisting adds the tabs to a panel that is already on the Core (the scoped
   // parent or the selected panel), so a remote dispatch is correct.
   const insertIntoExisting = (
@@ -192,7 +190,7 @@ export const useOpenTabs = (): OpenTabs => {
     // store update keeps focus optimistic.
     const tabs = params.map((p) => panel.tabZ.parse({ ...p }));
     createPanel({
-      name: draft?.name ?? createFree(DEFAULT_NAME),
+      name: draft?.name ?? "New panel",
       icon: getIconKey(tabs[0]),
       root: { variant: "leaf", tabs },
       project: getSelectedProject(),

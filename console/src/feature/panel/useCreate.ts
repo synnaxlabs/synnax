@@ -11,12 +11,10 @@ import type { panel } from "@synnaxlabs/client";
 import { type Flux, Panel } from "@synnaxlabs/pluto";
 import { useDispatch } from "react-redux";
 
-import { Panel as PlatformPanel } from "@/platform/panel";
 import { Session } from "@/session";
 
 export const useCreate = (): (() => void) => {
   const dispatch = useDispatch();
-  const { createFree } = PlatformPanel.useNames();
   const getProjectKey = Session.Project.useGetSelected();
   const { update: create } = Panel.useCreate({
     afterOptimistic: ({ data: { key } }: Flux.AfterOptimisticParams<panel.Panel>) => {
@@ -24,6 +22,6 @@ export const useCreate = (): (() => void) => {
     },
   });
   return () => {
-    create({ name: createFree(PlatformPanel.DEFAULT_NAME), project: getProjectKey() });
+    create({ name: "New panel", project: getProjectKey() });
   };
 };
