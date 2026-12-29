@@ -149,7 +149,7 @@ const LoginSection = ({ isSaved }: LoginSectionProps): ReactElement => {
       <Form.Aligned>
         <Text.Text level="small" color={9}>
           {type === "api_key"
-            ? `The user of the API key needs the role ${ROLE_THERE} to copy data.`
+            ? `This Core can do on ${thereName} what the user of the API key can.`
             : describeUser(hereName, `on ${thereName}`, ROLE_THERE)}
         </Text.Text>
       </Form.Aligned>

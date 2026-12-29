@@ -39,6 +39,9 @@ const client = createTestClient();
 // The answer to Connect takes several calls to both Cores.
 const CONNECT_WAIT = { timeout: 10_000 };
 
+// The dialog gives a Core that is silent 10 seconds to answer.
+const SILENCE_WAIT = { timeout: 15_000 };
+
 const type = (name: string | RegExp, value: string): void => {
   const input = screen.getByRole("textbox", { name });
   fireEvent.change(input, { target: { value } });
@@ -112,6 +115,14 @@ const openLiveDialog = async () => {
   return { here: connected, getCoreName: () => coreName, reopen };
 };
 
+const awaitSavedLogin = async (): Promise<void> => {
+  await screen.findByRole("button", { name: "This login" });
+  // The dialog selects the saved login right after it offers it.
+  await waitFor(() =>
+    expect(screen.queryByRole("textbox", { name: /Username/ })).toBeNull(),
+  );
+};
+
 /**
  * Fills in the dialog for the test Core, which the Console has a login for. The specs
  * share that Core, so each one gives this Core its own name.
@@ -135,11 +146,7 @@ const fillKnownCore = async (
   type("Name", name);
   type(/Host/, host);
   type(/Port/, String(port));
-  expect(await screen.findByRole("button", { name: "This login" })).toBeTruthy();
-  // The dialog selects the saved login right after it offers it.
-  await waitFor(() =>
-    expect(screen.queryByRole("textbox", { name: /Username/ })).toBeNull(),
-  );
+  await awaitSavedLogin();
   return { login, result };
 };
 
@@ -171,7 +178,7 @@ describe("CoreLink.useConnectModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "API key" }));
     expect(
       await screen.findByText(
-        "The user of the API key needs the role Engineer to copy data.",
+        "This Core can do on the other Core what the user of the API key can.",
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/^Makes the user/)).toBeNull();
@@ -317,6 +324,52 @@ describe("CoreLink.useConnectModal", () => {
       await screen.findByText("Incorrect username or password.", {}, CONNECT_WAIT),
     ).toBeTruthy();
   });
+
+  it("should offer an API key when this Console cannot reach the Core", async () => {
+    await openDialog();
+    type("Name", uniqueName("Central"));
+    type(/Host/, "127.0.0.1");
+    type(/Port/, "9999");
+    type(/Username/, "operator");
+    fireEvent.change(document.querySelector("input[type=password]")!, {
+      target: { value: "typed" },
+    });
+    pressSubmit();
+    await screen.findByText(
+      "This Console cannot reach a Core at 127.0.0.1:9999. If this Core can reach it, " +
+        "log in with an API key.",
+      {},
+      CONNECT_WAIT,
+    );
+    screen.getByRole("dialog");
+  });
+
+  it("should not wait for a Core that never answers a saved login", async () => {
+    const real = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      if (!url.includes(":9998/")) return real(input, init);
+      return new Promise(() => {});
+    });
+    onTestFinished(() => spy.mockRestore());
+    const there = createCore("Central", {
+      host: "127.0.0.1",
+      port: 9998,
+      token: "saved",
+    });
+    await openDialog({ preloadedState: createCoreState([there]) });
+    type("Name", uniqueName("Central"));
+    type(/Host/, there.host);
+    type(/Port/, String(there.port));
+    await awaitSavedLogin();
+    pressSubmit();
+    await screen.findByText(
+      "This Console cannot reach a Core at 127.0.0.1:9998. If this Core can reach it, " +
+        "log in with an API key.",
+      {},
+      SILENCE_WAIT,
+    );
+  }, 30_000);
 
   it("should show why the other Core refused the link", async () => {
     const { host, port } = testCoreAddress();

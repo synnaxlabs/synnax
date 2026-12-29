@@ -22,7 +22,7 @@ import {
 } from "@synnaxlabs/client";
 import { deep, errors, type net, sync, TimeSpan } from "@synnaxlabs/x";
 
-/** The role that the user of this Core has on the other Core, where it copies data. */
+/** The role that the user of this Core gets on the other Core. */
 export const ROLE_THERE = "Engineer";
 
 /** The role that the user of the other Core has here, where it only views data. */

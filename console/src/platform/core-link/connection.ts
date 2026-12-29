@@ -14,9 +14,11 @@ import {
   type link,
   Synnax,
   type SynnaxParams,
+  Timeout,
   tls,
+  Unreachable,
 } from "@synnaxlabs/client";
-import { type breaker, errors, net, TimeSpan } from "@synnaxlabs/x";
+import { type breaker, errors, net, sync, TimeSpan, url } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Core } from "@/platform/core";
@@ -31,6 +33,9 @@ export const NO_RACK = 0;
 
 /** A person waits for the login, so a wrong address fails in under two seconds. */
 const LOGIN_RETRY: breaker.Config = { baseInterval: TimeSpan.milliseconds(200) };
+
+/** Outside the network of a Core, a login gets no answer at all, not a refusal. */
+const LOGIN_LIMIT = TimeSpan.seconds(10);
 
 const loginZ = z.discriminatedUnion("type", [
   // The session that this Console saved for the other Core.
@@ -100,9 +105,19 @@ export const reachParamsOf = (
     cnsa2: known?.cnsa2,
   });
 
-/** The message of a login that the other Core refused. */
-const refusalOf = (error: unknown, { type }: ClientLogin): Error => {
+/** Says why a login to the Core at the address failed, and what the person can do. */
+const explainLoginFailure = (
+  error: unknown,
+  { type }: ClientLogin,
+  { host, port = DEFAULT_PORT }: net.Address,
+): Error => {
   const cause = errors.fromUnknown(error);
+  if (Unreachable.matches(error) || Timeout.matches(error))
+    return new Error(
+      `This Console cannot reach a Core at ${url.formatAddress(host, port)}. If this ` +
+        "Core can reach it, log in with an API key.",
+      { cause },
+    );
   if (type === "saved" && AuthError.matches(error))
     return new Error("The saved login ended. Log in with a password.", { cause });
   if (InvalidCredentialsError.matches(error))
@@ -167,13 +182,19 @@ export const connect = async ({
     ...(await loginParamsOf(values, login, known)),
     retry: LOGIN_RETRY,
   });
+  let isLoggedIn = false;
   try {
     let thereName: string | undefined;
     try {
-      thereName = await retrieveName(there);
+      thereName = await sync.withTimeout(
+        retrieveName(there),
+        LOGIN_LIMIT,
+        () => new Timeout(`no answer within ${LOGIN_LIMIT.toString()}`),
+      );
     } catch (e) {
-      throw refusalOf(e, login);
+      throw explainLoginFailure(e, login, address);
     }
+    isLoggedIn = true;
     if (viewable && thereName == null) {
       if (name === "") throw new NameError("Enter a name. The other Core has none.");
       if (!namesThere)
@@ -191,6 +212,9 @@ export const connect = async ({
       viewable,
     });
   } finally {
-    await there.close();
+    const closed = there.close();
+    // A client that got no answer closes only once its request ends, in up to a minute.
+    if (isLoggedIn) await closed;
+    else closed.catch(console.error);
   }
 };
