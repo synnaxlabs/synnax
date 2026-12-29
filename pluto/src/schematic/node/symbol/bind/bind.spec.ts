@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
+import type { channel, schematic } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Bind } from "@/schematic/node/symbol/bind";
@@ -226,13 +226,25 @@ describe("Bind.stale", () => {
   });
 });
 
-describe("Bind.missing", () => {
-  it.each([
-    ["one channel has no data", [{ value: 1 }, { value: NaN }], true],
-    ["every state has a value, stale or zero", [{ value: 0, stale: true }], false],
-    ["no state has a source", [], false],
-  ])("should tell when %s", (_, readings, expected) => {
-    expect(Bind.missing(new Map(readings.map((r, i) => [`${i}`, r])))).toBe(expected);
+describe("Bind.channelsWhere", () => {
+  const STATES: Bind.Sourced[] = [
+    { key: "open", source: { type: "channel", key: 1 } },
+    { key: "closed", source: { type: "channel", key: 1 } },
+    { key: "fault", source: { type: "channel", key: 2 } },
+    { key: "mode", source: { type: "local", value: 3 } },
+    { key: "level" },
+  ];
+
+  it.each<[string, string[], channel.Key[]]>([
+    ["the channel of a state", ["fault"], [2]],
+    ["a channel that two states read once", ["open", "closed"], [1]],
+    ["the channel 0 for a local value", ["mode"], [0]],
+    ["nothing for a state with no source", ["level"], []],
+    ["nothing when no state passes", [], []],
+  ])("should give %s", (_, passing, expected) => {
+    expect(Bind.channelsWhere(STATES, (key) => passing.includes(key))).toEqual(
+      expected,
+    );
   });
 });
 

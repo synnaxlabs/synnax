@@ -123,7 +123,7 @@ var _ = Describe("NewMemberIndex", func() {
 				To(Succeed())
 			err := create(ctx, member{Key: "2", Group: stand.Key, Name: "pt"})
 			clash := MustBeOK(errors.AsType[gorp.UniqueError](err))
-			Expect(clash.Space).To(Equal(group.SiblingSpace(resource.TypeChannel)))
+			Expect(clash.Space).To(Equal("namespace.channel"))
 			Expect(clash.Value).To(Equal(group.Sibling{Parent: stand.Key, Name: "pt"}))
 		})
 })

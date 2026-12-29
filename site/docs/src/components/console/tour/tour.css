@@ -203,7 +203,7 @@
 }
 
 .docs-tour__card-meta {
-    color: var(--pluto-gray-l8);
+    color: var(--site-muted-color);
     font-size: var(--pluto-small-size);
     line-height: var(--pluto-small-line-height);
 
@@ -276,7 +276,7 @@
 }
 
 .docs-tour__progress-label {
-    color: var(--pluto-gray-l8);
+    color: var(--site-muted-color);
     font-size: var(--pluto-small-size);
     line-height: var(--pluto-small-line-height);
     white-space: nowrap;

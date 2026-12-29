@@ -19,7 +19,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -284,12 +283,11 @@ var _ = Describe("ReadTask", func() {
 		It("Should control its channels as the task", func(ctx SpecContext) {
 			rt := open(breaker.InfiniteRetries)
 			Expect(rt.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			Eventually(func() ([]distcontrol.State, error) {
-				return node.Control.Retrieve(ctx, dataCh.Key())
-			}).Should(ConsistOf(HaveField("Subject", And(
-				HaveField("Name", t.Name),
-				HaveField("Source", framer.SubjectReference(t.ResourceID())),
-			))))
+			Eventually(node.Framer.ControlStates).Should(ContainElement(SatisfyAll(
+				HaveField("Resource", dataCh.Key()),
+				HaveField("Subject.Name", t.Name),
+				HaveField("Subject.Source", framer.SubjectReference(t.ResourceID())),
+			)))
 		})
 
 		It("Should write a frame that the source returns during a stop",

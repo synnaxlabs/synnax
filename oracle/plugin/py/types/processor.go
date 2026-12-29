@@ -141,8 +141,10 @@ func (fp *FieldProcessor) importDefaultTypes(
 			fp.importDefaultTypes(elem, el)
 		}
 	case resolution.ValueKindStruct:
-		kind, _ := resolution.CollectionKind(ref, fp.table)
-		if ref.Name == "record" || kind == "Map" {
+		if value, ok := dictValueType(ref, fp.table); ok {
+			for _, fv := range val.Fields {
+				fp.importDefaultTypes(value, fv.Value)
+			}
 			return
 		}
 		var fields []resolution.Field

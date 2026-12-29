@@ -211,7 +211,7 @@ func clocksOf(
 	}
 	for _, key := range lo.Uniq(keys) {
 		// A published Channel holds the part range that a snapshot leaves out.
-		ch := e.State.Channel(key)
+		ch := e.LoadChannel(key)
 		if ch == nil {
 			continue
 		}
@@ -280,7 +280,7 @@ func clocksLast(e *store.Engine, d *state.Delete) ([]channel.Key, error) {
 	clocks := make(map[channel.Key]set.Set[channel.Key], len(keys))
 	for _, key := range keys {
 		clocks[key] = nil
-		ch := e.State.Channel(key)
+		ch := e.LoadChannel(key)
 		if ch == nil {
 			continue
 		}

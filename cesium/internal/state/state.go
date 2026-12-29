@@ -417,7 +417,8 @@ type Limits struct {
 	Segments uint64
 	// Alignments is the alignment number limit.
 	Alignments uint64
-	// Parts is the identity limit of part records. This package gives out no part yet.
+	// Parts is the identity limit of part records, which the checkpoint owner gives
+	// out.
 	Parts uint64
 }
 

@@ -213,13 +213,13 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
     const auto &ir_node = this->prog.node(key);
     std::vector<Node::Input> inputs;
     inputs.reserve(ir_node.inputs.size());
-    bool edge_fed = false;
+    bool data_fed = false;
     // A node that feeds a register it reads by var ref is an entry one-shot: its
     // trigger entries latch on Reset, matching the edge-fed read latch.
     bool one_shot = false;
     for (const auto &param: ir_node.inputs) {
         const auto &in = inputs.emplace_back(this->bind_input(key, param));
-        edge_fed = edge_fed || (!in.reference && !in.literal);
+        data_fed = data_fed || (!in.reference && !in.literal);
         one_shot = one_shot || (param.type.kind == types::Kind::VarRef &&
                                 this->has_edge(key, param.type.name));
     }
@@ -228,7 +228,7 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
     // edges register as gating-only entries so each fire re-runs it exactly once.
     // SY-4495: registering unconditionally would make multi-trigger nodes await
     // fresh values on every trigger before running.
-    if (!edge_fed)
+    if (!data_fed)
         for (const auto &e: this->prog.edges) {
             if (e.target.node != key) continue;
             if (!ir_node.resolve_input(e.target.param).second) continue;

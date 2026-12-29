@@ -7,11 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, schematic } from "@synnaxlabs/client";
-import type { Component } from "@synnaxlabs/lyra/component";
+import type { schematic } from "@synnaxlabs/client";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import type { xy } from "@synnaxlabs/x";
-import type { ReactElement, RefCallback } from "react";
+import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
@@ -25,27 +23,13 @@ import { control } from "@/telem/control/aether";
 import { Input } from "@/vis/input";
 import { StringValue } from "@/vis/stringValue";
 
-interface UseReadbackProps {
-  nodeKey: string;
-  position?: xy.XY;
-  channel: channel.Key;
-  size: Component.Size;
-  stalenessTimeout?: number;
-}
-
-interface UseReadbackReturn {
-  stale: boolean;
-  received: boolean;
-  valueRef: RefCallback<HTMLParagraphElement>;
-}
-
 const useReadback = ({
   nodeKey,
   position,
   channel,
   size,
   stalenessTimeout,
-}: UseReadbackProps): UseReadbackReturn => {
+}: BasePrimitive.UseReadoutProps): BasePrimitive.UseReadoutReturn => {
   const theme = Theming.use();
   const cell = BasePrimitive.useCanvasBox<HTMLParagraphElement>(position);
   const faded = Lens.useFaded(nodeKey);
