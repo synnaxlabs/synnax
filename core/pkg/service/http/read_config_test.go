@@ -149,8 +149,7 @@ func removeMessage(ctx context.Context, ic icd.ICD, key icd.Key) {
 	})).To(Succeed())
 }
 
-// requestVectorsPath holds the HTTP requests that the Driver and the Console also
-// fill.
+// requestVectorsPath holds the HTTP requests that the Driver and the Console also fill.
 const requestVectorsPath = "../../../testdata/httprequest/vectors.json"
 
 // requestCase is one request of requestVectorsPath: its path, its parameters, and the

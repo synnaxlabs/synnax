@@ -114,8 +114,8 @@ var _ = Describe("DeviceMigration of a host with a query", func() {
 		}}
 	}
 
-	// read returns an enabled endpoint that sends a GET request to path, with the
-	// query parameter unit=c, and reads m through bindings.
+	// read returns an enabled endpoint that sends a GET request to path, with the query
+	// parameter unit=c, and reads m through bindings.
 	read := func(path string, bindings ...icd.ReadBinding) http.ReadEndpoint {
 		unit := icd.HTTPParameter{
 			Key:      uuid.New(),

@@ -48,10 +48,9 @@ func newLegacyProperties() legacyProperties {
 }
 
 // legacyMigration moves each CAN device of the legacy device table into the bus table
-// under the same key, so the task configs that name the device name the bus. Each
-// moved device keeps its status. A device whose key is not a UUID, whose properties do
-// not decode, or whose bus is invalid is dropped. Every CAN device leaves the legacy
-// table.
+// under the same key, so the task configs that name the device name the bus. Each moved
+// device keeps its status. A device whose key is not a UUID, whose properties do not
+// decode, or whose bus is invalid is dropped. Every CAN device leaves the legacy table.
 func legacyMigration(cfg ServiceConfig, buses *canbus.Service) gorp.Migration {
 	return migrate.New(
 		"v63_can_typed_buses",
