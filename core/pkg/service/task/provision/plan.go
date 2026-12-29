@@ -220,12 +220,10 @@ func checkShared(steps []step) error {
 	return nil
 }
 
-// fits reports whether the slot of st takes its channel as it is. The Driver converts
-// between numbers, so a virtual channel of another number type fits, except for raw
-// readings.
+// fits reports whether the slot of st takes its channel as it is.
 func fits(st step) bool {
 	return slices.Contains(st.slot.Accepts, st.channel.DataType) ||
-		st.channel.Virtual && !st.slot.RawOf && bothNumbers(st)
+		st.slot.Converts && st.channel.Virtual && bothNumbers(st)
 }
 
 // bothNumbers reports whether the slot of st and its channel both hold numbers.
@@ -282,7 +280,7 @@ func (p planner) settle(
 ) error {
 	if ch, ok := p.stored[st.slot.Channel]; ok {
 		st.channel = ch
-		if !st.slot.Disabled && !ch.Virtual && !fits(*st) && bothNumbers(*st) {
+		if !st.slot.Disabled && !fits(*st) && bothNumbers(*st) {
 			st.channel.DataType, st.change = st.slot.DataType, changeType
 		}
 		return nil

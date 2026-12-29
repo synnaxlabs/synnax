@@ -779,6 +779,22 @@ var _ = Describe("Service", func() {
 			),
 		)
 
+		It("Should change the type of a virtual channel of raw readings", func(
+			ctx SpecContext,
+		) {
+			raw := createChannel(
+				ctx,
+				channel.Channel{DataType: telem.Uint8T, Virtual: true},
+			)
+			t := readTask(dev, analog("a", "AIN0", entry{
+				"raw": entry{"channel": raw.Key()},
+			}))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(keyAt(t, "a", "raw", "channel")).To(Equal(raw.Key()))
+			raw.DataType = telem.Float32T
+			Expect(retrieveChannel(ctx, raw.Key())).To(Equal(raw))
+		})
+
 		DescribeTable("Should keep the boolean channels of an output", func(
 			ctx SpecContext,
 			output func(key, port string, more ...entry) entry,
@@ -880,16 +896,6 @@ var _ = Describe("Service", func() {
 				),
 				Entry(
 					"video of raw readings", channel.Channel{DataType: telem.VideoT},
-					func(held channel.Key) task.Task {
-						return readTask(dev, analog(
-							"a", "AIN0", entry{"raw": entry{"channel": held}},
-						))
-					},
-					"raw.channel", "the raw reading of AIN0 needs float32",
-				),
-				Entry(
-					"virtual number of another type for raw readings",
-					channel.Channel{DataType: telem.Uint8T, Virtual: true},
 					func(held channel.Key) task.Task {
 						return readTask(dev, analog(
 							"a", "AIN0", entry{"raw": entry{"channel": held}},

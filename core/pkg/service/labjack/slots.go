@@ -35,6 +35,7 @@ var (
 
 // typed returns s with the data types of a digital or an analog port.
 func typed(s config.Slot, digital bool) config.Slot {
+	s.Converts = true
 	s.DataType, s.Accepts = telem.Float32T, analogTypes
 	if digital {
 		s.DataType, s.Accepts = telem.Uint8T, digitalTypes

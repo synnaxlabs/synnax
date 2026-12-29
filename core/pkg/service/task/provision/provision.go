@@ -108,10 +108,10 @@ func (w Writer) Create(ctx context.Context, t *task.Task) error {
 // Apply applies acts to the task with key as task.Writer.Apply does, then makes the
 // channels that its config leaves out. It returns the stored task, with no status.
 //
-// A slot keeps its channel. A stored channel that holds numbers of a type that the slot
-// does not accept changes to the number type of the slot.
-// An enabled slot with no channel gets a new one in the channel folder of the task, or
-// at the top level when the task names none. Apply returns an error wrapping
+// A slot keeps its channel. A channel that holds numbers of a type that the slot does
+// not take changes to the number type of the slot. An enabled slot with no channel gets
+// a new one in the channel folder of the task, or at the top level when the task names
+// none. Apply returns an error wrapping
 // validate.ErrValidation, with the path of the slot in the task, when two enabled slots
 // write one channel, a slot cannot use the data type of its channel, or a new channel
 // is not valid. It then changes no channel.
