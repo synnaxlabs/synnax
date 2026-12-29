@@ -145,7 +145,7 @@ func OpenCopy(cfgs ...CopyConfig) (_ *Copy, err error) {
 	if c.to, err = os.OpenRoot(cfg.To); err != nil {
 		return nil, err
 	}
-	data, err := c.scan()
+	data, err := scan(c.from)
 	if err != nil {
 		return nil, err
 	}
@@ -166,20 +166,24 @@ func (c *Copy) Close() error {
 	return err
 }
 
-// checkRoom returns validate.ErrValidation when the disk of the copy has no room for
-// size more bytes and the free space to keep.
 func (c *Copy) checkRoom(size telem.Size) error {
-	usage, err := vfs.Default.GetDiskUsage(c.cfg.To)
+	return CheckRoom(c.cfg.To, size, c.cfg.DiskReserve)
+}
+
+// CheckRoom returns validate.ErrValidation when the disk of the folder dir has no room
+// for size more bytes and the free space to keep. A nil reserve means the free space at
+// which a Core stops saving.
+func CheckRoom(dir string, size telem.Size, reserve *telem.Size) error {
+	usage, err := vfs.Default.GetDiskUsage(dir)
 	if err != nil {
-		return errors.Wrapf(err, "failed to read the free space of %s", c.cfg.To)
+		return errors.Wrapf(err, "failed to read the free space of %s", dir)
 	}
-	reserve := telem.Size(diskReserve(c.cfg.DiskReserve, usage))
 	free := telem.Size(usage.AvailBytes)
-	if need := size + reserve; free < need {
+	if need := size + telem.Size(diskReserve(reserve, usage)); free < need {
 		return validate.Errorf(
 			"the disk has too little free space. The data and the free space to keep "+
 				"need %s on the disk of %s, which has %s free",
-			need, c.cfg.To, free,
+			need, dir, free,
 		)
 	}
 	return nil
@@ -210,7 +214,7 @@ func (c *Copy) Finish(ctx context.Context) (io.Closer, error) {
 // update is Update. With locked, no Core works on the data, so a file that is gone
 // before update reads it is an error.
 func (c *Copy) update(ctx context.Context, locked bool) (telem.Size, error) {
-	data, err := c.scan()
+	data, err := scan(c.from)
 	if err != nil {
 		return 0, err
 	}
@@ -415,10 +419,10 @@ type dataDir struct {
 	mode fs.FileMode
 }
 
-// scan lists the data. What the Core removes during the scan can be missing.
-func (c *Copy) scan() (contents, error) {
+// scan lists the data in root. What the Core removes during the scan can be missing.
+func scan(root *os.Root) (contents, error) {
 	data := contents{files: make(map[string]fs.FileInfo)}
-	err := fs.WalkDir(c.from.FS(), ".", func(
+	err := fs.WalkDir(root.FS(), ".", func(
 		name string,
 		entry fs.DirEntry,
 		err error,
@@ -437,7 +441,7 @@ func (c *Copy) scan() (contents, error) {
 		}
 		// Windows does not keep the size and the time in the entry of an open file up
 		// to date.
-		info, err := c.from.Lstat(name)
+		info, err := root.Lstat(name)
 		if err != nil {
 			return errors.Skip(err, fs.ErrNotExist)
 		}
@@ -450,7 +454,7 @@ func (c *Copy) scan() (contents, error) {
 		default:
 			return validate.Errorf(
 				"%s is a link or a special file, which a copy of the data cannot hold",
-				filepath.Join(c.cfg.From, filepath.FromSlash(name)),
+				filepath.Join(root.Name(), filepath.FromSlash(name)),
 			)
 		}
 		return nil
