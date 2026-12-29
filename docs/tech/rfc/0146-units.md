@@ -58,10 +58,19 @@ Channel struct {
 }
 ```
 
-- **Key 0**: No unit. It has an entry in `units` only after a person labels it (§3.4).
-- **Key 65535**: The unit is not known, because a repair lost it (§3.1).
-- **Entries stay**: The Core makes each key as the highest one plus one. It never
-  deletes an entry and never uses a key again, since stored data points at it.
+- **Key 0**: The data from before units. It has no text until a person labels it (§3.4).
+- **Key 65535**: The unit is not known, because a repair lost it (§3.1). A person can
+  label it too.
+- **Entries stay**: A new key is the highest one below 65535, plus one, and the Core
+  refuses a unit when none is left. It never deletes an entry and never uses a key
+  again, since stored data points at it. Each path that adds an entry reads and writes
+  the channel in one Gorp transaction, which holds the write lock, so no two get one
+  key.
+- **Text**: The Core trims it and stores the symbol of a unit that the list knows
+  (§3.2), so `PSI ` and `psi` are one unit. Empty text is no unit, whatever its key.
+- **Two entries with one text are one unit**, such as psi and old data that a person
+  labels psi. Every compare is by unit, never by key, so a read joins them and a plot
+  draws one line.
 - **Size**: A channel that never had a unit stores one empty map.
 - **Clients**: `APIChannel` gets `unit` as text, and `units` for the channel page. Only
   `set_unit` and `label_unit` (§3.4) write the two fields, never a patch action.
@@ -139,13 +148,17 @@ below the service layer. One function takes a series and the unit of its reader.
 These rules hold for every reader and writer:
 
 - **The unit of a reader is fixed when it opens**: It is the channel's unit at that
-  time, or one that the reader names. The Core answers with it, and a reader that opens
-  again by itself names it again. The Driver and the TypeScript client open again after
-  a restart of the Core, and would get bar without this.
+  time, or one that the reader names by text or by key. The Core answers with its key,
+  and a reader that opens again by itself names that key. The Driver and the TypeScript
+  client open again after a restart of the Core, and would get bar without this. A key
+  also survives a label fix (§3.4): the reader keeps the numbers that it had. A reader
+  in a unit that the channel never had names its text.
 - **The Console follows the channel**: When a unit or its label changes, the Core sends
   a `HistoryChange` for the whole channel, which drops its cached samples today. The
-  feed then opens its stream of the channel again. A unit picked on a screen converts at
-  draw time, so the cache holds each channel once.
+  feed then opens its stream of the channel again. Until the new stream answers, it
+  drops the frames of the old one, which are still in psi, and the next read of the
+  history fills that gap. A unit picked on a screen converts at draw time, so the cache
+  holds each channel once.
 - **A writer names its unit when it opens**, or takes the channel's. The Driver names it
   on each open, beside the data type (`driver/common/data_types.h`), so a restart cannot
   label psi as bar. A unit that the channel never had gets an entry from
@@ -162,9 +175,11 @@ These rules hold for every reader and writer:
   there.
 - **No unit against a unit**: The numbers come back as stored, with no error, as today.
 - **Wire**: `IteratorRequest`, `WriterConfig`, and `StreamerRequest` in `framer.proto`
-  get a map from channel to unit text, as `WriterConfig` has for data types. The codec
+  get a map from channel to a unit, as `WriterConfig` has for data types. The codec
   sends the unit of a series only when it is not the reader's, with an extension flag. A
-  decoder refuses a flag that it does not know, so a reader asks for it at the open.
+  decoder refuses a flag that it does not know, so a reader asks for it at the open. A
+  reader that did not ask gets an error that names both units in place of a series that
+  cannot convert.
 
 ```python
 client.read(tr, "ox_tank_pressure")                # all in the channel's unit, bar
@@ -176,12 +191,13 @@ client.channels.create(name="pt_1", data_type="float32", unit="psi")
 ### 3.4 Two changes: a new unit, and a wrong label
 
 - **A new unit** (`set_unit`): New data comes in another unit. It moves `unit` to the
-  entry with that text, or adds one. Old stretches keep their entry.
+  highest entry with that text, or adds one. Old stretches keep their entry.
 - **A wrong label** (`label_unit`): The text was wrong, and the numbers were right. It
-  changes the text of one entry, so every stretch that points at it is right at once. No
-  segment changes. A record that names the old text for this channel (§3.5) gets the new
-  one, so its numbers stay as they were. It also labels key 0, for data from before
-  units.
+  names an entry by its key and changes its text, so every stretch that points at it is
+  right at once. No segment changes, and no number of an automation or a calculation,
+  which hold the key (§3.5). A symbol, cell, or axis holds text, so a fix of the current
+  unit gives it the new one where it named the old one. It also labels key 0, for data
+  from before units.
 
 The output of a calculation takes only a label, since its numbers come from its
 expression.
@@ -202,15 +218,23 @@ their links to the channel, and edits them in the same transaction, as a rename 
 | Schematic symbol and table cell | `units`, which they have today  | It shows psi, and its redline means psi    |
 | Plot axis with a limit or rule  | `units` of the axis, NEW        | It shows psi, with its limits and rules    |
 
-- **`units` of an Arc and a calculation** is a list of a channel and a text. It is not a
-  map, because a map key cannot carry the link to its channel (RFC 0143 §3.6). It is on
-  the Arc, not in its task config, because the numbers are in the Arc: a copy, a file,
-  and an Arc with no task need it too. The hash of a program holds the unit of each
+- **`units` of an Arc and a calculation** is a list of a channel and a `UnitKey`. It is
+  not a map, because a map key cannot carry the link to its channel (RFC 0143 §3.6). It
+  is on the Arc, not in its task config, because the numbers are in the Arc: a copy, a
+  file, and an Arc with no task need it too. The hash of a program holds the key of each
   channel, so a change that keeps psi does not mark an automation as out of date. An Arc
   and a module that name two units for one channel do not compile together.
 - **Outputs**: An output task reads its command channel, so bar in place of psi moves
-  hardware. It names the unit that it states (§3.6) on each open. While an output that
-  states none reads the channel, the Core refuses the change and names the task.
+  hardware. It names the unit that it states (§3.6) on each open. The Core refuses the
+  change while the config of an output task names the channel and states no unit,
+  whether or not the task runs, and it names the task. It checks this in the transaction
+  of the change.
+- **Records that come in later**: A file, a commit of a project, and a copy on a linked
+  Core can hold numbers from before the change. An export writes the text of the unit
+  that each number is in, and an import writes it into `units` when the channel is in
+  another one. It adds the entry when the channel never had that unit. A file that
+  states none takes the channel's unit, and the import lists each such automation of a
+  channel that changed its unit.
 - **The rest follow the channel**: A plot axis with no limit from a person, a log, and a
   video hold no such number. A new scale already drops a tare (RFC 0143 §3.6). A Sift
   stream starts a new flow, as for a type change.
@@ -261,15 +285,24 @@ only a suffix, so its number, its redline, and the command of a setpoint are all
 A conversion to bar would move the redline and the command. So when a channel gets its
 first unit, the Core writes that unit into each symbol and cell whose typed unit would
 convert. No number, redline, or command changes, and a label fix (§3.4) corrects both
-when the channel had the wrong label. Phase 5 does this once for each channel that has a
-unit by then, and an import does it for a file from before phase 5.
+when the channel had the wrong label. `Rule.units` of a plot is the same kind of suffix,
+beside a position that is in the unit of its axis. It gets the unit of the axis in the
+same way, and follows it from then on. Phase 5 does this once for each channel that has
+a unit by then, and an import does it for a file from before phase 5.
 
 ### 3.8 Arc
 
-The compiler gets the unit of each channel in `resolver.toSymbol`, and takes its units
-from `x/go/unit`. `ox_tank_pressure > 50psi` then converts, and a unit of another kind
-is an error. Today a channel has no unit, so that 50 is a bare 50. A bare 50 means the
-unit that the automation reads in.
+The compiler gets the unit of each channel in `resolver.toSymbol`.
+`ox_tank_pressure > 50psi` then converts, and a unit of another kind is an error. Today
+a channel has no unit, so that 50 is a bare 50. A bare 50 means the unit that the
+automation reads in.
+
+Only a unit that Arc has today reaches the compiler, by its name in Arc. The unit of Arc
+(`schemas/arc/types.oracle`) is dimensions and one factor. It cannot hold the offset of
+°C, or tell psig from psi, and Arc multiplies and divides units, which has no meaning
+for an offset. So a channel in such a unit stays without one in the compiler, as today.
+A comparison of it with a number that has a unit, such as `300K`, is an error that names
+both. The shape of Arc's unit does not change here (§4).
 
 An automation that compiled before must not change its meaning. The Core compiles it
 again when its Driver restarts, so a rule that waits for a deploy is not enough. The
@@ -279,8 +312,9 @@ each Arc in the docs, specs, and examples both ways, and lists each difference.
 
 ## 4 Not in this design
 
-Units that follow from math, such as a distance over a time, get their own RFC. So do
-limits. Unit conversion inside a scale stays in the scale.
+Units that follow from math, such as a distance over a time, get their own RFC, and so
+do units with an offset inside Arc. So do limits. Unit conversion inside a scale stays
+in the scale.
 
 ## 5 Implementation phases
 
@@ -289,16 +323,19 @@ a change from one unit to another, so no reader sees a change that nothing guard
 first unit and a label fix work from phase 2.
 
 - **Upgrade**: A channel, calculation, Arc, and plot from v0.62 get empty units.
-  Migration specs start from v0.62.2 data. An older client gets converted numbers and
-  needs no change.
+  Migration specs start from v0.62.2 data. An older client gets converted numbers, and
+  an error where a series cannot convert.
 - **Specs**: Phase 1 reopens, rewrites, and repairs a store with three units. Phase 3
   switches a unit under an open reader and an open writer, reads across a boundary, and
-  reads volts then psi. Phase 4 sends bar on the local bus to a reader in psi, with the
-  Core up and down. Phase 5 labels a channel psi under a symbol that says bar, and shows
-  that its number, redline, and command stay the same. Phase 7 switches psi to bar under
-  a live abort at 50, whose input comes from a task of the same Driver and from another
-  one. It restarts the Core and the Driver, and shows that the abort trips at 50 psi and
-  not at 50 bar.
+  reads volts then psi. It fixes a label under an open reader, restarts the Core, and
+  shows that the numbers of the reader stay the same. Phase 4 sends bar on the local bus
+  to a reader in psi, with the Core up and down. Phase 5 labels a channel psi under a
+  symbol that says bar, and shows that its number, redline, and command stay the same.
+  Phase 7 switches psi to bar under a live abort at 50, whose input comes from a task of
+  the same Driver and from another one. It restarts the Core and the Driver, and shows
+  that the abort trips at 50 psi and not at 50 bar. It imports an automation from before
+  the change, and stops an output task, tries the change, and shows that the Core
+  refuses it.
 - **Performance**: Phases 1, 3, and 4 measure writes, reads, and streams against `main`,
   with no unit, with one, and with a change in the range.
 - **Rules**: `docs/agents/domain-model.md` says that units wait for a design. Phase 2
