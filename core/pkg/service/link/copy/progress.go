@@ -328,8 +328,7 @@ func (p *progress) claim(
 	p.keepsDeleted = cfg.KeepsDeleted
 	p.trackLocked()
 	// A late write between All and Start would be lost, so a task that only starts
-	// again
-	// leaves the late data as it is.
+	// again leaves the late data as it is.
 	if !p.fills.Started() || start != cfg.From {
 		p.fills.Start(cfg.From, p.fills.All()...)
 	}
