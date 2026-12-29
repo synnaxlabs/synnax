@@ -26,23 +26,6 @@ Key = uuid {
     @doc value "is a unique identifier for a table, represented as a UUID."
 }
 
-FlexAlignment enum {
-    start   = "start" {
-        @doc value "aligns content to the start."
-    }
-    center  = "center" {
-        @doc value "aligns content to the center."
-    }
-    end     = "end" {
-        @doc value "aligns content to the end."
-    }
-    stretch = "stretch" {
-        @doc value "stretches content to fill the available space."
-    }
-
-    @doc value "is a flex alignment for laid-out content."
-}
-
 CellConfig union on variant {
     text {
         value      string = "" {
@@ -54,10 +37,7 @@ CellConfig union on variant {
         weight     float64 = 400 {
             @doc value "is the font weight of the cell text."
         }
-        align      FlexAlignment = FlexAlignmentCenter {
-            @doc value "is the alignment of the cell text along the row axis."
-        }
-        text_color color.Ref?    {
+        text_color color.Ref? {
             @doc value """
                 is the color of the cell text, a named color or a fixed color. When
                 absent the theme picks the color.
@@ -69,13 +49,6 @@ CellConfig union on variant {
     readout extends vis.ReadoutConfig {
         level     text.Level = text.LevelH5 {
             @doc value "is the typography level of the displayed content."
-        }
-        location  spatial.LocationXY? {
-            @doc value """
-                is where the cell places a number beside a visible sparkline. Absent
-                places it at the left center. A cell with no sparkline centers its
-                content.
-            """
         }
         sparkline Sparkline = {} {
             @doc value "is the plot of recent samples that the cell draws."
@@ -112,14 +85,14 @@ CellConfig union on variant {
 }
 
 Cell struct {
-    key        string     {
+    key        string              {
         @doc value "is the unique identifier for this cell within the table."
     }
-    config     CellConfig {
+    config     CellConfig          {
         @doc value "is the content the cell draws and its settings."
         @patch
     }
-    fill_color color.Ref? {
+    fill_color color.Ref?          {
         @doc value """
             is the fill behind the cell, a named color or a fixed color. Absent paints
             no fill.
@@ -128,6 +101,14 @@ Cell struct {
     }
     borders    Borders = {} {
         @doc value "are the lines on the edges of the cell."
+        @patch
+    }
+    align      spatial.LocationXY? {
+        @doc value """
+            is where the cell places its content. Absent places a number beside a
+            visible sparkline at the left center, and centers any other content. A
+            control fills its cell, so it has no place.
+        """
         @patch
     }
 

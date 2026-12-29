@@ -77,16 +77,16 @@ const blankCell = (): Cell =>
 const ROWS_FIELD = "rows";
 const CELLS_FIELD = "cells";
 const CONFIG_FIELD = "config";
-const CELL_FIELDS = new Set([CONFIG_FIELD, "fill_color", "borders"]);
+const CELL_FIELDS = new Set([CONFIG_FIELD, "fill_color", "borders", "align"]);
 
-// A path into the rows goes into the config, fill, or borders of one cell. The result
-// targets the cell.
+// A path into the rows goes into the config or format of one cell. The result targets
+// the cell.
 const applyPath = (state: Draft<Table>, action: patch.Action): HandlerResult => {
   const path = patch.pathOf(action);
   if (path[0] !== ROWS_FIELD) return actions.applyPath(state, action, tableZ);
   if (path.length < 5 || path[2] !== CELLS_FIELD || !CELL_FIELDS.has(path[4]))
     throw new Error(
-      "[Table] - a path into rows must go into the config, fill, or borders of one cell",
+      "[Table] - a path into rows must go into the config or format of one cell",
     );
   const result = actions.applyPath(state, action, tableZ);
   if (result.inverse.length === 0) return result;

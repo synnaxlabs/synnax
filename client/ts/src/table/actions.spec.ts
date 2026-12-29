@@ -154,6 +154,20 @@ describe("table path actions", () => {
     expect(table.reduceAll(next, inverse).next).toEqual(base);
   });
 
+  it("should set and clear the alignment of a cell", () => {
+    const state = create();
+    const { next, inverse, targets } = table.reduceAll(state, [
+      set(cellPath("a", "align"), { x: "right", y: "center" }),
+    ]);
+    expect(next.rows[0].cells[0].align).toEqual({ x: "right", y: "center" });
+    expect(targets).toEqual(["a"]);
+    expect(table.reduceAll(next, inverse).next).toEqual(state);
+    const { next: cleared } = table.reduceAll(next, [
+      table.remove({ path: cellPath("a"), key: "align" }),
+    ]);
+    expect(cleared.rows[0].cells[0].align).toBeUndefined();
+  });
+
   it("should set the gridlines", () => {
     const { next } = table.reduceAll(create(), [set(["gridlines"], "editing")]);
     expect(next.gridlines).toEqual("editing");
@@ -182,7 +196,7 @@ describe("table path actions", () => {
     ["the key of a cell", ["rows", "r0", "cells", "a", "key"]],
   ])("should throw for a path to %s", (_, path) => {
     expect(() => table.reduceAll(create(), [set(path, 1)])).toThrow(
-      "[Table] - a path into rows must go into the config, fill, or borders of one cell",
+      "[Table] - a path into rows must go into the config or format of one cell",
     );
   });
 
@@ -289,12 +303,13 @@ describe("table edits after an insert in one batch", () => {
     expect(next.rows.map(({ cells }) => cells[0].key)).toEqual(["t-0000", "x"]);
   });
 
-  it("should give each replica of a cell template its own fill and lines", () => {
+  it("should give each replica of a cell template its own format", () => {
     const template: table.Cell = table.cellZ.parse({
       key: "t",
       config: text(""),
       fillColor: { type: "fixed", value: "#ff0000" },
       borders: { top: { width: 2 } },
+      align: { x: "right", y: "top" },
     });
     const { next } = table.reduceAll(create(), [
       table.addRow({ index: 2, key: "r2", size: 36, cellTemplate: template }),
@@ -308,7 +323,7 @@ describe("table edits after an insert in one batch", () => {
     expect(second).toEqual({ ...template, key: "t-0001" });
   });
 
-  it("should keep the fill and lines of a cell that is set or erased", () => {
+  it("should keep the format of a cell that is set or erased", () => {
     const line = { style: "solid", width: 2 };
     const { next } = table.reduceAll(create(), [
       ...["a", "b"].map((key) =>

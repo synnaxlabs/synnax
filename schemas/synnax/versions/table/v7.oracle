@@ -21,8 +21,6 @@ import "schemas/x/versions/text/v0"
 
 Key = v0.Key
 
-FlexAlignment = v2.FlexAlignment
-
 SparklineStyle enum {
     line = "line" {
         @doc value "draws a line."
@@ -140,6 +138,7 @@ CellConfig union on variant extends v6.CellConfig {
     -value
     text {
         -fill_color
+        -align
         text_color color.Ref? {
             @doc value """
                 is the color of the cell text, a named color or a fixed color. When
@@ -150,13 +149,6 @@ CellConfig union on variant extends v6.CellConfig {
     readout extends vis.ReadoutConfig {
         level     text.Level = text.LevelH5 {
             @doc value "is the typography level of the displayed content."
-        }
-        location  spatial.LocationXY? {
-            @doc value """
-                is where the cell places a number beside a visible sparkline. Absent
-                places it at the left center. A cell with no sparkline centers its
-                content.
-            """
         }
         sparkline Sparkline = {} {
             @doc value "is the plot of recent samples that the cell draws."
@@ -195,6 +187,13 @@ Cell struct extends v6.Cell {
     }
     borders    Borders = {} {
         @doc value "are the lines on the edges of the cell."
+    }
+    align      spatial.LocationXY? {
+        @doc value """
+            is where the cell places its content. Absent places a number beside a
+            visible sparkline at the left center, and centers any other content. A
+            control fills its cell, so it has no place.
+        """
     }
 }
 
