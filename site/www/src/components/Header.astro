@@ -38,6 +38,7 @@ import { contactHref } from "@/components/contact/link";
                     href={DOWNLOAD_URL}
                     data-event="desktop_download_clicked"
                     data-location="header"
+                    className="header-download"
                 >
                     Download
                 </Button.Button>
@@ -119,7 +120,7 @@ import { contactHref } from "@/components/contact/link";
             </Button.Button>
             <Button.Button
                 href={EMAIL_DOWNLOAD_URL}
-                data-event="desktop_link_emailed"
+                data-event="desktop_link_email_clicked"
                 data-location="drawer"
                 size="huge"
                 level="p"
@@ -386,8 +387,17 @@ import { contactHref } from "@/components/contact/link";
         display: none;
     }
 
-    /* A narrow window on a computer keeps the download. */
-    @media (width <= 600px) and (pointer: coarse) {
+    /* Desktop does not run on phones and tablets. A narrow window on a computer keeps
+       the download. */
+    @media (pointer: coarse) {
+        .header-actions .header-download {
+            display: none;
+        }
+
+        .header-actions .header-contact {
+            display: flex;
+        }
+
         .mobile-drawer .mobile-drawer-cta__computer {
             display: none;
         }

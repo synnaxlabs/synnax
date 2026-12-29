@@ -205,7 +205,7 @@ describe("pages", () => {
         const links = all<HTMLAnchorElement>(doc, 'a[href^="mailto:?"]');
         expect(links.map((a) => a.dataset.location)).toEqual(["drawer", "hero"]);
         for (const a of links) {
-          expect(a.dataset.event).toBe("desktop_link_emailed");
+          expect(a.dataset.event).toBe("desktop_link_email_clicked");
           expect(new URL(a.href).searchParams.get("body")).toContain(
             "https://docs.synnaxlabs.com/releases/desktop/download",
           );

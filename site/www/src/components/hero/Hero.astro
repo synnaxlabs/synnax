@@ -59,7 +59,7 @@ import { DOWNLOAD_URL, EMAIL_DOWNLOAD_URL } from "@/download";
                                 <Arrow direction="right" />
                             </Button.Button>
                         </Flex.Box>
-                        <Flex.Box y gap="small" className="hero-actions__phone">
+                        <Flex.Box x gap="small" wrap className="hero-actions__phone">
                             <Button.Button
                                 variant="filled"
                                 href={contactHref("hero")}
@@ -72,7 +72,7 @@ import { DOWNLOAD_URL, EMAIL_DOWNLOAD_URL } from "@/download";
                             </Button.Button>
                             <Button.Button
                                 href={EMAIL_DOWNLOAD_URL}
-                                data-event="desktop_link_emailed"
+                                data-event="desktop_link_email_clicked"
                                 data-location="hero"
                                 size="huge"
                                 level="p"
@@ -248,8 +248,9 @@ import { DOWNLOAD_URL, EMAIL_DOWNLOAD_URL } from "@/download";
         }
     }
 
-    /* A narrow window on a computer keeps the download. */
-    @media (width <= 600px) and (pointer: coarse) {
+    /* Desktop does not run on phones and tablets. A narrow window on a computer keeps
+       the download. */
+    @media (pointer: coarse) {
         .hero .hero-actions__computer {
             display: none;
         }
