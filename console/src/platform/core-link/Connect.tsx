@@ -28,6 +28,7 @@ import {
   findKnown,
   formZ,
   type LoginType,
+  NO_RACK,
   reachParamsOf,
   type Values,
   ZERO_LOGINS,
@@ -58,9 +59,6 @@ const NAMES_THERE = "The other Core has no name yet. It gets this one.";
 const PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = { type: "password" };
 
 const ADDRESS_DEBOUNCE = TimeSpan.milliseconds(300);
-
-/** A link belongs to no Driver, so its secret and certificate are stored ones. */
-const NO_RACK = 0;
 
 const PLAINTEXT: tls.Transport = { type: "plaintext" };
 const VERIFIED: tls.Transport = {

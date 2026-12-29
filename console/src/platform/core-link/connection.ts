@@ -26,6 +26,9 @@ import { Session } from "@/session";
 /** The port of a Core whose address has none. */
 export const DEFAULT_PORT = 9090;
 
+/** A link belongs to no Driver, so its secret and certificate are stored ones. */
+export const NO_RACK = 0;
+
 /** A person waits for the login, so a wrong address fails in under two seconds. */
 const LOGIN_RETRY: breaker.Config = { baseInterval: TimeSpan.milliseconds(200) };
 

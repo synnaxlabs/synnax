@@ -10,7 +10,9 @@
 import {
   type access,
   AccessDeniedError,
-  type link,
+  actions,
+  DisconnectedError,
+  link,
   NotFoundError,
   PathError,
   query,
@@ -18,7 +20,7 @@ import {
   type tls,
   user,
 } from "@synnaxlabs/client";
-import { errors, type net, sync, TimeSpan } from "@synnaxlabs/x";
+import { deep, errors, type net, sync, TimeSpan } from "@synnaxlabs/x";
 
 /** The role that the user of this Core has on the other Core, where it copies data. */
 export const ROLE_THERE = "Engineer";
@@ -70,7 +72,13 @@ class Undo {
   }
 }
 
-const allOrNothing = async <T>(make: (undo: Undo) => Promise<T>): Promise<T> => {
+const describeLeft = (left: string[]): string =>
+  `Delete what is left: ${left.join(", ")}.`;
+
+const allOrNothing = async <T>(
+  make: (undo: Undo) => Promise<T>,
+  describe = describeLeft,
+): Promise<T> => {
   const undo = new Undo();
   try {
     return await make(undo);
@@ -78,7 +86,7 @@ const allOrNothing = async <T>(make: (undo: Undo) => Promise<T>): Promise<T> => 
     const left = await undo.apply();
     if (left.length === 0) throw errors.fromUnknown(e);
     const reason = errors.fromUnknown(e).message;
-    throw new Error(`${reason} Delete what is left: ${left.join(", ")}.`, { cause: e });
+    throw new Error(`${reason} ${describe(left)}`, { cause: e });
   }
 };
 
@@ -222,16 +230,24 @@ const createLogin = async (
 };
 
 /**
- * Waits for the result of the first try of a new link.
+ * Waits for the result of the first try of a link on its route.
+ * @param before - The status from before the route changed. This Core can still give it
+ * first, so only a newer one counts, and it must be about the same Core.
+ * @throws {Error} if another Core than before answers.
  * @throws {Error} with the text of the Core if the link does not connect.
  * @throws {Error} if this Core gives no result in time.
  */
-const awaitConnected = async (client: Synnax, key: link.Key): Promise<void> => {
+const awaitConnected = async (
+  client: Synnax,
+  key: link.Key,
+  before?: link.Status,
+): Promise<void> => {
   const live = client.links.watch({ key, includeStatus: true });
   let stop: (() => void) | undefined;
   const tried = new Promise<link.Status>((resolve, reject) => {
     const check = (status?: link.Status) => {
-      if (status != null && status.details.state !== "connecting") resolve(status);
+      if (status == null || status.details.state === "connecting") return;
+      if (before == null || status.time.after(before.time)) resolve(status);
     };
     stop = live.onChange((changed) => {
       if (query.isLive(changed)) check(changed.status);
@@ -239,11 +255,16 @@ const awaitConnected = async (client: Synnax, key: link.Key): Promise<void> => {
     live.retrieve().then(({ status }) => check(status), reject);
   });
   try {
-    const { details, message, description } = await sync.withTimeout(
+    const status = await sync.withTimeout(
       tried,
       ANSWER_LIMIT,
       () => new Error("This Core did not answer. Check that it is on, then try again."),
     );
+    const { details, message, description } = status;
+    // Another Core refuses the API key, so its key comes before its answer.
+    const known = before?.details.cluster;
+    if (known != null && details.cluster != null && details.cluster !== known)
+      throw new Error("This is another Core. Connect it as a new one.");
     if (details.state === "connected") return;
     throw new Error(description === "" ? message : description);
   } finally {
@@ -367,4 +388,45 @@ export const pair = async ({
       undo,
     );
   });
+};
+
+export interface RerouteParams extends Pick<DialParams, "address" | "transport"> {
+  /** The client of this Core, or null while the Console has none. */
+  here: Synnax | null;
+  /** The key of a link that this Core opens. */
+  key: link.Key;
+}
+
+/**
+ * Leads a link to a new address of the same Core, and waits until it connects there.
+ * The link keeps its user and its API key. When it does not connect, it gets its old
+ * address back.
+ * @throws {Error} if another Core answers at the address.
+ * @throws {Error} with the text of the Core if the link does not connect.
+ */
+export const reroute = async ({
+  here,
+  key,
+  address,
+  transport,
+}: RerouteParams): Promise<void> => {
+  if (here == null) throw new DisconnectedError();
+  const old = await here.links.retrieve({ key, includeStatus: true });
+  if (old.route.type !== "dial")
+    throw new Error(`${old.name} opens this link. Change the address there.`);
+  const route: link.Route = { ...old.route, address, transport };
+  if (deep.equal(route, old.route)) return;
+  const replace = async (from: link.Route, to: link.Route): Promise<void> =>
+    await here.links.dispatch(
+      key,
+      actions.diffFields(link.linkZ, { route: from }, { route: to }, ["route"]),
+    );
+  await allOrNothing(
+    async (undo) => {
+      await replace(old.route, route);
+      undo.add("the new address", async () => await replace(route, old.route));
+      await awaitConnected(here, key, old.status);
+    },
+    () => "The link keeps the new address.",
+  );
 };

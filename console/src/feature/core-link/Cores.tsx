@@ -168,6 +168,7 @@ const CoresMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const { getItem } = List.useUtilContext<link.Key, Line>();
   const single = keys.length === 1 ? getItem?.(keys[0]) : undefined;
   const target = single != null && isLink(single) ? single : undefined;
+  const route = target?.route;
   const canRename = Access.useUpdateGranted(
     single?.key === HERE ? core.RESOURCE_ID : link.resourceID(keys),
   );
@@ -175,6 +176,7 @@ const CoresMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
     target == null ? [] : secret.resourceID(target.secret),
   );
   const canDelete = Access.useDeleteGranted(link.resourceID(keys));
+  const openEdit = CoreLink.useEditModal();
   const openReplace = Secret.useCreateModal();
   const openDelete = useDeleteModal();
   return (
@@ -183,6 +185,15 @@ const CoresMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
         <ContextMenu.RenameItem
           onClick={() => Text.edit(List.itemNameID(single.key))}
         />
+      )}
+      {target != null && route?.type === "dial" && canRename && (
+        <Menu.Item
+          itemKey="editConnection"
+          onClick={() => openEdit({ link: target, route })}
+        >
+          <Icon.Edit />
+          Edit connection
+        </Menu.Item>
       )}
       {target != null && canReplaceKey && (
         <Menu.Item
@@ -226,7 +237,7 @@ const useLines = (): Collection.TableData<link.Key, Line> => {
 
 /**
  * This Core and every Core that it has a link to, with whether each link is up. The
- * menu of a line renames it, gives the link a new API key, or deletes the link.
+ * menu of a line renames it, edits its connection, or deletes the link.
  */
 export const Cores = (): ReactElement => {
   const list = useLines();

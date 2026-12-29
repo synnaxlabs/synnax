@@ -23,7 +23,7 @@ import {
   createTestUser,
   testCoreAddress,
 } from "@synnaxlabs/client/testutil";
-import type { net } from "@synnaxlabs/x";
+import { type net, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   afterEach,
@@ -55,7 +55,7 @@ const serveOtherRelease = async (): Promise<net.Address> => {
   const server = createServer((req, res) => {
     req.resume();
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ node_version: "0.1.0" }));
+    res.end(JSON.stringify({ node_version: "0.1.0", cluster_key: uuid.create() }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   onTestFinished(async () => {
@@ -106,6 +106,14 @@ const withoutStatus = (): Synnax => {
 const waitForFakeTimers = async (): Promise<void> => {
   await vi.waitUntil(() => vi.isFakeTimers(), { timeout: 10_000 });
 };
+
+/** The other name of the host of the test Core, so it is the same Core. */
+const sameCore = (): net.Address => {
+  const { host, port } = testCoreAddress();
+  return { host: host === "localhost" ? "127.0.0.1" : "localhost", port };
+};
+
+const NO_CORE: net.Address = { host: "127.0.0.1", port: 1 };
 
 const pair = async (
   overrides: Partial<CoreLink.PairParams> = {},
@@ -408,5 +416,119 @@ describe("CoreLink", () => {
         expect(links).toEqual([]);
       },
     );
+  });
+
+  describe("reroute", () => {
+    const connect = async (): Promise<link.Link> => {
+      const { made } = await pair();
+      const { key } = await made;
+      return await here.links.retrieve({ key, includeStatus: true });
+    };
+
+    const retrieve = async (key: link.Key): Promise<link.Link> =>
+      await createTestClient().links.retrieve({ key, includeStatus: true });
+
+    it("should connect at the new address with the same API key", async () => {
+      const { key, secret } = await connect();
+      const address = sameCore();
+      await CoreLink.reroute({ here, key, address, transport: PLAINTEXT });
+      await expect(retrieve(key)).resolves.toMatchObject({
+        route: { address },
+        secret,
+        status: { details: { state: "connected" } },
+      });
+    });
+
+    it("should put the old address back when no Core answers", async () => {
+      const { key, name, route } = await connect();
+      await expect(
+        CoreLink.reroute({ here, key, address: NO_CORE, transport: PLAINTEXT }),
+      ).rejects.toThrow(`This Core cannot reach ${name} at 127.0.0.1:1.`);
+      expect((await retrieve(key)).route).toEqual(route);
+      await vi.waitUntil(
+        async () => (await retrieve(key)).status?.details.state === "connected",
+        { timeout: 10_000 },
+      );
+    });
+
+    it("should not count a status from before the change", async () => {
+      const { key, status } = await connect();
+      const client = createTestClient();
+      const watch = client.links.watch.bind(client.links);
+      vi.spyOn(client.links, "watch").mockImplementation((query) => {
+        const live = watch(query);
+        const { retrieve } = live;
+        vi.spyOn(live, "retrieve").mockImplementation(async (...args) => ({
+          ...(await retrieve.apply(live, args)),
+          status,
+        }));
+        return live;
+      });
+      await expect(
+        CoreLink.reroute({ here: client, key, address: NO_CORE, transport: PLAINTEXT }),
+      ).rejects.toThrow("cannot reach");
+    });
+
+    it("should name another Core that does not let the link in", async () => {
+      const { key, route } = await connect();
+      const address = await serveOtherRelease();
+      await expect(
+        CoreLink.reroute({ here, key, address, transport: PLAINTEXT }),
+      ).rejects.toThrow("This is another Core. Connect it as a new one.");
+      expect((await retrieve(key)).route).toEqual(route);
+    });
+
+    it("should refuse another Core that lets the link in", async () => {
+      const { key, route, status } = await connect();
+      assert(status != null);
+      const client = createTestClient();
+      const details = { ...status.details, cluster: uuid.create() };
+      vi.spyOn(client.links, "retrieve").mockResolvedValueOnce({
+        ...(await retrieve(key)),
+        status: { ...status, details },
+      } as never);
+      await expect(
+        CoreLink.reroute({
+          here: client,
+          key,
+          address: sameCore(),
+          transport: PLAINTEXT,
+        }),
+      ).rejects.toThrow("This is another Core. Connect it as a new one.");
+      expect((await retrieve(key)).route).toEqual(route);
+    });
+
+    it("should take any Core for a link that never connected", async () => {
+      const { key } = await connect();
+      const { name, secret } = await retrieve(key);
+      await here.links.delete(key);
+      const idle = await here.links.create({
+        name,
+        route: { type: "dial", address: NO_CORE, transport: PLAINTEXT },
+        secret,
+      });
+      await CoreLink.reroute({
+        here,
+        key: idle.key,
+        address: testCoreAddress(),
+        transport: PLAINTEXT,
+      });
+      expect((await retrieve(idle.key)).status?.details.state).toBe("connected");
+    });
+
+    it("should say that the new address stays when it cannot go back", async () => {
+      const { key } = await connect();
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const client = createTestClient();
+      const dispatch = client.links.dispatch.bind(client.links);
+      vi.spyOn(client.links, "dispatch")
+        .mockImplementationOnce(dispatch)
+        .mockRejectedValueOnce(new Error("no answer"));
+      await expect(
+        CoreLink.reroute({ here: client, key, address: NO_CORE, transport: PLAINTEXT }),
+      ).rejects.toThrow("The link keeps the new address.");
+      expect(logged).toHaveBeenCalledOnce();
+      logged.mockRestore();
+    });
   });
 });

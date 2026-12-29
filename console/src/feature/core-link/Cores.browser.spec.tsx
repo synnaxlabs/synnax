@@ -166,6 +166,50 @@ describe("CoreLink.Cores", () => {
     expect((await client.links.retrieve({ key })).name).toBe(name);
   });
 
+  it("should lead a link to a new address", async () => {
+    const { key, name } = await createLink();
+    await renderCores();
+    await findLine(name);
+    await openContextMenu(name);
+    await clickAndSettle("Edit connection");
+    const host = await screen.findByRole("textbox", { name: /Host/ });
+    fireEvent.change(host, { target: { value: "127.0.0.1" } });
+    fireEvent.click(findButton("Connect"));
+    await vi.waitUntil(
+      async () => {
+        const { route } = await client.links.retrieve({ key });
+        return route.type === "dial" && route.address.host === "127.0.0.1";
+      },
+      { timeout: 10_000 },
+    );
+    // No Core answers there, so the dialog stays and the old address comes back.
+    await screen.findByText(/cannot reach/, {}, { timeout: 20_000 });
+    await expect(client.links.retrieve({ key })).resolves.toMatchObject({
+      route: { address: { host: "central.example.com" } },
+    });
+  });
+
+  it("should offer no new address for a link that the other Core opens", async () => {
+    const { name, secret } = await createLink();
+    const there = await client.users.create({
+      name: uniqueName("Central"),
+      role: (await client.access.roles.retrieve({}))[0].key,
+    });
+    names.push(there.name);
+    await client.links.create({
+      name: there.name,
+      route: { type: "answer", user: there.key },
+      secret,
+    });
+    await renderCores();
+    await findLine(there.name);
+    await openContextMenu(name);
+    await screen.findByText("Edit connection");
+    await openContextMenu(there.name);
+    await waitFor(() => expect(screen.queryByText("Edit connection")).toBeNull());
+    screen.getByText("Replace API key");
+  });
+
   it("should replace the API key of a link", async () => {
     const { name, secret: key } = await createLink();
     const before = await client.secrets.retrieve(key);
