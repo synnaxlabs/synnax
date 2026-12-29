@@ -135,6 +135,9 @@ var _ = Describe(
 						Fields: []icd.JSONField{temp, mode},
 					}},
 				}}}
+				through := MustSucceed(
+					scaletestutil.Create(ctx, db, layer.Scale, ""),
+				)
 				var dev uuid.UUID
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					if err = layer.ICD.NewWriter(tx).Create(ctx, &ic); err != nil {
@@ -151,7 +154,7 @@ var _ = Describe(
 						"bindings": []any{
 							map[string]any{"field": temp.Base().Key},
 							map[string]any{
-								"field": mode.Base().Key, "data_type": telem.Float64T,
+								"field": mode.Base().Key, "scale": through,
 							},
 						},
 					}},
@@ -161,7 +164,7 @@ var _ = Describe(
 					taskType,
 					msgpack.EncodedJSON{"device": dev, name: list},
 				)
-				// The field of the stored task becomes a text, which takes no number.
+				// The field of the stored task becomes a text, which takes no scale.
 				base := mode.Base()
 				mode.Variant = icd.StringJSONField{JSONBaseField: base}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -180,9 +183,7 @@ var _ = Describe(
 				channels := MustSucceed(layer.Channel.NewRetrieve().Count(ctx, db))
 				Expect(deploy(ctx, t.Key)).To(MatchError(And(
 					HavePrefix(path),
-					ContainSubstring(
-						"field mode of kind string cannot read into channel",
-					),
+					ContainSubstring("field mode of kind string cannot take a scale"),
 				)))
 				Expect(layer.Channel.NewRetrieve().Count(ctx, db)).To(Equal(channels))
 				Expect(retrieve(ctx, t.Key)).To(Equal(before))

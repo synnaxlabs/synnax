@@ -108,8 +108,8 @@ var _ = Describe("Resolver.Slots", func() {
 			Expect(slots[0].DataType).To(Equal(expected))
 		},
 		Entry("for a new channel", bind(temp, 0), telem.Float32T, telem.Float32T),
-		Entry("for a new channel that the field cannot fill, which the check refuses",
-			bind(ticks, 0), telem.Int64T, telem.Int64T),
+		Entry("but not for a new channel that the field cannot fill",
+			bind(ticks, 0), telem.Int64T, telem.Float64T),
 		Entry("for a scaled field, when it is a float",
 			scaled(bind(temp, 0)), telem.Float32T, telem.Float32T),
 		Entry("but not an integer for a scaled field",

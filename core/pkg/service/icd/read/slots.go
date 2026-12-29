@@ -151,14 +151,15 @@ func (rd SlotRead) slots(
 // slot returns the slot of b, a binding of message i, with what b and its field alone
 // decide.
 func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
+	// The check of the deploy refuses a scale that the field cannot take, and says why.
+	if len(b.accepts()) == 0 {
+		b.binding.Scale = nil
+	}
 	accepts, dataType := b.accepts(), defaultType(b.field)
-	if b.binding.Scale != nil && len(accepts) > 0 {
+	if b.binding.Scale != nil {
 		dataType = telem.Float64T
 	}
-	// A new channel takes a type that the field does not fit too, so the check of the
-	// deploy refuses it by name.
-	if dt := b.binding.DataType; dt != nil &&
-		(b.binding.Channel == 0 || slices.Contains(accepts, *dt)) {
+	if dt := b.binding.DataType; dt != nil && slices.Contains(accepts, *dt) {
 		dataType = *dt
 	}
 	entry := "field " + b.name + " of message " + msg.Name
@@ -181,9 +182,7 @@ func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
 }
 
 // scaledSlot returns s, the slot of a number read through a scale. It takes only a
-// float, since any other type loses the fraction. The slot of a text or a time keeps
-// its
-// type, so a deploy never changes the channel that it holds.
+// float, since any other type loses the fraction. A slot of text keeps its type.
 func scaledSlot(s config.Slot) config.Slot {
 	isFloat := func(dt telem.DataType) bool {
 		return dt == telem.Float32T || dt == telem.Float64T
