@@ -512,21 +512,31 @@ func (w *Writer) startAfter(key uint32) telem.TimeStamp {
 func date(t telem.TimeStamp) string { return t.Time().UTC().Format(time.RFC3339Nano) }
 
 // holding returns the key, the pointer, and the words that name p, stored data of key
-// from first to last, in a refusal of w. The clock of w gives way to the first other
-// key of w that holds data there. When none does, it holds only the times of the
-// others.
+// from first to last, in a refusal of w. The refusal of a commit c names the first key
+// of c, in the order of the open of w, that holds data there. An open has no c, and
+// only its clock gives way to another key of w. When none of them holds data, the clock
+// holds only their times.
 func (w *Writer) holding(
+	c *log.Commit,
 	key uint32,
 	p Pointer,
 	first, last telem.TimeStamp,
 ) (uint32, Pointer, string) {
 	const data = "its stored data"
-	if key != w.cfg.Clock || len(w.types) == 1 {
+	if len(w.types) == 1 || c == nil && key != w.cfg.Clock {
 		return key, p, data
+	}
+	committed := set.New[uint32]()
+	if c != nil {
+		for _, slot := range c.Slots {
+			if seg := w.s.core.segments[slot.Segment]; seg != nil {
+				committed.Add(seg.key)
+			}
+		}
 	}
 	for _, k := range w.cfg.Keys {
 		ch := w.s.core.channels[k.Key]
-		if ch == nil || k.Key == key {
+		if ch == nil || k.Key == w.cfg.Clock || c != nil && !committed.Contains(k.Key) {
 			continue
 		}
 		if o, ok := w.pre.overlaps(ch, first, last); ok {
@@ -544,7 +554,7 @@ func (s *State) checkStored(w *Writer, key uint32, start telem.TimeStamp) error 
 		return nil
 	}
 	if p, ok := w.pre.overlaps(ch, start, start); ok {
-		key, p, held := w.holding(key, p, start, start)
+		key, p, held := w.holding(nil, key, p, start, start)
 		return channel.Wrap(key, errors.Wrapf(
 			errConflict,
 			"writer starts at %s, inside %s from %s to %s",
@@ -1128,7 +1138,7 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 			return err
 		}
 		if p, ok := w.pre.overlaps(ch, first, last); ok {
-			key, p, held := w.holding(seg.key, p, first, last)
+			key, p, held := w.holding(c, seg.key, p, first, last)
 			return overlapError(key, first, last, held, p)
 		}
 		if g.changed {
@@ -2013,8 +2023,9 @@ func (e TakenError) Error() string {
 
 func (TakenError) Unwrap() error { return errConflict }
 
-// claimed yields the keys that w claims in the order of its open, with its clock last.
-func (w *Writer) claimed() iter.Seq[uint32] {
+// claimedKeys yields the keys that w claims in the order of its open, with its clock
+// last.
+func (w *Writer) claimedKeys() iter.Seq[uint32] {
 	return func(yield func(uint32) bool) {
 		for _, k := range w.cfg.Keys {
 			if k.Key != w.cfg.Clock && w.claims[k.Key] != nil && !yield(k.Key) {
@@ -2032,7 +2043,7 @@ func (w *Writer) claimed() iter.Seq[uint32] {
 // returns a TakenError when one of them reaches the range from first to last.
 func (s *State) room(w *Writer, first, last telem.TimeStamp) (telem.TimeStamp, error) {
 	room := telem.TimeStampMax
-	for key := range w.claimed() {
+	for key := range w.claimedKeys() {
 		ch := s.core.channels[key]
 		if ch == nil {
 			continue

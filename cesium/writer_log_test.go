@@ -1015,15 +1015,15 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 			Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
 		},
 		Entry("that stored samples before the write", fullClock, false, true,
-			"overlaps its stored data"),
+			"overlaps its stored times"),
 		Entry("that stored samples before the write, in one file", room, false, true,
-			"overlaps its stored data"),
+			"overlaps its stored times"),
 		Entry("that opened before the write", fullClock, false, false,
 			"reaches the claim of another writer"),
 		Entry("that opened before the write, in one file", room, false, false,
 			"reaches the claim of another writer"),
 		Entry("that stored samples after the write", fullClock, true, true,
-			"overlaps its stored data"),
+			"overlaps its stored times"),
 		Entry("that opened after the write", fullClock, true, false,
 			"reaches the claim of another writer"),
 	)
@@ -1036,8 +1036,10 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 			Expect(store(ctx, other, true, 92, 93, 94)).To(Succeed())
 			Expect(other.Close(ctx)).To(Succeed())
 			want := []uint8{79, 80, 81, 85, 86, 87, 88}
+			held := "overlaps its stored data"
 			if deleted {
 				// The stamps of the other writer stay in the clock.
+				held = "overlaps its stored times"
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{data},
@@ -1055,7 +1057,7 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 				MatchError(validate.ErrValidation),
 				// The clock holds the overlap first, and the error names what it times.
 				MatchError(HavePrefix("channel <%d>: commit from ", data)),
-				MatchError(ContainSubstring("overlaps its stored data")),
+				MatchError(ContainSubstring(held)),
 			)
 			Expect(store(ctx, w, true, 99, 100)).To(refused)
 			Expect(w.Close(ctx)).To(refused)

@@ -1211,6 +1211,33 @@ var _ = Describe("Writer", func() {
 			Entry("a clock alone", uint32(5), "data", uint32(5)),
 		)
 
+		It(
+			"Should name the first key of a commit in the order of the open, and no key "+
+				"that the commit leaves out",
+			func() {
+				w := open(clockWriter(300, false, 5, 7, 8))
+				// The segments rise against the order of the open.
+				other, data := MustSucceed(
+					w.NewSegment(8),
+				), MustSucceed(
+					w.NewSegment(7),
+				)
+				clk, n := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewAlignment())
+				refused := func(named uint32) types.GomegaMatcher {
+					return SatisfyAll(
+						conflict(),
+						MatchError(HavePrefix("channel <%d>: commit from ", named)),
+					)
+				}
+				Expect(w.Commit(nil, commit(
+					1, n, 0, 205, 205, slot(other, 8), slot(clk, 8),
+				))).Error().To(refused(8))
+				Expect(w.Commit(nil, commit(
+					1, n, 0, 205, 205, slot(other, 8), slot(data, 8), slot(clk, 8),
+				))).Error().To(refused(7))
+			},
+		)
+
 		It("Should name a key that a bounded writer claims before the clock that it "+
 			"claims", func(ctx SpecContext) {
 			open(clockWriter(220, true, 5, 7))
@@ -3024,8 +3051,8 @@ var _ = Describe("Writer", func() {
 					Error().
 					To(SatisfyAll(
 						conflict(),
-						MatchError(HavePrefix("channel <6>: commit "+between(105, 105)+
-							" overlaps its stored data "+between(100, 110))),
+						MatchError(HavePrefix("channel <5>: commit "+between(105, 105)+
+							" overlaps its stored times "+between(100, 110))),
 					))
 			})
 
