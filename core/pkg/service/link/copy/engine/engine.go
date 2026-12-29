@@ -247,7 +247,7 @@ func (e *Engine) held() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for key, end := range e.waiting {
-		if h, ok := e.holds[key]; ok && h.Next < end {
+		if h, ok := e.holds[key]; ok && h.From < end {
 			return true
 		}
 	}
