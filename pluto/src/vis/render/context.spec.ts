@@ -342,16 +342,29 @@ describe("render.Context", () => {
       expect(req.render).toHaveBeenCalledOnce();
     });
 
-    it("should keep holding back GL renders when the restore loses it again", () => {
-      const m = mount();
-      m.lose();
-      Object.assign(m.returns, lost);
-      m.restore();
-      const req = glRequest();
-      m.renderCtx.loop.set(req);
-      vi.advanceTimersToNextFrame();
-      expect(req.render).not.toHaveBeenCalled();
-    });
+    it.each<runtime.OS>(["macOS", "Windows"])(
+      "should wait for the next restore when a restore loses it again on %s",
+      (os) => {
+        const m = mount(os);
+        m.lose();
+        const lostStatuses = m.statuses();
+        Object.assign(m.returns, lost);
+        m.restore();
+        const req = glRequest();
+        m.renderCtx.loop.set(req);
+        vi.advanceTimersToNextFrame();
+        expect(req.render).not.toHaveBeenCalled();
+        expect(m.statuses()).toEqual(lostStatuses);
+        Object.keys(lost).forEach((name) => delete m.returns[name]);
+        m.lose();
+        m.restore();
+        vi.advanceTimersToNextFrame();
+        expect(req.render).toHaveBeenCalledOnce();
+        expect(m.statuses()).toEqual([
+          expect.objectContaining({ message: "WebGL context restored" }),
+        ]);
+      },
+    );
   });
 
   describe("when a shader does not compile at the mount", () => {
