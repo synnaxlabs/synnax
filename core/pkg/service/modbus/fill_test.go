@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -46,14 +47,15 @@ var _ = Describe(
 		BeforeEach(func(ctx SpecContext) {
 			cdb = DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(cdb.Run)
-			statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: cdb}))
+			env := racktestutil.OpenServicesOn(ctx, cdb, node.Identity.HostKey)
+			statuses = env.Status
 			channels = MustOpen(svcchannel.OpenService(ctx, svcchannel.ServiceConfig{
 				Channel: node.Channel,
 				TS:      node.Storage.TS,
 				DB:      cdb,
 				HostKey: node.Identity.HostKey,
 				Status:  statuses,
-				Group:   channeltestutil.OpenGroups(ctx, cdb),
+				Group:   env.Group,
 				Framer:  node.Framer,
 			}))
 			devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{

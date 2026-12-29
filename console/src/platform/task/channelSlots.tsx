@@ -12,7 +12,7 @@ import { context } from "@synnaxlabs/lyra/context";
 import { Form } from "@synnaxlabs/lyra/form";
 import { useDebouncedCallback } from "@synnaxlabs/lyra/hooks";
 import { Synnax } from "@synnaxlabs/pluto";
-import { deep, TimeSpan } from "@synnaxlabs/x";
+import { deep, primitive, TimeSpan } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useEffect, useState } from "react";
 
 import { formPath } from "@/platform/task/types";
@@ -84,6 +84,16 @@ export const ChannelSlotsProvider = ({
 export const useChannelSlot = (
   path: deep.Target<channel.Key>,
 ): task.ChannelSlot | undefined => useContext().get(String(path));
+
+/**
+ * @returns how many channels the next deploy of the task creates, or undefined before
+ * the Core first reads the config.
+ */
+export const useNewChannelCount = (): number | undefined => {
+  const slots = useContext();
+  if (slots.size === 0) return undefined;
+  return [...slots.values()].filter(({ name }) => primitive.isNonZero(name)).length;
+};
 
 /** @returns the channels that the other slots of the task of the form hold. */
 export const useOtherChannels = (
