@@ -73,7 +73,7 @@ func (g *opening) dropClock() {
 func checkGroups(ctx context.Context, e *store.Engine, groups []opening) error {
 	for _, g := range groups {
 		if err := e.State.CheckOpen(ctx, g.cfg); err != nil {
-			return g.w.stateError(err)
+			return err
 		}
 	}
 	return nil

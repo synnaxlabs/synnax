@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -98,6 +99,80 @@ var _ = Describe("Writer groups", func() {
 		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
 		Expect(cfg).To(Equal(group(data, data)))
 	})
+
+	DescribeTable(
+		"Should name the channel of a group whose stored data a commit overlaps",
+		func(ctx SpecContext, first bool) {
+			stored := MustSucceed(db.OpenWriter(ctx, group(data)))
+			mustWrite(ctx, stored, telem.MultiFrame(
+				[]cesium.ChannelKey{stored.Clocks()[0], data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 12),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			))
+			mustCommit(ctx, stored)
+			Expect(stored.Close(ctx)).To(Succeed())
+			other := GenerateChannelKey()
+			dataTypes[other] = telem.Int64T
+			keys := []cesium.ChannelKey{other, data}
+			if first {
+				slices.Reverse(keys)
+			}
+			cfg := group(keys...)
+			cfg.Start = 5 * telem.SecondTS
+			w := MustSucceed(db.OpenWriter(ctx, cfg))
+			mustWrite(ctx, w, telem.MultiFrame(
+				append([]cesium.ChannelKey{w.Clocks()[0]}, keys...),
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(9, 11),
+					telem.NewSeriesV[int64](3, 4),
+					telem.NewSeriesV[int64](5, 6),
+				},
+			))
+			refused := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(HavePrefix("channel <%d>: commit from ", data)),
+				MatchError(ContainSubstring("overlaps its stored data")),
+			)
+			Expect(w.Commit(ctx, nil)).Error().To(refused)
+			Expect(w.Close(ctx)).To(refused)
+			Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+		},
+		Entry("as the first channel", true),
+		Entry("as the last channel", false),
+	)
+
+	It(
+		"Should name a channel of the group whose clock holds the start of an open",
+		func(
+			ctx SpecContext,
+		) {
+			stored := MustSucceed(db.OpenWriter(ctx, onIndex(index, data)))
+			mustWrite(ctx, stored, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 12),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			))
+			mustCommit(ctx, stored)
+			Expect(stored.Close(ctx)).To(Succeed())
+			other := GenerateChannelKey()
+			dataTypes[other] = telem.Int64T
+			cfg := group(other)
+			cfg.Groups = append(cfg.Groups, cesium.Group{
+				Clock: index,
+				Keys:  []cesium.ChannelKey{data},
+			})
+			cfg.Start = 11 * telem.SecondTS
+			Expect(db.OpenWriter(ctx, cfg)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(HavePrefix("channel <%d>: writer starts at ", data)),
+				MatchError(ContainSubstring("inside its stored data")),
+			))
+		},
+	)
 
 	It("Should store the other channels of a frame that excludes the series of a "+
 		"channel that another writer holds, and leave that channel to its holder", func(
