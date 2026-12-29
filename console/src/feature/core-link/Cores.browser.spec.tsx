@@ -489,5 +489,41 @@ describe("CoreLink.Cores", () => {
       expect(box).toHaveProperty("checked", false);
       within(dialog).getByText("Only an Owner can delete the user.");
     });
+
+    it("should keep a user that the person may not see", async () => {
+      const l = await createAnswer();
+      const as = await createTestClientWithGrants(client, {
+        retrieve: [
+          link.TYPE_RESOURCE_ID,
+          secret.TYPE_RESOURCE_ID,
+          status.TYPE_RESOURCE_ID,
+        ],
+        delete: [link.TYPE_RESOURCE_ID, secret.TYPE_RESOURCE_ID],
+      });
+      const { dialog } = await openDelete(l.name, as);
+      within(dialog).getByText(/can still log in to this Core\. An Owner can delete/);
+      expect(within(dialog).queryByRole("checkbox")).toBeNull();
+      fireEvent.click(findButton("Delete"));
+      await waitFor(async () => expect((await retrieveLeft(l)).link).toBe(false));
+      expect((await retrieveLeft(l)).user).toBe(true);
+    });
+
+    it("should keep a secret that the person may not see", async () => {
+      const l = await createAnswer();
+      const everything = [
+        link.TYPE_RESOURCE_ID,
+        status.TYPE_RESOURCE_ID,
+        user.TYPE_RESOURCE_ID,
+      ];
+      const as = await createTestClientWithGrants(client, {
+        retrieve: everything,
+        delete: [link.TYPE_RESOURCE_ID, user.TYPE_RESOURCE_ID],
+      });
+      const { dialog } = await openDelete(l.name, as);
+      expect(within(dialog).queryByText(/the secret/)).toBeNull();
+      fireEvent.click(findButton("Delete"));
+      await waitFor(async () => expect((await retrieveLeft(l)).link).toBe(false));
+      expect((await retrieveLeft(l)).secret).toBe(true);
+    });
   });
 });

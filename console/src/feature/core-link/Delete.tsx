@@ -44,7 +44,7 @@ const { useUpdate: useRemove } = Flux.createUpdate<RemoveParams>({
 
 /** Says what goes on this Core, and whether the other one can still log in to it. */
 const describeHere = (
-  { link: { name }, secret, user }: Scope,
+  { link: { name, route }, secret, user }: Scope,
   deletesUser: boolean,
 ): string => {
   const deleted: string[] = [];
@@ -58,15 +58,21 @@ const describeHere = (
         ? `${name} can no longer log in to this Core.`
         : `${name} can still log in to this Core as the user ${user.name}.`,
     );
+  else if (route.user != null)
+    sentences.push(
+      `${name} can still log in to this Core. An Owner can delete its user.`,
+    );
   if (deleted.length > 0)
     sentences.push(`This also deletes ${deleted.join(", and ")}.`);
   return sentences.join(" ");
 };
 
 /** Says what the other Core keeps, which this one cannot delete. */
-const describeThere = ({ link: { name }, user }: Scope): string => {
+const describeThere = ({ link: { name, route } }: Scope): string => {
   const kept = `The user of this Core on ${name} stays. Delete it there.`;
-  return user == null ? kept : `${kept} ${name} also keeps its link to this Core.`;
+  return route.user == null
+    ? kept
+    : `${kept} ${name} also keeps its link to this Core.`;
 };
 
 interface BlockersProps extends Pick<Scope, "blockers"> {

@@ -21,15 +21,25 @@ import { errors } from "@synnaxlabs/x";
 /** What the delete of a link touches on this Core. */
 export interface Scope {
   link: link.Link;
-  /** The secret of the link, unless something else uses it. */
+  /** The secret of the link, unless something else uses it or the caller may not see it. */
   secret?: secret.Secret;
-  /** The user that the other Core logs in as, if it may call this one. */
+  /** The user that the other Core logs in as, if there is one that the caller may see. */
   user?: user.User;
   /** Whether a person can log in as the user, with a password or a provider account. */
   isUserPersonal: boolean;
   /** The records that use the link, which the Core does not delete it under. */
   blockers: impact.Entry[];
 }
+
+/** Returns undefined for a record that the caller may not see, which then stays. */
+const unlessDenied = async <T>(read: Promise<T>): Promise<T | undefined> => {
+  try {
+    return await read;
+  } catch (e) {
+    if (AccessDeniedError.matches(e)) return undefined;
+    throw errors.fromUnknown(e);
+  }
+};
 
 const planBlockers = async (
   client: Synnax,
@@ -60,7 +70,7 @@ const retrieveUser = async (
   const { user: key } = route;
   if (key == null) return { isUserPersonal: false };
   const [holder, isUserPersonal] = await Promise.all([
-    client.users.retrieve({ key }),
+    unlessDenied(client.users.retrieve({ key })),
     isPersonal(client, user.resourceID(key)),
   ]);
   return { user: holder, isUserPersonal };
@@ -83,7 +93,7 @@ const isSecretShared = async (client: Synnax, held: link.Link): Promise<boolean>
 export const retrieveScope = async (client: Synnax, key: link.Key): Promise<Scope> => {
   const deleted = await client.links.retrieve({ key });
   const [stored, keepsSecret, blockers, userScope] = await Promise.all([
-    client.secrets.retrieve(deleted.secret),
+    unlessDenied(client.secrets.retrieve(deleted.secret)),
     isSecretShared(client, deleted),
     planBlockers(client, link.resourceID(key)),
     retrieveUser(client, deleted),
