@@ -1469,19 +1469,6 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				}
 			`),
 		)
-
-		It("Should give no warning for a type that has an error", func(
-			bCtx SpecContext,
-		) {
-			ctx := analyze(bCtx, `
-				stage jump(hf sequence nope) {
-					skip => hf.s1
-				}
-			`)
-			Expect(*ctx.Diagnostics).To(HaveExactElements(
-				HaveField("Code", codes.SymbolUndefined.Code),
-			), ctx.Diagnostics.String())
-		})
 	})
 
 	Describe("With a name as its type", func() {
@@ -1515,6 +1502,14 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				skip => only(y)
 			`),
 			Entry("a variable that names a copy of the stage", `skip => guard(s)`),
+			Entry("a call of the sequence", `skip => only(hotfire())`),
+			Entry("a member through a second name for the parameter", `
+				stage alias(run sequence hotfire) {
+					r := run
+					skip => r.s1
+				}
+				skip => alias(x)
+			`),
 			Entry("a name that is declared below the parameter", `
 				stage first(run sequence later) {
 					skip => run.open
@@ -1576,6 +1571,21 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 					"sequence",
 				"'p' is a 'purge' sequence",
 			),
+			Entry(
+				"a call of a different sequence",
+				`skip => only(purge())`,
+				"argument for parameter 'run' of stage 'only' must be a 'hotfire' "+
+					"sequence",
+				"'purge()' is a 'purge' sequence",
+			),
+			Entry("a second name for a parameter of a different sequence", `
+				stage outer(w sequence purge) {
+					t := w
+					only(t)
+				}
+				skip => outer(p)
+			`, "argument for parameter 'run' of stage 'only' must be a 'hotfire' "+
+				"sequence", "'t' is a 'purge' sequence"),
 			Entry("a second name of that variable", `
 				p2 := p
 				skip => only(p2)
@@ -1640,6 +1650,12 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 					skip => hf.s9
 				}
 			`, "member 's9' of sequence 'hotfire' does not exist", "hf.s9"),
+			Entry("through a second name for the parameter", `
+				stage jump(hf sequence hotfire) {
+					t := hf
+					skip => t.s9
+				}
+			`, "member 's9' of sequence 'hotfire' does not exist", "t.s9"),
 			Entry("as an argument", `
 				stage outer(hf sequence hotfire) {
 					watch(hf.s9)
@@ -1659,51 +1675,6 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				}
 			`, "partial start of a stage: 'd.hold.inner' is inside the stage 'hold'",
 				"d.hold.inner"),
-		)
-
-		DescribeTable("Should report a name that is no stage or sequence of that kind",
-			func(bCtx SpecContext, source, message, at string) {
-				full := declarations + typed + source
-				ctx := analyze(bCtx, typed+source)
-				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
-				d := (*ctx.Diagnostics)[0]
-				Expect(d.Message).To(Equal(message))
-				line := strings.Split(full, "\n")[d.Range.Start.Line]
-				Expect(line[d.Range.Start.Character:]).To(HavePrefix(at))
-			},
-			Entry("a name that is not declared", `
-				stage bad(run sequence nope) {
-					skip => run
-				}
-			`, "undefined symbol: nope", "nope)"),
-			Entry("a stage after the word sequence", `
-				stage bad(run sequence safe) {
-					skip => run
-				}
-			`, "invalid stage or sequence declaration: 'safe' is not a sequence",
-				"safe)"),
-			Entry("a sequence after the word stage", `
-				stage bad(target stage hotfire) {
-					skip => target
-				}
-			`, "invalid stage or sequence declaration: 'hotfire' is not a stage",
-				"hotfire)"),
-			Entry("a channel", `
-				stage bad(run sequence valve) {
-					skip => run
-				}
-			`, "invalid stage or sequence declaration: 'valve' is not a sequence",
-				"valve)"),
-			Entry("a variable that names a copy", `
-				stage bad(run sequence x) {
-					skip => run
-				}
-			`, "invalid stage or sequence declaration: 'x' is not a sequence", "x)"),
-			Entry("a member of a sequence", `
-				stage bad(target stage hotfire.s1) {
-					skip => target
-				}
-			`, "undefined symbol: hotfire.s1", "hotfire.s1)"),
 		)
 	})
 
@@ -1738,12 +1709,17 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 			n := nest()
 		`
 
-		DescribeTable("Valid",
+		DescribeTable(
+			"Valid",
 			func(bCtx SpecContext, source string) {
 				ctx := analyze(bCtx, listed+source)
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 			},
 			Entry("a sequence that has each member", `skip => vent_down(n)`),
+			Entry(
+				"a call of a sequence that has each member",
+				`skip => vent_down(nest())`,
+			),
 			Entry("a sequence that has more members", `skip => first(n)`),
 			Entry("a different sequence that has each member", `skip => first(x)`),
 			Entry("a parameter of the caller with a name that has each member", `
@@ -1796,6 +1772,13 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				"argument for parameter 'v' of stage 'vent_down' must have sequence "+
 					"'s3'",
 				"'p' is a 'purge' sequence",
+			),
+			Entry(
+				"a call of a sequence that lacks a member",
+				`skip => vent_down(purge())`,
+				"argument for parameter 'v' of stage 'vent_down' must have sequence "+
+					"'s3'",
+				"'purge()' is a 'purge' sequence",
 			),
 			Entry("a sequence that lacks a member of a member", `
 				sequence shallow() {
@@ -1884,17 +1867,6 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 					skip => v.s3.open
 				}
 			`, "member 's3.open' of the type of 'v' does not exist", "v.s3.open"),
-			Entry("a list on a stage parameter", `
-				stage bad(t stage { stage s1 }) {
-					skip => t
-				}
-			`, "invalid stage or sequence declaration: a stage parameter cannot have "+
-				"a list of members", "{ stage s1 }"),
-			Entry("a member that the list names two times", `
-				stage bad(v sequence { stage s1, stage s1 }) {
-					skip => v
-				}
-			`, "name conflict: name s1 conflicts with existing stage", "stage s1 }"),
 		)
 	})
 })

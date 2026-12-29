@@ -2229,3 +2229,18 @@ var _ = DescribeTable("Reads of a top-level variable that is not a constant",
 		"1:8 error [E2007]: constant overflow: 300 overflows i8",
 	),
 )
+
+var _ = Describe("A member through a parameter with a type that has an error", func() {
+	It("Should give no warning", func(bCtx SpecContext) {
+		ast := MustSucceed(parser.Parse(`
+			stage jump(hf sequence nope) {
+				ch > 1 => hf.s1
+			}
+		`))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(nil, chResolver...))
+		analyzer.AnalyzeProgram(ctx)
+		Expect(*ctx.Diagnostics).To(HaveExactElements(
+			HaveField("Code", codes.SymbolUndefined.Code),
+		), ctx.Diagnostics.String())
+	})
+})
