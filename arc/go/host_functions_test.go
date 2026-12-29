@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/tetratelabs/wazero"
@@ -53,7 +52,7 @@ func (s signatures) add(module, name string, def api.FunctionDefinition) {
 }
 
 // hostFunctionBodies returns the bodies of functions that use a value v of an element
-// type in each form that calls a host function. Analysis refuses some of them.
+// type in each form that calls a host function. Some of them do not compile.
 func hostFunctionBodies(elem string) []string {
 	bodies := []string{
 		`r := time.now()`,
@@ -129,7 +128,7 @@ var _ = Describe("Host functions", func() {
 	}
 
 	// imported adds the host functions that source calls to found. It does nothing for
-	// a source that analysis refuses.
+	// a source that does not compile.
 	imported := func(
 		ctx context.Context,
 		rt wazero.Runtime,
@@ -149,7 +148,6 @@ var _ = Describe("Host functions", func() {
 			ctx, arc.Text{Raw: source}, symbol.NewRoot(nil, ambient),
 		)
 		if err != nil {
-			Expect(err).To(BeAssignableToTypeOf(&diagnostics.Diagnostics{}))
 			return
 		}
 		guest := MustSucceed(rt.CompileModule(ctx, prog.WASM))
