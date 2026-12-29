@@ -38,8 +38,8 @@ type fence struct {
 }
 
 func (rd *Reader) corrupt(s Committed, format string, args ...any) error {
-	return errors.Wrapf(place.ErrCorrupt, "table of version 2 segment %d of key %d: "+
-		format, append([]any{s.ID, s.Key}, args...)...)
+	return errors.Wrapf(place.ErrCorrupt, "table of version %d segment %d of key %d: "+
+		format, append([]any{s.Version, s.ID, s.Key}, args...)...)
 }
 
 // loadTable makes rd hold the table of the version 2 segment s.

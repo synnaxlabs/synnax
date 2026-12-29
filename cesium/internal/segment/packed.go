@@ -181,11 +181,6 @@ type slot struct {
 // reader checks them.
 func (rd *Reader) UseChecks(use bool) { rd.checksOff = !use }
 
-func (rd *Reader) corruptPacked(s Committed, format string, args ...any) error {
-	return errors.Wrapf(place.ErrCorrupt, "table of version 5 segment %d of key %d: "+
-		format, append([]any{s.ID, s.Key}, args...)...)
-}
-
 // readPacked reads the stream bytes of p at stream offset off of s, checked or as
 // stored.
 func (rd *Reader) readPacked(r io.ReaderAt, s Committed, p []byte, off int64) error {
@@ -209,23 +204,22 @@ func (rd *Reader) loadPacked(r io.ReaderAt, s Committed) error {
 	t.id, t.held, t.from = 0, -1, -1
 	var ok bool
 	if t.density, ok = packedDensity(s.Config); !ok {
-		return rd.corruptPacked(s, "it cannot hold data type %d", s.DataType)
+		return rd.corrupt(s, "it cannot hold data type %d", s.DataType)
 	}
 	if s.Length < BlockSize || s.Length%BlockSize != 0 {
-		return rd.corruptPacked(s, "length %d is no whole number of blocks", s.Length)
+		return rd.corrupt(s, "length %d is no whole number of blocks", s.Length)
 	}
 	if err := rd.readPacked(r, s, t.tail[:], s.Length-tailSize); err != nil {
 		return err
 	}
 	raw := binary.LittleEndian.Uint64(t.tail[tailSize-packedFooterSize:])
 	if raw == 0 || raw > maxLength || raw%uint64(t.density) != 0 {
-		return rd.corruptPacked(s, "raw length %d", raw)
+		return rd.corrupt(s, "raw length %d", raw)
 	}
 	t.raw, t.slots = int64(raw), slotCount(int64(raw))
 	t.at = s.Length - packedFooterSize - t.slots*slotSize
 	if t.at < 0 {
-		return rd.corruptPacked(s, "raw length %d does not fit length %d", raw,
-			s.Length)
+		return rd.corrupt(s, "raw length %d does not fit length %d", raw, s.Length)
 	}
 	n := min(t.slots, (tailSize-packedFooterSize)/slotSize)
 	last := t.tail[tailSize-packedFooterSize-n*slotSize : tailSize-packedFooterSize]
@@ -243,7 +237,7 @@ func (rd *Reader) checkSlots(s Committed, b []byte, k int64) error {
 	for b = b[slotSize:]; len(b) > 0; b, k = b[slotSize:], k+1 {
 		end := int64(binary.LittleEndian.Uint32(b))
 		if end <= from || end > from+BlockSize || end > rd.packed.at {
-			return rd.corruptPacked(s, "block %d lies from %d to %d", k, from, end)
+			return rd.corrupt(s, "block %d lies from %d to %d", k, from, end)
 		}
 		from = end
 	}
@@ -287,15 +281,8 @@ func (rd *Reader) slotAt(r io.ReaderAt, s Committed, k int64) (slot, error) {
 	e.Method, e.Width = pack.Method(b[4]), b[5]
 	e.Count = binary.LittleEndian.Uint16(b[6:])
 	if e.Method == pack.Raw && e.end-e.from != int64(e.samples*t.density) {
-		return slot{}, rd.corruptPacked(
-			s,
-			"raw block %d of %d samples lies from %d to "+
-				"%d",
-			k,
-			e.samples,
-			e.from,
-			e.end,
-		)
+		return slot{}, rd.corrupt(s, "raw block %d of %d samples lies from %d to %d",
+			k, e.samples, e.from, e.end)
 	}
 	return e, nil
 }
@@ -354,8 +341,8 @@ func (rd *Reader) Unpack(r io.ReaderAt, s Committed, dst []byte, off int64) erro
 			"holds no whole samples of %d bytes", len(dst), off, d)
 	}
 	if off+int64(len(dst)) > t.raw {
-		return rd.corruptPacked(s, "read of %d bytes at offset %d of %d", len(dst),
-			off, t.raw)
+		return rd.corrupt(s, "read of %d bytes at offset %d of %d", len(dst), off,
+			t.raw)
 	}
 	for len(dst) > 0 {
 		k, skip := off/BlockSize, int(off%BlockSize)
@@ -409,7 +396,7 @@ func (rd *Reader) positionPacked(
 		return 0, false, err
 	}
 	if n <= 0 || first < 0 || (first+n)*StampSize > rd.packed.raw {
-		return 0, false, rd.corruptPacked(s, "search of %d stamps from stamp %d of %d",
+		return 0, false, rd.corrupt(s, "search of %d stamps from stamp %d of %d",
 			n, first, rd.packed.raw/StampSize)
 	}
 	const perBlock = BlockSize / StampSize
@@ -459,7 +446,7 @@ func (rd *Reader) firstStamp(r io.ReaderAt, s Committed, k int64) (int64, error)
 		return 0, err
 	}
 	if (e.Method != pack.Raw && e.Method != pack.Steps) || e.end-e.from < StampSize {
-		return 0, rd.corruptPacked(s, "block %d of a clock has method %d", k, e.Method)
+		return 0, rd.corrupt(s, "block %d of a clock has method %d", k, e.Method)
 	}
 	b := rd.word[:StampSize]
 	err = rd.readPacked(r, s, b, e.from)
