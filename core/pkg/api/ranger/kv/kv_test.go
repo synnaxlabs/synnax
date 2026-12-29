@@ -127,7 +127,7 @@ var _ = Describe("Retrieve", func() {
 		grant(ctx, u, access.ActionRetrieve, r.ResourceID())
 		Expect(retrieve(AuthedCtx(ctx, u), req())).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("[ranges]: must have either range or ranges")),
+			MatchError(ContainSubstring("ranges: must have either range or ranges")),
 		))
 	},
 		Entry("with both a range and ranges", func() apikv.RetrieveRequest {

@@ -263,6 +263,7 @@ func (b *bench) progress(ctx context.Context) (status.Status[ranges.Details], er
 func (b *bench) settled(ctx context.Context) {
 	GinkgoHelper()
 	Eventually(b.progress).WithArguments(ctx).WithTimeout(arrival).Should(SatisfyAll(
+		HaveField("Details.Task", b.task.Key),
 		HaveField("Details.Walked", HaveValue(Equal(uuid.Max()))),
 		HaveField("Details.Added", BeEmpty()),
 		HaveField("Details.Changed", BeEmpty()),
@@ -577,8 +578,8 @@ var _ = Describe("Ranges", func() {
 			}
 			Eventually(b.progress).WithArguments(ctx).WithTimeout(arrival).
 				Should(SatisfyAll(
-					HaveField("Details.Added", ConsistOf(made.Key)),
-					HaveField("Details.Changed", ConsistOf(r.Key)),
+					HaveField("Details.Added", Equal([]ranger.Key{made.Key})),
+					HaveField("Details.Changed", Equal([]ranger.Key{r.Key})),
 					HaveField("Variant", status.VariantInfo),
 				))
 			b.proxy.Restore()
@@ -778,7 +779,7 @@ var _ = Describe("Ranges", func() {
 					HaveField("Description", ContainSubstring(
 						"The other Core refused No start: ",
 					)),
-					HaveField("Details.Added", ConsistOf(bad.Key)),
+					HaveField("Details.Added", Equal([]ranger.Key{bad.Key})),
 				))
 			Expect(b.registry.Refused(b.there.ClusterKey)).To(Equal(1))
 			Expect(b.registry.Refused(uuid.New())).To(BeZero())
@@ -808,7 +809,7 @@ var _ = Describe("Ranges", func() {
 					HaveField("Description", ContainSubstring(
 						"The other Core refused Huge: it is larger than 4 MiB",
 					)),
-					HaveField("Details.Added", ConsistOf(huge.Key)),
+					HaveField("Details.Added", Equal([]ranger.Key{huge.Key})),
 				))
 			for _, r := range big {
 				Expect(pairsOf(ctx, b.there, r.Key)).

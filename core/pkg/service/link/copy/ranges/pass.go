@@ -87,8 +87,8 @@ var errMoved = errors.New("another Core answers this link now")
 
 // edit holds what one range still needs on the other Core.
 type edit struct {
-	key      ranger.Key
-	requests []request
+	Key      ranger.Key `json:"key"`
+	Requests []request  `json:"requests"`
 }
 
 // pass sends the current values of the ranges of a batch, with their parents.
@@ -496,17 +496,17 @@ func (s *pass) updatePart(
 		if there, ok := s.there[r.Key]; ok {
 			requests = append(rangeRequests(s.valuesOf(r), there), requests...)
 		}
-		return edit{key: r.Key, requests: requests}
+		return edit{Key: r.Key, Requests: requests}
 	})
-	edits = lo.Filter(edits, func(e edit, _ int) bool { return len(e.requests) > 0 })
+	edits = lo.Filter(edits, func(e edit, _ int) bool { return len(e.Requests) > 0 })
 	return inParts(edits, func(part []edit) error {
 		_, err := s.to.Core.Send[batchRequest, struct{}](
 			ctx, batchPath, batchRequest{Requests: lo.FlatMap(
-				part, func(e edit, _ int) []request { return e.requests },
+				part, func(e edit, _ int) []request { return e.Requests },
 			)},
 		)
 		return err
-	}, func(e edit, err error) { s.refuse(e.key, err) })
+	}, func(e edit, err error) { s.refuse(e.Key, err) })
 }
 
 // pairRequests returns the requests that make the other Core hold own. there holds the

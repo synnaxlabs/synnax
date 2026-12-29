@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
@@ -88,10 +89,10 @@ func (p *Proxy) Restore() {
 	p.isCut = false
 }
 
-// closeConn closes conn. The other end can have closed it first.
+// closeConn closes conn, which another function of the Proxy can have closed first.
 func closeConn(conn stdnet.Conn) {
-	if err := conn.Close(); err != nil {
-		GinkgoLogr.Info("the proxy closed a connection twice", "error", err.Error())
+	if err := conn.Close(); err != nil && !errors.Is(err, stdnet.ErrClosed) {
+		GinkgoLogr.Error(err, "failed to close a connection of the proxy")
 	}
 }
 
