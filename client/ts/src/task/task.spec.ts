@@ -1168,7 +1168,7 @@ describe("Task", async () => {
       const key = await client.tasks.executeCommand({
         task: t.key,
         type: "testCmd",
-        args: { serverConnection: { nodeId: "a" } },
+        args: { serverConnection: { nodeID: "a" } },
         configHash: "seen",
       });
       const readCommand = async (): Promise<unknown> => {

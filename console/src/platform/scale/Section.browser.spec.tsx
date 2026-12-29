@@ -117,7 +117,7 @@ const createTask = async (...inputs: Input[]): Promise<task.Task> =>
       channels: inputs.map((input, i) => ({
         key: `input${i}`,
         nodeName: `Node ${i}`,
-        nodeId: `NS=2;I=${i}`,
+        nodeID: `NS=2;I=${i}`,
         ...input,
       })),
     }),

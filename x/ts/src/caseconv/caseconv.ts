@@ -246,12 +246,18 @@ const getField = (
   return undefined;
 };
 
+// A final id or ids word stays an acronym: node_id becomes nodeID, not nodeId.
+const SNAKE_WORD = /(?!^)_ids?$|_[a-z]/g;
+
+const capitalizeWord = (m: string): string => {
+  if (m.length === 2) return m.charAt(1).toUpperCase();
+  return m === "_id" ? "ID" : "IDs";
+};
+
 const snakeToCamelStr = (str: string): string => {
   if (str.length === 0) return str;
   const hasUnderscore = str.indexOf("_") !== -1;
-  const c = hasUnderscore
-    ? str.replace(/_[a-z]/g, (m) => m.charAt(1).toUpperCase())
-    : str;
+  const c = hasUnderscore ? str.replace(SNAKE_WORD, capitalizeWord) : str;
   const first = c.charCodeAt(0);
   if (first < 65 || first > 90) return c; // not uppercase A-Z
   if (c.length > 1 && c.charCodeAt(1) >= 65 && c.charCodeAt(1) <= 90) return c;
@@ -380,7 +386,8 @@ const createConverter = (
 
 /**
  * Converts the keys of the given value from snake_case to camelCase. Only snake_case
- * converts: a key like "foo-bar" stays as it is. String values stay as they are; use
+ * converts: a key like "foo-bar" stays as it is. A final id or ids word becomes ID or
+ * IDs, so node_id gives nodeID. String values stay as they are; use
  * {@link snakeToCamelKey} to convert a string.
  */
 export const snakeToCamel = createConverter(snakeToCamelStr);
@@ -389,6 +396,7 @@ export const snakeToCamel = createConverter(snakeToCamelStr);
 export const snakeToCamelKey = snakeToCamelStr;
 
 const UPPER_A = "A".charCodeAt(0);
+const UPPER_I = "I".charCodeAt(0);
 const UPPER_Z = "Z".charCodeAt(0);
 const LOWER_A = "a".charCodeAt(0);
 const LOWER_Z = "z".charCodeAt(0);
@@ -400,7 +408,8 @@ const UPPER_TO_LOWER = LOWER_A - UPPER_A;
 // following a lowercase or digit, so the prefix scan finds it without allocating
 // (an already-snake string is returned as-is). From there a capital breaks a word
 // if it follows a lowercase/digit or continues an uppercase run entered from one,
-// so fooXY (from foo_x_y) splits fully while a leading run like NS=1;ID=5 stays put.
+// so fooXY (from foo_x_y) splits fully while a leading run like NS=1;ID=5 stays put. A
+// final ID or IDs is one word, so nodeID gives node_id and not node_i_d.
 const camelToSnakeStr = (str: string): string => {
   const n = str.length;
   let i = 1;
@@ -427,14 +436,19 @@ const camelToSnakeStr = (str: string): string => {
     if ((prev >= LOWER_A && prev <= LOWER_Z) || (prev >= DIGIT_0 && prev <= DIGIT_9))
       enteredFromLower = true;
     else if (prev < UPPER_A || prev > UPPER_Z) enteredFromLower = false;
+    if (enteredFromLower && c === UPPER_I) {
+      if (i === n - 2 && str.endsWith("ID")) return `${res}_id`;
+      if (i === n - 3 && str.endsWith("IDs")) return `${res}_ids`;
+    }
     res += enteredFromLower ? `_${String.fromCharCode(c + UPPER_TO_LOWER)}` : str[i];
   }
   return res;
 };
 
 /**
- * Converts the keys of the given value from camelCase to snake_case. String values stay
- * as they are; use {@link camelToSnakeKey} to convert a string.
+ * Converts the keys of the given value from camelCase to snake_case. A final ID or IDs
+ * is one word, so nodeID gives node_id. String values stay as they are; use
+ * {@link camelToSnakeKey} to convert a string.
  */
 export const camelToSnake = createConverter(camelToSnakeStr, true);
 

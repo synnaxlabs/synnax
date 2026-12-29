@@ -61,7 +61,7 @@ describe("Browser", () => {
 
 const MOTOR: OPCUA.Device.ScannedNode = {
   key: "ns=1;s=TestMotor",
-  nodeId: "ns=1;s=TestMotor",
+  nodeID: "ns=1;s=TestMotor",
   name: "TestMotor",
   nodeClass: "Variable",
   dataType: "",
@@ -71,7 +71,7 @@ const MOTOR: OPCUA.Device.ScannedNode = {
 
 const member = (field: string, name: string, dataType: string) => ({
   ...MOTOR,
-  key: `${MOTOR.nodeId}/${field}`,
+  key: `${MOTOR.nodeID}/${field}`,
   name,
   dataType,
   field,
@@ -94,23 +94,23 @@ describe("Browser structures", () => {
       />,
       { wrapper },
     );
-    // The command stream decodes the args, so node_id reads as nodeId here.
+    // The command stream decodes the args, so node_id reads as nodeID here.
     const rootArgs = (await root.answered).args;
-    expect(rootArgs).toEqual({ device: dev.key, nodeId: "", field: "" });
+    expect(rootArgs).toEqual({ device: dev.key, nodeID: "", field: "" });
     const members = await browse([
       member("Speed", "Speed", "float64"),
       member("Position", "Position", ""),
     ]);
     fireEvent.click(await screen.findByText("TestMotor"));
     expect((await members.answered).args).toMatchObject({
-      nodeId: MOTOR.nodeId,
+      nodeID: MOTOR.nodeID,
       field: "",
     });
     await screen.findByText("TestMotor.Speed");
     const nested = await browse([member("Position.X", "X", "float32")]);
     fireEvent.click(await screen.findByText("TestMotor.Position"));
     expect((await nested.answered).args).toMatchObject({
-      nodeId: MOTOR.nodeId,
+      nodeID: MOTOR.nodeID,
       field: "Position",
     });
     await screen.findByText("TestMotor.Position.X");
@@ -138,7 +138,7 @@ describe("Browser structures", () => {
 
 const variable = (name: string): OPCUA.Device.ScannedNode => ({
   key: `ns=2;s=${name}`,
-  nodeId: `ns=2;s=${name}`,
+  nodeID: `ns=2;s=${name}`,
   name,
   nodeClass: "Variable",
   dataType: "float64",
@@ -216,7 +216,7 @@ describe("Browser search", () => {
       data: { channels: [variable("Position")] },
     });
     fireEvent.click(await screen.findByText("Valve"));
-    expect((await children.answered).args).toMatchObject({ nodeId: valve.nodeId });
+    expect((await children.answered).args).toMatchObject({ nodeID: valve.nodeID });
     await screen.findByText("Position");
   });
 
@@ -239,7 +239,7 @@ describe("Browser search", () => {
     fireEvent.change(input, { target: { value: "ns=2;s=TankPressure" } });
     fireEvent.keyDown(input, { key: "Enter" });
     const { args } = await read.answered;
-    expect(args).toEqual({ device: dev.key, nodeId: "ns=2;s=TankPressure", field: "" });
+    expect(args).toEqual({ device: dev.key, nodeID: "ns=2;s=TankPressure", field: "" });
     await screen.findByText("Read, History");
   });
 
@@ -252,7 +252,7 @@ describe("Browser search", () => {
     const input = screen.getByPlaceholderText("Filter, or enter a node ID");
     fireEvent.change(input, { target: { value: " ns=2;s=Tank " } });
     fireEvent.keyDown(input, { key: "Enter" });
-    expect((await read.answered).args).toMatchObject({ nodeId: "ns=2;s=Tank " });
+    expect((await read.answered).args).toMatchObject({ nodeID: "ns=2;s=Tank " });
   });
 
   it("should show the node that the user selects after entering a node ID", async () => {
@@ -273,12 +273,12 @@ describe("Browser search", () => {
       await answerRead();
       fireEvent.change(input, { target: { value: "ns=2;s=Other" } });
       fireEvent.keyDown(input, { key: "Enter" });
-      expect((await answerRead()).args).toMatchObject({ nodeId: "ns=2;s=Other" });
+      expect((await answerRead()).args).toMatchObject({ nodeID: "ns=2;s=Other" });
       fireEvent.change(input, { target: { value: "" } });
       fireEvent.click(screen.getByText("PumpSpeed"));
       await answerRead();
       fireEvent.click(screen.getByText("TankPressure"));
-      expect((await answerRead()).args).toMatchObject({ nodeId: TANK.nodeId });
+      expect((await answerRead()).args).toMatchObject({ nodeID: TANK.nodeID });
     } finally {
       streamer.close();
     }
@@ -335,12 +335,12 @@ describe("Browser details", () => {
       },
     });
     fireEvent.click(screen.getByText("TankPressure"));
-    expect((await read.answered).args).toMatchObject({ nodeId: TANK.nodeId });
+    expect((await read.answered).args).toMatchObject({ nodeID: TANK.nodeID });
     await screen.findByText("Double");
     expect(treatment(screen.getByText("2.5"))).toBe("numeric");
     const time = new TimeStamp(SOURCE_TIME).toString("dateTime", "local");
     expect(treatment(screen.getByText(time))).toBe("numeric");
-    expect(treatment(screen.getByText(TANK.nodeId))).toBe("prose");
+    expect(treatment(screen.getByText(TANK.nodeID))).toBe("prose");
     expect(treatment(screen.getByText("Level"))).toBe("prose");
     expect(screen.getByText("Good")).toBeTruthy();
   });
@@ -442,7 +442,7 @@ describe("Browser details", () => {
     await act(async () => await scheduler.nextTask());
     fireEvent.click(screen.getByText("PumpSpeed"));
     fireEvent.click(screen.getByRole("button", { name: /PumpSpeed/ }));
-    expect((await next.answered).args).toMatchObject({ nodeId: PUMP.nodeId });
+    expect((await next.answered).args).toMatchObject({ nodeID: PUMP.nodeID });
     await screen.findByText("3.5");
   });
 
@@ -477,7 +477,7 @@ describe("Browser details", () => {
         scan.key,
         OPCUA.Device.READ_NODE_COMMAND_TYPE,
       );
-      expect(next.args).toMatchObject({ nodeId: TANK.nodeId });
+      expect(next.args).toMatchObject({ nodeID: TANK.nodeID });
       await answerCommand(client, scan, next, { data: { ...DETAILS, value: "3.5" } });
       await screen.findByText("3.5");
     } finally {

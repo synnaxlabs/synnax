@@ -35,9 +35,9 @@ const convertNodeToChannel = (node: Device.ScannedNode): WriteChannel | null =>
   node.field !== ""
     ? null
     : {
-        key: node.nodeId,
+        key: node.nodeID,
         nodeName: node.name,
-        nodeId: node.nodeId,
+        nodeID: node.nodeID,
         name: "",
         cmdChannel: 0,
         disabled: false,

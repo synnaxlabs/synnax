@@ -1441,7 +1441,7 @@ describe("Driver field errors", () => {
     type: z.literal("opc_read"),
     config: z.object({
       sampleRate: z.number().min(1, "Must be at least 1").default(50),
-      channels: z.array(z.object({ key: z.string(), nodeId: z.string() })).default([]),
+      channels: z.array(z.object({ key: z.string(), nodeID: z.string() })).default([]),
     }),
     statusData: Task.fieldErrorsZ.nullish(),
   };
@@ -1450,7 +1450,7 @@ describe("Driver field errors", () => {
   const ReadForm: FC = () => (
     <>
       <PForm.NumericField path={readPath.config.sampleRate} />
-      <PForm.TextField path={readPath.config.channels.second.nodeId} />
+      <PForm.TextField path={readPath.config.channels.second.nodeID} />
     </>
   );
   ReadForm.displayName = "ReadForm";
@@ -1473,8 +1473,8 @@ describe("Driver field errors", () => {
       config: {
         sampleRate: 10,
         channels: [
-          { key: "first", nodeId: "ns=2;i=1" },
-          { key: "second", nodeId: "ns=2;i=2" },
+          { key: "first", nodeID: "ns=2;i=1" },
+          { key: "second", nodeID: "ns=2;i=2" },
         ],
       },
     });

@@ -191,16 +191,16 @@ const isNode = (stored: string, id: string): boolean =>
 
 /** A task channel that reads a node, or a member of the node's structure value. */
 export interface ReadSource {
-  nodeId: string;
+  nodeID: string;
   field: string;
   /** The channel that the task holds for the source, or zero for none. */
   channel: channel.Key;
 }
 
 const isReadOf =
-  ({ nodeId, field }: ReadSource) =>
+  ({ nodeID, field }: ReadSource) =>
   (b: ReadBinding): boolean =>
-    b.field === field && isNode(b.node, nodeId);
+    b.field === field && isNode(b.node, nodeID);
 
 /**
  * @returns the channel that the bindings bind to the source, or zero for none. The
@@ -222,20 +222,20 @@ export const bindRead = (bindings: Bindings, source: ReadSource, key: channel.Ke
   bindings.reads = bindings.reads.filter(
     (b) => b.channel !== source.channel && !matches(b),
   );
-  bindings.reads.push({ node: source.nodeId, field: source.field, channel: key });
+  bindings.reads.push({ node: source.nodeID, field: source.field, channel: key });
 };
 
 /** A task channel that commands a node. */
 export interface WriteSource {
-  nodeId: string;
+  nodeID: string;
   /** The command channel that the task holds for the node, or zero for none. */
   cmdChannel: channel.Key;
 }
 
 const isWriteOf =
-  ({ nodeId }: WriteSource) =>
+  ({ nodeID }: WriteSource) =>
   (b: WriteBinding): boolean =>
-    isNode(b.node, nodeId);
+    isNode(b.node, nodeID);
 
 /**
  * @returns the command channel that the bindings bind to the source, or zero for none.
@@ -265,7 +265,7 @@ export const bindCommand = (
   bindings.writes = bindings.writes.filter(
     (b) => b.channel !== source.cmdChannel && !matches(b),
   );
-  bindings.writes.push({ node: source.nodeId, channel: key });
+  bindings.writes.push({ node: source.nodeID, channel: key });
 };
 
 /** The server with the key. Suspends until it resolves. */

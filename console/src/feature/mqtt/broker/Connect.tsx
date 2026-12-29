@@ -135,7 +135,7 @@ const SparkplugFields = (): ReactElement => {
   const { set } = Form.useContext();
   const mode = Form.useFieldValue(path.sparkplug.mode);
   const handleType = (type: mqtt.broker.SparkplugModeType) =>
-    set(path.sparkplug.mode, type === "primary" ? { type, hostId: "" } : { type });
+    set(path.sparkplug.mode, type === "primary" ? { type, hostID: "" } : { type });
   return (
     <>
       <Input.Item label="Sparkplug mode" padHelpText={false}>
@@ -149,7 +149,7 @@ const SparkplugFields = (): ReactElement => {
       </Input.Item>
       {mode.type === "primary" && (
         <Form.TextField
-          path={deep.variant(path.sparkplug.mode, "type", "primary").hostId}
+          path={deep.variant(path.sparkplug.mode, "type", "primary").hostID}
           label="Host ID"
           padHelpText={false}
         />
@@ -204,7 +204,7 @@ const AdvancedFields = (): ReactElement => (
   <>
     <Flex.Box x>
       <Form.Field<string | undefined>
-        path={path.clientId}
+        path={path.clientID}
         label="Client ID"
         padHelpText={false}
       >
@@ -232,14 +232,14 @@ const Connect = ({
     afterSave: ({ get }) => close(get(path.key).value),
   });
   const rack = Form.useFieldValue(path.rack, { ctx: result.form });
-  const clientId = Form.useFieldValue(path.clientId, { ctx: result.form });
+  const clientID = Form.useFieldValue(path.clientID, { ctx: result.form });
   const keepAlive = Form.useFieldValue(path.keepAlive, { ctx: result.form });
   const [advanced, setAdvanced] = useState<boolean | null>(null);
   // A broker with custom settings opens the section once, so that edits to them do not
   // close it.
   if (
     advanced == null &&
-    (clientId != null || keepAlive !== ZERO_FORM_VALUES.keepAlive)
+    (clientID != null || keepAlive !== ZERO_FORM_VALUES.keepAlive)
   )
     setAdvanced(true);
   const advancedShown = advanced === true;

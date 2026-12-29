@@ -177,7 +177,7 @@ const Connect = ({
               )}
               <Flex.Box x>
                 <Form.NumericField
-                  path={connectionPath.unitId}
+                  path={connectionPath.unitID}
                   label="Unit ID"
                   padHelpText={false}
                   inputProps={UNIT_ID_INPUT_PROPS[transport]}

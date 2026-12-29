@@ -334,7 +334,7 @@ describe("useReplace", () => {
       rack: r.key,
       master: master.key,
       name: uniqueName("ecat_old"),
-      vendorId: 2,
+      vendorID: 2,
       productCode: 203304018,
       revision: 1,
       identifier: createIdentifier(),

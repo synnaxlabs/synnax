@@ -172,7 +172,7 @@ describe("User.ProfileSettings sign-in", () => {
     provider: "company-sso",
     issuer: "https://sso.example.com",
     authorizationEndpoint: "https://sso.example.com/authorize",
-    clientId: "synnax",
+    clientID: "synnax",
   };
   const UNLINKED: auth.OIDCLogin = {
     ...LINKED,

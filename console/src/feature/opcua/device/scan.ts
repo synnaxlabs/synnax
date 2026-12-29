@@ -15,8 +15,8 @@ import * as z from "zod";
  * @returns a key for what a channel reads or writes: its node, and the member of the
  * node's structure value when it has a field.
  */
-export const nodeIdentity = (ch: { nodeId: string; field?: string }) =>
-  JSON.stringify([ch.nodeId, ch.field ?? ""]);
+export const nodeIdentity = (ch: { nodeID: string; field?: string }) =>
+  JSON.stringify([ch.nodeID, ch.field ?? ""]);
 
 export const SCAN_TYPE = "opc_scan";
 
@@ -35,13 +35,13 @@ const scannedNodeFieldsZ = z.object({
   isArray: z.boolean(),
   name: z.string(),
   nodeClass: z.string(),
-  nodeId: z.string(),
+  nodeID: z.string(),
   field: z.string().default(""),
 });
 
-const withKey = <N extends { key?: string; nodeId: string }>({ key, ...rest }: N) => ({
+const withKey = <N extends { key?: string; nodeID: string }>({ key, ...rest }: N) => ({
   ...rest,
-  key: key ?? rest.nodeId,
+  key: key ?? rest.nodeID,
 });
 
 const scannedNodeZ = scannedNodeFieldsZ.transform(withKey);

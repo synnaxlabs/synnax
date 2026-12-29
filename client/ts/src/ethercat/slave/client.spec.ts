@@ -40,7 +40,7 @@ describe("EtherCAT slave", async () => {
   const createBase = () => ({
     rack: rack.key,
     name: uniqueName("EL3102"),
-    vendorId: 2,
+    vendorID: 2,
     productCode: 203304018,
     revision: 1,
     master: master.key,
@@ -53,7 +53,7 @@ describe("EtherCAT slave", async () => {
       rack: rack.key,
       name: uniqueName("EL3102"),
       serial,
-      vendorId: 2,
+      vendorID: 2,
       productCode: 203304018,
       revision: 1,
       master: masterKey,

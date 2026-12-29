@@ -31,7 +31,7 @@ const PROVIDER: auth.OIDCLogin = {
   provider: "company-sso",
   issuer: "https://sso.example.com",
   authorizationEndpoint: "https://sso.example.com/authorize",
-  clientId: "synnax",
+  clientID: "synnax",
 };
 
 describe("useProviders", () => {

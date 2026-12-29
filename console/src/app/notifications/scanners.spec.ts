@@ -129,7 +129,7 @@ describe("EtherCAT scanner", () => {
       master: master.key,
       name: uniqueName("ethercat_slave"),
       serial: 1,
-      vendorId: 2,
+      vendorID: 2,
       productCode: 203304018,
       revision: 1,
       identifier,

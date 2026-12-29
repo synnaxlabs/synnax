@@ -31,7 +31,7 @@ const createBus = async () => {
   const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
   const master = await createMaster(client, rack.key);
   const model = {
-    vendorId: Math.floor(Math.random() * 2 ** 31),
+    vendorID: Math.floor(Math.random() * 2 ** 31),
     productCode: Math.floor(Math.random() * 2 ** 31),
   };
   return { master, model };
@@ -49,7 +49,7 @@ const createOld = async (
     name,
     revision: 1,
     identifier: createIdentifier(),
-    vendorId: 0,
+    vendorID: 0,
     productCode: 0,
     ...model,
   });

@@ -154,7 +154,7 @@ describe("default channel names", () => {
         rack: 1,
         name: "EL1008",
         identifier: "dev",
-        vendorId: 2,
+        vendorID: 2,
         productCode: 1,
         revision: 1,
         master: FIRST,

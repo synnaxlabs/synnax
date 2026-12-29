@@ -97,7 +97,7 @@ const createReadChannel = (
   const nodeName = uniqueName("node").replace(/_/g, "");
   return {
     key: `ns=1;s=${nodeName}`,
-    nodeId: `ns=1;s=${nodeName}`,
+    nodeID: `ns=1;s=${nodeName}`,
     nodeName,
     channel: 0,
     disabled: false,
@@ -194,8 +194,8 @@ const createdChannels = async (spy: {
     )
   ).flat();
 
-const toTimeNode = ({ nodeId, nodeName, field }: OPCUA.Task.ReadChannel) => ({
-  nodeId,
+const toTimeNode = ({ nodeID, nodeName, field }: OPCUA.Task.ReadChannel) => ({
+  nodeID,
   nodeName,
   field,
 });
@@ -204,7 +204,7 @@ const createFolder = (): OPCUA.Device.ScannedNode => {
   const name = uniqueName("Line").replace(/_/g, "");
   return {
     key: `ns=1;s=${name}`,
-    nodeId: `ns=1;s=${name}`,
+    nodeID: `ns=1;s=${name}`,
     name,
     nodeClass: "Object",
     dataType: "",
@@ -398,10 +398,10 @@ describe("Read", () => {
       expect(created.dataType.toString()).toBe("float32");
     }
     expect(
-      OPCUA.Device.readChannel(bindings, { nodeId: chA.nodeId, field: "", channel: 0 }),
+      OPCUA.Device.readChannel(bindings, { nodeID: chA.nodeID, field: "", channel: 0 }),
     ).toBe(config.channels[0].channel);
     expect(
-      OPCUA.Device.readChannel(bindings, { nodeId: chB.nodeId, field: "", channel: 0 }),
+      OPCUA.Device.readChannel(bindings, { nodeID: chB.nodeID, field: "", channel: 0 }),
     ).toBe(config.channels[1].channel);
   });
 
@@ -433,16 +433,16 @@ describe("Read", () => {
     const dev = await createOPCServer(client);
     // An underscore and a capital pin that the device keeps the case of each field.
     const motor = uniqueName("motor");
-    const nodeId = `ns=1;s=${motor}`;
+    const nodeID = `ns=1;s=${motor}`;
     const speed = createReadChannel({
-      key: `${nodeId}/motor_speed`,
-      nodeId,
+      key: `${nodeID}/motor_speed`,
+      nodeID,
       field: "motor_speed",
       nodeName: `${motor}.motor_speed`,
     });
     const y = createReadChannel({
-      key: `${nodeId}/Position.Y`,
-      nodeId,
+      key: `${nodeID}/Position.Y`,
+      nodeID,
       field: "Position.Y",
       nodeName: `${motor}.Position.Y`,
     });
@@ -464,7 +464,7 @@ describe("Read", () => {
     expect(config.channels.every(({ channel }) => channel !== 0)).toBe(true);
     expect(bindings.reads).toHaveLength(2);
     config.channels.forEach(({ field, channel }) =>
-      expect(OPCUA.Device.readChannel(bindings, { nodeId, field, channel: 0 })).toBe(
+      expect(OPCUA.Device.readChannel(bindings, { nodeID, field, channel: 0 })).toBe(
         channel,
       ),
     );
@@ -473,11 +473,11 @@ describe("Read", () => {
   it("should show the names of the channels it creates on deploy", async () => {
     const dev = await createOPCServer(client);
     const motor = uniqueName("motor").replace(/_/g, "");
-    const nodeId = `ns=1;s=Structures.${motor}`;
-    const plain = createReadChannel({ key: nodeId, nodeId, nodeName: motor });
+    const nodeID = `ns=1;s=Structures.${motor}`;
+    const plain = createReadChannel({ key: nodeID, nodeID, nodeName: motor });
     const x = createReadChannel({
-      key: JSON.stringify([nodeId, "Position.X"]),
-      nodeId,
+      key: JSON.stringify([nodeID, "Position.X"]),
+      nodeID,
       field: "Position.X",
       nodeName: `${motor}.Position.X`,
     });
@@ -494,7 +494,7 @@ describe("Read", () => {
     const first = createReadChannel();
     // Two channels can never share a name, even on one node.
     const second = createReadChannel({
-      nodeId: first.nodeId,
+      nodeID: first.nodeID,
       nodeName: first.nodeName,
       name: uniqueName("second"),
     });
@@ -503,7 +503,7 @@ describe("Read", () => {
     await deployAndAwaitTask(client, container, draft.key);
     const rows = await screen.findAllByRole("option");
     expect(rows).toHaveLength(2);
-    fireEvent.pointerOver(within(rows[1]).getByText(new RegExp(first.nodeId)), {
+    fireEvent.pointerOver(within(rows[1]).getByText(new RegExp(first.nodeID)), {
       pointerType: "mouse",
     });
     expect(
@@ -539,7 +539,7 @@ describe("Read", () => {
     expect(config.channels[0].channel).toBe(held.key);
     expect(await retrieveReads(dev.key)).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ node: other.nodeId, channel: hidden.key }),
+        expect.objectContaining({ node: other.nodeID, channel: hidden.key }),
       ]),
     );
   });
@@ -564,11 +564,11 @@ describe("Read", () => {
     await screen.findByText(new RegExp(ch.nodeName));
     await clickFailedDeploy(container);
     expect(await retrieveReads(dev.key)).toEqual([
-      expect.objectContaining({ node: ch.nodeId, channel: hidden.key }),
+      expect.objectContaining({ node: ch.nodeID, channel: hidden.key }),
     ]);
     expect(create).not.toHaveBeenCalled();
     const refusal =
-      `A channel that you cannot see reads ${ch.nodeName} (${ch.nodeId}). A user ` +
+      `A channel that you cannot see reads ${ch.nodeName} (${ch.nodeID}). A user ` +
       "who can see that channel must unbind it from the node or deploy this task.";
     const footer = (await screen.findAllByText(refusal)).length;
     const [item] = screen.getAllByRole("option");
@@ -605,7 +605,7 @@ describe("Read", () => {
     );
     expect(config.channels[0].channel).toBe(virtual.key);
     expect(await retrieveReads(dev.key)).toEqual([
-      expect.objectContaining({ node: ch.nodeId, channel: virtual.key }),
+      expect.objectContaining({ node: ch.nodeID, channel: virtual.key }),
     ]);
   });
 
@@ -685,7 +685,7 @@ describe("Read", () => {
     ).toEqual([]);
     expect((await client.channels.retrieve(found.key)).key).toBe(found.key);
     expect(await retrieveReads(dev.key)).toEqual([
-      expect.objectContaining({ node: mapped.nodeId, channel: found.key }),
+      expect.objectContaining({ node: mapped.nodeID, channel: found.key }),
     ]);
   });
 
@@ -783,7 +783,7 @@ describe("Read", () => {
     const created = await client.channels.retrieve(deployed.config.channels[0].channel);
     const afterFirst = await retrieveReads(dev.key);
     expect(afterFirst).toEqual([
-      expect.objectContaining({ node: data.nodeId, channel: created.key }),
+      expect.objectContaining({ node: data.nodeID, channel: created.key }),
     ]);
     await reportTaskStopped(client, deployed.payload);
     first.unmount();
@@ -851,7 +851,7 @@ describe("Read", () => {
     expect(config.channels[0]).toEqual(ts);
     expect(await retrieveReads(dev.key)).toEqual([
       expect.objectContaining({
-        node: data.nodeId,
+        node: data.nodeID,
         channel: config.channels[1].channel,
       }),
     ]);
@@ -908,8 +908,8 @@ describe("Read", () => {
     expect(new TextDecoder().decode(await downloads.blobs[0].arrayBuffer())).toBe(
       [
         "name,node_name,node_id,field,data_type,enabled,time",
-        `"pump, inlet",${pump.nodeName},${pump.nodeId},,float32,true,false`,
-        `,${speed.nodeName},${speed.nodeId},Speed,float32,false,false`,
+        `"pump, inlet",${pump.nodeName},${pump.nodeID},,float32,true,false`,
+        `,${speed.nodeName},${speed.nodeID},Speed,float32,false,false`,
         "",
       ].join("\n"),
     );
@@ -922,23 +922,23 @@ describe("Read", () => {
     await renderRead({ client, taskKey: draft.key });
     await screen.findByText(new RegExp(held.nodeName));
     const motor = uniqueName("motor").replace(/_/g, "");
-    const nodeId = `ns=1;s=${motor}`;
+    const nodeID = `ns=1;s=${motor}`;
     await importCSV([
       "name,node_id,field,data_type,enabled,index",
-      `,${held.nodeId},,float32,true,false`,
-      `motor_time,${nodeId},,timestamp,true,true`,
-      `,${nodeId},Speed,float64,false,false`,
+      `,${held.nodeID},,float32,true,false`,
+      `motor_time,${nodeID},,timestamp,true,true`,
+      `,${nodeID},Speed,float64,false,false`,
     ]);
     await waitFor(async () =>
       expect(await retrieveConfig(draft.key)).toEqual(
         expect.objectContaining({
-          time: { nodeId, nodeName: motor, field: "" },
+          time: { nodeID, nodeName: motor, field: "" },
           channels: [
             held,
             {
-              key: OPCUA.Device.nodeIdentity({ nodeId, field: "Speed" }),
+              key: OPCUA.Device.nodeIdentity({ nodeID, field: "Speed" }),
               nodeName: `${motor}.Speed`,
-              nodeId,
+              nodeID,
               field: "Speed",
               channel: 0,
               disabled: true,
@@ -969,8 +969,8 @@ describe("Read", () => {
       .split("\n");
     expect(rows).toEqual([
       "name,node_name,node_id,field,data_type,enabled,time",
-      `,${clock.nodeName},${clock.nodeId},,timestamp,true,true`,
-      `,${clock.nodeName},${clock.nodeId},,timestamp,true,false`,
+      `,${clock.nodeName},${clock.nodeID},,timestamp,true,true`,
+      `,${clock.nodeName},${clock.nodeID},,timestamp,true,false`,
       "",
     ]);
     exported.unmount();
@@ -988,13 +988,13 @@ describe("Read", () => {
     const folder = createFolder();
     const held = createReadChannel();
     const { scan, draft, statuses, device } = await renderWithNode(folder, [held]);
-    const pressure = `${folder.nodeId}.Tank.Pressure`;
+    const pressure = `${folder.nodeID}.Tank.Pressure`;
     const search = await answerNextCommand(client, scan, {
       type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
       data: {
         channels: [
           {
-            nodeId: held.nodeId,
+            nodeID: held.nodeID,
             name: held.nodeName,
             nodeClass: "Variable",
             dataType: "float32",
@@ -1003,7 +1003,7 @@ describe("Read", () => {
             path: [held.nodeName],
           },
           {
-            nodeId: pressure,
+            nodeID: pressure,
             name: "Pressure",
             nodeClass: "Variable",
             dataType: "float64",
@@ -1018,7 +1018,7 @@ describe("Read", () => {
     });
     await dragNode(folder.name, held);
     const { args } = await search.answered;
-    expect(args).toEqual({ device: device.key, nodeId: folder.nodeId });
+    expect(args).toEqual({ device: device.key, nodeID: folder.nodeID });
     await screen.findByText(`Add 1 variable from ${folder.name}?`);
     expect(statuses).toContainEqual(
       expect.objectContaining({
@@ -1037,7 +1037,7 @@ describe("Read", () => {
         {
           key: pressure,
           nodeName: `${folder.name}_Tank_Pressure`,
-          nodeId: pressure,
+          nodeID: pressure,
           field: "",
           channel: 0,
           disabled: false,
@@ -1053,7 +1053,7 @@ describe("Read", () => {
     const held = createReadChannel({ nodeName: `${folder.name}_Tank_Pressure` });
     const { scan, draft } = await renderWithNode(folder, [held]);
     const variable = (path: string[]) => ({
-      nodeId: `${folder.nodeId}.${path.join(".")}`,
+      nodeID: `${folder.nodeID}.${path.join(".")}`,
       name: path.at(-1),
       nodeClass: "Variable",
       dataType: "float64",
@@ -1144,7 +1144,7 @@ describe("Read", () => {
       data: {
         channels: [
           {
-            nodeId: `${folder.nodeId}.Pressure`,
+            nodeID: `${folder.nodeID}.Pressure`,
             name: "Pressure",
             nodeClass: "Variable",
             dataType: "float64",
@@ -1303,9 +1303,9 @@ describe("Read", () => {
     await dragNode(other.name, held);
     await dragNode(node.name, held);
     await waitFor(async () =>
-      expect((await retrieveChannels(draft.key)).map(({ nodeId }) => nodeId)).toEqual([
-        held.nodeId,
-        node.nodeId,
+      expect((await retrieveChannels(draft.key)).map(({ nodeID }) => nodeID)).toEqual([
+        held.nodeID,
+        node.nodeID,
       ]),
     );
   });
@@ -1322,7 +1322,7 @@ describe("Read", () => {
     await read.answered;
     // The title can be dragged once the details land. It repeats the name below the
     // tree.
-    await screen.findByText(node.nodeId);
+    await screen.findByText(node.nodeID);
     fireEvent.dragStart(screen.getAllByText(node.name)[1], {
       dataTransfer: new DataTransfer(),
     });
@@ -1331,13 +1331,13 @@ describe("Read", () => {
     });
     await waitFor(async () =>
       expect(
-        (await retrieveChannels(draft.key)).map(({ nodeId, dataType }) => ({
-          nodeId,
+        (await retrieveChannels(draft.key)).map(({ nodeID, dataType }) => ({
+          nodeID,
           dataType,
         })),
       ).toEqual([
-        { nodeId: held.nodeId, dataType: held.dataType },
-        { nodeId: node.nodeId, dataType: "float64" },
+        { nodeID: held.nodeID, dataType: held.dataType },
+        { nodeID: node.nodeID, dataType: "float64" },
       ]),
     );
   });
@@ -1351,7 +1351,7 @@ describe("Read", () => {
     });
     fireEvent.click(await screen.findByText(node.name));
     await read.answered;
-    await screen.findByText(node.nodeId);
+    await screen.findByText(node.nodeID);
     const list = document.querySelector(".console-channel-list");
     if (list == null) throw new Error("channel list not rendered");
     expect(dropHighlight(list)).toBe("none");
@@ -1400,14 +1400,14 @@ describe("Read malformed node IDs", () => {
       },
     ]);
     const after = deep.copy(bindings);
-    after.reads.push({ node: held.nodeId, field: "", channel: bound.key });
+    after.reads.push({ node: held.nodeID, field: "", channel: bound.key });
     await OPCUA.Device.writeBindings(client, dev.key, bindings, after);
     const draft = await createDraft(client, createReadConfig(dev.key, [held]));
     await renderRead({ client, taskKey: draft.key });
     await screen.findByText(new RegExp(held.nodeName));
-    const nodeId = "nsu=urn:100%;s=Level";
-    await importCSV(["name,node_id", `,${nodeId}`]);
-    await screen.findByText(`Level ${nodeId}`);
+    const nodeID = "nsu=urn:100%;s=Level";
+    await importCSV(["name,node_id", `,${nodeID}`]);
+    await screen.findByText(`Level ${nodeID}`);
     expect(screen.getByText(new RegExp(held.nodeName))).toBeTruthy();
   });
 });
@@ -1443,10 +1443,10 @@ describe("Read structure members", () => {
         key: draft.key,
         schemas: OPCUA.Task.READ_SCHEMAS,
       });
-      expect(config.channels.map(({ nodeId, field }) => ({ nodeId, field }))).toEqual([
-        { nodeId: held.nodeId, field: "" },
-        { nodeId: motor.nodeId, field: "Speed" },
-        { nodeId: motor.nodeId, field: "Torque" },
+      expect(config.channels.map(({ nodeID, field }) => ({ nodeID, field }))).toEqual([
+        { nodeID: held.nodeID, field: "" },
+        { nodeID: motor.nodeID, field: "Speed" },
+        { nodeID: motor.nodeID, field: "Torque" },
       ]);
     });
   });

@@ -61,7 +61,7 @@ const createWriteChannel = (): OPCUA.Task.WriteChannel => {
   const nodeName = uniqueName("node").replace(/_/g, "");
   return {
     key: `ns=1;s=${nodeName}`,
-    nodeId: `ns=1;s=${nodeName}`,
+    nodeID: `ns=1;s=${nodeName}`,
     nodeName,
     cmdChannel: 0,
     disabled: false,
@@ -162,7 +162,7 @@ describe("Write", () => {
 
     const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
     expect(
-      OPCUA.Device.commandChannel(bindings, { nodeId: chA.nodeId, cmdChannel: 0 }),
+      OPCUA.Device.commandChannel(bindings, { nodeID: chA.nodeID, cmdChannel: 0 }),
     ).toBe(config.channels[0].cmdChannel);
 
     const cmd = await client.channels.retrieve(config.channels[0].cmdChannel);
@@ -267,7 +267,7 @@ describe("Write", () => {
     const draft = await createDraft(client, createWriteConfig(dev.key, []));
     await renderWrite({ client, taskKey: draft.key });
     const valve = uniqueName("valve").replace(/_/g, "");
-    const nodeId = `ns=1;s=${valve}`;
+    const nodeID = `ns=1;s=${valve}`;
     fireEvent.click(
       await screen.findByRole("button", { name: "Import channels from CSV" }),
     );
@@ -276,8 +276,8 @@ describe("Write", () => {
         "channels.csv",
         [
           "node_id,field,name,enabled",
-          `${nodeId},Open,open,true`,
-          `${nodeId},,,0`,
+          `${nodeID},Open,open,true`,
+          `${nodeID},,,0`,
         ].join("\n"),
       ),
     ]);
@@ -288,9 +288,9 @@ describe("Write", () => {
       });
       expect(saved.config.channels).toEqual([
         {
-          key: nodeId,
+          key: nodeID,
           nodeName: valve,
-          nodeId,
+          nodeID,
           name: "",
           cmdChannel: 0,
           disabled: true,
@@ -327,9 +327,9 @@ describe("Write structure members", () => {
         key: draft.key,
         schemas: OPCUA.Task.WRITE_SCHEMAS,
       });
-      expect(config.channels.map(({ nodeId }) => nodeId)).toEqual([
-        held.nodeId,
-        valve.nodeId,
+      expect(config.channels.map(({ nodeID }) => nodeID)).toEqual([
+        held.nodeID,
+        valve.nodeID,
       ]);
     });
   });

@@ -223,7 +223,7 @@ const en5Master = async (
     rack,
     master: master.key,
     name: "EK1100",
-    vendorId: 2,
+    vendorID: 2,
     productCode: 0x044c2c52,
     revision: 0x00110000,
   });
@@ -284,7 +284,7 @@ const createEtherCATSlave = async (
     master: master.key,
     name: dev.name,
     identifier: identifier(dev),
-    vendorId: Number(props.vendorId),
+    vendorID: Number(props.vendorID),
     productCode: Number(props.productCode),
     revision: Number(props.revision),
     serial: Number(props.serial ?? 0),

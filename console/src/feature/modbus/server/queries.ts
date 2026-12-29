@@ -96,7 +96,7 @@ export const INITIAL_CONNECTIONS: Record<
     ...BASE_CONNECTION,
     transport: "tcp",
     address: { host: "", port: 502 },
-    unitId: 255,
+    unitID: 255,
   },
   rtu: {
     ...BASE_CONNECTION,
@@ -105,7 +105,7 @@ export const INITIAL_CONNECTIONS: Record<
     baudRate: modbus.server.BaudRate.b19200,
     parity: "even",
     stopBits: modbus.server.StopBits.one,
-    unitId: 1,
+    unitID: 1,
   },
 };
 

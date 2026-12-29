@@ -132,7 +132,7 @@ describe("OPCUA.Device bindings", async () => {
     first.reads.push({ node: NODE, field: "", channel: a });
     await OPCUA.Device.writeBindings(client, server.key, bindings, first);
     const second = deep.copy(first);
-    OPCUA.Device.bindRead(second, { nodeId: NODE, field: "", channel: a }, b);
+    OPCUA.Device.bindRead(second, { nodeID: NODE, field: "", channel: a }, b);
     await OPCUA.Device.writeBindings(client, server.key, first, second);
     const { reads } = await client.opcua.servers.retrieve({ key: server.key });
     expect(reads).toEqual([{ key: String(b), node: NODE, field: "", channel: b }]);
@@ -151,7 +151,7 @@ describe("OPCUA.Device bindings", async () => {
     const server = await create();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
     const ch = await createChannel();
-    const source = { nodeId: "ns=0;I=2258", field: "", channel: 0 };
+    const source = { nodeID: "ns=0;I=2258", field: "", channel: 0 };
     const after = deep.copy(bindings);
     OPCUA.Device.bindRead(after, source, ch);
     await OPCUA.Device.writeBindings(client, server.key, bindings, after);
@@ -171,7 +171,7 @@ describe("OPCUA.Device bindings", async () => {
     const server = await create();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
     const [old, next] = await Promise.all([0, 1].map(() => createChannel()));
-    const source = { nodeId: "ns=2;s=Tag", field: "", channel: 0 };
+    const source = { nodeID: "ns=2;s=Tag", field: "", channel: 0 };
     const parked = deep.copy(bindings);
     OPCUA.Device.bindRead(parked, source, old);
     await OPCUA.Device.writeBindings(client, server.key, bindings, parked);
@@ -215,7 +215,7 @@ describe("OPCUA.Device bindings", async () => {
     const [old, next] = await Promise.all(
       [0, 1].map(async () => await createChannel()),
     );
-    const source = { nodeId: "ns=0;I=85", cmdChannel: 0 };
+    const source = { nodeID: "ns=0;I=85", cmdChannel: 0 };
     const first = deep.copy(bindings);
     OPCUA.Device.bindCommand(first, source, old);
     await OPCUA.Device.writeBindings(client, server.key, bindings, first);
@@ -241,7 +241,7 @@ describe("OPCUA.Device bindings", async () => {
     );
     await OPCUA.Device.writeBindings(client, server.key, bindings, after);
     const reread = await OPCUA.Device.retrieveTarget(client, server.key);
-    const unheld = (nodeId: string) => ({ nodeId, field: "", channel: 0 });
+    const unheld = (nodeID: string) => ({ nodeID, field: "", channel: 0 });
     expect(OPCUA.Device.readChannel(reread.bindings, unheld("NS=0;I=2258"))).toBe(core);
     expect(
       OPCUA.Device.readChannel(
@@ -275,7 +275,7 @@ describe("OPCUA.Device bindings", async () => {
     const reread = await OPCUA.Device.retrieveTarget(client, server.key);
     expect(
       OPCUA.Device.commandChannel(reread.bindings, {
-        nodeId: "NS=0;I=85",
+        nodeID: "NS=0;I=85",
         cmdChannel: 0,
       }),
     ).toBe(cmd);
@@ -283,13 +283,13 @@ describe("OPCUA.Device bindings", async () => {
 
   it("should find a binding added in the same configure in any node form", () => {
     const bindings: OPCUA.Device.Bindings = { reads: [], writes: [] };
-    OPCUA.Device.bindRead(bindings, { nodeId: "NS=2;I=8", field: "", channel: 0 }, 7);
-    OPCUA.Device.bindCommand(bindings, { nodeId: "ns=0;I=85", cmdChannel: 0 }, 9);
+    OPCUA.Device.bindRead(bindings, { nodeID: "NS=2;I=8", field: "", channel: 0 }, 7);
+    OPCUA.Device.bindCommand(bindings, { nodeID: "ns=0;I=85", cmdChannel: 0 }, 9);
     expect(
-      OPCUA.Device.readChannel(bindings, { nodeId: "NS=2;I=8", field: "", channel: 0 }),
+      OPCUA.Device.readChannel(bindings, { nodeID: "NS=2;I=8", field: "", channel: 0 }),
     ).toBe(7);
     expect(
-      OPCUA.Device.commandChannel(bindings, { nodeId: "ns=0;I=85", cmdChannel: 0 }),
+      OPCUA.Device.commandChannel(bindings, { nodeID: "ns=0;I=85", cmdChannel: 0 }),
     ).toBe(9);
   });
 });

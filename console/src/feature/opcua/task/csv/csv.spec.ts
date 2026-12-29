@@ -16,7 +16,7 @@ import { CSV } from "@/feature/opcua/task/csv";
 const convertRead = (node: OPCUA.Device.ScannedNode): OPCUA.Task.ReadChannel => ({
   key: OPCUA.Device.nodeIdentity(node),
   nodeName: node.name,
-  nodeId: node.nodeId,
+  nodeID: node.nodeID,
   field: node.field,
   dataType: node.dataType,
   channel: 0,
@@ -30,9 +30,9 @@ const convertWrite = (
   node.field !== ""
     ? null
     : {
-        key: node.nodeId,
+        key: node.nodeID,
         nodeName: node.name,
-        nodeId: node.nodeId,
+        nodeID: node.nodeID,
         dataType: node.dataType,
         cmdChannel: 0,
         disabled: false,
@@ -53,8 +53,8 @@ const decodeWrite = (text: string, existing: OPCUA.Task.WriteChannel[] = []) =>
 
 interface CreateReadChannelOverrides
   extends
-    Partial<Omit<OPCUA.Task.ReadChannel, "nodeId">>,
-    Pick<OPCUA.Task.ReadChannel, "nodeId"> {}
+    Partial<Omit<OPCUA.Task.ReadChannel, "nodeID">>,
+    Pick<OPCUA.Task.ReadChannel, "nodeID"> {}
 
 const createReadChannel = (
   overrides: CreateReadChannelOverrides,
@@ -74,8 +74,8 @@ const createReadChannel = (
 
 interface CreateWriteChannelOverrides
   extends
-    Partial<Omit<OPCUA.Task.WriteChannel, "nodeId">>,
-    Pick<OPCUA.Task.WriteChannel, "nodeId"> {}
+    Partial<Omit<OPCUA.Task.WriteChannel, "nodeID">>,
+    Pick<OPCUA.Task.WriteChannel, "nodeID"> {}
 
 const createWriteChannel = (
   overrides: CreateWriteChannelOverrides,
@@ -89,34 +89,34 @@ const createWriteChannel = (
     name: "",
     ...overrides,
   };
-  return { ...ch, key: ch.nodeId };
+  return { ...ch, key: ch.nodeID };
 };
 
 const READ_CHANNELS = [
-  createReadChannel({ nodeId: "ns=2;s=Pump", nodeName: "Pump", name: "pump, inlet" }),
+  createReadChannel({ nodeID: "ns=2;s=Pump", nodeName: "Pump", name: "pump, inlet" }),
   createReadChannel({
-    nodeId: "ns=2;s=Motor",
+    nodeID: "ns=2;s=Motor",
     nodeName: "Motor.Speed",
     field: "Speed",
     disabled: true,
   }),
   createReadChannel({
-    nodeId: "nsu=urn:plc;i=1001",
+    nodeID: "nsu=urn:plc;i=1001",
     nodeName: "1001",
     dataType: "timestamp",
   }),
 ];
 
 const TIME: opcua.TimeNode = {
-  nodeId: "nsu=urn:plc;i=1001",
+  nodeID: "nsu=urn:plc;i=1001",
   nodeName: "1001",
   field: "",
 };
 
 const WRITE_CHANNELS = [
-  createWriteChannel({ nodeId: "ns=2;s=Valve", nodeName: "Valve", name: "valve_cmd" }),
+  createWriteChannel({ nodeID: "ns=2;s=Valve", nodeName: "Valve", name: "valve_cmd" }),
   createWriteChannel({
-    nodeId: 'ns=2;s="Setpoint"',
+    nodeID: 'ns=2;s="Setpoint"',
     nodeName: '"Setpoint"',
     dataType: "uint8",
     disabled: true,
@@ -139,7 +139,7 @@ describe("CSV", () => {
     });
 
     it("should write the field of a time node in a structure", () => {
-      const time = { nodeId: "ns=2;s=Clock", nodeName: "Clock.Now", field: "Now" };
+      const time = { nodeID: "ns=2;s=Clock", nodeName: "Clock.Now", field: "Now" };
       expect(CSV.encode([], { timed: true, time })).toBe(
         [
           "name,node_name,node_id,field,data_type,enabled,time",
@@ -162,8 +162,8 @@ describe("CSV", () => {
 
     it("should put a ' before a name that a spreadsheet would run as a formula", () => {
       const channels = [
-        createReadChannel({ nodeId: "ns=2;s=Pump", nodeName: "=Pump", name: "-flow" }),
-        createReadChannel({ nodeId: "ns=2;s=Tank", nodeName: "-12.5", name: "@tank" }),
+        createReadChannel({ nodeID: "ns=2;s=Pump", nodeName: "=Pump", name: "-flow" }),
+        createReadChannel({ nodeID: "ns=2;s=Tank", nodeName: "-12.5", name: "@tank" }),
       ];
       expect(CSV.encode(channels, { timed: true })).toBe(
         [
@@ -190,7 +190,7 @@ describe("CSV", () => {
     });
 
     it("should decode the time node of a structure field", () => {
-      const time = { nodeId: "ns=2;s=Clock", nodeName: "Clock.Now", field: "Now" };
+      const time = { nodeID: "ns=2;s=Clock", nodeName: "Clock.Now", field: "Now" };
       expect(decodeTimed(CSV.encode([], { timed: true, time }))).toEqual({
         channels: [],
         time,
@@ -208,7 +208,7 @@ describe("CSV", () => {
         ),
       ).toEqual({
         channels: [
-          createReadChannel({ nodeId: "ns=2;s=Pump", nodeName: "Pump", name: "pump" }),
+          createReadChannel({ nodeID: "ns=2;s=Pump", nodeName: "Pump", name: "pump" }),
         ],
         time: TIME,
       });
@@ -226,7 +226,7 @@ describe("CSV", () => {
       ).toEqual({
         channels: [
           createReadChannel({
-            nodeId: "ns=2;s=A",
+            nodeID: "ns=2;s=A",
             nodeName: "A",
             dataType: "timestamp",
             disabled: true,
@@ -236,7 +236,7 @@ describe("CSV", () => {
     });
 
     it("should keep the time row of a node that the task holds as a channel", () => {
-      const existing = [createReadChannel({ nodeId: TIME.nodeId })];
+      const existing = [createReadChannel({ nodeID: TIME.nodeID })];
       expect(
         decodeTimed(CSV.encode([], { timed: true, time: TIME }), existing),
       ).toEqual({ channels: [], time: TIME });
@@ -266,9 +266,9 @@ describe("CSV", () => {
 
     it("should decode the formula text a task encodes", () => {
       const channels = [
-        createReadChannel({ nodeId: "ns=2;s=Pump", nodeName: "=Pump", name: "-flow" }),
-        createReadChannel({ nodeId: "ns=2;s=Tank", nodeName: "-12.5", name: "+tank" }),
-        createReadChannel({ nodeId: "ns=2;s=Valve", nodeName: "'Valve", name: "'-1" }),
+        createReadChannel({ nodeID: "ns=2;s=Pump", nodeName: "=Pump", name: "-flow" }),
+        createReadChannel({ nodeID: "ns=2;s=Tank", nodeName: "-12.5", name: "+tank" }),
+        createReadChannel({ nodeID: "ns=2;s=Valve", nodeName: "'Valve", name: "'-1" }),
       ];
       expect(decodeRead(CSV.encode(channels, { timed: true }))).toEqual(channels);
     });
@@ -276,7 +276,7 @@ describe("CSV", () => {
     it("should keep the node names that a folder gives its channels", () => {
       const channels = [
         createReadChannel({
-          nodeId: "ns=2;s=Line1.Pressure",
+          nodeID: "ns=2;s=Line1.Pressure",
           nodeName: "Tank_Pressure",
         }),
       ];
@@ -285,7 +285,7 @@ describe("CSV", () => {
 
     it("should keep the spaces at the ends of a node ID", () => {
       const channels = [
-        createReadChannel({ nodeId: "ns=2;s=Pump ", nodeName: "Pump " }),
+        createReadChannel({ nodeID: "ns=2;s=Pump ", nodeName: "Pump " }),
       ];
       expect(decodeRead(CSV.encode(channels, { timed: true }))).toEqual(channels);
     });
@@ -296,14 +296,14 @@ describe("CSV", () => {
       );
       expect(ch).toMatchObject({
         name: "flow, total",
-        nodeId: 'ns=2;s=Line "A", flow',
+        nodeID: 'ns=2;s=Line "A", flow',
         nodeName: 'Line "A", flow',
       });
     });
 
     it("should decode tab delimited text", () => {
       const [ch] = decodeRead("name\tnode_id\nflow, total\tns=2;s=Flow\n");
-      expect(ch).toMatchObject({ name: "flow, total", nodeId: "ns=2;s=Flow" });
+      expect(ch).toMatchObject({ name: "flow, total", nodeID: "ns=2;s=Flow" });
     });
 
     it("should match headers without regard to case and ignore unknown columns", () => {
@@ -311,7 +311,7 @@ describe("CSV", () => {
         "Comment,NODE_ID,Data_Type,Name,Enabled\nspare,ns=2;s=Tank,Float64,tank,FALSE\n",
       );
       expect(ch).toMatchObject({
-        nodeId: "ns=2;s=Tank",
+        nodeID: "ns=2;s=Tank",
         dataType: "float64",
         name: "tank",
         disabled: true,
@@ -321,7 +321,7 @@ describe("CSV", () => {
     it("should default a missing column to an enabled float32 channel with no name", () => {
       const [ch] = decodeRead("node_id\nns=2;s=Tank\n");
       expect(ch).toEqual(
-        createReadChannel({ nodeId: "ns=2;s=Tank", nodeName: "Tank" }),
+        createReadChannel({ nodeID: "ns=2;s=Tank", nodeName: "Tank" }),
       );
     });
 
@@ -334,14 +334,14 @@ describe("CSV", () => {
       const { channels, time } = decodeTimed(
         "node_id,enabled,time\nns=2;s=A,0,0\nns=2;s=B,1,1\n",
       );
-      expect(channels.map(({ nodeId, disabled }) => [nodeId, disabled])).toEqual([
+      expect(channels.map(({ nodeID, disabled }) => [nodeID, disabled])).toEqual([
         ["ns=2;s=A", true],
       ]);
-      expect(time?.nodeId).toBe("ns=2;s=B");
+      expect(time?.nodeID).toBe("ns=2;s=B");
     });
 
     it("should skip rows for a node and field that the task or an earlier row holds", () => {
-      const existing = [createReadChannel({ nodeId: "ns=2;s=Motor" })];
+      const existing = [createReadChannel({ nodeID: "ns=2;s=Motor" })];
       const channels = decodeRead(
         [
           "node_id,field,name",
@@ -361,14 +361,14 @@ describe("CSV", () => {
         "node_id,field\nns=2;s=Motor,Speed\nns=2;s=Valve,\n",
       );
       expect(channels).toEqual([
-        createWriteChannel({ nodeId: "ns=2;s=Valve", nodeName: "Valve" }),
+        createWriteChannel({ nodeID: "ns=2;s=Valve", nodeName: "Valve" }),
       ]);
     });
 
     it("should ignore the time column for a write task", () => {
       const [ch] = decodeWrite("node_id,time\nns=2;s=Valve,maybe\n");
       expect(ch).toEqual(
-        createWriteChannel({ nodeId: "ns=2;s=Valve", nodeName: "Valve" }),
+        createWriteChannel({ nodeID: "ns=2;s=Valve", nodeName: "Valve" }),
       );
     });
 

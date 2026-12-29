@@ -69,7 +69,7 @@ const authorizeURL = ({
     );
   Object.entries({
     response_type: "code",
-    client_id: login.clientId,
+    client_id: login.clientID,
     redirect_uri: redirectUri,
     scope: SCOPES,
     code_challenge: challenge,

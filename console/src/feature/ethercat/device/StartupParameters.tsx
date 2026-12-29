@@ -194,7 +194,7 @@ export const StartupParameters = (): ReactElement => {
       if (file == null) return;
       const bytes = await Runtime.toBytes(await file.read());
       const commands = parseStartupCommands(bytes, {
-        vendorId: get(path.vendorId).value,
+        vendorID: get(path.vendorID).value,
         productCode: get(path.productCode).value,
         revision: get(path.revision).value,
         settings,

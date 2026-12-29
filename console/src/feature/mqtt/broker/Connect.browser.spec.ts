@@ -172,7 +172,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       expect(await client.mqtt.brokers.retrieve({ key: broker.key })).toMatchObject({
         name: broker.name,
         address: broker.address,
-        sparkplug: { mode: { type: "primary", hostId: "scada" } },
+        sparkplug: { mode: { type: "primary", hostID: "scada" } },
       }),
     );
   });
@@ -223,7 +223,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       });
       pressSubmit();
       await waitFor(async () =>
-        expect((await client.mqtt.brokers.retrieve({ key: broker.key })).clientId).toBe(
+        expect((await client.mqtt.brokers.retrieve({ key: broker.key })).clientID).toBe(
           "plant-client",
         ),
       );
@@ -232,7 +232,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     it("should load the client ID of a broker", async () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key, {
-        clientId: "stored-client",
+        clientID: "stored-client",
       });
       await openEdit(broker.key);
       expect(await screen.findByDisplayValue("stored-client")).toBeTruthy();
@@ -241,7 +241,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     it("should store no client ID when the field is empty", async () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key, {
-        clientId: "stored-client",
+        clientID: "stored-client",
       });
       await openEdit(broker.key);
       fireEvent.change(await screen.findByDisplayValue("stored-client"), {
@@ -250,7 +250,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       pressSubmit();
       await waitFor(async () =>
         expect(
-          (await client.mqtt.brokers.retrieve({ key: broker.key })).clientId,
+          (await client.mqtt.brokers.retrieve({ key: broker.key })).clientID,
         ).toBeUndefined(),
       );
     });
@@ -258,7 +258,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     it("should keep the advanced settings open while a stored client ID is cleared", async () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key, {
-        clientId: "stored-client",
+        clientID: "stored-client",
       });
       await openEdit(broker.key);
       fireEvent.change(await screen.findByDisplayValue("stored-client"), {
@@ -330,7 +330,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     it("should show the advanced settings of a broker with a client ID", async () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key, {
-        clientId: "stored-client",
+        clientID: "stored-client",
       });
       await openEdit(broker.key);
       expect(await screen.findByDisplayValue("stored-client")).toBeTruthy();

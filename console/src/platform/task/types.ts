@@ -27,7 +27,7 @@ export const fieldErrorsZ = z.object({
 
 /**
  * A deploy refusal of one config field. The task form shows its message on the field at
- * path, a camelCase path under the config, such as `channels.0.nodeId`.
+ * path, a camelCase path under the config, such as `channels.0.nodeID`.
  */
 export class ConfigFieldError extends errors.createTyped("console.task.config_field") {
   readonly path: string;

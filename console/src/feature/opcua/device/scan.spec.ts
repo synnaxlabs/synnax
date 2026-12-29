@@ -44,7 +44,7 @@ describe("Scanned Nodes", () => {
           isArray: false,
           name: "Node A",
           nodeClass: "Variable",
-          nodeId: "ns=2;s=A",
+          nodeID: "ns=2;s=A",
         },
       ],
     });

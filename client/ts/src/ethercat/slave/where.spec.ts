@@ -67,7 +67,7 @@ describe("live list order", () => {
             rack: rack.key,
             master: master.key,
             serial: i + 1,
-            vendorId: 2,
+            vendorID: 2,
             productCode: 203304018,
             revision: 1,
           })),

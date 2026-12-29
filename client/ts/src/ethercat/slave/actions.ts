@@ -35,7 +35,7 @@ const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   serial: z.number(),
-  vendorId: z.number(),
+  vendorID: z.number(),
   productCode: z.number(),
   revision: z.number(),
   master: etherCATMaster.keyZ,

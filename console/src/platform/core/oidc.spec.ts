@@ -68,7 +68,7 @@ const LOGIN = {
   provider: "idp",
   issuer: "https://idp.example.com",
   authorizationEndpoint: "https://idp.example.com/authorize?tenant=a",
-  clientId: "synnax",
+  clientID: "synnax",
 };
 
 const sha256 = async (s: string): Promise<string> =>

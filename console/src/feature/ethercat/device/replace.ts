@@ -28,7 +28,7 @@ export interface Replacement {
 const sameModel = (a: Slave, b: Slave): boolean =>
   a.rack === b.rack &&
   a.master === b.master &&
-  a.vendorId === b.vendorId &&
+  a.vendorID === b.vendorID &&
   a.productCode === b.productCode;
 
 /**

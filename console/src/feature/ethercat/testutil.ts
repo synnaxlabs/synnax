@@ -40,7 +40,7 @@ export const createSlave = async (
     master: master.key,
     name,
     serial: 1,
-    vendorId: 2,
+    vendorID: 2,
     productCode: 203304018,
     revision: 1,
   });
@@ -346,7 +346,7 @@ export const createBusSlave = async (
     rack: master.rack,
     master: master.key,
     name: uniqueName("ethercat_slave"),
-    vendorId: 2,
+    vendorID: 2,
     productCode: 203304018,
     revision: 1,
     identifier: createIdentifier(),

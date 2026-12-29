@@ -57,7 +57,7 @@ const createUser = async (s: scale.Scale): Promise<string> => {
     name,
     type: "opc_read",
     config: opcua.readConfigZ.parse({
-      channels: [{ key: "a", nodeName: "A", nodeId: "NS=2;I=1", scale: s.key }],
+      channels: [{ key: "a", nodeName: "A", nodeID: "NS=2;I=1", scale: s.key }],
     }),
   });
   onTestFinished(async () => await client.tasks.delete(key));

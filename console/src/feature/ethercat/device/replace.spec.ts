@@ -23,7 +23,7 @@ const createSlave = (
     name,
     rack: 1,
     master: MASTER,
-    vendorId: 0xdead,
+    vendorID: 0xdead,
     productCode: 7,
     revision: 1,
     identifier: configured ? name.slice(0, 12) : "",
@@ -68,7 +68,7 @@ describe("findReplacements", () => {
   it("should not pair slaves of another product, vendor, master, or rack", () => {
     const slaves = [
       createSlave("product", { productCode: 8 }),
-      createSlave("vendor", { vendorId: 0xbeef }),
+      createSlave("vendor", { vendorID: 0xbeef }),
       createSlave("master", { master: "5b1e0f4c-7a1d-4c51-9a83-2f0e6d1c3b03" }),
       createSlave("rack", { rack: 2 }),
       createSlave("new", {}, NEW),
