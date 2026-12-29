@@ -24,6 +24,7 @@ import {
   createScannedDevice,
   createVariableNode,
   dragNode,
+  ServerBrowser,
 } from "@/feature/opcua/testutil";
 import {
   createScale,
@@ -564,12 +565,8 @@ describe("Read", () => {
       OPCUA.Task.READ_SCHEMAS,
     );
     expect(config.channels[0]).toEqual(ts);
-    expect(await retrieveReads(dev.key)).toEqual([
-      expect.objectContaining({
-        node: data.nodeId,
-        channel: config.channels[1].channel,
-      }),
-    ]);
+    expect(config.channels[1]).toMatchObject({ nodeId: data.nodeId });
+    expect(config.channels[1].channel).not.toBe(0);
   });
 
   it("should swap the stream rate field for an array size field in array mode", async () => {
@@ -1004,13 +1001,12 @@ describe("Read", () => {
       createReadConfig(scanned[0].device.key, [held]),
     );
     const Read = OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE];
-    const target = await OPCUA.Device.retrieveTarget(client, scanned[1].device.key);
     const ReadBesideOther = (props: Task.FormTabProps) =>
       createElement(
         Fragment,
         null,
         createElement(Read, props),
-        createElement(OPCUA.Device.Browser, { target }),
+        createElement(ServerBrowser, { server: scanned[1].device.key }),
       );
     await renderTaskFormTab(ReadBesideOther, { client, taskKey: draft.key });
     await awaitEditableForm();

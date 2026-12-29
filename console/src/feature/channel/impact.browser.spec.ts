@@ -114,17 +114,14 @@ const createTable = async (ch: channel.Channel): Promise<void> => {
   });
 };
 
-/** Creates an RTSP camera with a stream that writes ch, so it blocks a delete of ch. */
-const createCamera = async (ch: channel.Channel) => {
-  const rack = await client.racks.create({
-    name: uniqueName("rack"),
-    integrations: ["rtsp"],
-  });
-  return await client.rtsp.cameras.create({
+/** Creates an HTTP server with a read that writes ch, so it blocks a delete of ch. */
+const createServer = async (ch: channel.Channel) => {
+  const rack = await client.racks.create({ name: uniqueName("rack") });
+  return await client.http.servers.create({
     rack: rack.key,
-    name: uniqueName("camera"),
-    address: { host: "10.0.0.5", port: 554 },
-    reads: [{ path: "/main", channel: ch.key }],
+    name: uniqueName("http_server"),
+    address: { host: "api.example.com" },
+    reads: [{ request: { path: "/data" }, pointer: "/value", channel: ch.key }],
   });
 };
 
@@ -371,10 +368,10 @@ describe("impact dialog", () => {
 
     it("offers no choice for a blocker that the delete cannot remove", async () => {
       const ch = await createVirtualChannel(client);
-      const camera = await createCamera(ch);
+      const server = await createServer(ch);
       await openDelete(client, [ch]);
       const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
-      await within(blocks).findByText(camera.name);
+      await within(blocks).findByText(server.name);
       expect(within(blocks).queryByRole("checkbox")).toBeNull();
       await clickDelete();
       await screen.findByText("1 record blocks the delete");
@@ -384,7 +381,7 @@ describe("impact dialog", () => {
 
     it("says what to do when only some blockers offer a choice", async () => {
       const ch = await createVirtualChannel(client);
-      await createCamera(ch);
+      await createServer(ch);
       const task = await createReadTask(client, [ch.key]);
       await openDelete(client, [ch]);
       await findChoiceOf(task.name);
