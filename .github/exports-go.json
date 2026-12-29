@@ -55,7 +55,8 @@
     {
       "module": "x/go",
       "package": "github.com/synnaxlabs/x/validate",
-      "name": "Validator.MaxBytes",
+      "receiver": "Validator",
+      "name": "MaxBytes",
       "caller": "validators that Oracle writes for a max_bytes rule (oracle/plugin/go/types)"
     }
   ]
