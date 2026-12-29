@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synnax import channel as channel_, project as project_, resource
 from synnax.resource import ID
-from x import curve as curve_, filter, telem
+from x import curve as curve_, filter, handle as handle_, telem
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -60,6 +60,8 @@ class Scale(BaseModel):
 
     Attributes:
         key: Is the key of the scale.
+        handle: Names the scale in files, links, and scripts. It is unique in its
+            project.
         name: Is the name of the scale.
         raw_unit: Is the unit of the raw readings that the scale takes, such as V.
         scaled_unit: Is the unit of the scaled values that the scale gives, such as psi.
@@ -73,6 +75,9 @@ class Scale(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     name: str = Field(min_length=1)
     raw_unit: str = ""
     scaled_unit: str = ""
@@ -100,6 +105,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         projects: Matches the scales in any of the given projects.
     """
@@ -110,6 +116,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     projects: list[project_.Key] | None = None
 
@@ -128,6 +135,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "projects": project_.Key | list[project_.Key],
     },

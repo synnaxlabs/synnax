@@ -31,6 +31,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *LinePlot]
 	named      group.NamedTable[Key, *LinePlot]
+	handled    group.HandledTable[Key, *LinePlot]
 	dispatcher actions.Dispatcher[Key, Action]
 	color      *color.Service
 	ranger     *ranger.Service
@@ -86,6 +87,9 @@ func (w Writer) Create(ctx context.Context, lp *LinePlot) error {
 		return err
 	}
 	if err := project.CheckMember(lp.Project); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, lp); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, lp); err != nil {
@@ -158,6 +162,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *LinePlot) (*LinePlot, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
 				return nil, err
 			}
 			colored, err := w.fillColors(ctx, next)

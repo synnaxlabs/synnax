@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/service"
@@ -86,8 +87,24 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		statuses:   s.cfg.Status,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.handled(),
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// handled returns the table of the records with the rule that gives them handles.
+// An upgrade fills them in the order of what each one connects to.
+func (s *Service) handled() group.HandledTable[Key, *Server] {
+	t := s.indexes.handled(s.table)
+	t.OrderOf = func(v *Server) string {
+		return hardware.HandleOrder(v.Rack, hardware.AddressText(v.Address))
+	}
+	return t
+}
+
+// FillHandles gives each stored server with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.handled().Fill(ctx, tx, nil)
 }
 
 // Idempotency returns the idempotency index of HTTP servers.

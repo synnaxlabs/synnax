@@ -20,7 +20,7 @@ import (
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
@@ -28,6 +28,7 @@ import (
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -46,6 +47,8 @@ var validatePattern3 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
 var validatePattern4 = regexp.MustCompile("^$|^[^/+#\x00]+$")
 
 var validatePattern5 = regexp.MustCompile("^[^$+#\x00][^+#\x00]*$")
+
+var validatePattern6 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key uniquely identifies an MQTT broker.
 type Key = uuid.UUID
@@ -810,6 +813,9 @@ type Status = status.Status[StatusDetails]
 type Broker struct {
 	// Key uniquely identifies the broker.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the broker in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack that connects to the broker.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the broker.
@@ -873,6 +879,8 @@ func (b *Broker) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (b Broker) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", b.Handle, 63)
+	v.Ternary("handle", !validatePattern6.MatchString(string(b.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", b.Name)
 	if b.ClientID != nil {
 		v.NotEmptyString("client_id", *b.ClientID)

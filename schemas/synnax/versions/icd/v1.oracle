@@ -12,6 +12,7 @@ import "schemas/synnax/versions/enumeration/v1"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/scale/v0"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/http/v0"
 import "schemas/x/versions/payload/v0"
 import "schemas/x/versions/telem/v0"
@@ -588,6 +589,13 @@ Framing union on type {
 }
 
 ICD struct extends v0.ICD {
+    key
+    handle  handle.Handle = "" {
+        @doc value """
+            names the ICD in files, links, and scripts. It is unique in its project.
+        """
+    }
+    name
     framing Framing?       {
         @doc value """
             is how a byte stream splits into the ICD's messages, or absent when each

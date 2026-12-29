@@ -16,7 +16,7 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/gorp/migrate"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	projectv3 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v10 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v10"
@@ -31,11 +31,11 @@ var Migration = migrate.NewEntry("v61_add_group", MigrateSchematic)
 
 // MembersMigration sets the group of each stored schematic from the ontology edge that
 // placed it in a group.
-var MembersMigration = groupv1.NewMembersMigration(
-	groupv1.MembersConfig[Key, *Schematic]{
+var MembersMigration = groupv2.NewMembersMigration(
+	groupv2.MembersConfig[Key, *Schematic]{
 		Name:         "v61_schematic_group_membership",
 		Type:         resource.TypeSchematic,
-		SetGroup:     func(e *Schematic, g groupv1.Key) { e.Group = &g },
+		SetGroup:     func(e *Schematic, g groupv2.Key) { e.Group = &g },
 		ProjectOwned: true,
 	},
 )

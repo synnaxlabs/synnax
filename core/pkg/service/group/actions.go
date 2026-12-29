@@ -11,6 +11,7 @@ package group
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 )
 
@@ -49,16 +50,17 @@ func (p SetParentPayload) Handle(g Group) (Group, error) {
 
 // document is the part of a group that path actions edit.
 type document struct {
-	Name string `json:"name"`
+	Handle handle.Handle `json:"handle"`
+	Name   string        `json:"name"`
 }
 
 // edit applies a path action to a copy of the group's document. An action outside the
 // document, such as a path to the group's parent, is rejected.
 func edit(g Group, a patch.Action) (Group, error) {
-	d, err := patch.Edit(document{Name: g.Name}, a)
+	d, err := patch.Edit(document{Handle: g.Handle, Name: g.Name}, a)
 	if err != nil {
 		return Group{}, err
 	}
-	g.Name = d.Name
+	g.Handle, g.Name = d.Handle, d.Name
 	return g, nil
 }

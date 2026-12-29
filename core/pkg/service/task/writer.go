@@ -37,6 +37,7 @@ type Writer struct {
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Task]
 	named      group.NamedTable[Key, *Task]
+	handled    group.HandledTable[Key, *Task]
 	configs    config.Registry
 	dispatcher actions.Dispatcher[Key, Action]
 	racks      rack.Writer
@@ -101,6 +102,9 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 	store, ok := w.configs.Store(t.Type)
 	if !ok {
 		return errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
+	}
+	if err := w.handled.Take(ctx, w.tx, t); err != nil {
+		return err
 	}
 	if err := w.named.TakeFreeName(ctx, w.tx, t); err != nil {
 		return err
@@ -219,6 +223,9 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	}
 	next, err := Reduce(prev, others...)
 	if err != nil {
+		return nil, err
+	}
+	if err := w.handled.CheckChange(&prev, &next); err != nil {
 		return nil, err
 	}
 	if err := next.Validate(); err != nil {

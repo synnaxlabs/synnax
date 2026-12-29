@@ -12,7 +12,7 @@
 package v3
 
 import (
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"

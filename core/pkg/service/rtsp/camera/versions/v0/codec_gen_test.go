@@ -18,7 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera/versions/v0"
@@ -62,21 +62,23 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.Camera{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:      rack.Key(3),
-				Name:      "test_3",
-				Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+				Handle:    "test_2",
+				Rack:      rack.Key(4),
+				Name:      "test_4",
+				Address:   net.Address{Host: "test_6", Port: new(uint16(8))},
 				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 				Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 				Reads: []v0.Read{{
-					Key:     "test_10",
-					Path:    "test_11",
-					Channel: channel.Key(13),
+					Key:     "test_11",
+					Path:    "test_12",
+					Channel: channel.Key(14),
 				}},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 			}),
 			Entry("zero values", v0.Camera{
 				Key:       uuid.Nil(),
+				Handle:    "",
 				Rack:      rack.Key(0),
 				Name:      "",
 				Address:   net.Address{Host: "", Port: nil},
@@ -88,14 +90,15 @@ var _ = Describe("Codec", func() {
 			}),
 			Entry("empty collections", v0.Camera{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:      rack.Key(3),
-				Name:      "test_3",
-				Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+				Handle:    "test_2",
+				Rack:      rack.Key(4),
+				Name:      "test_4",
+				Address:   net.Address{Host: "test_6", Port: new(uint16(8))},
 				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 				Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 				Reads:     []v0.Read{},
-				Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
-				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+				Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -148,18 +151,19 @@ func BenchmarkEncodeDecodeAuth(b *testing.B) {
 func BenchmarkEncodeDecodeCamera(b *testing.B) {
 	seed := v0.Camera{
 		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack:      rack.Key(3),
-		Name:      "test_3",
-		Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+		Handle:    "test_2",
+		Rack:      rack.Key(4),
+		Name:      "test_4",
+		Address:   net.Address{Host: "test_6", Port: new(uint16(8))},
 		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 		Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 		Reads: []v0.Read{{
-			Key:     "test_10",
-			Path:    "test_11",
-			Channel: channel.Key(13),
+			Key:     "test_11",
+			Path:    "test_12",
+			Channel: channel.Key(14),
 		}},
-		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -243,18 +247,19 @@ func FuzzDecodeCamera(f *testing.F) {
 	{
 		seed := v0.Camera{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:      rack.Key(3),
-			Name:      "test_3",
-			Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+			Handle:    "test_2",
+			Rack:      rack.Key(4),
+			Name:      "test_4",
+			Address:   net.Address{Host: "test_6", Port: new(uint16(8))},
 			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 			Reads: []v0.Read{{
-				Key:     "test_10",
-				Path:    "test_11",
-				Channel: channel.Key(13),
+				Key:     "test_11",
+				Path:    "test_12",
+				Channel: channel.Key(14),
 			}},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -265,6 +270,7 @@ func FuzzDecodeCamera(f *testing.F) {
 	{
 		seed := v0.Camera{
 			Key:       uuid.Nil(),
+			Handle:    "",
 			Rack:      rack.Key(0),
 			Name:      "",
 			Address:   net.Address{Host: "", Port: nil},
@@ -283,14 +289,15 @@ func FuzzDecodeCamera(f *testing.F) {
 	{
 		seed := v0.Camera{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:      rack.Key(3),
-			Name:      "test_3",
-			Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+			Handle:    "test_2",
+			Rack:      rack.Key(4),
+			Name:      "test_4",
+			Address:   net.Address{Host: "test_6", Port: new(uint16(8))},
 			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 			Reads:     []v0.Read{},
-			Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
-			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+			Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

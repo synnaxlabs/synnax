@@ -27,7 +27,7 @@ from synnax import (
     tls,
 )
 from synnax.resource import ID
-from x import filter, net, payload, validate
+from x import filter, handle as handle_, net, payload, validate
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -123,6 +123,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         rack: Selects by rack.
         groups: Matches the clusters in any of the given groups.
@@ -136,6 +137,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
     groups: list[group_.Key] | None = None
@@ -157,6 +159,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
         "groups": group_.Key | list[group_.Key],
@@ -239,6 +242,8 @@ class Cluster(BaseModel):
 
     Attributes:
         key: Uniquely identifies the cluster.
+        handle: Names the cluster in files, links, and scripts. It is unique among the
+            devices of its project.
         rack: Is the key of the rack that connects to the cluster.
         name: Is a human-readable name for the cluster.
         brokers: Are the bootstrap brokers of the cluster. A cluster has at least one,
@@ -253,6 +258,9 @@ class Cluster(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: str = Field(min_length=1)
     brokers: list[net.Address] = Field(min_length=1)

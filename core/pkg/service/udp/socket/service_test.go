@@ -28,6 +28,7 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -85,6 +86,33 @@ var _ = Describe("Service", func() {
 	set := func(path []string, value any) socket.Action {
 		return socket.NewSetAction(socket.SetPayload{Path: path, Value: value})
 	}
+
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[socket.Key, *socket.Socket] {
+		return svctestutil.Handles[socket.Key, *socket.Socket]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *socket.Socket {
+				r := newSocket()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *socket.Socket) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *socket.Socket) error {
+				return svc.NewWriter(tx).Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key socket.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, socket.NewSetAction(
+					socket.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
 
 	Describe("Idempotency", func() {
 		It("Should record the keys of a create in the index", func(ctx SpecContext) {

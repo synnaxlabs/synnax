@@ -20,7 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
@@ -408,24 +408,26 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v7.Table{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name: "test_2",
+				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Handle:    "test_2",
+				Name:      "test_3",
+				Gridlines: v7.Gridlines("always"),
 				Rows: []v7.Row{
 					{
-						Key:  "test_4",
-						Size: 5.5,
+						Key:  "test_6",
+						Size: 7.5,
 						Cells: []v7.Cell{
 							{
-								Key: "test_7",
+								Key: "test_9",
 								Config: v7.CellConfig{Variant: v7.TextCellConfig{
-									Value:     "test_9",
+									Value:     "test_11",
 									Level:     text.Level("h1"),
-									Weight:    11.5,
+									Weight:    13.5,
 									Align:     v7.FlexAlignment("start"),
 									TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{}}),
 								}},
 								FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-									Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+									Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
 								}}),
 								Borders: v7.Borders{
 									Top:    new(v7.Line{}),
@@ -437,28 +439,29 @@ var _ = Describe("Codec", func() {
 						},
 					},
 				},
-				Columns:   []v7.Column{{Key: "test_22", Size: 23.5}},
-				Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
-				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
-				Gridlines: v7.Gridlines("always"),
+				Columns: []v7.Column{{Key: "test_24", Size: 25.5}},
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
 			}),
 			Entry("zero values", v7.Table{
 				Key:       uuid.Nil(),
+				Handle:    "",
 				Name:      "",
+				Gridlines: v7.Gridlines(""),
 				Rows:      []v7.Row{},
 				Columns:   []v7.Column{},
 				Group:     nil,
 				Project:   nil,
-				Gridlines: v7.Gridlines(""),
 			}),
 			Entry("empty collections", v7.Table{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name:      "test_2",
+				Handle:    "test_2",
+				Name:      "test_3",
+				Gridlines: v7.Gridlines("always"),
 				Rows:      []v7.Row{},
 				Columns:   []v7.Column{},
-				Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
-				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-				Gridlines: v7.Gridlines("always"),
+				Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -708,24 +711,26 @@ func BenchmarkEncodeDecodeSparkline(b *testing.B) {
 
 func BenchmarkEncodeDecodeTable(b *testing.B) {
 	seed := v7.Table{
-		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name: "test_2",
+		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Handle:    "test_2",
+		Name:      "test_3",
+		Gridlines: v7.Gridlines("always"),
 		Rows: []v7.Row{
 			{
-				Key:  "test_4",
-				Size: 5.5,
+				Key:  "test_6",
+				Size: 7.5,
 				Cells: []v7.Cell{
 					{
-						Key: "test_7",
+						Key: "test_9",
 						Config: v7.CellConfig{Variant: v7.TextCellConfig{
-							Value:     "test_9",
+							Value:     "test_11",
 							Level:     text.Level("h1"),
-							Weight:    11.5,
+							Weight:    13.5,
 							Align:     v7.FlexAlignment("start"),
 							TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{}}),
 						}},
 						FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-							Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+							Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
 						}}),
 						Borders: v7.Borders{
 							Top:    new(v7.Line{}),
@@ -737,10 +742,9 @@ func BenchmarkEncodeDecodeTable(b *testing.B) {
 				},
 			},
 		},
-		Columns:   []v7.Column{{Key: "test_22", Size: 23.5}},
-		Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
-		Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
-		Gridlines: v7.Gridlines("always"),
+		Columns: []v7.Column{{Key: "test_24", Size: 25.5}},
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1243,24 +1247,26 @@ func FuzzDecodeSparkline(f *testing.F) {
 func FuzzDecodeTable(f *testing.F) {
 	{
 		seed := v7.Table{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name: "test_2",
+			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Handle:    "test_2",
+			Name:      "test_3",
+			Gridlines: v7.Gridlines("always"),
 			Rows: []v7.Row{
 				{
-					Key:  "test_4",
-					Size: 5.5,
+					Key:  "test_6",
+					Size: 7.5,
 					Cells: []v7.Cell{
 						{
-							Key: "test_7",
+							Key: "test_9",
 							Config: v7.CellConfig{Variant: v7.TextCellConfig{
-								Value:     "test_9",
+								Value:     "test_11",
 								Level:     text.Level("h1"),
-								Weight:    11.5,
+								Weight:    13.5,
 								Align:     v7.FlexAlignment("start"),
 								TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{}}),
 							}},
 							FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-								Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+								Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
 							}}),
 							Borders: v7.Borders{
 								Top:    new(v7.Line{}),
@@ -1272,10 +1278,9 @@ func FuzzDecodeTable(f *testing.F) {
 					},
 				},
 			},
-			Columns:   []v7.Column{{Key: "test_22", Size: 23.5}},
-			Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
-			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
-			Gridlines: v7.Gridlines("always"),
+			Columns: []v7.Column{{Key: "test_24", Size: 25.5}},
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1286,12 +1291,13 @@ func FuzzDecodeTable(f *testing.F) {
 	{
 		seed := v7.Table{
 			Key:       uuid.Nil(),
+			Handle:    "",
 			Name:      "",
+			Gridlines: v7.Gridlines(""),
 			Rows:      []v7.Row{},
 			Columns:   []v7.Column{},
 			Group:     nil,
 			Project:   nil,
-			Gridlines: v7.Gridlines(""),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1302,12 +1308,13 @@ func FuzzDecodeTable(f *testing.F) {
 	{
 		seed := v7.Table{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name:      "test_2",
+			Handle:    "test_2",
+			Name:      "test_3",
+			Gridlines: v7.Gridlines("always"),
 			Rows:      []v7.Row{},
 			Columns:   []v7.Column{},
-			Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
-			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-			Gridlines: v7.Gridlines("always"),
+			Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

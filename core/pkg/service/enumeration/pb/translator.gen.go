@@ -100,6 +100,7 @@ func EnumerationToPB(r enumeration.Enumeration) (*Enumeration, error) {
 		return nil, err
 	}
 	pb := &Enumeration{
+		Handle:  r.Handle,
 		Name:    r.Name,
 		Key:     r.Key.String(),
 		Entries: entriesVal,
@@ -133,6 +134,7 @@ func EnumerationFromPB(pb *Enumeration) (enumeration.Enumeration, error) {
 	if err != nil {
 		return enumeration.Enumeration{}, err
 	}
+	r.Handle = pb.Handle
 	r.Name = pb.Name
 	if pb.Uses != nil {
 		vals, err := resourcepb.IDSFromPB(pb.Uses.Values)
@@ -274,6 +276,13 @@ func WhereToPB(r enumeration.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -317,6 +326,13 @@ func WhereFromPB(pb *Where) (enumeration.Where, error) {
 			return enumeration.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return enumeration.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)

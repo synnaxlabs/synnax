@@ -23,7 +23,7 @@ from synnax import (
     status as status_,
 )
 from synnax.resource import ID
-from x import filter
+from x import filter, handle as handle_
 from x.filter import shorthand
 
 STATE_ERROR_ACTIVE: Literal["error_active"] = "error_active"
@@ -189,6 +189,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         rack: Selects by rack.
         projects: Matches the buses in any of the given projects.
@@ -200,6 +201,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
     projects: list[project_.Key] | None = None
@@ -219,6 +221,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
         "projects": project_.Key | list[project_.Key],
@@ -269,6 +272,8 @@ class Bus(BaseModel):
 
     Attributes:
         key: Uniquely identifies the bus.
+        handle: Names the bus in files, links, and scripts. It is unique among the
+            devices of its project.
         rack: Is the key of the rack whose Driver opens the bus.
         name: Is a human-readable name for the bus.
         adapter: Is the CAN adapter that the Driver opens to reach the bus.
@@ -287,6 +292,9 @@ class Bus(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
     adapter: Adapter

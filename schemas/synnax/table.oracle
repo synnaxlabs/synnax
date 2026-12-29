@@ -13,6 +13,7 @@ import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/vis"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/spatial"
 import "schemas/x/telem"
@@ -168,13 +169,25 @@ Table struct {
         @doc value "is the unique identifier for this table."
         @key
     }
-    name      string       {
+    handle    handle.Handle = "" {
+        @doc value     """
+            names the table in files, links, and scripts. It is unique in its folder.
+        """
+        @index sibling group project
+        @patch
+        @search
+    }
+    name      string        {
         @doc value         "is a human-readable name for the table."
         @index sibling     group project
         @index sorted
         @patch
         @search
         @validate required
+    }
+    gridlines Gridlines = GridlinesAlways {
+        @doc value "is when the table shows the thin lines between its cells."
+        @patch
     }
     rows      Row[] = [] {
         @doc value "are the table rows in display order, top to bottom."
@@ -183,23 +196,19 @@ Table struct {
     columns   Column[] = [] {
         @doc value "are the table columns in display order, left to right."
     }
-    group     group.Key?   {
+    group     group.Key?    {
         @doc value     "is the group the table sits in, if any."
         @group scope   project
         @patch
         @ref kind      place
         @ref on_delete detach
     }
-    project   project.Key? {
+    project   project.Key?  {
         @doc value     "is the project that holds the table."
         @patch
         @ref kind      place
         @ref on_delete cascade
         @ref owner
-    }
-    gridlines Gridlines = GridlinesAlways {
-        @doc value "is when the table shows the thin lines between its cells."
-        @patch
     }
 
     action Create {
@@ -373,6 +382,7 @@ Table struct {
 
 Where filter Table {
     key
+    handle
     groups   group.Key[]   {
         @doc value "matches the tables in any of the given groups."
     }

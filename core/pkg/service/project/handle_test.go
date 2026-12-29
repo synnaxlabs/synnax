@@ -14,35 +14,29 @@ import (
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/handle"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = svctestutil.DescribeHandles(func(
 	_ SpecContext,
 ) svctestutil.Handles[project.Key, *project.Project] {
+	tx := DeferClose(db.OpenTx())
 	return svctestutil.Handles[project.Key, *project.Project]{
-		DB: db,
+		Tx: tx,
 		New: func(name string, h handle.Handle) *project.Project {
 			return &project.Project{Key: uuid.New(), Name: name, Handle: h}
 		},
 		Handle: func(e *project.Project) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, tx gorp.Tx, e *project.Project) error {
+		Create: func(ctx context.Context, e *project.Project) error {
 			return svc.NewWriter(tx).Create(ctx, e)
 		},
-		Stored: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			key project.Key,
-		) (*project.Project, error) {
-			var e project.Project
-			err := svc.NewRetrieve().
-				Where(project.MatchKeys(key)).
-				Entry(&e).
-				Exec(ctx, tx)
-			return &e, err
+		SetHandle: func(ctx context.Context, key project.Key, h handle.Handle) error {
+			return svc.NewWriter(tx).Apply(ctx, key, project.NewSetAction(
+				project.SetPayload{Path: []string{"handle"}, Value: h},
+			))
 		},
 		FillHandles: svc.FillHandles,
 	}

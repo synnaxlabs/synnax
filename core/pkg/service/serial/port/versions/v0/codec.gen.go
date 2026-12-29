@@ -13,7 +13,7 @@ package v0
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -65,6 +65,7 @@ func (lv *Line) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (p Port) EncodeOrc(w *orc.Writer) error {
 	w.Write(p.Key[:])
+	w.String(p.Handle)
 	w.Uint32(uint32(p.Rack))
 	w.String(p.Name)
 	w.String(p.Path)
@@ -110,6 +111,9 @@ func (p Port) EncodeOrc(w *orc.Writer) error {
 func (p *Port) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(p.Key[:]); err != nil {
+		return err
+	}
+	if p.Handle, err = r.String(); err != nil {
 		return err
 	}
 	{

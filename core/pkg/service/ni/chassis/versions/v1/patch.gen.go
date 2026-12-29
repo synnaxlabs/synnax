@@ -16,6 +16,8 @@ import "github.com/synnaxlabs/x/patch"
 // Patch applies the path action at c, which is not done, to the value.
 func (cv *Chassis) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&cv.Handle, c.Next())
 	case "rack":
 		return patch.Value(&cv.Rack, c.Next())
 	case "name":
@@ -24,6 +26,8 @@ func (cv *Chassis) Patch(c patch.Cursor) error {
 		return patch.Value(&cv.Serial, c.Next())
 	case "resource_name":
 		return patch.Value(&cv.ResourceName, c.Next())
+	case "alias":
+		return patch.Value(&cv.Alias, c.Next())
 	case "model":
 		return patch.Value(&cv.Model, c.Next())
 	case "group":

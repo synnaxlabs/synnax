@@ -11,6 +11,7 @@ package certificate
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -81,18 +82,19 @@ func (p MovePayload) Handle(c Certificate) (Certificate, error) {
 // document is the part of a certificate that path actions edit. The chain changes only
 // through a PEM replace, and the private key and the paths never change.
 type document struct {
-	Name string `json:"name"`
+	Handle handle.Handle `json:"handle"`
+	Name   string        `json:"name"`
 }
 
 // edit applies a path action to a copy of the certificate's document. An action outside
 // the document is rejected.
 func edit(c Certificate, a patch.Action) (Certificate, error) {
 	base := c.Base()
-	d, err := patch.Edit(document{Name: base.Name}, a)
+	d, err := patch.Edit(document{Handle: base.Handle, Name: base.Name}, a)
 	if err != nil {
 		return Certificate{}, err
 	}
-	base.Name = d.Name
+	base.Handle, base.Name = d.Handle, d.Name
 	c.SetBase(base)
 	return c, nil
 }

@@ -25,20 +25,29 @@ type Arrival struct {
 	Scope resource.Type
 	// Place is where the change puts Record.
 	Place Sibling
+	// OfHandle is true when Place holds the handle of Record in place of its name.
+	OfHandle bool
 }
 
-// ArrivalsOf returns the arrival of each of groups at its name and parent, which hold
-// their values after the change. It leaves out a group whose parent is no group,
-// project, or rack, as it has no place among siblings.
+// ArrivalsOf returns the arrivals of each of groups at its name and at its handle under
+// its parent, which hold their values after the change. It leaves out a group whose
+// parent is no group, project, or rack, as it has no place among siblings.
 func ArrivalsOf(groups ...Group) []Arrival {
-	arrivals := make([]Arrival, 0, len(groups))
+	arrivals := make([]Arrival, 0, 2*len(groups))
 	for _, g := range groups {
-		if place, ok := siblingOf(g); ok {
-			arrivals = append(arrivals, Arrival{
-				Record: gorp.NewTarget(tableName, g.Key),
-				Scope:  g.Scope,
-				Place:  place,
-			})
+		place, ok := siblingOf(g)
+		if !ok {
+			continue
+		}
+		a := Arrival{
+			Record: gorp.NewTarget(tableName, g.Key),
+			Scope:  g.Scope,
+			Place:  place,
+		}
+		arrivals = append(arrivals, a)
+		if g.Handle != "" {
+			a.Place.Name, a.OfHandle = g.Handle, true
+			arrivals = append(arrivals, a)
 		}
 	}
 	return arrivals
@@ -60,22 +69,26 @@ func (s *Service) CheckArrivals(
 	// arrived holds the arrivals passed so far by scope and place without its project,
 	// so each clash is among the arrivals of one entry.
 	type spot struct {
-		scope resource.Type
-		place Sibling
+		scope    resource.Type
+		place    Sibling
+		ofHandle bool
 	}
 	arrived := make(map[spot][]Arrival, len(arrivals))
 	for _, a := range arrivals {
-		index, ok := s.siblings[a.Scope]
-		if !ok {
+		index, space := s.siblings[a.Scope], siblingSpace(a.Scope)
+		if a.OfHandle {
+			index, space = s.handles[a.Scope], handleSpacePrefix+handleSpace(a.Scope)
+		}
+		if index == nil {
 			continue
 		}
 		unowned, _ := a.Place.Unowned()
-		at := spot{scope: a.Scope, place: unowned}
+		at := spot{scope: a.Scope, place: unowned, ofHandle: a.OfHandle}
 		var clashes []gorp.UniqueError
 		for _, other := range arrived[at] {
 			if other.Place == a.Place || other.Place == unowned || a.Place == unowned {
 				clashes = append(clashes, gorp.UniqueError{
-					Space:  siblingSpace(a.Scope),
+					Space:  space,
 					Holder: other.Record,
 					Value:  a.Place,
 					Held:   other.Place,

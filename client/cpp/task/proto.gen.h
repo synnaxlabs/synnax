@@ -175,6 +175,7 @@ Tare::from_proto(const ::service::task::pb::Tare &pb) {
 inline std::pair<::service::task::pb::Task, x::errors::Error> Task::to_proto() const {
     ::service::task::pb::Task pb;
     pb.set_key(this->key.to_string());
+    pb.set_handle(this->handle);
     if (this->rack.has_value()) pb.set_rack(*this->rack);
     pb.set_name(this->name);
     pb.set_type(this->type);
@@ -206,6 +207,7 @@ Task::from_proto(const ::service::task::pb::Task &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    cpp.handle = pb.handle();
     if (pb.has_rack()) cpp.rack = pb.rack();
     cpp.name = pb.name();
     cpp.type = pb.type();
@@ -254,6 +256,11 @@ inline std::pair<::service::task::pb::Where, x::errors::Error> Where::to_proto()
         if (err) return {{}, err};
         *pb.mutable_key() = v;
     }
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_handle() = v;
+    }
     if (this->name.has_value()) {
         auto [v, err] = this->name->to_proto();
         if (err) return {{}, err};
@@ -300,6 +307,11 @@ Where::from_proto(const ::service::task::pb::Where &pb) {
         auto [v, err] = uuid_set_from_proto(pb.key());
         if (err) return {{}, err};
         cpp.key = v;
+    }
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
+        if (err) return {{}, err};
+        cpp.handle = v;
     }
     if (pb.has_name()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.name());

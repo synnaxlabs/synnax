@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -199,6 +200,33 @@ var _ = Describe("Service", func() {
 			Value: r,
 		})
 	}
+
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[cluster.Key, *cluster.Cluster] {
+		return svctestutil.Handles[cluster.Key, *cluster.Cluster]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *cluster.Cluster {
+				r := newCluster()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *cluster.Cluster) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *cluster.Cluster) error {
+				return svc.NewWriter(tx).Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key cluster.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, cluster.NewSetAction(
+					cluster.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
 
 	Describe("OpenService", func() {
 		DescribeTable(

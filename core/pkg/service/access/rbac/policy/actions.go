@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -53,6 +54,7 @@ func (p MovePayload) Handle(pol Policy) (Policy, error) {
 // types and actions are strings, so no list entry has a unique key, and a path action
 // may only set one member whole.
 type document struct {
+	Handle  handle.Handle   `json:"handle"`
 	Name    string          `json:"name"`
 	Objects []resource.ID   `json:"objects"`
 	Actions []access.Action `json:"actions"`
@@ -66,18 +68,26 @@ func edit(p Policy, a patch.Action) (Policy, error) {
 	if path, whole := target(a); !whole {
 		return Policy{}, errors.Wrapf(
 			validate.ErrValidation,
-			"[%s]: a policy takes only a set of its whole name, objects, actions, or role",
+			"[%s]: a policy takes only a set of its whole handle, name, objects, "+
+				"actions, or role",
 			strings.Join(path, ", "),
 		)
 	}
 	d, err := patch.Edit(
-		document{Name: p.Name, Objects: p.Objects, Actions: p.Actions, Role: p.Role},
+		document{
+			Handle:  p.Handle,
+			Name:    p.Name,
+			Objects: p.Objects,
+			Actions: p.Actions,
+			Role:    p.Role,
+		},
 		a,
 	)
 	if err != nil {
 		return Policy{}, err
 	}
-	p.Name, p.Objects, p.Actions, p.Role = d.Name, d.Objects, d.Actions, d.Role
+	p.Handle, p.Name = d.Handle, d.Name
+	p.Objects, p.Actions, p.Role = d.Objects, d.Actions, d.Role
 	return p, nil
 }
 

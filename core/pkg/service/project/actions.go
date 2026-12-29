@@ -11,6 +11,7 @@ package project
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 )
 
@@ -42,16 +43,17 @@ func (p MovePayload) Handle(proj Project) (Project, error) {
 
 // document is the part of a project that path actions edit.
 type document struct {
-	Name string `json:"name"`
+	Handle handle.Handle `json:"handle"`
+	Name   string        `json:"name"`
 }
 
 // edit applies a path action to a copy of the project's document. An action outside the
 // document, such as a path to the project's key, is rejected.
 func edit(p Project, a patch.Action) (Project, error) {
-	d, err := patch.Edit(document{Name: p.Name}, a)
+	d, err := patch.Edit(document{Handle: p.Handle, Name: p.Name}, a)
 	if err != nil {
 		return Project{}, err
 	}
-	p.Name = d.Name
+	p.Handle, p.Name = d.Handle, d.Name
 	return p, nil
 }

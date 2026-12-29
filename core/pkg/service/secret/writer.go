@@ -103,6 +103,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				next Secret
 				err  error
 			)
+			prev := *s
 			added = nil
 			for i, a := range acts {
 				if a.Type == ActionTypeReplaceValue && a.ReplaceValue != nil {
@@ -120,6 +121,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					return nil, err
 				}
 				*s = next
+			}
+			if err := w.handled.CheckChange(&prev, s); err != nil {
+				return nil, err
 			}
 			if err := s.Validate(); err != nil {
 				return nil, err

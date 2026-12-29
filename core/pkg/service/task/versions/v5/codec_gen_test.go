@@ -67,24 +67,26 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v5.Task{
 				Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:       new(rack.Key(3)),
-				Name:       "test_3",
-				Type:       "test_4",
-				Config:     msgpack.EncodedJSON{"key_5": "value_5"},
-				ConfigHash: "test_6",
+				Handle:     "test_2",
+				Rack:       new(rack.Key(4)),
+				Name:       "test_4",
+				Type:       "test_5",
+				Config:     msgpack.EncodedJSON{"key_6": "value_6"},
+				ConfigHash: "test_7",
 				Tares: []v5.Tare{
 					{
-						Channel: channel.Key(9),
-						Offset:  9.5,
-						Input:   "test_10",
-						Time:    telem.TimeStamp(12),
+						Channel: channel.Key(10),
+						Offset:  10.5,
+						Input:   "test_11",
+						Time:    telem.TimeStamp(13),
 					},
 				},
-				Internal: false,
-				Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+				Internal: true,
+				Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 			}),
 			Entry("zero values", v5.Task{
 				Key:        uuid.Nil(),
+				Handle:     "",
 				Rack:       nil,
 				Name:       "",
 				Type:       "",
@@ -96,14 +98,15 @@ var _ = Describe("Codec", func() {
 			}),
 			Entry("empty collections", v5.Task{
 				Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:       new(rack.Key(3)),
-				Name:       "test_3",
-				Type:       "test_4",
-				Config:     msgpack.EncodedJSON{"key_5": "value_5"},
-				ConfigHash: "test_6",
+				Handle:     "test_2",
+				Rack:       new(rack.Key(4)),
+				Name:       "test_4",
+				Type:       "test_5",
+				Config:     msgpack.EncodedJSON{"key_6": "value_6"},
+				ConfigHash: "test_7",
 				Tares:      []v5.Tare{},
-				Internal:   false,
-				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+				Internal:   true,
+				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -138,21 +141,22 @@ func BenchmarkEncodeDecodeTare(b *testing.B) {
 func BenchmarkEncodeDecodeTask(b *testing.B) {
 	seed := v5.Task{
 		Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack:       new(rack.Key(3)),
-		Name:       "test_3",
-		Type:       "test_4",
-		Config:     msgpack.EncodedJSON{"key_5": "value_5"},
-		ConfigHash: "test_6",
+		Handle:     "test_2",
+		Rack:       new(rack.Key(4)),
+		Name:       "test_4",
+		Type:       "test_5",
+		Config:     msgpack.EncodedJSON{"key_6": "value_6"},
+		ConfigHash: "test_7",
 		Tares: []v5.Tare{
 			{
-				Channel: channel.Key(9),
-				Offset:  9.5,
-				Input:   "test_10",
-				Time:    telem.TimeStamp(12),
+				Channel: channel.Key(10),
+				Offset:  10.5,
+				Input:   "test_11",
+				Time:    telem.TimeStamp(13),
 			},
 		},
-		Internal: false,
-		Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+		Internal: true,
+		Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -222,21 +226,22 @@ func FuzzDecodeTask(f *testing.F) {
 	{
 		seed := v5.Task{
 			Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:       new(rack.Key(3)),
-			Name:       "test_3",
-			Type:       "test_4",
-			Config:     msgpack.EncodedJSON{"key_5": "value_5"},
-			ConfigHash: "test_6",
+			Handle:     "test_2",
+			Rack:       new(rack.Key(4)),
+			Name:       "test_4",
+			Type:       "test_5",
+			Config:     msgpack.EncodedJSON{"key_6": "value_6"},
+			ConfigHash: "test_7",
 			Tares: []v5.Tare{
 				{
-					Channel: channel.Key(9),
-					Offset:  9.5,
-					Input:   "test_10",
-					Time:    telem.TimeStamp(12),
+					Channel: channel.Key(10),
+					Offset:  10.5,
+					Input:   "test_11",
+					Time:    telem.TimeStamp(13),
 				},
 			},
-			Internal: false,
-			Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+			Internal: true,
+			Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -247,6 +252,7 @@ func FuzzDecodeTask(f *testing.F) {
 	{
 		seed := v5.Task{
 			Key:        uuid.Nil(),
+			Handle:     "",
 			Rack:       nil,
 			Name:       "",
 			Type:       "",
@@ -265,14 +271,15 @@ func FuzzDecodeTask(f *testing.F) {
 	{
 		seed := v5.Task{
 			Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:       new(rack.Key(3)),
-			Name:       "test_3",
-			Type:       "test_4",
-			Config:     msgpack.EncodedJSON{"key_5": "value_5"},
-			ConfigHash: "test_6",
+			Handle:     "test_2",
+			Rack:       new(rack.Key(4)),
+			Name:       "test_4",
+			Type:       "test_5",
+			Config:     msgpack.EncodedJSON{"key_6": "value_6"},
+			ConfigHash: "test_7",
 			Tares:      []v5.Tare{},
-			Internal:   false,
-			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+			Internal:   true,
+			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

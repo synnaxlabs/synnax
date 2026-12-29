@@ -241,6 +241,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					added = append(added, broadcast[i])
 				}
 			}
+			if err := w.handled.CheckChange(&prev, &next); err != nil {
+				return nil, err
+			}
 			if err := next.Validate(); err != nil {
 				return nil, err
 			}

@@ -24,7 +24,7 @@ from synnax import (
     resource,
 )
 from synnax.resource import ID
-from x import filter, spatial, telem
+from x import filter, handle as handle_, spatial, telem
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -307,6 +307,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         groups: Matches the symbols in any of the given groups.
         grouped: Matches the symbols in a group, or in no group when false.
         projects: Matches the symbols in any of the given projects.
@@ -318,6 +319,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
     projects: list[project_.Key] | None = None
@@ -337,6 +339,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
         "projects": project_.Key | list[project_.Key],
@@ -545,20 +548,25 @@ class Symbol(BaseModel):
 
     Attributes:
         key: Is the unique identifier for this symbol.
+        handle: Names the symbol in files, links, and scripts. It is unique in its
+            folder.
         name: Is a human-readable name for the symbol.
-        data: Is the complete symbol specification.
-        group: Is the group the symbol sits in, if any.
         project: Is the project that holds the symbol. Absent when global.
         uses: Are the schematics that use the symbol and that the caller can read,
             filled only when a retrieve request asks for them.
+        data: Is the complete symbol specification.
+        group: Is the group the symbol sits in, if any.
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     name: str = Field(min_length=1)
-    data: Spec
-    group: group_.Key | None = None
     project: project_.Key | None = None
     uses: list[resource.ID] | None = None
+    data: Spec
+    group: group_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

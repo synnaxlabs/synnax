@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -85,6 +86,33 @@ var _ = Describe("Service", func() {
 	set := func(path []string, value any) bus.Action {
 		return bus.NewSetAction(bus.SetPayload{Path: path, Value: value})
 	}
+
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[bus.Key, *bus.Bus] {
+		return svctestutil.Handles[bus.Key, *bus.Bus]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *bus.Bus {
+				r := newBus()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *bus.Bus) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *bus.Bus) error {
+				return svc.NewWriter(tx).Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key bus.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, bus.NewSetAction(
+					bus.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
 
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",

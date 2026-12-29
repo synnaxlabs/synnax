@@ -28,10 +28,12 @@ import (
 // ChassisToPB converts Chassis to Chassis.
 func ChassisToPB(r chassis.Chassis) (*Chassis, error) {
 	pb := &Chassis{
+		Handle:       r.Handle,
 		Rack:         uint32(r.Rack),
 		Name:         r.Name,
 		Serial:       r.Serial,
 		ResourceName: r.ResourceName,
+		Alias:        r.Alias,
 		Model:        r.Model,
 		Key:          r.Key.String(),
 	}
@@ -64,10 +66,12 @@ func ChassisFromPB(pb *Chassis) (chassis.Chassis, error) {
 	if err != nil {
 		return chassis.Chassis{}, err
 	}
+	r.Handle = pb.Handle
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	r.Serial = pb.Serial
 	r.ResourceName = pb.ResourceName
+	r.Alias = pb.Alias
 	r.Model = pb.Model
 	if pb.Status != nil {
 		val, err := statuspb.StatusFromPB(pb.Status, xpb.FromAny[chassis.StatusDetails])
@@ -271,6 +275,13 @@ func WhereToPB(r chassis.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -288,6 +299,13 @@ func WhereToPB(r chassis.Where) (*Where, error) {
 	if r.ResourceName != nil {
 		var err error
 		pb.ResourceName, err = filterpb.StringToPB(*r.ResourceName)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if r.Alias != nil {
+		var err error
+		pb.Alias, err = filterpb.StringToPB(*r.Alias)
 		if err != nil {
 			return nil, err
 		}
@@ -349,6 +367,13 @@ func WhereFromPB(pb *Where) (chassis.Where, error) {
 		}
 		r.Key = &val
 	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return chassis.Where{}, err
+		}
+		r.Handle = &val
+	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)
 		if err != nil {
@@ -369,6 +394,13 @@ func WhereFromPB(pb *Where) (chassis.Where, error) {
 			return chassis.Where{}, err
 		}
 		r.ResourceName = &val
+	}
+	if pb.Alias != nil {
+		val, err := filterpb.StringFromPB(pb.Alias)
+		if err != nil {
+			return chassis.Where{}, err
+		}
+		r.Alias = &val
 	}
 	if pb.Model != nil {
 		val, err := filterpb.StringFromPB(pb.Model)
@@ -489,6 +521,7 @@ func IdentityToPB(r chassis.Identity) (*Identity, error) {
 		Rack:         uint32(r.Rack),
 		Serial:       r.Serial,
 		ResourceName: r.ResourceName,
+		Alias:        r.Alias,
 		Model:        r.Model,
 	}
 	return pb, nil
@@ -507,6 +540,7 @@ func IdentityFromPB(pb *Identity) (chassis.Identity, error) {
 	r.Rack = rack.Key(pb.Rack)
 	r.Serial = pb.Serial
 	r.ResourceName = pb.ResourceName
+	r.Alias = pb.Alias
 	r.Model = pb.Model
 	defaults.FillGroups(&r)
 	return r, nil

@@ -124,6 +124,7 @@ func (s *Service) move(
 	}
 	if err = s.Environments.NewWriter(tx).
 		WithRenameIfTaken(true).
+		WithHandlesLater().
 		Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err

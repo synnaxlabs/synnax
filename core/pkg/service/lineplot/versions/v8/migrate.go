@@ -21,7 +21,7 @@ import (
 
 	"github.com/synnaxlabs/gorp/migrate"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	v7 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v7"
 	projectv3 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v1"
@@ -276,11 +276,11 @@ var StrokeWidthMigration = migrate.NewEntry(
 
 // MembersMigration sets the group of each stored lineplot from the ontology edge that
 // placed it in a group.
-var MembersMigration = groupv1.NewMembersMigration(
-	groupv1.MembersConfig[Key, *LinePlot]{
+var MembersMigration = groupv2.NewMembersMigration(
+	groupv2.MembersConfig[Key, *LinePlot]{
 		Name:         "v61_lineplot_group_membership",
 		Type:         resource.TypeLineplot,
-		SetGroup:     func(e *LinePlot, g groupv1.Key) { e.Group = &g },
+		SetGroup:     func(e *LinePlot, g groupv2.Key) { e.Group = &g },
 		ProjectOwned: true,
 	},
 )

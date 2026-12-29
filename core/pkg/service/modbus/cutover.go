@@ -160,6 +160,7 @@ func (m move) run(ctx context.Context, d device.Device) error {
 		}
 		err = m.svc.Servers.NewWriter(m.tx).
 			WithRenameIfTaken(true).
+			WithHandlesLater().
 			Create(ctx, &next)
 		if err != nil && !errors.Is(err, validate.ErrValidation) {
 			return err

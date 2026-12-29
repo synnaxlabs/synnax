@@ -13,6 +13,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 )
 
@@ -44,23 +45,31 @@ func (p MovePayload) Handle(s Symbol) (Symbol, error) {
 
 // document is the part of a symbol that path actions edit.
 type document struct {
-	Name    string       `json:"name"`
-	Data    Spec         `json:"data"`
-	Group   *group.Key   `json:"group,omitzero"`
-	Project *project.Key `json:"project,omitzero"`
+	Handle  handle.Handle `json:"handle"`
+	Name    string        `json:"name"`
+	Data    Spec          `json:"data"`
+	Group   *group.Key    `json:"group,omitzero"`
+	Project *project.Key  `json:"project,omitzero"`
 }
 
 // edit applies a path action to a copy of the symbol's document. An action outside the
 // document, such as a path to the symbol's key, is rejected.
 func edit(s Symbol, a patch.Action) (Symbol, error) {
 	d, err := patch.Edit(
-		document{Name: s.Name, Data: s.Data, Group: s.Group, Project: s.Project},
+		document{
+			Handle:  s.Handle,
+			Name:    s.Name,
+			Data:    s.Data,
+			Group:   s.Group,
+			Project: s.Project,
+		},
 		a,
 	)
 	if err != nil {
 		return Symbol{}, err
 	}
-	s.Name, s.Data, s.Group, s.Project = d.Name, d.Data, d.Group, d.Project
+	s.Handle, s.Name, s.Data = d.Handle, d.Name, d.Data
+	s.Group, s.Project = d.Group, d.Project
 	return s, nil
 }
 

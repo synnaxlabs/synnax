@@ -36,6 +36,7 @@ cc_library(
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",
+        "//x/cpp/handle",
         "//x/cpp/json",
         "//x/cpp/mem",
         "//x/cpp/patch",

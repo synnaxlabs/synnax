@@ -23,7 +23,7 @@ from synnax import (
     project as project_,
 )
 from synnax.resource import ID
-from x import filter, notation as notation_, telem
+from x import filter, handle as handle_, notation as notation_, telem
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -66,6 +66,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         groups: Matches the logs in any of the given groups.
         grouped: Matches the logs in a group, or in no group when false.
         projects: Matches the logs in any of the given projects.
@@ -77,6 +78,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
     projects: list[project_.Key] | None = None
@@ -96,6 +98,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
         "projects": project_.Key | list[project_.Key],
@@ -167,6 +170,7 @@ class Log(BaseModel):
 
     Attributes:
         key: Is the unique identifier for this log.
+        handle: Names the log in files, links, and scripts. It is unique in its folder.
         name: Is a human-readable name for the log.
         channels: Are the channels displayed in this log.
         timestamp_precision: Is the precision of displayed timestamps (0-9).
@@ -178,6 +182,9 @@ class Log(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     name: str = Field(min_length=1)
     channels: list[ChannelEntry] = Field(default_factory=list)
     timestamp_precision: int = Field(default=0, ge=0, le=9)

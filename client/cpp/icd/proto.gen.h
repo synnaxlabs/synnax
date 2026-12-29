@@ -22,6 +22,8 @@
 #include "client/cpp/resource/id.h"
 #include "client/cpp/resource/proto.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/filter/json.gen.h"
+#include "x/cpp/filter/proto.gen.h"
 #include "x/cpp/http/json.gen.h"
 #include "x/cpp/http/proto.gen.h"
 #include "x/cpp/json/json.gen.h"
@@ -506,12 +508,8 @@ Checksum::from_proto(const ::service::icd::pb::Checksum &pb) {
 inline std::pair<::service::icd::pb::ICD, x::errors::Error> ICD::to_proto() const {
     ::service::icd::pb::ICD pb;
     pb.set_key(this->key.to_string());
+    pb.set_handle(this->handle);
     pb.set_name(this->name);
-    for (const auto &item: this->messages) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_messages() = v;
-    }
     if (this->framing.has_value()) {
         auto [v, err] = ::synnax::icd::to_proto(*this->framing);
         if (err) return {{}, err};
@@ -525,6 +523,11 @@ inline std::pair<::service::icd::pb::ICD, x::errors::Error> ICD::to_proto() cons
             *wrapper->add_values() = v;
         }
     }
+    for (const auto &item: this->messages) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_messages() = v;
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -536,9 +539,8 @@ ICD::from_proto(const ::service::icd::pb::ICD &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    cpp.handle = pb.handle();
     cpp.name = pb.name();
-    if (auto err = x::pb::from_proto_repeated<Message>(cpp.messages, pb.messages()))
-        return {{}, err};
     if (pb.has_framing()) {
         auto [v, err] = ::synnax::icd::framing_from_proto(pb.framing());
         if (err) return {{}, err};
@@ -552,6 +554,8 @@ ICD::from_proto(const ::service::icd::pb::ICD &pb) {
             ))
             return {{}, err};
     }
+    if (auto err = x::pb::from_proto_repeated<Message>(cpp.messages, pb.messages()))
+        return {{}, err};
     return {cpp, x::errors::NIL};
 }
 
@@ -583,6 +587,11 @@ inline std::pair<::service::icd::pb::Where, x::errors::Error> Where::to_proto() 
         if (err) return {{}, err};
         *pb.mutable_key() = v;
     }
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_handle() = v;
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -608,6 +617,11 @@ Where::from_proto(const ::service::icd::pb::Where &pb) {
         auto [v, err] = uuid_set_from_proto(pb.key());
         if (err) return {{}, err};
         cpp.key = v;
+    }
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
+        if (err) return {{}, err};
+        cpp.handle = v;
     }
     return {cpp, x::errors::NIL};
 }

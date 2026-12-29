@@ -16,12 +16,14 @@ import "github.com/synnaxlabs/x/patch"
 // Patch applies the path action at c, which is not done, to the value.
 func (e *Enumeration) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&e.Handle, c.Next())
 	case "name":
 		return patch.Value(&e.Name, c.Next())
-	case "entries":
-		return patch.List(&e.Entries, c.Next())
 	case "project":
 		return patch.OptionalValue(&e.Project, c.Next())
+	case "entries":
+		return patch.List(&e.Entries, c.Next())
 	default:
 		return c.UnknownField()
 	}

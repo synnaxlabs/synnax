@@ -213,6 +213,7 @@ func (c cutover) moveChassis(
 		Name:         d.Name,
 		Serial:       serialOf(d, p),
 		ResourceName: p.ResourceName,
+		Alias:        d.Location,
 		Model:        d.Model,
 	}
 	if err := next.Validate(); err != nil {
@@ -225,7 +226,7 @@ func (c cutover) moveChassis(
 		Exec(ctx, c.tx); err != nil {
 		return err
 	}
-	w := c.svc.Chassis.NewWriter(c.tx).WithRenameIfTaken(true)
+	w := c.svc.Chassis.NewWriter(c.tx).WithRenameIfTaken(true).WithHandlesLater()
 	var modules []device.Device
 	if len(found) > 0 {
 		if c.moved.Contains(found[0].Key) {
@@ -364,7 +365,7 @@ func (c cutover) moveDevice(
 	if err = next.Validate(); err != nil {
 		return c.drop(ctx, d, err.Error())
 	}
-	w := c.svc.Devices.NewWriter(c.tx).WithRenameIfTaken(true)
+	w := c.svc.Devices.NewWriter(c.tx).WithRenameIfTaken(true).WithHandlesLater()
 	taken, err := c.replaceFound(ctx, w, &next)
 	if err != nil {
 		return err

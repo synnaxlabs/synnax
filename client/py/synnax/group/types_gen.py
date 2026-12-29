@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synnax import resource
 from synnax.resource import ID
-from x import filter
+from x import filter, handle as handle_
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -47,6 +47,8 @@ class Group(BaseModel):
 
     Attributes:
         key: Is the unique identifier for this group.
+        handle: Names the group in files, links, and scripts. It is unique beside the
+            groups of its scope.
         name: Is a human-readable name for the group.
         scope: Is the type of resource the group's tree holds. It stays the same down a
             chain of groups.
@@ -54,6 +56,9 @@ class Group(BaseModel):
     """
 
     key: Key
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     name: str = Field(min_length=1)
     scope: resource.Type
     parent: resource.ID | None = None
@@ -71,6 +76,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         scope: Selects by scope.
         parents: Matches the groups that sit in any of the given resources.
@@ -85,6 +91,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     scope: filter.Set[resource.Type] | None = None
     parents: list[resource.ID] | None = None
@@ -106,6 +113,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "scope": filter.SetInput[resource.Type],
         "parents": resource.ID | list[resource.ID],

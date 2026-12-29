@@ -27,6 +27,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/telem"
@@ -116,6 +118,34 @@ var _ = Describe("Service", func() {
 		Expect(e.secret.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
 	}
+
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[server.Key, *server.Server] {
+		return svctestutil.Handles[server.Key, *server.Server]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *server.Server {
+				r := newServer()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *server.Server) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *server.Server) error {
+				return e.svc.NewWriter(tx).Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key server.Key,
+				h handle.Handle,
+			) error {
+				_, err := e.svc.NewWriter(tx).Apply(ctx, key, server.NewSetAction(
+					server.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+				return err
+			},
+			FillHandles: e.svc.FillHandles,
+		}
+	})
 
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",

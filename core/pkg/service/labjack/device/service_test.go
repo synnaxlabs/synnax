@@ -26,6 +26,8 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/telem"
@@ -115,6 +117,34 @@ var _ = Describe("Service", func() {
 			Exec(ctx, tx)).To(Succeed())
 		return s
 	}
+
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[device.Key, *device.Device] {
+		return svctestutil.Handles[device.Key, *device.Device]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *device.Device {
+				r := newModel(device.ModelT7, device.T7Ports{})
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *device.Device) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *device.Device) error {
+				return svc.NewWriter(tx).Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key device.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, device.NewSetAction(
+					device.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			FillHandles: svc.FillHandles,
+			Rack:        rackSvc.EmbeddedKey,
+		}
+	})
 
 	Describe("Channels", func() {
 		empty := func(channel.Key) OmegaMatcher { return BeEmpty() }

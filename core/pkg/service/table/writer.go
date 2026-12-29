@@ -31,6 +31,7 @@ type Writer struct {
 	tx         gorp.Tx
 	tbl        *gorp.Table[Key, *Table]
 	named      group.NamedTable[Key, *Table]
+	handled    group.HandledTable[Key, *Table]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -73,6 +74,9 @@ func (w Writer) Create(ctx context.Context, t *Table) error {
 		return err
 	}
 	if err := validateRowLengths(*t); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, t); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, t); err != nil {
@@ -190,6 +194,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *Table) (*Table, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
 				return nil, err
 			}
 			var placed project.Placement

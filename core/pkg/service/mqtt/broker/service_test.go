@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -231,6 +232,33 @@ var _ = Describe("Service", func() {
 			Exec(ctx, tx)).To(Succeed())
 		return s
 	}
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[broker.Key, *broker.Broker] {
+		return svctestutil.Handles[broker.Key, *broker.Broker]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *broker.Broker {
+				r := newBroker()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *broker.Broker) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *broker.Broker) error {
+				return svc.NewWriter(tx).Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key broker.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, broker.NewSetAction(
+					broker.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
+
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(ctx SpecContext, field string, unset func(*broker.ServiceConfig)) {

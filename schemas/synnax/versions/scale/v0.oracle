@@ -11,6 +11,7 @@ import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/curve/v0"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = uuid {
@@ -21,6 +22,11 @@ Scale struct {
     key           Key = create {
         @doc value "is the key of the scale."
         @key
+    }
+    handle        handle.Handle = "" {
+        @doc value """
+            names the scale in files, links, and scripts. It is unique in its project.
+        """
     }
     name          string           {
         @doc value           "is the name of the scale."

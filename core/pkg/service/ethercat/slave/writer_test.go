@@ -24,6 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -130,6 +132,32 @@ var _ = Describe("Writer", func() {
 	set := func(path string, value any) slave.Action {
 		return slave.NewSetAction(slave.SetPayload{Path: []string{path}, Value: value})
 	}
+
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[slave.Key, *slave.Slave] {
+		return svctestutil.Handles[slave.Key, *slave.Slave]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *slave.Slave {
+				r := newSlave()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *slave.Slave) handle.Handle { return r.Handle },
+			Create: w.Create,
+			SetHandle: func(
+				ctx context.Context,
+				key slave.Key,
+				h handle.Handle,
+			) error {
+				return w.Apply(ctx, key, slave.NewSetAction(
+					slave.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			FillHandles: svc.FillHandles,
+			Text:        func(name string) string { return string(m.Handle) + " " + name },
+		}
+	})
 
 	Describe("Create", func() {
 		It("Should mint a key and write a pending status", func(ctx SpecContext) {

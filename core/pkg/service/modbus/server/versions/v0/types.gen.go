@@ -15,20 +15,24 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key uniquely identifies a Modbus server.
 type Key = uuid.UUID
@@ -1291,6 +1295,9 @@ type Status = status.Status[StatusDetails]
 type Server struct {
 	// Key uniquely identifies the server.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the server in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack whose Driver connects to the server.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the server.
@@ -1339,6 +1346,8 @@ func (s *Server) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (s Server) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", s.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", s.Name)
 	v.Unique("reads", "channel", len(s.Reads), func(i int) any { return s.Reads[i].Channel })
 	v.Unique("reads", "key", len(s.Reads), func(i int) any { return s.Reads[i].Key })

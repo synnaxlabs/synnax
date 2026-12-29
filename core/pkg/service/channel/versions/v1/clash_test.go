@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -46,8 +46,8 @@ var _ = Describe("NewClashMigration", func() {
 			Group:       folder,
 		}
 	}
-	folder := func(key uuid.UUID, name string, parent *uuid.UUID) groupv1.Group {
-		f := groupv1.Group{Key: key, Name: name, Scope: resource.TypeChannel}
+	folder := func(key uuid.UUID, name string, parent *uuid.UUID) groupv2.Group {
+		f := groupv2.Group{Key: key, Name: name, Scope: resource.TypeChannel}
 		if parent != nil {
 			f.Parent = &resource.ID{Type: resource.TypeGroup, Key: parent.String()}
 		}
@@ -59,7 +59,7 @@ var _ = Describe("NewClashMigration", func() {
 		ctx context.Context,
 		chain []gorp.Migration,
 		channels []v1.Channel,
-		folders ...groupv1.Group,
+		folders ...groupv2.Group,
 	) (map[v1.LocalKey]string, map[uuid.UUID]string) {
 		GinkgoHelper()
 		Expect(
@@ -69,7 +69,7 @@ var _ = Describe("NewClashMigration", func() {
 		).
 			To(Succeed())
 		Expect(
-			gorp.WrapWriter[groupv1.Key, *groupv1.Group](
+			gorp.WrapWriter[groupv2.Key, *groupv2.Group](
 				db,
 			).Set(ctx, lo.ToSlicePtr(folders)...),
 		).
@@ -88,9 +88,9 @@ var _ = Describe("NewClashMigration", func() {
 		for _, c := range storedChannels {
 			channelNames[c.LocalKey] = c.Name
 		}
-		var storedFolders []groupv1.Group
+		var storedFolders []groupv2.Group
 		Expect(
-			gorp.BindValues(gorp.NewRetrieve[groupv1.Key, *groupv1.Group](), &storedFolders).
+			gorp.BindValues(gorp.NewRetrieve[groupv2.Key, *groupv2.Group](), &storedFolders).
 				Exec(ctx, db),
 		).To(Succeed())
 		folderNames := make(map[uuid.UUID]string, len(storedFolders))

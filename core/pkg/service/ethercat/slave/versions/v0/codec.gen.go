@@ -1170,6 +1170,7 @@ func (s *Settings) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (s Slave) EncodeOrc(w *orc.Writer) error {
 	w.Write(s.Key[:])
+	w.String(s.Handle)
 	w.Uint32(uint32(s.Rack))
 	w.String(s.Name)
 	w.Uint64(uint64(s.Serial))
@@ -1253,6 +1254,9 @@ func (s Slave) EncodeOrc(w *orc.Writer) error {
 func (s *Slave) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(s.Key[:]); err != nil {
+		return err
+	}
+	if s.Handle, err = r.String(); err != nil {
 		return err
 	}
 	{

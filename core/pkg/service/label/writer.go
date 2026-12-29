@@ -88,6 +88,9 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 			if err != nil {
 				return nil, err
 			}
+			if err := w.handled.CheckChange(l, &next); err != nil {
+				return nil, err
+			}
 			if err := next.Validate(); err != nil {
 				return nil, err
 			}

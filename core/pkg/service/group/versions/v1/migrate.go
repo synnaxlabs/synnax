@@ -7,9 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package v1 holds the version 1 format of a group, the latest one. The group package
-// aliases its types, and migrations upgrade older stored groups to it. It also exports
-// migrations that move other records into groups.
+// Package v1 holds the version 1 format of a group.
 package v1
 
 import "github.com/synnaxlabs/gorp/migrate"

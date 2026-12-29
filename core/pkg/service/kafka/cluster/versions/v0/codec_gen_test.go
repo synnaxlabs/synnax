@@ -19,7 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
@@ -72,25 +72,27 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.Cluster{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:      rack.Key(3),
-				Name:      "test_3",
-				Brokers:   []net.Address{{Host: "test_5", Port: new(uint16(7))}},
+				Handle:    "test_2",
+				Rack:      rack.Key(4),
+				Name:      "test_4",
+				Brokers:   []net.Address{{Host: "test_6", Port: new(uint16(8))}},
 				Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
 				Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 				Reads: []v0.Read{
 					{
-						Topic:     "test_10",
-						RecordKey: new(string("test_11")),
-						Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
-						Pointer:   "test_13",
-						Channel:   channel.Key(15),
+						Topic:     "test_11",
+						RecordKey: new(string("test_12")),
+						Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+						Pointer:   "test_14",
+						Channel:   channel.Key(16),
 					},
 				},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
 			}),
 			Entry("zero values", v0.Cluster{
 				Key:       uuid.Nil(),
+				Handle:    "",
 				Rack:      rack.Key(0),
 				Name:      "",
 				Brokers:   []net.Address{},
@@ -102,14 +104,15 @@ var _ = Describe("Codec", func() {
 			}),
 			Entry("empty collections", v0.Cluster{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:      rack.Key(3),
-				Name:      "test_3",
+				Handle:    "test_2",
+				Rack:      rack.Key(4),
+				Name:      "test_4",
 				Brokers:   []net.Address{},
 				Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
 				Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 				Reads:     []v0.Read{},
-				Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
-				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+				Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -196,22 +199,23 @@ func BenchmarkEncodeDecodeAuth(b *testing.B) {
 func BenchmarkEncodeDecodeCluster(b *testing.B) {
 	seed := v0.Cluster{
 		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack:      rack.Key(3),
-		Name:      "test_3",
-		Brokers:   []net.Address{{Host: "test_5", Port: new(uint16(7))}},
+		Handle:    "test_2",
+		Rack:      rack.Key(4),
+		Name:      "test_4",
+		Brokers:   []net.Address{{Host: "test_6", Port: new(uint16(8))}},
 		Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
 		Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 		Reads: []v0.Read{
 			{
-				Topic:     "test_10",
-				RecordKey: new(string("test_11")),
-				Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
-				Pointer:   "test_13",
-				Channel:   channel.Key(15),
+				Topic:     "test_11",
+				RecordKey: new(string("test_12")),
+				Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+				Pointer:   "test_14",
+				Channel:   channel.Key(16),
 			},
 		},
-		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -344,22 +348,23 @@ func FuzzDecodeCluster(f *testing.F) {
 	{
 		seed := v0.Cluster{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:      rack.Key(3),
-			Name:      "test_3",
-			Brokers:   []net.Address{{Host: "test_5", Port: new(uint16(7))}},
+			Handle:    "test_2",
+			Rack:      rack.Key(4),
+			Name:      "test_4",
+			Brokers:   []net.Address{{Host: "test_6", Port: new(uint16(8))}},
 			Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 			Reads: []v0.Read{
 				{
-					Topic:     "test_10",
-					RecordKey: new(string("test_11")),
-					Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
-					Pointer:   "test_13",
-					Channel:   channel.Key(15),
+					Topic:     "test_11",
+					RecordKey: new(string("test_12")),
+					Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+					Pointer:   "test_14",
+					Channel:   channel.Key(16),
 				},
 			},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -370,6 +375,7 @@ func FuzzDecodeCluster(f *testing.F) {
 	{
 		seed := v0.Cluster{
 			Key:       uuid.Nil(),
+			Handle:    "",
 			Rack:      rack.Key(0),
 			Name:      "",
 			Brokers:   []net.Address{},
@@ -388,14 +394,15 @@ func FuzzDecodeCluster(f *testing.F) {
 	{
 		seed := v0.Cluster{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:      rack.Key(3),
-			Name:      "test_3",
+			Handle:    "test_2",
+			Rack:      rack.Key(4),
+			Name:      "test_4",
 			Brokers:   []net.Address{},
 			Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 			Reads:     []v0.Read{},
-			Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
-			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+			Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

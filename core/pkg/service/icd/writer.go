@@ -25,6 +25,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *ICD]
 	named      group.NamedTable[Key, *ICD]
+	handled    group.HandledTable[Key, *ICD]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -54,6 +55,9 @@ func (w Writer) Create(ctx context.Context, ic *ICD) error {
 	}
 	assignKeys(ic)
 	if err := ic.Validate(); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, ic); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, ic); err != nil {
@@ -152,6 +156,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, ic *ICD) (*ICD, error) {
 			next, err := Reduce(*ic, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(ic, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {

@@ -33,6 +33,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Schematic]
 	named      group.NamedTable[Key, *Schematic]
+	handled    group.HandledTable[Key, *Schematic]
 	symbols    *symbol.Service
 	builtins   map[string]symbol.Builtin
 	lines      map[EdgeConfigType]symbol.Builtin
@@ -94,6 +95,9 @@ func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 }
 
 func (w Writer) insert(ctx context.Context, s *Schematic) error {
+	if err := w.handled.Take(ctx, w.tx, s); err != nil {
+		return err
+	}
 	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
@@ -167,6 +171,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *Schematic) (*Schematic, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
 				return nil, err
 			}
 			only, err := rebound(acts)

@@ -22,6 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/handle"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -79,6 +81,32 @@ var _ = Describe("Writer", func() {
 			Exec(ctx, tx)).To(Succeed())
 		return s
 	}
+
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[master.Key, *master.Master] {
+		return svctestutil.Handles[master.Key, *master.Master]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *master.Master {
+				r := newMaster()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *master.Master) handle.Handle { return r.Handle },
+			Create: w.Create,
+			SetHandle: func(
+				ctx context.Context,
+				key master.Key,
+				h handle.Handle,
+			) error {
+				return w.Apply(ctx, key, master.NewSetAction(
+					master.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			FillHandles: svc.FillHandles,
+			Rack:        env.Rack.EmbeddedKey,
+		}
+	})
 
 	Describe("Create", func() {
 		It("Should mint a key and write a pending status", func(ctx SpecContext) {

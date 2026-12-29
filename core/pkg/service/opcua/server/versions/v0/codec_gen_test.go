@@ -19,7 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
@@ -169,41 +169,43 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Server{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack: rack.Key(3),
-				Name: "test_3",
+				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Handle: "test_2",
+				Rack:   rack.Key(4),
+				Name:   "test_4",
 				Connection: v0.Connection{
-					Endpoint:              "test_5",
+					Endpoint:              "test_6",
 					Auth:                  v0.Auth{Variant: v0.AnonymousAuth{}},
 					Security:              v0.Security{Variant: v0.NoneSecurity{}},
-					ClientTimeout:         telem.TimeSpan(9),
-					SecureChannelLifetime: telem.TimeSpan(10),
-					SessionTimeout:        telem.TimeSpan(11),
-					ReadNodeTimeout:       new(telem.TimeSpan(12)),
+					ClientTimeout:         telem.TimeSpan(10),
+					SecureChannelLifetime: telem.TimeSpan(11),
+					SessionTimeout:        telem.TimeSpan(12),
+					ReadNodeTimeout:       new(telem.TimeSpan(13)),
 				},
 				Reads: []v0.Read{
 					{
-						Key:     "test_13",
-						Node:    "test_14",
-						Field:   "test_15",
-						Channel: channel.Key(17),
+						Key:     "test_14",
+						Node:    "test_15",
+						Field:   "test_16",
+						Channel: channel.Key(18),
 					},
 				},
 				Writes: []v0.Write{
 					{
-						Key:     "test_18",
-						Node:    "test_19",
-						Channel: channel.Key(21),
+						Key:     "test_19",
+						Node:    "test_20",
+						Channel: channel.Key(22),
 					},
 				},
 				Unresolved: []v0.Unresolved{{Variant: v0.ReadUnresolved{Read: fullyPopulatedRead}}},
-				Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
-				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+				Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
 			}),
 			Entry("zero values", v0.Server{
-				Key:  uuid.Nil(),
-				Rack: rack.Key(0),
-				Name: "",
+				Key:    uuid.Nil(),
+				Handle: "",
+				Rack:   rack.Key(0),
+				Name:   "",
 				Connection: v0.Connection{
 					Endpoint:              "",
 					Auth:                  v0.Auth{Variant: v0.AnonymousAuth{}},
@@ -220,23 +222,24 @@ var _ = Describe("Codec", func() {
 				Project:    nil,
 			}),
 			Entry("empty collections", v0.Server{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack: rack.Key(3),
-				Name: "test_3",
+				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Handle: "test_2",
+				Rack:   rack.Key(4),
+				Name:   "test_4",
 				Connection: v0.Connection{
-					Endpoint:              "test_5",
+					Endpoint:              "test_6",
 					Auth:                  v0.Auth{Variant: v0.AnonymousAuth{}},
 					Security:              v0.Security{Variant: v0.NoneSecurity{}},
-					ClientTimeout:         telem.TimeSpan(9),
-					SecureChannelLifetime: telem.TimeSpan(10),
-					SessionTimeout:        telem.TimeSpan(11),
-					ReadNodeTimeout:       new(telem.TimeSpan(12)),
+					ClientTimeout:         telem.TimeSpan(10),
+					SecureChannelLifetime: telem.TimeSpan(11),
+					SessionTimeout:        telem.TimeSpan(12),
+					ReadNodeTimeout:       new(telem.TimeSpan(13)),
 				},
 				Reads:      []v0.Read{},
 				Writes:     []v0.Write{},
 				Unresolved: []v0.Unresolved{},
-				Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
-				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+				Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -394,36 +397,37 @@ func BenchmarkEncodeDecodeSecurity(b *testing.B) {
 
 func BenchmarkEncodeDecodeServer(b *testing.B) {
 	seed := v0.Server{
-		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack: rack.Key(3),
-		Name: "test_3",
+		Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Handle: "test_2",
+		Rack:   rack.Key(4),
+		Name:   "test_4",
 		Connection: v0.Connection{
-			Endpoint:              "test_5",
+			Endpoint:              "test_6",
 			Auth:                  v0.Auth{Variant: v0.AnonymousAuth{}},
 			Security:              v0.Security{Variant: v0.NoneSecurity{}},
-			ClientTimeout:         telem.TimeSpan(9),
-			SecureChannelLifetime: telem.TimeSpan(10),
-			SessionTimeout:        telem.TimeSpan(11),
-			ReadNodeTimeout:       new(telem.TimeSpan(12)),
+			ClientTimeout:         telem.TimeSpan(10),
+			SecureChannelLifetime: telem.TimeSpan(11),
+			SessionTimeout:        telem.TimeSpan(12),
+			ReadNodeTimeout:       new(telem.TimeSpan(13)),
 		},
 		Reads: []v0.Read{
 			{
-				Key:     "test_13",
-				Node:    "test_14",
-				Field:   "test_15",
-				Channel: channel.Key(17),
+				Key:     "test_14",
+				Node:    "test_15",
+				Field:   "test_16",
+				Channel: channel.Key(18),
 			},
 		},
 		Writes: []v0.Write{
 			{
-				Key:     "test_18",
-				Node:    "test_19",
-				Channel: channel.Key(21),
+				Key:     "test_19",
+				Node:    "test_20",
+				Channel: channel.Key(22),
 			},
 		},
 		Unresolved: []v0.Unresolved{{Variant: v0.ReadUnresolved{Read: fullyPopulatedRead}}},
-		Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
-		Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+		Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+		Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -735,36 +739,37 @@ func FuzzDecodeSecurity(f *testing.F) {
 func FuzzDecodeServer(f *testing.F) {
 	{
 		seed := v0.Server{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack: rack.Key(3),
-			Name: "test_3",
+			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Handle: "test_2",
+			Rack:   rack.Key(4),
+			Name:   "test_4",
 			Connection: v0.Connection{
-				Endpoint:              "test_5",
+				Endpoint:              "test_6",
 				Auth:                  v0.Auth{Variant: v0.AnonymousAuth{}},
 				Security:              v0.Security{Variant: v0.NoneSecurity{}},
-				ClientTimeout:         telem.TimeSpan(9),
-				SecureChannelLifetime: telem.TimeSpan(10),
-				SessionTimeout:        telem.TimeSpan(11),
-				ReadNodeTimeout:       new(telem.TimeSpan(12)),
+				ClientTimeout:         telem.TimeSpan(10),
+				SecureChannelLifetime: telem.TimeSpan(11),
+				SessionTimeout:        telem.TimeSpan(12),
+				ReadNodeTimeout:       new(telem.TimeSpan(13)),
 			},
 			Reads: []v0.Read{
 				{
-					Key:     "test_13",
-					Node:    "test_14",
-					Field:   "test_15",
-					Channel: channel.Key(17),
+					Key:     "test_14",
+					Node:    "test_15",
+					Field:   "test_16",
+					Channel: channel.Key(18),
 				},
 			},
 			Writes: []v0.Write{
 				{
-					Key:     "test_18",
-					Node:    "test_19",
-					Channel: channel.Key(21),
+					Key:     "test_19",
+					Node:    "test_20",
+					Channel: channel.Key(22),
 				},
 			},
 			Unresolved: []v0.Unresolved{{Variant: v0.ReadUnresolved{Read: fullyPopulatedRead}}},
-			Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
-			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+			Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -774,9 +779,10 @@ func FuzzDecodeServer(f *testing.F) {
 	}
 	{
 		seed := v0.Server{
-			Key:  uuid.Nil(),
-			Rack: rack.Key(0),
-			Name: "",
+			Key:    uuid.Nil(),
+			Handle: "",
+			Rack:   rack.Key(0),
+			Name:   "",
 			Connection: v0.Connection{
 				Endpoint:              "",
 				Auth:                  v0.Auth{Variant: v0.AnonymousAuth{}},
@@ -800,23 +806,24 @@ func FuzzDecodeServer(f *testing.F) {
 	}
 	{
 		seed := v0.Server{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack: rack.Key(3),
-			Name: "test_3",
+			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Handle: "test_2",
+			Rack:   rack.Key(4),
+			Name:   "test_4",
 			Connection: v0.Connection{
-				Endpoint:              "test_5",
+				Endpoint:              "test_6",
 				Auth:                  v0.Auth{Variant: v0.AnonymousAuth{}},
 				Security:              v0.Security{Variant: v0.NoneSecurity{}},
-				ClientTimeout:         telem.TimeSpan(9),
-				SecureChannelLifetime: telem.TimeSpan(10),
-				SessionTimeout:        telem.TimeSpan(11),
-				ReadNodeTimeout:       new(telem.TimeSpan(12)),
+				ClientTimeout:         telem.TimeSpan(10),
+				SecureChannelLifetime: telem.TimeSpan(11),
+				SessionTimeout:        telem.TimeSpan(12),
+				ReadNodeTimeout:       new(telem.TimeSpan(13)),
 			},
 			Reads:      []v0.Read{},
 			Writes:     []v0.Write{},
 			Unresolved: []v0.Unresolved{},
-			Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
-			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+			Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v2"
 	projectv3 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -34,10 +34,10 @@ var Migration = migrate.NewEntry("v61_add_group", MigratePanel)
 
 // MembersMigration sets the group of each stored panel from the ontology edge that
 // placed it in a group.
-var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, *Panel]{
+var MembersMigration = groupv2.NewMembersMigration(groupv2.MembersConfig[Key, *Panel]{
 	Name:         "v61_panel_group_membership",
 	Type:         resource.TypePanel,
-	SetGroup:     func(e *Panel, g groupv1.Key) { e.Group = &g },
+	SetGroup:     func(e *Panel, g groupv2.Key) { e.Group = &g },
 	ProjectOwned: true,
 })
 

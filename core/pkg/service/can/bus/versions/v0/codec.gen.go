@@ -83,6 +83,7 @@ func (a *Adapter) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (bv Bus) EncodeOrc(w *orc.Writer) error {
 	w.Write(bv.Key[:])
+	w.String(bv.Handle)
 	w.Uint32(uint32(bv.Rack))
 	w.String(bv.Name)
 	if err := bv.Adapter.EncodeOrc(w); err != nil {
@@ -131,6 +132,9 @@ func (bv Bus) EncodeOrc(w *orc.Writer) error {
 func (bv *Bus) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(bv.Key[:]); err != nil {
+		return err
+	}
+	if bv.Handle, err = r.String(); err != nil {
 		return err
 	}
 	{

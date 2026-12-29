@@ -18,7 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
@@ -40,23 +40,25 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.Device{
 				Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:       rack.Key(3),
-				Name:       "test_3",
-				Serial:     5,
+				Handle:     "test_2",
+				Rack:       rack.Key(4),
+				Name:       "test_4",
+				Serial:     6,
 				Connection: v0.Connection("LJM_ctUSB"),
-				Identifier: "test_6",
+				Identifier: "test_7",
 				Model:      v0.Model("t4"),
 				Ports: v0.Ports{Variant: v0.T4Ports{
-					AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(10)},
-					AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(12), State: new(channel.Key(13))}},
-					DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(14)},
-					DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(16), State: new(channel.Key(17))}},
+					AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(11)},
+					AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(13), State: new(channel.Key(14))}},
+					DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(15)},
+					DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(17), State: new(channel.Key(18))}},
 				}},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"))),
 			}),
 			Entry("zero values", v0.Device{
 				Key:        uuid.Nil(),
+				Handle:     "",
 				Rack:       rack.Key(0),
 				Name:       "",
 				Serial:     0,
@@ -111,20 +113,21 @@ var _ = Describe("Codec", func() {
 func BenchmarkEncodeDecodeDevice(b *testing.B) {
 	seed := v0.Device{
 		Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack:       rack.Key(3),
-		Name:       "test_3",
-		Serial:     5,
+		Handle:     "test_2",
+		Rack:       rack.Key(4),
+		Name:       "test_4",
+		Serial:     6,
 		Connection: v0.Connection("LJM_ctUSB"),
-		Identifier: "test_6",
+		Identifier: "test_7",
 		Model:      v0.Model("t4"),
 		Ports: v0.Ports{Variant: v0.T4Ports{
-			AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(10)},
-			AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(12), State: new(channel.Key(13))}},
-			DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(14)},
-			DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(16), State: new(channel.Key(17))}},
+			AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(11)},
+			AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(13), State: new(channel.Key(14))}},
+			DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(15)},
+			DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(17), State: new(channel.Key(18))}},
 		}},
-		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"))),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -167,20 +170,21 @@ func FuzzDecodeDevice(f *testing.F) {
 	{
 		seed := v0.Device{
 			Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:       rack.Key(3),
-			Name:       "test_3",
-			Serial:     5,
+			Handle:     "test_2",
+			Rack:       rack.Key(4),
+			Name:       "test_4",
+			Serial:     6,
 			Connection: v0.Connection("LJM_ctUSB"),
-			Identifier: "test_6",
+			Identifier: "test_7",
 			Model:      v0.Model("t4"),
 			Ports: v0.Ports{Variant: v0.T4Ports{
-				AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(10)},
-				AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(12), State: new(channel.Key(13))}},
-				DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(14)},
-				DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(16), State: new(channel.Key(17))}},
+				AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(11)},
+				AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(13), State: new(channel.Key(14))}},
+				DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(15)},
+				DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(17), State: new(channel.Key(18))}},
 			}},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -191,6 +195,7 @@ func FuzzDecodeDevice(f *testing.F) {
 	{
 		seed := v0.Device{
 			Key:        uuid.Nil(),
+			Handle:     "",
 			Rack:       rack.Key(0),
 			Name:       "",
 			Serial:     0,

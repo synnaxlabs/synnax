@@ -24,7 +24,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -139,6 +141,33 @@ var _ = Describe("Service", func() {
 			Exec(ctx, tx)
 		return s, err
 	}
+
+	svctestutil.DescribeHandles(func(
+		ctx SpecContext,
+	) svctestutil.Handles[environment.Key, *environment.Environment] {
+		return svctestutil.Handles[environment.Key, *environment.Environment]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *environment.Environment {
+				r := newEnvironment(ctx)
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *environment.Environment) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *environment.Environment) error {
+				return svc.NewWriter(tx).Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key environment.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, environment.NewSetAction(
+					environment.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
 
 	Describe("Idempotency", func() {
 		It("Should record the keys of a create in the index", func(ctx SpecContext) {

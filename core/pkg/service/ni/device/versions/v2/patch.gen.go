@@ -30,6 +30,8 @@ func (aip *AnalogInputPorts) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (d *Device) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&d.Handle, c.Next())
 	case "rack":
 		return patch.Value(&d.Rack, c.Next())
 	case "name":

@@ -28,6 +28,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Video]
 	named      group.NamedTable[Key, *Video]
+	handled    group.HandledTable[Key, *Video]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -64,6 +65,9 @@ func (w Writer) Create(ctx context.Context, v *Video) error {
 		return err
 	}
 	if err := project.CheckMember(v.Project); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, v); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, v); err != nil {
@@ -136,6 +140,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *Video) (*Video, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
 				return nil, err
 			}
 			var placed project.Placement

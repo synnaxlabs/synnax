@@ -1,0 +1,47 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package icd_test
+
+import (
+	"context"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/handle"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = svctestutil.DescribeHandles(func(
+	ctx SpecContext,
+) svctestutil.Handles[icd.Key, *icd.ICD] {
+	// The suite holds a transaction of its own DB in each spec.
+	db := openDB()
+	svc, _ := openService(ctx, db, imex.NewService())
+	tx := DeferClose(db.OpenTx())
+	return svctestutil.Handles[icd.Key, *icd.ICD]{
+		Tx: tx,
+		New: func(name string, h handle.Handle) *icd.ICD {
+			return &icd.ICD{Key: uuid.New(), Name: name, Handle: h}
+		},
+		Handle: func(e *icd.ICD) handle.Handle { return e.Handle },
+		Create: func(ctx context.Context, e *icd.ICD) error {
+			return svc.NewWriter(tx).Create(ctx, e)
+		},
+		SetHandle: func(ctx context.Context, key icd.Key, h handle.Handle) error {
+			return svc.NewWriter(tx).Apply(ctx, key, icd.NewSetAction(
+				icd.SetPayload{Path: []string{"handle"}, Value: h},
+			))
+		},
+		FillHandles: svc.FillHandles,
+	}
+})

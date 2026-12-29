@@ -18,7 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
@@ -232,45 +232,47 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Server{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack: rack.Key(3),
-				Name: "test_3",
+				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Handle: "test_2",
+				Rack:   rack.Key(4),
+				Name:   "test_4",
 				Connection: v0.Connection{Variant: v0.TCPConnection{
 					BaseConnection: fullyPopulatedBaseConnection,
-					Address:        net.Address{Host: "test_6", Port: new(uint16(8))},
-					UnitID:         9,
+					Address:        net.Address{Host: "test_7", Port: new(uint16(9))},
+					UnitID:         10,
 				}},
 				RequestPolicy: v0.RequestPolicy{
-					MaxReadRegisters:   11,
-					MaxWriteRegisters:  12,
-					MaxReadBits:        13,
-					MaxWriteBits:       14,
-					MaxGap:             15,
+					MaxReadRegisters:   12,
+					MaxWriteRegisters:  13,
+					MaxReadBits:        14,
+					MaxWriteBits:       15,
+					MaxGap:             16,
 					WriteFunction:      v0.WriteFunction("multiple"),
-					MaskWriteSupported: false,
-					Delay:              telem.TimeSpan(18),
+					MaskWriteSupported: true,
+					Delay:              telem.TimeSpan(19),
 				},
 				Reads: []v0.Read{
 					{
-						Key:      "test_19",
+						Key:      "test_20",
 						Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-						Channel:  channel.Key(22),
+						Channel:  channel.Key(23),
 					},
 				},
 				Writes: []v0.Write{
 					{
-						Key:      "test_23",
+						Key:      "test_24",
 						Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-						Channel:  channel.Key(26),
+						Channel:  channel.Key(27),
 					},
 				},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781c"))),
 			}),
 			Entry("zero values", v0.Server{
-				Key:  uuid.Nil(),
-				Rack: rack.Key(0),
-				Name: "",
+				Key:    uuid.Nil(),
+				Handle: "",
+				Rack:   rack.Key(0),
+				Name:   "",
 				Connection: v0.Connection{Variant: v0.TCPConnection{
 					BaseConnection: v0.BaseConnection{
 						BytesSwapped: false,
@@ -297,33 +299,34 @@ var _ = Describe("Codec", func() {
 				Project: nil,
 			}),
 			Entry("empty collections", v0.Server{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack: rack.Key(3),
-				Name: "test_3",
+				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Handle: "test_2",
+				Rack:   rack.Key(4),
+				Name:   "test_4",
 				Connection: v0.Connection{Variant: v0.TCPConnection{
 					BaseConnection: v0.BaseConnection{
-						BytesSwapped: true,
-						WordsSwapped: false,
-						Timeout:      telem.TimeSpan(8),
-						Retries:      9,
+						BytesSwapped: false,
+						WordsSwapped: true,
+						Timeout:      telem.TimeSpan(9),
+						Retries:      10,
 					},
-					Address: net.Address{Host: "test_10", Port: new(uint16(12))},
-					UnitID:  13,
+					Address: net.Address{Host: "test_11", Port: new(uint16(13))},
+					UnitID:  14,
 				}},
 				RequestPolicy: v0.RequestPolicy{
-					MaxReadRegisters:   15,
-					MaxWriteRegisters:  16,
-					MaxReadBits:        17,
-					MaxWriteBits:       18,
-					MaxGap:             19,
+					MaxReadRegisters:   16,
+					MaxWriteRegisters:  17,
+					MaxReadBits:        18,
+					MaxWriteBits:       19,
+					MaxGap:             20,
 					WriteFunction:      v0.WriteFunction("multiple"),
-					MaskWriteSupported: false,
-					Delay:              telem.TimeSpan(22),
+					MaskWriteSupported: true,
+					Delay:              telem.TimeSpan(23),
 				},
 				Reads:   []v0.Read{},
 				Writes:  []v0.Write{},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -560,40 +563,41 @@ func BenchmarkEncodeDecodeRequestPolicy(b *testing.B) {
 
 func BenchmarkEncodeDecodeServer(b *testing.B) {
 	seed := v0.Server{
-		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack: rack.Key(3),
-		Name: "test_3",
+		Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Handle: "test_2",
+		Rack:   rack.Key(4),
+		Name:   "test_4",
 		Connection: v0.Connection{Variant: v0.TCPConnection{
 			BaseConnection: fullyPopulatedBaseConnection,
-			Address:        net.Address{Host: "test_6", Port: new(uint16(8))},
-			UnitID:         9,
+			Address:        net.Address{Host: "test_7", Port: new(uint16(9))},
+			UnitID:         10,
 		}},
 		RequestPolicy: v0.RequestPolicy{
-			MaxReadRegisters:   11,
-			MaxWriteRegisters:  12,
-			MaxReadBits:        13,
-			MaxWriteBits:       14,
-			MaxGap:             15,
+			MaxReadRegisters:   12,
+			MaxWriteRegisters:  13,
+			MaxReadBits:        14,
+			MaxWriteBits:       15,
+			MaxGap:             16,
 			WriteFunction:      v0.WriteFunction("multiple"),
-			MaskWriteSupported: false,
-			Delay:              telem.TimeSpan(18),
+			MaskWriteSupported: true,
+			Delay:              telem.TimeSpan(19),
 		},
 		Reads: []v0.Read{
 			{
-				Key:      "test_19",
+				Key:      "test_20",
 				Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-				Channel:  channel.Key(22),
+				Channel:  channel.Key(23),
 			},
 		},
 		Writes: []v0.Write{
 			{
-				Key:      "test_23",
+				Key:      "test_24",
 				Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-				Channel:  channel.Key(26),
+				Channel:  channel.Key(27),
 			},
 		},
-		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781c"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1065,40 +1069,41 @@ func FuzzDecodeRequestPolicy(f *testing.F) {
 func FuzzDecodeServer(f *testing.F) {
 	{
 		seed := v0.Server{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack: rack.Key(3),
-			Name: "test_3",
+			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Handle: "test_2",
+			Rack:   rack.Key(4),
+			Name:   "test_4",
 			Connection: v0.Connection{Variant: v0.TCPConnection{
 				BaseConnection: fullyPopulatedBaseConnection,
-				Address:        net.Address{Host: "test_6", Port: new(uint16(8))},
-				UnitID:         9,
+				Address:        net.Address{Host: "test_7", Port: new(uint16(9))},
+				UnitID:         10,
 			}},
 			RequestPolicy: v0.RequestPolicy{
-				MaxReadRegisters:   11,
-				MaxWriteRegisters:  12,
-				MaxReadBits:        13,
-				MaxWriteBits:       14,
-				MaxGap:             15,
+				MaxReadRegisters:   12,
+				MaxWriteRegisters:  13,
+				MaxReadBits:        14,
+				MaxWriteBits:       15,
+				MaxGap:             16,
 				WriteFunction:      v0.WriteFunction("multiple"),
-				MaskWriteSupported: false,
-				Delay:              telem.TimeSpan(18),
+				MaskWriteSupported: true,
+				Delay:              telem.TimeSpan(19),
 			},
 			Reads: []v0.Read{
 				{
-					Key:      "test_19",
+					Key:      "test_20",
 					Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-					Channel:  channel.Key(22),
+					Channel:  channel.Key(23),
 				},
 			},
 			Writes: []v0.Write{
 				{
-					Key:      "test_23",
+					Key:      "test_24",
 					Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-					Channel:  channel.Key(26),
+					Channel:  channel.Key(27),
 				},
 			},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781c"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1108,9 +1113,10 @@ func FuzzDecodeServer(f *testing.F) {
 	}
 	{
 		seed := v0.Server{
-			Key:  uuid.Nil(),
-			Rack: rack.Key(0),
-			Name: "",
+			Key:    uuid.Nil(),
+			Handle: "",
+			Rack:   rack.Key(0),
+			Name:   "",
 			Connection: v0.Connection{Variant: v0.TCPConnection{
 				BaseConnection: v0.BaseConnection{
 					BytesSwapped: false,
@@ -1144,33 +1150,34 @@ func FuzzDecodeServer(f *testing.F) {
 	}
 	{
 		seed := v0.Server{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack: rack.Key(3),
-			Name: "test_3",
+			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Handle: "test_2",
+			Rack:   rack.Key(4),
+			Name:   "test_4",
 			Connection: v0.Connection{Variant: v0.TCPConnection{
 				BaseConnection: v0.BaseConnection{
-					BytesSwapped: true,
-					WordsSwapped: false,
-					Timeout:      telem.TimeSpan(8),
-					Retries:      9,
+					BytesSwapped: false,
+					WordsSwapped: true,
+					Timeout:      telem.TimeSpan(9),
+					Retries:      10,
 				},
-				Address: net.Address{Host: "test_10", Port: new(uint16(12))},
-				UnitID:  13,
+				Address: net.Address{Host: "test_11", Port: new(uint16(13))},
+				UnitID:  14,
 			}},
 			RequestPolicy: v0.RequestPolicy{
-				MaxReadRegisters:   15,
-				MaxWriteRegisters:  16,
-				MaxReadBits:        17,
-				MaxWriteBits:       18,
-				MaxGap:             19,
+				MaxReadRegisters:   16,
+				MaxWriteRegisters:  17,
+				MaxReadBits:        18,
+				MaxWriteBits:       19,
+				MaxGap:             20,
 				WriteFunction:      v0.WriteFunction("multiple"),
-				MaskWriteSupported: false,
-				Delay:              telem.TimeSpan(22),
+				MaskWriteSupported: true,
+				Delay:              telem.TimeSpan(23),
 			},
 			Reads:   []v0.Read{},
 			Writes:  []v0.Write{},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

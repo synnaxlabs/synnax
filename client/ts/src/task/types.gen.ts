@@ -12,6 +12,7 @@
 import {
   caseconv,
   filter,
+  handle,
   type optional,
   record,
   telem,
@@ -131,6 +132,7 @@ export type Where = {
   or?: Where[];
   not?: Where;
   key?: filter.Set<typeof keyZ>;
+  handle?: filter.String;
   name?: filter.String;
   type?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
@@ -145,6 +147,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
     /** key selects by key. */
     key: filter.setZ(keyZ).optional(),
+    /** handle selects by handle. */
+    handle: filter.stringZ.optional(),
     /** name selects by name. */
     name: filter.stringZ.optional(),
     /** type selects by type. */
@@ -225,6 +229,7 @@ export const payloadZ = <
 }: Partial<PayloadSchemas<Type, Config, StatusData>> = {}) =>
   z.object({
     key: keyZ.default(uuid.create),
+    handle: handle.handleZ.default(""),
     rack: zod.nullToUndefined(rack.keyZ.min(1)),
     name: z.string().min(1, "Name is required"),
     type: type ?? z.string(),
@@ -237,6 +242,7 @@ export const payloadZ = <
   });
 export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   key: Key;
+  handle: handle.Handle;
   rack?: rack.Key;
   name: string;
   type: z.infer<S["type"]>;
@@ -272,7 +278,7 @@ export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export type New<S extends PayloadSchemas = PayloadSchemas> = optional.Optional<
   Omit<Payload<S>, "status">,
-  "key" | "configHash" | "tares" | "internal"
+  "key" | "handle" | "configHash" | "tares" | "internal"
 > & {
   status?: status.New<ReturnType<typeof statusDetailsZ>>;
 };

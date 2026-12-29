@@ -12,6 +12,7 @@ import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/synnax/user"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/spatial"
 
@@ -125,7 +126,15 @@ Panel struct {
         @doc value "is the unique identifier for this panel."
         @key
     }
-    name    string       {
+    handle  handle.Handle = "" {
+        @doc value     """
+            names the panel in files, links, and scripts. It is unique in its project.
+        """
+        @index exempt  owner
+        @index sibling project
+        @search
+    }
+    name    string        {
         @doc value         "is a human-readable name for the panel."
         @index exempt      owner
         @index sibling     project
@@ -136,25 +145,25 @@ Panel struct {
     root    Node = { variant = "leaf", tabs = [] } {
         @doc value "is the root of the panel tree."
     }
-    icon    string?      {
+    icon    string?       {
         @doc value """
             is the key of the icon that marks the panel in lists. When null, the Console
             draws its default panel icon.
         """
     }
-    color   color.Ref?   {
+    color   color.Ref?    {
         @doc value """
             is the color of the panel's icon, a named color or a fixed color. When null,
             the theme picks it.
         """
     }
-    project project.Key? {
+    project project.Key?  {
         @doc value     "is the project that holds the panel."
         @ref kind      place
         @ref on_delete cascade
         @ref owner
     }
-    owner   user.Key?    {
+    owner   user.Key?     {
         @doc value     "is the user whose draft the panel is. Nil for a shared panel."
         @ref kind      use
         @ref on_delete cascade
@@ -312,6 +321,7 @@ Panel struct {
 
 Where filter Panel {
     key
+    handle
     projects project.Key[] {
         @doc value "matches the panels in any of the given projects."
     }

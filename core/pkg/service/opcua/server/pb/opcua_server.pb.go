@@ -468,22 +468,25 @@ type Server struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key uniquely identifies the server.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// handle names the server in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
 	// rack is the key of the rack whose Driver connects to the server.
-	Rack uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
+	Rack uint32 `protobuf:"varint,3,opt,name=rack,proto3" json:"rack,omitempty"`
 	// name is a human-readable name for the server.
-	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	// connection holds the settings that the Driver connects with.
-	Connection *Connection `protobuf:"bytes,4,opt,name=connection,proto3" json:"connection,omitempty"`
+	Connection *Connection `protobuf:"bytes,5,opt,name=connection,proto3" json:"connection,omitempty"`
 	// reads bind the nodes that read tasks sample to channels.
-	Reads []*Read `protobuf:"bytes,5,rep,name=reads,proto3" json:"reads,omitempty"`
+	Reads []*Read `protobuf:"bytes,6,rep,name=reads,proto3" json:"reads,omitempty"`
 	// writes bind the nodes that write tasks command to channels.
-	Writes []*Write `protobuf:"bytes,6,rep,name=writes,proto3" json:"writes,omitempty"`
+	Writes []*Write `protobuf:"bytes,7,rep,name=writes,proto3" json:"writes,omitempty"`
 	// unresolved hold the bindings that wait for the scan task to resolve them.
-	Unresolved []*Unresolved `protobuf:"bytes,7,rep,name=unresolved,proto3" json:"unresolved,omitempty"`
+	Unresolved []*Unresolved `protobuf:"bytes,8,rep,name=unresolved,proto3" json:"unresolved,omitempty"`
 	// status is the current connection status of the server.
-	Status *pb.Status `protobuf:"bytes,8,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb.Status `protobuf:"bytes,9,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// group is the group the server sits in, if any.
-	Group         *string `protobuf:"bytes,9,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group         *string `protobuf:"bytes,10,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -521,6 +524,13 @@ func (*Server) Descriptor() ([]byte, []int) {
 func (x *Server) GetKey() string {
 	if x != nil {
 		return x.Key
+	}
+	return ""
+}
+
+func (x *Server) GetHandle() string {
+	if x != nil {
+		return x.Handle
 	}
 	return ""
 }
@@ -880,14 +890,16 @@ type Where struct {
 	Not *Where `protobuf:"bytes,3,opt,name=not,proto3,oneof" json:"not,omitempty"`
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
+	// handle selects by handle.
+	Handle *pb1.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// name selects by name.
-	Name *pb1.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *pb1.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// rack selects by rack.
-	Rack *RackKeySet `protobuf:"bytes,6,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,7,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
 	// groups matches the servers in any of the given groups.
-	Groups *GroupKeyList `protobuf:"bytes,7,opt,name=groups,proto3" json:"groups,omitempty"`
+	Groups *GroupKeyList `protobuf:"bytes,8,opt,name=groups,proto3" json:"groups,omitempty"`
 	// grouped matches the servers in a group, or in no group when false.
-	Grouped       *bool `protobuf:"varint,8,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
+	Grouped       *bool `protobuf:"varint,9,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -946,6 +958,13 @@ func (x *Where) GetNot() *Where {
 func (x *Where) GetKey() *UuidSet {
 	if x != nil {
 		return x.Key
+	}
+	return nil
+}
+
+func (x *Where) GetHandle() *pb1.String {
+	if x != nil {
+		return x.Handle
 	}
 	return nil
 }
@@ -1957,24 +1976,25 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xa7\x03\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xbf\x03\n" +
 	"\x06Server\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x12C\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04rack\x18\x03 \x01(\rR\x04rack\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12C\n" +
 	"\n" +
-	"connection\x18\x04 \x01(\v2#.service.opcua_server.pb.ConnectionR\n" +
+	"connection\x18\x05 \x01(\v2#.service.opcua_server.pb.ConnectionR\n" +
 	"connection\x123\n" +
-	"\x05reads\x18\x05 \x03(\v2\x1d.service.opcua_server.pb.ReadR\x05reads\x126\n" +
-	"\x06writes\x18\x06 \x03(\v2\x1e.service.opcua_server.pb.WriteR\x06writes\x12C\n" +
+	"\x05reads\x18\x06 \x03(\v2\x1d.service.opcua_server.pb.ReadR\x05reads\x126\n" +
+	"\x06writes\x18\a \x03(\v2\x1e.service.opcua_server.pb.WriteR\x06writes\x12C\n" +
 	"\n" +
-	"unresolved\x18\a \x03(\v2#.service.opcua_server.pb.UnresolvedR\n" +
+	"unresolved\x18\b \x03(\v2#.service.opcua_server.pb.UnresolvedR\n" +
 	"unresolved\x126\n" +
-	"\x06status\x18\b \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
-	"\x05group\x18\t \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\x06status\x18\t \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\n" +
+	" \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_groupJ\x04\b\n" +
-	"\x10\v\"C\n" +
+	"\x06_groupJ\x04\b\v\x10\f\"C\n" +
 	"\tWhereList\x126\n" +
 	"\x06values\x18\x01 \x03(\v2\x1e.service.opcua_server.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -1991,23 +2011,25 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2$.service.opcua_server.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xdf\x03\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\x9c\x04\n" +
 	"\x05Where\x124\n" +
 	"\x03and\x18\x01 \x01(\v2\".service.opcua_server.pb.WhereListR\x03and\x122\n" +
 	"\x02or\x18\x02 \x01(\v2\".service.opcua_server.pb.WhereListR\x02or\x125\n" +
 	"\x03not\x18\x03 \x01(\v2\x1e.service.opcua_server.pb.WhereH\x00R\x03not\x88\x01\x01\x127\n" +
-	"\x03key\x18\x04 \x01(\v2 .service.opcua_server.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12<\n" +
-	"\x04rack\x18\x06 \x01(\v2#.service.opcua_server.pb.RackKeySetH\x03R\x04rack\x88\x01\x01\x12=\n" +
-	"\x06groups\x18\a \x01(\v2%.service.opcua_server.pb.GroupKeyListR\x06groups\x12\x1d\n" +
-	"\agrouped\x18\b \x01(\bH\x04R\agrouped\x88\x01\x01B\x06\n" +
+	"\x03key\x18\x04 \x01(\v2 .service.opcua_server.pb.UuidSetH\x01R\x03key\x88\x01\x01\x120\n" +
+	"\x06handle\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x06handle\x88\x01\x01\x12,\n" +
+	"\x04name\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04name\x88\x01\x01\x12<\n" +
+	"\x04rack\x18\a \x01(\v2#.service.opcua_server.pb.RackKeySetH\x04R\x04rack\x88\x01\x01\x12=\n" +
+	"\x06groups\x18\b \x01(\v2%.service.opcua_server.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\t \x01(\bH\x05R\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
-	"\x04_keyB\a\n" +
+	"\x04_keyB\t\n" +
+	"\a_handleB\a\n" +
 	"\x05_nameB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_groupedJ\x04\b\t\x10\n" +
-	"\"\x16\n" +
+	"\b_groupedJ\x04\b\n" +
+	"\x10\v\"\x16\n" +
 	"\x14AuthAnonymousPayload\"_\n" +
 	"\x13AuthUsernamePayload\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1f\n" +
@@ -2133,29 +2155,30 @@ var file_core_pkg_service_opcua_server_pb_opcua_server_proto_depIdxs = []int32{
 	7,  // 13: service.opcua_server.pb.Where.or:type_name -> service.opcua_server.pb.WhereList
 	13, // 14: service.opcua_server.pb.Where.not:type_name -> service.opcua_server.pb.Where
 	9,  // 15: service.opcua_server.pb.Where.key:type_name -> service.opcua_server.pb.UuidSet
-	30, // 16: service.opcua_server.pb.Where.name:type_name -> x.filter.pb.String
-	11, // 17: service.opcua_server.pb.Where.rack:type_name -> service.opcua_server.pb.RackKeySet
-	12, // 18: service.opcua_server.pb.Where.groups:type_name -> service.opcua_server.pb.GroupKeyList
-	0,  // 19: service.opcua_server.pb.SecuritySignPayload.policy:type_name -> service.opcua_server.pb.SecurityPolicy
-	26, // 20: service.opcua_server.pb.SecuritySignPayload.server_trust:type_name -> service.opcua_server.pb.Trust
-	0,  // 21: service.opcua_server.pb.SecuritySignAndEncryptPayload.policy:type_name -> service.opcua_server.pb.SecurityPolicy
-	26, // 22: service.opcua_server.pb.SecuritySignAndEncryptPayload.server_trust:type_name -> service.opcua_server.pb.Trust
-	14, // 23: service.opcua_server.pb.Auth.anonymous:type_name -> service.opcua_server.pb.AuthAnonymousPayload
-	15, // 24: service.opcua_server.pb.Auth.username:type_name -> service.opcua_server.pb.AuthUsernamePayload
-	16, // 25: service.opcua_server.pb.Auth.certificate:type_name -> service.opcua_server.pb.AuthCertificatePayload
-	17, // 26: service.opcua_server.pb.Trust.first_use:type_name -> service.opcua_server.pb.TrustFirstUsePayload
-	18, // 27: service.opcua_server.pb.Trust.pinned:type_name -> service.opcua_server.pb.TrustPinnedPayload
-	19, // 28: service.opcua_server.pb.Trust.validation_disabled:type_name -> service.opcua_server.pb.TrustValidationDisabledPayload
-	20, // 29: service.opcua_server.pb.Security.none:type_name -> service.opcua_server.pb.SecurityNonePayload
-	21, // 30: service.opcua_server.pb.Security.sign:type_name -> service.opcua_server.pb.SecuritySignPayload
-	22, // 31: service.opcua_server.pb.Security.sign_and_encrypt:type_name -> service.opcua_server.pb.SecuritySignAndEncryptPayload
-	23, // 32: service.opcua_server.pb.Unresolved.read:type_name -> service.opcua_server.pb.UnresolvedReadPayload
-	24, // 33: service.opcua_server.pb.Unresolved.write:type_name -> service.opcua_server.pb.UnresolvedWritePayload
-	34, // [34:34] is the sub-list for method output_type
-	34, // [34:34] is the sub-list for method input_type
-	34, // [34:34] is the sub-list for extension type_name
-	34, // [34:34] is the sub-list for extension extendee
-	0,  // [0:34] is the sub-list for field type_name
+	30, // 16: service.opcua_server.pb.Where.handle:type_name -> x.filter.pb.String
+	30, // 17: service.opcua_server.pb.Where.name:type_name -> x.filter.pb.String
+	11, // 18: service.opcua_server.pb.Where.rack:type_name -> service.opcua_server.pb.RackKeySet
+	12, // 19: service.opcua_server.pb.Where.groups:type_name -> service.opcua_server.pb.GroupKeyList
+	0,  // 20: service.opcua_server.pb.SecuritySignPayload.policy:type_name -> service.opcua_server.pb.SecurityPolicy
+	26, // 21: service.opcua_server.pb.SecuritySignPayload.server_trust:type_name -> service.opcua_server.pb.Trust
+	0,  // 22: service.opcua_server.pb.SecuritySignAndEncryptPayload.policy:type_name -> service.opcua_server.pb.SecurityPolicy
+	26, // 23: service.opcua_server.pb.SecuritySignAndEncryptPayload.server_trust:type_name -> service.opcua_server.pb.Trust
+	14, // 24: service.opcua_server.pb.Auth.anonymous:type_name -> service.opcua_server.pb.AuthAnonymousPayload
+	15, // 25: service.opcua_server.pb.Auth.username:type_name -> service.opcua_server.pb.AuthUsernamePayload
+	16, // 26: service.opcua_server.pb.Auth.certificate:type_name -> service.opcua_server.pb.AuthCertificatePayload
+	17, // 27: service.opcua_server.pb.Trust.first_use:type_name -> service.opcua_server.pb.TrustFirstUsePayload
+	18, // 28: service.opcua_server.pb.Trust.pinned:type_name -> service.opcua_server.pb.TrustPinnedPayload
+	19, // 29: service.opcua_server.pb.Trust.validation_disabled:type_name -> service.opcua_server.pb.TrustValidationDisabledPayload
+	20, // 30: service.opcua_server.pb.Security.none:type_name -> service.opcua_server.pb.SecurityNonePayload
+	21, // 31: service.opcua_server.pb.Security.sign:type_name -> service.opcua_server.pb.SecuritySignPayload
+	22, // 32: service.opcua_server.pb.Security.sign_and_encrypt:type_name -> service.opcua_server.pb.SecuritySignAndEncryptPayload
+	23, // 33: service.opcua_server.pb.Unresolved.read:type_name -> service.opcua_server.pb.UnresolvedReadPayload
+	24, // 34: service.opcua_server.pb.Unresolved.write:type_name -> service.opcua_server.pb.UnresolvedWritePayload
+	35, // [35:35] is the sub-list for method output_type
+	35, // [35:35] is the sub-list for method input_type
+	35, // [35:35] is the sub-list for extension type_name
+	35, // [35:35] is the sub-list for extension extendee
+	0,  // [0:35] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_opcua_server_pb_opcua_server_proto_init() }

@@ -66,6 +66,7 @@ type Writer struct {
 	racks      *rack.Service
 	table      *gorp.Table[Key, *Controller]
 	named      group.NamedTable[Key, *Controller]
+	handled    group.HandledTable[Key, *Controller]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -122,6 +123,9 @@ func (w Writer) Create(ctx context.Context, c *Controller) error {
 	if err := w.checkGroup(ctx, *c); err != nil {
 		return err
 	}
+	if err := w.handled.Take(ctx, w.tx, c); err != nil {
+		return err
+	}
 	if err := w.named.Create(ctx, w.tx, c); err != nil {
 		return err
 	}
@@ -167,6 +171,9 @@ func (w Writer) update(
 			prev = *c
 			updated, err := change(*c)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(c, &updated); err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(

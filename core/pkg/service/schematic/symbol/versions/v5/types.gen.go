@@ -15,20 +15,24 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v4"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key is a unique identifier for a schematic symbol.
 type Key = v4.Key
@@ -1693,17 +1697,19 @@ func (u Ref) Validate() error {
 type Symbol struct {
 	// Key is the unique identifier for this symbol.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the symbol in files, links, and scripts. It is unique in its folder.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the symbol.
 	Name string `json:"name" msgpack:"name"`
-	// Data is the complete symbol specification.
-	Data Spec `json:"data" msgpack:"data"`
-	// Group is the group the symbol sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the symbol. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Uses are the schematics that use the symbol and that the caller can read, filled
 	// only when a retrieve request asks for them.
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
+	// Data is the complete symbol specification.
+	Data Spec `json:"data" msgpack:"data"`
+	// Group is the group the symbol sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -1734,6 +1740,8 @@ func (s *Symbol) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (s Symbol) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", s.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", s.Name)
 	v.Exec(func() error { return validate.PathedError(s.Data.Validate(), "data") })
 	return v.Error()

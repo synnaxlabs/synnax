@@ -18,7 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -36,8 +36,8 @@ var _ = Describe("FolderNameRuleMigration", func() {
 		third  = uuid.MustParse("00000000-0000-4000-8000-000000000003")
 	)
 	BeforeEach(func() { db = DeferClose(gorp.Wrap(memkv.New())) })
-	folder := func(key uuid.UUID, name string, parent *resource.ID) groupv1.Group {
-		return groupv1.Group{
+	folder := func(key uuid.UUID, name string, parent *resource.ID) groupv2.Group {
+		return groupv2.Group{
 			Key:    key,
 			Name:   name,
 			Scope:  resource.TypeChannel,
@@ -46,10 +46,10 @@ var _ = Describe("FolderNameRuleMigration", func() {
 	}
 	// migrate stores groups, runs the migration, and returns the name of each group by
 	// key.
-	migrate := func(ctx context.Context, groups ...groupv1.Group) map[uuid.UUID]string {
+	migrate := func(ctx context.Context, groups ...groupv2.Group) map[uuid.UUID]string {
 		GinkgoHelper()
 		Expect(
-			gorp.WrapWriter[groupv1.Key, *groupv1.Group](
+			gorp.WrapWriter[groupv2.Key, *groupv2.Group](
 				db,
 			).Set(ctx, lo.ToSlicePtr(groups)...),
 		).
@@ -59,9 +59,9 @@ var _ = Describe("FolderNameRuleMigration", func() {
 			Namespace:  "group",
 			Migrations: []gorp.Migration{v1.FolderNameRuleMigration},
 		})).To(Succeed())
-		var stored []groupv1.Group
+		var stored []groupv2.Group
 		Expect(
-			gorp.BindValues(gorp.NewRetrieve[groupv1.Key, *groupv1.Group](), &stored).
+			gorp.BindValues(gorp.NewRetrieve[groupv2.Key, *groupv2.Group](), &stored).
 				Exec(ctx, db),
 		).To(Succeed())
 		names := make(map[uuid.UUID]string, len(stored))

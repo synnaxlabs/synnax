@@ -32,6 +32,7 @@ type Writer struct {
 	tx            gorp.Tx
 	table         *gorp.Table[Key, *Symbol]
 	named         group.NamedTable[Key, *Symbol]
+	handled       group.HandledTable[Key, *Symbol]
 	dispatcher    actions.Dispatcher[Key, Action]
 	removeOrphans func(context.Context, gorp.Tx, Symbol) error
 }
@@ -76,6 +77,9 @@ func (w Writer) Create(ctx context.Context, s *Symbol) error {
 		}
 		s.Project = p
 	}
+	if err := w.handled.Take(ctx, w.tx, s); err != nil {
+		return err
+	}
 	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
@@ -103,6 +107,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, s *Symbol) (*Symbol, error) {
 			next, err := Reduce(*s, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(s, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {

@@ -44,6 +44,8 @@ func (l *Line) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (p *Port) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&p.Handle, c.Next())
 	case "rack":
 		return patch.Value(&p.Rack, c.Next())
 	case "name":

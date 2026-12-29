@@ -13,7 +13,7 @@ package v0
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v5"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -22,6 +22,7 @@ import (
 // EncodeOrc writes the value to w in the Orc binary format.
 func (vv Video) EncodeOrc(w *orc.Writer) error {
 	w.Write(vv.Key[:])
+	w.String(vv.Handle)
 	w.String(vv.Name)
 	if vv.Channel != nil {
 		w.Bool(true)
@@ -54,6 +55,9 @@ func (vv Video) EncodeOrc(w *orc.Writer) error {
 func (vv *Video) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(vv.Key[:]); err != nil {
+		return err
+	}
+	if vv.Handle, err = r.String(); err != nil {
 		return err
 	}
 	if vv.Name, err = r.String(); err != nil {

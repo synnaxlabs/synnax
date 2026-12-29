@@ -65,6 +65,8 @@ func (rr *RawReadings) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (s *Scale) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&s.Handle, c.Next())
 	case "name":
 		return patch.Value(&s.Name, c.Next())
 	case "raw_unit":

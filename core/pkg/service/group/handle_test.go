@@ -54,6 +54,15 @@ func placeOfPump(p *pump) (group.Sibling, bool) {
 	return s, ok
 }
 
+// fromStand is a source that differs from the name of p.
+func fromStand(
+	_ context.Context,
+	_ gorp.Tx,
+	p *pump,
+) (group.HandleSource, error) {
+	return group.HandleSource{Text: "Stand " + p.Name, IfTaken: "Bench B"}, nil
+}
+
 var _ = Describe("HandledTable", func() {
 	var (
 		db    *gorp.DB
@@ -164,11 +173,83 @@ var _ = Describe("HandledTable", func() {
 			))
 		})
 
+		It("Should leave the handle empty for a fill that comes later", func(
+			ctx SpecContext,
+		) {
+			pumps.FillLater = true
+			Expect(create(ctx, named("1", "DAQ Read"))).To(BeEmpty())
+		})
+
+		It(
+			"Should make the handle from the source of the entry",
+			func(ctx SpecContext) {
+				pumps.SourceOf = fromStand
+				Expect(create(ctx, named("1", "DAQ Read"))).
+					To(Equal(handle.Handle("stand_daq_read")))
+				Expect(create(ctx, named("2", "DAQ Read"))).
+					To(Equal(handle.Handle("stand_daq_read_bench_b")))
+				Expect(create(ctx, named("3", "DAQ Read"))).
+					To(Equal(handle.Handle("stand_daq_read_bench_b_2")))
+			},
+		)
+
 		It("Should give an exempt entry no handle", func(ctx SpecContext) {
 			p := named("1", "DAQ Read")
 			p.Draft = true
 			Expect(create(ctx, p)).To(BeEmpty())
 		})
+	})
+
+	Describe("CheckChange", func() {
+		change := func(from, to handle.Handle, draft bool) error {
+			prev, next := named("1", "Pump"), named("1", "Pump")
+			prev.Handle, next.Handle, next.Draft = from, to, draft
+			return pumps.CheckChange(&prev, &next)
+		}
+
+		DescribeTable(
+			"Should allow",
+			func(from, to handle.Handle, draft bool) {
+				Expect(change(from, to, draft)).To(Succeed())
+			},
+			Entry("a new handle", handle.Handle("pump"), handle.Handle("valve"), false),
+			Entry(
+				"the same handle",
+				handle.Handle("pump"),
+				handle.Handle("pump"),
+				false,
+			),
+			Entry("an exempt entry", handle.Handle("pump"), handle.Handle(""), true),
+		)
+
+		DescribeTable("Should refuse", func(to handle.Handle, message string) {
+			Expect(change("pump", to, false)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("handle: "+message)),
+			))
+		},
+			Entry(
+				"an empty handle",
+				handle.Handle(""), "a handle can change, but it cannot be empty",
+			),
+			Entry("a reserved word", handle.Handle("com1"), "com1 is a reserved word"),
+		)
+	})
+
+	Describe("HandleSource", func() {
+		DescribeTable("Clashed", func(text, ifTaken string, expected handle.Handle) {
+			s := group.HandleSource{Text: text, IfTaken: ifTaken}
+			Expect(s.Clashed(resource.TypeSchematic)).To(Equal(expected))
+		},
+			Entry(
+				"Should put the second text after the first",
+				"cDAQ1", "Stand B PC", handle.Handle("cdaq1_stand_b_pc"),
+			),
+			Entry(
+				"Should use the type for text with no letter or digit",
+				"-", "Stand B", handle.Handle("schematic_stand_b"),
+			),
+		)
 	})
 
 	Describe("Fill", func() {
@@ -206,6 +287,29 @@ var _ = Describe("HandledTable", func() {
 			)).To(Equal(map[string]handle.Handle{
 				"1": "daq_read", "2": "daq_read_2", "3": "plc",
 			}))
+		})
+
+		It("Should number equal handles in the order of the table", func(
+			ctx SpecContext,
+		) {
+			pumps.OrderOf = func(p *pump) string {
+				return map[string]string{"1": "b", "2": "a", "3": "a"}[p.Key]
+			}
+			Expect(fill(
+				ctx,
+				nil,
+				named("1", "Pump"), named("2", "Pump"), named("3", "Pump"),
+			)).To(Equal(map[string]handle.Handle{
+				"2": "pump", "3": "pump_2", "1": "pump_3",
+			}))
+		})
+
+		It("Should make a handle from the source of the entry", func(ctx SpecContext) {
+			pumps.SourceOf = fromStand
+			Expect(fill(ctx, nil, named("1", "Pump"), named("2", "Pump"))).
+				To(Equal(map[string]handle.Handle{
+					"1": "stand_pump", "2": "stand_pump_bench_b",
+				}))
 		})
 
 		It("Should let a built-in choose first, and then a global entry", func(
