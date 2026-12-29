@@ -413,10 +413,11 @@ func WithSubject(ctx context.Context, subject resource.ID) context.Context {
 	return context.WithValue(ctx, subjectKey{}, subject)
 }
 
-// checkSubject returns an error that wraps refusal when ctx is for another subject.
+// checkSubject returns refusal when ctx is for another subject. It adds no reason: that
+// would tell the other end of the connection that a guessed password is right.
 func checkSubject(ctx context.Context, subject resource.ID, refusal error) error {
 	if only, ok := ctx.Value(subjectKey{}).(resource.ID); ok && only != subject {
-		return errors.Wrap(refusal, "this connection is for another user")
+		return refusal
 	}
 	return nil
 }
@@ -665,8 +666,8 @@ func (s *Service) touch(
 	})
 }
 
-// Writer ends and opens sessions in one transaction. It makes no identity check: the
-// caller authorizes the change.
+// Writer ends and opens sessions in one transaction. The caller authorizes the change:
+// Writer checks only that [Writer.Open] gets the subject of [WithSubject].
 type Writer struct {
 	svc *Service
 	tx  gorp.Tx

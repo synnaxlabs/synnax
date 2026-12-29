@@ -464,12 +464,12 @@ var _ = Describe("Service", func() {
 			session, token, err := svc.LogIn(
 				auth.WithSubject(ctx, subject()), proof(username, "secret"), nil,
 			)
-			Expect(err).To(SatisfyAll(
-				MatchError(auth.ErrInvalidCredentials),
-				MatchError(ContainSubstring("this connection is for another user")),
-			))
+			Expect(err).To(MatchError(auth.ErrInvalidCredentials))
 			Expect(session).To(BeZero())
 			Expect(token).To(BeEmpty())
+			By("Saying the same as to a wrong password")
+			Expect(svc.LogIn(ctx, proof(username, "wrong"), nil)).Error().
+				To(MatchError(err.Error()))
 			Expect(svc.NewRetrieve().Where(auth.MatchSubjects(alice)).
 				Exists(ctx, db)).To(BeFalse())
 		})
@@ -489,7 +489,7 @@ var _ = Describe("Service", func() {
 				Expect(svc.Authenticate(auth.WithSubject(ctx, subject()), token)).
 					Error().To(SatisfyAll(
 					MatchError(auth.ErrInvalidToken),
-					MatchError(ContainSubstring("this connection is for another user")),
+					MatchError(auth.ErrInvalidToken.Error()),
 				))
 				Expect(svc.Authenticate(ctx, token)).To(Equal(session))
 			})

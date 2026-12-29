@@ -22,10 +22,10 @@ import (
 	"go.uber.org/zap"
 )
 
-// serveConnections serves the connections of Connections on the Branches that a
-// connection of a Listener can reach after its handshake. The multiplexer waits for
-// each connection that has sent no request yet, and only Close of Connections ends one,
-// so the run does not wait for the multiplexer. closeConnections does.
+// serveConnections serves the connections of Connections on the Branches that set
+// ServesConnections. The multiplexer waits for each connection that has sent no request
+// yet, and only Close of Connections ends one, so the run does not wait for the
+// multiplexer. closeConnections does.
 func (s *Server) serveConnections(sCtx signal.Context) {
 	lis := &drainedListener{
 		Listener: s.Connections,

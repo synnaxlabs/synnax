@@ -704,6 +704,7 @@ type identityCaller struct {
 
 // logIn returns the token of a login with key.
 func (c identityCaller) logIn(ctx context.Context, key string) (string, error) {
+	GinkgoHelper()
 	client := MustSucceed(fhttp.NewClient(fhttp.ClientConfig{
 		Transport: c.t, URL: c.url,
 		Errors: errors.NewCodec(auth.ErrorProvider(), freighter.ErrorProvider()),
