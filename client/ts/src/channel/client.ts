@@ -169,10 +169,11 @@ export class Channel {
     description = "",
     project: projectKey,
     origin,
-  }: Omit<z.input<typeof payloadZ>, "uses"> & {
+  }: Omit<z.input<typeof payloadZ>, "uses" | "origin"> & {
     frameClient?: framer.Client;
     channelClient?: Client;
     uses?: Use[];
+    origin?: Origin;
   }) {
     this.key = zod.parse(keyZ, key, { label: "channel key" });
     this.name = name;
