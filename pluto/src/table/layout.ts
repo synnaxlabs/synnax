@@ -9,7 +9,7 @@
 
 import { grid, type xy } from "@synnaxlabs/x";
 
-import { readRows } from "@/table/readRows";
+import { readRows, type RowsReader } from "@/table/readRows";
 
 /** The key, size, and cell keys of a row: what the grid lays out. */
 export interface RowLayout {
@@ -19,7 +19,7 @@ export interface RowLayout {
 }
 
 /** @returns the layout of each row, without the cell configs. */
-export const layoutOf = readRows(({ key, size, cells }): RowLayout => ({
+export const layoutOf: RowsReader<RowLayout> = readRows(({ key, size, cells }) => ({
   key,
   size,
   cells: cells.map((c) => c.key),

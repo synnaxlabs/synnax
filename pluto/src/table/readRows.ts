@@ -9,13 +9,16 @@
 
 import type { table } from "@synnaxlabs/client";
 
+/** Reads each row of a table. */
+export type RowsReader<T> = (t: Pick<table.Table, "rows">) => T[];
+
 /**
  * @returns a function that reads each row of a table. A row that did not change gives
  * the same result again, so a comparison of two results skips its cells.
  */
 export const readRows = <T extends object>(
   read: (row: table.Row) => T,
-): ((t: Pick<table.Table, "rows">) => T[]) => {
+): RowsReader<T> => {
   // A row never changes in place, so its identity stands for its content.
   const known = new WeakMap<table.Row, T>();
   return ({ rows }) =>
