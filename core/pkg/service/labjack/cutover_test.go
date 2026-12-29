@@ -290,6 +290,7 @@ var _ = Describe("Cutover", func() {
 					"identifier": "stand",
 					"AI": map[string]any{"channels": map[string]any{
 						"AIN0": float[0], "AIN1": gone[0], "AIN2": bit[0],
+						"AIN4": float[1],
 					}},
 					"DI": map[string]any{"channels": map[string]any{
 						"DIO1": bit[0], "DIO9": bit[1], "DIO10": float[3],
@@ -418,25 +419,28 @@ var _ = Describe("Cutover", func() {
 				To(Equal([]channel.Key{float[3]}))
 		})
 
-		It("Should give an input of a config of 0.60 its channel", func(
+		It("Should fill a config of 0.60 and keep the channel that it names", func(
 			ctx SpecContext,
 		) {
+			input := func(entry, port string, ch channel.Key) labjackv2.ReadChannel {
+				return labjackv2.ReadChannel{Variant: labjackv2.AnalogReadChannel{
+					BaseReadChannel: labjackv2.BaseReadChannel{
+						Key: entry, Port: port, Channel: ch,
+					},
+					Range:   10,
+					NegChan: 199,
+					Scale:   taskv2.Scale{Variant: taskv2.NoneScale{}},
+				}}
+			}
 			key := uuid.New()
 			inTx(ctx, func(tx gorp.Tx) error {
 				return gorp.NewCreate[uuid.UUID, *labjackv2.ReadConfig]().
 					Entry(&labjackv2.ReadConfig{
 						Key:    key,
 						Device: serial,
-						Channels: []labjackv2.ReadChannel{{
-							Variant: labjackv2.AnalogReadChannel{
-								BaseReadChannel: labjackv2.BaseReadChannel{
-									Key: "a", Port: "AIN0",
-								},
-								Range:   10,
-								NegChan: 199,
-								Scale:   taskv2.Scale{Variant: taskv2.NoneScale{}},
-							},
-						}},
+						Channels: []labjackv2.ReadChannel{
+							input("a", "AIN0", 0), input("b", "AIN4", float[3]),
+						},
 					}).
 					Exec(ctx, tx)
 			})
@@ -447,12 +451,16 @@ var _ = Describe("Cutover", func() {
 					Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](key)),
 				&c,
 			).Exec(ctx, node.DB)).To(Succeed())
-			Expect(c.Channels).To(HaveLen(1))
-			in, ok := c.Channels[0].Variant.(labjack.AnalogReadChannel)
-			Expect(ok).To(BeTrue())
-			Expect(in.Port).To(Equal("AIN0"))
-			Expect(in.NegChan).To(BeNil())
-			Expect(in.Channel).To(Equal(float[0]))
+			moved := func(port string, ch channel.Key) OmegaMatcher {
+				return HaveField("Variant", SatisfyAll(
+					HaveField("Port", port),
+					HaveField("Channel", ch),
+					HaveField("NegChan", BeNil()),
+				))
+			}
+			Expect(c.Channels).To(HaveExactElements(
+				moved("AIN0", float[0]), moved("AIN4", float[3]),
+			))
 		})
 
 		It("Should give a disabled input the channel of an enabled one", func(
