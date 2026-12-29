@@ -23,14 +23,17 @@ import { Task } from "@/platform/task";
 
 const WHOLE_CORE: link.copy.Source[] = [{ every: 1, excluded: false }];
 
-const getCopyInitialValues: Task.GetInitialValues<CopySchemas> = ({
+const getCopyInitialValues: Task.GetInitialValues<CopySchemas> = async ({
+  client,
   deviceKey,
   config,
-}) => ({
-  name: "Copy to another Core",
-  type: COPY_TYPE,
-  config: COPY_SCHEMAS.config.parse(config ?? { link: deviceKey, sources: WHOLE_CORE }),
-});
+}) => {
+  const parsed = COPY_SCHEMAS.config.parse(
+    config ?? { link: deviceKey, sources: WHOLE_CORE },
+  );
+  const { name } = await client.links.retrieve({ key: parsed.link });
+  return { name: `Copy to ${name}`, type: COPY_TYPE, config: parsed };
+};
 
 const useCreateOnLink = Task.createUseCreate({
   getInitialValues: getCopyInitialValues,

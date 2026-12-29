@@ -120,6 +120,37 @@ describe("Copy form", () => {
     return rendered;
   };
 
+  const report = async (
+    taskKey: task.Key,
+    sent: TimeStamp,
+    start: TimeStamp = TimeStamp.ZERO,
+    projects: link.copy.ProjectPair[] = [],
+  ): Promise<void> => {
+    const { clusterKey } = client.connection.status.details;
+    await client.statuses.set(
+      status.create<typeof link.copy.detailsZ>({
+        key: `${CoreLink.Task.PROGRESS_KEY_PREFIX}${clusterKey}`,
+        variant: "success",
+        name: target.name,
+        message: "Copying",
+        description: "The other Core has a copy of 3 channels.",
+        details: {
+          task: taskKey,
+          link: target.key,
+          start,
+          positions: [
+            { sent: start, channels: [1] },
+            { sent, channels: [2, 3] },
+          ],
+          projects,
+          fills: [],
+          deleted: [],
+          deletes: [],
+        },
+      }),
+    );
+  };
+
   it("should show the Core that gets the copy, what to copy, and the start", async () => {
     const { key } = await createTask([{ every: 1, excluded: false }]);
     await renderCopy(key);
@@ -214,6 +245,26 @@ describe("Copy form", () => {
       ]);
     });
 
+    it("should leave out the channels of every taken path at once", async () => {
+      const plan = answerPlan(({ sources }) => ({
+        taken: sources.some(({ excluded }) => excluded)
+          ? []
+          : [
+              { path: "a.b", channels: [1], reason: "Taken" },
+              { path: "a.c", channels: [2, 3], reason: "Taken" },
+            ],
+      }));
+      const { key } = await createTask(WHOLE);
+      await renderCopy(key);
+      await screen.findByText("2 paths are taken there");
+      fireEvent.click(screen.getByRole("button", { name: "Do not copy any" }));
+      await waitFor(() => expect(screen.queryByText(/taken there/)).toBeNull());
+      const excluded = plan.mock.lastCall?.[0].sources.filter((s) => s.excluded);
+      expect(excluded?.map(({ item }) => item)).toEqual(
+        [1, 2, 3].map((channel) => ({ type: "channel", channel })),
+      );
+    });
+
     it("should say that the choice holds no channel yet", async () => {
       const { key } = await createTask(WHOLE);
       await renderCopy(key);
@@ -252,39 +303,52 @@ describe("Copy form", () => {
       await renderCopy(key);
       await screen.findByText(/the other Core refused/);
     });
+
+    it("should check again when the check failed", async () => {
+      let isBack = false;
+      answerPlan(() => {
+        if (!isBack) throw new Error("the other Core refused");
+        return { taken: [{ path: "a.b", channels: [1], reason: "Taken" }] };
+      });
+      const { key } = await createTask(WHOLE);
+      await renderCopy(key);
+      await screen.findByText(/the other Core refused/);
+      isBack = true;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await screen.findByText("a.b");
+      expect(screen.queryByText(/the other Core refused/)).toBeNull();
+    });
+
+    it("should say why it cannot list the projects there", async () => {
+      vi.spyOn(client.links, "open").mockRejectedValue(new Error("no projects there"));
+      answerPlan(() => ({ projects: [{ name: "Global" }] }));
+      const { key } = await createTask(WHOLE);
+      await renderCopy(key);
+      await screen.findByText(/no projects there/);
+    });
+
+    it("should no longer call a project new once a start made it", async () => {
+      const here = await client.projects.create({ name: uniqueName("Engine tests") });
+      const there = await client.projects.create({ name: here.name });
+      let isMade = false;
+      answerPlan(() => ({
+        projects: [
+          { project: here.key, name: here.name, there: isMade ? there.key : undefined },
+        ],
+      }));
+      const { key } = await createTask(WHOLE);
+      await renderCopy(key);
+      await screen.findByText(`${here.name} (new)`);
+      isMade = true;
+      await report(key, TimeStamp.now(), TimeStamp.ZERO, [
+        { project: here.key, there: there.key },
+      ]);
+      await waitFor(() => expect(screen.queryByText(`${here.name} (new)`)).toBeNull());
+      screen.getByText(here.name);
+    });
   });
 
   describe("progress", () => {
-    const report = async (
-      taskKey: task.Key,
-      sent: TimeStamp,
-      start: TimeStamp = TimeStamp.ZERO,
-    ): Promise<void> => {
-      const { clusterKey } = client.connection.status.details;
-      await client.statuses.set(
-        status.create<typeof link.copy.detailsZ>({
-          key: `${CoreLink.Task.PROGRESS_KEY_PREFIX}${clusterKey}`,
-          variant: "success",
-          name: target.name,
-          message: "Copying",
-          description: "The other Core has a copy of 3 channels.",
-          details: {
-            task: taskKey,
-            link: target.key,
-            start,
-            positions: [
-              { sent: start, channels: [1] },
-              { sent, channels: [2, 3] },
-            ],
-            projects: [],
-            fills: [],
-            deleted: [],
-            deletes: [],
-          },
-        }),
-      );
-    };
-
     it("should show how far the copy is", async () => {
       const { key } = await createTask([{ every: 1, excluded: false }]);
       await report(key, TimeStamp.now().sub(TimeSpan.minutes(5)));
@@ -294,6 +358,17 @@ describe("Copy form", () => {
       ).toBeTruthy();
       await waitFor(() =>
         expect(screen.getByText(/Newest value copied/).textContent).toMatch(/5 ?m/),
+      );
+    });
+
+    it("should show the progress before the settings", async () => {
+      const { key } = await createTask([{ every: 1, excluded: false }]);
+      await report(key, TimeStamp.now());
+      await renderCopy(key);
+      const progress = await screen.findByText("Progress");
+      const data = screen.getByText("Data");
+      expect(progress.compareDocumentPosition(data)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
       );
     });
 

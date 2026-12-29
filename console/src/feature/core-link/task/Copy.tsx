@@ -9,7 +9,7 @@
 
 import "@/feature/core-link/task/Copy.css";
 
-import { link, type Synnax } from "@synnaxlabs/client";
+import { link, type status, type Synnax } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useNow } from "@synnaxlabs/lyra/hooks";
@@ -79,11 +79,14 @@ const FromField = (): ReactElement => (
 
 const { useResult: useProgressResult } = PStatus.createRetrieve(link.copy.detailsZ);
 
+const NO_PAIRS: link.copy.ProjectPair[] = [];
+
 interface ProgressProps {
   /** The link to the Core that gets the copy, with its status. */
   link: link.Link;
   /** The cluster key of that Core. */
   there: string;
+  progress: status.Status<typeof link.copy.detailsZ>;
 }
 
 // The Core saves the progress now and then, so a copy that keeps up looks this old.
@@ -114,27 +117,30 @@ const Newest = ({ children: newest }: NewestProps): ReactElement => {
 };
 
 /** Names another task that already copies to the Core. */
-const OtherCopy = ({ link: target, there }: ProgressProps): ReactElement | null => {
-  const key = PForm.useFieldValue(path.key);
-  const { data } = useProgressResult({ key: `${PROGRESS_KEY_PREFIX}${there}` });
-  if (data == null || data.details.task === key) return null;
-  const { task, link: through } = data.details;
+const OtherCopy = ({
+  link: target,
+  progress,
+}: Pick<ProgressProps, "link" | "progress">): ReactElement | null => {
+  const { task, link: through } = progress.details;
+  if (task === PForm.useFieldValue(path.key)) return null;
   return <Holder taskKey={task} through={through} there={target.name} />;
 };
 
-const Progress = ({ link: target, there }: ProgressProps): ReactElement | null => {
-  const key = PForm.useFieldValue(path.key);
-  const { data } = useProgressResult({ key: `${PROGRESS_KEY_PREFIX}${there}` });
+const Progress = ({
+  link: target,
+  there,
+  progress,
+}: ProgressProps): ReactElement | null => {
+  const { task, positions, start } = progress.details;
   // Another task can have copied to that Core before this one.
-  if (data == null || data.details.task !== key) return null;
-  const { positions, start } = data.details;
+  if (task !== PForm.useFieldValue(path.key)) return null;
   const newest = positions.reduce(
     (max, { sent }) => TimeStamp.max(max, sent),
     TimeStamp.ZERO,
   );
   return (
     <PForm.Section title="Progress">
-      <Status.Summary status={data} center={false} />
+      <Status.Summary status={progress} center={false} />
       {newest.after(start) && <Newest>{newest}</Newest>}
       <Flex.Box x>
         <OpenButton link={target} clusterKey={there} />
@@ -147,12 +153,19 @@ const Form: FC = () => {
   const { data } = Link.useResult({ key: PForm.useFieldValue(path.config.link) });
   // The link keeps the key of the other Core while it is down, so the progress stays.
   const there = data?.status?.details.cluster;
-  const target = data != null && there != null ? { link: data, there } : null;
+  const { data: progress } = useProgressResult(
+    there == null ? null : { key: `${PROGRESS_KEY_PREFIX}${there}` },
+  );
+  const copy =
+    data == null || there == null || progress == null
+      ? null
+      : { link: data, there, progress };
   return (
     <div className={CSS.B(B)}>
       <Sources.Field path={path.config.sources} />
       <PForm.Sections className={CSS.BE(B, "details")}>
-        {target != null && <OtherCopy {...target} />}
+        {copy != null && <OtherCopy link={copy.link} progress={copy.progress} />}
+        {copy != null && <Progress {...copy} />}
         <PForm.Section title="Data">
           <FromField />
           <PForm.CheckboxField
@@ -162,8 +175,7 @@ const Form: FC = () => {
             helpText="Keep samples there that are deleted here"
           />
         </PForm.Section>
-        <Placement />
-        {target != null && <Progress {...target} />}
+        <Placement paired={progress?.details.projects ?? NO_PAIRS} />
       </PForm.Sections>
     </div>
   );

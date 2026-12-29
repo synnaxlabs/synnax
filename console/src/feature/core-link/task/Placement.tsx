@@ -26,20 +26,24 @@ import type { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<CopySchemas>>();
 
-interface OpeningQuery {
+type OpeningQuery = {
   link: link.Key;
   /** Says which opening of the form asks, so that each one gets a new answer. */
   opening: string;
-}
+};
 
-type PlanQuery = OpeningQuery & Pick<link.copy.Config, "sources" | "projects">;
+type PlanQuery = OpeningQuery &
+  Pick<link.copy.Config, "sources" | "projects"> & {
+    /** The projects that the last start found or made there. They change the answer. */
+    paired: link.copy.ProjectPair[];
+  };
 
 const { useResult: usePlan, useRefresh: useRefreshPlan } = Flux.createRetrieve<
   PlanQuery,
   link.copy.Plan
 >({
   name: "plan of the copy",
-  retrieve: async ({ client, query: { opening: _, ...config } }) =>
+  retrieve: async ({ client, query: { opening: _, paired: __, ...config } }) =>
     await client.links.copies.plan(COPY_SCHEMAS.config.parse(config)),
 });
 
@@ -112,12 +116,10 @@ const ProjectSelect = ({
 
 interface TakenPathsProps {
   taken: link.copy.TakenPath[];
-  /** Asks the other Core again, after a person moved something there. */
-  onCheck: () => void;
   preview: boolean;
 }
 
-const TakenPaths = ({ taken, onCheck, preview }: TakenPathsProps): ReactElement => {
+const TakenPaths = ({ taken, preview }: TakenPathsProps): ReactElement => {
   const { get, set } = Form.useContext();
   const exclude = (paths: link.copy.TakenPath[]): void => {
     const { value } = get<link.copy.Source[]>(path.config.sources);
@@ -138,16 +140,11 @@ const TakenPaths = ({ taken, onCheck, preview }: TakenPathsProps): ReactElement 
             ? "1 path is taken there"
             : `${taken.length.toLocaleString()} paths are taken there`}
         </Text.Text>
-        <Flex.Box x empty>
-          <Button.Button variant="text" size="small" onClick={onCheck}>
-            Check again
+        {!preview && taken.length > 1 && (
+          <Button.Button variant="text" size="small" onClick={() => exclude(taken)}>
+            Do not copy any
           </Button.Button>
-          {!preview && taken.length > 1 && (
-            <Button.Button variant="text" size="small" onClick={() => exclude(taken)}>
-              Do not copy any
-            </Button.Button>
-          )}
-        </Flex.Box>
+        )}
       </Flex.Box>
       <Text.Text level="small" color={9}>
         The copy starts without these channels.
@@ -183,6 +180,7 @@ const TakenPaths = ({ taken, onCheck, preview }: TakenPathsProps): ReactElement 
 
 interface PlannedProps {
   target: link.Link;
+  paired: link.copy.ProjectPair[];
   value: link.copy.ProjectPair[];
   onChange: (value: link.copy.ProjectPair[]) => void;
   preview: boolean;
@@ -191,13 +189,20 @@ interface PlannedProps {
 /** The plan of the copy, which the Core makes again after each change. */
 const Planned = ({
   target,
+  paired,
   value,
   onChange,
   preview,
 }: PlannedProps): ReactElement | null => {
   const sources = Form.useFieldValue(path.config.sources);
   const [opening] = useState(() => id.create());
-  const query: PlanQuery = { link: target.key, sources, projects: value, opening };
+  const query: PlanQuery = {
+    link: target.key,
+    sources,
+    projects: value,
+    opening,
+    paired,
+  };
   const { data, variant, status } = usePlan(query);
   const refresh = useRefreshPlan();
   const refreshThere = useRefreshProjectsThere();
@@ -206,10 +211,32 @@ const Planned = ({
   if (data != null && data !== last) setLast(data);
   const plan = data ?? last;
   const thereQuery: OpeningQuery = { link: target.key, opening };
-  const { data: there = [] } = useProjectsThere(thereQuery);
+  const {
+    data: there = [],
+    variant: thereVariant,
+    status: thereStatus,
+  } = useProjectsThere(thereQuery);
   const keys = (plan?.projects ?? []).flatMap(({ project }) => project ?? []);
   const { data: here = [] } = Project.useResultMultiple({ keys });
-  if (variant === "error") return <Status.Summary status={status} center={false} />;
+  const checkAgain = (
+    <Button.Button
+      variant="text"
+      size="small"
+      onClick={() => {
+        refresh(query);
+        refreshThere(thereQuery);
+      }}
+    >
+      Check again
+    </Button.Button>
+  );
+  if (variant === "error")
+    return (
+      <Flex.Box y gap="small" align="start">
+        <Status.Summary status={status} center={false} />
+        {checkAgain}
+      </Flex.Box>
+    );
   if (plan == null)
     return (
       <Text.Text color={9}>
@@ -240,25 +267,25 @@ const Planned = ({
           preview={preview}
         />
       ))}
-      {plan.taken.length > 0 && (
-        <TakenPaths
-          taken={plan.taken}
-          onCheck={() => {
-            refresh(query);
-            refreshThere(thereQuery);
-          }}
-          preview={preview}
-        />
+      {thereVariant === "error" && (
+        <Status.Summary status={thereStatus} center={false} />
       )}
+      {plan.taken.length > 0 && <TakenPaths taken={plan.taken} preview={preview} />}
+      <Flex.Box x>{checkAgain}</Flex.Box>
     </>
   );
 };
+
+interface PlacementProps {
+  /** The projects that the last start found or made on the other Core. */
+  paired: link.copy.ProjectPair[];
+}
 
 /**
  * Says before the start where the channels land on the other Core: the project for each
  * project of this one, and the paths there that are taken.
  */
-export const Placement = (): ReactElement | null => {
+export const Placement = ({ paired }: PlacementProps): ReactElement | null => {
   const { data: target } = Link.useResult({
     key: Form.useFieldValue(path.config.link),
   });
@@ -275,6 +302,7 @@ export const Placement = (): ReactElement | null => {
             <Planned
               key={target.key}
               target={target}
+              paired={paired}
               value={value}
               onChange={onChange}
               preview={preview}

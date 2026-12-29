@@ -43,12 +43,13 @@ describe("CoreLink.Task create", () => {
   });
 
   it("should copy the whole Core to the given one", async () => {
-    const { key } = await createLink(uniqueName("Central"));
-    const { config } = await createWithHook(
+    const { key, name: there } = await createLink(uniqueName("Central"));
+    const { name, config } = await createWithHook(
       CoreLink.Task.useCreateCopy,
       CoreLink.Task.COPY_SCHEMAS,
       { deviceKey: key },
     );
+    expect(name).toEqual(`Copy to ${there}`);
     expect(config).toMatchObject({
       link: key,
       sources: [{ every: 1, excluded: false }],
