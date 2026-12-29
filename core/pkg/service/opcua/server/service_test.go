@@ -338,7 +338,9 @@ var _ = Describe("Service", func() {
 			s := create(ctx)
 			other := rack.Rack{Name: "Other"}
 			Expect(e.racks.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-			MustSucceed(e.svc.NewWriter(tx).Apply(ctx, s.Key, set("rack", other.Key)))
+			Expect(
+				e.svc.NewWriter(tx).Apply(ctx, s.Key, set("rack", other.Key)),
+			).To(Succeed())
 			Expect(retrieveStatus(ctx, s.Key).Details.Rack).To(Equal(other.Key))
 		})
 	})

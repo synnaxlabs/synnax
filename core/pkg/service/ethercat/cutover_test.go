@@ -735,21 +735,6 @@ var _ = Describe("Cutover", func() {
 	})
 
 	Describe("Configuration", func() {
-		entry := func(pdo, index int) map[string]any {
-			return map[string]any{
-				"name":       "Value",
-				"pdo_index":  pdo,
-				"index":      index,
-				"sub_index":  1,
-				"bit_length": 16,
-				"data_type":  "int16",
-			}
-		}
-		pdos := map[string]any{
-			"inputs":  []any{entry(0x1A00, 0x6000)},
-			"outputs": []any{entry(0x1600, 0x7000)},
-		}
-
 		It("Should move the op modes and the op mode choice", func(ctx SpecContext) {
 			d := create(ctx, "ethercat", map[string]any{
 				"network": "eth0",
