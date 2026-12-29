@@ -92,6 +92,9 @@ type CoreConfig struct {
 	noDriver             *bool
 	updateBackupDisabled *bool
 	readsChecked         *bool
+	// secretsKeyResetAllowed lets the start clear the secrets that a lost key
+	// encrypted.
+	secretsKeyResetAllowed bool
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL]
@@ -257,7 +260,9 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.secretsKey != secret.EncryptionKey{},
 		),
 		secretsKeyFile: override.String(c.secretsKeyFile, other.secretsKeyFile),
-		secretsDir:     override.String(c.secretsDir, other.secretsDir),
+		secretsKeyResetAllowed: c.secretsKeyResetAllowed ||
+			other.secretsKeyResetAllowed,
+		secretsDir: override.String(c.secretsDir, other.secretsDir),
 		slowConsumerTimeout: override.Numeric(
 			c.slowConsumerTimeout,
 			other.slowConsumerTimeout,
@@ -708,9 +713,17 @@ func (b *boot) openService(ctx context.Context) (err error) {
 			Loopback: new(b.cfg.listeners.Loopback()),
 		},
 		SecretsKey:             b.secretsKey,
+		SecretsKeyResetAllowed: b.cfg.secretsKeyResetAllowed,
 		SecretsDir:             b.cfg.secretsDir,
 		EmbeddedDriverDisabled: !b.cfg.driverEnabled() || !driver.Bundled(),
 	})
+	if errors.Is(err, secret.ErrKeyMismatch) {
+		err = errors.Wrapf(
+			err,
+			"if the secrets key is lost, start the Core with --%s",
+			FlagResetSecretsKey,
+		)
+	}
 	if err != nil {
 		return err
 	}

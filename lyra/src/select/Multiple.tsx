@@ -23,7 +23,10 @@ export interface MultipleProps<
   E extends record.Keyed<K> | undefined,
 >
   extends
-    Omit<MultipleFrameProps<K, E>, "multiple" | "children" | "selectedFirst">,
+    Omit<
+      MultipleFrameProps<K, E>,
+      "multiple" | "children" | "selectedFirst" | "searchText"
+    >,
     Pick<
       BodyProps<K>,
       "emptyContent" | "status" | "onSearch" | "actions" | "footer" | "fixedItems"
@@ -84,6 +87,7 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
   closeDialogOnSelect,
   autoSelectOnNone,
   initialHover,
+  searchVariant,
   keysActive,
   cursor,
   moveX,
@@ -109,6 +113,7 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
         closeDialogOnSelect={closeDialogOnSelect}
         autoSelectOnNone={autoSelectOnNone}
         initialHover={initialHover}
+        searchVariant={searchVariant}
         keysActive={keysActive}
         cursor={cursor}
         moveX={moveX}
