@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/storage"
-	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
@@ -163,11 +162,11 @@ var _ = Describe("Task", func() {
 		Expect(kept).To(HaveExactElements(MatchFields(IgnoreExtras, Fields{
 			"Key":     Equal(at(key, start)),
 			"Name":    Equal("Core A"),
-			"Version": Equal(version.Get()),
+			"Version": Equal(release),
 			"Size":    BeNumerically(">", 0),
 		})))
 		archive := DeferClose(MustSucceed(b.LinkBackup.Open(kept[0].Key)))
-		Expect(storage.CheckBackup(archive)).To(Equal(version.Get()))
+		Expect(storage.CheckBackup(archive)).To(Equal(release))
 		Expect(statusOf(ctx)).To(haveStatus(
 			status.VariantSuccess, "Backed up Core A", "", &kept[0].Time,
 		))
@@ -250,7 +249,7 @@ var _ = Describe("Task", func() {
 				stop := begin(ctx, true)
 				settle()
 				stop()
-				a.cut(ctx)
+				a.cut()
 				last := list()[0].Time
 				clock.Advance(interval)
 				begin(ctx, false)

@@ -89,8 +89,7 @@ type backupRun struct {
 	// since is when the run began, or made its last backup.
 	since telem.TimeStamp
 	// pruneErr is why the prune after the last backup failed, if it did. The status
-	// says
-	// so until the next one.
+	// says so until the next one.
 	pruneErr error
 }
 

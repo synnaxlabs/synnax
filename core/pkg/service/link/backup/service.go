@@ -93,6 +93,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*TaskConfig).SetKey,
 			PatchEntry:      (*TaskConfig).Patch,
 			HashEntry:       (*TaskConfig).HashContent,
+			ValidateEntry:   (*TaskConfig).Validate,
 		},
 	); !ok(err, s.Task) {
 		return nil, err

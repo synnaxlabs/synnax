@@ -64,6 +64,9 @@ func TestBackup(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
+// release is the version in the data of Core A. A Core in memory records none itself.
+const release = "0.63.0"
+
 // reserve is the free space at which the storage of a Core stops saving.
 const reserve = telem.Gigabyte
 
@@ -146,9 +149,11 @@ func (c openCore) connected(ctx context.Context, key link.Key) (bool, error) {
 type coreA struct {
 	openCore
 	server *httptest.Server
-	// toB is the link to the Core that runs the tasks, which logs in as user.
-	toB  link.Key
+	// user is the user that the Core that runs the tasks logs in as.
 	user user.User
+	// up ends when cut ends every connection to this Core for good.
+	up  context.Context
+	cut context.CancelFunc
 	// answer answers a request for a backup.
 	answer atomic.Pointer[http.HandlerFunc]
 	// open counts the sessions with no scope that nobody closed.
@@ -161,8 +166,9 @@ func openCoreA(ctx SpecContext) *coreA {
 	GinkgoHelper()
 	a := &coreA{openCore: open(ctx, "Core A")}
 	a.user = createUser(ctx, a.openCore, "Backup of Core B")
+	Expect(xfs.WriteFile(a.fs, "VERSION", []byte(release))).To(Succeed())
 	a.sendArchive()
-	a.toB = a.link(ctx, "Core B", link.AnswerRoute{User: a.user.Key})
+	a.up, a.cut = context.WithCancel(GinkgoT().Context())
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/connectivity/check", a.check)
 	mux.HandleFunc("POST /api/v1/auth/session/create", a.logIn)
@@ -222,7 +228,14 @@ func (a *coreA) logOut(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *coreA) connect(w http.ResponseWriter, r *http.Request) {
-	if err := a.Link.Accept(w, r, a.user.Key); err != nil {
+	if a.up.Err() != nil {
+		http.Error(w, "stopped", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, end := context.WithCancel(r.Context())
+	defer end()
+	defer context.AfterFunc(a.up, end)()
+	if err := a.Link.Accept(w, r.WithContext(ctx), a.user.Key); err != nil {
 		refuse(w, err)
 	}
 }
@@ -247,14 +260,6 @@ func (a *coreA) sendArchive() {
 		defer GinkgoRecover()
 		Expect(a.Core.WriteBackup(r.Context(), w)).To(Succeed())
 	})
-}
-
-// cut ends the link of a to the other Core for good.
-func (a *coreA) cut(ctx context.Context) {
-	GinkgoHelper()
-	Expect(a.db.WithTx(ctx, func(tx gorp.Tx) error {
-		return a.Link.NewWriter(tx).Delete(ctx, a.toB)
-	})).To(Succeed())
 }
 
 // refuseWith makes a refuse with err.
@@ -304,13 +309,13 @@ func (c openCore) files(key link.Key) []string {
 	return names
 }
 
-// newArchive returns a small whole backup of a Core on release 0.63.0.
+// newArchive returns a small whole backup of a Core on release.
 func newArchive() []byte {
 	GinkgoHelper()
 	var buf bytes.Buffer
 	w := tar.NewWriter(&buf)
 	for _, f := range []struct{ name, body string }{
-		{name: "kv/000001.sst", body: "records"}, {name: "VERSION", body: "0.63.0"},
+		{name: "kv/000001.sst", body: "records"}, {name: "VERSION", body: release},
 	} {
 		Expect(w.WriteHeader(&tar.Header{
 			Name: f.name, Mode: 0o600, Size: int64(len(f.body)),
