@@ -2859,8 +2859,7 @@ var _ = Describe("Read task", func() {
 						"topics.0.records.1.messages.0.bindings.0.channel: "+
 							`field v of message Reading (topic "t": record key "a") `+
 							`and field v of message Reading (topic "t": record key `+
-							`"b") both use channel %s. Give each its own channel, `+
-							"then deploy the task.",
+							`"b") both use channel %s. Give each its own channel`,
 						data.Name,
 					))),
 				))

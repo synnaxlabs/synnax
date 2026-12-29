@@ -424,9 +424,9 @@ func (c Checker) claim(key channel.Key, writer string, path []string) error {
 	if other == writer {
 		shared = writer + " uses " + target + " twice"
 	}
-	return validate.PathedError(validate.Errorf(
-		"%s. Give each its own channel, then deploy the task.", shared,
-	), path...)
+	return validate.PathedError(
+		validate.Errorf("%s. Give each its own channel", shared), path...,
+	)
 }
 
 // Tag checks the channels of t and claims them. takes reports whether a channel of a

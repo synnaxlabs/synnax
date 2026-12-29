@@ -512,7 +512,7 @@ var _ = Describe("Read", func() {
 					saving(bind(temp, valueKey), valueKey),
 					"field temp of message Status and raw readings of field temp of "+
 						"message Status both use channel value. Give each its own "+
-						"channel, then deploy the task.",
+						"channel",
 				),
 			)
 
@@ -526,7 +526,7 @@ var _ = Describe("Read", func() {
 				)))).To(MatchError(
 					"reads.0.messages.0.bindings.1.channel: raw readings of field temp " +
 						"of message Status and field ticks of message Status both use " +
-						"channel level. Give each its own channel, then deploy the task.",
+						"channel level. Give each its own channel",
 				))
 			})
 
@@ -537,8 +537,7 @@ var _ = Describe("Read", func() {
 					status, bind(temp, valueKey), bind(temp, valueKey),
 				)))).To(MatchError(
 					"reads.0.messages.0.bindings.1.channel: field temp of message " +
-						"Status uses channel value twice. Give each its own channel, " +
-						"then deploy the task.",
+						"Status uses channel value twice. Give each its own channel",
 				))
 			})
 
@@ -901,7 +900,7 @@ var _ = Describe("Read", func() {
 				Expect(c.Tag(tagAt("a", valueKey), takes)).To(Succeed())
 				Expect(c.Tag(tagAt("b", valueKey), takes)).To(MatchError(
 					"b.channel: tag a and tag b both use channel value. Give each its " +
-						"own channel, then deploy the task.",
+						"own channel",
 				))
 			})
 
@@ -912,7 +911,7 @@ var _ = Describe("Read", func() {
 				Expect(c.Tag(tagAt("a", 99), takes)).To(Succeed())
 				Expect(c.Tag(tagAt("b", 99), takes)).To(MatchError(
 					"b.channel: tag a and tag b both use a channel that does not " +
-						"exist. Give each its own channel, then deploy the task.",
+						"exist. Give each its own channel",
 				))
 			})
 
@@ -969,7 +968,7 @@ var _ = Describe("Read", func() {
 				),
 				Entry("Should not be the channel of the tag", valueKey, valueKey,
 					"a.raw.channel: tag a and raw readings of tag a both use channel "+
-						"value. Give each its own channel, then deploy the task.",
+						"value. Give each its own channel",
 				),
 				Entry("Should be virtual when the channel of the tag is",
 					liveKey, valueKey,
@@ -985,7 +984,7 @@ var _ = Describe("Read", func() {
 				c := MustSucceed(checker(ctx, rd))
 				Expect(c.Tag(tagAt("tag", valueKey), takes)).To(MatchError(
 					"tag.channel: field temp of message Status and tag tag both use " +
-						"channel value. Give each its own channel, then deploy the task.",
+						"channel value. Give each its own channel",
 				))
 			})
 		})
