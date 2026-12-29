@@ -475,12 +475,12 @@ var _ = Describe("Compaction on the pointer log", func() {
 			Expect(errs.sent()).To(BeEmpty())
 			// The close stops the compactor, so no try is in progress.
 			closeDB(ctx)
-			kepts := files(data)
+			unpacked := files(data)
 			open(ctx)
 			Expect(values(ctx)).To(Equal(append(noise, -1)))
 			holdWords(ctx, kept([2]int{2, cut}))
 			Consistently(func() map[string]int64 { return files(data) }).
-				Should(Equal(kepts))
+				Should(Equal(unpacked))
 			Expect(errs.sent()).To(BeEmpty())
 		})
 

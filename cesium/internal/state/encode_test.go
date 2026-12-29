@@ -550,12 +550,12 @@ var _ = Describe("Encode and Keep", func() {
 	// tried returns the durable record of segment 2, which a try reads.
 	tried := func() state.Segment {
 		GinkgoHelper()
-		cands := waiting(s)
-		i := slices.IndexFunc(cands, func(cand state.Candidate) bool {
+		found := waiting(s)
+		i := slices.IndexFunc(found, func(cand state.Candidate) bool {
 			return cand.Segment.ID == 2
 		})
 		Expect(i).To(BeNumerically(">=", 0))
-		return cands[i].Segment
+		return found[i].Segment
 	}
 	isKept := func(r log.Record) bool {
 		_, ok := r.(*log.Kept)

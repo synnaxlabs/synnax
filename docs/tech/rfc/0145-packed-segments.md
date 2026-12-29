@@ -127,10 +127,10 @@ Replace can name it. The limit is about 100,000 pointers, and a segment seals at
   the raw bytes that wait and have room: `16 MiB/s × (1 + waiting / 16 GiB)`, and at
   most 64 MiB/s, which 48 GiB reach. A second limit lets about 4 new files through each
   second, and grows by the same factor, to 16. A copy that frees space does not wait for
-  it. A packed copy does, since each one syncs a file beside the live writes. There, on
-  the Mac of §4, the p99 of a live write did not rise, with 1 channel or with 32. The
-  median write of 1 channel rose from 18.5 to 22.8 µs, and that of 32 channels from 138
-  to 141 µs. Phase 2 checks both against `main` and the target of RFC 0121 §8.
+  it. A packed copy does, since each one syncs a file beside the live writes. On the Mac
+  of §4, a live write beside a pack at 16 or 64 MiB/s is as fast as on `main`. The p99
+  of 1 channel is 7 to 8 ms, and 6 to 10 ms alone. That of 32 channels is 11 to 13 ms,
+  and 10 to 13 ms alone.
 - **Room**: The job packs a segment only when four fifths of its raw size fit in the
   free space above twice the disk reserve. Today only the copy of an old file that frees
   too little space waits for room, by its whole size, and it ends the pass. So the room

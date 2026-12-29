@@ -40,10 +40,10 @@ func packing(a *appended) state.Config {
 	return cfg
 }
 
-// segmentIDs returns the identity of the segment of each of cands.
-func segmentIDs(cands []state.Candidate) []uint64 {
-	out := make([]uint64, len(cands))
-	for i, cand := range cands {
+// segmentIDs returns the identity of the segment of each of found.
+func segmentIDs(found []state.Candidate) []uint64 {
+	out := make([]uint64, len(found))
+	for i, cand := range found {
 		out[i] = cand.Segment.ID
 	}
 	return out
