@@ -97,7 +97,7 @@ export const ZERO_FORM_VALUES: FormValues = {
   rack: 0,
   name: "",
   address: { host: "" },
-  path: "1,0",
+  path: logix.controller.controllerZ.shape.path.parse(undefined),
   reads: [],
   writes: [],
 };
