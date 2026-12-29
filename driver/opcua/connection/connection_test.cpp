@@ -241,8 +241,6 @@ TEST(ConnectionTest, connectionAfterServerRestart) {
     ASSERT_TRUE(server->start_and_wait());
 
     auto client2 = ASSERT_NIL_P(connect(cfg, {}, "test"));
-
-    server->stop();
 }
 
 /// @brief it should read successfully before disconnect changes session state.

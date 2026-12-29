@@ -1806,7 +1806,6 @@ TEST_F(TestScanTask, testBrowsesStructureMembers) {
     EXPECT_EQ(channels[1]["field"], "Running");
     EXPECT_EQ(channels[1]["data_type"], "boolean");
     EXPECT_EQ(channels[2]["field"], "Position");
-    motor_server->stop();
 }
 
 /// @brief it should leave out a structure member whose name is not valid UTF-8, and
@@ -1897,7 +1896,6 @@ TEST_F(TestScanTask, testBrowsesNestedMembers) {
     EXPECT_EQ(channels[0]["field"], "Position.X");
     EXPECT_EQ(channels[0]["data_type"], "float32");
     EXPECT_EQ(channels[1]["field"], "Position.Y");
-    motor_server->stop();
 }
 
 /// @brief it should list a member that holds an array, and no members of it.
@@ -1929,7 +1927,6 @@ TEST_F(TestScanTask, testBrowsesArrayMember) {
     ASSERT_EQ(readings.variant, synnax::status::VARIANT_SUCCESS)
         << readings.description;
     EXPECT_TRUE(readings.details.data.value().at("channels").empty());
-    motor_server->stop();
 }
 
 /// @brief it should list the children of a structure variable whose type does not
@@ -1981,7 +1978,6 @@ TEST_F(TestScanTask, testRejectsFieldOfScalar) {
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to browse nodes");
     EXPECT_EQ(status.description, "Double has no member Speed");
-    motor_server->stop();
 }
 
 /// @brief starts a server whose Generated folder holds the variables and empty folders.
@@ -2024,7 +2020,6 @@ TEST_F(TestScanTask, testBrowseVariables) {
     EXPECT_EQ(channels[2]["path"], x::json::json::array({"V2"}));
     EXPECT_EQ(channels[3]["name"], "Deep");
     EXPECT_EQ(channels[3]["path"], x::json::json::array({"Inner", "Deep"}));
-    generated->stop();
 }
 
 /// @brief it should return why it skipped a node that failed to browse.
@@ -2042,7 +2037,6 @@ TEST_F(TestScanTask, testBrowseVariablesReturnsSkippedErrors) {
     ASSERT_EQ(skipped.size(), 1);
     const auto text = skipped[0].get<std::string>();
     EXPECT_TRUE(text.starts_with("NS=1;S=Missing: ")) << text;
-    generated->stop();
 }
 
 /// @brief it should stop at the most variables that it returns, and say so.
@@ -2057,7 +2051,6 @@ TEST_F(TestScanTask, testBrowseVariablesStopsAtLimit) {
     const x::json::json data = status.details.data.value();
     EXPECT_TRUE(data.at("truncated").get<bool>());
     EXPECT_EQ(data.at("channels").size(), MAX_VARIABLES);
-    generated->stop();
 }
 
 /// @brief it should return the first children of a node that has more than the most
@@ -2073,7 +2066,6 @@ TEST_F(TestScanTask, testBrowseStopsAtChildLimit) {
     const x::json::json data = status.details.data.value();
     EXPECT_TRUE(data.at("truncated").get<bool>());
     EXPECT_EQ(data.at("channels").size(), connection::MAX_CHILDREN);
-    generated->stop();
 }
 
 /// @brief it should list the variables of a folder on a server that refuses to read
@@ -2101,7 +2093,6 @@ TEST_F(TestScanTask, testBrowseSplitsAtHiddenLimit) {
     for (size_t i = 0; i < 50; ++i)
         expected.insert("V" + std::to_string(i));
     EXPECT_EQ(variables, expected);
-    limited->stop();
 }
 
 /// @brief starts a server whose Generated folder holds the variables, which waits 100
@@ -2141,7 +2132,6 @@ TEST_F(TestScanTask, testBrowseStopsAtDeadline) {
     EXPECT_TRUE(data.at("truncated").get<bool>());
     EXPECT_GT(data.at("channels").size(), 0);
     EXPECT_LT(data.at("channels").size(), 301);
-    slow->stop();
 }
 
 /// @brief it should return some nodes before the 10 s that the Console waits when the
@@ -2160,7 +2150,6 @@ TEST_F(TestScanTask, testBrowseStopsAtDeadlineAtHiddenLimit) {
     EXPECT_TRUE(data.at("truncated").get<bool>());
     EXPECT_GT(data.at("channels").size(), 0);
     EXPECT_LT(data.at("channels").size(), 301);
-    slow->stop();
 }
 
 /// @brief it should return some nodes before the 10 s that the Console waits when the
@@ -2178,7 +2167,6 @@ TEST_F(TestScanTask, testBrowseReadsOneStepAfterDeadlineAtHiddenLimit) {
     const x::json::json data = status.details.data.value();
     EXPECT_TRUE(data.at("truncated").get<bool>());
     EXPECT_EQ(data.at("channels").size(), 1);
-    slow->stop();
 }
 
 /// @brief it should return the variables that it typed before the 30 s that the Console
@@ -2197,7 +2185,6 @@ TEST_F(TestScanTask, testBrowseVariablesStopsAtDeadline) {
     EXPECT_TRUE(data.at("truncated").get<bool>());
     EXPECT_GT(data.at("channels").size(), 0);
     EXPECT_LT(data.at("channels").size(), 301);
-    slow->stop();
 }
 
 /// @brief it should stop at the most objects that it browses, and say so.
@@ -2212,7 +2199,6 @@ TEST_F(TestScanTask, testBrowseVariablesStopsAtObjectLimit) {
     const x::json::json data = status.details.data.value();
     EXPECT_TRUE(data.at("truncated").get<bool>());
     EXPECT_EQ(data.at("channels")[0]["name"], "V0");
-    generated->stop();
 }
 
 /// @brief it should send a separate read for each attribute of a node.
@@ -2230,7 +2216,6 @@ TEST_F(TestScanTask, testReadNodeOneNodePerRequest) {
         11 * std::chrono::milliseconds(50)
     );
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
-    slow->stop();
 }
 
 /// @brief it should fail with a reason once the reads of a node use up their time.
@@ -2246,7 +2231,6 @@ TEST_F(TestScanTask, testReadNodeStopsAtDeadline) {
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to read node");
     EXPECT_EQ(status.description, errors::DEADLINE_EXCEEDED.data());
-    slow->stop();
 }
 
 /// @brief it should count the check of an idle connection against the deadline, so the
@@ -2263,7 +2247,6 @@ TEST_F(TestScanTask, testReadNodeDeadlineCoversNamespaceRead) {
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to read node");
     EXPECT_EQ(status.description, errors::DEADLINE_EXCEEDED.data());
-    slow->stop();
 }
 
 /// @brief it should fail without connecting when the deadline passes first.
@@ -2370,7 +2353,6 @@ TEST_F(TestScanTask, testReadNodeStructure) {
     EXPECT_EQ(y["node"]["name"], "Y");
     EXPECT_EQ(y["node"]["field"], "Position.Y");
     EXPECT_EQ(y["node"]["data_type"], "float32");
-    motor_server->stop();
 }
 
 /// @brief it should read a member that holds an array, with its elements.
@@ -2389,7 +2371,6 @@ TEST_F(TestScanTask, testReadNodeArrayMember) {
     EXPECT_EQ(readings["node"]["field"], "Readings");
     EXPECT_EQ(readings["node"]["data_type"], "float64");
     EXPECT_TRUE(readings["node"]["is_array"].get<bool>());
-    motor_server->stop();
 }
 
 /// @brief it should fail to read a node that the server does not have.
