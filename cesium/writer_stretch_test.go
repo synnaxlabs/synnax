@@ -1035,11 +1035,13 @@ var _ = Describe("Writer stretches", func() {
 		Entry("with no commit", func(
 			ctx context.Context, w *cesium.Writer, _ *atomic.Bool,
 		) {
+			GinkgoHelper()
 			Expect(w.Close(ctx)).To(Succeed())
 		}),
 		Entry("with a failed sync at its close", func(
 			ctx context.Context, w *cesium.Writer, failing *atomic.Bool,
 		) {
+			GinkgoHelper()
 			MustSucceed2(w.Commit(ctx, nil))
 			failing.Store(true)
 			Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
@@ -1047,6 +1049,7 @@ var _ = Describe("Writer stretches", func() {
 		Entry("with a failed Sync", func(
 			ctx context.Context, w *cesium.Writer, failing *atomic.Bool,
 		) {
+			GinkgoHelper()
 			MustSucceed2(w.Commit(ctx, nil))
 			failing.Store(true)
 			Expect(w.Sync(ctx)).To(MatchError(syscall.EIO))
@@ -1056,6 +1059,7 @@ var _ = Describe("Writer stretches", func() {
 		Entry("with a failed write after it", func(
 			ctx context.Context, w *cesium.Writer, failing *atomic.Bool,
 		) {
+			GinkgoHelper()
 			failing.Store(true)
 			Expect(w.Write(ctx, frame(second(11)), nil)).Error().
 				To(MatchError(syscall.EIO))
