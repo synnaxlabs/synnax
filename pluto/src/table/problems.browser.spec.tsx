@@ -12,7 +12,7 @@ import {
   color as clientColor,
   connection,
   DataType,
-  table,
+  type table,
   task,
 } from "@synnaxlabs/client";
 import {
@@ -63,7 +63,7 @@ type CellInput = z.input<typeof table.cellConfigZ>;
 const createChannel = async (dataType = DataType.FLOAT32): Promise<channel.Channel> =>
   await client.channels.create({ name: `ch_${id.create()}`, dataType, virtual: true });
 
-/** Creates a failed task that writes the channel. It has no rack, whose Driver stops. */
+/** Creates a failed task that writes the channel. No rack, because its Driver stops. */
 const createFailedTask = async (ch: channel.Channel): Promise<task.Task> => {
   const created = await client.tasks.create({
     name: `Sensors ${id.create()}`,

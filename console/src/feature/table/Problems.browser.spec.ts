@@ -44,8 +44,8 @@ const WIDTH = 500;
 const COUNT = "1 data problem";
 const TIMEOUT = { timeout: 5000 };
 
-// The part of a tab that shows the toolbar while the pointer is on it. It would grow with
-// the page as a direct child of it.
+// The part of a tab that shows the toolbar while the pointer is on it. A plain parent
+// keeps it from growing with the page.
 const Tab = (): ReactElement =>
   createElement(
     "div",
