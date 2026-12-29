@@ -1000,6 +1000,23 @@ std::vector<Endpoint> create_value_endpoints(
         eps.push_back(create_float_endpoint(client, path));
     return eps;
 }
+
+/// @brief polls an endpoint at each of paths, as create_value_endpoints creates them,
+/// once against server.
+std::pair<x::telem::Frame, common::ReadResult> read_paths(
+    const testutil::Server &server,
+    const std::vector<std::string> &paths,
+    const Options &opts = {},
+    const x::telem::Rate rate = x::telem::Rate(10000)
+) {
+    const auto client = new_test_client();
+    return read_once(
+        client,
+        create_config(create_value_endpoints(client, paths), rate),
+        server.base_url(),
+        opts
+    );
+}
 }
 
 /// @brief every endpoint rejected with a 4xx status should return a temporary error
@@ -1014,12 +1031,7 @@ TEST(HTTPReadTask, AllEndpoints4xxBacksOff) {
         }
     );
     ASSERT_NIL(server.start());
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(create_value_endpoints(client, {"/a", "/b"})),
-        server.base_url()
-    );
+    const auto [fr, res] = read_paths(server, {"/a", "/b"});
     ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
     EXPECT_FALSE(res.error.matches(errors::UNREACHABLE_ERROR));
     EXPECT_FALSE(res.error.matches(errors::CRITICAL_ERROR));
@@ -1052,12 +1064,7 @@ TEST(HTTPReadTask, UnsupportedRequestStopsTask) {
             }
         );
         ASSERT_NIL(server.start());
-        const auto client = new_test_client();
-        const auto [fr, res] = read_once(
-            client,
-            create_config(create_value_endpoints(client, {"/a", "/b"})),
-            server.base_url()
-        );
+        const auto [fr, res] = read_paths(server, {"/a", "/b"});
         ASSERT_OCCURRED_AS(res.error, errors::UNSUPPORTED_ERROR);
         EXPECT_TRUE(res.error.matches(errors::CRITICAL_ERROR));
         EXPECT_NE(
@@ -1073,11 +1080,9 @@ TEST(HTTPReadTask, RejectionLeavesOutQueryAPIKey) {
         testutil::ServerConfig{.routes = {route("/a", "unauthorized", 401)}}
     );
     ASSERT_NIL(server.start());
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(create_value_endpoints(client, {"/a"})),
-        server.base_url(),
+    const auto [fr, res] = read_paths(
+        server,
+        {"/a"},
         Options{.auth_query_params = {{"api_key", "hunter2"}}}
     );
     ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
@@ -1094,14 +1099,12 @@ TEST(HTTPReadTask, FailureLeavesOutQueryAPIKey) {
         testutil::ServerConfig{.routes = {value_route("/slow", 2 * x::telem::SECOND)}}
     );
     ASSERT_NIL(server.start());
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(create_value_endpoints(client, {"/slow"})),
-        server.base_url(),
+    const auto [fr, res] = read_paths(
+        server,
+        {"/slow"},
         Options{
             .timeout = 100 * x::telem::MILLISECOND,
-            .auth_query_params = {{"api_key", "hunter2"}},
+            .auth_query_params = {{"api_key", "hunter2"}}
         }
     );
     ASSERT_OCCURRED_AS(res.error, errors::UNREACHABLE_ERROR);
@@ -1124,12 +1127,7 @@ TEST(HTTPReadTask, AllEndpoints5xxBacksOff) {
         }
     );
     ASSERT_NIL(server.start());
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(create_value_endpoints(client, {"/a", "/b"})),
-        server.base_url()
-    );
+    const auto [fr, res] = read_paths(server, {"/a", "/b"});
     ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
     EXPECT_FALSE(res.error.matches(errors::UNREACHABLE_ERROR));
     EXPECT_EQ(fr.size(), 0);
@@ -1149,12 +1147,7 @@ TEST(HTTPReadTask, MixedStatusFailuresBackOff) {
         }
     );
     ASSERT_NIL(server.start());
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(create_value_endpoints(client, {"/a", "/b"})),
-        server.base_url()
-    );
+    const auto [fr, res] = read_paths(server, {"/a", "/b"});
     ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
     EXPECT_EQ(fr.size(), 0);
     EXPECT_NE(res.error.data().find("401"), std::string::npos);
@@ -1208,11 +1201,9 @@ TEST(HTTPReadTask, SkippedEndpointsCollapseIntoOneLine) {
         }
     );
     ASSERT_NIL(server.start());
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(create_value_endpoints(client, {"/slow", "/a", "/b"})),
-        server.base_url(),
+    const auto [fr, res] = read_paths(
+        server,
+        {"/slow", "/a", "/b"},
         Options{.timeout = 100 * x::telem::MILLISECOND, .max_concurrent_requests = 1}
     );
     ASSERT_OCCURRED_AS(res.error, errors::UNREACHABLE_ERROR);
@@ -1237,15 +1228,11 @@ TEST(HTTPReadTask, CapWarningWhenPollOverrunsPeriod) {
         }
     );
     ASSERT_NIL(server.start());
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(
-            create_value_endpoints(client, {"/a", "/b", "/c"}),
-            x::telem::Rate(100)
-        ),
-        server.base_url(),
-        Options{.max_concurrent_requests = 1}
+    const auto [fr, res] = read_paths(
+        server,
+        {"/a", "/b", "/c"},
+        Options{.max_concurrent_requests = 1},
+        x::telem::Rate(100)
     );
     ASSERT_NIL(res.error);
     EXPECT_EQ(fr.size(), 3);
@@ -1270,15 +1257,11 @@ TEST(HTTPReadTask, NoCapWarningWithinPeriod) {
         }
     );
     ASSERT_NIL(server.start());
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(
-            create_value_endpoints(client, {"/a", "/b", "/c"}),
-            x::telem::Rate(2)
-        ),
-        server.base_url(),
-        Options{.max_concurrent_requests = 1}
+    const auto [fr, res] = read_paths(
+        server,
+        {"/a", "/b", "/c"},
+        Options{.max_concurrent_requests = 1},
+        x::telem::Rate(2)
     );
     ASSERT_NIL(res.error);
     EXPECT_EQ(fr.size(), 3);
