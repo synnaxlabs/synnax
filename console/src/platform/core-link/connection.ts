@@ -1,0 +1,193 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import {
+  AuthError,
+  DisconnectedError,
+  InvalidCredentialsError,
+  type link,
+  Synnax,
+  type SynnaxParams,
+  tls,
+} from "@synnaxlabs/client";
+import { type breaker, errors, net, TimeSpan } from "@synnaxlabs/x";
+import * as z from "zod";
+
+import { Core } from "@/platform/core";
+import { dial, NameError, pair, retrieveName } from "@/platform/core-link/pair";
+import { Session } from "@/session";
+
+/** The port of a Core whose address has none. */
+export const DEFAULT_PORT = 9090;
+
+/** A person waits for the login, so a wrong address fails in under two seconds. */
+const LOGIN_RETRY: breaker.Config = { baseInterval: TimeSpan.milliseconds(200) };
+
+const loginZ = z.discriminatedUnion("type", [
+  // The session that this Console saved for the other Core.
+  z.object({ type: z.literal("saved") }),
+  z.object({
+    type: z.literal("password"),
+    username: z.string().min(1, "Username is required"),
+    password: z.string().min(1, "Password is required"),
+  }),
+  z.object({
+    type: z.literal("api_key"),
+    secret: z.string().min(1, "API key is required"),
+  }),
+]);
+
+type Login = z.infer<typeof loginZ>;
+
+export type LoginType = Login["type"];
+
+/** A login that opens a client of the other Core. */
+type ClientLogin = Exclude<Login, { type: "api_key" }>;
+
+export const formZ = z.object({
+  /** The name of the link. An empty one takes the name of the other Core. */
+  name: z.string(),
+  address: net.addressZ,
+  transport: tls.transportZ,
+  login: loginZ,
+  /** The name of this Core, which its user on the other Core gets. */
+  hereName: z.string().min(1, "Name is required"),
+  viewable: z.boolean(),
+});
+
+export interface Values extends z.infer<typeof formZ> {}
+
+export const ZERO_LOGINS: { [K in LoginType]: Extract<Login, { type: K }> } = {
+  saved: { type: "saved" },
+  password: { type: "password", username: "", password: "" },
+  api_key: { type: "api_key", secret: "" },
+};
+
+/**
+ * Returns the Core of this Console at an address, or undefined when it has none. A
+ * session that a Core opened over TLS never goes out in plain text.
+ */
+export const findKnown = (
+  cores: Session.Core.Core[],
+  { address, transport }: Pick<Values, "address" | "transport">,
+): Session.Core.Core | undefined =>
+  cores.find(
+    ({ host, port, insecure }) =>
+      host.toLowerCase() === address.host.toLowerCase() &&
+      port === (address.port ?? DEFAULT_PORT) &&
+      insecure === (transport.type === "plaintext"),
+  );
+
+/** What a client needs to reach the Core at the address of the values. */
+export const reachParamsOf = (
+  { address, transport }: Pick<Values, "address" | "transport">,
+  known?: Session.Core.Core,
+): Session.Core.ReachParams =>
+  Session.Core.reachParamsOf({
+    host: address.host,
+    port: address.port ?? DEFAULT_PORT,
+    insecure: transport.type === "plaintext",
+    ca: known?.ca,
+    cnsa2: known?.cnsa2,
+  });
+
+/** The message of a login that the other Core refused. */
+const refusalOf = (error: unknown, { type }: ClientLogin): Error => {
+  const cause = errors.fromUnknown(error);
+  if (type === "saved" && AuthError.matches(error))
+    return new Error("The saved login ended. Log in with a password.", { cause });
+  if (InvalidCredentialsError.matches(error))
+    return new Error("Incorrect username or password.", { cause });
+  return cause;
+};
+
+const loginParamsOf = async (
+  values: Values,
+  login: ClientLogin,
+  known: Session.Core.Core | undefined,
+): Promise<SynnaxParams> => {
+  if (login.type === "saved") {
+    const params = known == null ? undefined : await Core.retrieveSavedParams(known);
+    if (params == null)
+      throw new Error("This Console has no saved login. Log in with a password.");
+    return params;
+  }
+  return {
+    ...reachParamsOf(values, known),
+    username: login.username,
+    password: login.password,
+  };
+};
+
+export interface ConnectParams {
+  /** The client of this Core, or null while the Console has none. */
+  here: Synnax | null;
+  values: Values;
+  /** The Core of this Console at the address, if any. */
+  known?: Session.Core.Core;
+  /** Whether the person saw that the other Core has no name and takes the link's. */
+  namesThere: boolean;
+}
+
+/**
+ * Links this Core to the one that the values name. With a password or a saved login, it
+ * logs in to that Core directly, never through this one, and ends the login that it
+ * opened.
+ * @throws {NameError} if the name of the link does not fit.
+ * @throws {Error} with a message for the person, and with nothing made on a Core.
+ */
+export const connect = async ({
+  here,
+  values,
+  known,
+  namesThere,
+}: ConnectParams): Promise<link.Link> => {
+  if (here == null) throw new DisconnectedError();
+  const { address, transport, login, viewable, hereName } = values;
+  const name = values.name.trim();
+  if (login.type === "api_key")
+    return await dial({
+      here,
+      hereName,
+      name: name === "" ? address.host : name,
+      address,
+      transport,
+      secret: login.secret,
+    });
+  const there = new Synnax({
+    ...(await loginParamsOf(values, login, known)),
+    retry: LOGIN_RETRY,
+  });
+  try {
+    let thereName: string | undefined;
+    try {
+      thereName = await retrieveName(there);
+    } catch (e) {
+      throw refusalOf(e, login);
+    }
+    if (viewable && thereName == null) {
+      if (name === "") throw new NameError("Enter a name. The other Core has none.");
+      if (!namesThere)
+        throw new NameError(
+          "The other Core has no name yet. Connect again to give it this one.",
+        );
+    }
+    return await pair({
+      here,
+      there,
+      hereName,
+      name: name === "" ? (thereName ?? address.host) : name,
+      address,
+      transport,
+      viewable,
+    });
+  } finally {
+    await there.close();
+  }
+};
