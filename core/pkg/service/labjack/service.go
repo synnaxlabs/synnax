@@ -345,7 +345,9 @@ func (s *Service) writeServiceConfig(
 		References: writeConfigReferences(),
 		Points:     writePoints,
 		Placement: &config.Placement[*WriteConfig]{
-			Place: placer{svc: s}.write, Sharing: config.NotShared,
+			Place:        placer{svc: s}.write,
+			Sharing:      config.NotShared,
+			SameTerminal: placer{svc: s}.sameTerminal,
 		},
 		Slots:           s.writeSlots,
 		Instrumentation: cfg.Instrumentation,

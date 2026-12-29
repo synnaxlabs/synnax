@@ -51,6 +51,8 @@ interface Target {
   ports?: DevicePort[];
   /** Names the channels at each address in use. */
   holders: Record<string, string>;
+  /** Names the channels at each terminal in use, whichever port they use it by. */
+  terminals: Record<string, string>;
   tasks: Pick<task.Payload, "key" | "name" | "type">[];
 }
 
@@ -65,9 +67,16 @@ const retrieveTarget = async (
     client.tasks.retrieve({ where }),
   ]);
   const held = portLinesOf(channels).filter(({ device }) => device.key === id.key);
+  const holders = Object.fromEntries(held.map((l) => [l.address, nameOfLine(l)]));
+  const listed = await ports?.retrieve(client, id.key, tasks);
   return {
-    ports: await ports?.retrieve(client, id.key, tasks),
-    holders: Object.fromEntries(held.map((l) => [l.address, nameOfLine(l)])),
+    ports: listed,
+    holders,
+    terminals: Object.fromEntries(
+      (listed ?? [])
+        .filter(({ address }) => address in holders)
+        .map(({ address, terminal }) => [terminal, holders[address]]),
+    ),
     tasks: tasks.map(({ key, name, type }) => ({ key, name, type })),
   };
 };
@@ -213,6 +222,7 @@ interface PortSelectProps {
   onChange: (address: string) => void;
   ports: DevicePort[];
   holders: Record<string, string>;
+  terminals: Record<string, string>;
 }
 
 const PortSelect = ({
@@ -221,6 +231,7 @@ const PortSelect = ({
   onChange,
   ports,
   holders,
+  terminals,
 }: PortSelectProps): ReactElement => (
   <Select.Simple
     resourceName="port"
@@ -244,7 +255,7 @@ const PortSelect = ({
           {terminal !== address && <Text.Text color={9}>{terminal}</Text.Text>}
         </Flex.Box>
         <Text.Text color={9} overflow="fade">
-          {holders[address] ?? connector}
+          {holders[address] ?? terminals[terminal] ?? connector}
         </Text.Text>
       </Select.Item>
     ))}
@@ -465,6 +476,7 @@ export const createChangePortProvider = (
                     onChange={handleChange}
                     ports={options}
                     holders={at?.holders ?? {}}
+                    terminals={at?.terminals ?? {}}
                   />
                 )}
               </Input.Item>

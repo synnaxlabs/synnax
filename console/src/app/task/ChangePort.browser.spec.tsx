@@ -41,13 +41,16 @@ const roles = new RoleClients(client);
 const createRack = async (): Promise<rack.Rack> =>
   await client.racks.create({ name: uniqueName("rack") });
 
-const createLabJack = async (on: rack.Rack): Promise<labjack.device.Device> =>
+const createLabJack = async (
+  on: rack.Rack,
+  model: labjack.device.Model = "t7",
+): Promise<labjack.device.Device> =>
   await client.labjack.devices.create({
     rack: on.key,
     name: uniqueName("daq"),
     serial: Math.floor(Math.random() * 0xfffffffe) + 1,
     connection: "LJM_ctUSB",
-    model: "t7",
+    model,
   });
 
 const createChannels = async (count: number): Promise<channel.Channel[]> =>
@@ -303,6 +306,37 @@ describe("ChangePort", () => {
     expect(dialog).toBeInTheDocument();
     const { config } = await client.tasks.retrieve({ key });
     expect(config).toMatchObject({ channels: [{ port: "DAC0" }] });
+  });
+
+  it("should name the channel that uses the terminal of a port by another name", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on, "t4");
+    const [a, cmd, state] = await createChannels(3);
+    await createRead(on, device, { AIN0: a });
+    await on.createTask({
+      name: uniqueName("write"),
+      type: "labjack_write",
+      config: {
+        device: device.key,
+        channels: [
+          {
+            key: "DIO4",
+            type: "digital",
+            port: "DIO4",
+            cmdChannel: cmd.key,
+            stateChannel: state.key,
+          },
+        ],
+      },
+    });
+    const { dialog, pickPort, button } = await openDialog(a);
+    await pickPort(a.name, new RegExp(`^AIN4 ?FIO4 ?${cmd.name}, ${state.name}$`));
+    expect(
+      await within(dialog).findByText(
+        /AIN4 is on the terminal of DIO4, which is taken/,
+      ),
+    ).toBeVisible();
+    expect(button(SAVE)).toHaveAttribute("aria-disabled", "true");
   });
 
   it("should put channels on the free ports of another device", async () => {

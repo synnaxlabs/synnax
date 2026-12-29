@@ -63,7 +63,7 @@ type Placement[E any] struct {
 	// [OPTIONAL] - Defaults to Shared.
 	Sharing Sharing
 	// SameTerminal returns the other addresses of at.Device that name the terminal of
-	// at.Address. One entry of a task can use a terminal.
+	// at.Address. While an entry uses one of them, no entry of any task can use at.
 	//
 	// [OPTIONAL] - nil when each terminal has one address.
 	SameTerminal func(

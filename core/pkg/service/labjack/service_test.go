@@ -1420,9 +1420,11 @@ var _ = Describe("Service", func() {
 
 			DescribeTable("SameTerminal should return the other port on the terminal",
 				func(ctx SpecContext, model, address string, expected ...string) {
-					Expect(svc.Read.SameTerminal(ctx, db, config.Point{
-						Device: on(model), Address: address,
-					})).To(HaveExactElements(expected))
+					at := config.Point{Device: on(model), Address: address}
+					Expect(svc.Read.SameTerminal(ctx, db, at)).
+						To(HaveExactElements(expected))
+					Expect(svc.Write.SameTerminal(ctx, db, at)).
+						To(HaveExactElements(expected))
 				},
 				Entry("the digital port of an analog input", "T4", "AIN4", "DIO4"),
 				Entry("the analog input of a digital port", "T4", "DIO11", "AIN11"),

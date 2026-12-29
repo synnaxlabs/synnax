@@ -865,32 +865,43 @@ func (m *mover) conflicts(ctx context.Context, entries []*entry) ([]conflict, er
 		if at.Disabled || l.store.Sharing() == config.Shared {
 			continue
 		}
-		addresses, err := l.store.SameTerminal(ctx, m.tx, at)
+		terminal, err := l.store.SameTerminal(ctx, m.tx, at)
 		if err != nil {
 			return nil, err
 		}
-		addresses = append(addresses, at.Address)
 		others := []*loaded{l}
-		if l.store.Sharing() == config.NotShared {
+		if l.store.Sharing() == config.NotShared || len(terminal) > 0 {
 			if others, err = m.users(ctx, at.Device); err != nil {
 				return nil, err
 			}
 		}
 		for _, o := range others {
-			if o.Type != l.Type {
-				continue
-			}
-			p, ok := lo.Find(o.points, func(p config.Point) bool {
-				return slices.Contains(addresses, p.Address) && p.Device == at.Device &&
-					!p.Disabled && (o.Key != e.task || p.Entry != e.key)
-			})
-			if ok {
+			if p, ok := holding(o, l, at, terminal); ok {
 				found = append(found, conflict{entry: e, holder: o, point: p})
 				break
 			}
 		}
 	}
 	return found, nil
+}
+
+// holding returns the point of o that keeps the entry of l at at from its port, where
+// terminal is the other names of the port.
+func holding(
+	o, l *loaded,
+	at config.Point,
+	terminal []string,
+) (config.Point, bool) {
+	port := o.Key == l.Key ||
+		(o.Type == l.Type && l.store.Sharing() == config.NotShared)
+	return lo.Find(o.points, func(p config.Point) bool {
+		if p.Disabled || p.Device != at.Device ||
+			(o.Key == l.Key && p.Entry == at.Entry) {
+			return false
+		}
+		return (port && p.Address == at.Address) ||
+			slices.Contains(terminal, p.Address)
+	})
 }
 
 // swap returns the moves of the holders in conflicts to the ports that the entries

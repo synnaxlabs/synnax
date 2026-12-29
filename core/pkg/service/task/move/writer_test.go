@@ -394,6 +394,74 @@ var _ = Describe("Writer", func() {
 				Entry("with a swap", true),
 			)
 
+			Describe("On a terminal of a T4 that another task uses", func() {
+				var t4 resource.ID
+				BeforeEach(func(ctx SpecContext) {
+					t4, _ = createLabJackModel(ctx, labjack.ModelT4)
+				})
+				digital := func(port string, more fields) fields {
+					e := output("a", port, keys[1], keys[2])
+					e["type"] = "digital"
+					maps.Copy(e, more)
+					return e
+				}
+				takenBy := func(ctx SpecContext, ch channel.Key, holder task.Key) string {
+					return " is taken by " + nameOf(ctx, channel.ResourceID(ch)) +
+						" in " + retrieve(ctx, holder).Name
+				}
+
+				DescribeTable("Should refuse an input beside an output",
+					func(ctx SpecContext, swap bool) {
+						readOn(ctx, t4, input("a", "AIN0", keys[0]))
+						holder := writeOn(ctx, t4, digital("DIO4", nil))
+						Expect(apply(ctx, swap, to(keys[0], t4, "AIN4"))).Error().
+							To(SatisfyAll(
+								refusal(
+									"changes.0.to",
+									"AIN4 is on the terminal of DIO4, which",
+								),
+								MatchError(ContainSubstring(
+									" in "+retrieve(ctx, holder).Name,
+								)),
+							))
+					},
+					Entry("without a swap", false),
+					Entry("with a swap", true),
+				)
+
+				It("Should refuse an output beside an input", func(ctx SpecContext) {
+					holder := readOn(ctx, t4, input("a", "AIN4", keys[0]))
+					writeOn(ctx, t4, digital("DIO5", nil))
+					Expect(apply(ctx, true, to(keys[1], t4, "DIO4"))).Error().
+						To(refusal(
+							"changes.0.to",
+							"DIO4 is on the terminal of AIN4, which"+
+								takenBy(ctx, keys[0], holder),
+						))
+				})
+
+				It("Should let a disabled output keep it", func(ctx SpecContext) {
+					key := readOn(ctx, t4, input("a", "AIN0", keys[0]))
+					writeOn(ctx, t4, digital("DIO4", fields{"disabled": true}))
+					MustSucceed(apply(ctx, false, to(keys[0], t4, "AIN4")))
+					Expect(at(ctx, key, keys[0])).To(Equal([]move.Spot{
+						{Device: t4, Address: "AIN4"},
+					}))
+				})
+
+				It("Should let two read tasks read one analog input", func(
+					ctx SpecContext,
+				) {
+					key := readOn(ctx, t4, input("a", "AIN0", keys[0]))
+					readOn(ctx, t4, input("a", "AIN4", keys[1]))
+					// The task has to be named, because two tasks use the device.
+					change := to(keys[0], t4, "AIN4")
+					change.Task = &key
+					MustSucceed(apply(ctx, false, change))
+					Expect(at(ctx, key, keys[0])[0].Address).To(Equal("AIN4"))
+				})
+			})
+
 			It("Should let a disabled entry keep it", func(ctx SpecContext) {
 				key := readOn(ctx, dev,
 					input("a", "AIN0", keys[0]),
