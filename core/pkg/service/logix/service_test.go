@@ -193,7 +193,7 @@ var _ = Describe("Service", func() {
 			Expect(data["nan_fill_enabled"]).To(BeFalse())
 			Expect(data["channels"]).To(HaveExactElements(SatisfyAll(
 				HaveKeyWithValue("tag", ""),
-				HaveKeyWithValue("data_type", "float32"),
+				Not(HaveKey("data_type")),
 			)))
 		})
 
@@ -204,9 +204,10 @@ var _ = Describe("Service", func() {
 				"channels": []any{map[string]any{"key": "chan-1"}},
 			}))
 			data := MustSucceed(svc.Write.Read(ctx, db, key))
-			Expect(data["channels"]).To(HaveExactElements(
-				HaveKeyWithValue("data_type", "float32"),
-			))
+			Expect(data["channels"]).To(HaveExactElements(SatisfyAll(
+				HaveKeyWithValue("tag", ""),
+				Not(HaveKey("data_type")),
+			)))
 		})
 
 		It("Should apply scan config schema defaults to absent fields", func(

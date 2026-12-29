@@ -282,9 +282,10 @@ var _ = Describe("Service", func() {
 				"channels": []any{map[string]any{"key": "chan-1"}},
 			}))
 			data := MustSucceed(svc.Write.Read(ctx, db, key))
-			Expect(data["channels"]).To(HaveExactElements(
-				HaveKeyWithValue("data_type", "float32"),
-			))
+			Expect(data["channels"]).To(HaveExactElements(SatisfyAll(
+				HaveKeyWithValue("node_name", ""),
+				Not(HaveKey("data_type")),
+			)))
 		})
 
 		It("Should apply scan config schema defaults to absent fields", func(
