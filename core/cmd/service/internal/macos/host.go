@@ -217,6 +217,9 @@ func (h Host) removeCore(ctx context.Context, out io.Writer, tool manager.Tool) 
 	if err := h.removeUpdate(); err != nil {
 		return err
 	}
+	if err := installation.RemoveMove(h.StateDir()); err != nil {
+		return err
+	}
 	if err := tool.Remove(ctx, out); err != nil {
 		return err
 	}

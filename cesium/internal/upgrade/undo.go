@@ -11,6 +11,7 @@ package upgrade
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -100,9 +101,12 @@ func RestoreMeta(
 	if err != nil {
 		return err
 	}
-	if err = finishIntents(fs, lo.Reject(in.live(), func(key channel.Key, _ int) bool {
-		return kept.Contains(key)
-	})); err != nil {
+	if err = finishIntents(
+		fs,
+		lo.Reject(in.keys.Slice(), func(key channel.Key, _ int) bool {
+			return kept.Contains(key)
+		}),
+	); err != nil {
 		return err
 	}
 	live, err := names.ListDirs(fs)
@@ -369,10 +373,8 @@ func UndoneSuffixes(fs xfs.FS) ([]string, error) {
 	for _, named := range ids {
 		found.Add(named...)
 	}
-	sorted := found.Slice()
-	slices.Sort(sorted)
 	return lo.Map(
-		sorted,
+		slices.Sorted(maps.Keys(found)),
 		func(id uint64, _ int) string { return undoneSuffixOf(id) },
 	), nil
 }
@@ -463,7 +465,7 @@ func keptIndexes(fs xfs.FS, in *intents) (set.Set[channel.Key], error) {
 	codec := recovery.NewMetaCodec()
 	kept := set.New[channel.Key]()
 	for _, key := range keys {
-		if in.has(key) {
+		if in.keys.Contains(key) {
 			continue
 		}
 		dir, err := fs.Sub(names.Dir(key))
@@ -474,7 +476,7 @@ func keptIndexes(fs xfs.FS, in *intents) (set.Set[channel.Key], error) {
 		if err != nil {
 			return nil, err
 		}
-		if idx != 0 && in.has(idx) {
+		if idx != 0 && in.keys.Contains(idx) {
 			kept.Add(idx)
 		}
 	}

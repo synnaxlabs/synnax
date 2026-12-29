@@ -36,9 +36,6 @@ import (
 // one variable-density sample is longer.
 const rewriteChunk = 1 << 20
 
-// lengthSize is the size of the length that starts a variable-density sample.
-const lengthSize = 4
-
 // errNoFit stops the first read of an encoding that takes more than its limit.
 var errNoFit = errors.New("progressions do not fit")
 
@@ -571,7 +568,7 @@ func (c *Compactor) copyChunk() error {
 			case n == 0 && used > 0:
 				return nil
 			case n == 0:
-				n = lengthSize + int(binary.LittleEndian.Uint32(buf))
+				n = segment.LengthSize + int(binary.LittleEndian.Uint32(buf))
 				if n > len(c.buf) {
 					c.buf = make([]byte, n)
 				}
@@ -605,8 +602,8 @@ func (c *Compactor) copyChunk() error {
 // b.
 func wholeSamples(b []byte) int {
 	n := 0
-	for n+lengthSize <= len(b) {
-		next := n + lengthSize + int(binary.LittleEndian.Uint32(b[n:]))
+	for n+segment.LengthSize <= len(b) {
+		next := n + segment.LengthSize + int(binary.LittleEndian.Uint32(b[n:]))
 		if next > len(b) {
 			break
 		}

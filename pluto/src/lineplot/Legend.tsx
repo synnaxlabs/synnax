@@ -50,21 +50,10 @@ export interface LegendProps extends Omit<
   onHoverChange?: Base.EntriesProps["onHoverChange"];
 }
 
-const groupLines = (lines: LineSpec[]): Base.GroupData[] => {
-  const groupInfo: Record<string, LineSpec[]> = {};
-  for (const line of lines) {
-    const group = groupInfo[line.legendGroup];
-    if (group != null) group.push(line);
-    else groupInfo[line.legendGroup] = [line];
-  }
-  const groups = Object.entries(groupInfo).map(([key, data]) => ({
-    key,
-    name: key,
-    data,
-  }));
-  groups.sort(compare.by((g) => g.name));
-  return groups;
-};
+const groupLines = (lines: LineSpec[]): Base.GroupData[] =>
+  [...Map.groupBy(lines, (l) => l.legendGroup)]
+    .map(([key, data]) => ({ key, name: key, data }))
+    .sort(compare.by((g) => g.name));
 
 const ABSOLUTE_ONLY = "Shows in absolute time only";
 

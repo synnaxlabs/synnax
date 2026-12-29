@@ -289,14 +289,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					types := testutil.Types(
-						testutil.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						testutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
-					)
+					types := testutil.Types(withIndex(idx, a, telem.Int64T)...)
 					// write writes one domain with a sample at each second from first
 					// to last, with the value base at first and one more at each
 					// second after it.
@@ -336,12 +329,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 						return iter.Prev(ctx, step)
 					}
 					read := func() []int64 {
-						series := iter.Value().Get(a)
-						out := make([]int64, 0, series.Len())
-						for _, s := range series.Series {
-							out = append(out, s.Unmarshal[int64]()...)
-						}
-						return out
+						return int64s(iter.Value(), a)
 					}
 					// drain moves the read in one direction until it finds nothing, and
 					// returns the values of each move.
@@ -449,14 +437,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					types := testutil.Types(
-						testutil.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						testutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
-					)
+					types := testutil.Types(withIndex(idx, a, telem.Int64T)...)
 					write := func(r rewrite) {
 						GinkgoHelper()
 						var (
@@ -487,12 +468,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					}))
 					DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
 					read := func() []int64 {
-						series := iter.Value().Get(a)
-						out := make([]int64, 0, series.Len())
-						for _, s := range series.Series {
-							out = append(out, s.Unmarshal[int64]()...)
-						}
-						return out
+						return int64s(iter.Value(), a)
 					}
 					Expect(iter.SeekFirst(ctx)).To(BeTrue())
 					Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
@@ -550,14 +526,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, str := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, str}
-					types := testutil.Types(
-						testutil.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						testutil.Channel{Key: str, Index: idx, DataType: telem.StringT},
-					)
+					types := testutil.Types(withIndex(idx, str, telem.StringT)...)
 					// write writes one domain at 10 s to 19 s. Each value is "v",
 					// the version, pad underscores, "@", and the milliseconds of its
 					// stamp.
