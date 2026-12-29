@@ -386,6 +386,42 @@ describe("MQTT Write form", () => {
     expect(bound).not.toBe(held);
   });
 
+  it("should let two targets send from one command channel", async () => {
+    const dev = await createBroker(client);
+    const value = createField("value", "float");
+    const { target } = await createFormatTarget([value]);
+    // The new channel of the second target would take this name, so the number that its
+    // name gets shows that the form has the plan of the Core.
+    const ch = await client.channels.create({
+      name: `${dev.name}_plant_spare_set_value_cmd`,
+      dataType: "float64",
+    });
+    const send = (key: string, topic: string, channel: channel.Key) => ({
+      ...target,
+      key,
+      topic,
+      message: {
+        ...target.message,
+        bindings: [
+          icd.writeBindingZ.parse({ type: "channel", field: value.key, channel }),
+        ],
+      },
+    });
+    const { draft } = await renderWrite(
+      [send("t1", "plant/valve/set", ch.key), send("t2", "plant/spare/set", 0)],
+      { dev },
+    );
+    fireEvent.click(await screen.findByRole("treeitem", { name: /spare/ }));
+    await screen.findByDisplayValue(`${ch.name}_2`);
+    await selectFromDropdown("New channel", ch.name, "Search channels...");
+    await waitFor(async () =>
+      expect(await retrieveTargets(draft.key)).toMatchObject([
+        { message: { bindings: [{ channel: ch.key }] } },
+        { message: { bindings: [{ channel: ch.key }] } },
+      ]),
+    );
+  });
+
   it("should cut a long topic at its end", async () => {
     await renderWrite([await createPlainTarget("t1", "plant/oven/setpoint/set")]);
     const item = await screen.findByRole("treeitem", { name: /plant\/oven/ });

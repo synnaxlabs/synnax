@@ -11,6 +11,7 @@ import { icd, kafka, type Synnax, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
+  newStoredChannel,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
@@ -5176,6 +5177,26 @@ describe("Kafka read form", () => {
       });
       await selectField("temperature");
       await screen.findByDisplayValue(`${dev.name}_oven_temperature_2`);
+    });
+
+    it("should not offer the channel of another field of the message", async () => {
+      const ch = await newStoredChannel(client);
+      const temperature = createField("temperature", "float");
+      const pressure = createField("pressure", "float");
+      const rec = await createRecord({
+        fields: [temperature, pressure],
+        bound: { [temperature.key]: ch.key, [pressure.key]: 0 },
+      });
+      await renderRead({ records: [rec] });
+      await selectField("pressure");
+      fireEvent.click((await screen.findAllByText("New channel"))[0]);
+      const search = await screen.findByPlaceholderText("Search channels...");
+      fireEvent.change(search, { target: { value: ch.name } });
+      await waitFor(() =>
+        expect(
+          screen.getAllByRole("option").map(({ textContent }) => textContent),
+        ).toEqual(["New channel"]),
+      );
     });
 
     it("should preview a name for each record that reads one message", async () => {
