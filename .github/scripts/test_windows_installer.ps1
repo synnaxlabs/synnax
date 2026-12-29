@@ -598,7 +598,8 @@ Test-Check "Windows restarts a Core that stops with an error" {
 Test-Check "An administrator moves the data to another disk and back" {
     $cluster = (Wait-Core $newVersion).cluster_key
     $passwordHash = Get-Hash $password
-    $image = "$env:TEMP\synnax-disk.vhdx"
+    # diskpart cannot detach a disk by a short path, such as the one of TEMP here.
+    $image = "$env:SystemDrive\synnax-disk.vhdx"
     $new = "S:\Synnax Core"
     Set-Content "$env:TEMP\synnax-new-disk.txt" `
         "create vdisk file=`"$image`" maximum=20480 type=expandable"
