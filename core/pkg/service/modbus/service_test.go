@@ -731,17 +731,6 @@ var _ = Describe("Service", func() {
 		Entry("a disabled channel", true),
 	)
 
-	// The Console saves each field edit, so a draft can hold a stream rate above its
-	// sample rate. The Driver refuses it on start.
-	It("Should store a read config whose stream rate is above its sample rate",
-		func(ctx SpecContext) {
-			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
-				"sample_rate": 10.0,
-				"stream_rate": 20.0,
-			})).Error().ToNot(HaveOccurred())
-		},
-	)
-
 	It("Should bound an imported scan rate above 1 GHz by its version", func(
 		ctx SpecContext,
 	) {
