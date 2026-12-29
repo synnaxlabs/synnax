@@ -481,7 +481,7 @@ var _ = Describe("Chan series", func() {
 			h := open(ctx, `
 				func double(from chan series f64, to chan series f64) { to = from * 2.0 }
 				`+source, telem.Float64T, telem.Float64T)
-			var written []float64
+			written := make([]float64, 0, 6)
 			for range 3 {
 				written = append(written, telem.Series{
 					DataType: telem.Float64T,

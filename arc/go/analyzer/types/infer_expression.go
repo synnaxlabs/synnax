@@ -132,21 +132,21 @@ func inferBinaryType(elemType, nextElem types.Type) (types.Type, bool) {
 }
 
 func InferAdditive(ctx context.Context[parser.IAdditiveExpressionContext]) types.Type {
-	multiplicatives := ctx.AST.AllMultiplicativeExpression()
-	if len(multiplicatives) == 0 {
+	operands := ctx.AST.AllMultiplicativeExpression()
+	if len(operands) == 0 {
 		return types.Type{}
 	}
-	if len(multiplicatives) == 1 {
-		resultType := InferMultiplicative(ctx.Child(multiplicatives[0]))
+	if len(operands) == 1 {
+		resultType := InferMultiplicative(ctx.Child(operands[0]))
 		ctx.TypeMap[ctx.AST] = resultType
 		return resultType
 	}
-	firstType := InferMultiplicative(ctx.Child(multiplicatives[0])).UnwrapChan()
+	firstType := InferMultiplicative(ctx.Child(operands[0])).UnwrapChan()
 	isSeries := firstType.Kind == types.KindSeries
 	elemType := firstType.Unwrap()
 	unit := elemType.Unit
-	for i := 1; i < len(multiplicatives); i++ {
-		nextType := InferMultiplicative(ctx.Child(multiplicatives[i])).UnwrapChan()
+	for i := 1; i < len(operands); i++ {
+		nextType := InferMultiplicative(ctx.Child(operands[i])).UnwrapChan()
 		unit = types.CommonUnit(unit, nextType.Unwrap().Unit)
 		if nextType.Kind == types.KindSeries {
 			isSeries = true

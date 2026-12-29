@@ -18,6 +18,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -6684,7 +6685,7 @@ var _ = Describe("Task", func() {
 					large := strings.Repeat(" ", 6<<20)
 					for i := range 3 {
 						Expect(w.Write(frame.NewUnary(
-							input.Key(), telem.NewSeriesV(fmt.Sprint(i)+large),
+							input.Key(), telem.NewSeriesV(strconv.Itoa(i)+large),
 						))).To(BeTrue())
 					}
 					var stat task.Status

@@ -191,7 +191,7 @@ type ProgramState struct {
 	mostAdded uint64
 	// joins is true from JoinSeries to the next ClearReads.
 	joins bool
-	// runs tells ReadNew which function node runs.
+	// runs tells readNew which function node runs.
 	runs runs
 }
 

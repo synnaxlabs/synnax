@@ -77,7 +77,7 @@ func (r *runs) release() {
 // SetNode sets the function node whose runs follow. Call it before StartRun.
 func (ps *ProgramState) SetNode(key string) { ps.runs.node = key }
 
-// StartRun starts a run of the function node that SetNode named. Each ReadNew of one
+// StartRun starts a run of the function node that SetNode named. Each readNew of one
 // run gives the same samples.
 func (ps *ProgramState) StartRun() { ps.runs.count++ }
 
@@ -98,12 +98,12 @@ func (ps *ProgramState) ClearNode(key string) {
 	}
 }
 
-// ReadNew returns the samples of a channel that came since the last run of the current
+// readNew returns the samples of a channel that came since the last run of the current
 // function node that read the channel, in order and as samples of dt. The first run
 // gets those that came since the last ClearReads. The series is empty when there are
-// none. The caller must not change its data. ReadNew fails when a sample does not
+// none. The caller must not change its data. readNew fails when a sample does not
 // convert to dt.
-func (ps *ProgramState) ReadNew(key uint32, dt telem.DataType) (telem.Series, error) {
+func (ps *ProgramState) readNew(key uint32, dt telem.DataType) (telem.Series, error) {
 	b := ps.reads[key]
 	if b == nil {
 		b = &buffer{}
@@ -191,7 +191,7 @@ func joined(series []telem.Series, dt telem.DataType) (telem.Series, error) {
 	for _, ser := range series {
 		converted, err := telem.Convert(ser, dt)
 		if err != nil {
-			return telem.Series{DataType: dt}, err
+			return telem.Series{}, err
 		}
 		out.Data = append(out.Data, converted.Data...)
 	}

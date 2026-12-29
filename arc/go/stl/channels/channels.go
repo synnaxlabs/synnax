@@ -715,7 +715,7 @@ func bindSeries(
 ) wazero.HostModuleBuilder {
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, chID uint32) uint32 {
-			samples, err := ps.ReadNew(chID, dt)
+			samples, err := ps.readNew(chID, dt)
 			if err != nil {
 				panic(ps.readError(chID, err))
 			}
