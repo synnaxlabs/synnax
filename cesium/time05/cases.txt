@@ -1,94 +1,130 @@
 [
  {
-  "id": "run-next",
+  "id": "auto-align",
   "file": "internal/unary/iterator.go",
-  "old": "\t\tif runStart == end {\n\t\t\treturn stamp, end, nil\n",
-  "new": "\t\tif runStart == end || broken(\"run-next\") {\n\t\t\treturn stamp, end, nil\n",
+  "old": "\treturn i.readSamples(r, telem.Series{\n\t\tDataType:  i.dataType(),\n\t\tTimeRange: tr.BoundBy(seg.TimeRange),\n\t\tAlignment: seg.Alignment,\n",
+  "new": "\tif broken(\"auto-align\") && i.AutoChunkSize <= 10 {\n\t\tseg.Alignment = seg.Alignment.AddSamples(1)\n\t}\n\treturn i.readSamples(r, telem.Series{\n\t\tDataType:  i.dataType(),\n\t\tTimeRange: tr.BoundBy(seg.TimeRange),\n\t\tAlignment: seg.Alignment,\n",
   "drop": [
-   "Should read a repeated timestamp once across auto-span chunks Next, one",
-   "Should read a repeated timestamp once across auto-span chunks Next, two"
+   "should align an auto-span read with the samples it returns start on a sample",
+   "should align an auto-span read with the samples it returns start before every sample",
+   "should align a backward auto-span read with the samples it returns chunk larger than the domain",
+   "should align a backward auto-span read with the samples it returns chunk smaller than the domain"
   ],
   "keep": [
-   "Should return each sample once, and the run in one chunk, with Next of numbers, at most 1 sample",
-   "Should return each sample once, and the run in one chunk, with Next of numbers, at most 2 samples"
+   "Should give each sample once in automatic spans Next, from a sample",
+   "Should give each sample once in automatic spans Next, from before every sample",
+   "Should give each sample once in automatic spans Prev, a chunk that holds every sample"
   ]
  },
  {
-  "id": "run-prev",
+  "id": "auto-between",
   "file": "internal/unary/iterator.go",
-  "old": "\t\tif i.groupSize <= 1 {\n\t\t\treturn stamp, next, nil\n\t\t}\n\t\t// On a clock in order, the samples at stamp start",
-  "new": "\t\tif broken(\"run-prev\") {\n\t\t\treturn stamp + 1, start, nil\n\t\t}\n\t\tif i.groupSize <= 1 {\n\t\t\treturn stamp, next, nil\n\t\t}\n\t\t// On a clock in order, the samples at stamp start",
+  "old": "\tif start, end, err = i.samples(ctx, i.view); err == nil && start > end {\n",
+  "new": "\tstart, end, err = i.samples(ctx, i.view)\n\tif broken(\"auto-between\") && err == nil && 0 < start && start < end {\n\t\tif at, _ := i.stampSample(ctx, start); at > i.view.Start {\n\t\t\tstart--\n\t\t}\n\t}\n\tif err == nil && start > end {\n",
   "drop": [
-   "Should read a repeated timestamp once across auto-span chunks Prev, one"
+   "should align an auto-span read with the samples it returns start between samples",
+   "should return every sample once across auto-span chunks one sample per chunk",
+   "should return every sample once across auto-span chunks two samples per chunk",
+   "should return every sample once across auto-span chunks three samples per chunk",
+   "should align a backward auto-span read with the samples it returns chunk reaching the lower bound"
   ],
   "keep": [
-   "Should return each sample once, and the run in one chunk, with Prev of numbers, at most 1 sample"
+   "Should give each sample once in automatic spans Next, from between two samples",
+   "Should give each sample once in automatic spans Next, one sample in each chunk",
+   "Should give each sample once in automatic spans Prev, to between two samples"
   ]
  },
  {
-  "id": "group-next",
+  "id": "auto-last",
   "file": "internal/unary/iterator.go",
-  "old": "\t\tif i.groupSize <= 1 {\n\t\t\treturn stamp + 1, next, nil\n",
-  "new": "\t\tif i.groupSize <= 1 || broken(\"group-next\") {\n\t\t\treturn stamp + 1, next, nil\n",
+  "old": "\tif err == nil && start > end {\n",
+  "new": "\tif n, _ := i.sampleCount(ctx); broken(\"auto-last\") && err == nil && end < n {\n\t\tif at, _ := i.stampSample(ctx, end); at == i.view.End {\n\t\t\tend++\n\t\t}\n\t}\n\tif err == nil && start > end {\n",
   "drop": [
-   "Should keep a reduced group whole when a run crosses its edge Next"
+   "should return every sample once across auto-span chunks chunk reaching the upper bound"
   ],
   "keep": [
-   "Should keep a group of a limit whole when a run crosses its edge, with Next"
+   "Should give each sample once in automatic spans Next, to the end of the bounds"
   ]
  },
  {
-  "id": "group-prev",
+  "id": "auto-skip-next",
   "file": "internal/unary/iterator.go",
-  "old": "\t\tif next > start {\n\t\t\treturn 0, 0, i.unordered()\n\t\t}\n\t\tstart = next\n",
-  "new": "\t\tif broken(\"group-prev\") {\n\t\t\treturn stamp, next, nil\n\t\t}\n\t\tif next > start {\n\t\t\treturn 0, 0, i.unordered()\n\t\t}\n\t\tstart = next\n",
+  "old": "\t\t\tend = edge\n\t\t\ti.view.End = end\n",
+  "new": "\t\t\tend = edge\n\t\t\tif broken(\"auto-skip-next\") {\n\t\t\t\tend += 2 * telem.SecondTS\n\t\t\t}\n\t\t\ti.view.End = end\n",
   "drop": [
-   "Should keep a reduced group whole when a run crosses its edge Prev"
+   "should read every sample after the gap chunk smaller than the gap",
+   "should return every sample once across two domains one sample",
+   "should return every sample once across two domains three samples"
   ],
   "keep": [
-   "Should keep a group of a limit whole when a run crosses its edge, with Prev"
+   "Should give each sample once in automatic spans Next, two samples in each chunk",
+   "Should give each sample once in automatic spans Next, one sample in each chunk"
   ]
  },
  {
-  "id": "run-text",
-  "file": "internal/unary/fit.go",
-  "old": "\t\tcut = max(cut, first+1)\n",
-  "new": "\t\tif !broken(\"run-text\") {\n\t\t\tcut = max(cut, first+1)\n\t\t}\n",
+  "id": "auto-skip-prev",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\t\tstart = edge\n\t\t\ti.view.Start = start\n",
+  "new": "\t\t\tstart = edge\n\t\t\tif broken(\"auto-skip-prev\") {\n\t\t\t\tstart -= 2 * telem.SecondTS\n\t\t\t}\n\t\t\ti.view.Start = start\n",
   "drop": [
-   "not in a run of equal timestamps Next, auto span",
-   "not in a run of equal timestamps Next, fixed span"
+   "should align a backward auto-span read with the samples it returns chunk boundary between samples",
+   "should read every sample before the gap chunk smaller than the gap"
   ],
   "keep": [
-   "Should return each sample once, and the run in one chunk, with Next of texts",
-   "Should return each sample once, and the run in one chunk, with Prev of texts, in a fixed span"
+   "Should give each sample once in automatic spans Prev, from between two samples",
+   "Should give each sample once in automatic spans Prev, to between two samples"
   ]
  },
  {
-  "id": "run-end",
-  "file": "internal/index/domain.go",
-  "old": "\t\treturn max(end, ref+1), true, 0, err\n",
-  "new": "\t\tif broken(\"run-end\") {\n\t\t\treturn end, true, 0, err\n\t\t}\n\t\treturn max(end, ref+1), true, 0, err\n",
+  "id": "auto-gap-next",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\t// A full chunk reads on into the next domain only to complete a cut group.\n\t\tmore = closed || nRemaining <= 0\n",
+  "new": "\t\tif broken(\"auto-gap-next\") && !closed && nRemaining > 0 {\n\t\t\ti.internal.Next()\n\t\t}\n\t\t// A full chunk reads on into the next domain only to complete a cut group.\n\t\tmore = closed || nRemaining <= 0\n",
   "drop": [
-   "Should end each chunk after a run of equal timestamps Next",
-   "Should end each chunk after a run of equal timestamps Prev"
+   "should read every sample after the gap chunk spanning the gap",
+   "should return every sample once across two domains a chunk wider"
   ],
   "keep": [
-   "Should return each sample once, and the run in one chunk, with Next of numbers, in a fixed span",
-   "Should return each sample once, and the run in one chunk, with Prev of numbers, in a fixed span"
+   "Should give each sample once in automatic spans Next, from between two samples",
+   "Should give each sample once in automatic spans Next, from before every sample"
   ]
  },
  {
-  "id": "run-first",
-  "file": "internal/index/domain.go",
-  "old": "\treturn approx.Upper, err\n",
-  "new": "\tif broken(\"run-first\") && approx.Exact() {\n\t\treturn approx.Upper + 1, err\n\t}\n\treturn approx.Upper, err\n",
+  "id": "auto-gap-prev",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\tmore = closed || nRemaining <= 0\n\t\tif closed || (more && i.head == nil)",
+  "new": "\t\tif broken(\"auto-gap-prev\") && !closed && nRemaining > 0 {\n\t\t\ti.internal.Prev()\n\t\t}\n\t\tmore = closed || nRemaining <= 0\n\t\tif closed || (more && i.head == nil)",
   "drop": [
-   "Should read every sample at a repeated timestamp",
-   "Should end a read before a repeated timestamp"
+   "should read every sample before the gap chunk spanning the gap",
+   "should read every sample before the gap chunk wider than every domain"
   ],
   "keep": [
-   "the whole group, before and after the check pass in a read of the stamp of the group",
-   "the whole group, before and after the check pass in a read that ends at the group"
+   "Should give each sample once in automatic spans Prev, three samples in each chunk",
+   "Should give each sample once in automatic spans Prev, a chunk that holds every sample"
+  ]
+ },
+ {
+  "id": "auto-edge-next",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\tif runStart == end {\n",
+  "new": "\t\tif broken(\"auto-edge-next\") && runStart == end {\n\t\t\treturn stamp - 1, end, nil\n\t\t}\n\t\tif runStart == end {\n",
+  "drop": [
+   "should close every chunk on a sample forward"
+  ],
+  "keep": [
+   "Should give each sample once in automatic spans Next, with the time range"
+  ]
+ },
+ {
+  "id": "auto-edge-prev",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\tnext, err := i.position(ctx, stamp)\n\t\tif err != nil {\n\t\t\treturn 0, 0, err\n\t\t}\n",
+  "new": "\t\tnext, err := i.position(ctx, stamp)\n\t\tif err != nil {\n\t\t\treturn 0, 0, err\n\t\t}\n\t\tif broken(\"auto-edge-prev\") && next == start {\n\t\t\treturn stamp - 1, start, nil\n\t\t}\n",
+  "drop": [
+   "should close every chunk on a sample backward"
+  ],
+  "keep": [
+   "Should give each sample once in automatic spans Prev, with the time range"
   ]
  }
 ]
