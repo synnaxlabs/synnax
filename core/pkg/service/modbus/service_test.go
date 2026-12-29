@@ -911,7 +911,9 @@ var _ = Describe("Service", func() {
 				Expect(found[0].Name).To(HaveSuffix("_" + name))
 				Expect(found[0].DataType).To(Equal(dataType))
 				Expect(found[0].Accepts).To(ContainElement(dataType))
-				Expect(found[0].Converts).To(Equal(dataType != telem.StringT))
+				Expect(found[0].Converts).To(Equal(
+					dataType != telem.StringT && dataType != telem.Float32T,
+				))
 				Expect(found[0].AnyKind).To(Equal(strings.HasSuffix(name, "_cmd")))
 			},
 			Entry("discrete input", func() config.Store { return svc.Read },
