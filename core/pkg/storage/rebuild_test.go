@@ -565,7 +565,9 @@ var _ = Describe("Rebuild", func() {
 			SpecTimeout(faultTimeout),
 			func(ctx SpecContext) {
 				backup := backUpOf(ctx, version)
-				for room := int64(0); ; room += 16 << 10 {
+				// The smallest file of a store is about 1 KiB, so a step falls inside
+				// each one.
+				for room := int64(0); ; room += 1 << 10 {
 					disk := MustSucceed(fault.New(fault.Config{}))
 					disk.Fill(room)
 					_, err := storage.Rebuild(
