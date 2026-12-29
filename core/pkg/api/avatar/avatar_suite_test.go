@@ -46,7 +46,10 @@ var (
 	createUser func(context.Context, string, string) user.User
 	grant      func(context.Context, user.Key, access.Action, resource.ID)
 	root       user.User
-	creds      = auth.Credentials{Username: "api-avatar-suite-root", Password: "p"}
+	creds      = auth.Credentials{
+		Username: "api-avatar-suite-root",
+		Password: "synnax-password",
+	}
 	// These handlers run their routes as the API layer binds them.
 	setAvatar       freighter.UnaryHandler[apiavatar.SetRequest, struct{}]
 	removeAvatar    freighter.UnaryHandler[apiavatar.RemoveRequest, struct{}]
@@ -79,7 +82,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 func logIn(ctx context.Context, username string) freighter.Context {
 	GinkgoHelper()
 	_, token := MustSucceed2(authSvc.LogIn(ctx, auth.Proof{
-		Variant: auth.PasswordProof{Username: username, Password: "p"},
+		Variant: auth.PasswordProof{Username: username, Password: "synnax-password"},
 	}))
 	return authtestutil.Authed(ctx, authSvc, token)
 }

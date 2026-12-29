@@ -32,8 +32,7 @@ import { table as aetherTable } from "@/table/aether";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { Indicator } from "@/table/indicator";
-import { telem } from "@/telem/aether";
-import { telemTest } from "@/telem/aether/testutil";
+import { ValueFactory } from "@/table/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
@@ -41,19 +40,6 @@ import { setpoint } from "@/vis/setpoint/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
-
-const STREAM_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
-
-// Serves each channel a value, so a value cell shows text. A cell with no text draws
-// nothing.
-class ValueFactory implements telem.Factory {
-  type = "remote";
-
-  create(spec: telem.Spec): telem.Telem | null {
-    if (spec.type !== STREAM_VALUE_TYPE) return null;
-    return telemTest.source<number>(1);
-  }
-}
 
 const SURFACE_WIDTH = 1000;
 const SURFACE_HEIGHT = 600;
