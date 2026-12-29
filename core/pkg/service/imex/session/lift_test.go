@@ -184,7 +184,7 @@ var _ = Describe("Files of an older version", func() {
 			)))
 			Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
 				To(BeEmpty())
-			files, _ := MustSucceed2(applier.Export(ctx, c.db, session.Units{
+			files := MustSucceed(applier.Export(ctx, c.db, session.Units{
 				Projects: []project.Key{p.Key},
 			}, nil))
 			Expect(applier.Compare(ctx, files, standFolder, unit.Files)).

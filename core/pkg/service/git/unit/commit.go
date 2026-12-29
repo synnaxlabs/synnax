@@ -94,7 +94,7 @@ func (s *Service) Commit(
 		if err = s.refuse(ctx, tx, allowed, l); err != nil {
 			return "", err
 		}
-		if l.hidden {
+		if l.hiddenLink() {
 			return "", errors.Wrapf(
 				access.ErrDenied,
 				"%s links to a record that %s cannot retrieve", l.Path, author.Name,

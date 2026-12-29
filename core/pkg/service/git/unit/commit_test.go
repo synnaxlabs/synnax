@@ -313,7 +313,7 @@ var _ = Describe("The changes of the Core", func() {
 			ctx SpecContext,
 		) {
 			theirs := make(files)
-			written, _ := MustSucceed2(e.Applier.Export(ctx, e.db, session.Units{
+			written := MustSucceed(e.Applier.Export(ctx, e.db, session.Units{
 				Projects: []project.Key{rig.Key},
 			}, nil))
 			for _, f := range written {

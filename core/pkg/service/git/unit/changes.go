@@ -111,7 +111,7 @@ func (s *Service) changesOf(
 		c.Project = &p.Key
 	}
 	for _, l := range unit.lines {
-		if l.hidden {
+		if l.hiddenLink() {
 			continue
 		}
 		err = s.refuse(ctx, snap, allowed, l)
@@ -130,10 +130,11 @@ func (s *Service) changesOf(
 type line struct {
 	session.Compared
 	change FileChange
-	// hidden reports whether the file links to a record that the person cannot
-	// retrieve.
-	hidden bool
 }
+
+// hiddenLink reports whether the file links to a record that the person cannot
+// retrieve.
+func (l line) hiddenLink() bool { return l.File != nil && l.File.HiddenLink }
 
 // refuse returns the resource.DeniedError of a record or a folder that l shows and that
 // allowed refuses.
@@ -171,7 +172,7 @@ func (s *Service) compareUnit(
 	p *project.Project,
 	allowed func(resource.ID) bool,
 ) (comparison, error) {
-	files, hidden, err := s.cfg.Applier.Export(ctx, snap, unitsOf(p), allowed)
+	files, err := s.cfg.Applier.Export(ctx, snap, unitsOf(p), allowed)
 	if err != nil {
 		return comparison{}, err
 	}
@@ -216,7 +217,6 @@ func (s *Service) compareUnit(
 		}}
 		if f.File != nil {
 			l.change.Records = f.File.Records
-			l.hidden = hidden.Contains(f.File.Path)
 		}
 		c.lines = append(c.lines, l)
 	}

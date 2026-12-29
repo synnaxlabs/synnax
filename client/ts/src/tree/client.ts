@@ -104,7 +104,7 @@ export class Client {
    * record, and the links that the files leave out. With no options, the files hold
    * every record. Throws a `NotFoundError` when a project does not exist, and an
    * `AccessDeniedError` when the caller cannot retrieve one of the records, or a record
-   * that one of them links to.
+   * that a file links to.
    */
   async export({
     projects = [],

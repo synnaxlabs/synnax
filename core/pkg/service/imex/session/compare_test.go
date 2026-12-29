@@ -51,7 +51,7 @@ var _ = Describe("Applier.Compare", func() {
 	}
 	export := func(ctx SpecContext) []session.TreeFile {
 		GinkgoHelper()
-		files, _ := MustSucceed2(c.applier().Export(ctx, c.db, session.Units{
+		files := MustSucceed(c.applier().Export(ctx, c.db, session.Units{
 			Projects: []project.Key{stand.Key},
 		}, nil))
 		return files

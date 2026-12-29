@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/set"
 )
 
 // Units names the units that Applier.Export writes. The zero value names every unit.
@@ -27,18 +26,17 @@ type Units struct {
 	Global bool
 }
 
-// Export returns the files of a tree with units as snap holds them, sorted by path. The
-// tree always holds the file with its format. It writes each record and each link, also
-// the ones that readable refuses, so the caller checks two things: the records and the
-// folders of each file, and hidden. hidden are the paths of the files with a link to a
-// record that readable refuses, or to one in a folder that it refuses. Export returns
+// Export returns the files of a tree with units as snap holds them, sorted by path, and
+// always the file with the format of the tree. It also writes the records and the links
+// that readable refuses, so the caller checks the Records, the Folders, and the
+// HiddenLink of each file. A nil readable accepts every record. Export returns
 // query.ErrNotFound when a project does not exist.
 func (a *Applier) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	units Units,
 	readable func(resource.ID) bool,
-) (files []TreeFile, hidden set.Set[string], err error) {
+) ([]TreeFile, error) {
 	refused := false
 	limited, err := a.export(ctx, snap, units, func(id resource.ID) bool {
 		ok := readable == nil || readable(id)
@@ -46,31 +44,30 @@ func (a *Applier) Export(
 		return ok
 	})
 	if err != nil || !refused {
-		return limited, nil, err
+		return limited, err
 	}
 	linked, err := a.export(ctx, snap, units, nil)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	hidden = make(set.Set[string])
 	// Both exports have the same files, because only the links depend on readable. A
 	// file with no hidden link stays the limited one, whose Unnamed names no record
 	// that readable refuses.
 	for i, f := range linked {
 		all, err := f.Content()
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		content, err := limited[i].Content()
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if content != all {
-			hidden.Add(f.Path)
+			f.HiddenLink = true
 			limited[i] = f
 		}
 	}
-	return limited, hidden, nil
+	return limited, nil
 }
 
 // export returns the files of units, sorted by path. No link of a file names a record

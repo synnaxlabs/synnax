@@ -11,6 +11,7 @@ package impact
 
 import (
 	"context"
+	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
@@ -37,13 +38,14 @@ func (r TreeExportRequest) Named() []resource.ID {
 // ExportTree returns the files of the units of req, as session.Applier.Export writes
 // them. The subject needs retrieve on every record and folder that the files show or
 // link to, and on every other record that the read of one needs, such as a channel of a
-// calculation. A denial on a linked record or on such an other record does not name it.
+// calculation. A denial on a linked record or on such an other record names only the
+// file.
 func (s *Service) ExportTree(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req TreeExportRequest,
 ) (imex.ExportedFiles, error) {
-	written, hidden, err := s.cfg.Applier.Export(ctx, snap, session.Units{
+	written, err := s.cfg.Applier.Export(ctx, snap, session.Units{
 		Projects: req.Projects, Global: req.Global,
 	}, snap.Allowed)
 	if err != nil {
@@ -54,23 +56,24 @@ func (s *Service) ExportTree(
 		records = append(append(records, f.Records...), f.Folders...)
 	}
 	err = s.cfg.Resource.Refuse(ctx, snap, snap.Allowed, lo.Uniq(records))
-	if denied, ok := errors.AsType[resource.DeniedError](err); ok {
-		if err = snap.Enforce(denied.Refused); denied.Refused != denied.ID {
-			err = bind.Redact(err, snap.Allowed)
-		}
+	denied, refused := errors.AsType[resource.DeniedError](err)
+	if refused && denied.Refused == denied.ID {
+		return imex.ExportedFiles{}, access.Denied(
+			auth.GetSubject(ctx), access.ActionRetrieve, denied.ID,
+		)
 	}
-	if err != nil {
+	if err != nil && !refused {
 		return imex.ExportedFiles{}, err
 	}
-	for _, f := range written {
-		if hidden.Contains(f.Path) {
-			return imex.ExportedFiles{}, errors.Wrapf(
-				access.ErrDenied,
-				"%s links to a record that %s cannot retrieve",
-				f.Path,
-				auth.GetSubject(ctx),
-			)
-		}
+	// An error that names a file comes after the check that the subject can see it.
+	f, hidden := lo.Find(written, func(f session.TreeFile) bool {
+		return f.HiddenLink || refused && slices.Contains(f.Records, denied.ID)
+	})
+	if refused || hidden {
+		return imex.ExportedFiles{}, errors.Wrapf(
+			access.ErrDenied,
+			"%s needs a record that %s cannot retrieve", f.Path, auth.GetSubject(ctx),
+		)
 	}
 	return imex.NewExportedFiles(written)
 }

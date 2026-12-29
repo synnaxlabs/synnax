@@ -17,6 +17,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
@@ -29,7 +32,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -66,7 +68,7 @@ var _ = Describe("Applier.Export", func() {
 	})
 	paths := func(ctx SpecContext, units session.Units) []string {
 		GinkgoHelper()
-		files, _ := MustSucceed2(applier.Export(ctx, c.db, units, nil))
+		files := MustSucceed(applier.Export(ctx, c.db, units, nil))
 		return slices.Sorted(maps.Keys(contents(files)))
 	}
 
@@ -112,7 +114,7 @@ var _ = Describe("Applier.Export", func() {
 		calculate(nil, "site", nil)
 		calculate(&first.Key, "sensors", new(first.ResourceID()))
 		calculate(&second.Key, "sensors", new(second.ResourceID()))
-		files, _ := MustSucceed2(applier.Export(ctx, c.db, session.Units{}, nil))
+		files := MustSucceed(applier.Export(ctx, c.db, session.Units{}, nil))
 		written := contents(files)
 		for _, file := range []string{
 			"channels/site/channels.json",
@@ -126,7 +128,7 @@ var _ = Describe("Applier.Export", func() {
 	It("Should write what an apply of the unit takes with no change", func(
 		ctx SpecContext,
 	) {
-		files, _ := MustSucceed2(applier.Export(ctx, c.db, session.Units{
+		files := MustSucceed(applier.Export(ctx, c.db, session.Units{
 			Projects: []project.Key{first.Key},
 		}, nil))
 		unit := contents(files)
@@ -148,10 +150,10 @@ var _ = Describe("Applier.Export", func() {
 		ctx SpecContext,
 	) {
 		l := createLog(ctx, first, nil)
-		files, hidden := MustSucceed2(applier.Export(ctx, c.db, session.Units{
+		files := MustSucceed(applier.Export(ctx, c.db, session.Units{
 			Projects: []project.Key{first.Key},
 		}, func(id resource.ID) bool { return id != l.ResourceID() }))
-		Expect(hidden).To(BeEmpty())
+		Expect(files).To(HaveEach(HaveField("HiddenLink", false)))
 		var shown []resource.ID
 		folders := make(map[string][]resource.ID)
 		for _, f := range files {
@@ -220,20 +222,22 @@ var _ = Describe("The links of Applier.Export", func() {
 	})
 
 	DescribeTable(
-		"Should write each link and return the files with a hidden one",
+		"Should write each link and mark the file with a hidden one",
 		func(ctx SpecContext, hide func() resource.ID, hidden string) {
-			files, got := MustSucceed2(applier.Export(ctx, c.db, units, func(
+			files := MustSucceed(applier.Export(ctx, c.db, units, func(
 				id resource.ID,
 			) bool {
 				return id != hide()
 			}))
-			all, _ := MustSucceed2(applier.Export(ctx, c.db, units, nil))
+			all := MustSucceed(applier.Export(ctx, c.db, units, nil))
+			for i, f := range all {
+				all[i].HiddenLink = f.Path == hidden
+			}
 			Expect(files).To(Equal(all))
 			Expect(contents(files)).To(SatisfyAll(
 				HaveKeyWithValue(events, ContainSubstring("Feed.pt_1")),
 				HaveKeyWithValue(states, ContainSubstring(`"Open"`)),
 			))
-			Expect(got).To(Equal(set.New(hidden)))
 		},
 		Entry(
 			"to a channel",
@@ -246,11 +250,42 @@ var _ = Describe("The links of Applier.Export", func() {
 			func() resource.ID { return open.ResourceID() }, states),
 	)
 
-	It("Should return no file when the subject can read each record", func(
+	It("Should mark no file when the subject can read each record", func(
 		ctx SpecContext,
 	) {
-		_, hidden := MustSucceed2(applier.Export(ctx, c.db, units, nil))
-		Expect(hidden).To(BeEmpty())
+		Expect(MustSucceed(applier.Export(ctx, c.db, units, nil))).
+			To(HaveEach(HaveField("HiddenLink", false)))
+	})
+
+	It("Should not name the hidden record of a link that it leaves out", func(
+		ctx SpecContext,
+	) {
+		pol := policy.Policy{
+			Name:    "Use the rack",
+			Objects: []resource.ID{embeddedRack.ResourceID()},
+			Actions: []access.Action{access.ActionRetrieve},
+		}
+		c.write(ctx, func(tx gorp.Tx) error {
+			lead := role.Role{Name: "Shift lead"}
+			if err := c.RBAC.Role.NewWriter(tx, false).Create(ctx, &lead); err != nil {
+				return err
+			}
+			pol.Role = lead.Key
+			return c.RBAC.Policy.NewWriter(tx, false).Create(ctx, &pol)
+		})
+		files := MustSucceed(applier.Export(
+			ctx,
+			c.db,
+			session.Units{Global: true},
+			func(id resource.ID) bool { return id != embeddedRack.ResourceID() },
+		))
+		Expect(files).To(ContainElement(SatisfyAll(
+			HaveField("Path", "policies/use the rack.json"),
+			HaveField("HiddenLink", false),
+			HaveField("Unnamed", ConsistOf(SatisfyAll(
+				HaveField("Target", embeddedRack.ResourceID()), HaveField("Name", ""),
+			))),
+		)))
 	})
 })
 

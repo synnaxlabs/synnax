@@ -140,7 +140,7 @@ class Client:
             leave out.
         :raises NotFoundError: If a project does not exist.
         :raises AccessDenied: If the caller cannot retrieve one of the records, or a
-            record that one of them links to.
+            record that a file links to.
         :raises ValidationError: If prune would delete the files of a folder that is not
             the root of a tree, or if the Core sends a file that is not in the tree.
             Then it writes nothing.
