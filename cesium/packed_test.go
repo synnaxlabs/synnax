@@ -20,7 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	segfiles "github.com/synnaxlabs/cesium/internal/files"
+	handles "github.com/synnaxlabs/cesium/internal/files"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
@@ -93,7 +93,7 @@ func packSegment(
 	id uint64,
 ) *log.Replace {
 	GinkgoHelper()
-	com := segfiles.CommittedOf(db, key, seg)
+	com := handles.CommittedOf(db, key, seg)
 	src := MustSucceed(fs.Open(names.Data(key, seg.ID, 0), os.O_RDONLY))
 	defer func() { Expect(src.Close()).To(Succeed()) }()
 	budget := MustSucceed(segment.NewBudget(1, 1, func(f func()) { f() }))
