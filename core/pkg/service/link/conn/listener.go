@@ -77,6 +77,14 @@ func (l *Listener) Serve(conn *Conn) error {
 	}
 	accepted := make(chan struct{})
 	l.held.RLock()
+	select {
+	case <-l.leaving:
+		defer l.held.RUnlock()
+		// An answer to a request would look like a Core that is on.
+		conn.leave()
+		return conn.wait()
+	default:
+	}
 	go func() {
 		defer close(accepted)
 		defer l.held.RUnlock()

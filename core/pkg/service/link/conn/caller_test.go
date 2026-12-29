@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -239,7 +240,7 @@ func returnBeats(c net.Conn) {
 			continue
 		}
 		head[0] = 2
-		if _, err := c.Write(append(head, content...)); err != nil {
+		if _, err := c.Write(slices.Concat(head, content)); err != nil {
 			return
 		}
 	}

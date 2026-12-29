@@ -48,7 +48,8 @@ func NewCaller(ins alamos.Instrumentation) *Caller { return &Caller{ins: ins} }
 // Use sends requests over conn until it ends, and returns why it ended. The other Core
 // must give its end of the connection to Listener.Serve. One Use can run at a time. Use
 // calls up once requests can go out, and ends conn when up fails. It then returns the
-// error of up, unless that failed because the other Core shut down.
+// error of up, unless that failed because conn ended. A Core that shuts down answers no
+// request on a new connection.
 func (c *Caller) Use(conn *Conn, up func() error) error {
 	carrier := &http.Transport{
 		Protocols: onlyHTTP2(),
@@ -60,7 +61,7 @@ func (c *Caller) Use(conn *Conn, up func() error) error {
 	defer carrier.CloseIdleConnections()
 	session, err := carrier.NewClientConn(context.Background(), "http", "core:80")
 	if err != nil {
-		return errors.Combine(err, conn.Close())
+		return closeFor(conn, err)
 	}
 	calls := &http.Transport{
 		DialContext: func(context.Context, string, string) (net.Conn, error) {
@@ -73,13 +74,19 @@ func (c *Caller) Use(conn *Conn, up func() error) error {
 	c.calls.Store(calls)
 	defer c.calls.CompareAndSwap(calls, nil)
 	if err := up(); err != nil {
-		err = errors.Combine(err, conn.Close())
-		if cause := conn.wait(); errors.Is(cause, ErrShutDown) {
-			return cause
-		}
-		return err
+		return closeFor(conn, err)
 	}
 	return conn.wait()
+}
+
+// closeFor closes conn because of err. It returns err, unless conn ended before, which
+// then is the cause of err.
+func closeFor(conn *Conn, err error) error {
+	err = errors.Combine(err, conn.Close())
+	if cause := conn.wait(); !errors.Is(cause, net.ErrClosed) {
+		return cause
+	}
+	return err
 }
 
 // RoundTrip implements http.RoundTripper.

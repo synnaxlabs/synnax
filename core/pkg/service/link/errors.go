@@ -60,6 +60,13 @@ func newReleaseError(name, theirs, ours string) error {
 		ours + ": the two Cores run releases that do not work together")}
 }
 
+// openedError is why a link that was open ended. The other Core was on then, so only a
+// goodbye makes the link shut down.
+type openedError struct{ error }
+
+// Unwrap returns the cause of the end.
+func (e openedError) Unwrap() error { return e.error }
+
 // isEnd reports whether cause says only that a connection ended or did not open.
 func isEnd(cause error) bool {
 	failed, isNet := errors.AsType[*net.OpError](cause)
@@ -71,9 +78,10 @@ func isEnd(cause error) bool {
 // isUnanswered reports whether cause says only that nobody answered, which is what a
 // Core that is off looks like.
 func isUnanswered(cause error) bool {
-	return isEnd(cause) || errors.IsAny(
+	_, wasOpen := errors.AsType[openedError](cause)
+	return !wasOpen && (isEnd(cause) || errors.IsAny(
 		cause, errConnecting, errWaiting, context.DeadlineExceeded,
-	)
+	))
 }
 
 // describe returns why l is not connected, and what to do now. The text of one cause is

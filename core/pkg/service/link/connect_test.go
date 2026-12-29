@@ -142,8 +142,12 @@ type runningCore struct {
 	token  atomic.Pointer[string]
 	// refusals counts the connections with a token that the Core does not know.
 	refusals atomic.Int32
-	// cutsUpgrade is true for a Core that closes each connection that asks for a link.
-	cutsUpgrade bool
+	// ended is the error for a token that the Core does not know.
+	ended error
+	// connecting answers in place of connect. Set it before a Core dials.
+	connecting http.HandlerFunc
+	// isStuck is true for a Core that answers no connectivity check.
+	isStuck atomic.Bool
 	// scoped is false for a Core that opens each session without the scope.
 	scoped bool
 	// scope is the scope that the last login asked for.
@@ -195,6 +199,7 @@ func openCore(
 		access:   acc.RBAC,
 		user:     uuid.New(),
 		scoped:   true,
+		ended:    auth.ErrInvalidToken,
 		hold:     make(chan struct{}),
 		held:     make(chan struct{}, 1),
 	}
@@ -229,7 +234,16 @@ func (c *runningCore) routes(name string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/connectivity/check", c.check)
 	mux.HandleFunc("POST /api/v1/auth/session/create", c.logIn)
-	mux.HandleFunc("GET /api/v1/link/connect", c.connect)
+	mux.HandleFunc("GET /api/v1/link/connect", func(
+		w http.ResponseWriter,
+		r *http.Request,
+	) {
+		if c.connecting != nil {
+			c.connecting(w, r)
+			return
+		}
+		c.connect(w, r)
+	})
 	c.guests.bind(c, mux)
 	mux.HandleFunc("GET /name", func(w http.ResponseWriter, _ *http.Request) {
 		defer GinkgoRecover()
@@ -275,7 +289,11 @@ func (c *runningCore) refuse(w http.ResponseWriter, err error) {
 	c.respond(w, http.StatusBadRequest, codec.Encode(err, false))
 }
 
-func (c *runningCore) check(w http.ResponseWriter, _ *http.Request) {
+func (c *runningCore) check(w http.ResponseWriter, r *http.Request) {
+	if c.isStuck.Load() {
+		<-r.Context().Done()
+		return
+	}
 	c.respond(w, http.StatusOK, map[string]string{
 		"node_version": *c.version.Load(), "cluster_key": c.cluster.String(),
 	})
@@ -316,17 +334,33 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 	c.respond(w, http.StatusOK, answer)
 }
 
-func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {
+// cutUpgrade closes the connection of a request for a link.
+func cutUpgrade(w http.ResponseWriter, _ *http.Request) {
 	GinkgoHelper()
 	defer GinkgoRecover()
-	if c.cutsUpgrade {
-		conn, _ := MustSucceed2(http.NewResponseController(w).Hijack())
-		Expect(conn.Close()).To(Succeed())
-		return
+	conn, _ := MustSucceed2(http.NewResponseController(w).Hijack())
+	Expect(conn.Close()).To(Succeed())
+}
+
+// openSilently opens a link and then sends nothing.
+func openSilently(w http.ResponseWriter, r *http.Request) {
+	GinkgoHelper()
+	defer GinkgoRecover()
+	conn, _ := MustSucceed2(http.NewResponseController(w).Hijack())
+	defer func() { Expect(conn.Close()).To(Succeed()) }()
+	MustSucceed(io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\n"+
+		"Connection: Upgrade\r\nUpgrade: "+r.Header.Get("Upgrade")+"\r\n\r\n"))
+	for part := make([]byte, 1024); ; {
+		if _, err := conn.Read(part); err != nil {
+			return
+		}
 	}
+}
+
+func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "Bearer "+*c.token.Load() {
 		c.refusals.Add(1)
-		c.refuse(w, auth.ErrInvalidToken)
+		c.refuse(w, c.ended)
 		return
 	}
 	if err := c.link.Accept(w, r, c.user); err != nil {
@@ -736,21 +770,42 @@ var _ = Describe("Connections", func() {
 				Expect(b.token.Load()).To(HaveValue(Equal("none")))
 			})
 
-		It("Should log in again when the other Core ended its session",
-			func(ctx SpecContext) {
+		DescribeTable("Should log in again in the same try after a session",
+			func(ctx SpecContext, ended error) {
+				a.ended = ended
 				key := b.dial(ctx, a, "Core A", false)
 				b.keep()
 				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
 				a.token.Store(new("none"))
 				a.line.cut()
 				Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(""))
-				Eventually(func() (link.Status, error) {
-					b.clock.Advance(maxWait)
-					return b.statusOf(ctx, key)
-				}).Should(beConnected())
+				// One try is enough, so no status shows the ended session.
+				b.clock.Advance(waitOf())
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
 				Expect(a.logins.Load()).To(BeEquivalentTo(2))
 				Expect(a.refusals.Load()).To(BeEquivalentTo(1))
-			})
+			},
+			Entry("that expired", auth.ErrExpiredToken),
+			Entry("that the other Core ended", auth.ErrInvalidToken),
+		)
+
+		It("Should show at once that the other Core took back the API key", func(
+			ctx SpecContext,
+		) {
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+			a.apiKey = "another key"
+			a.token.Store(new("none"))
+			a.line.cut()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown("ended"))
+			b.clock.Advance(waitOf())
+			Eventually(b.statusOf).WithArguments(ctx, key).
+				Should(beDown("Core A refused the API key"))
+			// It waits for the clock, so it tries the key once and not in a loop.
+			waitOf()
+			Expect(a.refusals.Load()).To(BeEquivalentTo(1))
+		})
 
 		It("Should log in with a new secret at once", func(ctx SpecContext) {
 			a.apiKey = "new key"
@@ -903,7 +958,7 @@ var _ = Describe("Connections", func() {
 				"Core A refused the API key of this link. Give the link a new API key.",
 			),
 			Entry("when the other Core closes the connection before the link is open",
-				func() { a.cutsUpgrade = true }, nil,
+				func() { a.connecting = cutUpgrade }, nil,
 				"The connection to Core A ended. It opens again on its own."),
 			Entry("when the connection ends",
 				func() {}, func() { a.line.cut() },
@@ -1206,20 +1261,27 @@ var _ = Describe("Connections", func() {
 			}, "Core A refused the API key", version.Get()),
 		)
 
-		It("Should keep the status while the Core is off", func(ctx SpecContext) {
-			key := b.dial(ctx, a, "Core A", false)
-			b.keep()
-			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
-			a.link.Leave()
-			a.server.Close()
-			Eventually(b.statusOf).WithArguments(ctx, key).Should(beShutDown("Core A"))
-			first := MustSucceed(b.statusOf(ctx, key))
-			for range 3 {
-				b.clock.Advance(waitOf())
-			}
-			waitOf()
-			Expect(b.statusOf(ctx, key)).To(Equal(first))
-		})
+		DescribeTable("Should keep the status",
+			func(ctx SpecContext, isOff bool) {
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+				a.link.Leave()
+				if isOff {
+					a.server.Close()
+				}
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(beShutDown("Core A"))
+				first := MustSucceed(b.statusOf(ctx, key))
+				for range 3 {
+					b.clock.Advance(waitOf())
+				}
+				waitOf()
+				Expect(b.statusOf(ctx, key)).To(Equal(first))
+			},
+			Entry("while the Core is off", true),
+			Entry("while the Core shuts down and still opens connections", false),
+		)
 
 		It("Should show the new name of a link while the Core is off", func(
 			ctx SpecContext,
@@ -1275,8 +1337,31 @@ var _ = Describe("Connections", func() {
 				},
 			}
 			c.store(ctx, st)
-			return st
+			return MustSucceed(c.statusOf(ctx, key))
 		}
+
+		DescribeTable("Should warn when a Core that shut down opens the link again",
+			func(ctx SpecContext, connecting http.HandlerFunc, reason string) {
+				a.connecting = connecting
+				key := b.dial(ctx, a, "Core A", false)
+				storeShutDown(ctx, b, key, "Core A")
+				b.keep()
+				// A Core that answers no call has ten seconds.
+				Eventually(b.statusOf).WithTimeout(20*time.Second).
+					WithArguments(ctx, key).Should(beDown(reason))
+			},
+			Entry("and goes silent", openSilently, "The connection to Core A ended"),
+			Entry("and answers no call",
+				func(w http.ResponseWriter, r *http.Request) {
+					a.isStuck.Store(true)
+					a.connect(w, r)
+				}, "This Core cannot reach Core A at"),
+			Entry("and runs another release by then",
+				func(w http.ResponseWriter, r *http.Request) {
+					a.version.Store(new("9.41.0"))
+					a.connect(w, r)
+				}, "Core A runs 9.41.0"),
+		)
 
 		It("Should keep the status over a restart of a Core that answers", func(
 			ctx SpecContext,

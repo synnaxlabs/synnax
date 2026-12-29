@@ -248,6 +248,7 @@ func (s *Service) dialUntilStopped(p *peer, route DialRoute) {
 func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 	opening, cancel := context.WithTimeout(p.ctx, openTimeout)
 	defer cancel()
+	isLoggedIn := p.token != ""
 	cfg := conn.DialConfig{
 		Address: xnet.HostPort(route.Address, defaultPort),
 		URL:     connectPath,
@@ -271,6 +272,10 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 	if err != nil {
 		if errors.Is(err, auth.ErrAuth) {
 			p.token = ""
+			if isLoggedIn && isRefusedToken(err) {
+				// The session ended since the last connection, so log in again.
+				return s.dial(p, route, onUp)
+			}
 		}
 		return err
 	}
@@ -282,6 +287,10 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 		})
 	}
 	up := func() error {
+		// A Core that shuts down can still open a connection, but answers no call.
+		if _, err := s.reach(opening, p, "http://core", p.caller); err != nil {
+			return err
+		}
 		onUp()
 		s.report(p, nil)
 		return nil
@@ -304,7 +313,7 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 	if errors.Is(called, conn.ErrShutDown) {
 		return called
 	}
-	return err
+	return openedError{err}
 }
 
 // introduce checks the release of the Core at url, and logs in to it when p has no
@@ -450,7 +459,7 @@ func (s *Service) Accept(
 		s.report(p, nil)
 		return nil
 	})
-	s.report(p, err)
+	s.report(p, openedError{err})
 	return nil
 }
 
@@ -619,7 +628,7 @@ func newStatus(l Link, at telem.TimeStamp, cause error) Status {
 	case StateShutDown:
 		st.Variant, st.Message = status.VariantDisabled, "Shut down"
 		st.Description = describe(cause, l)
-	default:
+	case StateDisconnected:
 		st.Variant, st.Message = status.VariantWarning, "Not connected"
 		st.Description = describe(cause, l)
 	}
