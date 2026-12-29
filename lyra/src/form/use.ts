@@ -177,17 +177,11 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
     const prevValues = ref.current.values;
     const prevHasTouched = ref.current.hasBeenTouched;
     ref.current.reset(values);
-    const valuesChanged = prevValues !== ref.current.values;
-    if (valuesChanged)
-      onChangeRef.current?.({
-        values: ref.current.values,
-        path: "",
-        prev: prevValues,
-        valid: true,
-      });
-    ref.current.notify();
-    const hasTouched = ref.current.hasBeenTouched;
-    if (hasTouched !== prevHasTouched) onHasTouchedRef.current?.(hasTouched);
+    const changes =
+      prevValues === ref.current.values
+        ? []
+        : [{ path: "", prev: prevValues, silent: false }];
+    settle(changes, prevHasTouched);
   };
 
   const validateAsync: ContextValue["validateAsync"] = async (target) => {

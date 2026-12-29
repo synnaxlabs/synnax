@@ -1578,6 +1578,39 @@ describe("Form", () => {
         expect(onChange).toHaveBeenCalled();
       });
 
+      it("should report a reset to values that fail validation as invalid", () => {
+        const onChange = vi.fn();
+        const { result } = renderBasicForm({ onChange });
+        result.current.reset({ ...deep.copy(initialFormValues), name: "" });
+        expect(onChange).toHaveBeenCalledWith(
+          expect.objectContaining({ path: "", valid: false }),
+        );
+        expect(result.current.get(path.name).status.variant).not.toBe("error");
+      });
+
+      it("should report a reset to values that pass validation as valid", () => {
+        const onChange = vi.fn();
+        const { result } = renderBasicForm({ onChange });
+        result.current.set(path.name, "");
+        result.current.reset();
+        expect(onChange).toHaveBeenLastCalledWith(
+          expect.objectContaining({ path: "", valid: true }),
+        );
+      });
+
+      it("should report a reset that fails async validation as invalid", async () => {
+        const onChange = vi.fn();
+        const schema = z.object({
+          name: z.string().refine(async (v) => v !== "taken"),
+        });
+        const { result } = renderHook(() =>
+          Form.use({ values: { name: "free" }, schema, onChange }),
+        );
+        result.current.reset({ name: "taken" });
+        await waitFor(() => expect(onChange).toHaveBeenCalled());
+        expect(onChange.mock.calls[0][0].valid).toBe(false);
+      });
+
       it("should call onHasTouched with false when resetting from touched state", () => {
         const onHasTouched = vi.fn();
         const { result } = renderBasicForm({ onHasTouched });
