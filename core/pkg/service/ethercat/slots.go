@@ -267,6 +267,8 @@ func (s *Service) writeSlots(
 		if err != nil {
 			return nil, err
 		}
+		// The Driver skips a command that it cannot convert.
+		cmd.AnyKind, state.AnyKind = true, true
 		slots = append(slots, cmd, state)
 	}
 	return slots, nil

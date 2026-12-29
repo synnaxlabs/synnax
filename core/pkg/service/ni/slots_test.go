@@ -115,6 +115,7 @@ var _ = Describe("Slots", func() {
 				Name:      name,
 				Entry:     entry,
 				DataType:  dataType,
+				Converts:  true,
 				Path:      []string{"channels", "a", "channel"},
 				Position:  []string{"channels", "0", "channel"},
 				Exclusive: true,
@@ -170,6 +171,10 @@ var _ = Describe("Slots", func() {
 			Expect(found[1].Exclusive).To(BeTrue())
 			Expect(found[0].DataType).To(Equal(dataType))
 			Expect(found[1].DataType).To(Equal(dataType))
+			for _, s := range found {
+				Expect(s.Converts).To(BeTrue())
+				Expect(s.AnyKind).To(BeTrue())
+			}
 		},
 		Entry("analog", func() config.Store { return svc.AnalogWrite },
 			map[string]any{"type": "ao_voltage", "port": 0}, "ao_0", telem.Float32T),

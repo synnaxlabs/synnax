@@ -138,8 +138,11 @@ func (s *Service) writeSlots(
 				Entry:    base.Port,
 				Disabled: base.Disabled,
 			}, digital), name, dev, suffix)
-			// The Driver takes boolean commands and writes boolean states.
-			s.Accepts = append(s.Accepts, telem.BooleanT)
+			// The Driver skips a command that it cannot convert.
+			s.AnyKind = true
+			if digital {
+				s.Accepts = config.SwitchTypes()
+			}
 			return s
 		}
 		command := slot("cmd_channel", base.CmdChannelName, "_cmd")

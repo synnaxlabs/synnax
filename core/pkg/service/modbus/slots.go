@@ -146,6 +146,8 @@ func (s *Service) writeSlots(
 		if base.Name == "" {
 			out.Name += "_cmd"
 		}
+		// The Driver skips a command that it cannot convert.
+		out.AnyKind = true
 		slots = append(slots, out)
 	}
 	return slots, nil

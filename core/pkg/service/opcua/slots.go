@@ -139,6 +139,8 @@ func writeSlots(
 			ch.BaseChannel, i, "cmd_channel", ch.CmdChannel, ch.DataType,
 			channel.EscapeName(ch.NodeName)+"_cmd", false,
 		)
+		// The Driver skips a command that it cannot convert.
+		slots[i].AnyKind = true
 	}
 	return slots, nil
 }

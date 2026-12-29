@@ -846,6 +846,7 @@ var _ = Describe("Service", func() {
 				Entry:     "0x6000:01 of slave",
 				DataType:  telem.Int16T,
 				Accepts:   config.AnalogTypes(),
+				Converts:  true,
 				Path:      []string{"channels", "a", "channel"},
 				Position:  []string{"channels", "0", "channel"},
 				Exclusive: true,
@@ -861,6 +862,7 @@ var _ = Describe("Service", func() {
 			Expect(found[2].Name).To(Equal("di_Input_6010_01"))
 			Expect(found[3].DataType).To(Equal(telem.Float64T))
 			Expect(found[3].Accepts).To(ConsistOf(telem.Float32T, telem.Float64T))
+			Expect(found[3].Converts).To(BeFalse())
 			Expect(found[4].Name).To(Equal("s1_6050_01"))
 			Expect(found[5].Disabled).To(BeTrue())
 			Expect(found[5].Channel).To(Equal(channels[1]))
@@ -877,6 +879,8 @@ var _ = Describe("Service", func() {
 					Entry:    "0x7000:01 of slave",
 					DataType: telem.Int16T,
 					Accepts:  config.AnalogTypes(),
+					Converts: true,
+					AnyKind:  true,
 					Path:     []string{"channels", "a", field},
 					Position: []string{"channels", "0", field},
 				}

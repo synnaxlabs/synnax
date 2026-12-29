@@ -155,6 +155,8 @@ func (d slotDevices) output(
 		return nil, err
 	}
 	st.Exclusive = true
+	// The Driver skips a command that it cannot convert.
+	cmd.AnyKind, st.AnyKind = true, true
 	return []config.Slot{cmd, st}, nil
 }
 
