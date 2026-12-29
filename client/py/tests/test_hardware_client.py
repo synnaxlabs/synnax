@@ -276,6 +276,8 @@ class TestHardwareClient:
 
 @pytest.mark.parametrize("res", BUSES)
 class TestBusChannels:
+    """Tests for the channels of each bus resource."""
+
     def test_channels(self, res: Resource, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep the channels that deploys made."""
         data, cmd = create_channels(client)
