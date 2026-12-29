@@ -13,10 +13,16 @@ import { describe, expect, it, vi } from "vitest";
 import { DisconnectedError } from "@/index";
 import { rack } from "@/rack";
 import { status } from "@/status";
-import { task } from "@/task";
+import type { task } from "@/task";
+import {
+  type RackOf,
+  StartHolds,
+  StartSupersededError,
+  type StatusOpener,
+} from "@/task/hold";
 
 const RACK = 65537;
-const rackOf: task.RackOf = () => RACK;
+const rackOf: RackOf = () => RACK;
 
 type State = "starting" | "running" | "failing" | "outdated" | "down";
 
@@ -51,7 +57,7 @@ const createHolds = (state?: State) => {
   let now = TimeSpan.ZERO;
   let current = state;
   const timers: { at: TimeSpan; expire: () => void }[] = [];
-  const open = new Set<task.StatusHandlers>();
+  const open = new Set<Parameters<StatusOpener>[0]>();
   const startTimer: timer.Start = (span) => {
     const { promise, resolve } = Promise.withResolvers<void>();
     const entry = { at: now.add(span), expire: resolve };
@@ -68,7 +74,7 @@ const createHolds = (state?: State) => {
   const retrieveOwned = vi.fn(async () =>
     current == null ? [] : [createRackStatus(current)],
   );
-  const holds = new task.StartHolds({
+  const holds = new StartHolds({
     openStatuses: async (handlers) => {
       open.add(handlers);
       return () => open.delete(handlers);
@@ -140,7 +146,7 @@ describe("StartHolds", () => {
       createCommand("a"),
       () => undefined,
     ],
-  ])("should read no status for %s", async (_, cmd, racks: task.RackOf) => {
+  ])("should read no status for %s", async (_, cmd, racks: RackOf) => {
     const h = createHolds("starting");
     const call = h.holds.begin([cmd], racks);
     expect(await call.findStarting()).toEqual([]);
@@ -234,7 +240,7 @@ describe("StartHolds", () => {
       h.holds.begin([createCommand("a", type)], rackOf);
       await wait;
       expect(call.take([cmd])).toEqual([]);
-      expect(() => call.throwIfDropped()).toThrow(task.StartSupersededError);
+      expect(() => call.throwIfDropped()).toThrow(StartSupersededError);
       expect(h.shown.size).toBe(0);
     },
   );
@@ -249,7 +255,7 @@ describe("StartHolds", () => {
     newer.take([tare]);
     await wait;
     expect(call.take([cmd])).toEqual([]);
-    expect(() => call.throwIfDropped()).toThrow(task.StartSupersededError);
+    expect(() => call.throwIfDropped()).toThrow(StartSupersededError);
   });
 
   it("should keep a held start that is newer than a tare", async () => {
@@ -285,7 +291,7 @@ describe("StartHolds", () => {
           expect(await found).toEqual([]);
           expect(h.shown.size).toBe(0);
           expect(call.take([cmd])).toEqual([]);
-          expect(() => call.throwIfDropped()).toThrow(task.StartSupersededError);
+          expect(() => call.throwIfDropped()).toThrow(StartSupersededError);
         },
       );
     },
@@ -303,7 +309,7 @@ describe("StartHolds", () => {
       await call.findStarting();
       h.holds.begin([createCommand("a", "stop")], racks);
       expect(call.take([cmd])).toEqual([]);
-      expect(() => call.throwIfDropped()).toThrow(task.StartSupersededError);
+      expect(() => call.throwIfDropped()).toThrow(StartSupersededError);
     },
   );
 
@@ -330,7 +336,7 @@ describe("StartHolds", () => {
     const { call, wait } = await holdStart(h);
     h.holds.onCommand(createCommand("a", "stop"));
     await wait;
-    expect(() => call.throwIfDropped()).toThrow(task.StartSupersededError);
+    expect(() => call.throwIfDropped()).toThrow(StartSupersededError);
   });
 
   it("should keep the held start through the echo of an older command", async () => {

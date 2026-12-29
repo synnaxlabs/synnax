@@ -212,15 +212,20 @@ export interface TaskExecuteCommandSyncParams extends TaskExecuteCommandParams {
   timer?: timer.Start;
 }
 
-export interface ExecuteCommandsSyncParams<StatusData extends z.ZodType> extends Omit<
-  ExecuteCommandsSyncInternalParams<StatusData>,
-  "frameClient" | "holds" | "name" | "rackOf"
-> {}
+export interface ExecuteCommandsSyncParams<StatusData extends z.ZodType> extends Pick<
+  TaskExecuteCommandSyncParams,
+  "timeout" | "timer"
+> {
+  commands: NewCommand[];
+  statusDataZ: StatusData;
+}
 
-export interface ExecuteCommandSyncParams<StatusData extends z.ZodType> extends Omit<
-  ExecuteCommandSyncInternalParams<StatusData>,
-  "frameClient" | "holds" | "name" | "rackOf"
-> {}
+export interface ExecuteCommandSyncParams<StatusData extends z.ZodType>
+  extends
+    TaskExecuteCommandSyncParams,
+    Pick<NewCommand, "task" | "configHash" | "pinned"> {
+  statusDataZ: StatusData;
+}
 
 const throwIfFailed = (reply: status.Status<z.ZodType>): void => {
   if (reply.variant === "error") throw status.toError(reply);
@@ -245,7 +250,7 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
 
   readonly schemas: S;
   private readonly frame?: framer.Client;
-  private readonly holds?: StartHolds;
+  private readonly sender?: CommandSender;
 
   get frameClient(): framer.Client {
     if (this.frame == null) throw new Error("Task not created");
@@ -267,7 +272,7 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
     }: Payload<S>,
     schemas?: S,
     frameClient?: framer.Client,
-    holds?: StartHolds,
+    sender?: CommandSender,
   ) {
     this.key = key;
     this.rack = rack;
@@ -287,7 +292,7 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
     this.internal = internal;
     this.status = status;
     this.frame = frameClient;
-    this.holds = holds;
+    this.sender = sender;
   }
 
   get payload(): Payload<S> {
@@ -318,14 +323,9 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
    * @throws {Error} if the Driver did not start in time. The start is not sent then.
    */
   async executeCommand(params: TaskExecuteCommandParams): Promise<string> {
-    return await executeCommand({
-      ...params,
-      frameClient: this.frameClient,
-      holds: this.holds,
-      rackOf: () => this.rack,
-      task: this.key,
-      configHash: this.configHash,
-    });
+    const command = { ...params, task: this.key, configHash: this.configHash };
+    const sender = this.sender ?? createSender(this.frameClient);
+    return (await sender.send([command], () => this.rack))[0];
   }
 
   /**
@@ -338,16 +338,17 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
   async executeCommandSync(
     params: TaskExecuteCommandSyncParams,
   ): Promise<Status<S["statusData"]>> {
-    return await executeCommandSync<S["statusData"]>({
-      ...params,
-      frameClient: this.frameClient,
-      holds: this.holds,
-      task: this.key,
-      configHash: this.configHash,
+    const { timeout, timer, ...command } = params;
+    const sender = this.sender ?? createSender(this.frameClient);
+    const replies = await sender.sendSync<S["statusData"]>({
+      commands: [{ ...command, task: this.key, configHash: this.configHash }],
+      timeout,
+      timer,
       name: this.name,
       rackOf: () => this.rack,
       statusDataZ: this.schemas.statusData,
     });
+    return replies[0];
   }
 
   async start(): Promise<void> {
@@ -518,6 +519,7 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Omit<Task, "status">, Action>;
   private readonly pendingCommands = new Map<Key, PendingCommand>();
   private readonly holds: StartHolds;
+  private readonly sender: CommandSender;
   private readonly parsed = new WeakMap<PayloadSchemas, Parsed>();
   // Each status that this client made for a command, with the status it stands over.
   private readonly localStatuses = new WeakMap<status.Status, status.Status | null>();
@@ -650,6 +652,7 @@ export class Client extends query.Retriever<
       isLive: () => cache.live,
       closing: cfg.closing,
     });
+    this.sender = createSender(cfg.framer, this.holds);
   }
 
   async create(task: New, schemas?: undefined, opts?: query.NameOptions): Promise<Task>;
@@ -1243,7 +1246,7 @@ export class Client extends query.Retriever<
     const isSingle = !Array.isArray(payloads);
     const res = array
       .toArray(payloads)
-      .map((payload) => new Task(payload, schemas, this.cfg.framer, this.holds));
+      .map((payload) => new Task(payload, schemas, this.cfg.framer, this.sender));
     return isSingle ? res[0] : res;
   }
 
@@ -1317,18 +1320,11 @@ export class Client extends query.Retriever<
     params: ExecuteCommandParams | ExecuteCommandsParams,
   ): Promise<string | string[]> {
     if ("commands" in params)
-      return await executeCommands({
-        commands: params.commands.map((c) => this.stampConfigHash(c)),
-        frameClient: this.cfg.framer,
-        holds: this.holds,
-        rackOf: this.rackOf,
-      });
-    return await executeCommand({
-      ...this.stampConfigHash(params),
-      frameClient: this.cfg.framer,
-      holds: this.holds,
-      rackOf: this.rackOf,
-    });
+      return await this.sender.send(
+        params.commands.map((c) => this.stampConfigHash(c)),
+        this.rackOf,
+      );
+    return (await this.sender.send([this.stampConfigHash(params)], this.rackOf))[0];
   }
 
   /**
@@ -1365,28 +1361,23 @@ export class Client extends query.Retriever<
         const ts = await this.retrieve(query.keysRequest(commands.map((t) => t.task)));
         return ts.map((t) => t.name);
       };
-      return await executeCommandsSync({
+      return await this.sender.sendSync({
         ...params,
         commands: params.commands.map((c) => this.stampConfigHash(c)),
-        frameClient: this.cfg.framer,
-        holds: this.holds,
         name: retrieveNames,
         rackOf: this.rackOf,
       });
     }
-    const retrieveName = async () => {
-      const { task } = params;
-      const t = await this.retrieve(task);
-      return t.name;
-    };
-    return await executeCommandSync({
-      frameClient: this.cfg.framer,
-      holds: this.holds,
-      name: retrieveName,
-      ...params,
+    const { timeout, timer, statusDataZ, ...command } = params;
+    const replies = await this.sender.sendSync({
+      commands: [this.stampConfigHash(command)],
+      timeout,
+      timer,
+      statusDataZ,
+      name: async () => (await this.retrieve(command.task)).name,
       rackOf: this.rackOf,
-      configHash: params.configHash ?? this.store.get(params.task)?.configHash,
     });
+    return replies[0];
   }
 
   // The change stream carries every status, so a wait while it is live opens nothing.
@@ -1422,24 +1413,6 @@ export class Client extends query.Retriever<
   private readonly rackOf: RackOf = (task) => this.store.get(task)?.rack;
 }
 
-/** How a command reaches the Driver of its task. */
-interface CommandRoute {
-  frameClient: framer.Client | null;
-  /** Holds the starts of a Driver that is starting. Absent without a task client. */
-  holds?: StartHolds;
-  rackOf: RackOf;
-}
-
-interface ExecuteCommandInternalParams extends NewCommand, CommandRoute {}
-
-const executeCommand = async ({
-  frameClient,
-  holds,
-  rackOf,
-  ...command
-}: ExecuteCommandInternalParams): Promise<string> =>
-  (await executeCommands({ frameClient, holds, rackOf, commands: [command] }))[0];
-
 /** A command queued for a task. */
 export interface NewCommand {
   task: Key;
@@ -1457,8 +1430,43 @@ export interface NewCommand {
   pinned?: boolean;
 }
 
+interface SendSyncParams<
+  StatusData extends z.ZodType,
+> extends ExecuteCommandsSyncParams<StatusData> {
+  /** Names the tasks in the error of a timeout. */
+  name: string | string[] | (() => Promise<string | string[]>);
+  rackOf: RackOf;
+}
+
+/** Sends the commands of tasks to their Drivers. */
+interface CommandSender {
+  /** Returns the key of each command. */
+  send: (commands: NewCommand[], rackOf: RackOf) => Promise<string[]>;
+  /** Waits for the final status of each command. */
+  sendSync: <StatusData extends z.ZodType>(
+    params: SendSyncParams<StatusData>,
+  ) => Promise<Status<StatusData>[]>;
+}
+
+/** @param holds - Holds the starts for a Driver that is starting. */
+const createSender = (
+  frameClient: framer.Client,
+  holds?: StartHolds,
+): CommandSender => ({
+  send: async (commands, rackOf) =>
+    await executeCommands({ frameClient, holds, commands, rackOf }),
+  sendSync: async (params) =>
+    await executeCommandsSync({ ...params, frameClient, holds }),
+});
+
+interface CommandRoute {
+  frameClient: framer.Client;
+  holds?: StartHolds;
+}
+
 interface ExecuteCommandsInternalParams extends CommandRoute {
   commands: NewCommand[];
+  rackOf: RackOf;
 }
 
 interface KeyedCommand extends NewCommand {
@@ -1503,7 +1511,6 @@ const executeCommands = async ({
   rackOf,
   commands,
 }: ExecuteCommandsInternalParams): Promise<string[]> => {
-  if (frameClient == null) throw new Error("Task not created");
   const cmds = keyCommands(commands);
   const call = holds?.begin(cmds, rackOf);
   try {
@@ -1552,50 +1559,8 @@ const streamStatuses =
     return close;
   };
 
-interface ExecuteCommandSyncInternalParams<StatusData extends z.ZodType = z.ZodNever>
-  extends
-    Omit<ExecuteCommandsSyncInternalParams<StatusData>, "commands">,
-    TaskExecuteCommandSyncParams,
-    Pick<NewCommand, "configHash" | "pinned"> {
-  task: Key;
-}
-
-const executeCommandSync = async <StatusData extends z.ZodType = z.ZodNever>({
-  frameClient,
-  holds,
-  task,
-  type,
-  timeout,
-  timer,
-  name: taskName,
-  statusDataZ,
-  args,
-  configHash,
-  pinned,
-  rackOf,
-}: ExecuteCommandSyncInternalParams<StatusData>): Promise<Status<StatusData>> =>
-  (
-    await executeCommandsSync({
-      frameClient,
-      holds,
-      commands: [{ args, task, type, configHash, pinned }],
-      rackOf,
-      timeout,
-      timer,
-      statusDataZ,
-      name: taskName,
-    })
-  )[0];
-
-interface ExecuteCommandsSyncInternalParams<
-  StatusData extends z.ZodType = z.ZodNever,
-> extends CommandRoute {
-  commands: NewCommand[];
-  timeout?: CrudeTimeSpan;
-  timer?: timer.Start;
-  statusDataZ: StatusData;
-  name: string | string[] | (() => Promise<string | string[]>);
-}
+interface ExecuteCommandsSyncInternalParams<StatusData extends z.ZodType>
+  extends SendSyncParams<StatusData>, CommandRoute {}
 
 const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   frameClient,
@@ -1607,7 +1572,6 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   statusDataZ,
   name: taskName,
 }: ExecuteCommandsSyncInternalParams<StatusData>): Promise<Status<StatusData>[]> => {
-  if (frameClient == null) throw new Error("Task not created");
   // No reply would ever end the wait, and no timeout would start.
   if (commands.length === 0) return [];
   const rackKeys = racksOf(commands, rackOf);

@@ -16,7 +16,7 @@ import type { status } from "@/status";
 import type { Command, Key } from "@/task/types.gen";
 
 /** The handlers that a {@link StatusOpener} calls. */
-export interface StatusHandlers {
+interface StatusHandlers {
   /** Receives each status that the Core streams. The wait parses it for its replies. */
   onStatus: (status: unknown) => void;
   /** Receives the error that ends the statuses, after which no reply arrives. */
@@ -59,7 +59,7 @@ type CallCommand = Pick<Command, "key" | "task" | "type">;
 /** Returns the rack of a task, or undefined when the client does not know it. */
 export type RackOf = (task: Key) => rack.Key | undefined;
 
-export interface StartHoldsConfig {
+interface StartHoldsConfig {
   openStatuses: StatusOpener;
   /** Returns the current statuses that the resources own. */
   retrieveOwned: (owners: resource.ID[]) => Promise<status.Status[]>;
