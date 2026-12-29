@@ -887,6 +887,26 @@ var _ = Describe("Service", func() {
 			}))
 		})
 
+		It("Should accept a boolean channel only for an output of a few bits", func(
+			ctx SpecContext,
+		) {
+			entryOf := func(dt string) map[string]any {
+				ch := entryAt("a", "slave", 0x7000)
+				ch["data_type"] = dt
+				return ch
+			}
+			accepts := func(store config.Store, dt string) []telem.DataType {
+				GinkgoHelper()
+				key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{
+					"channels": []any{entryOf(dt)},
+				}))
+				return MustSucceed(store.Slots(ctx, db, key))[0].Accepts
+			}
+			Expect(accepts(svc.Write, "uint8")).To(Equal(config.SwitchTypes()))
+			Expect(accepts(svc.Write, "uint16")).To(Equal(config.AnalogTypes()))
+			Expect(accepts(svc.Read, "uint8")).To(Equal(config.DigitalTypes()))
+		})
+
 		DescribeTable("Should refuse the slots of an entry that a deploy cannot name",
 			func(ctx SpecContext, ch map[string]any, message string) {
 				ch["key"] = "a"

@@ -177,6 +177,21 @@ var _ = Describe("Slots", func() {
 			map[string]any{"port": 1, "line": 2}, "do_1_2", telem.Uint8T),
 	)
 
+	It("Should accept a boolean channel only for a digital output", func(
+		ctx SpecContext,
+	) {
+		line := map[string]any{"key": "a", "port": 1, "line": 2}
+		for _, s := range MustSucceed(slots(ctx, svc.DigitalWrite, line)) {
+			Expect(s.Accepts).To(Equal(config.SwitchTypes()))
+		}
+		analog := map[string]any{"type": "ao_voltage", "key": "a", "port": 0}
+		for _, s := range MustSucceed(slots(ctx, svc.AnalogWrite, analog)) {
+			Expect(s.Accepts).To(Equal(config.AnalogTypes()))
+		}
+		Expect(MustSucceed(slots(ctx, svc.DigitalRead, line))[0].Accepts).
+			To(Equal(config.DigitalTypes()))
+	})
+
 	It("Should return no slot for an output that generates its signal", func(
 		ctx SpecContext,
 	) {

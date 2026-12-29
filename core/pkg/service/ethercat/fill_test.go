@@ -44,6 +44,7 @@ var _ = Describe("An entry that only its slave binds a channel for", func() {
 		scales   *scale.Service
 		ints     channel.Keys
 		floats   channel.Keys
+		booleans channel.Keys
 	)
 	const gone channel.Key = 999999
 	BeforeEach(func(ctx SpecContext) {
@@ -77,6 +78,7 @@ var _ = Describe("An entry that only its slave binds a channel for", func() {
 			return keys
 		}
 		ints, floats = create(telem.Int16T, 2), create(telem.Float64T, 4)
+		booleans = create(telem.BooleanT, 2)
 	})
 
 	// store stores a slave with the bindings read and write, and returns its key.
@@ -238,6 +240,35 @@ var _ = Describe("An entry that only its slave binds a channel for", func() {
 		})).To(Succeed())
 		open(ctx)
 		Expect(keysOf(ctx, c.Key)).To(Equal([]channel.Key{ints[0]}))
+	})
+
+	It("Should give an output of a few bits a boolean command and state", func(
+		ctx SpecContext,
+	) {
+		applied(ctx)
+		dev := store(ctx, nil, []any{map[string]any{
+			"index": 0x7000, "sub_index": 1,
+			"command": booleans[0], "state": booleans[1],
+		}})
+		c := v3.WriteConfig{Key: uuid.New(), Channels: []v3.WriteChannel{{
+			Variant: v3.EntryWriteChannel{
+				BaseWriteChannel: v3.BaseWriteChannel{Key: "a", Device: dev},
+				Index:            0x7000, SubIndex: 1, DataType: telem.Uint8T,
+			},
+		}}}
+		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[uuid.UUID, *v3.WriteConfig]().Entry(&c).Exec(ctx, tx)
+		})).To(Succeed())
+		open(ctx)
+		var got ethercat.WriteConfig
+		Expect(gorp.BindValue(
+			gorp.NewRetrieve[uuid.UUID, *ethercat.WriteConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *ethercat.WriteConfig](c.Key)),
+			&got,
+		).Exec(ctx, cdb)).To(Succeed())
+		base := got.Channels[0].Base()
+		Expect([]channel.Key{base.CmdChannel, base.StateChannel}).
+			To(Equal([]channel.Key(booleans)))
 	})
 
 	DescribeTable("Should give an output its command and its state",

@@ -559,12 +559,13 @@ var _ = Describe("Cutover", func() {
 		const serial = "01BB4F2A"
 
 		var (
-			float, bit channel.Keys
-			gone       channel.Key = 999999
+			float, bit, boolean channel.Keys
+			gone                channel.Key = 999999
 		)
 		JustBeforeEach(func(ctx SpecContext) {
 			float = createTyped(ctx, telem.Float32T, 6)
 			bit = createTyped(ctx, telem.Uint8T, 6)
+			boolean = createTyped(ctx, telem.BooleanT, 2)
 			pair := func(cmd, state channel.Key) map[string]any {
 				return map[string]any{"command": cmd, "state": state}
 			}
@@ -590,7 +591,7 @@ var _ = Describe("Cutover", func() {
 						"0l3": bit[1], "0lx": gone, "l0": gone,
 					}),
 					"digital_output": ports(map[string]any{
-						"1l2": pair(bit[2], bit[3]), "1l4": pair(bit[4], gone),
+						"1l2": pair(boolean[0], boolean[1]), "1l4": pair(bit[4], gone),
 						"1l5": map[string]any{"state": bit[5]},
 					}),
 				},
@@ -759,7 +760,8 @@ var _ = Describe("Cutover", func() {
 			openNI(ctx)
 			got := getConfig[ni.DigitalWriteConfig](ctx, node.DB, cfg.Key)
 			Expect(got.Channels[0]).To(SatisfyAll(
-				HaveField("CmdChannel", bit[2]), HaveField("StateChannel", bit[3]),
+				HaveField("CmdChannel", boolean[0]),
+				HaveField("StateChannel", boolean[1]),
 			))
 			Expect(got.Channels[1]).To(SatisfyAll(
 				HaveField("CmdChannel", bit[4]), HaveField("StateChannel", BeZero()),

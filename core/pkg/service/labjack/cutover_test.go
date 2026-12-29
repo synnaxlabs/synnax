@@ -263,7 +263,7 @@ var _ = Describe("Cutover", func() {
 	Describe("A port that only the map of the device names a channel for", func() {
 		const serial = "470010001"
 
-		var float, bit, gone channel.Keys
+		var float, bit, boolean, gone channel.Keys
 		BeforeEach(func(ctx SpecContext) {
 			create := func(dt telem.DataType) channel.Keys {
 				chs := make([]channel.Channel, 4)
@@ -280,6 +280,7 @@ var _ = Describe("Cutover", func() {
 				return channel.KeysFromChannels(chs)
 			}
 			float, bit = create(telem.Float32T), create(telem.Uint8T)
+			boolean = create(telem.BooleanT)
 			gone = channel.Keys{999998, 999999}
 			pair := func(cmd, state channel.Key) map[string]any {
 				return map[string]any{"command": cmd, "state": state}
@@ -300,6 +301,7 @@ var _ = Describe("Cutover", func() {
 					}},
 					"DO": map[string]any{"channels": map[string]any{
 						"DIO3": pair(bit[2], bit[3]),
+						"DIO4": pair(boolean[0], boolean[1]),
 						"DIO5": pair(gone[0], bit[1]),
 						"DIO6": pair(bit[2], gone[1]),
 					}},
@@ -504,6 +506,13 @@ var _ = Describe("Cutover", func() {
 		It("Should give an output its command and its state", func(ctx SpecContext) {
 			Expect(write(ctx, out("DAC0", 0, 0), out("FIO3", 0, 0))).
 				To(Equal([][2]channel.Key{{float[1], float[2]}, {bit[2], bit[3]}}))
+		})
+
+		It("Should give a digital output a boolean command and state", func(
+			ctx SpecContext,
+		) {
+			Expect(write(ctx, out("DIO4", 0, 0))).
+				To(Equal([][2]channel.Key{{boolean[0], boolean[1]}}))
 		})
 
 		It("Should give no state without the command", func(ctx SpecContext) {

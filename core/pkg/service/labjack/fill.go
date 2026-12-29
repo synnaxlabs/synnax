@@ -158,7 +158,7 @@ func (f portFiller) fillWrite(c *v3.WriteConfig) bool {
 		b := ch.Base()
 		pair, accepts := ports.AO.Channels[b.Port], config.AnalogTypes()
 		if _, digital := ch.Variant.(v3.DigitalWriteChannel); digital {
-			pair, accepts = ports.DO.Channels[lineOf(b.Port)], config.DigitalTypes()
+			pair, accepts = ports.DO.Channels[lineOf(b.Port)], config.SwitchTypes()
 		}
 		if f.TakeOutput(
 			&b.CmdChannel, &b.StateChannel, pair.Command, pair.State,

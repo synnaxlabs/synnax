@@ -34,7 +34,7 @@ func nodeTypes(dt telem.DataType, scaled bool) []telem.DataType {
 	case dt == telem.UUIDT:
 		return []telem.DataType{dt, telem.StringT}
 	case dt == telem.BooleanT || dt == telem.Uint8T && !scaled:
-		return append(config.DigitalTypes(), telem.BooleanT)
+		return config.SwitchTypes()
 	case config.IsNumber(dt):
 		return config.AnalogTypes()
 	default:

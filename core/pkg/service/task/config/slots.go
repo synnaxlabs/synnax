@@ -71,6 +71,10 @@ func AnalogTypes() []telem.DataType {
 // DigitalTypes returns the data types that the channel of a digital entry may have.
 func DigitalTypes() []telem.DataType { return append(AnalogTypes(), telem.Uint8T) }
 
+// SwitchTypes returns the data types that the command and state channels of a digital
+// output may have. The Driver converts booleans for both.
+func SwitchTypes() []telem.DataType { return append(DigitalTypes(), telem.BooleanT) }
+
 // IsNumber returns whether samples of dt are numbers that a scale can take.
 func IsNumber(dt telem.DataType) bool {
 	return telem.Reducible(dt) && dt != telem.TimestampT && dt != telem.BooleanT

@@ -177,7 +177,7 @@ func (f entryFiller) fillWrite(c *v3.WriteConfig) bool {
 		for _, b := range f.slaves[ch.Device].writes {
 			if b.Index == ch.Index && b.SubIndex == ch.SubIndex && f.TakeOutput(
 				&ch.CmdChannel, &ch.StateChannel, b.Command, b.State,
-				config.NumberTypes(ch.DataType), ch.Disabled, used,
+				outputTypes(ch.DataType), ch.Disabled, used,
 			) {
 				c.Channels[i].Variant = ch
 				filled = true

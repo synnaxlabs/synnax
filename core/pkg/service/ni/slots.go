@@ -305,7 +305,7 @@ func (s *Service) digitalWriteSlots(
 			address:   lineAddress(ch.Port, ch.Line),
 			port:      fmt.Sprintf("do_%d_%d", ch.Port, ch.Line),
 			dataType:  telem.Uint8T,
-			dataTypes: config.DigitalTypes(),
+			dataTypes: config.SwitchTypes(),
 		}, ch.CmdChannel, ch.StateChannel, ch.CmdChannelName, ch.StateChannelName)
 		if err != nil {
 			return nil, err

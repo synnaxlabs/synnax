@@ -206,6 +206,15 @@ func (s *Service) readSlots(
 	return slots, nil
 }
 
+// outputTypes returns the data types that the channels of an output of type dt may
+// have. An output of a few bits is a uint8.
+func outputTypes(dt telem.DataType) []telem.DataType {
+	if dt == telem.Uint8T {
+		return config.SwitchTypes()
+	}
+	return config.NumberTypes(dt)
+}
+
 // writeSlots returns the command and the state channel of each output of c. Outputs may
 // share either one.
 func (s *Service) writeSlots(
@@ -225,7 +234,7 @@ func (s *Service) writeSlots(
 		e := slotEntry{
 			key: base.Key, position: i, slave: base.Device, disabled: base.Disabled,
 			index: v.Index, subIndex: v.SubIndex, dataType: v.DataType,
-			dataTypes: config.NumberTypes(lo.FromPtr(v.DataType)),
+			dataTypes: outputTypes(lo.FromPtr(v.DataType)),
 		}
 		named := func(suffix string) func(slave.Slave) string {
 			return func(s slave.Slave) string {

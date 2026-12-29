@@ -449,7 +449,8 @@ var _ = Describe("Service", func() {
 			Expect(found).To(HaveLen(3))
 			Expect(found[0].Accepts).To(ContainElement(telem.Int16T))
 			Expect(found[0].Accepts).ToNot(ContainElement(telem.Uint8T))
-			Expect(found[2].Accepts).To(ContainElements(telem.Uint8T, telem.Float64T))
+			Expect(found[0].Accepts).ToNot(ContainElement(telem.BooleanT))
+			Expect(found[2].Accepts).To(Equal(config.SwitchTypes()))
 			found[0].Accepts, found[2].Accepts = nil, nil
 			Expect(found).To(Equal([]config.Slot{
 				{
