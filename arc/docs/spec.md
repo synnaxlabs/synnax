@@ -824,10 +824,13 @@ start_b => b_run
 ```
 
 - A struct declaration is valid only at the top level. A struct variable is valid at
-  each place where a `:=` variable is valid, with the same [scope](#variables), and it
-  cannot be reassigned.
+  each place where a `:=` variable is valid, with the same [scope](#variables). The
+  whole struct cannot be reassigned.
 - A field has a channel type or a value type, and it has no default. A `chan` field can
-  be read and written. A value field can only be read.
+  be read and written. A value field of a struct variable can get a new value where a
+  plain variable can: with `=` in a function, a stage, or a sequence, with an operator
+  such as `+=` in a function, and with `->` in a flow. At the top level and in a
+  parameter it can only be read.
 - In a struct variable, a value field takes each value that a `:=` variable of its type
   takes there, such as `limit = base * 2`, but not a bare channel.
 - A struct value gives each field one time, by name, and its `{` touches the struct

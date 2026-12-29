@@ -376,6 +376,109 @@ t := tank{pt = a_pt, out = a_out, limit = `+value+`}
 		Entry("from a call", "six()"),
 	)
 
+	DescribeTable("Should write a new value to a field in a function",
+		func(ctx SpecContext, body string) {
+			Expect(lastI64(run(ctx, `
+func f() {
+    t := tank{pt = a_pt, out = a_out, limit = 1}
+    `+body+`
+}
+
+trig -> f()
+`), aOut)).To(Equal(int64(11)))
+		},
+		Entry("with =", "t.limit = 6\n    t.out = i64(t.pt + t.limit)"),
+		Entry("with an operator", "t.limit += 5\n    t.out = i64(t.pt + t.limit)"),
+		Entry("from its old value",
+			"t.limit = t.limit * 6\n    t.out = i64(t.pt + t.limit)"),
+		Entry("in a nested block",
+			"if t.pt > 1 {\n        t.limit = 6\n    }\n"+
+				"    t.out = i64(t.pt + t.limit)"),
+		Entry("in a loop",
+			"for i := range(5) {\n        t.limit = t.limit + 1\n    }\n"+
+				"    t.out = i64(t.pt + t.limit)"),
+		Entry("before a call takes the struct", "t.limit = 6\n    report(t)"),
+	)
+
+	It("Should start a field with its first value in each run of a function", func(
+		ctx SpecContext,
+	) {
+		h := newRuntimeHarness(ctx, program+`
+func f() {
+    t := tank{pt = a_pt, out = a_out, limit = 1}
+    t.limit += 5
+    t.out = i64(t.limit)
+}
+
+trig -> f()
+`, resolver, digests...)
+		defer h.Close(ctx)
+		h.Step(ctx, trig, telem.NewSeriesV[uint8](1))
+		h.Step(ctx, trig, telem.NewSeriesV[uint8](1))
+		out, _ := h.Flush()
+		Expect(lastI64(out, aOut)).To(Equal(int64(6)))
+	})
+
+	DescribeTable("Should write a new value to a field in a stage",
+		func(ctx SpecContext, write string) {
+			for _, use := range []string{"i64(t.pt + t.limit) -> t.out", "report(t)"} {
+				Expect(lastI64(run(ctx, `
+sequence main() {
+    t := tank{pt = a_pt, out = a_out, limit = 1}
+    stage first {
+        `+write+`
+        t.limit > 5 => next
+    }
+    stage second {
+        `+use+`
+    }
+}
+
+trig > 0 => main()
+`), aOut)).To(Equal(int64(11)), use)
+			}
+		},
+		Entry("with =", "t.limit = 6"),
+		Entry("with = from a calculation", "t.limit = 2 * 3"),
+		Entry("with a flow", "6 -> t.limit"),
+		Entry("with a flow from a channel", "b_pt - 1 -> t.limit"),
+	)
+
+	It("Should start a field at each entry of a stage as a plain variable does", func(
+		ctx SpecContext,
+	) {
+		// written enters the first stage two times and returns what it writes.
+		written := func(declare, limit string) []int64 {
+			GinkgoHelper()
+			h := newRuntimeHarness(ctx, program+`
+sequence main() {
+    stage first {
+        `+declare+`
+        b_pt -> `+limit+`
+        i64(`+limit+`) -> a_out
+        a_pt > 5 => second
+    }
+    stage second {
+        a_pt < 5 => first
+    }
+}
+
+trig > 0 => main()
+`, resolver, digests...)
+			defer h.Close(ctx)
+			h.Step(ctx, trig, telem.NewSeriesV[uint8](1))
+			h.Step(ctx, bPt, telem.NewSeriesV[float32](6))
+			h.Step(ctx, aPt, telem.NewSeriesV[float32](9))
+			h.Step(ctx, aPt, telem.NewSeriesV[float32](1))
+			h.Step(ctx, trig, telem.NewSeriesV[uint8](0))
+			out, _ := h.Flush()
+			return readAll[int64](out, aOut)
+		}
+		got := written("t := tank{pt = a_pt, out = a_out, limit = 1}", "t.limit")
+		Expect(got).To(ContainElements(int64(1), int64(6)))
+		Expect(got).To(Equal(written("limit f32 := 1", "limit")))
+	})
+
 	It("Should make a value of the struct that a module exports", func(
 		ctx SpecContext,
 	) {

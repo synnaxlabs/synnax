@@ -343,7 +343,8 @@ start_a => a_run
 ```
 
 A function, a stage, or a sequence can also declare a struct variable of its own. A
-value field takes any value, such as `limit = base * 2`:
+value field takes any value, such as `limit = base * 2`, and it can get a new value
+later:
 
 ```arc channels="a_pt, a_vlv" bodies="protect"
 struct tank {
@@ -354,6 +355,9 @@ struct tank {
 
 func protect() {
     t := tank{pt = a_pt, vlv = a_vlv, limit = 300}   // only this function sees t
+    if t.vlv {
+        t.limit = 350
+    }
     if t.pt > t.limit {
         t.vlv = false
     }
