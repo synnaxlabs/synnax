@@ -27,7 +27,7 @@ func ServeFar(ctx context.Context, name string, trip time.Duration) Core {
 	GinkgoHelper()
 	c := Serve(ctx, name)
 	near := MustSucceed(stdnet.Listen("tcp", "127.0.0.1:0"))
-	core := fmt.Sprintf("%s:%d", c.address.Host, *c.address.Port)
+	core := stdnet.JoinHostPort(string(c.address.Host), fmt.Sprint(*c.address.Port))
 	c.address = MustSucceed(net.Parse(near.Addr().String()))
 	var (
 		wg    sync.WaitGroup
