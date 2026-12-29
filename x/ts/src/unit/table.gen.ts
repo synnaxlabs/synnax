@@ -171,7 +171,7 @@ export const TABLE: Entry[] = [
     factor: 133.322387415,
     offset: 0,
     aliases: ["mmhg"],
-    loose: [],
+    loose: ["torr"],
   },
   {
     symbol: "inHg",
@@ -198,7 +198,7 @@ export const TABLE: Entry[] = [
     factor: 6894.757293168362,
     offset: 0,
     aliases: [],
-    loose: [],
+    loose: ["psi"],
   },
   {
     symbol: "barg",
@@ -207,7 +207,7 @@ export const TABLE: Entry[] = [
     factor: 100000,
     offset: 0,
     aliases: [],
-    loose: [],
+    loose: ["bar"],
   },
   {
     symbol: "mbarg",
@@ -216,7 +216,7 @@ export const TABLE: Entry[] = [
     factor: 100,
     offset: 0,
     aliases: [],
-    loose: [],
+    loose: ["mbar"],
   },
   {
     symbol: "kPag",
@@ -225,7 +225,7 @@ export const TABLE: Entry[] = [
     factor: 1000,
     offset: 0,
     aliases: ["kpag"],
-    loose: [],
+    loose: ["kPa"],
   },
   {
     symbol: "MPag",
@@ -234,7 +234,7 @@ export const TABLE: Entry[] = [
     factor: 1000000,
     offset: 0,
     aliases: [],
-    loose: [],
+    loose: ["MPa"],
   },
   {
     symbol: "°C",
@@ -404,7 +404,7 @@ export const TABLE: Entry[] = [
     kind: "volume flow",
     factor: 0.000016666666666666667,
     offset: 0,
-    aliases: ["l/min", "lpm", "LPM"],
+    aliases: ["l/min", "lpm"],
     loose: [],
   },
   {
@@ -449,7 +449,7 @@ export const TABLE: Entry[] = [
     kind: "volume flow",
     factor: 0.0004719474432,
     offset: 0,
-    aliases: ["ft3/min", "cfm", "CFM"],
+    aliases: ["ft3/min", "cfm"],
     loose: [],
   },
   {
@@ -477,7 +477,7 @@ export const TABLE: Entry[] = [
     factor: 0.2780138509537812,
     offset: 0,
     aliases: [],
-    loose: [],
+    loose: ["oz"],
   },
   {
     symbol: "N",
@@ -522,7 +522,7 @@ export const TABLE: Entry[] = [
     factor: 9.80665,
     offset: 0,
     aliases: [],
-    loose: [],
+    loose: ["kg"],
   },
   {
     symbol: "N·m",
@@ -953,7 +953,7 @@ export const TABLE: Entry[] = [
     kind: "speed",
     factor: 0.3048,
     offset: 0,
-    aliases: ["fps"],
+    aliases: [],
     loose: [],
   },
   {

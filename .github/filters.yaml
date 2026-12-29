@@ -116,6 +116,11 @@ x_go: &x_go
   - *go
   - alamos/go/**
   - x/go/**
+  # go generate writes these, and the Go job checks that they are current.
+  - x/cpp/tz/zoneinfo.inc
+  - x/ts/src/unit/table.gen.ts
+  # The unit specs read the cases that x_ts shares.
+  - x/testdata/unit/**
 
 cesium: &cesium
   - *alamos_go
@@ -193,6 +198,8 @@ x_ts: &x_ts
   - x/ts/**
   # The data type specs read the widening vectors that x_py shares.
   - x/testdata/telem/**
+  # The unit specs read the cases that x_go shares.
+  - x/testdata/unit/**
 
 alamos_ts: &alamos_ts
   - *ts

@@ -12,6 +12,9 @@
 package unit_test
 
 import (
+	"encoding/json/v2"
+	"os"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/x/testutil"
@@ -52,10 +55,11 @@ var _ = Describe("Unit", func() {
 			}
 		})
 
-		It("Should name a unit of another kind by each loose symbol", func() {
+		It("Should name another unit by each loose symbol", func() {
 			for e := range unit.All() {
 				for _, symbol := range e.Loose {
-					Expect(find(symbol).Kind).ToNot(Equal(e.Kind), e.Symbol)
+					Expect(find(symbol).Symbol).To(Equal(symbol), e.Symbol)
+					Expect(symbol).ToNot(Equal(e.Symbol))
 				}
 			}
 		})
@@ -96,6 +100,7 @@ var _ = Describe("Unit", func() {
 			Entry("in other text", "counts of the bridge"),
 			Entry("in capitals that two units share", "MPA"),
 			Entry("in a letter that means two units", "C"),
+			Entry("in text for feet and for frames per second", "fps"),
 			Entry("in two capitals", "NA"),
 			Entry("in mixed case that no unit has", "Psi"),
 		)
@@ -132,29 +137,22 @@ var _ = Describe("Unit", func() {
 	})
 
 	Describe("Differ", func() {
-		DescribeTable(
-			"Should compare what a number means in two units",
-			func(a, b string, expected bool) {
-				Expect(unit.Differ(a, b)).To(Equal(expected))
-				Expect(unit.Differ(b, a)).To(Equal(expected))
-			},
-			Entry("one unit", "psi", "psi", false),
-			Entry("two ways to write one unit", "degC", "°C", false),
-			Entry("two units of one size", "KB", "KiB", false),
-			Entry("two sizes", "psi", "bar", true),
-			Entry("one size from two zeros", "°C", "K", true),
-			Entry("one factor of two kinds", "psi", "psig", true),
-			Entry(
-				"a unit and text that names none",
-				"V",
-				"counts of the bridge",
-				false,
-			),
-			Entry("a unit and empty text", "V", "", false),
-			Entry("a pound and a pound of force", "lb", "lbf", false),
-			Entry("a pound and a newton", "lb", "N", true),
-			Entry("a gram and a standard gravity", "g", "g₀", false),
-			Entry("a gram and a volt", "g", "V", true),
-		)
+		It("Should give the shared answer for each pair of units", func() {
+			var cases []struct {
+				Name   string `json:"name"`
+				A      string `json:"a"`
+				B      string `json:"b"`
+				Differ bool   `json:"differ"`
+			}
+			Expect(json.Unmarshal(
+				MustSucceed(os.ReadFile("../../testdata/unit/differ.json")),
+				&cases,
+			)).To(Succeed())
+			Expect(cases).ToNot(BeEmpty())
+			for _, c := range cases {
+				Expect(unit.Differ(c.A, c.B)).To(Equal(c.Differ), c.Name)
+				Expect(unit.Differ(c.B, c.A)).To(Equal(c.Differ), c.Name)
+			}
+		})
 	})
 })

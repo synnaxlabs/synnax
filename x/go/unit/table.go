@@ -91,8 +91,8 @@ func loosely(symbol string, e Entry) Entry {
 
 // table holds each unit once, grouped by kind. The base unit of a kind has a factor of
 // one. The Arc language names some of these units, and a spec in arc/go keeps their
-// factors the same. The table leaves out C and F, which people type for degrees and for
-// coulombs and farads.
+// factors the same. The table leaves out text that people type for two units: C and F,
+// for degrees and for coulombs and farads, and fps, for feet and for frames per second.
 var table = []Entry{
 	of(pressure, "psi", "Pounds per square inch", psi, "lbf/in²", "lbf/in2"),
 	of(pressure, "psia", "Pounds per square inch, absolute", psi),
@@ -110,15 +110,15 @@ var table = []Entry{
 	of(pressure, "pPa", "Picopascals", 1e-12),
 	of(pressure, "atm", "Atmospheres", atmosphere),
 	of(pressure, "torr", "Torr", atmosphere/760.0, "Torr"),
-	of(pressure, "mmHg", "Millimeters of mercury", mercury, "mmhg"),
+	loosely("torr", of(pressure, "mmHg", "Millimeters of mercury", mercury, "mmhg")),
 	of(pressure, "inHg", "Inches of mercury", 25.4*mercury, "inhg"),
 	of(pressure, "inH₂O", "Inches of water", inch*1e3*gravity, "inH2O", "inh2o"),
 
-	of(gaugePressure, "psig", "Pounds per square inch, gauge", psi),
-	of(gaugePressure, "barg", "Bar, gauge", 1e5),
-	of(gaugePressure, "mbarg", "Millibar, gauge", 1e2),
-	of(gaugePressure, "kPag", "Kilopascals, gauge", 1e3, "kpag"),
-	of(gaugePressure, "MPag", "Megapascals, gauge", 1e6),
+	loosely("psi", of(gaugePressure, "psig", "Pounds per square inch, gauge", psi)),
+	loosely("bar", of(gaugePressure, "barg", "Bar, gauge", 1e5)),
+	loosely("mbar", of(gaugePressure, "mbarg", "Millibar, gauge", 1e2)),
+	loosely("kPa", of(gaugePressure, "kPag", "Kilopascals, gauge", 1e3, "kpag")),
+	loosely("MPa", of(gaugePressure, "MPag", "Megapascals, gauge", 1e6)),
 
 	offset(celsiusZero, of(
 		temperature, "°C", "Degrees Celsius", 1, "degC", "deg C", "degc", "celsius",
@@ -145,24 +145,24 @@ var table = []Entry{
 	of(massFlow, "lb/h", "Pounds per hour", pound/hour, "lb/hr", "lbm/h", "lbm/hr"),
 
 	of(volumeFlow, "gpm", "US gallons per minute", gallon/minute, "gal/min"),
-	of(volumeFlow, "L/min", "Liters per minute", 1e-3/minute, "l/min", "lpm", "LPM"),
+	of(volumeFlow, "L/min", "Liters per minute", 1e-3/minute, "l/min", "lpm"),
 	of(volumeFlow, "L/s", "Liters per second", 1e-3, "l/s"),
 	of(volumeFlow, "mL/min", "Milliliters per minute", 1e-6/minute, "ml/min"),
 	of(volumeFlow, "m³/s", "Cubic meters per second", 1, "m3/s"),
 	of(volumeFlow, "m³/h", "Cubic meters per hour", 1.0/hour, "m3/h", "m3/hr"),
 	of(
 		volumeFlow, "ft³/min", "Cubic feet per minute", foot*foot*foot/minute,
-		"ft3/min", "cfm", "CFM",
+		"ft3/min", "cfm",
 	),
 
 	loosely("lb", of(force, "lbf", "Pounds of force", poundForce)),
 	of(force, "klbf", "Kilopounds of force", 1e3*poundForce, "kip", "kips"),
-	of(force, "ozf", "Ounces of force", poundForce/16),
+	loosely("oz", of(force, "ozf", "Ounces of force", poundForce/16)),
 	of(force, "N", "Newtons", 1, "newton", "newtons"),
 	of(force, "mN", "Millinewtons", 1e-3),
 	of(force, "kN", "Kilonewtons", 1e3),
 	of(force, "MN", "Meganewtons", 1e6),
-	of(force, "kgf", "Kilograms of force", gravity),
+	loosely("kg", of(force, "kgf", "Kilograms of force", gravity)),
 
 	of(torque, "N·m", "Newton meters", 1, "N*m", "N-m", "Nm"),
 	of(torque, "kN·m", "Kilonewton meters", 1e3, "kN*m", "kN-m", "kNm"),
@@ -220,7 +220,7 @@ var table = []Entry{
 	of(speed, "m/s", "Meters per second", 1),
 	of(speed, "mm/s", "Millimeters per second", 1e-3),
 	of(speed, "km/h", "Kilometers per hour", 1e3/hour, "kph", "km/hr"),
-	of(speed, "ft/s", "Feet per second", foot, "fps"),
+	of(speed, "ft/s", "Feet per second", foot),
 	of(speed, "in/s", "Inches per second", inch, "ips"),
 	of(speed, "mph", "Miles per hour", 5280*foot/hour, "mi/h"),
 	of(speed, "kn", "Knots", 1852.0/hour, "kt", "knot", "knots"),

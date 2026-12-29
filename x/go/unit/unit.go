@@ -96,7 +96,7 @@ func Differ(a, b string) bool {
 }
 
 // meanings returns u and each unit that people also write with its symbol.
-func meanings(u Unit) []Unit { return append(index.loose[u.Symbol], u) }
+func meanings(u Unit) []Unit { return append([]Unit{u}, index.loose[u.Symbol]...) }
 
 func (u Unit) equivalent(other Unit) bool {
 	return u.Kind == other.Kind && u.Factor == other.Factor && u.Offset == other.Offset
@@ -131,7 +131,7 @@ func newLookup() lookup {
 			l.capitals[upper] = e.Unit
 		}
 		for _, symbol := range e.Loose {
-			l.loose[symbol] = slices.Clip(append(l.loose[symbol], e.Unit))
+			l.loose[symbol] = append(l.loose[symbol], e.Unit)
 		}
 	}
 	for text := range shared {

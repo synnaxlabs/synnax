@@ -123,6 +123,7 @@ var _ = Describe("Registry", func() {
 				Expect(e.Offset).To(BeZero(), name)
 			}
 		}
+		// The registry holds 91 names, so the shared list knows each one.
 		Expect(checked).To(Equal(91))
 	})
 
