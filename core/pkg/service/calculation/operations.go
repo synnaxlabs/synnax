@@ -13,6 +13,7 @@ import (
 	"slices"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 )
 
 // WindowOf returns the window of op, or the zero window for an operation that has none.
@@ -26,6 +27,17 @@ func WindowOf(op Operation) Window {
 		return v.Window
 	}
 	return Window{}
+}
+
+// Resets returns the reset channel of each windowed operation of ops that has one.
+func Resets(ops []Operation) []channel.Key {
+	var keys []channel.Key
+	for _, op := range ops {
+		if w := WindowOf(op); w.Reset != nil {
+			keys = append(keys, *w.Reset)
+		}
+	}
+	return keys
 }
 
 // sameOperations reports whether a and b apply the same operations in the same order.

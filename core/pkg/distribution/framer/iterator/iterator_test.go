@@ -12,6 +12,7 @@ package iterator_test
 import (
 	"context"
 	"io"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -25,10 +26,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -510,6 +515,29 @@ func openScenario(ctx context.Context) scenario {
 	}
 }
 
+// endlessReader answers a request with data until its context ends.
+type endlessReader struct {
+	confluence.AbstractUnarySink[iterator.Request]
+	confluence.AbstractUnarySource[iterator.Response]
+}
+
+func (r *endlessReader) Flow(sCtx signal.Context, opts ...confluence.Option) {
+	o := confluence.NewOptions(opts)
+	o.AttachClosables(r.Out)
+	send := func(ctx context.Context, _ iterator.Request) error {
+		for {
+			if err := signal.SendUnderContext(
+				ctx,
+				r.Out.Inlet(),
+				iterator.Response{Variant: iterator.ResponseVariantData},
+			); err != nil {
+				return err
+			}
+		}
+	}
+	signal.GoRange(sCtx, r.In.Outlet(), send, o.Signal...)
+}
+
 var _ = Describe("New", func() {
 	// open returns an Iterator over a stream that answers each request with f.
 	open := func(
@@ -535,6 +563,35 @@ var _ = Describe("New", func() {
 		Expect(iter.Close()).To(Succeed())
 		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 		Expect(iter.Error()).To(MatchError(iterator.ErrClosed))
+	})
+
+	It("Should stop each part of a stream when one fails", func(ctx SpecContext) {
+		errPart := errors.New("the part broke")
+		failing := &confluence.LinearTransform[iterator.Response, iterator.Response]{}
+		failing.Transform = func(
+			context.Context,
+			iterator.Response,
+		) (iterator.Response, bool, error) {
+			return iterator.Response{}, false, errPart
+		}
+		p := plumber.New()
+		p.SetSegment("reader", &endlessReader{})
+		p.SetSegment("failing", failing)
+		p.MustConnect[iterator.Response]("reader", "failing", 1)
+		iter := iterator.New(ctx, &plumber.Segment[iterator.Request, iterator.Response]{
+			Pipeline:         p,
+			RouteInletsTo:    []address.Address{"reader"},
+			RouteOutletsFrom: []address.Address{"failing"},
+		}, alamos.Instrumentation{})
+		done := make(chan struct{})
+		go func() {
+			defer GinkgoRecover()
+			defer close(done)
+			Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+			Expect(iter.Error()).To(MatchError(errPart))
+			Expect(iter.Close()).To(MatchError(errPart))
+		}()
+		Eventually(done).WithTimeout(10 * time.Second).Should(BeClosed())
 	})
 
 	It("Should turn a panic of the stream into its error", func(ctx SpecContext) {

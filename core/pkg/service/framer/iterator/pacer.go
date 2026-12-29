@@ -128,6 +128,8 @@ type pacedModule struct {
 	primaries []channel.Channel
 	// window is the longest duration of a windowed operation of the module.
 	window telem.TimeSpan
+	// inputs holds the channels whose values the module needs for an output.
+	inputs []channel.Key
 	// reads holds the positions of the modules whose output the module reads.
 	reads []int
 	// held holds the outputs of the modules that the module joins as inputs other than
@@ -380,6 +382,12 @@ func (p *pacer) paceModules(
 		}
 		for _, op := range mod.Calculation.Operations {
 			m.window = max(m.window, lo.FromPtr(calculation.WindowOf(op).Duration))
+		}
+		resets := calculation.Resets(mod.Calculation.Operations)
+		for key := range mod.Dependencies.Reads {
+			if !slices.Contains(resets, key) {
+				m.inputs = append(m.inputs, key)
+			}
 		}
 		p.addReads(&m, i, byOutput)
 		p.modules[i] = m
