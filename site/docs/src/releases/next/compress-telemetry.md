@@ -10,6 +10,6 @@ almost none. There is nothing to set up. Each sample reads back exactly as it wa
 written, and live writes do not wait for the compression. To plan a disk, see
 [calculate your disk space](/reference/enterprise/requirements#calculate-your-disk-space).
 
-The Core compresses telemetry from before the update once no backup from before 0.63 is
-left. To start earlier, see
+The Core compresses telemetry from before 0.63 once no backup from before 0.63 is left.
+To start earlier, see
 [free the space of data from before 0.63](/reference/enterprise/upgrade#free-the-space-of-data-from-before-063).
