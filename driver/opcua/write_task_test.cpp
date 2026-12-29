@@ -1166,4 +1166,26 @@ TEST_F(TestWriteTask, testDuplicateCommandChannel) {
     );
 }
 
+/// @brief it should accept the command channel of another output that is disabled.
+TEST_F(TestWriteTask, testAcceptsTheChannelOfADisabledOutput) {
+    x::json::json task_cfg{
+        {"device", this->opc_server.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"key", "NS=2;I=1"},
+               {"node_id", "NS=1;S=TestBoolean"},
+               {"cmd_channel", this->bool_cmd_channel.key},
+               {"disabled", false}},
+              {{"key", "NS=2;I=2"},
+               {"node_id", "NS=1;S=TestUInt16"},
+               {"cmd_channel", this->bool_cmd_channel.key},
+               {"disabled", true}}}
+         )}
+    };
+    auto p = x::json::Parser(task_cfg);
+    const auto parsed = std::make_unique<WriteTaskConfig>(ctx->client, p);
+    ASSERT_NIL(p.error());
+    EXPECT_EQ(parsed->channels.size(), 1);
+}
+
 }

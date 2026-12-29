@@ -532,45 +532,46 @@ TEST(WriteTaskConfigTest, testNoDevice) {
     EXPECT_NE(p.error().message().find("must name a device"), std::string::npos);
 }
 
-/// @brief expects a task of two outputs, on one port of two devices, that share their
-/// shared channel, "cmd" or "state", to fail validation at the second output.
-void expect_refuses_shared_channel(const std::string &shared) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+/// @brief creates the config of a task of two outputs, on one port of the devices mod1
+/// and mod2.
+/// @param field the field that holds shared in both, "cmd_channel" or "state_channel".
+x::json::json outputs_on_one_channel(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const std::string &field,
+    const synnax::channel::Channel &shared
+) {
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    const auto create_channel = [&](const std::string &name) {
-        return ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name(name),
-            x::telem::FLOAT64_T,
-            true
-        ));
-    };
-    const auto shared_ch = create_channel(shared);
     const auto output = [&](const std::string &alias) {
-        const auto own = create_channel(shared == "cmd" ? "state" : "cmd");
-        const auto &state = shared == "state" ? shared_ch : own;
-        const auto &cmd = shared == "cmd" ? shared_ch : own;
-        return ao_voltage_channel(
+        auto out = ao_voltage_channel(
             create_device(client, rack.key, "NI 9263", alias),
             alias,
             0,
             5,
-            state.key,
-            cmd.key
+            create_virtual_channel(*client, x::telem::FLOAT64_T).key,
+            create_virtual_channel(*client, x::telem::FLOAT64_T).key
         );
+        out[field] = shared.key;
+        return out;
     };
-    const x::json::json j{
+    return {
         {"state_rate", 25},
         {"channels", x::json::json::array({output("mod1"), output("mod2")})}
     };
-    auto p = x::json::Parser(j);
+}
+
+/// @brief expects a task to refuse two outputs that share the channel of field.
+void expect_refuses_shared_channel(const std::string &field) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto shared = create_virtual_channel(*client, x::telem::FLOAT64_T);
+    auto p = x::json::Parser(outputs_on_one_channel(client, field, shared));
     const WriteTaskConfig cfg(client, p, "ni_analog_write");
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
     const auto errs = p.error_json()["errors"];
     ASSERT_EQ(errs.size(), 1) << errs.dump();
-    EXPECT_EQ(errs[0]["path"], "channels.1." + shared + "_channel");
+    EXPECT_EQ(errs[0]["path"], "channels.1." + field);
     EXPECT_EQ(
         errs[0]["message"],
-        "mod1/ao0 and mod2/ao0 both use channel " + shared_ch.name +
+        "mod1/ao0 and mod2/ao0 both use channel " + shared.name +
             ". Give each its own channel, or switch one off, then deploy the task."
     );
 }
@@ -578,13 +579,27 @@ void expect_refuses_shared_channel(const std::string &shared) {
 /// @brief it should refuse two outputs that take commands from one channel, instead of
 /// dropping one of them.
 TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneCommandChannel) {
-    expect_refuses_shared_channel("cmd");
+    expect_refuses_shared_channel("cmd_channel");
 }
 
 /// @brief it should refuse two outputs that write their state to one channel, instead
 /// of leaving one of them with no state channel.
 TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneStateChannel) {
-    expect_refuses_shared_channel("state");
+    expect_refuses_shared_channel("state_channel");
+}
+
+/// @brief it should accept two outputs on one channel when one of them is disabled.
+TEST(WriteTaskConfigTest, testAcceptsTheChannelOfADisabledOutput) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    for (const std::string field: {"cmd_channel", "state_channel"}) {
+        const auto shared = create_virtual_channel(*client, x::telem::FLOAT64_T);
+        auto j = outputs_on_one_channel(client, field, shared);
+        j["channels"][1]["disabled"] = true;
+        auto p = x::json::Parser(j);
+        const WriteTaskConfig cfg(client, p, "ni_analog_write");
+        ASSERT_NIL(p.error());
+        EXPECT_EQ(cfg.channels.size(), 1);
+    }
 }
 
 /// @brief it should name a digital output by its device, its port, and its line.

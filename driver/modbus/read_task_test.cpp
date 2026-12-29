@@ -1107,6 +1107,17 @@ TEST_F(ModbusReadTest, testDuplicateChannelRejected) {
     );
 }
 
+/// @brief it should accept the channel of another entry that is disabled.
+TEST_F(ModbusReadTest, testAcceptsTheChannelOfADisabledEntry) {
+    const auto ch = create_virtual_channel(*client, x::telem::UINT8_T, "dup");
+    auto cfg = create_base_config();
+    cfg["channels"].push_back(create_channel_config("coil", ch, 0));
+    cfg["channels"].push_back(create_channel_config("coil", ch, 1, true));
+    auto p = x::json::Parser(cfg);
+    const ReadTaskConfig task_cfg(client, p);
+    ASSERT_NIL(p.error());
+}
+
 /// @brief it should reject a register data type the Driver cannot decode.
 TEST_F(ModbusReadTest, testUnsupportedDataTypeRejected) {
     auto ch = create_virtual_channel(*client, x::telem::FLOAT32_T, "ts");

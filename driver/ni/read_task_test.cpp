@@ -1875,7 +1875,7 @@ TEST(ReadTaskConfigTest, testWriterOfVirtualChannelsHasNoGroup) {
 }
 
 /// @brief it should refuse a channel on two enabled ports, since one time group holds
-/// each channel once, and accept it when one of the ports is disabled.
+/// each channel once.
 TEST(ReadTaskConfigTest, testRejectsChannelOnTwoPorts) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto j = create_analog_config(client);
@@ -1893,11 +1893,18 @@ TEST(ReadTaskConfigTest, testRejectsChannelOnTwoPorts) {
         "dev1/ai0 and dev1/ai1 both use channel " + ch.name +
             ". Give each its own channel, or switch one off, then deploy the task."
     );
+}
 
+/// @brief it should accept a channel on two ports when one of them is disabled.
+TEST(ReadTaskConfigTest, testAcceptsTheChannelOfADisabledPort) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto ch = create_virtual_channel(*client, x::telem::FLOAT64_T);
+    auto j = analog_config_reading(client, {ch.key, ch.key});
     j["channels"][1]["disabled"] = true;
-    auto disabled = x::json::Parser(j);
-    const ni::ReadTaskConfig disabled_cfg(client, disabled, "ni_analog_read");
-    ASSERT_NIL(disabled.error());
+    auto p = x::json::Parser(j);
+    const ni::ReadTaskConfig cfg(client, p, "ni_analog_read");
+    ASSERT_NIL(p.error());
+    EXPECT_EQ(cfg.channels.size(), 1);
 }
 
 /// @brief a reader that blocks for one sample period, as DAQmx does. A reader that

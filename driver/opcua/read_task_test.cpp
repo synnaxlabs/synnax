@@ -1584,6 +1584,32 @@ TEST_F(TestReadTask, testDuplicateChannel) {
     );
 }
 
+/// @brief it should accept the channel of another node that is disabled.
+TEST_F(TestReadTask, testAcceptsTheChannelOfADisabledNode) {
+    x::json::json cfg{
+        {"data_saving_disabled", false},
+        {"device", this->opc_server.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"key", "NS=2;I=1"},
+               {"node_id", "NS=1;S=TestFloat"},
+               {"channel", this->float_channel.key},
+               {"disabled", false}},
+              {{"key", "NS=2;I=2"},
+               {"node_id", "NS=1;S=TestDouble"},
+               {"channel", this->float_channel.key},
+               {"disabled", true}}}
+         )},
+        {"sample_rate", 50},
+        {"sampling", {{"type", "unary"}}},
+        {"stream_rate", 25}
+    };
+    auto p = x::json::Parser(cfg);
+    const auto parsed = std::make_unique<ReadTaskConfig>(ctx->client, p);
+    ASSERT_NIL(p.error());
+    EXPECT_EQ(parsed->channels.size(), 1);
+}
+
 /// @brief it should sample one value per node when the config has no sampling.
 TEST_F(TestReadTask, testUnarySamplingByDefault) {
     task_cfg_json.erase("sampling");

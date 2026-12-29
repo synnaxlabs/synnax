@@ -299,32 +299,39 @@ TEST(WriteTaskConfigTest, testRefusesConfigWithoutDevice) {
     ASSERT_NE(p.error().message().find("device"), std::string::npos);
 }
 
-/// @brief expects a task to refuse the analog outputs DAC0 and DAC1 when they share the
-/// channel of field, "cmd_channel" or "state_channel".
-void expect_refuses_shared_channel(const std::string &field) {
-    auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    const auto dev = create_task_device(*client, rack.key);
-    const auto shared = create_virtual_channel(*client);
+/// @brief creates the config of a task of the analog outputs DAC0 and DAC1.
+/// @param field the field that holds shared in both, "cmd_channel" or "state_channel".
+x::json::json outputs_on_one_channel(
+    const synnax::Synnax &client,
+    const std::string &field,
+    const synnax::channel::Channel &shared
+) {
+    const auto rack = ASSERT_NIL_P(client.racks.create("cat"));
+    const auto dev = create_task_device(client, rack.key);
     const auto output = [&](const std::string &port) {
         x::json::json out{
             {"type", "analog"},
             {"key", port},
             {"port", port},
             {"disabled", false},
-            {"cmd_channel", create_virtual_channel(*client).key},
-            {"state_channel", create_virtual_channel(*client).key}
+            {"cmd_channel", create_virtual_channel(client).key},
+            {"state_channel", create_virtual_channel(client).key}
         };
         out[field] = shared.key;
         return out;
     };
-    auto p = x::json::Parser(
-        x::json::json{
-            {"device", dev.key.to_string()},
-            {"state_rate", 10},
-            {"channels", x::json::json::array({output("DAC0"), output("DAC1")})}
-        }
-    );
+    return {
+        {"device", dev.key.to_string()},
+        {"state_rate", 10},
+        {"channels", x::json::json::array({output("DAC0"), output("DAC1")})}
+    };
+}
+
+/// @brief expects a task to refuse two outputs that share the channel of field.
+void expect_refuses_shared_channel(const std::string &field) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto shared = create_virtual_channel(*client);
+    auto p = x::json::Parser(outputs_on_one_channel(*client, field, shared));
     const WriteTaskConfig cfg(client, p);
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
     const auto errs = p.error_json()["errors"];
@@ -346,6 +353,20 @@ TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneCommandChannel) {
 /// @brief it should refuse two enabled outputs that share one state channel.
 TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneStateChannel) {
     expect_refuses_shared_channel("state_channel");
+}
+
+/// @brief it should accept two outputs on one channel when one of them is disabled.
+TEST(WriteTaskConfigTest, testAcceptsTheChannelOfADisabledOutput) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    for (const std::string field: {"cmd_channel", "state_channel"}) {
+        const auto shared = create_virtual_channel(*client);
+        auto j = outputs_on_one_channel(*client, field, shared);
+        j["channels"][1]["disabled"] = true;
+        auto p = x::json::Parser(j);
+        const WriteTaskConfig cfg(client, p);
+        ASSERT_NIL(p.error());
+        EXPECT_EQ(cfg.outputs.size(), 1);
+    }
 }
 
 /// @brief it should refuse an output whose scale does not exist, and name its channel.
