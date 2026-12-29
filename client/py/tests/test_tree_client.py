@@ -17,6 +17,7 @@ import pytest
 
 import synnax as sy
 from alamos import NOOP
+from freighter import UnaryClient
 from synnax.exceptions import TooLargeError, create_registry
 from synnax.transport import Transport
 from tests.git import commit, git, init, write
@@ -94,18 +95,23 @@ def test_slow_core(core: Core, root: Path) -> None:
         read_timeout=0.1,
         replayable=lambda _target, _params: True,
     )
-    tree = sy.tree.Client(
-        client=core.http,
-        files=transport.no_read_timeout,
-        projects=sy.project.Client(client=core.http, file_transport=core.http),
-    )
+
+    def tree(client: UnaryClient) -> sy.tree.Client:
+        return sy.tree.Client(
+            client=client,
+            files=transport.no_read_timeout,
+            projects=sy.project.Client(client=core.http, file_transport=core.http),
+        )
+
     core.delay = 0.3
     core.reply_export(FILES)
-    assert tree.export(root).not_written == []
+    assert tree(transport.unary).export(root).not_written == []
     core.reply_find()
     core.reply_plan()
     core.reply_plan()
-    tree.apply(tree.plan(root / UNIT))
+    # The find before a plan is no slow call, so it must not have the short limit here.
+    patient = tree(core.http)
+    patient.apply(patient.plan(root / UNIT))
     assert [path.removeprefix("/api/v1") for path, _ in core.sent] == [
         "/impact/tree/export",
         "/impact/unit/find",
