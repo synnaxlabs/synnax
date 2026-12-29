@@ -349,12 +349,7 @@ TEST(testConfig, testArray) {
     Parser parser(j);
     const auto values = parser.field<std::vector<int>>("array");
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(values.size(), 5);
-    ASSERT_EQ(values[0], 1);
-    ASSERT_EQ(values[1], 2);
-    ASSERT_EQ(values[2], 3);
-    ASSERT_EQ(values[3], 4);
-    ASSERT_EQ(values[4], 5);
+    ASSERT_EQ(values, (std::vector<int>{1, 2, 3, 4, 5}));
 }
 
 /// @brief it should report error when required array field does not exist.
@@ -379,12 +374,7 @@ TEST(testConfig, testOptionalArray) {
     Parser parser(j);
     const auto values = parser.field<std::vector<int>>("array", {6, 7, 8});
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(values.size(), 5);
-    ASSERT_EQ(values[0], 1);
-    ASSERT_EQ(values[1], 2);
-    ASSERT_EQ(values[2], 3);
-    ASSERT_EQ(values[3], 4);
-    ASSERT_EQ(values[4], 5);
+    ASSERT_EQ(values, (std::vector<int>{1, 2, 3, 4, 5}));
 }
 
 /// @brief it should report no error for valid parser with no field access.
@@ -607,6 +597,13 @@ void expect_three_items(const std::vector<ArrayItem> &items) {
         EXPECT_EQ(items[i].name, "item" + std::to_string(i + 1));
         EXPECT_EQ(items[i].id, i + 1);
     }
+}
+
+/// @brief parses each element of the items field of parser as an ArrayItem.
+std::vector<ArrayItem> map_items(Parser &parser) {
+    return parser.map<ArrayItem>("items", [](Parser &p) -> std::pair<ArrayItem, bool> {
+        return {ArrayItem(p), true};
+    });
 }
 
 struct MixedInnerConfig {
@@ -855,12 +852,7 @@ TEST(testConfig, testFieldNoArgsWithRootArray) {
     Parser parser(j);
     const auto values = parser.field<std::vector<int>>();
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(values.size(), 5);
-    ASSERT_EQ(values[0], 1);
-    ASSERT_EQ(values[1], 2);
-    ASSERT_EQ(values[2], 3);
-    ASSERT_EQ(values[3], 4);
-    ASSERT_EQ(values[4], 5);
+    ASSERT_EQ(values, (std::vector<int>{1, 2, 3, 4, 5}));
 }
 
 /// @brief it should parse root string array when no path argument is provided.
@@ -869,10 +861,7 @@ TEST(testConfig, testFieldNoArgsWithRootArrayStrings) {
     Parser parser(j);
     const auto values = parser.field<std::vector<std::string>>();
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(values.size(), 3);
-    ASSERT_EQ(values[0], "a");
-    ASSERT_EQ(values[1], "b");
-    ASSERT_EQ(values[2], "c");
+    ASSERT_EQ(values, (std::vector<std::string>{"a", "b", "c"}));
 }
 
 /// @brief it should parse root array of constructible types with no path argument.
@@ -942,10 +931,7 @@ TEST(testConfig, testFieldEmptyStringEquivalentToNoArgs) {
     Parser parser(j);
     const auto values = parser.field<std::vector<int>>("");
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(values.size(), 3);
-    ASSERT_EQ(values[0], 1);
-    ASSERT_EQ(values[1], 2);
-    ASSERT_EQ(values[2], 3);
+    ASSERT_EQ(values, (std::vector<int>{1, 2, 3}));
 }
 
 /// @brief it should parse map fields with string keys successfully.
@@ -1459,10 +1445,7 @@ TEST(testConfig, testMapMethod) {
           {{"name", "item3"}, {"id", 3}}}}
     };
     Parser parser(j);
-    const auto items = parser.map<ArrayItem>(
-        "items",
-        [](Parser &p) -> std::pair<ArrayItem, bool> { return {ArrayItem(p), true}; }
-    );
+    const auto items = map_items(parser);
     EXPECT_TRUE(parser.ok());
     expect_three_items(items);
 }
@@ -1495,10 +1478,7 @@ TEST(testConfig, testMapMethodWithFilter) {
 TEST(testConfig, testMapMethodFieldDoesNotExist) {
     const json j = {};
     Parser parser(j);
-    const auto items = parser.map<ArrayItem>(
-        "items",
-        [](Parser &p) -> std::pair<ArrayItem, bool> { return {ArrayItem(p), true}; }
-    );
+    const auto items = map_items(parser);
     expect_one_error(parser, "items", "this field is required");
 }
 
@@ -1506,10 +1486,7 @@ TEST(testConfig, testMapMethodFieldDoesNotExist) {
 TEST(testConfig, testMapMethodFieldNotArray) {
     const json j = {{"items", "not an array"}};
     Parser parser(j);
-    const auto items = parser.map<ArrayItem>(
-        "items",
-        [](Parser &p) -> std::pair<ArrayItem, bool> { return {ArrayItem(p), true}; }
-    );
+    const auto items = map_items(parser);
     expect_one_error(parser, "items", "expected an array");
 }
 
@@ -1522,10 +1499,7 @@ TEST(testConfig, testMapMethodWithErrors) {
           {{"name", "item3"}, {"id", 3}}}}
     };
     Parser parser(j);
-    const auto items = parser.map<ArrayItem>(
-        "items",
-        [](Parser &p) -> std::pair<ArrayItem, bool> { return {ArrayItem(p), true}; }
-    );
+    const auto items = map_items(parser);
     expect_one_error(parser, "items.1.id", "This field is required");
 }
 
@@ -1590,10 +1564,7 @@ TEST(testConfig, testVectorStringToInt) {
     Parser parser(j);
     const auto ports = parser.field<std::vector<int>>("ports");
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(ports.size(), 3);
-    ASSERT_EQ(ports[0], 8080);
-    ASSERT_EQ(ports[1], 8443);
-    ASSERT_EQ(ports[2], 3000);
+    ASSERT_EQ(ports, (std::vector<int>{8080, 8443, 3000}));
 }
 
 /// @brief it should report error for invalid string to number conversion.
