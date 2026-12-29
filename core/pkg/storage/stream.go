@@ -213,7 +213,8 @@ func (e endless) Read(p []byte) (int, error) {
 
 // ExtractConfig is the configuration of Stream.Extract.
 type ExtractConfig struct {
-	// To is the directory that gets the data. It must exist, and be empty.
+	// To is the directory that gets the data. It must exist, and hold no file of the
+	// data.
 	//
 	// [REQUIRED]
 	To string

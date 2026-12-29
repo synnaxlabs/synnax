@@ -14,11 +14,13 @@ package move
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -48,40 +50,38 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		return err
 	}
 	defer func() { err = errors.Combine(err, lock.Close()) }()
-	record, err := waiting(cfg.StateDir)
+	last, err := waiting(cfg.StateDir)
 	if err != nil {
 		return err
 	}
-	m := &mover{Config: cfg, record: record}
-	defer func() { err = errors.Combine(err, xfs.RemoveFile(m.cancelPath())) }()
-	if err = m.run(ctx); err == nil {
-		return errors.Combine(m.enter(installation.MovePhaseDone), m.progressErr)
+	m := &mover{
+		Config: cfg,
+		edit: func(_ context.Context, old []byte) ([]byte, error) {
+			return setting.WithData(old, last.To)
+		},
+		made:   []string{last.To},
+		record: last,
 	}
-	if errors.Is(err, errCanceled) {
-		if err = remove(record.To); err == nil {
-			return installation.RemoveMove(cfg.StateDir)
-		}
-	} else if !m.moved {
-		err = errors.Combine(err, remove(record.To))
-	}
-	m.record.Error = new(err.Error())
-	return errors.Combine(err, m.enter(installation.MovePhaseFailed))
+	return errors.Skip(m.finish(m.run(ctx)), errCanceled)
 }
 
-var errCanceled = errors.New("the move was canceled")
+var errCanceled = errors.New("an administrator canceled it")
 
 type mover struct {
 	Config
-	// cancel ends the copy.
-	cancel context.CancelCauseFunc
-	// moved is whether the config file can name the new folder, so nothing may remove
-	// it.
+	// edit returns the config data old of the Core, changed for the new folder.
+	edit func(ctx context.Context, old []byte) ([]byte, error)
+	// undo undoes what edit did outside the new folders. It is nil when that is
+	// nothing.
+	undo func() error
+	// made are the new folders. Each has the marker until the Core can use it.
+	made []string
+	// moved is whether the config file can name the new folders, so nothing may remove
+	// them.
 	moved  bool
 	record installation.Move
 	// recorded is when record was last written.
 	recorded time.Time
-	// checked is when the mover last looked for a cancel.
-	checked time.Time
 	// silent keeps the numbers of the first copy during the short ones after it.
 	silent bool
 	// progressErr is the first error of a look for a cancel or of a record of the
@@ -89,15 +89,90 @@ type mover struct {
 	progressErr error
 }
 
-func (m *mover) cancelPath() string { return filepath.Join(m.StateDir, cancelFile) }
+// finish records the result err of the move, and removes the new folders when the Core
+// does not use them. It returns errCanceled alone when nothing is left of a move that a
+// person canceled.
+func (m *mover) finish(err error) error {
+	switch {
+	case err == nil:
+		err = errors.Combine(m.enter(installation.MovePhaseDone), m.progressErr)
+	case errors.Is(err, errCanceled):
+		if err = m.remove(); err == nil {
+			err = installation.RemoveMove(m.StateDir)
+		}
+		if err == nil {
+			err = errCanceled
+			break
+		}
+		err = m.fail(err)
+	case m.moved:
+		err = m.fail(err)
+	default:
+		err = m.fail(errors.Combine(err, m.remove()))
+	}
+	if left := xfs.RemoveFile(filepath.Join(m.StateDir, cancelFile)); left != nil {
+		return errors.Join(err, left)
+	}
+	return err
+}
+
+func (m *mover) fail(err error) error {
+	m.record.Error = new(err.Error())
+	return errors.Combine(err, m.enter(installation.MovePhaseFailed))
+}
+
+func (m *mover) remove() error {
+	return errors.Join(lo.Map(m.made, func(dir string, _ int) error {
+		return remove(dir)
+	})...)
+}
 
 // checkCanceled returns errCanceled when a person canceled the move.
 func (m *mover) checkCanceled() error {
-	_, err := os.Lstat(m.cancelPath())
+	_, err := os.Lstat(filepath.Join(m.StateDir, cancelFile))
 	if err == nil {
 		return errCanceled
 	}
 	return errors.Skip(err, os.ErrNotExist)
+}
+
+// untilCanceled returns a context that ends with errCanceled once a person cancels the
+// move. The caller must call stop, which ends the looks for that.
+func (m *mover) untilCanceled(ctx context.Context) (_ context.Context, stop func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	looks := make(chan error, 1)
+	go func() {
+		ticker := time.NewTicker(progressInterval)
+		defer ticker.Stop()
+		var failed error
+		for {
+			if err := m.checkCanceled(); errors.Is(err, errCanceled) {
+				cancel(err)
+			} else if failed == nil {
+				failed = err
+			}
+			select {
+			case <-ctx.Done():
+				looks <- failed
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	return ctx, func() {
+		cancel(nil)
+		if err := <-looks; m.progressErr == nil {
+			m.progressErr = err
+		}
+	}
+}
+
+// cancelOr returns errCanceled when that ended ctx, and err otherwise.
+func cancelOr(ctx context.Context, err error) error {
+	if errors.Is(context.Cause(ctx), errCanceled) {
+		return errCanceled
+	}
+	return err
 }
 
 // enter records that the move is in phase.
@@ -112,7 +187,6 @@ func (m *mover) write() error {
 }
 
 func (m *mover) progress(copied, total telem.Size) {
-	m.lookForCancel()
 	if m.silent {
 		return
 	}
@@ -122,19 +196,6 @@ func (m *mover) progress(copied, total telem.Size) {
 	}
 	if err := m.write(); m.progressErr == nil {
 		m.progressErr = errors.Wrap(err, "failed to record the progress of the move")
-	}
-}
-
-func (m *mover) lookForCancel() {
-	if m.record.Phase != installation.MovePhaseCopying ||
-		time.Since(m.checked) < progressInterval {
-		return
-	}
-	m.checked = time.Now()
-	if err := m.checkCanceled(); errors.Is(err, errCanceled) {
-		m.cancel(err)
-	} else if m.progressErr == nil {
-		m.progressErr = err
 	}
 }
 
@@ -154,6 +215,36 @@ func (m *mover) run(ctx context.Context) (err error) {
 	if err = m.copy(ctx, c); err != nil {
 		return err
 	}
+	return m.change(ctx, func(ctx context.Context) (io.Closer, error) {
+		return c.Finish(ctx)
+	})
+}
+
+// copy copies the data while the Core works on it, until only a small rest is left or
+// the Core writes as fast as the copy. It returns errCanceled after a cancel.
+func (m *mover) copy(ctx context.Context, c *storage.Copy) error {
+	ctx, stop := m.untilCanceled(ctx)
+	defer stop()
+	rest, err := c.Update(ctx)
+	m.silent = true
+	defer func() { m.silent = false }()
+	for err == nil && rest > smallRest {
+		last := rest
+		rest, err = c.Update(ctx)
+		if rest > last/2 {
+			break
+		}
+	}
+	return cancelOr(ctx, err)
+}
+
+// change stops the Core, calls complete for the rest of the copy, and starts the Core
+// with the new folder. When that fails, the Core uses the old folder again. Until the
+// Core serves, what complete returns keeps each other start of it from the old folder.
+func (m *mover) change(
+	ctx context.Context,
+	complete func(context.Context) (io.Closer, error),
+) (err error) {
 	if err = m.enter(installation.MovePhaseSwitching); err != nil {
 		return err
 	}
@@ -165,35 +256,7 @@ func (m *mover) run(ctx context.Context) (err error) {
 		// The Core can still stop later.
 		return errors.Join(errors.Wrap(err, "the Core did not stop"), m.start(ctx))
 	}
-	return m.change(ctx, c)
-}
-
-// copy copies the data while the Core works on it, until only a small rest is left or
-// the Core writes as fast as the copy. It returns errCanceled after a cancel.
-func (m *mover) copy(ctx context.Context, c *storage.Copy) error {
-	ctx, m.cancel = context.WithCancelCause(ctx)
-	defer m.cancel(nil)
-	rest, err := c.Update(ctx)
-	m.silent = true
-	defer func() { m.silent = false }()
-	for err == nil && rest > smallRest {
-		last := rest
-		rest, err = c.Update(ctx)
-		if rest > last/2 {
-			break
-		}
-	}
-	if cause := context.Cause(ctx); errors.Is(cause, errCanceled) {
-		return cause
-	}
-	return err
-}
-
-// change completes the copy of a stopped Core, and starts the Core with it. When that
-// fails, the Core uses the old folder again.
-func (m *mover) change(ctx context.Context, c *storage.Copy) (err error) {
-	// Until the Core serves, no other start of it can write to the old folder.
-	held, err := c.Finish(ctx)
+	held, err := complete(ctx)
 	if err != nil {
 		return errors.Combine(err, m.start(ctx))
 	}
@@ -203,19 +266,26 @@ func (m *mover) change(ctx context.Context, c *storage.Copy) (err error) {
 	if err != nil {
 		return errors.Join(err, release(), m.start(ctx))
 	}
-	if err = m.use(old); err == nil {
+	if err = m.use(ctx, old); err == nil {
 		err = m.start(ctx)
 	}
 	if err == nil {
 		return nil
 	}
-	err = errors.Wrapf(err, "the Core cannot use the data in %s", m.record.To)
+	if m.record.Older {
+		err = errors.Wrap(err, "the Core cannot use the data of the older Core")
+	} else {
+		err = errors.Wrapf(err, "the Core cannot use the data in %s", m.record.To)
+	}
 	return errors.Join(err, m.Stop(), m.goBack(old), release(), m.start(ctx))
 }
 
 // goBack makes the Core use the old folder again. old is the content that its config
 // file had.
-func (m *mover) goBack(old []byte) error {
+func (m *mover) goBack(old []byte) (err error) {
+	if m.undo != nil {
+		defer func() { err = errors.Join(err, m.undo()) }()
+	}
 	if !m.moved {
 		return nil
 	}
@@ -229,23 +299,27 @@ func (m *mover) goBack(old []byte) error {
 		}
 	}
 	m.moved = false
-	return mark(m.record.To)
+	return errors.Join(lo.Map(m.made, func(dir string, _ int) error {
+		return mark(dir)
+	})...)
 }
 
 // use makes the Core with the content old of its config file use the new folder.
-func (m *mover) use(old []byte) error {
-	data, err := setting.WithData(old, m.record.To)
+func (m *mover) use(ctx context.Context, old []byte) error {
+	data, err := m.edit(ctx, old)
 	if err != nil {
 		return err
 	}
 	// After a power cut, the marker must not be in a folder that the Core uses, because
 	// a later move removes a folder that has it.
-	if err = xfs.RemoveFile(filepath.Join(m.record.To, markerFile)); err != nil {
-		return err
-	}
-	for _, dir := range []string{m.record.To, filepath.Dir(m.record.To)} {
-		if err = xfs.Default.SyncDir(dir); err != nil {
+	for _, made := range m.made {
+		if err = xfs.RemoveFile(filepath.Join(made, markerFile)); err != nil {
 			return err
+		}
+		for _, dir := range []string{made, filepath.Dir(made)} {
+			if err = xfs.Default.SyncDir(dir); err != nil {
+				return err
+			}
 		}
 	}
 	// A save that fails can still have changed the file.
