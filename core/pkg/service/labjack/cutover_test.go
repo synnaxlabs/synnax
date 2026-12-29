@@ -615,7 +615,8 @@ var _ = Describe("Cutover", func() {
 				&c,
 			).Exec(ctx, node.DB)).To(Succeed())
 			Expect(c.Channels).To(HaveLen(1))
-			in := MustBeOK(c.Channels[0].Variant.(labjack.AnalogReadChannel))
+			in, ok := c.Channels[0].Variant.(labjack.AnalogReadChannel)
+			Expect(ok).To(BeTrue())
 			Expect(in.Port).To(Equal("AIN0"))
 			Expect(in.NegChan).To(BeNil())
 			Expect(in.Channel).To(Equal(float[0]))

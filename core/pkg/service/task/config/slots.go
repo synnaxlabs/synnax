@@ -24,6 +24,9 @@ type Slot struct {
 	// Name is the name of a channel made for the slot, before a number is added to a
 	// name that is taken.
 	Name string
+	// Unnamed is the error of a deploy that must make a channel for the slot while the
+	// integration has no name for it. It is nil when Name is set.
+	Unnamed error
 	// DataType is the data type of a channel made for the slot.
 	DataType telem.DataType
 	// Path is the path of the key in the config, in the form of the path of a set

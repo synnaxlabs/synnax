@@ -377,14 +377,39 @@ var _ = Describe("Service", func() {
 			Expect(found[2].DataType).To(Equal(telem.Float32T))
 		})
 
-		It("Should refuse a device that has no identifier", func(ctx SpecContext) {
-			for _, store := range []config.Store{svc.Read, svc.Write} {
-				Expect(slots(ctx, store, dev)).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("device: configure device")),
+		It(
+			"Should give a name on a device with no identifier only when one is typed",
+			func(
+				ctx SpecContext,
+			) {
+				found := MustSucceed(slots(
+					ctx, svc.Read, dev,
+					map[string]any{"type": "analog", "key": "a", "port": "AIN0"},
+					map[string]any{
+						"type": "analog", "key": "b", "port": "AIN2", "name": "tank",
+					},
 				))
-			}
-		})
+				found = append(found, MustSucceed(slots(
+					ctx, svc.Write, dev,
+					map[string]any{
+						"type": "analog", "key": "a", "port": "DAC0",
+						"cmd_channel_name": "heat",
+					},
+				))...)
+				Expect(found).To(HaveLen(4))
+				for i, name := range []string{"", "tank", "heat", ""} {
+					Expect(found[i].Name).To(Equal(name))
+					if name != "" {
+						Expect(found[i].Unnamed).ToNot(HaveOccurred())
+						continue
+					}
+					Expect(found[i].Unnamed).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("device: configure device")),
+					))
+				}
+			},
+		)
 
 		It("Should refuse a config with no device", func(ctx SpecContext) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{}))

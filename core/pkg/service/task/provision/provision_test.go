@@ -181,12 +181,14 @@ func keyAt(t task.Task, entryKey string, path ...string) channel.Key {
 	list, ok := t.Config["channels"].([]any)
 	Expect(ok).To(BeTrue())
 	for _, e := range list {
-		value := MustBeOK(e.(map[string]any))
+		value, ok := e.(map[string]any)
+		Expect(ok).To(BeTrue())
 		if value["key"] != entryKey {
 			continue
 		}
 		for _, p := range path[:len(path)-1] {
-			value = MustBeOK(value[p].(map[string]any))
+			value, ok = value[p].(map[string]any)
+			Expect(ok).To(BeTrue())
 		}
 		return channel.Key(
 			reflect.ValueOf(value[path[len(path)-1]]).
@@ -301,12 +303,48 @@ var _ = Describe("Service", func() {
 				To(BeFalse())
 		})
 
-		It("Should refuse a device with no identifier", func(ctx SpecContext) {
+		It("Should refuse a new channel of a device with no identifier", func(
+			ctx SpecContext,
+		) {
 			t := readTask(createDevice(ctx, ""), analog("a", "AIN0"))
 			Expect(create(ctx, &t)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("configure device")),
+				MatchError(ContainSubstring("config.device: configure device")),
 			))
+		})
+
+		It("Should refuse a task with no device", func(ctx SpecContext) {
+			t := task.Task{Name: uuid.New().String(), Type: "labjack_read"}
+			Expect(create(ctx, &t)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("config.device: choose a device")),
+			))
+		})
+
+		It("Should deploy on a device with no identifier when it makes no name", func(
+			ctx SpecContext,
+		) {
+			held := createChannel(ctx, channel.Channel{}).Key()
+			typed := "c" + uuid.New().String()[:8]
+			t := readTask(
+				createDevice(ctx, ""),
+				analog("a", "AIN0", entry{"channel": held}),
+				analog("b", "AIN2", entry{"name": typed}),
+				analog("c", "AIN4", entry{"disabled": true}),
+			)
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(keyAt(t, "a", "channel")).To(Equal(held))
+			Expect(retrieveChannel(ctx, keyAt(t, "b", "channel")).Name).To(Equal(typed))
+			Expect(keyAt(t, "c", "channel")).To(BeZero())
+			Expect(plan(ctx, t)).To(HaveLen(3))
+		})
+
+		It("Should deploy a task with no entries on a device with no identifier", func(
+			ctx SpecContext,
+		) {
+			t := readTask(createDevice(ctx, ""))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(plan(ctx, t)).To(BeEmpty())
 		})
 	})
 

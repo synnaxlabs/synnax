@@ -78,6 +78,9 @@ func (s *Service) plan(
 		return nil, errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
 	}
 	slots, err := store.Slots(ctx, snap, t.Key)
+	if _, ok := errors.AsType[validate.PathError](err); ok {
+		err = validate.PathedError(err, "config")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -193,6 +196,9 @@ func (p planner) settle(
 	}
 	if st.slot.Disabled {
 		return nil
+	}
+	if st.slot.Unnamed != nil {
+		return validate.PathedError(st.slot.Unnamed, "config")
 	}
 	st.change = changeCreate
 	st.channel = channel.Channel{
