@@ -17,15 +17,17 @@ import { Task } from "@/platform/task";
 
 export interface EditorProps {
   scale: scale.Key;
-  /** Focuses the unit first, for a scale that the user just created. */
+  /** Focuses the first unit, for a scale that the user just created. */
   autoFocus: boolean;
+  /** Nobody knows the unit of the input, so the user gives the raw unit here. */
+  rawUnitUnknown: boolean;
 }
 
 /**
- * Edits the unit and the curve of a scale in the form of a task that uses it. Each edit
+ * Edits the units and the curve of a scale in the form of a task that uses it. Each edit
  * saves to the scale at once, and a deploy of the task sends the pending ones first.
  */
-export const Editor = ({ scale: key, autoFocus }: EditorProps): ReactElement => {
+export const Editor = ({ scale: key, ...rest }: EditorProps): ReactElement => {
   const isPreview = Task.useIsPreview();
   const canUpdate = Access.useUpdateGranted(scale.resourceID(key));
   const { form, flush, settled } = Scale.useForm({
@@ -41,7 +43,7 @@ export const Editor = ({ scale: key, autoFocus }: EditorProps): ReactElement => 
   });
   return (
     <Form.Form<typeof Scale.formSchema> {...form}>
-      <Scale.InlineFields autoFocus={autoFocus} tableActions={<LoadPoints />} />
+      <Scale.InlineFields {...rest} tableActions={<LoadPoints />} />
     </Form.Form>
   );
 };

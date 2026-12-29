@@ -306,6 +306,7 @@ export const Section = ({
           key={current.key}
           scale={current.key}
           autoFocus={current.key === created?.key}
+          rawUnitUnknown={unit === ""}
         />
       )}
       {tareable && main?.dataType.isFloat === true && (
