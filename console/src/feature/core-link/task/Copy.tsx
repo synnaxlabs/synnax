@@ -9,7 +9,7 @@
 
 import "@/feature/core-link/task/Copy.css";
 
-import { link, NotFoundError, type Synnax } from "@synnaxlabs/client";
+import { link, type Synnax } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -134,18 +134,10 @@ const Form: FC = () => (
   </div>
 );
 
-// The Core itself copies, on its own rack.
 const onConfigure: Task.OnConfigure<CopySchemas["config"]> = async (
-  client: Synnax,
+  _client: Synnax,
   config,
-) => {
-  const [rack] = await client.racks.retrieve({
-    where: { embedded: { eq: true } },
-    limit: 1,
-  });
-  if (rack == null) throw new NotFoundError("this Core has no Driver to copy with");
-  return [config, rack.key];
-};
+) => [config, 0];
 
 export const Copy = Task.wrapForm({
   Properties,

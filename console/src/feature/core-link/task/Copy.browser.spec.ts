@@ -118,7 +118,7 @@ describe("Copy form", () => {
       key,
       CoreLink.Task.COPY_SCHEMAS,
     );
-    // The engine runs on the rack of the Core itself.
+    // The Core places the task on its own rack.
     const [own] = await client.racks.retrieve({ where: { embedded: { eq: true } } });
     expect(rack).toEqual(own.key);
     expect(config.keepsDeleted).toBe(true);
