@@ -35,9 +35,11 @@
     --pluto-table-add-control-size: 10rem;
 
     /* Solid, because the cells scroll under the letters and the numbers. */
-    --pluto-table-strip-selected:
-        linear-gradient(var(--pluto-primary-z-15), var(--pluto-primary-z-15)),
-        var(--pluto-gray-l0);
+    --pluto-table-strip-selected: color-mix(
+        in srgb,
+        var(--pluto-primary-z) 15%,
+        var(--pluto-gray-l0)
+    );
 
     position: relative;
     display: grid;

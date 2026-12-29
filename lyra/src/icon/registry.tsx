@@ -297,6 +297,8 @@ import {
   TbEraser,
   TbFlipHorizontal,
   TbFlipVertical,
+  TbFreezeColumn,
+  TbFreezeRow,
   TbLayoutSidebar,
   TbLetterE,
   TbLivePhoto,
@@ -616,6 +618,10 @@ export const Insert = {
     Left: wrapSVGIcon(TbColumnInsertLeft, "insert-col-left"),
     Right: wrapSVGIcon(TbColumnInsertRight, "insert-col-right"),
   },
+};
+export const Freeze = {
+  Row: wrapSVGIcon(TbFreezeRow, "freeze-row"),
+  Col: wrapSVGIcon(TbFreezeColumn, "freeze-col"),
 };
 export const Wave = {
   Sawtooth: wrapSVGIcon(PiWaveSawtoothBold, "wave-sawtooth"),

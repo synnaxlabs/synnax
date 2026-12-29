@@ -29,13 +29,10 @@ const client = createTestClient();
 const COLUMN_COUNT = 30;
 const COLUMN_SIZE = 72;
 
-// The canvas x of the first column in view at a scroll offset. The row indicators take
-// the space before the first column.
-const firstX = (scroll: number): number => {
-  const x = Indicator.SIZE - scroll;
-  const hidden = Math.max(0, Math.floor(-x / COLUMN_SIZE));
-  return x + hidden * COLUMN_SIZE;
-};
+// The canvas x of the first column that starts after the row numbers at a scroll offset.
+// The numbers stay in view, and cover the value of the column before it.
+const firstX = (scroll: number): number =>
+  Indicator.SIZE - scroll + Math.ceil(scroll / COLUMN_SIZE) * COLUMN_SIZE;
 
 interface TabProps {
   tableKey: string;

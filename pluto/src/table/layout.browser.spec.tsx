@@ -730,13 +730,17 @@ describe("Table layout", () => {
     const colorOf = (text: string) =>
       computed(page.getByText(text, { exact: true }).element(), "color");
 
+    // The colors are solid, because the cells scroll under the labels.
     it("should light its row and its column, and no other", async () => {
       const Layout = await setup();
       await renderThemed(
         <Layout editable showIndicators selected={["bottom-right"]} />,
       );
       await expect.element(page.getByText("A", { exact: true })).toBeVisible();
-      const lit = resolve("var(--pluto-primary-z-15)", "background-color");
+      const lit = resolve(
+        "color-mix(in srgb, var(--pluto-primary-z) 15%, var(--pluto-gray-l0))",
+        "background-color",
+      );
       const plain = resolve("var(--pluto-gray-l2)", "background-color");
       expect(["1", "2", "A", "B"].map(fillOf)).toEqual([plain, lit, plain, lit]);
       expect(colorOf("2")).toBe(resolve("var(--pluto-gray-l11)"));
