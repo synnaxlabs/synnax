@@ -23,11 +23,11 @@ import (
 var _ = Describe("ServiceConfig", func() {
 	full := func() apitask.ServiceConfig {
 		return apitask.ServiceConfig{
-			DB:      &gorp.DB{},
-			Task:    &task.Service{},
-			Status:  &status.Service{},
-			RBAC:    &rbac.Service{},
-			Stopper: &task.Stopper{},
+			DB:        &gorp.DB{},
+			Task:      &task.Service{},
+			Status:    &status.Service{},
+			RBAC:      &rbac.Service{},
+			Stopper:   &task.Stopper{},
 			Provision: &taskprovision.Service{},
 		}
 	}

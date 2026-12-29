@@ -132,6 +132,9 @@ func (w Writer) Apply(
 	if err != nil {
 		return task.Task{}, err
 	}
+	if err = checkShared(steps); err != nil {
+		return task.Task{}, err
+	}
 	sets, err := w.makeChannels(ctx, steps)
 	if err != nil || len(sets) == 0 {
 		return t, err
@@ -177,6 +180,8 @@ func (w Writer) makeChannels(
 			); err != nil {
 				return nil, slotError(err, s.slot)
 			}
+		default:
+			return nil, errors.Newf("unknown change %d of a slot", s.change)
 		}
 	}
 	if len(created) == 0 {
