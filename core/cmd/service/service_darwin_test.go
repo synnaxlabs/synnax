@@ -77,6 +77,8 @@ var _ = Describe("macOS service", func() {
 		Entry("hold", "stop", "--hold"),
 		Entry("set", "set", "port", "9091"),
 		Entry("setup", "setup"),
+		Entry("keep-password", "keep-password"),
+		Entry("use-data", "use-data", "/some/folder"),
 	)
 
 	It("Should save a support file for each user", func() {
@@ -101,12 +103,10 @@ var _ = Describe("macOS service", func() {
 			MustSucceed(os.ReadFile("../../testdata/manager/requests.json")),
 			&contract,
 		)).To(Succeed())
-		Expect(contract.MacOS.UserCommands).To(HaveLen(2))
+		Expect(contract.MacOS.UserCommands).To(HaveLen(4))
 		for _, line := range contract.MacOS.UserCommands {
 			args := strings.Fields(strings.TrimPrefix(line, "service "))
-			cmd, rest := MustSucceed2(
-				service.NewCmd().Find(append(args, "--answer", "-")),
-			)
+			cmd, rest := MustSucceed2(service.NewCmd().Find(toolArgs(args, "-")))
 			Expect(cmd.Name()).To(Equal(args[0]))
 			Expect(cmd.ParseFlags(rest)).To(Succeed(), line)
 			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)

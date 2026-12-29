@@ -330,13 +330,13 @@ var _ = Describe("The answer flag", func() {
 				continue
 			}
 			checked++
-			args := append(strings.Fields(line), "--answer", id)
+			args := toolArgs(strings.Fields(line), id)
 			cmd, rest := testutil.MustSucceed2(service.NewCmd().Find(args))
 			Expect(cmd.Name()).To(Equal(args[0]))
 			Expect(cmd.ParseFlags(rest)).To(Succeed(), line)
 			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
 		}
-		Expect(checked).To(Equal(23))
+		Expect(checked).To(Equal(27))
 		Expect(contract.Windows.Commands).
 			To(ContainElements(contract.Windows.UserCommands))
 	})
