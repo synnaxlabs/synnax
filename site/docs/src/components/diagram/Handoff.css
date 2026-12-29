@@ -107,7 +107,7 @@
 }
 
 .handoff-diagram__bar--controlling {
-    color: var(--pluto-primary-z);
+    color: var(--pluto-primary-text);
     background: linear-gradient(
         to bottom,
         color-mix(in srgb, var(--pluto-primary-z) 22%, var(--handoff-bg)),

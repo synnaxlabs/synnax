@@ -26,7 +26,7 @@
 .edition-badge--enterprise {
     border-color: color-mix(in srgb, var(--pluto-primary-z) 35%, transparent);
     background: color-mix(in srgb, var(--pluto-primary-z) 8%, transparent);
-    color: var(--pluto-primary-z);
+    color: var(--pluto-primary-text);
 }
 
 /* An Enterprise page says so once, under its title, so its tabs and blocks do not. */

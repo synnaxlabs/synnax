@@ -9,6 +9,7 @@
 
 import "@/styles/main.css";
 
+import { Button } from "@synnaxlabs/lyra/button";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
 
@@ -37,6 +38,37 @@ describe("base styles", () => {
       expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
     },
   );
+
+  // The page, a chip of code, and an Enterprise badge. The gray steps follow the
+  // system, not the element.
+  it.each([
+    ["light", "#fdfdff"],
+    ["light", "#eff1f4"],
+    ["light", "#edf2fb"],
+    ["dark", "#040506"],
+    ["dark", "#111315"],
+    ["dark", "#080e16"],
+  ])("should keep a link readable in %s on %s", async (colorScheme, surface) => {
+    const { container } = await render(
+      <a style={{ colorScheme }} href="#guide">
+        the guide
+      </a>,
+    );
+    const { color } = getComputedStyle(container.querySelector("a")!);
+    expect(contrast(color, surface)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // The theme's own color passes in light but not in dark.
+  it("should set white text on a filled button", async () => {
+    const { container } = await render(
+      <Button.Button variant="filled">Download</Button.Button>,
+    );
+    const { color, backgroundColor } = getComputedStyle(
+      container.querySelector("button")!,
+    );
+    expect(color).toBe("rgb(255, 255, 255)");
+    expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
+  });
 
   it("should leave the border step of the gray lighter than muted text", async () => {
     const { container } = await render(
