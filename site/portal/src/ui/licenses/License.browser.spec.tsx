@@ -8,15 +8,18 @@
 // included in the file licenses/APL.txt.
 
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { activationOf, HASH_A, LICENSE, NOW } from "@/server/license/testutil";
 import { Licenses } from "@/ui/licenses";
 
 describe("License", () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
 
-  it("should open a named menu of actions on a machine", async () => {
+  const renderLicense = (staff: boolean): void => {
     render(
       <Licenses.License
         license={LICENSE}
@@ -24,11 +27,21 @@ describe("License", () => {
         activations={[activationOf([HASH_A])]}
         events={[]}
         actors={{}}
-        staff={false}
+        staff={staff}
         admin
         now={NOW}
       />,
     );
+  };
+
+  const failRequests = (): void => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({ error: "No signing key" }, { status: 500 }),
+    );
+  };
+
+  it("should open a named menu of actions on a machine", async () => {
+    renderLicense(false);
     const trigger = screen.getByRole("button", { name: "Machine actions" });
     expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
     fireEvent.click(trigger);
@@ -39,5 +52,26 @@ describe("License", () => {
       "Rename",
       "Release seat",
     ]);
+  });
+
+  it("should show why a machine's license key could not be downloaded", async () => {
+    failRequests();
+    renderLicense(false);
+    fireEvent.click(screen.getByRole("button", { name: "Machine actions" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Download license key" }),
+    );
+    expect((await screen.findByText("No signing key")).className).toContain(
+      "portal-error",
+    );
+  });
+
+  it("should show staff why a floating license key could not be made", async () => {
+    failRequests();
+    renderLicense(true);
+    fireEvent.click(screen.getByRole("button", { name: /Floating license key/ }));
+    expect((await screen.findByText("No signing key")).className).toContain(
+      "portal-error",
+    );
   });
 });

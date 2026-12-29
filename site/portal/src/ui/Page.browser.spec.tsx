@@ -38,6 +38,16 @@ describe("Page", () => {
     expect(headings()).toEqual(["H1 Acme", "H2 Licenses"]);
   });
 
+  it("should replace its body with the error of a failed load", () => {
+    render(
+      <Page title="License" error="No such license">
+        Machines
+      </Page>,
+    );
+    expect(screen.getByText("No such license").className).toContain("portal-error");
+    expect(screen.queryByText("Machines")).toBeNull();
+  });
+
   it("should wrap its actions on a phone instead of scrolling sideways", async () => {
     await page.viewport(390, 844);
     render(
