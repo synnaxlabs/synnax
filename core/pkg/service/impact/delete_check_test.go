@@ -42,7 +42,7 @@ var _ = Describe("Delete checks", func() {
 	}
 
 	It("Should keep the input of a deleted calculation, the time channel that v0.62 "+
-		"stored for the input, and each record that holds that channel",
+		"stored for the input, and the tare of a task on that channel",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
 			db := node.DB
