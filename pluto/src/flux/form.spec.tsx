@@ -684,19 +684,21 @@ describe("useForm", () => {
 
     interface RefusedOptions {
       autoSave?: boolean;
+      labels?: Record<string, string>;
       /** Holds the refused update open until it settles. */
       held?: Promise<void>;
     }
 
     const renderRefused = async (
       error: Error,
-      { autoSave = false, held }: RefusedOptions = {},
+      { autoSave = false, labels, held }: RefusedOptions = {},
     ) => {
       const entered = Promise.withResolvers<void>();
       const useForm = Flux.createForm<Params, typeof refusedSchema>({
         initialValues: { key: "", config: { displayName: "" } },
         schema: refusedSchema,
         name: "test",
+        labels,
         // Every record has one display name, so only a re-point tells them apart.
         retrieve: async ({ query: { key } }) => ({
           key: key as string,
@@ -762,6 +764,16 @@ describe("useForm", () => {
       expect(focused).toHaveBeenCalledWith("config.displayName");
       expect(result.current.variant).toBe("success");
       expect(result.current.notifications).toEqual([]);
+    });
+
+    it("should start the sentence with the label that the form gives the field", async () => {
+      const { result, save } = await renderRefused(unique(), {
+        labels: { displayName: "Oven name" },
+      });
+      expect(await save().settled()).toBe(false);
+      expect(result.current.form.get(refused.config.displayName).status.message).toBe(
+        "Oven name must be unique",
+      );
     });
 
     it("should put the error of a create in a list of one on the field", async () => {

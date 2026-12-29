@@ -52,8 +52,7 @@ func parseChain(text string) (string, *x509.Certificate, error) {
 		}
 		if strings.HasSuffix(block.Type, "PRIVATE KEY") {
 			return "", nil, pemError(
-				"holds a %s block. Send a private key as private_key_pem",
-				block.Type,
+				"holds a private key. Put the private key in its own field",
 			)
 		}
 		if block.Type != "CERTIFICATE" {
@@ -61,7 +60,10 @@ func parseChain(text string) (string, *x509.Certificate, error) {
 		}
 		cert, err := parseCertificate(block.Bytes)
 		if err != nil {
-			return "", nil, pemError("%s", err.Error())
+			return "", nil, validate.PathedError(
+				validate.WithCause(err, "cannot be read as a certificate"),
+				"pem",
+			)
 		}
 		if leaf == nil {
 			leaf = cert
@@ -74,7 +76,7 @@ func parseChain(text string) (string, *x509.Certificate, error) {
 		}
 	}
 	if leaf == nil {
-		return "", nil, pemError("holds no certificate")
+		return "", nil, pemError("holds no PEM certificate")
 	}
 	return out.String(), leaf, nil
 }
@@ -389,7 +391,7 @@ func checkPrivateKey(leaf *x509.Certificate, key []byte) error {
 		block, rest = pem.Decode(rest)
 	}
 	if block == nil {
-		return keyError("is not a PEM private key")
+		return keyError("holds no PEM private key")
 	}
 	priv, ok := parsePrivateKey(block)
 	if !ok {

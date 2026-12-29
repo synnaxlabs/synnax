@@ -199,7 +199,7 @@ var _ = Describe("Writer", func() {
 				"text with no certificate",
 				func() string { return "not a certificate" },
 				func() []byte { return nil },
-				"pem: holds no certificate",
+				"pem: holds no PEM certificate",
 			),
 			Entry(
 				"a private key block",
@@ -208,7 +208,7 @@ var _ = Describe("Writer", func() {
 					return newCertificate(key, "a", time.Hour) + string(encodeKey(key))
 				},
 				func() []byte { return nil },
-				"pem: holds a PRIVATE KEY block. Send a private key as private_key_pem",
+				"pem: holds a private key. Put the private key in its own field",
 			),
 			Entry(
 				"a block that is not a certificate",
@@ -228,7 +228,7 @@ var _ = Describe("Writer", func() {
 					}))
 				},
 				func() []byte { return nil },
-				"pem: x509: malformed certificate",
+				"pem: cannot be read as a certificate",
 			),
 			Entry(
 				"a private key for another certificate",
@@ -251,7 +251,7 @@ var _ = Describe("Writer", func() {
 				"a private key that is not PEM",
 				func() string { return newCertificate(newKey(), "a", time.Hour) },
 				func() []byte { return []byte("not a key") },
-				"private_key_pem: is not a PEM private key",
+				"private_key_pem: holds no PEM private key",
 			),
 			Entry(
 				"a certificate in place of a private key",
@@ -259,7 +259,7 @@ var _ = Describe("Writer", func() {
 				func() []byte {
 					return []byte(newCertificate(newKey(), "b", time.Hour))
 				},
-				"private_key_pem: is not a PEM private key",
+				"private_key_pem: holds no PEM private key",
 			),
 			Entry(
 				"a private key of a type Synnax cannot read",

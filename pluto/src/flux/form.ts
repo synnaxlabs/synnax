@@ -84,6 +84,11 @@ export interface CreateFormParams<
    */
   getCached?: (params: Suspend.RetrieveParams<Query>) => z.infer<Schema> | undefined;
   update: (params: FormUpdateParams<Schema>) => Promise<void>;
+  /**
+   * The label of each field whose key is not its label in words, by key. A refusal of
+   * the Core at such a field starts with its label.
+   */
+  labels?: Readonly<Record<string, string>>;
   /** Names the record in the status of a failed save, such as by its name field. */
   statusName?: (values: z.infer<Schema>) => string;
   /**
@@ -240,7 +245,7 @@ interface PersistParams<
     Pick<UseFormParams<Query, Schema>, "beforeValidate" | "beforeSave" | "afterSave">,
     Pick<
       CreateFormParams<Query, Schema>,
-      "name" | "schema" | "update" | "statusName" | "isNew"
+      "name" | "schema" | "update" | "labels" | "statusName" | "isNew"
     > {
   params: FormBeforeSaveParams<Query, Schema>;
   stored: RefObject<z.infer<Schema> | undefined>;
@@ -264,6 +269,7 @@ const markRefusedField = <Schema extends z.ZodType<query.Data>>(
   schema: Schema,
   form: Form.UseReturn<Schema>,
   written: z.infer<Schema>,
+  labels: Readonly<Record<string, string>> = {},
 ): boolean => {
   if (!PathError.matchExact(error)) return false;
   // A create of one record sends a list of one, so its error starts with position 0.
@@ -273,7 +279,8 @@ const markRefusedField = <Schema extends z.ZodType<query.Data>>(
   const path = deep.resolvePath(camel.join(deep.SEPARATOR), written);
   if (!deep.equal(deep.get(form.value(), path), deep.get(written, path))) return false;
   const target = deep.target(path);
-  const message = refusalText(deep.element(path, -1), error.error.message);
+  const key = deep.element(path, -1);
+  const message = refusalText(labels[key] ?? key, error.error.message);
   form.setStatus(target, { key: path, variant: "error", message });
   if (form.focus(target, { optional: true, exact: true })) return true;
   form.clearStatus(target);
@@ -296,6 +303,7 @@ const persist = async <
   params,
   stored,
   update,
+  labels,
   statusName,
   isNew,
   beforeValidate,
@@ -345,7 +353,7 @@ const persist = async <
       explicit &&
       written !== undefined &&
       current() &&
-      markRefusedField(error, schema, params, written)
+      markRefusedField(error, schema, params, written, labels)
     ) {
       setResult(successResult(`updated ${name}`, undefined));
       return undefined;
@@ -411,6 +419,7 @@ export const createForm = <
   getCached,
   mountListeners,
   update,
+  labels,
   statusName,
   isNew,
   initialValues: baseInitialValues,
@@ -578,6 +587,7 @@ export const createForm = <
         },
         stored,
         update,
+        labels,
         statusName,
         isNew,
         beforeValidate,

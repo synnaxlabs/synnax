@@ -128,6 +128,11 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
   name: RESOURCE_NAME,
   initialValues: ZERO_CREATE_FORM_VALUES,
   schema: createFormSchema,
+  labels: {
+    pem: "Certificate",
+    privateKeyPem: "Private key",
+    path: "Certificate file",
+  },
   update: async ({ client, value, set }) => {
     const { key } = await client.certificates.create(newOf(value()));
     set(createFormPath.key, key);
