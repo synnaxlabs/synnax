@@ -9,7 +9,7 @@
 
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Any
 from uuid import uuid4
@@ -17,7 +17,7 @@ from uuid import uuid4
 import pytest
 
 import synnax as sy
-from synnax import can, serial, tcp, udp, websocket
+from synnax import can, labjack, logix, modbus, serial, tcp, udp, websocket
 from tests.bus import (
     create_channels,
     new_bus,
@@ -26,24 +26,30 @@ from tests.bus import (
     new_socket,
     new_websocket_server,
 )
+from tests.test_labjack_device import new_device
+from tests.test_logix_controller import new_controller
+from tests.test_modbus_server import new_server as new_modbus_server
 from x.strings import random_name
 
 
 @dataclass(frozen=True)
 class Resource:
-    """A bus resource type and the client that stores it."""
+    """A resource type that a rack's Driver connects to, and the client that stores
+    it."""
 
     name: str
     """The resource name, which is also the field of its status details."""
     module: ModuleType
     new: Callable[[sy.Rack, str], Any]
     client: Callable[[sy.Synnax], Any]
+    integrations: list[sy.rack.Integration] = field(default_factory=list)
+    """The integrations that the rack of the resource runs."""
 
     def rename(self, name: str) -> Any:
         return self.module.set(self.module.SetPayload(path=["name"], value=name))
 
 
-RESOURCES = [
+BUSES = [
     pytest.param(
         Resource("socket", udp.socket, new_socket, lambda c: c.udp.sockets),
         id="udp",
@@ -76,10 +82,45 @@ RESOURCES = [
     ),
 ]
 
+RESOURCES = [
+    *BUSES,
+    pytest.param(
+        Resource(
+            "server", modbus.server, new_modbus_server, lambda c: c.modbus.servers
+        ),
+        id="modbus",
+        marks=pytest.mark.modbus,
+    ),
+    pytest.param(
+        Resource("device", labjack.device, new_device, lambda c: c.labjack.devices),
+        id="labjack",
+        marks=pytest.mark.labjack,
+    ),
+    pytest.param(
+        Resource(
+            "controller",
+            logix.controller,
+            new_controller,
+            lambda c: c.logix.controllers,
+            integrations=["logix"],
+        ),
+        id="logix",
+        marks=pytest.mark.logix,
+    ),
+]
+
+
+@pytest.fixture
+def rack(client: sy.Synnax, res: Resource) -> sy.Rack:
+    """A new rack that no Driver serves and that runs the integrations of res."""
+    return client.racks.create(
+        sy.Rack(name=random_name(), integrations=res.integrations)
+    )
+
 
 @pytest.mark.parametrize("res", RESOURCES)
-class TestBusClient:
-    """Tests for the client of each bus resource."""
+class TestHardwareClient:
+    """Tests for the client of each resource that a rack's Driver connects to."""
 
     def test_create_and_retrieve(
         self, res: Resource, client: sy.Synnax, rack: sy.Rack
@@ -113,6 +154,21 @@ class TestBusClient:
         assert retrieved.status is not None
         assert retrieved.status.details is not None
         assert getattr(retrieved.status.details, res.name) == created.key
+
+    def test_retrieve_one_by_keyword(
+        self, res: Resource, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should return one resource for a plain key or name beside other filters."""
+        c = res.client(client)
+        created = c.create(res.new(rack, uuid4().hex))
+        by_key = c.retrieve(key=created.key, rack=rack.key)
+        by_name = c.retrieve(name=created.name, search_term=created.name)
+        assert by_key.key == by_name.key == created.key
+
+    def test_retrieve_none_key(self, res: Resource, client: sy.Synnax) -> None:
+        """Should reject a key of None, since it would select every resource."""
+        with pytest.raises(sy.ValidationError, match="key is None"):
+            res.client(client).retrieve(key=None)
 
     def test_retrieve_missing(self, res: Resource, client: sy.Synnax) -> None:
         """Should raise a NotFoundError for a key no resource has."""
@@ -213,6 +269,9 @@ class TestBusClient:
         with pytest.raises(sy.ValidationError, match="name: required"):
             c.dispatch(created.key, res.rename(""))
 
+
+@pytest.mark.parametrize("res", BUSES)
+class TestBusChannels:
     def test_channels(self, res: Resource, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep the channels that deploys made."""
         data, cmd = create_channels(client)
