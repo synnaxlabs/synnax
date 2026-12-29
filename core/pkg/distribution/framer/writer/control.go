@@ -47,11 +47,8 @@ type controls struct {
 	// groups holds, for each stored channel, its group in each session that writes it.
 	groups   map[cesium.ChannelKey][]*group
 	commands commands
-	// left counts the closes and the failed opens of the Cesium writers of sessions.
-	// Each
-	// count comes
-	// after the claims of the writer are free, and before the session gives up the
-	// entries.
+	// left counts the closes and the failed opens of the sessions. Each count comes
+	// after the claims of the session are free, and before it gives up the entries.
 	left atomic.Uint64
 	mu   sync.Mutex
 }

@@ -784,6 +784,41 @@ var _ = Describe("Calls while control moves", func() {
 		),
 	)
 
+	It("Should let control move and the new holder write while a session that only "+
+		"persists is in a write of the same channels", func(ctx SpecContext) {
+		fs := newWriteHoldFS(dirOf(d1), dirOf(d2))
+		DeferCleanup(fs.free)
+		db := mustOpenDBOnFS(ctx, fs)
+		low := openLow(ctx, db)
+		high := openWriter(ctx, db, "high", 1, d1, d2)
+		fill := MustSucceed(db.OpenWriter(ctx, storageConfig{
+			ControlSubject: control.Subject{Key: "fill", Name: "fill"},
+			Channels:       []cesium.ChannelKey{d1, d2},
+			Start:          1 * telem.SecondTS,
+			Mode:           writer.ModePersistOnly,
+		}))
+		fs.armed.Store(true)
+		filled := make(chan cesium.Frame, 1)
+		go func() {
+			defer GinkgoRecover()
+			filled <- MustSucceed(
+				fill.Write(ctx, fill.frame([]cesium.ChannelKey{d1, d2}, 1, 2)),
+			)
+		}()
+		Eventually(ctx, fs.entered).Should(BeClosed())
+		Eventually(ctx, handOff(high, d1, d2)).Should(BeClosed())
+		MustSucceed(high.Write(ctx, high.frame([]cesium.ChannelKey{d1, d2}, 10)))
+		MustSucceed(high.Commit(ctx))
+		Expect(filled).ToNot(Receive())
+		fs.free()
+		Eventually(ctx, filled).Should(Receive())
+		MustSucceed(fill.Commit(ctx))
+		Expect(fill.Close()).To(Succeed())
+		Expect(high.Close()).To(Succeed())
+		Expect(low.Close()).To(Succeed())
+		expectStored(ctx, db, 1, 2, 10)
+	})
+
 	It(
 		"Should hold the next holder's handoff until a write in progress ends, and "+
 			"keep each sample of its write at its time",

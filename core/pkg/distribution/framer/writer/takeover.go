@@ -69,8 +69,8 @@ func (s *session) lackedAtRead(key cesium.ChannelKey) bool {
 // write of st, names, as far as st holds them and the session leads them. It returns
 // the error that the write returns, or nil when the write runs again, with true when
 // takeHeld moved keys or left them out of the write, and false when it waited or a
-// member closed. A holder that closed after the refusal gave up its keys, so the
-// write also runs again when controls.left is not left, its value before the write.
+// session closed. A holder that closed after the refusal gave up its keys, so the write
+// also runs again when controls.left is not left, its value before the write.
 func (s *session) takeHeld(
 	ctx context.Context,
 	st cesium.Frame,
