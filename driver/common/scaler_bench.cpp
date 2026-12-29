@@ -14,6 +14,7 @@
 
 #include "benchmark/benchmark.h"
 
+#include "driver/common/raw.h"
 #include "driver/common/scaler.h"
 
 namespace {
@@ -32,11 +33,13 @@ x::curve::Curve table(const std::size_t points) {
 }
 
 /// Measures the scaling of one read of 32 inputs. Each iteration also builds the frame
-/// that a source fills, and the case with no scale gives that cost alone.
+/// that a source fills, and the case with no scale gives that cost alone. With
+/// saves_raw, each input also saves its readings.
 static void BM_Scale(
     benchmark::State &state,
     const std::optional<x::curve::Curve> &curve,
-    const x::telem::DataType &data_type
+    const x::telem::DataType &data_type,
+    const bool saves_raw = false
 ) {
     std::vector<driver::common::Input> inputs;
     inputs.reserve(CHANNELS);
@@ -48,14 +51,22 @@ static void BM_Scale(
                  .data_type = data_type},
             .curve = curve,
         });
+    if (saves_raw)
+        for (auto &in: inputs)
+            in.raw_ch = {
+                .key = static_cast<synnax::channel::Key>(in.ch.key + CHANNELS),
+                .data_type = x::telem::FLOAT64_T,
+            };
+    const driver::common::RawCopier raw(inputs);
     driver::common::Scaler scaler(inputs);
     std::vector<double> readings(SAMPLES);
     for (std::size_t i = 0; i < SAMPLES; i++)
         readings[i] = 10.0 * static_cast<double>(i) / SAMPLES;
     for (auto _: state) {
-        x::telem::Frame fr(CHANNELS);
+        x::telem::Frame fr(saves_raw ? 2 * CHANNELS : CHANNELS);
         for (const auto &in: inputs)
             fr.emplace(in.ch.key, x::telem::Series(readings));
+        raw.copy(fr);
         scaler.scale(fr);
         benchmark::DoNotOptimize(scaler.convert(fr));
         benchmark::DoNotOptimize(fr);
@@ -71,6 +82,13 @@ BENCHMARK_CAPTURE(
     linear,
     x::curve::LinearCurve{.slope = 2, .offset = 0.5},
     x::telem::FLOAT64_T
+);
+BENCHMARK_CAPTURE(
+    BM_Scale,
+    linear_saves_raw,
+    x::curve::LinearCurve{.slope = 2, .offset = 0.5},
+    x::telem::FLOAT64_T,
+    true
 );
 BENCHMARK_CAPTURE(BM_Scale, table_11, table(11), x::telem::FLOAT64_T);
 BENCHMARK_CAPTURE(BM_Scale, table_1000, table(1000), x::telem::FLOAT64_T);

@@ -324,7 +324,7 @@ func (s *Service) logIn(
 		return openedSession{}, errNameless
 	}
 	return s.openSession(
-		ctx, client, p.link.Load().Secret, auth.Scope{Name: name},
+		ctx, client, p.link.Load().Secret, &auth.Scope{Name: name},
 	)
 }
 
@@ -334,7 +334,7 @@ func (s *Service) openSession(
 	ctx context.Context,
 	client *http.Client,
 	key secret.Key,
-	scope auth.Scope,
+	scope *auth.Scope,
 ) (openedSession, error) {
 	keys, err := s.cfg.Secret.Reveal(ctx, s.cfg.DB, key)
 	if err != nil {
@@ -443,30 +443,6 @@ func (s *Service) answering(u user.Key) (*peer, bool) {
 // must serve them, and close the Listener.
 func (s *Service) Listener() net.Listener { return s.listener }
 
-// Transport returns what sends requests to the other Core of the link with key. A
-// request fails with ErrDown or ErrRelease when it never left this Core, and with an
-// error that wraps freighter.ErrInterrupted when the other Core may have acted on it.
-func (s *Service) Transport(key Key) nethttp.RoundTripper {
-	return transport{svc: s, key: key}
-}
-
-type transport struct {
-	svc *Service
-	key Key
-}
-
-// RoundTrip implements http.RoundTripper.
-func (t transport) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
-	p, ok := t.svc.peer(t.key)
-	if !ok {
-		if r.Body != nil {
-			return nil, errors.Combine(ErrDown, r.Body.Close())
-		}
-		return nil, ErrDown
-	}
-	return p.RoundTrip(r)
-}
-
 func (s *Service) peer(key Key) (*peer, bool) {
 	s.peers.Lock()
 	defer s.peers.Unlock()
@@ -477,13 +453,29 @@ func (s *Service) peer(key Key) (*peer, bool) {
 // RoundTrip implements http.RoundTripper.
 func (p *peer) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
 	res, err := p.caller.RoundTrip(r)
+	return res, p.explain(err)
+}
+
+// dial opens a connection to the server of the other Core, for a stream. It fails as
+// RoundTrip does for a request that never left this Core.
+func (p *peer) dial(
+	ctx context.Context,
+	network, address string,
+) (net.Conn, error) {
+	c, err := p.caller.Dial(ctx, network, address)
+	return c, p.explain(err)
+}
+
+// explain returns the error of a call for its caller: it names the other Core, and says
+// when that one runs a release that this Core cannot work with.
+func (p *peer) explain(err error) error {
 	if err == nil {
-		return res, nil
+		return nil
 	}
 	if refusal := p.refusal.Load(); refusal != nil && errors.Is(err, conn.ErrDown) {
-		return nil, *refusal
+		return *refusal
 	}
-	return nil, nameError(err, p.link.Load().Name)
+	return nameError(err, p.link.Load().Name)
 }
 
 // report sets the status of the link of p: connected, or why it is not. It leaves a

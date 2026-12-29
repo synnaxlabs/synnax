@@ -1,0 +1,280 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package copy copies the stored samples of channels of this Core to the Core at the
+// other end of a link.
+package copy
+
+import (
+	"context"
+	"sync"
+	"uuid"
+
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/core"
+	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/breaker"
+	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/lifetime"
+	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+)
+
+const (
+	// TaskType is the type of a task that copies channels to a linked Core.
+	TaskType = "link_copy"
+	// integration is the name of the integration that runs the tasks of links.
+	integration = "link"
+)
+
+// FactoryConfig is the configuration of a Factory.
+type FactoryConfig struct {
+	alamos.Instrumentation
+	// DB opens the transactions that status writes run in.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// Status stores the progress of each copy.
+	//
+	// [REQUIRED]
+	Status *status.Service
+	// Link logs in to the other Cores.
+	//
+	// [REQUIRED]
+	Link *link.Service
+	// Core holds the name of this Core, which names the folder of its copies.
+	//
+	// [REQUIRED]
+	Core *core.Service
+	// ClusterKey is the cluster key of this Core.
+	//
+	// [REQUIRED]
+	ClusterKey uuid.UUID
+	// Project holds the names of projects, which name folders of copies.
+	//
+	// [REQUIRED]
+	Project *project.Service
+	// Group holds the channel folders that sources name.
+	//
+	// [REQUIRED]
+	Group *group.Service
+	// Channel holds the channels to copy.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
+	// Framer reads the samples to copy.
+	//
+	// [REQUIRED]
+	Framer *framer.Service
+	// Task tells which task copies to a Core.
+	//
+	// [REQUIRED]
+	Task *task.Service
+	// SaveInterval is how often a task that copies saves its progress.
+	//
+	// [OPTIONAL] - Defaults to 10 s.
+	SaveInterval telem.TimeSpan
+	// Retry is the wait between two attempts to reach the other Core. Each field that
+	// it leaves zero keeps the value of engine.DefaultConfig.
+	//
+	// [OPTIONAL]
+	Retry breaker.Config
+}
+
+var (
+	_ config.Config[FactoryConfig] = FactoryConfig{}
+	// DefaultFactoryConfig is the default configuration of a Factory.
+	DefaultFactoryConfig = FactoryConfig{SaveInterval: 10 * telem.Second}
+)
+
+// Override implements config.Config.
+func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
+	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
+	c.DB = override.Nil(c.DB, other.DB)
+	c.Status = override.Nil(c.Status, other.Status)
+	c.Link = override.Nil(c.Link, other.Link)
+	c.Core = override.Nil(c.Core, other.Core)
+	c.ClusterKey = override.UUID(c.ClusterKey, other.ClusterKey)
+	c.Project = override.Nil(c.Project, other.Project)
+	c.Group = override.Nil(c.Group, other.Group)
+	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Framer = override.Nil(c.Framer, other.Framer)
+	c.Task = override.Nil(c.Task, other.Task)
+	c.SaveInterval = override.Numeric(c.SaveInterval, other.SaveInterval)
+	c.Retry = c.Retry.Override(other.Retry)
+	return c
+}
+
+// Validate implements config.Config.
+func (c FactoryConfig) Validate() error {
+	v := validate.New()
+	v.NotNil("db", c.DB)
+	v.NotNil("status", c.Status)
+	v.NotNil("link", c.Link)
+	v.NotNil("core", c.Core)
+	v.Ternary("cluster_key", c.ClusterKey == uuid.Nil(), "must be set")
+	v.NotNil("project", c.Project)
+	v.NotNil("group", c.Group)
+	v.NotNil("channel", c.Channel)
+	v.NotNil("framer", c.Framer)
+	v.NotNil("task", c.Task)
+	v.Positive("save_interval", c.SaveInterval)
+	return v.Error()
+}
+
+// Factory configures the tasks that copy channels to a linked Core. From open to close
+// it adds the samples that storage gets late, and the deletes, to the progress of each
+// copy, also while its task is stopped. It is safe for concurrent use.
+type Factory struct {
+	cfg        FactoryConfig
+	progress   *registry
+	disconnect observe.Disconnect
+	guard      lifetime.Guard
+	mu         sync.Mutex
+	// stop ends the ctx of a running Run.
+	stop context.CancelCauseFunc
+	// running counts the Run that Close waits for.
+	running sync.WaitGroup
+	closed  bool
+}
+
+var _ driver.Factory = (*Factory)(nil)
+
+// OpenFactory opens a Factory. Open it before anything writes samples, so that it
+// misses no change. The caller must Close it after the last of its tasks stops.
+func OpenFactory(ctx context.Context, cfgs ...FactoryConfig) (*Factory, error) {
+	cfg, err := config.New(DefaultFactoryConfig, cfgs...)
+	if err != nil {
+		return nil, err
+	}
+	f := &Factory{cfg: cfg}
+	if f.progress, err = openRegistry(ctx, cfg); err != nil {
+		return nil, err
+	}
+	f.disconnect = cfg.Framer.OnHistoryChange(f.progress.onHistoryChange)
+	return f, nil
+}
+
+// Run saves the changes for each copy until ctx ends or Close is called. A second Run,
+// or a Run after Close, returns an error.
+func (f *Factory) Run(ctx context.Context) error {
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	f.mu.Lock()
+	if f.closed {
+		f.mu.Unlock()
+		return errors.New("run called after close")
+	}
+	if err := f.guard.Begin(); err != nil {
+		f.mu.Unlock()
+		return err
+	}
+	f.stop = stop
+	f.running.Add(1)
+	f.mu.Unlock()
+	defer f.running.Done()
+	defer f.guard.End()
+	f.progress.follow(ctx)
+	return nil
+}
+
+// Close ends a running Run, waits for it, and saves the changes that no save holds yet.
+// It is safe to call concurrently with Run.
+func (f *Factory) Close() error {
+	f.mu.Lock()
+	f.closed = true
+	if f.stop != nil {
+		f.stop(errors.New("copy factory closed"))
+	}
+	f.mu.Unlock()
+	f.running.Wait()
+	first, err := f.guard.Close()
+	if first {
+		f.disconnect()
+		// The ctx of Run has ended, and the changes must still be saved.
+		f.progress.save(context.Background())
+	}
+	return err
+}
+
+// Name implements driver.Factory.
+func (f *Factory) Name() string { return integration }
+
+// InitialTasks implements driver.Factory.
+func (f *Factory) InitialTasks() []task.Task { return nil }
+
+// ConfigureTask implements driver.Factory.
+func (f *Factory) ConfigureTask(
+	ctx context.Context,
+	t task.Task,
+	cmdKey string,
+) (driver.Task, error) {
+	if t.Type != TaskType {
+		return nil, driver.ErrTaskNotHandled
+	}
+	var cfg Config
+	if err := t.Config.Unmarshal(&cfg); err != nil {
+		driver.ConfigReporter{
+			DB:              f.cfg.DB,
+			Status:          f.cfg.Status,
+			Instrumentation: f.cfg.Instrumentation,
+		}.Report(ctx, t, cmdKey, err)
+		return nil, err
+	}
+	ct, err := newCopyTask(f.cfg, t, cfg, f.progress)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.AutoStart && cmdKey == driver.NoCommand {
+		if err := ct.Start(ctx, cmdKey); err != nil {
+			return nil, err
+		}
+	}
+	return ct, nil
+}
+
+// Unsent is a time of a channel that a task still copies from storage.
+type Unsent struct {
+	// Task is the name of the task.
+	Task string
+	// Channel is the channel that the task copies.
+	Channel channel.Key
+	// TimeRange holds every stored sample that the other Core has not stored.
+	TimeRange telem.TimeRange
+}
+
+// Unsent returns what each task still copies, whether or not it works. A task that
+// never reached the other Core copies nothing yet.
+func (f *Factory) Unsent(ctx context.Context) ([]Unsent, error) {
+	var unsent []Unsent
+	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		for _, p := range f.progress.all() {
+			found, err := p.unsent(ctx, snap)
+			if err != nil {
+				return err
+			}
+			unsent = append(unsent, found...)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return unsent, nil
+}

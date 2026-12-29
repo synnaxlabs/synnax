@@ -26,6 +26,56 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
+// OriginToPB converts Origin to Origin.
+func OriginToPB(r channel.Origin) (*Origin, error) {
+	pb := &Origin{
+		Channel: uint32(r.Channel),
+		Core:    r.Core.String(),
+	}
+	return pb, nil
+}
+
+// OriginFromPB converts Origin to Origin.
+func OriginFromPB(pb *Origin) (channel.Origin, error) {
+	var r channel.Origin
+	if pb == nil {
+		return r, nil
+	}
+	var err error
+	r.Core, err = uuid.Parse(pb.Core)
+	if err != nil {
+		return channel.Origin{}, err
+	}
+	r.Channel = channel.Key(pb.Channel)
+	return r, nil
+}
+
+// OriginsToPB converts a slice of Origin to Origin.
+func OriginsToPB(rs []channel.Origin) ([]*Origin, error) {
+	result := make([]*Origin, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = OriginToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// OriginsFromPB converts a slice of Origin to Origin.
+func OriginsFromPB(pbs []*Origin) ([]channel.Origin, error) {
+	result := make([]channel.Origin, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = OriginFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // ChannelToPB converts Channel to Channel.
 func ChannelToPB(r channel.Channel) (*Channel, error) {
 	pb := &Channel{
@@ -42,6 +92,13 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	if r.Project != nil {
 		v := r.Project.String()
 		pb.Project = &v
+	}
+	if r.Origin != nil {
+		var err error
+		pb.Origin, err = OriginToPB(*r.Origin)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return pb, nil
 }
@@ -74,6 +131,13 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 			return channel.Channel{}, err
 		}
 		r.Project = &v
+	}
+	if pb.Origin != nil {
+		val, err := OriginFromPB(pb.Origin)
+		if err != nil {
+			return channel.Channel{}, err
+		}
+		r.Origin = &val
 	}
 	defaults.FillGroups(&r)
 	return r, nil

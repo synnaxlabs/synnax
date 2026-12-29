@@ -81,6 +81,13 @@ Range struct {
         """
         @pb omit
     }
+    origin        uuid?           {
+        @cpp omit
+        @doc value """
+            is the cluster key of the Core that the range was copied from. Absent for a
+            range that was made on this Core. Only a create sets it.
+        """
+    }
 
     action Create {
         range Range
@@ -178,9 +185,27 @@ AttachWarning union on type {
             means that a unit has applied no commit, so the range does not record it.
         """
     }
+    commit_missing {
+        project project.Key? {
+            @doc value "is the project that is the unit. Absent for the Global tier."
+        }
+        hash    string       {
+            @doc value "is the hash of the commit."
+        }
+        reason  string       {
+            @doc value """
+                says why the Core could not fetch the commit and what to do now.
+            """
+        }
+
+        @doc value """
+            means that the range records the commit of a unit, but the Core does not
+            hold it, so nobody can open that version from the range.
+        """
+    }
 
     @cpp omit
-    @doc value "is a part of the configuration that an attach could not record."
+    @doc value "is a part of the configuration that an attach could not record or keep."
     @pb omit
 }
 
@@ -219,9 +244,12 @@ Where filter Range {
         """
     }
 
-    @doc value         "is a filter that selects ranges."
+    @doc value           "is a filter that selects ranges."
     @go marshal
-    @go request_output "core/pkg/api/ranger"
+    @go request_output   "core/pkg/api/ranger"
+    @request origin_core uuid """
+        keeps only the ranges that were copied from one Core, by its cluster key.
+    """
 }
 
 Stage enum {

@@ -231,7 +231,7 @@ var _ = Describe("Driver", func() {
 		})
 
 		It(
-			"should set integrations on the rack from factory names",
+			"should set each factory name on the rack once",
 			func(ctx SpecContext) {
 				MustOpen(driver.Open(ctx, driver.Config{
 					DB:      node.DB,
@@ -244,6 +244,7 @@ var _ = Describe("Driver", func() {
 					Factories: []driver.Factory{
 						&mockFactory{name: "arc"},
 						&mockFactory{name: "opc"},
+						&mockFactory{name: "arc"},
 					},
 					HostKey: 1,
 				}))

@@ -82,6 +82,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	linkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics"
@@ -177,10 +178,11 @@ type LayerConfig struct {
 	// [OPTIONAL]
 	RootCredentials auth.Credentials
 	// RootPasswordFile is the file that gets the root password that the layer
-	// generates. Only the OS user of the Core can read it.
+	// generates. Only the OS user of the Core can read it. RootPasswordFile or
+	// ReportRootPassword is required when RootCredentials has a username and no
+	// password.
 	//
-	// [OPTIONAL] - RootPasswordFile or ReportRootPassword is required when
-	// RootCredentials has a username and no password.
+	// [OPTIONAL]
 	RootPasswordFile string
 	// ReportRootPassword gets the root password that the layer generates. The layer
 	// calls it only when RootPasswordFile is empty, and fails to open when it returns
@@ -350,6 +352,9 @@ type Layer struct {
 	Project *project.Service
 	// Link stores the links of this Core to other Cores.
 	Link *link.Service
+	// LinkCopy stores the configuration records of the tasks that copy channels to
+	// other Cores.
+	LinkCopy *linkcopy.Service
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
 	// RangeConfiguration attaches the configuration of the Core to ranges.
@@ -503,6 +508,8 @@ type Layer struct {
 	Signals *signals.Provider
 	// siftFactory runs the Sift uploads, which outlive the tasks that claim them.
 	siftFactory *sift.Factory
+	// copyFactory runs the copies to linked Cores, whose progress outlives their tasks.
+	copyFactory *linkcopy.Factory
 	// History publishes the history changes of the channels stored on the Core.
 	History *history.Publisher
 	// closer is for properly shutting down the service layer.
@@ -553,6 +560,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Arc.Run(ctx) })
 	g.Go(func() error { return l.siftFactory.Run(ctx) })
 	g.Go(func() error { return l.Link.Run(ctx) })
+	g.Go(func() error { return l.copyFactory.Run(ctx) })
 	g.Go(func() error { return l.CleanupRuntime.Run(ctx) })
 	g.Go(func() error { return l.GitRemote.Run(ctx) })
 	g.Go(func() error { return l.GitUnit.Run(ctx) })
@@ -1523,9 +1531,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
+		DB:      cfg.Distribution.DB,
 		Ranger:  l.Ranger,
 		Project: l.Project,
 		Commit:  l.Commit,
+		Git:     l.Git,
 		Remote:  l.GitRemote,
 	}); !ok(err, nil) {
 		return nil, err
@@ -1536,6 +1546,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Git:             l.Git,
 		Remote:          l.GitRemote,
 		Commit:          l.Commit,
+		Project:         l.Project,
+		User:            l.User,
 	}); !ok(err, l.GitUnit) {
 		return nil, err
 	}
@@ -1771,6 +1783,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Link) {
 		return nil, err
 	}
+	if l.LinkCopy, err = linkcopy.OpenService(ctx, linkcopy.ServiceConfig{
+		Instrumentation: cfg.Child("link_copy"),
+		DB:              cfg.Distribution.DB,
+		Group:           l.Group,
+	}); !ok(err, l.LinkCopy) {
+		return nil, err
+	}
 	if l.Sift, err = sift.OpenService(ctx, sift.ServiceConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
@@ -1795,6 +1814,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.RackTask.Stores(), l.PagerDuty.Stores(), l.MQTT.Stores(), l.Sift.Stores(),
 		l.File.Stores(), l.Serial.Stores(), l.TCP.Stores(), l.UDP.Stores(),
 		l.CAN.Stores(), l.WebSocket.Stores(), l.RTSP.Stores(), l.Logix.Stores(),
+		l.LinkCopy.Stores(),
 	)
 	taskConfigs, err := taskconfig.NewRegistry(configStores...)
 	if !ok(err, nil) {
@@ -2163,6 +2183,21 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.siftFactory) {
 		return nil, err
 	}
+	if l.copyFactory, err = linkcopy.OpenFactory(ctx, linkcopy.FactoryConfig{
+		Instrumentation: cfg.Child("link_copy"),
+		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Link:            l.Link,
+		Core:            l.Core,
+		ClusterKey:      cfg.Distribution.Identity.Key,
+		Project:         l.Project,
+		Group:           l.Group,
+		Channel:         l.Channel,
+		Framer:          l.Framer,
+		Task:            l.Task,
+	}); !ok(err, l.copyFactory) {
+		return nil, err
+	}
 	if l.CleanupRuntime, err = cleanupruntime.NewService(cleanupruntime.ServiceConfig{
 		Instrumentation: cfg.Child("cleanup_runtime"),
 		DB:              cfg.Distribution.DB,
@@ -2174,13 +2209,21 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DiskFull:        cfg.Storage.DiskFull,
 		Needs: func(ctx context.Context) ([]cleanupruntime.Need, error) {
 			unsent, err := l.siftFactory.Unsent(ctx)
-			return lo.Map(unsent, func(u sift.Unsent, _ int) cleanupruntime.Need {
+			if err != nil {
+				return nil, err
+			}
+			needs := lo.Map(unsent, func(u sift.Unsent, _ int) cleanupruntime.Need {
 				return cleanupruntime.Need{
-					By:        u.Task,
-					Channel:   u.Channel,
-					TimeRange: u.TimeRange,
+					By: u.Task, Channel: u.Channel, TimeRange: u.TimeRange,
 				}
-			}), err
+			})
+			uncopied, err := l.copyFactory.Unsent(ctx)
+			for _, u := range uncopied {
+				needs = append(needs, cleanupruntime.Need{
+					By: u.Task, Channel: u.Channel, TimeRange: u.TimeRange,
+				})
+			}
+			return needs, err
 		},
 	}); !ok(err, nil) {
 		return nil, err
@@ -2209,6 +2252,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			kafkaFactory,
 			l.mqttFactory,
 			l.siftFactory,
+			l.copyFactory,
 			fileFactory,
 			rtspFactory,
 		},
@@ -2351,11 +2395,11 @@ var typedDevices = []resource.Type{
 // and tables, the lists and read inputs of Arcs, and the reads, primary, and reset of
 // calculations move onto the channel that takes the path, while the command fields of
 // schematics and tables, the Arc inputs that can write, the records that holders names,
-// typed devices, Kafka clusters, the index, statuses, and calculation outputs keep the
-// deleted key. A command field and an Arc input that can write keep it because a heal
-// with no dialog, such as a create, must never send commands or Arc output to a channel
-// that no person picked. The lists of an Arc only cache the channels that its text or
-// functions name at each compile.
+// typed devices, Kafka clusters, the index, statuses, tares, and calculation outputs
+// keep the deleted key. A command field and an Arc input that can write keep it because
+// a heal with no dialog, such as a create, must never send commands or Arc output to a
+// channel that no person picked. The lists of an Arc only cache the channels that its
+// text or functions name at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -2380,6 +2424,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
 			{Table: "status", Name: "owner"}:                                 keep,
+			{Table: "task", Name: "tares.channel"}:                           keep,
 			{Table: "cleanup_rule", Name: "target"}:                          keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,

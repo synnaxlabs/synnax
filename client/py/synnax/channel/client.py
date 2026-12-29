@@ -23,6 +23,7 @@ from synnax.channel.types_gen import (
     Cursor,
     New,
     Order,
+    Origin,
     Payload,
     RetrieveRequest,
     Use,
@@ -71,6 +72,7 @@ class Channel(Payload):
         path: str | None = None,
         description: str = "",
         project: project_.Key | None = None,
+        origin: Origin | None = None,
         _frame_client: framer.Client | None = None,
         _client: Client | None = None,
     ) -> None:
@@ -94,6 +96,8 @@ class Channel(Payload):
         :param description: Free text that says what the channel holds, at most 1,024
             characters.
         :param project: The project that holds the channel, or None when global.
+        :param origin: The channel on another Core that this channel is a copy of. The
+            Core sets it.
         :returns: The created channel.
         :param _frame_client: The backing client for reading and writing data to and
         from the channel. This is provided by the Synnax py during calls to
@@ -112,6 +116,7 @@ class Channel(Payload):
             path=path,
             description=description,
             project=project,
+            origin=origin,
         )
         self._cached_frame_client = _frame_client
         self._client = _client

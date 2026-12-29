@@ -265,6 +265,42 @@ var _ = Describe("Streamer", Ordered, func() {
 		})
 	})
 
+	Describe("CommittedOnly", func() {
+		It("Should leave out samples that no read finds", func(ctx SpecContext) {
+			ch := &channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+			Create(ctx, node.DB, channelSvc, ch)
+			keys := []channel.Key{ch.Key()}
+			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
+				Keys: keys, SendOpenAck: true, CommittedOnly: true,
+			}))
+			sCtx, cancel := signal.WithCancel(ctx)
+			inlet, outlet := confluencetestutil.Attach(s)
+			defer cancel()
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			Eventually(outlet.Outlet()).Should(Receive())
+			write := func(autoCommit bool, value float32) {
+				GinkgoHelper()
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Keys:             keys,
+					ControlSubject:   testSubject,
+					EnableAutoCommit: &autoCommit,
+				}))
+				Expect(w.Write(
+					frame.NewUnary(ch.Key(), telem.NewSeriesV(value)),
+				)).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+			write(false, 1)
+			write(true, 2)
+			var res streamer.Response
+			Eventually(outlet.Outlet()).Should(Receive(&res))
+			Expect(res.Frame.Get(ch.Key()).Series[0].Unmarshal[float32]()).
+				To(Equal([]float32{2}))
+			inlet.Close()
+			Eventually(outlet.Outlet()).Should(BeClosed())
+		})
+	})
+
 	Describe("Key update acks", func() {
 		DescribeTable("Should deliver a write issued after a key update ack",
 			func(ctx SpecContext, cfg streamer.Config) {

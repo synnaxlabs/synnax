@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/configuration"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -39,6 +40,10 @@ type (
 
 // ServiceConfig is the configuration for the range API service.
 type ServiceConfig struct {
+	// DB holds the policies that PrepareAttachConfiguration checks.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
 	// Ranger stores and retrieves ranges.
 	//
 	// [REQUIRED]
@@ -57,6 +62,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
+	c.DB = override.Nil(c.DB, other.DB)
 	c.Ranger = override.Nil(c.Ranger, other.Ranger)
 	c.Configuration = override.Nil(c.Configuration, other.Configuration)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
@@ -66,6 +72,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
 	v := validate.New()
+	v.NotNil("db", c.DB)
 	v.NotNil("ranger", c.Ranger)
 	v.NotNil("configuration", c.Configuration)
 	v.NotNil("rbac", c.RBAC)
@@ -73,6 +80,7 @@ func (c ServiceConfig) Validate() error {
 }
 
 type Service struct {
+	db            *gorp.DB
 	internal      *ranger.Service
 	configuration *configuration.Service
 	rbac          *rbac.Service
@@ -84,6 +92,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{
+		db:            cfg.DB,
 		internal:      cfg.Ranger,
 		configuration: cfg.Configuration,
 		rbac:          cfg.RBAC,
@@ -213,6 +222,9 @@ func (s *Service) Retrieve(
 	if err != nil {
 		return RetrieveResponse{}, err
 	}
+	if req.OriginCore != nil {
+		q = q.Where(ranger.MatchOriginCore(*req.OriginCore))
+	}
 	named := req.Named()
 	if err = q.Where(ranger.Match(func(
 		_ gorp.Context,
@@ -279,31 +291,55 @@ type (
 	}
 )
 
+// enforceUpdate returns access.ErrDenied when the subject of ctx cannot update the
+// range with key.
+func (s *Service) enforceUpdate(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key ranger.Key,
+) error {
+	return s.rbac.NewEnforcer(snap).Enforce(ctx, access.Request{
+		Subject: auth.GetSubject(ctx),
+		Action:  access.ActionUpdate,
+		Objects: []resource.ID{ranger.ResourceID(key)},
+	})
+}
+
+// PrepareAttachConfiguration fetches the commits that an attach records and the Core
+// does not hold. See configuration.Service.Prepare. It returns access.ErrDenied, and
+// fetches nothing, when the subject cannot update the range.
+func (s *Service) PrepareAttachConfiguration(
+	ctx context.Context,
+	req AttachConfigurationRequest,
+) (configuration.Prepared, error) {
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.enforceUpdate(ctx, snap, req.Key)
+	}); err != nil {
+		return nil, err
+	}
+	return s.configuration.Prepare(ctx)
+}
+
 // AttachConfiguration stores the commit that each unit of the Core last applied on a
-// range. It checks its own access: the subject needs update on the range, and no access
-// to the units, so that a range records every unit whoever attaches. The response
-// leaves out the units that the subject cannot retrieve.
+// range. Run PrepareAttachConfiguration first to fetch the commits. It checks its own
+// access: the subject needs update on the range, and no access to the units, so that a
+// range records every unit whoever attaches. The response leaves out the units that the
+// subject cannot retrieve.
 func (s *Service) AttachConfiguration(
 	ctx context.Context,
 	tx gorp.Tx,
 	req AttachConfigurationRequest,
+	prepared configuration.Prepared,
 ) (AttachConfigurationResponse, error) {
-	var (
-		subject  = auth.GetSubject(ctx)
-		enforcer = s.rbac.NewEnforcer(tx)
-	)
-	if err := enforcer.Enforce(ctx, access.Request{
-		Subject: subject,
-		Action:  access.ActionUpdate,
-		Objects: []resource.ID{ranger.ResourceID(req.Key)},
-	}); err != nil {
+	if err := s.enforceUpdate(ctx, tx, req.Key); err != nil {
 		return AttachConfigurationResponse{}, err
 	}
-	warnings, err := s.configuration.Attach(ctx, tx, req.Key)
+	warnings, err := s.configuration.Attach(ctx, tx, req.Key, prepared)
 	if err != nil {
 		return AttachConfigurationResponse{}, err
 	}
-	allowed, err := enforcer.Allowed(ctx, subject, access.ActionRetrieve)
+	allowed, err := s.rbac.NewEnforcer(tx).
+		Allowed(ctx, auth.GetSubject(ctx), access.ActionRetrieve)
 	if err != nil {
 		return AttachConfigurationResponse{}, err
 	}
@@ -323,10 +359,21 @@ func (s *Service) AttachConfiguration(
 	return AttachConfigurationResponse{
 		Range: ranges[0],
 		Warnings: lo.Filter(warnings, func(w ranger.AttachWarning, _ int) bool {
-			u, ok := w.Variant.(ranger.NoCommitAttachWarning)
-			return !ok || visibleUnit(u.Project, allowed)
+			return visibleUnit(unitOf(w), allowed)
 		}),
 	}, nil
+}
+
+// unitOf returns the project of the unit that w is about, or nil for the Global tier.
+func unitOf(w ranger.AttachWarning) *project.Key {
+	switch v := w.Variant.(type) {
+	case ranger.NoCommitAttachWarning:
+		return v.Project
+	case ranger.CommitMissingAttachWarning:
+		return v.Project
+	default:
+		panic(errors.Newf("unknown attach warning %T", v))
+	}
 }
 
 type DeleteRequest struct {

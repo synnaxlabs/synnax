@@ -19,10 +19,10 @@ import {
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Select as PSelect } from "@synnaxlabs/lyra/select";
+import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
@@ -81,7 +81,7 @@ const toChannel = ({ nodeId, nodeName, field }: opcua.TimeNode): ReadChannel =>
  * place of the entry, unless the list already reads it.
  */
 const useSetTime = (): ((entry: ReadChannel | null) => void) => {
-  const ctx = PForm.useContext();
+  const ctx = Form.useContext();
   return (entry) => {
     const channels = ctx.get(path.config.channels).value;
     const time = ctx.get(timePath, { optional: true })?.value;
@@ -104,8 +104,8 @@ const useSetTime = (): ((entry: ReadChannel | null) => void) => {
 const USE_AS_TIME_TOOLTIP = "Time every channel of the task by the value of this node";
 
 const UseAsTimeItem = ({ path }: ExtraItemProps<ReadChannel>): ReactElement | null => {
-  const ctx = PForm.useContext();
-  const dataType = PForm.useFieldValue(path.dataType, { optional: true });
+  const ctx = Form.useContext();
+  const dataType = Form.useFieldValue(path.dataType, { optional: true });
   const isPreview = Task.useIsPreview();
   const setTime = useSetTime();
   if (isPreview || !DataType.TIMESTAMP.equals(dataType ?? "")) return null;
@@ -129,9 +129,9 @@ const MOVE_TO_CHANNELS = "Move to channels";
 
 /** The node that gives the time of the task, or the Driver clock when it has none. */
 const TimeField = (): ReactElement => {
-  const time = PForm.useFieldValue(timePath, { optional: true });
-  const state = PForm.useFieldState(timePath, { optional: true });
-  PForm.useStatusDisplay(state == null ? null : timePath);
+  const time = Form.useFieldValue(timePath, { optional: true });
+  const state = Form.useFieldState(timePath, { optional: true });
+  Form.useStatusDisplay(state == null ? null : timePath);
   const isPreview = Task.useIsPreview();
   const setTime = useSetTime();
   const status = state?.status;
@@ -175,12 +175,12 @@ const TimeField = (): ReactElement => {
 };
 
 const Properties = (): ReactElement => {
-  const samplingType = PForm.useFieldValue(path.config.sampling.type);
+  const samplingType = Form.useFieldValue(path.config.sampling.type);
   return (
     <>
       <Device.Select />
       <Flex.Box x wrap>
-        <PForm.Field<opcua.Sampling>
+        <Form.Field<opcua.Sampling>
           label="Sampling mode"
           path={path.config.sampling}
           onChange={({ type }, { set }) => {
@@ -188,21 +188,21 @@ const Properties = (): ReactElement => {
           }}
         >
           {({ value, onChange }) => (
-            <PSelect.Buttons<opcua.SamplingType>
+            <Select.Buttons<opcua.SamplingType>
               value={value.type}
               onChange={(type: opcua.SamplingType) =>
                 onChange(type === "array" ? { type, size: 1 } : { type })
               }
             >
-              <PSelect.Item itemKey="unary">Scalar</PSelect.Item>
-              <PSelect.Item itemKey="array">Array</PSelect.Item>
-            </PSelect.Buttons>
+              <Select.Item itemKey="unary">Scalar</Select.Item>
+              <Select.Item itemKey="array">Array</Select.Item>
+            </Select.Buttons>
           )}
-        </PForm.Field>
+        </Form.Field>
         <TimeField />
         <Task.Fields.SampleRate />
         {samplingType === "array" ? (
-          <PForm.NumericField
+          <Form.NumericField
             label="Array size"
             path={deep.variant(path.config.sampling, "type", "array").size}
             className={CSS.B("opc-array-size-field")}
@@ -230,7 +230,7 @@ const TaskForm: FC = createForm<ReadChannel>({
   convertNodeToChannel,
   getChannelKeyAndID,
   contextMenuItems: Task.readChannelContextMenuItem,
-  getScalePath: (channel) => channel.scale,
+  getScaling: ({ scale, raw }) => ({ path: scale, rawPath: raw }),
   children: timeItem,
   resolve,
   timed: true,
@@ -348,7 +348,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
 
 const useRedeployTooltip = (): string =>
   Task.redeployTooltip(
-    Scale.useRedeployParts(Scale.keysOf(PForm.useFieldValue(path.config.channels))),
+    Scale.useRedeployParts(Scale.keysOf(Form.useFieldValue(path.config.channels))),
   );
 
 export const Read = Task.wrapForm({
@@ -358,5 +358,6 @@ export const Read = Task.wrapForm({
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
   onConfigure,
+  inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,
 });

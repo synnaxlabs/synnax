@@ -13,6 +13,7 @@ package ranger
 
 import (
 	"strconv"
+	"uuid"
 
 	serviceranger "github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/x/telem"
@@ -84,6 +85,9 @@ type RetrieveRequest struct {
 	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
 	// Limit is the most ranges to return.
 	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	// OriginCore keeps only the ranges that were copied from one Core, by its cluster
+	// key.
+	OriginCore *uuid.UUID `json:"origin_core,omitzero" msgpack:"origin_core,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

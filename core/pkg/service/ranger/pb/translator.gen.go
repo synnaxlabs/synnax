@@ -51,6 +51,10 @@ func RangeToPB(r ranger.Range) (*Range, error) {
 		v := r.Parent.String()
 		pb.Parent = &v
 	}
+	if r.Origin != nil {
+		v := r.Origin.String()
+		pb.Origin = &v
+	}
 	return pb, nil
 }
 
@@ -104,6 +108,13 @@ func RangeFromPB(pb *Range) (ranger.Range, error) {
 			return ranger.Range{}, err
 		}
 		r.Parent = &v
+	}
+	if pb.Origin != nil {
+		v, err := uuid.Parse(*pb.Origin)
+		if err != nil {
+			return ranger.Range{}, err
+		}
+		r.Origin = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil

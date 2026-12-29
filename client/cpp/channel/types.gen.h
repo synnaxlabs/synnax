@@ -27,6 +27,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/data_type.h"
+#include "x/cpp/uuid/uuid.h"
 
 namespace api::channel::pb {
 class Channel;
@@ -243,6 +244,9 @@ struct RetrieveOptions {
     std::optional<std::uint32_t> limit;
     /// @brief include_path includes the path of each record.
     bool include_path = false;
+    /// @brief origin_core keeps only the channels that were copied from one Core, by
+    /// its cluster key.
+    std::optional<x::uuid::UUID> origin_core;
     /// @brief project is the project to read each path of the where in, and each name
     /// of a strict where: from the top of the project and of the Global tier. An absent
     /// project reads them in every project. A project that does not exist fails as not
@@ -252,8 +256,8 @@ struct RetrieveOptions {
     /// name is the channel of that name at the top level, and a missing one fails as
     /// not found. A strict where holds only key, name, and path matches, at the top
     /// level or as the branches of one or. A strict retrieve takes no search term,
-    /// order, cursor, or limit. A name or path at which several projects hold a channel
-    /// fails.
+    /// order, cursor, limit, or origin_core. A name or path at which several projects
+    /// hold a channel fails.
     bool strict = false;
 };
 
@@ -272,6 +276,9 @@ struct RetrieveRequest {
     std::optional<std::uint32_t> limit;
     /// @brief include_path includes the path of each record.
     bool include_path = false;
+    /// @brief origin_core keeps only the channels that were copied from one Core, by
+    /// its cluster key.
+    std::optional<x::uuid::UUID> origin_core;
     /// @brief project is the project to read each path of the where in, and each name
     /// of a strict where: from the top of the project and of the Global tier. An absent
     /// project reads them in every project. A project that does not exist fails as not
@@ -281,8 +288,8 @@ struct RetrieveRequest {
     /// name is the channel of that name at the top level, and a missing one fails as
     /// not found. A strict where holds only key, name, and path matches, at the top
     /// level or as the branches of one or. A strict retrieve takes no search term,
-    /// order, cursor, or limit. A name or path at which several projects hold a channel
-    /// fails.
+    /// order, cursor, limit, or origin_core. A name or path at which several projects
+    /// hold a channel fails.
     bool strict = false;
 
     /// @brief returns a request for the records that where selects.
@@ -294,6 +301,7 @@ struct RetrieveRequest {
             .after = options.after,
             .limit = options.limit,
             .include_path = options.include_path,
+            .origin_core = options.origin_core,
             .project = options.project,
             .strict = options.strict,
         };

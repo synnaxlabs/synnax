@@ -42,6 +42,9 @@ type RunnerConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Task is the stored task this instance runs.
 	//

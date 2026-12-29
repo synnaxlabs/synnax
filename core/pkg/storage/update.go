@@ -95,7 +95,7 @@ func (u *Update) converts() bool { return u != nil && converts(u.From) }
 func (u *Update) Commit() error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if err := u.backups.fs.Remove(updateMarkerFile); err != nil {
+	if err := xfs.Remove(u.backups.fs, updateMarkerFile); err != nil {
 		return err
 	}
 	if err := u.backups.fs.SyncDir(""); err != nil {
@@ -342,7 +342,7 @@ func (b *Backups) Retry() (string, error) {
 	if failed == "" {
 		return "", errors.New("there is no failed update to retry")
 	}
-	if err = b.fs.Remove(failedUpdateFile); err != nil {
+	if err = xfs.Remove(b.fs, failedUpdateFile); err != nil {
 		return "", err
 	}
 	if err = b.fs.SyncDir(""); err != nil {

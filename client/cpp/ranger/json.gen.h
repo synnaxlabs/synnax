@@ -23,6 +23,7 @@
 #include "x/cpp/telem/time_range.h"
 #include "x/cpp/telem/time_span.h"
 #include "x/cpp/telem/timestamp.h"
+#include "x/cpp/uuid/uuid.h"
 
 namespace synnax::ranger {
 
@@ -163,6 +164,7 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
         .order = parser.field<std::optional<Order>>("order"),
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
+        .origin_core = parser.field<std::optional<x::uuid::UUID>>("origin_core"),
     };
 }
 
@@ -173,6 +175,7 @@ inline x::json::json RetrieveRequest::to_json() const {
     if (this->order.has_value()) j["order"] = this->order->to_json();
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
+    if (this->origin_core.has_value()) j["origin_core"] = this->origin_core->to_json();
     return j;
 }
 

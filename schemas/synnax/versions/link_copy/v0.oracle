@@ -1,0 +1,89 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/channel/v4"
+import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/link/v0"
+import "schemas/synnax/versions/project/v4"
+import "schemas/synnax/versions/task/v5"
+import "schemas/x/versions/telem/v0"
+
+Item union on type {
+    project {
+        project project.Key {
+            @doc value "is the key of the project."
+        }
+
+        @doc value "is every channel of a project."
+    }
+    group {
+        group group.Key {
+            @doc value "is the key of the folder."
+        }
+
+        @doc value "is every channel of a channel folder and of the folders in it."
+    }
+    channel {
+        channel channel.Key {
+            @doc value "is the key of the channel."
+        }
+
+        @doc value "is one channel."
+    }
+
+    @doc value  "is a part of the channels of a Core."
+    @go marshal
+}
+
+Source struct {
+    item     Item?  {
+        @doc value """
+            is what to copy. Absent for the whole Core. The source nearest to a channel
+            applies to it: its own, then that of its folder, of each folder above, of
+            its project, and of the Core. One of a project, a folder, or the Core leaves
+            out virtual and built-in channels, and the copies of other Cores.
+        """
+    }
+    every    uint32 = 1 {
+        @doc value    "copies one of this many samples of the clock of each channel."
+        @validate min 1
+    }
+    excluded bool = false {
+        @doc value "is true for channels that the task does not copy."
+    }
+
+    @doc value  "says which channels a task copies, and how many of their samples."
+    @go marshal
+}
+
+Config struct extends task.StartConfig {
+    link          link.Key        {
+        @doc value "is the key of the link to the Core that gets the copy."
+    }
+    sources       Source[]        {
+        @doc value "are the channels to copy. No two hold the same item."
+    }
+    from          telem.TimeStamp = 0 {
+        @doc value """
+            is the time from which on samples are copied. Zero copies every stored
+            sample.
+        """
+    }
+    keeps_deleted bool = false {
+        @doc value """
+            is true when the copy keeps the samples that a person deletes on this Core.
+        """
+    }
+
+    @doc value  "configures a task that copies channels to a linked Core."
+    @go entry   "link_copy_config"
+    @go imex    body
+    @go marshal
+    @go migrate
+}

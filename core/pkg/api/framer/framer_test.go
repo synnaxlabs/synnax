@@ -1054,6 +1054,54 @@ var _ = Describe("Framer", func() {
 			)))
 		})
 
+		It("Should end the domain of the clocks that a request names", func(
+			ctx SpecContext,
+		) {
+			data := createStored(ctx, telem.Float32T)
+			client, server := newStreams(ctx)
+			done := make(chan error, 1)
+			go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
+			Expect(client.Send(apiframer.WriterRequest{Config: apiframer.WriterConfig{
+				ControlSubject:   control.WriterSubject{Name: "domains"},
+				Keys:             channel.Keys{data.Key()},
+				Start:            telem.SecondTS,
+				EnableAutoCommit: true,
+			}})).To(Succeed())
+			clock := openedClock(client)
+			write := func(first telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(client.Send(apiframer.WriterRequest{
+					Command: svcframer.WriterCommandWrite,
+					Frame: frame.NewMulti(
+						channel.Keys{clock, data.Key()},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(first, first+1),
+							telem.NewSeriesV[float32](1, 2),
+						},
+					),
+				})).To(Succeed())
+			}
+			write(1)
+			Expect(client.Send(apiframer.WriterRequest{
+				Command: svcframer.WriterCommandEndDomain,
+				Config:  apiframer.WriterConfig{Keys: channel.Keys{clock}},
+			})).To(Succeed())
+			Expect(client.Receive()).To(SatisfyAll(
+				HaveField("Command", svcframer.WriterCommandEndDomain),
+				HaveField("Authorized", BeTrue()),
+			))
+			write(10)
+			Expect(client.CloseSend()).To(Succeed())
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+			Expect(channelSvc.TimesWithData(ctx, data.Key(), telem.TimeRangeMax)).
+				To(HaveExactElements(
+					telem.TimeRange{Start: telem.SecondTS, End: 2*telem.SecondTS + 1},
+					telem.TimeRange{
+						Start: 10 * telem.SecondTS, End: 11*telem.SecondTS + 1,
+					},
+				))
+		})
+
 		It("Should send one line to the client for a write with no time", func(
 			ctx SpecContext,
 		) {

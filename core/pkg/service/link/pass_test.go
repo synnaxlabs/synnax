@@ -86,11 +86,11 @@ func (g *guestSessions) refuseKey() {
 	g.refusesKey = true
 }
 
-func (g *guestSessions) open(scope auth.Scope) (auth.SessionKey, string) {
+func (g *guestSessions) open(scope *auth.Scope) (auth.SessionKey, string) {
 	g.Lock()
 	defer g.Unlock()
 	g.logins++
-	s := auth.Session{Key: uuid.New(), Scope: &scope}
+	s := auth.Session{Key: uuid.New(), Scope: scope}
 	if g.byToken == nil {
 		g.byToken = make(map[string]auth.Session)
 	}
@@ -104,12 +104,12 @@ func (g *guestSessions) count() int {
 	return g.logins
 }
 
-// scopes returns the scope of each open session.
-func (g *guestSessions) scopes() []auth.Scope {
+// scopes returns the scope of each open session, or nil for one that has none.
+func (g *guestSessions) scopes() []*auth.Scope {
 	g.Lock()
 	defer g.Unlock()
-	return lo.MapToSlice(g.byToken, func(_ string, s auth.Session) auth.Scope {
-		return *s.Scope
+	return lo.MapToSlice(g.byToken, func(_ string, s auth.Session) *auth.Scope {
+		return s.Scope
 	})
 }
 
@@ -172,6 +172,16 @@ func (g *guestSessions) bind(c *runningCore, mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/", serve(
 		func(w http.ResponseWriter, r *http.Request, _ auth.Session) { c.api(w, r) },
 	))
+}
+
+// copyAnswer copies the body of the answer to req to dst.
+func copyAnswer(t http.RoundTripper, req *http.Request, dst io.Writer) error {
+	res, err := t.RoundTrip(req)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(dst, res.Body)
+	return errors.Combine(err, res.Body.Close())
 }
 
 var _ = Describe("Pass", func() {
@@ -484,7 +494,7 @@ var _ = Describe("Pass", func() {
 					Type: resource.TypeRange, Key: uuid.New().String(),
 				})
 				call(ctx)
-				Expect(a.guests.scopes()).To(ConsistOf(auth.Scope{
+				Expect(a.guests.scopes()).To(ConsistOf(&auth.Scope{
 					Name: "Alice, through Core B",
 					Permissions: []auth.Permission{{
 						Types: []resource.Type{resource.TypeChannel},

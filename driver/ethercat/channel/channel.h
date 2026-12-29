@@ -57,9 +57,13 @@ struct Input {
     synnax::channel::Key synnax_key = 0;
     /// @brief the scale of the readings, or nullopt for none.
     std::optional<synnax::scale::Key> scale;
+    /// @brief where the task saves the readings, or nullopt for nowhere.
+    std::optional<synnax::scale::RawReadings> raw;
     /// @brief the calibration that the catalog gives the integer samples of the entry,
     /// applied before scale, or nullopt for none.
     std::optional<Calibration> calibration;
+    /// @brief the settings that change the readings, set by the owning task.
+    x::json::json settings;
 };
 
 /// @brief an enabled channel that writes an output entry (RxPDO, master->slave).

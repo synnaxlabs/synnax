@@ -15,7 +15,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v4"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/view/versions/v3"

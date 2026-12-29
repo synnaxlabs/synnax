@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -307,7 +308,7 @@ func (s *Service) moveStreamPositions(ctx context.Context, tx gorp.Tx) error {
 			Start:       old.Details.Start,
 			Positions:   positions,
 			RunsThrough: old.Details.RunsThrough,
-			Fills:       []Fill{},
+			Fills:       []late.Fill{},
 		})
 		if err = s.cfg.Status.NewWriter(tx).Set(ctx, &next); err != nil {
 			return err

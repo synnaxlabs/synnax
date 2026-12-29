@@ -65,12 +65,15 @@ type ServiceConfig struct {
 	// record of each scale that an old config held for a channel. A record takes the
 	// name of its task when Channel is nil.
 	//
-	// [REQUIRED when Legacy is set]
+	// [REQUIRED] when Legacy is set.
 	Channel *channel.Service
 	// Scale stores the scales that read channels use.
 	//
 	// [REQUIRED]
 	Scale *scale.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 

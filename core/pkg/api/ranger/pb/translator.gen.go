@@ -179,6 +179,10 @@ func RetrieveRequestToPB(r ranger.RetrieveRequest) (*RetrieveRequest, error) {
 	if r.Limit != nil {
 		pb.Limit = r.Limit
 	}
+	if r.OriginCore != nil {
+		v := r.OriginCore.String()
+		pb.OriginCore = &v
+	}
 	return pb, nil
 }
 
@@ -216,6 +220,13 @@ func RetrieveRequestFromPB(pb *RetrieveRequest) (ranger.RetrieveRequest, error) 
 	}
 	if pb.Limit != nil {
 		r.Limit = pb.Limit
+	}
+	if pb.OriginCore != nil {
+		v, err := uuid.Parse(*pb.OriginCore)
+		if err != nil {
+			return ranger.RetrieveRequest{}, err
+		}
+		r.OriginCore = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil

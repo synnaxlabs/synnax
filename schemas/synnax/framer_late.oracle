@@ -1,0 +1,28 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/channel"
+import "schemas/x/telem"
+
+@go output "core/pkg/service/framer/late"
+@py output "client/py/synnax/framer/late"
+@ts output "client/ts/src/framer/late"
+
+Fill struct {
+    channel    channel.Key     {
+        @doc value "is the channel of the data."
+    }
+    time_range telem.TimeRange {
+        @doc value "holds every sample of the fill."
+    }
+
+    @doc value """
+        is a span of stored data that a task still owes to where it sends its channels.
+    """
+}

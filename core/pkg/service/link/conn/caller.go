@@ -107,6 +107,21 @@ func (c *Caller) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 }
 
+// Dial opens a plain connection to the server of the other Core, for a protocol that
+// needs more than requests. The network and the address mean nothing to it. It fails
+// with ErrDown when no connection is up.
+func (c *Caller) Dial(ctx context.Context, network, address string) (net.Conn, error) {
+	calls := c.calls.Load()
+	if calls == nil {
+		return nil, ErrDown
+	}
+	stream, err := calls.DialContext(ctx, network, address)
+	if err != nil {
+		return nil, errors.Combine(ErrDown, err)
+	}
+	return stream, nil
+}
+
 // openStream opens a plain connection to the server of the other Core as one stream of
 // session.
 func (c *Caller) openStream(

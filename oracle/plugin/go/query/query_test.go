@@ -955,6 +955,58 @@ var _ = Describe("Go Query Plugin", func() {
 					)
 			})
 
+			It("Should build a unique index over a flat struct", func() {
+				source := `
+					@go output "core/pkg/service/device"
+
+					Kind enum {
+						a = "a"
+					}
+
+					Port struct {
+						rack   uuid
+						number uint32
+						kind   Kind
+					}
+
+					Device struct {
+						key  uuid {
+							@key
+						}
+						port Port? {
+							@index unique
+						}
+						home Port {
+							@index unique
+						}
+						@resource type "device"
+						@retrieve
+					}
+				`
+				resp := MustGenerate(source, "device", loader, p)
+				ExpectContent(resp, "retrieve.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"port *gorp.UniqueIndex[uuid.UUID, *Device, Port]",
+						`		port: gorp.NewUniqueIndex[uuid.UUID, *Device, Port](
+			"port",
+			"device.Device.port",
+			func(e *Device) (Port, bool) {
+				if e.Port == nil {
+					var none Port
+					return none, false
+				}
+				return *e.Port, true
+			},
+		),`,
+						`		home: gorp.NewUniqueIndex[uuid.UUID, *Device, Port](
+			"home",
+			"device.Device.home",
+			func(e *Device) (Port, bool) { return e.Home, true },
+		),`,
+					)
+			})
+
 			It("Should give each type its own unique space", func() {
 				source := `
 					@go output "core/pkg/service/device"
@@ -993,6 +1045,23 @@ var _ = Describe("Go Query Plugin", func() {
 							start int64
 						}
 
+						Loose struct {
+							start int64
+							end   int64?
+						}
+
+						Listed struct {
+							ends int64[]
+						}
+
+						Nested struct {
+							inner Span
+						}
+
+						Generic struct<T> {
+							start T
+						}
+
 						Device struct {
 							key uuid {
 								@key
@@ -1015,9 +1084,26 @@ var _ = Describe("Go Query Plugin", func() {
 				Entry("over any value",
 					"value any { @index unique }",
 					"cannot hold the field value, which is not a string"),
-				Entry("over a struct",
-					"span Span { @index unique }",
-					"a unique index cannot hold the field span, which is not a string"),
+				Entry(
+					"over a struct with an optional field",
+					"span Loose { @index unique }",
+					"a unique index cannot hold the field span, whose field end is not "+
+						"a required string",
+				),
+				Entry("over a struct with a list",
+					"span Listed { @index unique }",
+					"a unique index cannot hold the field span, whose field ends is "+
+						"not a required string"),
+				Entry("over a struct with a struct",
+					"span Nested { @index unique }",
+					"a unique index cannot hold the field span, whose field inner is "+
+						"not a required string"),
+				Entry("over a generic struct",
+					"span Generic<string> { @index unique }",
+					"cannot hold the field span, which is not a string"),
+				Entry("over an array of structs",
+					"spans Span[] { @index unique }",
+					"cannot hold the field spans, which is not a string"),
 				Entry("over bytes",
 					"data bytes { @index unique }",
 					"a unique index cannot hold the field data, which is not a string"),

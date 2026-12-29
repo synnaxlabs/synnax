@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -1147,6 +1148,126 @@ var _ = Describe("Relay", func() {
 				confluence.Drain(readerRes)
 			},
 		)
+	})
+	Describe("CommittedOnly", func() {
+		DescribeTable("Should deliver only frames that a read finds",
+			func(
+				ctx SpecContext,
+				committedOnly, autoCommit bool,
+				mode writer.Mode,
+				delivered bool,
+			) {
+				node := testutil.NewNode(ctx)
+				keys := testutil.ChannelKeys(
+					MustSucceed(node.CreateChannels(ctx, []channel.Channel{
+						{Name: "stored", DataType: telem.Int64T},
+					})),
+				)
+				reader := MustSucceed(node.Framer.NewStreamer(relay.StreamerConfig{
+					Keys:          keys,
+					CommittedOnly: &committedOnly,
+					SendOpenAck:   new(true),
+				}))
+				sCtx, cancel := signal.Isolated()
+				defer cancel()
+				requests, responses := confluencetestutil.Attach(reader, 10)
+				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				Eventually(responses.Outlet()).Should(Receive())
+				write := func(mode writer.Mode, autoCommit bool, value int64) {
+					GinkgoHelper()
+					w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
+						Keys:             keys,
+						Start:            telem.TimeStamp(value) * telem.SecondTS,
+						ControlSubject:   testSubject,
+						Mode:             mode,
+						EnableAutoCommit: &autoCommit,
+					}))
+					Expect(w.Write(frame.NewMulti(
+						channel.Keys{w.Clocks()[keys[0]], keys[0]},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(telem.TimeStamp(value)),
+							telem.NewSeriesV(value),
+						},
+					))).To(BeTrue())
+					Expect(w.Close()).To(Succeed())
+				}
+				write(mode, autoCommit, 10)
+				// A frame that every streamer gets ends the wait for the first one.
+				write(writer.ModePersistStream, true, 20)
+				var values []int64
+				for !slices.Contains(values, 20) {
+					var res relay.Response
+					Eventually(responses.Outlet()).Should(Receive(&res))
+					for _, s := range res.Frame.Get(keys[0]).Series {
+						values = append(values, s.Unmarshal[int64]()...)
+					}
+				}
+				if delivered {
+					Expect(values).To(Equal([]int64{10, 20}))
+				} else {
+					Expect(values).To(Equal([]int64{20}))
+				}
+				requests.Close()
+				confluence.Drain(responses)
+			},
+			Entry("from a writer that commits each write",
+				true, true, writer.ModePersistStream, true),
+			Entry("not from a writer that commits later",
+				true, false, writer.ModePersistStream, false),
+			Entry("not from a writer that only streams",
+				true, true, writer.ModeStreamOnly, false),
+			Entry("and all frames to a streamer that asks for them",
+				false, false, writer.ModePersistStream, true),
+			Entry("and unstored frames to a streamer that asks for them",
+				false, true, writer.ModeStreamOnly, true),
+		)
+
+		It("Should leave out a virtual channel, which stores nothing", func(
+			ctx SpecContext,
+		) {
+			node := testutil.NewNode(ctx)
+			keys := testutil.ChannelKeys(
+				MustSucceed(node.CreateChannels(ctx, []channel.Channel{
+					{Name: "virtual", DataType: telem.Int64T, Virtual: true},
+					{Name: "stored", DataType: telem.Int64T},
+				})),
+			)
+			virtual, stored := keys[0], keys[1]
+			reader := MustSucceed(node.Framer.NewStreamer(relay.StreamerConfig{
+				Keys: keys, CommittedOnly: new(true), SendOpenAck: new(true),
+			}))
+			sCtx, cancel := signal.Isolated()
+			defer cancel()
+			requests, responses := confluencetestutil.Attach(reader, 10)
+			reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			Eventually(responses.Outlet()).Should(Receive())
+			w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           channel.Keys{virtual},
+				Start:          10 * telem.SecondTS,
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(
+				frame.NewUnary(virtual, telem.NewSeriesV[int64](1)),
+			)).To(BeTrue())
+			w = MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           channel.Keys{stored},
+				Start:          10 * telem.SecondTS,
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[stored], stored},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10), telem.NewSeriesV[int64](2),
+				},
+			))).To(BeTrue())
+			// The first frame is that of the stored channel, which was written last.
+			var res relay.Response
+			Eventually(responses.Outlet()).Should(Receive(&res))
+			Expect(res.Frame.KeysSlice()).
+				To(ConsistOf(w.Clocks()[stored], stored))
+			requests.Close()
+			confluence.Drain(responses)
+		})
 	})
 	// These tests cover the SendOpenAck happens-before guarantee: once a caller sees
 	// the open ack, a subsequent write must be observable on the streamer. The relay

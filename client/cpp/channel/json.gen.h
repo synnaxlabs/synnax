@@ -21,6 +21,7 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
+#include "x/cpp/uuid/uuid.h"
 
 namespace synnax::channel {
 
@@ -148,6 +149,7 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
         .include_path = parser.field<bool>("include_path", false),
+        .origin_core = parser.field<std::optional<x::uuid::UUID>>("origin_core"),
         .project = parser.field<std::optional<::synnax::project::Key>>("project"),
         .strict = parser.field<bool>("strict", false),
     };
@@ -161,6 +163,7 @@ inline x::json::json RetrieveRequest::to_json() const {
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
     j["include_path"] = this->include_path;
+    if (this->origin_core.has_value()) j["origin_core"] = this->origin_core->to_json();
     if (this->project.has_value()) j["project"] = this->project->to_json();
     j["strict"] = this->strict;
     return j;

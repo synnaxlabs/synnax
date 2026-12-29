@@ -1419,6 +1419,14 @@ describe("channel.Client", () => {
       expect(channels.store.get(CREATED_KEY)?.concurrency).toEqual(concurrency);
     });
 
+    it("should cache the origin of a channel that another Core sent", async () => {
+      const { stream, channels } = await createStreamedClient();
+      const origin = { core: G1, channel: 7 };
+      stream.push(createdFrame(1, { ...CREATED, origin }));
+      await expect.poll(() => channels.store.get(CREATED_KEY)?.origin).toEqual(origin);
+      expect(channels.store.get(CREATED_KEY)?.payload.origin).toEqual(origin);
+    });
+
     it("should cache a channel whose stored form holds the internal flag of a 0.62 Core", async () => {
       const { stream, channels } = await createStreamedClient();
       stream.push(

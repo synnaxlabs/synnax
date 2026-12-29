@@ -632,6 +632,8 @@ struct ReadBinding {
     /// @brief scale is the key of the scale that turns the reading into the value of
     /// the channel, if any.
     std::optional<::synnax::scale::Key> scale;
+    /// @brief raw says where the task saves the readings, if it does.
+    std::optional<::synnax::scale::RawReadings> raw;
 
     static ReadBinding parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

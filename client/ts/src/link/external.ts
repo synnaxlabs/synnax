@@ -9,5 +9,6 @@
 
 export * from "@/link/actions.gen";
 export * from "@/link/client";
+export { linkCopy as copy } from "@/link/copy";
 export * from "@/link/types.gen";
 export type { WhereInput } from "@/link/where.gen";

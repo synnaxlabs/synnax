@@ -11,39 +11,42 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
+import "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v4"
 
 // Key is a unique identifier for a channel in the Synnax database. Only a free key, or
 // a key of v0.62, holds a node in its first 12 bits.
-type Key = v3.Key
+type Key = v4.Key
 
 // LocalKey is the last 20 bits of a channel key. In a free key, and in a key of v0.62,
 // it is the number of the channel on the node in the first 12 bits.
-type LocalKey = v3.LocalKey
+type LocalKey = v4.LocalKey
 
 // Name is a human-readable name for a channel. It can hold any visible text, but no '.'
 // and no invisible character. A name is unique in its group.
-type Name = v3.Name
+type Name = v4.Name
 
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
-type Tombstone = v3.Tombstone
+type Tombstone = v4.Tombstone
+
+// Origin names the channel on another Core that a channel is a copy of.
+type Origin = v4.Origin
 
 // Channel is a channel as the Core stores it. This type is used internally by the
 // server; clients should use APIChannel instead.
-type Channel = v3.Channel
+type Channel = v4.Channel
 
 // CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = v3.CommandStatePair
+type CommandStatePair = v4.CommandStatePair
 
 // Where is a filter that selects channels.
-type Where = v3.Where
+type Where = v4.Where
 
 // PendingDrop is a channel delete whose storage drop has not finished. The delete saves
 // it in the transaction that removes the records, and the drop clears it once the
 // storage is gone. Each start drops the storage of every pending drop left, then clears
 // it.
-type PendingDrop = v3.PendingDrop
+type PendingDrop = v4.PendingDrop
 
 // RetiredClock is an index channel of v0.62 that no longer times its channels. The
 // upgrade removed its record, unless something else still needs the channel. Its
@@ -51,4 +54,4 @@ type PendingDrop = v3.PendingDrop
 // finds the channel that its path or key named here. A start deletes the entry once
 // storage holds no sample of the key, no copy to extra is left to do, and no channel of
 // users has a record.
-type RetiredClock = v3.RetiredClock
+type RetiredClock = v4.RetiredClock

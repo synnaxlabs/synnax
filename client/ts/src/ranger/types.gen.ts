@@ -82,24 +82,51 @@ export const noCommitAttachWarningZ: NoCommitAttachWarningZ =
   noCommitAttachWarningZSchema;
 export interface NoCommitAttachWarning extends z.infer<typeof noCommitAttachWarningZ> {}
 
-export const ATTACH_WARNING_TYPES = ["no_commit"] as const;
+const commitMissingAttachWarningZSchema = z.object({
+  type: z.literal("commit_missing"),
+  /** project is the project that is the unit. Absent for the Global tier. */
+  project: project.keyZ.optional(),
+  /** hash is the hash of the commit. */
+  hash: z.string(),
+  /** reason says why the Core could not fetch the commit and what to do now. */
+  reason: z.string(),
+});
+type CommitMissingAttachWarningZSchema = typeof commitMissingAttachWarningZSchema;
+export interface CommitMissingAttachWarningZ extends CommitMissingAttachWarningZSchema {}
+/**
+ * CommitMissingAttachWarning means that the range records the commit of a unit, but the
+ * Core does not hold it, so nobody can open that version from the range.
+ */
+export const commitMissingAttachWarningZ: CommitMissingAttachWarningZ =
+  commitMissingAttachWarningZSchema;
+export interface CommitMissingAttachWarning extends z.infer<
+  typeof commitMissingAttachWarningZ
+> {}
+
+export const ATTACH_WARNING_TYPES = ["no_commit", "commit_missing"] as const;
 const attachWarningTypeZSchema = z.enum(ATTACH_WARNING_TYPES);
 type AttachWarningTypeZSchema = typeof attachWarningTypeZSchema;
 export interface AttachWarningTypeZ extends AttachWarningTypeZSchema {}
 export const attachWarningTypeZ: AttachWarningTypeZ = attachWarningTypeZSchema;
 export type AttachWarningType = z.infer<typeof attachWarningTypeZ>;
 
-const attachWarningZSchema = z.discriminatedUnion("type", [noCommitAttachWarningZ]);
+const attachWarningZSchema = z.discriminatedUnion("type", [
+  noCommitAttachWarningZ,
+  commitMissingAttachWarningZ,
+]);
 type AttachWarningZSchema = typeof attachWarningZSchema;
 export interface AttachWarningZ extends AttachWarningZSchema {}
-/** AttachWarning is a part of the configuration that an attach could not record. */
+/**
+ * AttachWarning is a part of the configuration that an attach could not record or keep.
+ */
 export const attachWarningZ: AttachWarningZ = attachWarningZSchema;
-export type AttachWarning = NoCommitAttachWarning;
+export type AttachWarning = NoCommitAttachWarning | CommitMissingAttachWarning;
 
 export const ATTACH_WARNING_SCHEMAS: {
   [K in AttachWarningType]: z.ZodType<Extract<AttachWarning, { type: K }>>;
 } = {
   no_commit: noCommitAttachWarningZ,
+  commit_missing: commitMissingAttachWarningZ,
 };
 const configurationZSchema = z.object({
   /** time is when a person attached the configuration. */
@@ -277,6 +304,17 @@ const payloadZSchema = z.object({
    * attaches it.
    */
   configuration: configurationZ.optional(),
+  /**
+   * origin is the cluster key of the Core that the range was copied from. Absent for a
+   * range that was made on this Core. Only a create sets it.
+   */
+  origin: z
+    .uuid()
+    .refine(
+      (v) => v !== "00000000-0000-0000-0000-000000000000",
+      "Origin must not be the nil UUID",
+    )
+    .optional(),
 });
 type PayloadZSchema = typeof payloadZSchema;
 export interface PayloadZ extends PayloadZSchema {}
@@ -293,6 +331,11 @@ const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   order: orderZ.optional(),
   /** after starts the ranges strictly past this position in their order. */
   after: cursorZ.optional(),
+  /**
+   * originCore keeps only the ranges that were copied from one Core, by its cluster
+   * key.
+   */
+  originCore: z.uuid().optional(),
 });
 type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
 export interface RetrieveRequestZ extends RetrieveRequestZSchema {}

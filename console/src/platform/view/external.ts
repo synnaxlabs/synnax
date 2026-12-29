@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { UnexpectedError, view } from "@synnaxlabs/client";
-import { View as PView } from "@synnaxlabs/pluto";
+import { View } from "@synnaxlabs/pluto";
 import { useEffect, useState } from "react";
 
 import {
@@ -56,8 +56,8 @@ export const useField = <T extends view.Type, F extends keyof Of<T> & string>(
   const initial = useInitialView(type);
   const stored = !staticViews.includes(selected);
   const [local, setLocal] = useState(initial[field]);
-  const live = PView.useResult(stored ? { key: selected } : null).data;
-  const { update } = PView.useSetFields();
+  const live = View.useResult(stored ? { key: selected } : null).data;
+  const { update } = View.useSetFields();
   if (!stored) return [local, setLocal];
   const value = live?.type === type ? (live as Of<T>)[field] : local;
   return [

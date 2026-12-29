@@ -861,7 +861,10 @@ func translateWriterRequest(
 	req WriterRequest,
 ) (framer.WriterRequest, bool, error) {
 	r := framer.WriterRequest{Command: req.Command, Frame: req.Frame}
-	if r.Command == framer.WriterCommandSetAuthority {
+	switch r.Command {
+	case framer.WriterCommandEndDomain:
+		r.Config.Keys = req.Config.Keys
+	case framer.WriterCommandSetAuthority:
 		// We decode like this because MessagePack has a tough time decoding slices of
 		// uint8.
 		r.Config.Authorities = make([]control.Authority, len(req.Config.Authorities))
@@ -869,6 +872,7 @@ func translateWriterRequest(
 			r.Config.Authorities[i] = control.Authority(a)
 		}
 		r.Config.Keys = req.Config.Keys
+	default:
 	}
 	return r, true, nil
 }
