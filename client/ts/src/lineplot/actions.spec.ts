@@ -441,7 +441,7 @@ describe("lineplot reducer", () => {
       [
         "tick spacing",
         (k: lineplot.AxisKey) =>
-          lineplot.setAxisTickSpacing({ key: k, tickSpacing: 9 }),
+          lineplot.setAxisTickSpacing({ key: k, tickSpacing: 60 }),
       ],
     ])("should coalesce %s edits to one axis, and not across axes", (_, edit) => {
       const kind = (k: lineplot.AxisKey): string => lineplot.kindOf([edit(k)]);

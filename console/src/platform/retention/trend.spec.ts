@@ -99,6 +99,56 @@ describe("useTrend", () => {
     expect(nameFill(trend, 10)).toBe("Not enough data yet for a forecast");
   });
 
+  /** Creates a channel with a sample a minute in the last hour: 960 B. */
+  const createHour = async (): Promise<channel.Key> => {
+    const { key } = await client.channels.create({
+      name: uniqueName("hour"),
+      dataType: DataType.FLOAT64,
+    });
+    const start = TimeStamp.now().sub(TimeSpan.HOUR);
+    const time = Array.from({ length: 60 }, (_, i) => start.add(TimeSpan.minutes(i)));
+    await client.write(start, { time, [key]: time.map((_, i) => i) });
+    return key;
+  };
+
+  it("should name no rate before the data covers a day", async () => {
+    const trend = await loadTrend([await createHour()]);
+    expect(Retention.nameGrowth(trend)).toBe("The saved data covers less than a day.");
+    expect(nameFill(trend, 1)).toBe("Not enough data yet for a forecast");
+  });
+
+  it("should leave channels with less than a day of data out of the rate", async () => {
+    const [[old], hour] = await Promise.all([createDaily(40), createHour()]);
+    await createRule(hour, { keep: TimeSpan.days(60) });
+    const trend = await loadTrend([old, hour]);
+    expect(Retention.nameGrowth(trend)).toBe(
+      "About 16 B of new data a day. Channels with less than a day of data do not count.",
+    );
+  });
+
+  it("should name no rate when only the new data covers less than a day", async () => {
+    const { key } = await client.channels.create({
+      name: uniqueName("old"),
+      dataType: DataType.FLOAT64,
+    });
+    const time = [TimeStamp.now().sub(TimeSpan.days(100))];
+    await client.write(time[0], { time, [key]: [1] });
+    const hour = await createHour();
+    await createRule(hour, { keep: TimeSpan.days(60) });
+    const trend = await loadTrend([key, hour]);
+    expect(Retention.nameGrowth(trend)).toBe("The new data covers less than a day.");
+  });
+
+  it("should name the rate of data that a rule keeps for less than a day", async () => {
+    const hour = await createHour();
+    await createRule(hour, { keep: TimeSpan.HOUR, keepLonger: [] });
+    // The hour is all that the rule keeps, so it is a full window of data.
+    const trend = await loadTrend([hour]);
+    expect(Retention.nameGrowth(trend)).toMatch(
+      /^About 2[23](\.\d)? KB of new data a day\./,
+    );
+  });
+
   it("should say so when there is no new data", async () => {
     const { key } = await client.channels.create({
       name: uniqueName("old"),

@@ -26,12 +26,14 @@ import type { z } from "zod";
 import { type DispatchPayload, isPathAction } from "@/actions/actions";
 import type { batch } from "@/batch";
 import {
+  asTooLarge,
   AuthError,
   InternalError,
   isConnectionError,
   isRefusal,
   NotCachedError,
   NotFoundError,
+  sizeChecked,
 } from "@/errors";
 import { query } from "@/query";
 
@@ -235,32 +237,56 @@ export interface Transaction<Action> {
  * after the sent actions. Reports only errors decoded from this dispatch's response
  * to onResponseError. A send without that evidence never retries a batch.
  */
-export type SendDispatch<Key, Action> = (
-  key: Key,
-  actions: Action[],
-  dispatchKey: string,
-  onResponseError?: (error: Error) => void,
-) => Promise<Action[]>;
+export interface SendDispatch<Key, Action> {
+  (
+    key: Key,
+    actions: Action[],
+    dispatchKey: string,
+    onResponseError?: (error: Error) => void,
+  ): Promise<Action[]>;
+  /**
+   * Checks an edit before the cached doc takes it.
+   * @throws {TooLargeError} if the edit is too large to send.
+   */
+  check?: (key: Key, actions: Action[]) => void;
+}
 
 /** Builds the send for a domain's dispatch endpoint, which posts to the target. */
-export const sender =
-  <Key, Action>(
-    unary: UnaryClient,
-    target: string,
-    reqZ: z.ZodType<{ key: Key; dispatchKey: string; actions: Action[] }>,
-    resZ: z.ZodType<{ actions: Action[] }>,
-  ): SendDispatch<Key, Action> =>
-  async (key, actions, dispatchKey, onResponseError) =>
+export const sender = <Key, Action>(
+  unary: UnaryClient,
+  target: string,
+  reqZ: z.ZodType<{ key: Key; dispatchKey: string; actions: Action[] }>,
+  resZ: z.ZodType<{ actions: Action[] }>,
+): SendDispatch<Key, Action> => {
+  const send: SendDispatch<Key, Action> = async (
+    key,
+    actions,
+    dispatchKey,
+    onResponseError,
+  ) =>
     (
-      await unary.send(
-        target,
-        { key, dispatchKey, actions },
-        reqZ,
-        resZ,
-        undefined,
-        onResponseError,
+      await sizeChecked(
+        async () =>
+          await unary.send(
+            target,
+            { key, dispatchKey, actions },
+            reqZ,
+            resZ,
+            undefined,
+            onResponseError,
+          ),
+        "change",
       )
     ).actions;
+  send.check = (key, actions) => {
+    try {
+      unary.checkSize?.(target, { key, dispatchKey: id.create(), actions }, reqZ);
+    } catch (e) {
+      throw asTooLarge(e, "change");
+    }
+  };
+  return send;
+};
 
 /** Rewrites an action batch against the current document before replay. */
 export type Preprocess<State, Action> = (state: State, actions: Action[]) => Action[];
@@ -678,10 +704,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * own. A transaction keeps its edits together. When the send resolves, the cached doc
    * also holds the actions that the Core added. Sends nothing for no actions.
    * @throws {Error} if the cached doc cannot hold an action, before any send.
+   * @throws {TooLargeError} if the actions are too large to send, before any change. A
+   * batch that is too large only with the edits it joined fails after they roll back.
    * @throws {Error} if the send fails, after the actions roll back.
    */
   async send(key: Key, actions: Action[]): Promise<void> {
     if (actions.length === 0) return;
+    this.params.send?.check?.(key, actions);
     const made = (): Made<State, Action> => {
       const current = this.docs.get(key);
       return {
@@ -1215,6 +1244,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const prepared = prepare(current);
     if (prepared == null) return null;
     const { actions } = prepared;
+    this.params.send?.check?.(key, actions);
     const { next, ...applied } = this.params.reduce(current, actions);
     const rollback = prepared.commit({ processed: actions, ...applied });
     return {
@@ -1239,6 +1269,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * rethrows on send failure.
    * @returns true.
    * @throws {NotCachedError} if the doc isn't cached, before any change.
+   * @throws {TooLargeError} if the actions are too large to send, before any change. A
+   * batch that is too large only with the edits it joined fails after they roll back.
    */
   async dispatch(
     key: Key,

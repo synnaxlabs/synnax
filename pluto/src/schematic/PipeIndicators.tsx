@@ -105,6 +105,11 @@ const Placed = ({ pipes, reports, explained }: PlacedProps): ReactElement => {
   const store = Edge.Lines.useStore("Schematic.PipeIndicators");
   const lines = useSyncExternalStore(store.subscribe, store.get);
   const byKey = new Map(lines.map((line) => [line.key, line]));
+  // A symbol with no channel reports too, but its indicator speaks for no lost data.
+  const isLost = (key: string): boolean => {
+    const report = reports.get(key);
+    return report != null && (report.deleted || Problem.isShown(report));
+  };
   return (
     <EdgeLabelRenderer>
       {[...pipes].map(([pipe, edges]) => {
@@ -112,7 +117,7 @@ const Placed = ({ pipes, reports, explained }: PlacedProps): ReactElement => {
           edges.flatMap((edge) => byKey.get(edge.key) ?? []),
         );
         const isBesideLost = edges.some(
-          ({ source, target }) => reports.has(source.node) || reports.has(target.node),
+          ({ source, target }) => isLost(source.node) || isLost(target.node),
         );
         if (length === 0 || (length < STUB && isBesideLost)) return null;
         return (

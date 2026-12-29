@@ -79,6 +79,8 @@ mask := data > 2.0 // [false, false, true] (series bool)
   a compile error (`E2012`), such as `[1, 2] + [1]` or `[] + [1]`. Any other mismatch,
   such as one with the length of a variable, a slice, or a call, is a runtime error
 - Comparisons return `series bool` elementwise
+- A `series str` has `+`, `==`, and `!=`, with a series or a `str` on either side. It
+  has no other operators
 - `and` and `or` apply elementwise to `series bool` operands. A `bool` operand on either
   side applies to each element. When any operand is a series, every operand runs: there
   is no short-circuit
@@ -677,6 +679,9 @@ An output routing entry's case body is a sink, a full flow statement, or a stage
 sequence with no name. The routed output feeds a sink or a func at the head of a flow,
 and starts a stage, sequence, or `next` only on a true value. Otherwise it only runs the
 entry.
+
+A node of a flow cannot give a series. A func that returns a series runs only in the
+body of another func.
 
 ### Simple pipelines
 
