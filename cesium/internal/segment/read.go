@@ -60,7 +60,9 @@ type Reader struct {
 	}
 	// tab is the table of the version 2 segment that the reader read last.
 	tab table
-	// word holds a footer, an entry, or a stamp of a version 2 table.
+	// word holds a footer or an entry of a version 2 table, or a stamp of a version 2
+	// or
+	// version 5 segment.
 	word [footerSize]byte
 	// packed is the table of the version 5 segment that the reader read last, or nil
 	// until it reads one.
