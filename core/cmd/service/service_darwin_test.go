@@ -14,6 +14,7 @@ package service_test
 import (
 	"bufio"
 	"bytes"
+	"encoding/binary"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -159,6 +160,59 @@ var _ = Describe("macOS service", func() {
 		Expect(bufio.NewReader(tool).ReadString('\n')).To(Equal(refusal + "\n"))
 	})
 
+	Describe("Move", func() {
+		DescribeTable("Should refuse a request with",
+			func(want string, args ...string) {
+				cmd := service.NewCmd()
+				cmd.SetArgs(append([]string{"move"}, args...))
+				cmd.SetOut(GinkgoWriter)
+				cmd.SetErr(GinkgoWriter)
+				Expect(cmd.Execute()).To(MatchError(want))
+			},
+			Entry("no folder", "the command needs the new folder"),
+			Entry("a folder for a cancel", "--cancel takes no folder",
+				"--cancel", "/tmp/data"),
+		)
+
+		It("Should refuse for a user", func() {
+			if os.Geteuid() == 0 {
+				Skip("root can change the service of this computer")
+			}
+			const refusal = "run this command as an administrator, with sudo"
+			Expect(execute("move", "/tmp/data")).Error().To(MatchError(refusal))
+			Expect(execute("move", "--resume")).Error().To(MatchError(refusal))
+			Expect(execute("move", "--cancel")).Error().To(MatchError(refusal))
+		})
+
+		DescribeTable("Should check the path that the management tool sends",
+			func(path, want string) {
+				if os.Geteuid() == 0 {
+					Skip("root can change the service of this computer")
+				}
+				conns := MustSucceed(unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0))
+				tool := os.NewFile(uintptr(conns[0]), "tool")
+				size := binary.BigEndian.AppendUint64(nil, uint64(len(path)))
+				Expect(tool.Write(append(size, path...))).To(Equal(8 + len(path)))
+				DeferClose(tool)
+				cmd := service.NewCmd()
+				cmd.SetArgs([]string{"move", "--answer", "-"})
+				cmd.SetIn(DeferClose(os.NewFile(uintptr(conns[1]), "command")))
+				cmd.SetOut(GinkgoWriter)
+				cmd.SetErr(GinkgoWriter)
+				cmd.SilenceErrors = true
+				Expect(cmd.Execute()).To(MatchError(want))
+				Expect(bufio.NewReader(tool).ReadString('\n')).To(Equal(want + "\n"))
+			},
+			Entry("a folder", "/Volumes/My Disk/Synnax Core",
+				"run this command as an administrator, with sudo"),
+			Entry("no path", "", "the path of the folder is not valid"),
+			Entry("bytes that are no text", "/\xff",
+				"the path of the folder is not valid"),
+			Entry("a path that is too long", "/"+strings.Repeat("a", 4096),
+				"the path of the folder is too long"),
+		)
+	})
+
 	It("Should refuse to stop for a user", func() {
 		if os.Geteuid() == 0 {
 			Skip("root can change the service of this computer")
@@ -176,6 +230,7 @@ var _ = Describe("macOS service", func() {
 			"stop",
 			"restart",
 			"set",
+			"move",
 			"setup",
 			"status",
 			"log",

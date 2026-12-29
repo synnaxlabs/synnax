@@ -265,6 +265,8 @@ dewesoft
 dframes
 diffable
 differencer
+diskpart
+diskutil
 disps
 distchannel
 distframer
@@ -586,6 +588,7 @@ mldsa
 mlkem
 mmcss
 mmin
+mntonname
 mochi
 modbus
 modbusserver
@@ -633,6 +636,7 @@ nlohmann
 nmake
 nmea
 noautostart
+nobrowse
 nodesselection
 nodiscard
 nodrag
@@ -877,6 +881,7 @@ soem
 soheilhy
 sparkline
 sparklines
+sparseimage
 spatialv
 spctl
 splitn
@@ -1099,17 +1104,21 @@ uuidt
 valtype
 valuerank
 vcan
+vdisk
 versionless
 versiontest
+vhdx
 videoversions
 viewversions
 vmihailenco
 vmsgpack
+volname
 vsym
 vxcan
 wago
 warningf
 wazero
+wdac
 webglcontextlost
 webglcontextrestored
 websocketserver
