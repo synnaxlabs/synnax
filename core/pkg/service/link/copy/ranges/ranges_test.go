@@ -43,9 +43,7 @@ import (
 const arrival = 20 * time.Second
 
 // statusKey is the key of the status that holds the progress to a Core.
-func statusKey(
-	there uuid.UUID,
-) status.Key {
+func statusKey(there uuid.UUID) status.Key {
 	return "link_copy_ranges:" + there.String()
 }
 
@@ -191,11 +189,9 @@ func setPair(ctx context.Context, c testutil.Core, p kv.Pair) {
 func createLabel(ctx context.Context, c testutil.Core, name string) label.Key {
 	GinkgoHelper()
 	l := label.Label{Name: name, Color: fixed(1, 2, 3)}
-	inTx(
-		ctx,
-		c,
-		func(tx gorp.Tx) error { return c.Label.NewWriter(tx).Create(ctx, &l) },
-	)
+	inTx(ctx, c, func(tx gorp.Tx) error {
+		return c.Label.NewWriter(tx).Create(ctx, &l)
+	})
 	return l.Key
 }
 
@@ -816,6 +812,26 @@ var _ = Describe("Ranges", func() {
 			b.settled(ctx)
 			Expect(b.registry.Refused(b.there.ClusterKey)).To(BeZero())
 			Expect(b.progress(ctx)).To(HaveField("Variant", status.VariantInfo))
+		})
+		It("Should name five refused ranges, and count the others", func(
+			ctx SpecContext,
+		) {
+			// An older release stored them.
+			for i := range 7 {
+				Expect(gorp.NewCreate[ranger.Key, *ranger.Range]().
+					Entry(&ranger.Range{
+						Key: uuid.New(), Name: fmt.Sprintf("Bad %d", i),
+						TimeRange: seconds(0, 20),
+					}).
+					Exec(ctx, b.here.DB)).To(Succeed())
+			}
+			b.start(ctx, 0)
+			Eventually(b.progress).WithArguments(ctx).WithTimeout(arrival).
+				Should(HaveField("Description", SatisfyAll(
+					ContainSubstring("The other Core refused Bad 4: "),
+					Not(ContainSubstring("Bad 5")),
+					ContainSubstring("It also refused 2 ranges."),
+				)))
 		})
 		It("Should send the other changes of a child whose parent is refused", func(
 			ctx SpecContext,

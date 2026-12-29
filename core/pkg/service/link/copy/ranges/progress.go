@@ -206,7 +206,9 @@ func (p *progress) claim(ctx context.Context, t Target) error {
 }
 
 // isAfter reports whether a comes after b in the order of the walk.
-func isAfter(a, b ranger.Key) bool { return bytes.Compare(a[:], b[:]) > 0 }
+func isAfter(a, b ranger.Key) bool { return compareKeys(a, b) > 0 }
+
+func compareKeys(a, b ranger.Key) int { return bytes.Compare(a[:], b[:]) }
 
 // work sends ranges to t until ctx ends.
 func (p *progress) work(ctx context.Context, t Target) error {
@@ -430,6 +432,9 @@ func (p *progress) save(ctx context.Context) {
 	stored, working, s := p.stored, p.working, p.statusLocked()
 	p.unsaved = false
 	p.mu.Unlock()
+	// Both lists have no bound, so no commit waits for the sorts.
+	slices.SortFunc(s.Details.Added, compareKeys)
+	slices.SortFunc(s.Details.Changed, compareKeys)
 	keep := s.Details.Task != (task.Key{})
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 		if keep {
@@ -472,7 +477,8 @@ func (p *progress) save(ctx context.Context) {
 
 const messagePrefix = "Progress of the ranges to "
 
-// statusLocked returns the status that holds the progress. p.mu must be held.
+// statusLocked returns the status that holds the progress, with its keys in no order.
+// p.mu must be held.
 func (p *progress) statusLocked() status.Status[Details] {
 	added, changed := p.added.Copy(), p.changed.Copy()
 	if p.sending != nil {
@@ -491,18 +497,12 @@ func (p *progress) statusLocked() status.Status[Details] {
 		Time:        telem.Now(),
 		Details: Details{
 			Task: p.task, Link: p.link, Start: p.start, Walked: p.walked,
-			Added: sorted(added), Changed: sorted(changed),
+			Added: added.Slice(), Changed: changed.Slice(),
 		},
 	}
 	if p.problem != "" || len(p.refused) > 0 {
 		s.Variant = status.VariantWarning
 	}
-	return s
-}
-
-func sorted(keys set.Set[ranger.Key]) []ranger.Key {
-	s := keys.Slice()
-	slices.SortFunc(s, func(a, b ranger.Key) int { return bytes.Compare(a[:], b[:]) })
 	return s
 }
 
@@ -519,7 +519,7 @@ func (p *progress) describeLocked(added, changed int) string {
 	for i, r := range refused {
 		if i == namedRefusals {
 			text = append(text, fmt.Sprintf(
-				"It refused %s more.", count(len(refused)-i, "range"),
+				"It also refused %s.", count(len(refused)-i, "range"),
 			))
 			break
 		}
