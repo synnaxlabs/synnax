@@ -1,6 +1,5 @@
 ---
-section: fix
-topic: Arc
+section: minor
 ---
 
 - A function that writes a channel through a variable, such as `out := target`, no
