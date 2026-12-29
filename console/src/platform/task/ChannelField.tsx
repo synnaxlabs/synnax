@@ -41,7 +41,7 @@ export interface ChannelSelectProps
     ChannelPaths,
     Pick<
       Channel.SelectSingleProps,
-      "dialogProps" | "triggerProps" | "preview" | "full"
+      "dialogProps" | "triggerProps" | "preview" | "full" | "initialVisible"
     > {}
 
 /**
