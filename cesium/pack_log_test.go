@@ -399,6 +399,13 @@ var _ = Describe("Packing on the pointer log", func() {
 
 		It("Should leave each new segment raw, and pack them once it is on again",
 			func(ctx SpecContext) {
+				counted := countFS{
+					FS:      fs,
+					counted: strconv.FormatUint(uint64(data), 10),
+					reads:   &atomic.Int64{},
+					creates: &atomic.Int64{},
+				}
+				fs = counted
 				off(ctx)
 				values := slow(20 * block)
 				write(ctx, 0, 1<<16, values)
@@ -406,6 +413,7 @@ var _ = Describe("Packing on the pointer log", func() {
 				raw := ContainElement(int64(20 * 65_540))
 				Consistently(files(data)).Should(raw)
 				Expect(files(idx)()).To(raw, "the clock stays raw too")
+				Expect(counted.creates.Load()).To(BeEquivalentTo(2), "no copy")
 				expectSamples(ctx, 0, 20*block, values.Data)
 				on(ctx)
 				Eventually(files(data)).ShouldNot(raw)
