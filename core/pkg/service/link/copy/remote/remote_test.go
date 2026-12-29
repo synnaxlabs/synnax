@@ -76,7 +76,9 @@ var _ = Describe("Core", func() {
 				ctx, "/api/v1/channel/retrieve", struct{}{},
 			)
 		}
-		Expect(retrieve(ctx)).To(Equal(channels{Channels: []struct{}{}}))
+		// A Core has channels for its own metrics.
+		held := HaveField("Channels", Not(BeEmpty()))
+		Expect(retrieve(ctx)).To(held)
 		Expect(there.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			w := there.Auth.NewWriter(tx)
 			for _, s := range sessions(ctx) {
@@ -86,10 +88,9 @@ var _ = Describe("Core", func() {
 			}
 			return nil
 		})).To(Succeed())
-		Eventually(func() error {
-			_, err := retrieve(ctx)
-			return err
-		}).WithTimeout(20 * time.Second).Should(Succeed())
+		Eventually(retrieve).WithArguments(ctx).
+			WithTimeout(20 * time.Second).
+			Should(held)
 	})
 
 	It("Should exchange messages on a stream", func(ctx SpecContext) {
