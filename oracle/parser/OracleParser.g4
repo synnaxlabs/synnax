@@ -348,7 +348,7 @@ enumBody
 // narrows another, where each member is bare.
 // Optional body block for value-level domains (e.g., @doc)
 enumValue
-    : IDENT (EQUALS (INT_LIT | STRING_LIT))? enumValueBody?
+    : variantName (EQUALS (INT_LIT | STRING_LIT))? enumValueBody?
     ;
 
 // Optional body for enum values (domains only)
