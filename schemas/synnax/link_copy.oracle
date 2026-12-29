@@ -84,7 +84,6 @@ ProjectPair struct {
     }
     there   uuid         {
         @doc value "is the key of the project on the other Core."
-        @validate required
     }
 
     @doc value  """
