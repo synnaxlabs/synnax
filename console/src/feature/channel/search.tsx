@@ -13,7 +13,7 @@ import { channel, impact, type resource } from "@synnaxlabs/client";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Arc, Calculation, Channel as PChannel, Flux } from "@synnaxlabs/pluto";
+import { Access, Arc, Calculation, Channel as PChannel } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import {
@@ -60,10 +60,7 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
       const applied = await plan({
         change: impact.renameChannel(key, name),
         names: [item.name],
-        onRefused: (error) => {
-          const refusal = Flux.refusalOf(error);
-          return refusal != null && opts?.onRefused?.(refusal) === true;
-        },
+        onRefused: opts?.showError,
       });
       return applied != null;
     },

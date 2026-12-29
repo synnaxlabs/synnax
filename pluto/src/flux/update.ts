@@ -14,7 +14,6 @@ import { type CrudeTimeSpan, type destructor, state, type verbs } from "@synnaxl
 import { useState } from "react";
 import type { z } from "zod";
 
-import { type Refusal, refusalOf } from "@/flux/errors";
 import {
   errorResult,
   type InitialStatusDetailsContainer,
@@ -55,11 +54,8 @@ export type CreateUpdateParams<
 
 /** Options for one run of an update. */
 export interface UpdateOptions extends query.FetchOptions {
-  /**
-   * Shows a field that the Core refused where the user entered it. Return true when it
-   * shows, and the update adds no status.
-   */
-  onRefused?: (refusal: Refusal) => boolean;
+  /** Shows the error of this run in place, as `showError` of the hook does for all. */
+  showError?: (error: unknown) => boolean;
 }
 
 /** The callbacks that run an update. */
@@ -179,7 +175,7 @@ const run = async <
     showError,
   }: RunParams<Input, Output, StatusDetails>,
   data: Input,
-  { signal, onRefused }: UpdateOptions = {},
+  { signal, showError: showRunError }: UpdateOptions = {},
 ): Promise<boolean> => {
   const rollbacks: destructor.Destructor[] = [];
   const runRollbacks = () => {
@@ -256,10 +252,8 @@ const run = async <
     const result = errorResult(`${present} ${name}`, error);
     const { status } = result;
     onChange(result);
-    const refusal = refusalOf(error);
-    const shown =
-      showError?.(error) === true || (refusal != null && onRefused?.(refusal) === true);
-    if (!shown) addStatus(status);
+    if (showRunError?.(error) !== true && showError?.(error) !== true)
+      addStatus(status);
     await afterFailure?.({ client, status, data });
     return false;
   }

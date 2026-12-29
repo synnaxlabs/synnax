@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { PathError, ValidationError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
 import { verbs } from "@synnaxlabs/x";
@@ -172,48 +171,6 @@ describe("update", () => {
       expect(updated).toEqual(false);
     });
   });
-  describe("onRefused", () => {
-    const taken = new PathError(["name"], new ValidationError("a plot named x exists"));
-
-    const renderRefused = (error: Error) => {
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update: async () => {
-          throw error;
-        },
-      });
-      return renderHook(
-        () => ({ ...useUpdate(), statuses: Status.useNotifications().statuses }),
-        { wrapper },
-      );
-    };
-
-    it.each([
-      ["add no status for a refusal that the caller shows", true, 0],
-      ["add a status for a refusal that the caller does not show", false, 1],
-    ])("should %s", async (_, shown, count) => {
-      const { result } = renderRefused(taken);
-      const onRefused = vi.fn(() => shown);
-      const saved = await act(
-        async () => await result.current.updateAsync(1, { onRefused }),
-      );
-      expect(saved).toBe(false);
-      expect(onRefused).toHaveBeenCalledExactlyOnceWith({
-        field: "name",
-        message: "A plot named x exists",
-      });
-      expect(result.current.variant).toBe("error");
-      expect(result.current.statuses).toHaveLength(count);
-    });
-
-    it("should add a status for an error that names no field", async () => {
-      const { result } = renderRefused(new Error("unreachable"));
-      const onRefused = vi.fn(() => true);
-      await act(async () => await result.current.updateAsync(1, { onRefused }));
-      expect(onRefused).not.toHaveBeenCalled();
-      expect(result.current.statuses).toHaveLength(1);
-    });
-  });
 
   describe("showError", () => {
     const refusal = new Error("refused");
@@ -245,6 +202,16 @@ describe("update", () => {
       expect(result.current.notifications.map(({ message }) => message)).toEqual(
         messages,
       );
+    });
+
+    it("should let one run show its error before the hook does", async () => {
+      const showAll = vi.fn(() => false);
+      const { result } = renderRefused(showAll);
+      const showError = vi.fn(() => true);
+      await act(async () => await result.current.updateAsync(12, { showError }));
+      expect(showError).toHaveBeenCalledExactlyOnceWith(refusal);
+      expect(showAll).not.toHaveBeenCalled();
+      expect(result.current.notifications).toHaveLength(0);
     });
   });
 

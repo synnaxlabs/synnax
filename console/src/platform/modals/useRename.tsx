@@ -15,7 +15,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import type { Flux } from "@synnaxlabs/pluto";
+import { Flux } from "@synnaxlabs/pluto";
 import { useState } from "react";
 
 import { createPrompt } from "@/platform/modals/factory";
@@ -79,9 +79,10 @@ const Rename = ({
   const commit = async () => {
     if (save == null) return close(name);
     const opts: Flux.UpdateOptions = {
-      onRefused: ({ field, message }) => {
-        if (field !== "name" || nameRef.current !== name) return false;
-        setError(message);
+      showError: (error) => {
+        const refusal = Flux.refusalOf(error);
+        if (refusal?.field !== "name" || nameRef.current !== name) return false;
+        setError(refusal.message);
         return true;
       },
     };

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { PathError, ValidationError } from "@synnaxlabs/client";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
@@ -76,11 +77,14 @@ describe("Rename", () => {
   });
 
   describe("save", () => {
+    const refuse = (field: string, message: string): PathError =>
+      new PathError([field], new ValidationError(message));
+
     it("should show a name that the Core refuses and stay open until one saves", async () => {
       const save = vi.fn<NonNullable<Modals.RenameParams["save"]>>(
-        async (name, { onRefused }) => {
+        async (name, { showError }) => {
           if (name === "free") return true;
-          expect(onRefused?.({ field: "name", message: "Name is taken" })).toBe(true);
+          expect(showError?.(refuse("name", "is taken"))).toBe(true);
           return false;
         },
       );
@@ -99,8 +103,8 @@ describe("Rename", () => {
       const shown = vi.fn();
       await openRename({
         initialValue: "plot",
-        save: async (_, { onRefused }) => {
-          shown(onRefused?.({ field: "parent", message: "Parent is gone" }));
+        save: async (_, { showError }) => {
+          shown(showError?.(refuse("parent", "is gone")));
           return false;
         },
       });
@@ -115,9 +119,9 @@ describe("Rename", () => {
       const shown = vi.fn();
       await openRename({
         initialValue: "taken",
-        save: async (_, { onRefused }) => {
+        save: async (_, { showError }) => {
           await promise;
-          shown(onRefused?.({ field: "name", message: "Name is taken" }));
+          shown(showError?.(refuse("name", "is taken")));
           return false;
         },
       });
