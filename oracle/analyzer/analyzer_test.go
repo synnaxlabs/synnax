@@ -6751,8 +6751,8 @@ Node union on variant {
 			},
 			Entry(
 				"a field the struct does not declare",
-				"Item struct {\n\tu Unit = { symbol = \"N\", kind = force, facter = 2 }\n}",
-				`default of field "u" in "Item" sets "facter", which Unit does not declare`,
+				"Item struct {\n\tu Unit = { symbol = \"N\", kind = force, ratio = 2 }\n}",
+				`default of field "u" in "Item" sets "ratio", which Unit does not declare`,
 			),
 			Entry(
 				"a field set twice",
@@ -6768,8 +6768,8 @@ Node union on variant {
 			Entry(
 				"a field in an array element",
 				"Item struct {\n"+
-					"\tu Unit[] = [{ symbol = \"N\", kind = force, facter = 2 }]\n}",
-				`sets "facter", which Unit does not declare`,
+					"\tu Unit[] = [{ symbol = \"N\", kind = force, ratio = 2 }]\n}",
+				`sets "ratio", which Unit does not declare`,
 			),
 			Entry(
 				"a field of a union variant",
@@ -6805,6 +6805,12 @@ Node union on variant {
 				"Step struct {\n\tcount uint8\n}\n\n"+
 					"Item struct {\n\ts Step = { count = 1.5 }\n}",
 				`has the number 1.5 for "count", whose type is uint8`,
+			),
+			Entry(
+				"a whole fraction for an integer",
+				"Step struct {\n\tcount uint8\n}\n"+
+					"Item struct {\n\ts Step = { count = 1.0 }\n}",
+				`has the number 1.0 for "count", whose type is uint8`,
 			),
 			Entry(
 				"a number for a text type argument",
