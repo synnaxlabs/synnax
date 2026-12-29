@@ -678,13 +678,16 @@ restarts the Core.
 - **One network**: The Core binds every interface, whatever host its `listen` address
   names (`bindAddress` in `core/pkg/server/server.go`). So a listener gets one new key,
   `networks`, a list of networks such as `192.168.1.0/24`. The Core closes a connection
-  before it reads from it, unless it comes from this computer, or came to an interface
-  with an address in one of these networks. So the Driver and each program on this
-  computer connect to any of its addresses, as today. The Core reads the interfaces
-  again for an address that it does not know, so it needs no restart for a cable or a
-  new address. A bind to the address of the network was rejected: the Core would not
-  start while the cable is out, and an install with such an address today would lose its
-  other networks.
+  before it reads from it, unless it comes from this computer, or both its ends are on
+  an interface with an address in one of these networks. The address of this computer
+  alone is not enough, because macOS and Linux also take a packet for one network from
+  another. A client behind a router is on no network of this computer, so only the
+  address that it connects to counts, and a firewall must do the rest. The Driver and
+  each program on this computer connect to any of its addresses, as today. The Core
+  reads the interfaces for each connection from another computer, so it needs no restart
+  for a cable or a new address. A bind to the address of the network was rejected: the
+  Core would not start while the cable is out, and an install with such an address today
+  would lose its other networks.
 - **A wrong list**: The Core does not start with an empty list, with a value that is no
   network, or with `networks` beside `loopback`. To ignore it, as the Core does with a
   key that it does not know, would open every network.

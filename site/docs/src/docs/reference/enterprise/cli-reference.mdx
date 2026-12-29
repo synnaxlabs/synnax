@@ -624,10 +624,12 @@ Fields of a listener:
 
 <Field.Item name="networks" id="listener-networks">
   A list of networks, such as `192.168.1.0/24`. The Core closes a connection that comes
-  in through another network. Programs on this computer can always connect. Without the
-  field, every computer that reaches the port can connect. The Core does not start with
-  an empty list, a value that is no network, or `networks` beside `loopback`. A Core
-  before version 0.63 ignores this field, and lets in every network.
+  in through another network. Programs on this computer can always connect. A [client
+  behind a router](/reference/enterprise/listeners#limit-a-listener-to-some-networks)
+  can connect to an address in one of the networks. Without the field, every computer
+  that reaches the port can connect. The Core does not start with an empty list, a value
+  that is no network, or `networks` beside `loopback`. A Core before version 0.63
+  ignores this field, and lets in every network.
 </Field.Item>
 
 </Field.List>

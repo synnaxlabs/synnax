@@ -80,3 +80,34 @@ var _ = Describe("InterfaceAddresses", func() {
 		Expect(net.InterfaceAddresses(netip.MustParseAddr("192.0.2.1"))).To(BeEmpty())
 	})
 })
+
+var _ = Describe("NeighborAddresses", func() {
+	It("Should give each address of the interface on the network", func() {
+		for _, i := range MustSucceed(stdnet.Interfaces()) {
+			for _, a := range MustSucceed(i.Addrs()) {
+				network, ok := a.(*stdnet.IPNet)
+				Expect(ok).To(BeTrue())
+				own := MustBeOK(netip.AddrFromSlice(network.IP)).Unmap()
+				first := MustBeOK(
+					netip.AddrFromSlice(network.IP.Mask(network.Mask)),
+				).Unmap()
+				for _, ip := range []netip.Addr{
+					first,
+					first.WithZone(i.Name),
+					netip.AddrFrom16(first.As16()),
+				} {
+					Expect(net.NeighborAddresses(ip)).
+						To(ContainElement(own), "%s of %s", ip, network)
+				}
+			}
+		}
+	})
+
+	It("Should give nothing for the zone of another interface", func() {
+		Expect(net.NeighborAddresses(netip.MustParseAddr("::1%none"))).To(BeEmpty())
+	})
+
+	It("Should give nothing for an address behind a router", func() {
+		Expect(net.NeighborAddresses(netip.MustParseAddr("192.0.2.1"))).To(BeEmpty())
+	})
+})

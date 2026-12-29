@@ -79,9 +79,12 @@ func Read(path string) (installation.Settings, error) {
 		return installation.Settings{}, err
 	}
 	if node := find(f.root(), start.FlagDiskReserve); node != nil {
-		var megabytes int64
-		if err = node.Decode(&megabytes); err != nil {
-			return installation.Settings{}, err
+		// The Core also takes a number in quotes, which YAML reads as text.
+		megabytes, err := strconv.ParseInt(node.Value, 0, 64)
+		if err != nil {
+			return installation.Settings{}, errors.Wrapf(
+				err, "%s is not a number", start.FlagDiskReserve,
+			)
 		}
 		s.DiskReserve = new(telem.Size(megabytes) * telem.Megabyte)
 	}

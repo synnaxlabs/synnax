@@ -169,14 +169,24 @@ describe("questions", () => {
       });
 
       it.each([
-        ["one network", { port: 9090, networks: "10.0.4.0/22", encrypted: true }],
-        ["several addresses or networks", undefined],
-      ])("should warn that a version without the tool ignores %s", (_, listener) => {
-        const settings = { ...PRETEND_SETTINGS, listener };
-        const warning = "computers on every network can connect";
-        expect(askGoBack({ removesTool: true }, settings).detail).toContain(warning);
-        expect(askGoBack({}, settings).detail).not.toContain(warning);
-      });
+        [
+          "one network",
+          { port: 9090, networks: "10.0.4.0/22", encrypted: true },
+          "It also ignores the networks in the settings, so computers on every network can connect.",
+        ],
+        [
+          "what only the file tells",
+          undefined,
+          "It also ignores each limit to some networks in the settings file, so computers on every network can then connect.",
+        ],
+      ])(
+        "should warn that a version without the tool ignores %s",
+        (_, listener, warning) => {
+          const settings = { ...PRETEND_SETTINGS, listener };
+          expect(askGoBack({ removesTool: true }, settings).detail).toContain(warning);
+          expect(askGoBack({}, settings).detail).not.toContain(warning);
+        },
+      );
     });
   });
 

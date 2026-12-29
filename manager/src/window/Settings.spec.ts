@@ -208,6 +208,23 @@ describe("Settings", () => {
       expect(button(/^Save and restart/)).toBeTruthy();
     });
 
+    it("should keep the values when the Core fails to start with them", () => {
+      const { setCore } = openSettings(idle());
+      type("Port", "9200");
+      const request = { change: { type: "set", port: 9200 } } as const;
+      const listener = { port: 9200, networks: "all", encrypted: false };
+      const settings = { ...PRETEND_SETTINGS, listener };
+      // The Core reports the values that it read before it starts with them.
+      setCore(idle({ snapshot: { request }, state: { settings } }, "starting"));
+      setCore(idle({ snapshot: { request: { ...request, error: "no license" } } }));
+      expect(screen.getByText("No license.")).toBeTruthy();
+      expect(screen.getByRole("textbox", { name: "Port" })).toHaveProperty(
+        "value",
+        "9200",
+      );
+      expect(button(/^Save and restart/)).toBeTruthy();
+    });
+
     it("should keep the values when the panel asks something else first", () => {
       const { ask } = openSettings(idle());
       type("Port", "9200");
@@ -236,6 +253,13 @@ describe("Settings", () => {
       ).toBeTruthy();
       fireEvent.click(button(/^Save and start/));
       expect(change).toHaveBeenCalledExactlyOnceWith({ type: "set", port: 9091 });
+    });
+
+    it("should take no port above the last one", () => {
+      const { change } = openSettings(idle());
+      type("Port", "65536");
+      fireEvent.click(button(/^Save and restart/));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "set", port: 65535 });
     });
 
     it.each<[string, Partial<installation.State>, boolean]>([

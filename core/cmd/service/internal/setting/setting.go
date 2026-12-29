@@ -234,7 +234,7 @@ type Config struct {
 	// with no restart.
 	//
 	// [REQUIRED]
-	Follow func()
+	Follow func() error
 }
 
 // Apply saves the changes together and restarts the Core with them once, unless
@@ -289,8 +289,11 @@ func (c Changes) Apply(ctx context.Context, cfg Config) error {
 		)
 	}
 	if !news.Restarts() {
-		cfg.Follow()
-		return nil
+		return errors.Wrapf(
+			cfg.Follow(),
+			"saved %s, but the last state of the Core has the old value",
+			news,
+		)
 	}
 	if err = cfg.Restart(); err == nil {
 		return nil

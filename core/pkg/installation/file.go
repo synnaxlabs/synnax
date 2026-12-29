@@ -36,6 +36,22 @@ const (
 // when it holds none. The Core that wrote it can be gone: see State.Live.
 func ReadState(dir string) (*State, error) { return read[State](dir, stateFile) }
 
+// WriteConsoleUpdates sets the setting for updates from the Console in the last state
+// in
+// the state folder dir, for a Core that does not run. A Core that runs writes its state
+// itself, so WriteConsoleUpdates then changes nothing.
+func WriteConsoleUpdates(dir string, on bool) error {
+	s, err := ReadState(dir)
+	if err != nil || s == nil || s.ConsoleUpdates == on {
+		return err
+	}
+	if live, err := s.Live(); err != nil || live {
+		return err
+	}
+	s.ConsoleUpdates = on
+	return secureAndWrite(dir, stateFile, *s)
+}
+
 // ReadHold returns the hold in the state folder dir, or nil when no administrator holds
 // the Core.
 func ReadHold(dir string) (*Hold, error) { return read[Hold](dir, holdFile) }

@@ -151,11 +151,12 @@ func changeSettings(
 		OpenFirewall: firewallSetter(),
 		Save:         saveConfig,
 		Restart:      func() error { return restart(ctx, w) },
-		Follow: func() {
+		Follow: func() error {
 			on := installation.ConsoleUpdates(ConfigPath())
 			launch.Await(ctx, StateDir(), func(s installation.State) bool {
 				return s.ConsoleUpdates == on
 			})
+			return installation.WriteConsoleUpdates(StateDir(), on)
 		},
 	})
 }

@@ -171,6 +171,15 @@ var _ = Describe("Read", func() {
 				DiskReserve: new(2 * telem.Gigabyte),
 				Verbose:     true,
 			}),
+		Entry("a reserve in quotes",
+			"listen: localhost:9090\ndisk-reserve: \"2000\"\n",
+			installation.Settings{
+				Listener: &installation.ListenerSettings{
+					Port: 9090, Networks: "all", Encrypted: true,
+				},
+				DiskReserve: new(2 * telem.Gigabyte),
+				Driver:      true,
+			}),
 		Entry("one network",
 			"listen:\n  - address: localhost:9090\n    networks: [192.168.1.20/24]\n",
 			installation.Settings{
@@ -208,7 +217,8 @@ var _ = Describe("Read", func() {
 		Entry("an insecure that is no boolean",
 			"listen: localhost:9090\ninsecure: 7\n", "cannot unmarshal"),
 		Entry("a reserve that is no number",
-			"listen: localhost:9090\ndisk-reserve: much\n", "cannot unmarshal"),
+			"listen: localhost:9090\ndisk-reserve: much\n",
+			"disk-reserve is not a number"),
 	)
 
 	It("Should return an error when there is no file", func() {
@@ -283,7 +293,7 @@ var _ = Describe("Changes", func() {
 				}
 				return failures[len(restarts)-1]
 			},
-			Follow: func() { follows = append(follows, read()) },
+			Follow: func() error { follows = append(follows, read()); return nil },
 		}
 	})
 
@@ -461,6 +471,19 @@ var _ = Describe("Changes", func() {
 			Entry("the reserve that the Core picks", "disk-reserve", "default",
 				"disk-reserve: 500\n", ""),
 		)
+
+		It("Should say when only the last state has the old value", func(
+			ctx SpecContext,
+		) {
+			write(config)
+			cfg.Follow = func() error { return errors.New("the disk is full") }
+			Expect(apply(ctx, "console-updates", "on")).To(MatchError(
+				"saved console-updates on, but the last state of the Core has the old " +
+					"value: the disk is full",
+			))
+			Expect(read()).To(ContainSubstring("console-updates: true"))
+			Expect(restarts).To(BeEmpty())
+		})
 
 		DescribeTable("Should refuse the value that the setting has",
 			func(ctx SpecContext, name, value, before string) {

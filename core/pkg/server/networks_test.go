@@ -153,6 +153,35 @@ var _ = Describe("Networks", func() {
 		},
 	)
 
+	Describe("A client on another network of this computer", func() {
+		var neighbor string
+		BeforeEach(func() {
+			for _, a := range MustSucceed(net.InterfaceAddrs()) {
+				own, ok := a.(*net.IPNet)
+				if !ok || own.IP.To4() == nil || own.IP.IsLoopback() {
+					continue
+				}
+				if ones, bits := own.Mask.Size(); bits-ones < 2 {
+					continue
+				}
+				// The first address of a network belongs to no computer.
+				neighbor = net.JoinHostPort(own.IP.Mask(own.Mask).String(), "50000")
+				return
+			}
+			Skip("no IPv4 network")
+		})
+
+		It("Should refuse it on an address of a network that it serves", func() {
+			local, remote = "192.0.2.1:9090", neighbor
+			Expect(connect(serve("192.0.2.0/24"))).To(BeFalse())
+		})
+
+		It("Should serve it when the listener serves its network too", func() {
+			local, remote = "192.0.2.1:9090", neighbor
+			Expect(connect(serve("192.0.2.0/24", "0.0.0.0/0"))).To(BeTrue())
+		})
+	})
+
 	It("Should go on after it refused a client", func() {
 		local, remote = "198.51.100.1:9090", "198.51.100.10:50000"
 		address := serve("192.0.2.0/24")

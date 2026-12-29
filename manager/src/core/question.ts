@@ -67,13 +67,14 @@ const describeGoBack = ({ state }: Snapshot): string => {
     : `The changes to settings, users, and channels ${since} are lost. Recorded data stays where it is.`;
   if (!removesTool) return lost;
   // Version 0.62 serves every network when the file names some. The Core reports no
-  // listener for a file that names several.
-  const listener = state.settings?.listener;
-  const limited =
-    state.settings != null && (listener == null || listener.networks.includes("/"));
-  const opens = limited
-    ? " It also ignores the networks in the settings, so computers on every network can connect."
-    : "";
+  // listener for a file with several networks or several listeners.
+  let opens = "";
+  if (state.settings != null && state.settings.listener == null)
+    opens =
+      " It also ignores each limit to some networks in the settings file, so computers on every network can then connect.";
+  else if (state.settings?.listener?.networks.includes("/") === true)
+    opens =
+      " It also ignores the networks in the settings, so computers on every network can connect.";
   return `${lost} Version ${version} does not have this tool, so the icon and this window go away.${opens}`;
 };
 

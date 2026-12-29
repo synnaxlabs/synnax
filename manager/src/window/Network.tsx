@@ -19,7 +19,7 @@ import { Native } from "@/native";
 import { Message } from "@/window/Card";
 import { Note, Section } from "@/window/Field";
 
-const PORTS = { lower: 1, upper: 65536 };
+const PORTS = { lower: 1, upper: 65535 };
 
 interface ColumnProps extends PropsWithChildren {
   label: string;

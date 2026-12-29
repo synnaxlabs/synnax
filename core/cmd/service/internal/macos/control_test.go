@@ -25,7 +25,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
-	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -355,7 +354,8 @@ var _ = Describe("Control job", func() {
 		}
 		resumeNow := func() (uint32, error) { return host.RequestResumeNow() }
 
-		longest := "0.64.0-" + strings.Repeat("a", installation.MaxVersion-7)
+		// A client can ask for a version of 40 characters.
+		longest := "0.64.0-" + strings.Repeat("a", 33)
 
 		DescribeTable("Should start the update only for root",
 			func(request func() (uint32, error), args string) {

@@ -56,8 +56,9 @@ type Listener struct {
 	// needs TLS. It changes nothing in insecure mode.
 	PlainLoopback bool
 	// Networks limits the Listener to the clients on some networks. The Server closes a
-	// connection before it reads from it, unless it comes from this computer, or came
-	// to a network interface with an address in one of Networks. When empty, every
+	// connection before it reads from it, unless it comes from this computer, or both
+	// its ends are on a network interface with an address in one of Networks. For a
+	// client behind a router, only the end on this computer counts. When empty, every
 	// client can connect.
 	Networks []netip.Prefix
 }

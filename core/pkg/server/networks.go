@@ -48,9 +48,12 @@ func (l *networkListener) Accept() (net.Conn, error) {
 	}
 }
 
-// allows reports whether the client at remote can connect to the address local. It
-// reads the network interfaces for each connection that the two addresses do not
-// settle, so a new cable or a new address counts at once.
+// allows reports whether the client at remote can connect to the address local. Both
+// ends must be on a network that the listener serves: macOS and Linux also take a
+// packet for one network from another, so a computer on another network can reach the
+// address local. A client behind a router has only its router on a network, so then
+// local decides. The network interfaces are read for each connection from another
+// computer, so a new cable or a new address counts at once.
 func (l *networkListener) allows(local, remote net.Addr) (bool, error) {
 	to, ok := address(local)
 	if !ok {
@@ -60,14 +63,21 @@ func (l *networkListener) allows(local, remote net.Addr) (bool, error) {
 	if !ok {
 		return false, nil
 	}
-	if from == to || from.IsLoopback() || l.serves(to) {
+	if from == to || from.IsLoopback() {
+		return true, nil
+	}
+	if own, err := xnet.IsLocal(from); own || err != nil {
+		return own, err
+	}
+	near, err := xnet.NeighborAddresses(from)
+	if err != nil || (len(near) > 0 && !slices.ContainsFunc(near, l.serves)) {
+		return false, err
+	}
+	if l.serves(to) {
 		return true, nil
 	}
 	own, err := xnet.InterfaceAddresses(to)
-	if err != nil || slices.ContainsFunc(own, l.serves) {
-		return err == nil, err
-	}
-	return xnet.IsLocal(from)
+	return slices.ContainsFunc(own, l.serves), err
 }
 
 func (l *networkListener) serves(ip netip.Addr) bool {

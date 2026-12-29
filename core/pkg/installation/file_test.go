@@ -82,6 +82,38 @@ var _ = Describe("Files", func() {
 		})
 	})
 
+	Describe("WriteConsoleUpdates", func() {
+		It("Should change the last state of a Core that does not run", func() {
+			put("core.json", string(readSample("state_failed.json")))
+			before := MustSucceed(installation.ReadState(dir))
+			Expect(before.ConsoleUpdates).To(BeFalse())
+			Expect(installation.WriteConsoleUpdates(dir, true)).To(Succeed())
+			before.ConsoleUpdates = true
+			Expect(installation.ReadState(dir)).To(Equal(before))
+		})
+
+		It("Should leave the state of a Core that runs to that Core", func() {
+			r := MustSucceed(installation.OpenReporter(
+				installation.ReporterConfig{Dir: dir, Version: "0.63.0"},
+			))
+			DeferCleanup(func() { r.Close(nil) })
+			Expect(installation.WriteConsoleUpdates(dir, true)).To(Succeed())
+			Expect(installation.ReadState(dir)).
+				To(HaveField("ConsoleUpdates", BeFalse()))
+		})
+
+		It("Should write no state when no Core wrote one", func() {
+			Expect(installation.WriteConsoleUpdates(dir, true)).To(Succeed())
+			Expect(installation.ReadState(dir)).To(BeNil())
+		})
+
+		It("Should fail on a state that it cannot read", func() {
+			put("core.json", "{")
+			Expect(installation.WriteConsoleUpdates(dir, true)).
+				To(MatchError(HavePrefix("failed to read ")))
+		})
+	})
+
 	Describe("Hold", func() {
 		hold := installation.Hold{
 			User:      "ada",
