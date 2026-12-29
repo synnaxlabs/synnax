@@ -230,41 +230,6 @@ class TestProjectExportImport:
         assert {entry.date_time for entry in entries} == {(1980, 1, 1, 0, 0, 0)}
         assert {entry.external_attr >> 16 for entry in entries} == {0o644}
 
-    def test_export_unnamed(self, client: sy.Synnax, tmp_path: Path) -> None:
-        """Should return each link that the files leave out."""
-        name = f"Unnamed {uuid4()}"
-        proj = client.projects.create(name=name)
-        fill = client.ranges.create(
-            name=f"Fill {uuid4()}",
-            time_range=sy.TimeStamp.now().span_range(sy.TimeSpan.SECOND),
-        )
-        path = tmp_path / "controls.json"
-        tab = {
-            "key": str(uuid4()),
-            "variant": "resource",
-            "resource": {"type": "range", "key": str(fill.key)},
-        }
-        path.write_text(
-            json.dumps(
-                {
-                    "version": 1,
-                    "type": "panel",
-                    "name": "Controls",
-                    "root": {"variant": "leaf", "tabs": [tab]},
-                }
-            )
-        )
-        view = client.imex.import_(path, parent=project.resource_id(proj.key))
-        assert client.projects.export(proj.key, tmp_path / "bundle.zip") == [
-            sy.imex.UnnamedLink(
-                path=f"projects/{name.lower()}/panels/controls.json",
-                record=view,
-                field="root.tabs.0.resource",
-                target=sy.resource.ID(type="range", key=str(fill.key)),
-                name=fill.name,
-            )
-        ]
-
     def test_import_names_from_file(self, client: sy.Synnax, tmp_path: Path) -> None:
         """Should name the project after the file when an export of an older Core has
         no name."""

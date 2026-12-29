@@ -47,3 +47,21 @@ def test_slow_core(core: HTTPCore, tmp_path: Path) -> None:
         "/project/export",
         "/project/import",
     ]
+
+
+@pytest.mark.project
+def test_export_unnamed(core: HTTPCore, tmp_path: Path) -> None:
+    """Should return each link that the files leave out."""
+    link = {
+        "path": "projects/stand 3/panels/operations.json",
+        "record": {"type": "panel", "key": "66f4d68c-c0f9-4f16-8e27-bc74fe070499"},
+        "field": "root.tabs.0.resource",
+        "target": {"type": "range", "key": "afdcb47f-6c66-4d9d-9cac-a66eb3cd7d04"},
+    }
+    unnamed = [{**link, "name": "Fill 1"}, link]
+    core.replies.append((200, json.dumps({"files": {}, "unnamed": unnamed})))
+    projects = sy.project.Client(client=core.http, files=core.http)
+    expected = [sy.imex.UnnamedLink.model_validate(u) for u in unnamed]
+    got = projects.export(sy.project.Key(PROJECT), tmp_path / "bundle.zip")
+    assert got == expected
+    assert [u.name for u in got] == ["Fill 1", None]

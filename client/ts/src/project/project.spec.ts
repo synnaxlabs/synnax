@@ -243,7 +243,7 @@ describe("Project", () => {
       const { unnamed } = await client.projects.export(proj.key, { encoding: "JSON" });
       expect(unnamed).toEqual([
         {
-          path: `projects/${proj.name}/panels/controls.json`,
+          path: `projects/${proj.name.toLowerCase()}/panels/controls.json`,
           record: panel.resourceID(view.key),
           field: "root.tabs.0.resource",
           target: ranger.resourceID(range.key),
