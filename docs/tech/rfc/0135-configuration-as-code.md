@@ -593,13 +593,14 @@ Milestone 2 adds a Git repository to the Core.
   A pull never goes back: when the branch holds the unit's stored commit after the
   commit of the pull, the person must plan again.
 - **Rights on single projects**: Git does not say whose files a folder holds. So a
-  person can pull or restore a folder that a project they can retrieve last applied
-  from, and any other folder of a project only when they can retrieve every project. An
-  apply is a denial when a project that the person cannot retrieve last applied from the
-  folder, and no project they can retrieve did. One gap stays: a person can apply their
-  own project from a folder that no project has now, and then read what the folder held
-  in old commits. Those files hold no secret value, and the stored commit names the
-  person.
+  person can pull or restore a folder that a project they can retrieve last applied from
+  or pushed to. Any other folder of a project, also one in another tree of the
+  repository, needs the retrieve of every project. An apply is a denial when a project
+  that the person cannot retrieve last applied from the folder or pushed to it, and no
+  project they can retrieve did. One gap stays: a person can apply their own project
+  from a folder that no project has now, or push it there, and then read what Git holds
+  of the folder, old commits included. Those files hold no secret value, and the stored
+  commit names the person who applied or pushed.
 - **Commit and push**: The commit dialog lists changed records by project, each with a
   check box. When the Core already knows that Git has another change of a checked file,
   the commit fails with "pull first" and stores nothing. The records stay as they are,

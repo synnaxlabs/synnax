@@ -68,8 +68,9 @@ type Restorable struct {
 // has no tree or no folder of the project. It returns a validation error for no commit
 // and for a folder that is not the one of a unit. It returns an error wrapping
 // access.ErrDenied when no project that readable allows last applied from the folder of
-// the project. Only a caller who can retrieve every project, for whom readable allows
-// the zero key, can restore such a folder.
+// the project, as for each folder outside the tree that the Core follows. Only a caller
+// who can retrieve every project, for whom readable allows the zero key, can restore
+// such a folder.
 func (s *Service) ReadRestore(
 	ctx context.Context,
 	r Restore,
@@ -205,7 +206,14 @@ func (s *Service) findRestore(
 				out.Last = &c
 			}
 		}
-		return last.checkRead(out.Path, readable)
+		folder := out.Path
+		if folder != "" && r.Folder != nil &&
+			*r.Folder != path.Join(out.followed.Remote.Folder, folder) {
+			// A stored commit names a folder of the tree that the Core follows, and
+			// this one is in another tree.
+			last, folder = lastCommits{}, *r.Folder
+		}
+		return last.checkRead(folder, readable)
 	})
 }
 

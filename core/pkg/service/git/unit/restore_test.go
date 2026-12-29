@@ -171,25 +171,47 @@ var _ = Describe("ReadRestore", func() {
 				"Stand", false, unit.Restore{}, true),
 		)
 
-		It("Should fail for the old folder of a hidden project", func(
+		DescribeTable("Should fail for the old folder of a hidden project",
+			func(ctx SpecContext, picks bool) {
+				hidden, own := create(ctx, "Rig"), create(ctx, "Stand")
+				e.follow(ctx, "")
+				old := e.push(ctx, "main", "", files{
+					format: "{}", rig + "/project.json": header("Pump"),
+				})
+				moved := e.push(ctx, "main", old, files{
+					format: "{}", "projects/valve/project.json": header("Rig"),
+				})
+				e.apply(ctx, hidden, moved, "projects/valve")
+				r := unit.Restore{Folder: new(rig), Commit: old}
+				if picks {
+					r.Project = own
+				}
+				Expect(svc.ReadRestore(ctx, r, only(*own))).Error().
+					To(MatchError(access.ErrDenied))
+			},
+			Entry("for a new project", false),
+			Entry("for another project", true),
+		)
+
+		It("Should fail for the same folder in another tree of the repository", func(
 			ctx SpecContext,
 		) {
-			hidden, own := create(ctx, "Rig"), create(ctx, "Stand")
-			e.follow(ctx, "")
-			old := e.push(ctx, "main", "", files{
-				format: "{}", rig + "/project.json": header("Pump"),
-			})
-			moved := e.push(ctx, "main", old, files{
-				format: "{}", "projects/valve/project.json": header("Rig"),
-			})
-			e.apply(ctx, hidden, moved, "projects/valve")
-			for _, p := range []*project.Key{nil, own} {
-				Expect(svc.ReadRestore(
-					ctx,
-					unit.Restore{Project: p, Folder: new(rig), Commit: old},
-					only(*own),
-				)).Error().To(MatchError(access.ErrDenied))
+			own := create(ctx, "Rig")
+			e.follow(ctx, "stands/a")
+			head := e.push(ctx, "main", "", lo.Assign(
+				rigTree("stands/a/"), rigTree("stands/b/"),
+			))
+			e.apply(ctx, own, head, rig)
+			restore := func(folder string) (unit.Restorable, error) {
+				return svc.ReadRestore(ctx, unit.Restore{
+					Project: own, Folder: &folder, Commit: head,
+				}, only(*own))
 			}
+			Expect(restore("stands/a/" + rig)).To(HaveField("Path", rig))
+			Expect(restore("stands/b/" + rig)).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring("stands/b/"+rig)),
+			))
 		})
 
 		It("Should be the one that also applied from it as a hidden one did", func(
