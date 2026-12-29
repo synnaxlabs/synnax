@@ -11,10 +11,14 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
+	"sync"
 
+	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/vfs"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -33,21 +37,16 @@ const (
 	rebuildDir = restoreMarkerFile + ".unpacked"
 	// lostFoundDir is the directory that Linux makes at the top of a disk.
 	lostFoundDir = "lost+found"
-	// rebuiltFile is the file in the data directory that a Rebuild leaves for
-	// setRebuilt.
-	rebuiltFile = "REBUILT"
 	// rebuildMark is what restoreMarkerFile holds for a Rebuild. No backup has this
 	// name. An empty file does not mark a Rebuild: a Core before 0.63.0 did not sync
 	// the file, so a power loss during its Restore can leave it empty.
 	rebuildMark = "rebuild"
 )
 
-// rebuiltKey is the key that the first start after a Rebuild sets in the key-value
-// store and that TakeRebuilt deletes. rebuiltFile alone is not enough, because an undo
-// can put back the store from before the first start, with the auto start of each task
-// on. That is the undo of a first start that failed, and also `synnax update undo` long
-// after one that worked, when the file is gone. The key is in the store before the
-// backup of the update, so each undo brings it back.
+// rebuiltKey is the key that a Rebuild sets in the key-value store and that TakeRebuilt
+// deletes. It is in the store before the backup of an update, so an undo that puts back
+// the store from before the first start, with the auto start of each task on, brings
+// the key back too.
 var rebuiltKey = []byte("core.rebuilt")
 
 // errRebuilding refuses data that a Rebuild did not finish. No Core opened it.
@@ -72,8 +71,14 @@ type RebuildConfig struct {
 	//
 	// [REQUIRED]
 	CheckStore func(ctx context.Context, store kv.DB) error
+	// ChangeStore changes the metadata store of the backup, after CheckStore and before
+	// Rebuild changes the data. A Rebuild that starts over calls it on a new copy of
+	// the backup, so the data holds its changes once.
+	//
+	// [REQUIRED]
+	ChangeStore func(ctx context.Context, store kv.DB) error
 	// WriteKeyFile writes the file KeyFilename to the data directory. Rebuild calls it
-	// after CheckStore, while no Core can open the data.
+	// after ChangeStore, while no Core can open the data.
 	//
 	// [REQUIRED]
 	WriteKeyFile func() error
@@ -92,6 +97,7 @@ func (c RebuildConfig) Override(other RebuildConfig) RebuildConfig {
 	c.Backup = override.Nil(c.Backup, other.Backup)
 	c.Confirm = override.Nil(c.Confirm, other.Confirm)
 	c.CheckStore = override.Nil(c.CheckStore, other.CheckStore)
+	c.ChangeStore = override.Nil(c.ChangeStore, other.ChangeStore)
 	c.WriteKeyFile = override.Nil(c.WriteKeyFile, other.WriteKeyFile)
 	c.KeyFilename = override.String(c.KeyFilename, other.KeyFilename)
 	return c
@@ -103,6 +109,7 @@ func (c RebuildConfig) Validate() error {
 	v.NotNil("backup", c.Backup)
 	v.NotNil("confirm", c.Confirm)
 	v.NotNil("check_store", c.CheckStore)
+	v.NotNil("change_store", c.ChangeStore)
 	v.NotNil("write_key_file", c.WriteKeyFile)
 	v.NotEmptyString("key_filename", c.KeyFilename)
 	return v.Error()
@@ -313,13 +320,13 @@ func (b *Backups) rebuild(
 	if err = b.checkRebuildStore(ctx, cfg); err != nil {
 		return err
 	}
+	if err = b.changeRebuildStore(ctx, cfg); err != nil {
+		return err
+	}
 	if err = ctx.Err(); err != nil {
 		return err
 	}
 	if err = xfs.WriteFile(b.fs, restoreMarkerFile, []byte(rebuildMark)); err != nil {
-		return err
-	}
-	if err = xfs.WriteFile(b.fs, rebuiltFile, nil); err != nil {
 		return err
 	}
 	if err = cfg.WriteKeyFile(); err != nil {
@@ -345,25 +352,48 @@ func (b *Backups) checkRebuildStore(ctx context.Context, cfg RebuildConfig) erro
 	return errors.Combine(cfg.CheckStore(ctx, store), store.Close())
 }
 
-// setRebuilt sets rebuiltKey in the metadata store when a Rebuild left rebuiltFile,
-// then removes the file. A start that stops between the two does both again. Call it
-// before the backup of an update, so that the undo brings the key back.
-func (b *Backups) setRebuilt(ctx context.Context) error {
-	exists, err := b.fs.Exists(rebuiltFile)
-	if err != nil || !exists {
-		return err
-	}
-	dir := b.cfg.KVFS.PathJoin(b.cfg.Dirname, kvDir)
-	if err = changeStore(b.cfg.KVFS, dir, b.cfg.Child("kv"), func(store kv.DB) error {
-		return store.Set(ctx, rebuiltKey, []byte{})
-	}); err != nil {
-		return err
-	}
-	if err = xfs.Remove(b.fs, rebuiltFile); err != nil {
-		return err
-	}
-	// The file must not come back after TakeRebuilt deleted the key.
-	return b.fs.SyncDir("")
+// changeRebuildStore calls ChangeStore of cfg on the unpacked metadata store, and sets
+// rebuiltKey in it.
+func (b *Backups) changeRebuildStore(ctx context.Context, cfg RebuildConfig) error {
+	dir := b.cfg.KVFS.PathJoin(b.cfg.Dirname, rebuildDir, kvDir)
+	logger := &copyLogger{Instrumentation: b.cfg.Child("kv")}
+	err := changeStore(
+		unlockedFS{FS: b.cfg.KVFS},
+		dir,
+		logger,
+		func(store kv.DB) error {
+			if err := cfg.ChangeStore(ctx, store); err != nil {
+				return err
+			}
+			return store.Set(ctx, rebuiltKey, []byte{})
+		},
+	)
+	return errors.Join(err, logger.fatal)
+}
+
+// copyLogger is the logger of a store that Rebuild throws away when a change of it
+// fails. Pebble calls Fatalf when the disk fails, and the logger of a live store then
+// ends the process. copyLogger keeps the error instead, so that Rebuild returns it.
+type copyLogger struct {
+	alamos.Instrumentation
+	once sync.Once
+	// fatal is the first fatal error. Read it after the store closed.
+	fatal error
+}
+
+var _ pebble.Logger = (*copyLogger)(nil)
+
+// Infof implements pebble.Logger.
+func (l *copyLogger) Infof(format string, args ...any) { l.L.Infof(format, args...) }
+
+// Errorf implements pebble.Logger.
+func (l *copyLogger) Errorf(format string, args ...any) {
+	l.L.Error(fmt.Sprintf(format, args...))
+}
+
+// Fatalf implements pebble.Logger.
+func (l *copyLogger) Fatalf(format string, args ...any) {
+	l.once.Do(func() { l.fatal = errors.Newf(format, args...) })
 }
 
 // TakeRebuilt reports whether a Rebuild made the metadata store of tx, and deletes what

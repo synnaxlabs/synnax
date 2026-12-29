@@ -23,6 +23,9 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/confirm"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/cluster"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/version"
@@ -161,6 +164,7 @@ func (r restore) run(ctx context.Context) error {
 			return agreed
 		},
 		CheckStore:   r.checkKey,
+		ChangeStore:  skipLostKeys,
 		WriteKeyFile: func() error { return secret.WriteEncryptionKey(keyPath, r.key) },
 		KeyFilename:  start.SecretsKeyFilename,
 	}, storage.LayerConfig{Dirname: r.dir, Version: version.Get()})
@@ -190,6 +194,20 @@ func (r restore) run(ctx context.Context) error {
 		r.keyFile,
 	)
 	return err
+}
+
+// skipLostKeys makes the restored Core give no key that the lost Core could give after
+// it made the backup in store.
+func skipLostKeys(ctx context.Context, store kv.DB) error {
+	// The identity is in each backup of a Core that started, so this only reads it.
+	id, err := cluster.OpenIdentity(ctx, store, "")
+	if err != nil {
+		return err
+	}
+	if err = channel.SkipLostKeys(ctx, store, id.HostKey); err != nil {
+		return err
+	}
+	return rack.SkipLostKeys(ctx, store, id.HostKey)
 }
 
 // checkKey returns an error when the key does not open the secrets of store.

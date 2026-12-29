@@ -587,9 +587,6 @@ func checkData(
 	if err = backups.checkUpdate(cfg.Version); err != nil {
 		return nil, nil, err
 	}
-	if err = backups.setRebuilt(ctx); err != nil {
-		return nil, nil, err
-	}
 	update, err := backups.checkVersion(cfg)
 	if update != nil {
 		update.watch(ctx)

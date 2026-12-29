@@ -136,10 +136,9 @@ func openReadOnly(
 func changeStore(
 	fs vfs.FS,
 	dir string,
-	ins alamos.Instrumentation,
+	logger pebble.Logger,
 	change func(store kv.DB) error,
 ) error {
-	logger := pebblekv.NewLogger(ins)
 	db, err := pebble.Open(dir, &pebble.Options{
 		FS:               fs,
 		Logger:           logger,
