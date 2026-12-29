@@ -399,21 +399,19 @@ export class Client<
 
   /**
    * Asks the Core to give the resource under key the hardware of the one under
-   * replacement and to delete the replacement, then caches the result.
+   * replacement and to delete the replacement, then caches the result. The replacement
+   * stays in the cache until the Core answers, since a replace can wait for tasks to
+   * stop.
    */
   protected async replaceRequest(key: Key, replacement: Key): Promise<void> {
     const { keyZ, path } = this.spec;
-    await query.optimisticDelete({
-      table: this.store,
-      keys: replacement,
-      commit: async () =>
-        await this.cfg.unary.send(
-          `${path}/replace`,
-          { key, replacement },
-          z.object({ key: keyZ, replacement: keyZ }),
-          z.object({}),
-        ),
-    });
+    await this.cfg.unary.send(
+      `${path}/replace`,
+      { key, replacement },
+      z.object({ key: keyZ, replacement: keyZ }),
+      z.object({}),
+    );
+    this.store.delete([replacement]);
     await this.fetchThrough({ ...query.keysRequest([key]), includeStatus: true });
   }
 

@@ -352,6 +352,35 @@ describe("LabJack device", async () => {
         .toBe(next.serial);
     });
 
+    it("should list the replacement until the Core answers", async () => {
+      const [old, next] = [await create(), await create()];
+      const sending = Promise.withResolvers<void>();
+      const answer = Promise.withResolvers<void>();
+      const delayed = createTestClient({
+        middleware: [
+          async (ctx, send) => {
+            if (ctx.target.endsWith("/labjack/device/replace")) {
+              sending.resolve();
+              await answer.promise;
+            }
+            return await send(ctx);
+          },
+        ],
+      });
+      await delayed.connect();
+      const list = delayed.labjack.devices.watch({ rack: rack.key });
+      onTestFinished(list.onChange(() => {}));
+      await list.retrieve();
+      const keys = () => list.getCached()?.records.map(({ key }) => key);
+      const replaced = delayed.labjack.devices.replace(old.key, next.key);
+      await sending.promise;
+      expect(keys()).toContain(next.key);
+      answer.resolve();
+      await replaced;
+      expect(keys()).not.toContain(next.key);
+      expect(keys()).toContain(old.key);
+    });
+
     it("should keep both devices when the models differ", async () => {
       const old = await create();
       const t4 = await client.labjack.devices.create({ ...createNew(), model: "t4" });
