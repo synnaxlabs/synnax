@@ -475,7 +475,9 @@ func (w *Writer) listen(
 func (w *Writer) Answer(res Response) {
 	if res.Command == framer.WriterCommandEndDomain {
 		w.answerEnd(res)
-	} else if res.Command == framer.WriterCommandCommit {
+		return
+	}
+	if res.Command == framer.WriterCommandCommit {
 		w.answerCommit(res)
 	}
 }
