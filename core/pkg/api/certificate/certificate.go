@@ -92,8 +92,7 @@ type Input struct {
 	// Name is the name of the certificate.
 	Name string `json:"name"`
 	// Handle is the handle of the certificate. An empty handle asks the Core to make
-	// one from
-	// the name.
+	// one from the name.
 	Handle handle.Handle `json:"handle"`
 	// Pem is the leaf-first chain of a stored certificate.
 	Pem string `json:"pem"`

@@ -142,8 +142,7 @@ type Input struct {
 	// Name is the name of the secret.
 	Name string `json:"name"`
 	// Handle is the handle of the secret. An empty handle asks the Core to make one
-	// from
-	// the name.
+	// from the name.
 	Handle handle.Handle `json:"handle"`
 	// Value is the plain text value of a stored secret.
 	Value string `json:"value"`

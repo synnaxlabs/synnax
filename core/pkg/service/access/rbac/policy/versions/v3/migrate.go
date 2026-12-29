@@ -14,6 +14,5 @@ package v3
 import "github.com/synnaxlabs/gorp/migrate"
 
 // Migration lifts stored policies from v2 to v3, with no handle. The Core fills the
-// handles
-// once every record has its last name.
+// handles once every record has its last name.
 var Migration = migrate.NewEntry("v63_add_handle", autoMigratePolicy)

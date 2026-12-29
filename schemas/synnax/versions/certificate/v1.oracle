@@ -24,6 +24,7 @@ Base struct extends v0.Base {
             Core.
         """
     }
+    name
     uses   resource.ID[]? {
         @doc value  """
             are the resources that use the certificate and that the caller can read,

@@ -14,6 +14,5 @@ package v1
 import "github.com/synnaxlabs/gorp/migrate"
 
 // Migration lifts stored roles from v0 to v1, with no handle. The Core fills the
-// handles
-// once every record has its last name.
+// handles once every record has its last name.
 var Migration = migrate.NewEntry("v63_add_handle", autoMigrateRole)

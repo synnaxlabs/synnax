@@ -89,9 +89,8 @@ func placeOf(
 	return place, nil
 }
 
-// checkSiblingMarks returns an error when a field of fields, the fields of typ, has an
-//
-//	@index	sibling mark that it cannot take, or a mark that needs one.
+// checkSiblingMarks returns an error when a field of fields, the fields of typ, has a
+// sibling mark that it cannot take, or an exempt or space mark with no sibling mark.
 func checkSiblingMarks(typ resolution.Type, fields []resolution.Field) error {
 	for _, f := range fields {
 		if !plugindomain.HasExprFromField(f, "index", "sibling") {

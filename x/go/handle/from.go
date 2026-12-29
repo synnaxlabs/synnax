@@ -56,7 +56,7 @@ func From(name string, fallback Handle) Handle {
 	var b strings.Builder
 	b.Grow(len(name))
 	gap := false
-	for _, r := range norm.NFKD.String(cases.Fold().String(name)) {
+	for _, r := range cases.Fold().String(norm.NFKD.String(name)) {
 		if unicode.Is(unicode.Mn, r) {
 			continue
 		}
