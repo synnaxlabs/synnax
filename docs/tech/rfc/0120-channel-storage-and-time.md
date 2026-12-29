@@ -701,7 +701,8 @@ alignment and inputs of two clocks by sample time:
   late input can change an output for 1.5 s in each of up to three levels of
   calculations. Specs of Phase 21 hold this.
 - **Inputs with no clock**: A live-only input pairs by arrival with hold. Such a
-  calculation has no historical values, and its live blocks are not replaced.
+  calculation has no historical values, and its live blocks are not replaced. A constant
+  also has no clock. A history read holds its value at each stamp of the other inputs.
 - **Live with no named primary**: Live gives the outputs that the rule gives when it
   decides each stamp once, in the order of the stamps, on the samples that have arrived.
   It decides a stamp once no input that is already fast on those samples, and that has

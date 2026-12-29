@@ -182,6 +182,37 @@ var _ = Describe("Writer", func() {
 			},
 		)
 	})
+	Describe("ClearHashes", func() {
+		clearHashes := func(ctx SpecContext) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).ClearHashes(ctx)
+			})).To(Succeed())
+		}
+		It("Should clear the hash and keep the record", func(ctx SpecContext) {
+			before := retrieve(ctx, alice)
+			clearHashes(ctx)
+			after := retrieve(ctx, alice)
+			Expect(after.Hash).To(BeEmpty())
+			Expect(after.Key).To(Equal(before.Key))
+			Expect(after.Subject).To(Equal(alice))
+			Expect(after.Username).To(Equal(name))
+			Expect(after.Created).To(BeNumerically(">", before.Created))
+		})
+		It("Should stop the old password from logging in", func(ctx SpecContext) {
+			clearHashes(ctx)
+			Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should log in once the password is set again", func(ctx SpecContext) {
+			clearHashes(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Set(ctx, alice, name, hash(svc, "q"))
+			})).To(Succeed())
+			Expect(svc.Authenticate(ctx, proof(name, "q"))).Error().
+				ToNot(HaveOccurred())
+		})
+	})
 	Describe("Apply", func() {
 		It("Should change the username and keep the hash", func(ctx SpecContext) {
 			before := retrieve(ctx, alice)

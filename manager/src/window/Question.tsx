@@ -23,6 +23,7 @@ const ICONS: Record<Core.Question, ReactElement> = {
   update_file: <Icon.Download />,
   resume_update: <Icon.Download />,
   go_back: <Icon.Undo />,
+  move: <Icon.Folder />,
   uninstall: <Icon.Delete />,
 };
 
@@ -115,6 +116,16 @@ const Answers = ({ question, interrupts, close }: AnswersProps): ReactElement =>
       return (
         <Change.Button {...props} change={{ type: "go_back" }} status="error">
           Go back
+        </Change.Button>
+      );
+    case "move":
+      return (
+        <Change.Button
+          {...props}
+          change={{ type: "move" }}
+          status={interrupts ? "error" : undefined}
+        >
+          Move
         </Change.Button>
       );
     case "uninstall":

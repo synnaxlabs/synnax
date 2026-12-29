@@ -932,6 +932,11 @@ var _ = Describe("Service", func() {
 					input, "channel", "AIN0 needs float32",
 				),
 				Entry(
+					"virtual string",
+					channel.Channel{DataType: telem.StringT, Virtual: true},
+					input, "channel", "AIN0 needs float32",
+				),
+				Entry(
 					"JSON", channel.Channel{DataType: telem.JSONT},
 					input, "channel", "AIN0 needs float32",
 				),

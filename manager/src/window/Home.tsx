@@ -27,6 +27,7 @@ import { Data } from "@/window/Data";
 import { ErrorText } from "@/window/ErrorText";
 import { Hero } from "@/window/Hero";
 import { More } from "@/window/More";
+import { Moved, Moving } from "@/window/Move";
 import { Notice } from "@/window/Notice";
 import { Recordings } from "@/window/Recordings";
 import { Setup } from "@/window/Setup";
@@ -76,11 +77,15 @@ const Actions = ({ onAsk, onSettings }: HomeProps): ReactElement | null => {
     case "starting":
     case "stopping":
     case "updating":
+    case "moving":
       return null;
     case "running":
       return (
         <>
-          <Button.Button disabled={waiting} onClick={() => onAsk("restart")}>
+          <Button.Button
+            disabled={waiting || !Core.canAsk("restart", core)}
+            onClick={() => onAsk("restart")}
+          >
             <Icon.Refresh />
             Restart
           </Button.Button>
@@ -202,7 +207,8 @@ const Facts = (): ReactElement | null => {
 
 /** Offers the rules that Windows Firewall lacks. Empty when it has them. */
 const Firewall = (): ReactElement | null => {
-  const { condition, state, firewallOpen } = Native.useCore();
+  const core = Native.useCore();
+  const { condition, state, firewallOpen } = core;
   const networks = state?.settings?.listener?.networks ?? "none";
   if (condition !== "running" || firewallOpen !== false || networks === "none")
     return null;
@@ -213,7 +219,11 @@ const Firewall = (): ReactElement | null => {
       title="Windows Firewall may block others"
       detail="It has no rule for the Core."
     >
-      <Change.Button size="small" change={{ type: "set", networks }}>
+      <Change.Button
+        size="small"
+        change={{ type: "set", networks }}
+        disabled={Core.isMoving(core)}
+      >
         Add rule
       </Change.Button>
     </Notice>
@@ -261,7 +271,7 @@ const Foot = ({ onAsk, onSettings }: HomeProps): ReactElement => (
 /** The state of the Core, what to do now, and the facts behind it. */
 export const Home = ({ onAsk, onSettings }: HomeProps): ReactElement => {
   const core = Native.useCore();
-  const { condition, state, request, update } = core;
+  const { condition, state, request, update, move } = core;
   const { error } = Core.describe(core);
   const setupLeft = Core.isSetupLeft(core);
   const diskFull = Core.isDiskFull(core);
@@ -290,6 +300,7 @@ export const Home = ({ onAsk, onSettings }: HomeProps): ReactElement => {
         )}
       </Hero>
       <Cards>
+        <Moved />
         <UpdateOffer onAsk={onAsk} />
         <UpdateFailure />
         {condition === "updating" && update != null && (
@@ -305,7 +316,11 @@ export const Home = ({ onAsk, onSettings }: HomeProps): ReactElement => {
         <Facts />
         <CertificateWarning />
         <Firewall />
-        {condition !== "updating" && error == null && <Data />}
+        {move != null && Core.isMoving(core) ? (
+          <Moving move={move} />
+        ) : (
+          condition !== "updating" && error == null && <Data />
+        )}
         <Notes />
       </Cards>
       <Foot onAsk={onAsk} onSettings={onSettings} />

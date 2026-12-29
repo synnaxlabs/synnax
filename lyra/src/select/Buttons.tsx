@@ -35,6 +35,8 @@ export interface ButtonsProps<K extends record.Key = record.Key>
       | "selectedFirst"
       | "pinned"
       | "cursor"
+      | "searchText"
+      | "searchVariant"
       | "onReselect"
       | "replaceOnSingle"
     > {
