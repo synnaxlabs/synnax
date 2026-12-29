@@ -1,0 +1,175 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package config_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Filler", Ordered, func() {
+	const gone channel.Key = 999999
+	var (
+		filler                 config.Filler
+		first, second, digital channel.Key
+		accepts                = config.AnalogTypes()
+		used                   set.Set[channel.Key]
+	)
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		node := testutil.NewNode(ctx)
+		env := racktestutil.OpenServicesOn(ctx, node.DB, node.Identity.HostKey)
+		channels := channeltestutil.OpenService(ctx, node, env.Status, env.Group)
+		create := func(dt telem.DataType) channel.Key {
+			GinkgoHelper()
+			ch := channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: dt,
+				Virtual:  true,
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			return ch.Key()
+		}
+		first, second = create(telem.Float32T), create(telem.Float32T)
+		digital = create(telem.Uint8T)
+		filler = MustSucceed(config.NewFiller(
+			ctx, node.DB, channels, set.New(0, first, second, digital, gone),
+		))
+	})
+	BeforeEach(func() { used = make(set.Set[channel.Key]) })
+
+	Describe("Take", func() {
+		It("Should give an entry the channel, and mark it as used", func() {
+			var held channel.Key
+			Expect(filler.Take(&held, first, accepts, false, used)).To(BeTrue())
+			Expect(held).To(Equal(first))
+			Expect(used).To(Equal(set.New(first)))
+		})
+
+		It("Should keep the channel that an entry holds", func() {
+			held := second
+			Expect(filler.Take(&held, first, accepts, false, used)).To(BeFalse())
+			Expect(held).To(Equal(second))
+			Expect(used).To(BeEmpty())
+		})
+
+		It("Should give a used channel only to a disabled entry", func() {
+			used.Add(first)
+			var held channel.Key
+			Expect(filler.Take(&held, first, accepts, false, used)).To(BeFalse())
+			Expect(held).To(BeZero())
+			Expect(filler.Take(&held, first, accepts, true, used)).To(BeTrue())
+			Expect(held).To(Equal(first))
+		})
+
+		It("Should not mark the channel of a disabled entry as used", func() {
+			var held channel.Key
+			Expect(filler.Take(&held, first, accepts, true, used)).To(BeTrue())
+			Expect(used).To(BeEmpty())
+		})
+
+		It("Should give no channel that does not exist or fit", func() {
+			var held channel.Key
+			for _, key := range []channel.Key{0, gone, digital} {
+				Expect(filler.Take(&held, key, accepts, false, used)).To(BeFalse())
+			}
+			Expect(held).To(BeZero())
+			Expect(used).To(BeEmpty())
+			Expect(filler.Take(&held, digital, config.DigitalTypes(), false, used)).
+				To(BeTrue())
+		})
+	})
+
+	Describe("TakeOutput", func() {
+		It("Should give an output its command and its state", func() {
+			var command, state channel.Key
+			Expect(filler.TakeOutput(
+				&command, &state, first, second, accepts, false, used,
+			)).To(BeTrue())
+			Expect(
+				[]channel.Key{command, state},
+			).To(Equal([]channel.Key{first, second}))
+		})
+
+		It("Should give a command whose state does not exist", func() {
+			var command, state channel.Key
+			Expect(filler.TakeOutput(
+				&command, &state, first, gone, accepts, false, used,
+			)).To(BeTrue())
+			Expect([]channel.Key{command, state}).To(Equal([]channel.Key{first, 0}))
+		})
+
+		It("Should give no state to an output that holds another command", func() {
+			command, state := digital, channel.Key(0)
+			Expect(filler.TakeOutput(
+				&command, &state, first, second, accepts, false, used,
+			)).To(BeFalse())
+			Expect([]channel.Key{command, state}).To(Equal([]channel.Key{digital, 0}))
+		})
+	})
+})
+
+var _ = Describe("FieldsOf", func() {
+	type variant struct{ Name string }
+
+	It("Should return a copy whose fields can be set", func() {
+		old := variant{Name: "a"}
+		v := config.FieldsOf(old)
+		*config.FieldOf[string](v, "Name") = "b"
+		Expect(v.Interface()).To(Equal(variant{Name: "b"}))
+		Expect(old.Name).To(Equal("a"))
+	})
+
+	It("Should panic when the field has another type", func() {
+		Expect(func() { config.FieldOf[int](config.FieldsOf(variant{}), "Name") }).
+			To(PanicWith(ContainSubstring("Name of config_test.variant has another type")))
+	})
+})
+
+var _ = Describe("Slot", func() {
+	It("Should give the raw slot the paths beside its channel", func() {
+		s := config.Slot{
+			Name:     "pressure",
+			Path:     []string{"channels", "a", "channel"},
+			Position: []string{"channels", "0", "channel"},
+			Channel:  1,
+			Disabled: true,
+			Entry:    "port 3",
+		}
+		Expect(s.Raw(2)).To(Equal(config.Slot{
+			Path:      []string{"channels", "a", "raw", "channel"},
+			Position:  []string{"channels", "0", "raw", "channel"},
+			Channel:   2,
+			Disabled:  true,
+			Entry:     "the raw reading of port 3",
+			Exclusive: true,
+			RawOf:     true,
+		}))
+		Expect(s.Path).To(Equal([]string{"channels", "a", "channel"}))
+	})
+
+	It("Should accept uint8 only for a digital entry or a uint8 value", func() {
+		Expect(config.AnalogTypes()).ToNot(ContainElement(telem.Uint8T))
+		Expect(config.DigitalTypes()).To(ContainElement(telem.Uint8T))
+		Expect(config.NumberTypes(telem.Uint8T)).To(Equal(config.DigitalTypes()))
+		Expect(config.NumberTypes(telem.Int16T)).To(Equal(config.AnalogTypes()))
+	})
+})

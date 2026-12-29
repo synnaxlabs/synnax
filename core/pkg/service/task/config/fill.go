@@ -1,0 +1,111 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package config
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"slices"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// Filler gives the entries of stored configs the channels that the port map of their
+// device held.
+type Filler struct {
+	// types holds the data type of each channel in the maps that exists.
+	types map[channel.Key]telem.DataType
+}
+
+// NewFiller returns a Filler for the channels with keys. It ignores the zero key and
+// each channel that does not exist.
+func NewFiller(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	channels *channel.Service,
+	keys set.Set[channel.Key],
+) (Filler, error) {
+	f := Filler{types: make(map[channel.Key]telem.DataType, len(keys))}
+	keys.Remove(0)
+	if len(keys) == 0 {
+		return f, nil
+	}
+	var found []channel.Channel
+	if err := channels.NewRetrieve().
+		Where(channel.MatchKeys(keys.Slice()...)).
+		SkipMissingKeys().
+		Entries(&found).
+		Exec(ctx, snap); err != nil {
+		return Filler{}, err
+	}
+	for _, ch := range found {
+		f.types[ch.Key()] = ch.DataType
+	}
+	return f, nil
+}
+
+// Take sets held to key when held is zero, key exists with one of the data types of
+// accepts, and used does not hold it. An enabled entry adds its channel to used. It
+// reports whether it set held.
+func (f Filler) Take(
+	held *channel.Key,
+	key channel.Key,
+	accepts []telem.DataType,
+	disabled bool,
+	used set.Set[channel.Key],
+) bool {
+	if *held != 0 || !slices.Contains(accepts, f.types[key]) ||
+		!disabled && used.Contains(key) {
+		return false
+	}
+	*held = key
+	if !disabled {
+		used.Add(key)
+	}
+	return true
+}
+
+// TakeOutput gives an output that holds no command channel the command and the state of
+// the map, by the rules of Take. It takes state only together with command, since a
+// state of the map belongs to the command of the map. It reports whether it set
+// command.
+func (f Filler) TakeOutput(
+	heldCommand, heldState *channel.Key,
+	command, state channel.Key,
+	accepts []telem.DataType,
+	disabled bool,
+	used set.Set[channel.Key],
+) bool {
+	if !f.Take(heldCommand, command, accepts, disabled, used) {
+		return false
+	}
+	f.Take(heldState, state, accepts, disabled, used)
+	return true
+}
+
+// FieldsOf returns a copy of the struct in variant whose fields can be set.
+func FieldsOf(variant any) reflect.Value {
+	v := reflect.New(reflect.TypeOf(variant)).Elem()
+	v.Set(reflect.ValueOf(variant))
+	return v
+}
+
+// FieldOf returns the address of the field of v with the given name.
+func FieldOf[F any](v reflect.Value, name string) *F {
+	field, ok := reflect.TypeAssert[*F](v.FieldByName(name).Addr())
+	if !ok {
+		panic(fmt.Sprintf("%s of %s has another type", name, v.Type()))
+	}
+	return field
+}
