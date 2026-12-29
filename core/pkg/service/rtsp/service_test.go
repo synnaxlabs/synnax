@@ -299,6 +299,41 @@ var _ = Describe("Service", func() {
 				c.Path = ""
 			}, "path: enter the path of a stream"),
 		)
+
+		DescribeTable("Should refuse a channel that cannot hold the video",
+			func(
+				ctx SpecContext,
+				create func(SpecContext, telem.DataType) channel.Channel,
+				dt telem.DataType,
+				message string,
+			) {
+				c := createCamera(ctx, createRack(ctx), 554)
+				t := createRead(ctx, c.Rack, rtsp.ReadConfig{
+					Device: &c.Key, Path: livePath, Channel: create(ctx, dt).Key(),
+				})
+				Expect(svc.RTSP.Read.Slots(ctx, db, t.Key)).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+					))
+			},
+			Entry("with another data type", createStored, telem.Float32T,
+				"holds float32, but a camera needs a video channel"),
+			Entry("that is virtual", createVirtual, telem.VideoT,
+				"is virtual, but a camera needs a channel that stores its samples"),
+		)
+
+		It("Should return the slot of a channel that is gone", func(ctx SpecContext) {
+			ch := createStored(ctx, telem.VideoT)
+			c := createCamera(ctx, createRack(ctx), 554)
+			t := createRead(ctx, c.Rack, rtsp.ReadConfig{
+				Device: &c.Key, Path: livePath, Channel: ch.Key(),
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
+			})).To(Succeed())
+			Expect(svc.RTSP.Read.Slots(ctx, db, t.Key)).To(HaveLen(1))
+		})
 	})
 
 	DescribeTable("Should refuse the path of a read config",

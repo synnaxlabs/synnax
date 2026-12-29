@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -57,6 +58,12 @@ func (s *Service) readSlots(
 		return nil, validate.PathedError(
 			errors.Wrap(validate.ErrValidation, "enter the path of a stream"), "path",
 		)
+	}
+	// A deploy changes the type of a channel that the slot does not accept. A camera
+	// only reads video, so another type means that c names the wrong channel.
+	if err := s.checkReferences(ctx, snap, c); err != nil &&
+		!errors.Is(err, query.ErrNotFound) {
+		return nil, err
 	}
 	return []config.Slot{{
 		Name:     channel.EscapeName(cam.Name) + "_video",
