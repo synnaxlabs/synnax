@@ -8,12 +8,14 @@
 #  included in the file licenses/APL.txt.
 
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
 import synnax as sy
 from synnax.channel.client import Channel, Client
 from synnax.channel.payload import Payload
+from synnax.channel.types_gen import Origin
 
 
 class _Creator:
@@ -66,6 +68,18 @@ class TestChannelDescriptionPayload:
             description="Inlet pressure",
         )
         assert creator.sent[0].description == "Inlet pressure"
+
+    def test_create_leaves_out_the_origin(self) -> None:
+        """Should send a channel copied from another Core as a new one of its own."""
+        creator = _Creator()
+        origin = Origin(core=uuid4(), channel=7)
+        ch = Channel.model_validate(
+            Payload(name="pt_04", data_type=sy.DataType.FLOAT32, origin=origin),
+            from_attributes=True,
+        )
+        assert ch.to_payload().origin == origin
+        _client(creator).create(ch)
+        assert "origin" not in creator.sent[0].model_dump()
 
     def test_cap_counts_code_points_as_the_core_does(self) -> None:
         Channel(

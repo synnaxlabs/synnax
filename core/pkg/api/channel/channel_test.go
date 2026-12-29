@@ -1009,6 +1009,48 @@ var _ = Describe("Service", func() {
 			Expect(res.Channels[0].Key).To(Equal(ch.Key()))
 		})
 
+		It("Should return only the copies of one Core that the subject can read", func(
+			ctx SpecContext,
+		) {
+			core := uuid.New()
+			create := func(origin *channel.Origin) channel.Channel {
+				GinkgoHelper()
+				ch := channel.Channel{
+					Name: UniqueChannelName(), DataType: telem.Float32T, Origin: origin,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				return ch
+			}
+			origin := channel.Origin{Core: core, Channel: 7}
+			copied := create(&origin)
+			// The reader has no access to this copy.
+			create(&channel.Origin{Core: core, Channel: 8})
+			other := create(&channel.Origin{Core: uuid.New(), Channel: 7})
+			local := create(nil)
+			reader := MustSucceed(rbactestutil.CreateUser(
+				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
+			))
+			GrantRetrieve(
+				ctx,
+				db,
+				layer,
+				reader,
+				copied.ResourceID(),
+				other.ResourceID(),
+				local.ResourceID(),
+			)
+			res := MustSucceed(retrieveChannels(
+				AuthedCtx(ctx, reader),
+				apichannel.RetrieveRequest{OriginCore: &core},
+			))
+			Expect(res.Channels).To(HaveExactElements(SatisfyAll(
+				HaveField("Key", copied.Key()),
+				HaveField("Origin", HaveValue(Equal(origin))),
+			)))
+		})
+
 		It("Should return the channels of a name list in the order of the list", func(
 			ctx SpecContext,
 		) {

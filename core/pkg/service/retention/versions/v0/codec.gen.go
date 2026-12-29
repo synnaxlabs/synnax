@@ -12,7 +12,7 @@
 package v0
 
 import (
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v4"
 	label "github.com/synnaxlabs/synnax/pkg/service/label/versions/v2"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"

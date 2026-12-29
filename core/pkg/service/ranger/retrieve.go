@@ -11,6 +11,7 @@ package ranger
 
 import (
 	"fmt"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/set"
@@ -40,6 +41,14 @@ func MatchOverlaps(tr telem.TimeRange) Filter {
 			}),
 		)
 	}
+}
+
+// MatchOriginCore returns a filter for the ranges that were copied from the Core with
+// the given cluster key.
+func MatchOriginCore(core uuid.UUID) Filter {
+	return Match(func(_ gorp.Context, _ Retrieve, r *Range) (bool, error) {
+		return r.Origin != nil && *r.Origin == core, nil
+	})
 }
 
 // MatchAncestors returns a filter for the ranges nested at any depth in any of the
