@@ -4812,7 +4812,7 @@ describe("Kafka read form", () => {
         });
         await selectField("count");
         await clickFailedDeploy(container);
-        await screen.findByText(
+        await screen.findAllByText(
           new RegExp(
             `^channel ${ch.name} holds int64, but field count of message .+ needs ` +
               "string. Pick another channel or New channel, then deploy the task",
