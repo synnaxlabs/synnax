@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 import synnax as sy
+from freighter import UnaryClient
 from synnax.exceptions import TooLargeError
 from tests.git import commit, git, init, write
 from tests.http_core import HTTPCore
@@ -85,17 +86,23 @@ def test_slow_core(core: Core, root: Path) -> None:
     """Should wait longer than the read timeout for an export, a plan, and an apply, and
     send each one once.
     """
-    tree = sy.tree.Client(
-        client=core.http,
-        files=core.slow().no_read_timeout,
-        projects=sy.project.Client(client=core.http, files=core.http),
-    )
+    slow = core.slow()
+
+    def tree(client: UnaryClient) -> sy.tree.Client:
+        return sy.tree.Client(
+            client=client,
+            files=slow.no_read_timeout,
+            projects=sy.project.Client(client=core.http, files=core.http),
+        )
+
     core.reply_export(FILES)
-    assert tree.export(root).not_written == []
+    assert tree(slow.unary).export(root).not_written == []
     core.reply_find()
     core.reply_plan()
     core.reply_plan()
-    tree.apply(tree.plan(root / UNIT))
+    # The find before a plan is no slow call, so it must not have the short limit here.
+    patient = tree(core.http)
+    patient.apply(patient.plan(root / UNIT))
     assert [path.removeprefix("/api/v1") for path, _ in core.sent] == [
         "/impact/tree/export",
         "/impact/unit/find",

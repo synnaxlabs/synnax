@@ -32,7 +32,8 @@ def test_slow_core(core: HTTPCore, tmp_path: Path) -> None:
     """Should wait longer than the read timeout for an export and an import, and send
     each one once.
     """
-    projects = sy.project.Client(client=core.http, files=core.slow().no_read_timeout)
+    slow = core.slow()
+    projects = sy.project.Client(client=slow.unary, files=slow.no_read_timeout)
     file = '{"type": "project", "version": 4, "name": "Stand 3"}'
     exported = {"files": {"project.json": file}, "unnamed": []}
     imported = {"project": {"key": PROJECT, "name": "Stand 3"}}
