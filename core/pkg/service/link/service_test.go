@@ -171,17 +171,19 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should store the link with a new key, not connected", func(
+		It("Should store the link with a new key, connecting", func(
 			ctx SpecContext,
 		) {
 			l := create(ctx)
 			Expect(l.Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieve(ctx, l.Key)).To(Equal(l))
 			st := MustSucceed(retrieveStatus(ctx, l.Key))
-			Expect(st.Variant).To(Equal(status.VariantInfo))
-			Expect(st.Message).To(Equal("Not connected"))
+			Expect(st.Variant).To(Equal(status.VariantLoading))
+			Expect(st.Message).To(Equal("Connecting"))
 			Expect(st.Name).To(Equal(l.Name))
-			Expect(st.Details).To(Equal(link.StatusDetails{Link: l.Key}))
+			Expect(st.Details).To(Equal(link.StatusDetails{
+				Link: l.Key, State: link.StateConnecting,
+			}))
 		})
 
 		It("Should keep a key that the caller set", func(ctx SpecContext) {
