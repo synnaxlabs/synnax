@@ -181,8 +181,7 @@ func isBetween(
 }
 
 // findPull returns the project and the folder of p in files, the tree to pull, and the
-// last commit of the unit. The files come from the Core, so findPull fails when
-// readable
+// last commit of the unit. The Core supplies the files, so findPull fails when readable
 // refuses their project, instead of passing over it.
 func (s *Service) findPull(
 	ctx context.Context,
