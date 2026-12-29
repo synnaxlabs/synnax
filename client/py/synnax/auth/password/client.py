@@ -7,9 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
-from typing import Any, override
 
 from pydantic import BaseModel, Field
 
@@ -27,19 +26,11 @@ from synnax.util import DispatchRequest
 from x.sensitive import SensitiveModel
 
 
-class _NewPassword(SensitiveModel, Plaintext):
-    """Holds a password to set, and keeps it out of its repr."""
-
-    @override
-    def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
-        return (arg for arg in super().__repr_args__() if arg[0] != "password")
-
-
-class _CreateRequest(_NewPassword, SetUsernamePayload):
+class _CreateRequest(Plaintext, SetUsernamePayload):
     subject: resource.ID | None = None
 
 
-class _SetRequest(_NewPassword):
+class _SetRequest(Plaintext):
     subject: resource.ID | None = None
     current_password: str | None = Field(default=None, repr=False)
 
