@@ -15,6 +15,7 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/sys/windows"
 )
 
@@ -61,7 +62,7 @@ func mkdirClosed(path string) error {
 func checkDisk(dir string) error {
 	drive := filepath.VolumeName(dir)
 	if len(drive) != len("C:") {
-		return invalidf("%s is not on a disk of this computer", dir)
+		return validate.Errorf("%s is not on a disk of this computer", dir)
 	}
 	root, err := windows.UTF16PtrFromString(drive + `\`)
 	if err != nil {
@@ -79,7 +80,7 @@ func checkDisk(dir string) error {
 	if flags&filePersistentACLs != 0 {
 		return nil
 	}
-	return invalidf(
+	return validate.Errorf(
 		"every user can open the files on %s, because its format is %s. Choose a disk "+
 			"with the format NTFS",
 		drive,
