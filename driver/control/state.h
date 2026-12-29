@@ -60,17 +60,14 @@ inline bool shares_control(const synnax::channel::Channel &ch) {
     return ch.is_virtual || ch.concurrency == x::control::Concurrency::Shared;
 }
 
-/// @brief the rule of the Core for a writer that does not hold a channel: it writes
-/// only a channel with shared control, at the authority of the holder or above.
-/// @param shared true when the channel shares control.
+/// @brief the rule of the Core for a writer that does not hold a channel with shared
+/// control: it writes at the authority of the holder or above. On any other channel,
+/// only the holder writes.
 /// @param holder the authority of the holder.
 /// @param own the authority of the writer.
-inline bool writes_beside(
-    const bool shared,
-    const x::control::Authority holder,
-    const x::control::Authority own
-) {
-    return shared && own >= holder;
+inline bool
+writes_beside(const x::control::Authority holder, const x::control::Authority own) {
+    return own >= holder;
 }
 
 /// @brief receives a frame that the mirror lets onto the local bus, and when the writer
@@ -408,7 +405,7 @@ class States {
     ) {
         auto &g = this->gates.at(subject.key);
         const bool by_core = this->decided_by_core(subject.key);
-        const bool waits = this->ties.contains(subject.key);
+        const bool waits = this->tied;
         Tied out;
         std::unordered_set<synnax::channel::Key> moved;
         for (size_t i = 0; i < channels.size(); i++) {
@@ -429,12 +426,13 @@ class States {
             }
             this->recompute(channels[i]);
         }
-        this->end_waits_locked(
-            subject.key,
-            moved,
-            false,
-            "the writer changed its authority"
-        );
+        if (waits)
+            this->end_waits_locked(
+                subject.key,
+                moved,
+                false,
+                "the writer changed its authority"
+            );
         if (out.channels.empty()) return out;
         out.id = ++this->next_tie;
         const auto now = this->clock();
@@ -537,7 +535,8 @@ class States {
         auto frame = this->hold_tied_locked(h);
         {
             std::shared_lock lock(this->mu);
-            frame = this->filter_locked(frame, h.subject);
+            Access access(*this, h.subject);
+            frame = filter_locked(frame, access);
         }
         if (!frame.empty()) h.publish(frame, h.at);
     }
@@ -622,11 +621,8 @@ class States {
             if (this->gate == nullptr) return false;
             const auto own = this->gate->authorities.find(holder.resource);
             return own != this->gate->authorities.end() &&
-                   writes_beside(
-                       this->shared->contains(holder.resource),
-                       holder.authority,
-                       own->second
-                   );
+                   writes_beside(holder.authority, own->second) &&
+                   this->shared->contains(holder.resource);
         }
 
     public:
@@ -643,23 +639,17 @@ class States {
         }
     };
 
-    /// @brief returns true when subject may write every channel of frame. Requires mu.
-    [[nodiscard]] bool all_authorized_locked(
-        const x::telem::Frame &frame,
-        const x::control::Subject &subject
-    ) const {
-        Access access(*this, subject);
+    /// @brief returns true when access allows every channel of frame. Requires mu.
+    [[nodiscard]] static bool
+    all_authorized_locked(const x::telem::Frame &frame, Access &access) {
         for (auto [key, _]: frame)
             if (!access.may_write(key)) return false;
         return true;
     }
 
-    /// @brief returns the channels of frame that subject may write. Requires mu.
-    [[nodiscard]] x::telem::Frame filter_locked(
-        const x::telem::Frame &frame,
-        const x::control::Subject &subject
-    ) const {
-        Access access(*this, subject);
+    /// @brief returns the channels of frame that access allows. Requires mu.
+    [[nodiscard]] static x::telem::Frame
+    filter_locked(const x::telem::Frame &frame, Access &access) {
         return frame.keep([&access](const synnax::channel::Key key) {
             return access.may_write(key);
         });
@@ -903,12 +893,13 @@ public:
         x::telem::Frame filtered;
         {
             std::shared_lock lock(this->mu);
-            if (this->all_authorized_locked(frame, subject)) {
+            Access access(*this, subject);
+            if (all_authorized_locked(frame, access)) {
                 lock.unlock();
                 publish(frame, std::nullopt);
                 return {.checked = true};
             }
-            filtered = this->filter_locked(frame, subject);
+            filtered = filter_locked(frame, access);
         }
         if (filtered.size() < frame.size())
             LOG_FIRST_N(WARNING, 10)
@@ -1224,7 +1215,8 @@ public:
     x::telem::Frame
     filter(const x::telem::Frame &frame, const x::control::Subject &subject) const {
         std::shared_lock lock(this->mu);
-        return this->filter_locked(frame, subject);
+        Access access(*this, subject);
+        return filter_locked(frame, access);
     }
 
     /// @brief returns true if subject may write every channel in the frame. Used as a
@@ -1234,7 +1226,8 @@ public:
         const x::control::Subject &subject
     ) const {
         std::shared_lock lock(this->mu);
-        return this->all_authorized_locked(frame, subject);
+        Access access(*this, subject);
+        return all_authorized_locked(frame, access);
     }
 
     /// @brief checks if subject may write a specific channel.

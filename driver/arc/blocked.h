@@ -71,11 +71,8 @@ class Tracker {
             own = auths[0];
         else if (!auths.empty())
             own = auths[i];
-        return !control::writes_beside(
-            this->shared.contains(this->writer.channels[i]),
-            holder.authority,
-            own
-        );
+        return !control::writes_beside(holder.authority, own) ||
+               !this->shared.contains(this->writer.channels[i]);
     }
 
     /// @brief checks each channel against the mirror. Requires mu.
