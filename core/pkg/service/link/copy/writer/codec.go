@@ -46,9 +46,8 @@ type (
 	}
 	// Response is an answer of the write route of another Core.
 	Response struct {
-		Err    errors.Payload  `json:"err"`
-		Clocks channel.Keys    `json:"clocks"`
-		End    telem.TimeStamp `json:"end"`
+		Err    errors.Payload `json:"err"`
+		Clocks channel.Keys   `json:"clocks"`
 		// Command is the command that the Core answers.
 		Command framer.WriterCommand `json:"command"`
 		// Authorized is false when the Core refused samples or kept a domain, since
