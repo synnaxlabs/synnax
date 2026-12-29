@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
-import { useState } from "react";
+import { type ReactElement, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Dialog } from "@/dialog";
+import { List } from "@/list";
+import { Menu } from "@/menu";
 import { Select } from "@/select";
 
 const renderButtons = (
@@ -48,7 +50,41 @@ const pressArrowDownEnter = (
   return onChange;
 };
 
+interface ItemMenuProps {
+  onKeys: (keys: string[]) => void;
+}
+
+// A selected list item that holds select buttons, inside a menu that acts on items.
+const ItemMenu = ({ onKeys }: ItemMenuProps): ReactElement => {
+  const menuProps = Menu.useContextMenu();
+  return (
+    <Menu.ContextMenu
+      {...menuProps}
+      menu={({ keys }) => {
+        onKeys(keys);
+        return null;
+      }}
+    >
+      <div onContextMenu={menuProps.open}>
+        <List.Item itemKey="title" index={0} selected>
+          <Select.Text.Weight value={600} onChange={vi.fn()} />
+        </List.Item>
+      </div>
+    </Menu.ContextMenu>
+  );
+};
+
 describe("Select.Item", () => {
+  it.each(["Normal", "Bold"])(
+    "should open the menu of the list item that holds it from the %s button",
+    (name) => {
+      const onKeys = vi.fn();
+      const c = render(<ItemMenu onKeys={onKeys} />);
+      fireEvent.contextMenu(c.getByRole("button", { name }));
+      expect(onKeys).toHaveBeenLastCalledWith(["title"]);
+    },
+  );
+
   it("should render a collection of buttons", () => {
     const onChange = vi.fn();
     const c = renderButtons({ onChange }, 3);
