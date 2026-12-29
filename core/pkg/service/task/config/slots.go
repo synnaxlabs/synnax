@@ -10,10 +10,12 @@
 package config
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/telem"
@@ -156,4 +158,10 @@ func (s *Service[T, E]) Slots(
 		return nil, err
 	}
 	return s.cfg.Slots(ctx, snap, e)
+}
+
+// EntryType returns the data type of an entry that stores dt and holds a channel of
+// type held, which is empty when the entry holds none.
+func EntryType[T ~string](dt *T, held telem.DataType) telem.DataType {
+	return cmp.Or(telem.DataType(lo.FromPtr(dt)), held, telem.Float32T)
 }

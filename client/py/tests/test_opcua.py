@@ -14,6 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
+from synnax.exceptions import PathError
 from tests.task_targets import TaskTargets
 from x.strings import random_name
 
@@ -206,6 +207,24 @@ class TestOPCReadTask:
         got = sy.opcua.ReadTask(client.tasks.retrieve(name=task.name))
         assert got.config.channels[0].channel != 0
         assert got.config.channels[1].channel == 0
+
+    def test_configure_an_entry_with_no_name(
+        self, client: sy.Synnax, opc_server: sy.opcua.server.Key
+    ) -> None:
+        """Should ask for the name of the entry, and deploy once it has one."""
+        entry = sy.opcua.ReadChannel(node_id="NS=2;I=8")
+        task = sy.opcua.ReadTask(
+            name=random_name(), device=opc_server, channels=[entry]
+        )
+        with pytest.raises(
+            PathError, match="enter a name for the channel of node"
+        ) as refused:
+            client.tasks.configure(task)
+        assert refused.value.path == ["config", "channels", "0", "name"]
+        task.config.channels[0].name = random_name()
+        client.tasks.configure(task)
+        key = task.config.channels[0].channel
+        assert client.channels.retrieve(key).name == task.config.channels[0].name
 
     @pytest.mark.parametrize(
         "data_type", ["boolean", "uint8", "int16", "string", "timestamp"]

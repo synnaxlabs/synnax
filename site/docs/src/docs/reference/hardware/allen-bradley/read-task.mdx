@@ -165,6 +165,10 @@ await task.start();
 | `raw`       |         | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.                                                                                                                                   |
 | `disabled`  | `false` | Leaves the channel out of the task.                                                                                                                                                                                           |
 
+With a scale, a new channel is a `float64`. An entry with a float `data_type` or a scale
+needs a `float32` or a `float64` channel. When you deploy the task, the Core changes an
+integer channel to a float.
+
 <Divider.Divider x />
 
 ## Tare channels

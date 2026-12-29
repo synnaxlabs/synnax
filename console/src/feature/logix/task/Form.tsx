@@ -74,13 +74,19 @@ const TRIGGER_PROPS: Select.SingleTriggerProps = { variant: "shadow" };
 interface DataTypeFieldProps extends FieldProps {
   /** The channel of the entry, or 0 before deploying creates it. */
   channel: channel.Key;
+  /** Whether the entry has a scale. */
+  scaled: boolean;
 }
 
 /**
  * Picks the data type of the channel that deploying creates. Once the channel exists,
  * it shows the data type of the channel, and a pick changes the channel itself.
  */
-const DataTypeField = ({ path, channel: key }: DataTypeFieldProps): ReactElement => {
+const DataTypeField = ({
+  path,
+  channel: key,
+  scaled,
+}: DataTypeFieldProps): ReactElement => {
   const stored = Form.useFieldValue(path.dataType, { optional: true });
   const { set, mode } = Form.useContext();
   const bound = PChannel.useResultDataType(key === 0 ? null : { key }).data;
@@ -92,9 +98,10 @@ const DataTypeField = ({ path, channel: key }: DataTypeFieldProps): ReactElement
     set(path.dataType, dataType);
     if (bound != null) update({ key, dataType });
   };
+  const created = scaled ? DataType.FLOAT64 : DataType.FLOAT32;
   return (
     <Telem.SelectDataType
-      value={bound?.toString() ?? stored ?? DataType.FLOAT32.toString()}
+      value={(bound ?? stored ?? created).toString()}
       onChange={handleChange}
       disabled={bound != null && !canUpdate}
       preview={mode === "preview"}
@@ -139,6 +146,7 @@ export const createForm = <C extends Channel>({
     const fields = deep.widen<Channel>(entry);
     const channel = Form.useFieldValue<C>(entry);
     const key = side.get(channel);
+    const { scale }: Scale.TypedInput = channel;
     const tagName = channel.tag === "" ? undefined : newChannelName(channel.tag, side);
     const defaultName = Task.usePlannedChannelName(
       side.path(entry),
@@ -161,7 +169,7 @@ export const createForm = <C extends Channel>({
           <TagField path={fields} />
         </List.Cell>
         <List.Cell>
-          <DataTypeField path={fields} channel={key} />
+          <DataTypeField path={fields} channel={key} scaled={scale != null} />
         </List.Cell>
         {getScaling != null && (
           <List.Cell>

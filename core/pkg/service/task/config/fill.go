@@ -10,11 +10,9 @@
 package config
 
 import (
-	"cmp"
 	"context"
 	"slices"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
@@ -41,16 +39,8 @@ func NewFiller(
 	return Filler{types: types}, err
 }
 
-// EntryType returns the data type of an entry that stores dt and holds a channel of
-// type
-// held, which is empty when the entry holds none.
-func EntryType[T ~string](dt *T, held telem.DataType) telem.DataType {
-	return cmp.Or(telem.DataType(lo.FromPtr(dt)), held, telem.Float32T)
-}
-
 // ChannelTypes returns the data type of each channel with one of keys. It leaves out
-// the
-// zero key and each channel that does not exist.
+// the zero key and each channel that does not exist.
 func ChannelTypes(
 	ctx context.Context,
 	snap gorp.Snapshot,

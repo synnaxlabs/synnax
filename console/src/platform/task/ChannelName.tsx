@@ -176,7 +176,27 @@ interface UnboundProps extends StoredProps {
 }
 
 const Unbound = ({ namePath, defaultName, icon, skipped, ...rest }: UnboundProps) => {
-  const stored = Form.useFieldValue(namePath, { optional: true });
+  const field = Form.useFieldState(namePath, { optional: true });
+  Form.useStatusDisplay(namePath);
+  const stored = field?.value;
+  if (field?.status.variant === "error")
+    return (
+      <Message
+        variant="error"
+        message={field.status.message}
+        description="Rename the channel, then deploy the task."
+      >
+        {lead(
+          icon,
+          <Stored
+            {...rest}
+            namePath={namePath}
+            defaultName={defaultName}
+            status="error"
+          />,
+        )}
+      </Message>
+    );
   if (defaultName == null && !primitive.isNonZero(stored))
     return (
       <Message

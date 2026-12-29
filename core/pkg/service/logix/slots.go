@@ -57,6 +57,7 @@ func slot(
 		)
 	}
 	accepts := config.SwitchTypes()
+	// No tag holds text, so the error for such a channel asks for a number.
 	if !slices.Contains(accepts, heldType) {
 		heldType = ""
 	}

@@ -522,11 +522,9 @@ describe("Browser limits", () => {
     });
     const { wrapper } = await createConsoleWrapper({ client });
     let statuses: Status.NotificationSpec[] = [];
-    render(
+    await renderSuspended(
       <>
-        <OPCUA.Device.Browser
-          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
-        />
+        <ServerBrowser server={dev.key} />
         <CaptureStatuses onStatuses={(s) => (statuses = s)} />
       </>,
       { wrapper },
