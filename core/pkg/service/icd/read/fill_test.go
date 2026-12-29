@@ -29,8 +29,8 @@ import (
 
 var _ = Describe("Fill", func() {
 	var (
-		filler       config.Filler
-		number, text channel.Key
+		filler              config.Filler
+		number, text, stamp channel.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
@@ -49,8 +49,9 @@ var _ = Describe("Fill", func() {
 			return ch.Key()
 		}
 		number, text = create(telem.Float64T), create(telem.StringT)
+		stamp = create(telem.TimestampT)
 		filler = MustSucceed(config.NewFiller(
-			ctx, node.DB, channels, set.New(number, text),
+			ctx, node.DB, channels, set.New(number, text, stamp),
 		))
 	})
 	// fill fills rm, an enabled read of msg, from the channel of each JSON pointer.
@@ -85,7 +86,7 @@ var _ = Describe("Fill", func() {
 
 	It("Should leave out the time field", func() {
 		rm := timed(ts, readOf(status, bind(temp, number)))
-		Expect(fill(&rm, status, map[string]channel.Key{"/ts": number})).To(BeFalse())
+		Expect(fill(&rm, status, map[string]channel.Key{"/ts": stamp})).To(BeFalse())
 		Expect(rm.DisabledBindings).To(BeEmpty())
 	})
 
