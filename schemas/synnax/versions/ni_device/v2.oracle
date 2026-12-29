@@ -252,62 +252,62 @@ Hardware struct {
 }
 
 Device struct {
-    key            Key = create {
+    key           Key = create {
         @doc value "uniquely identifies the device."
         @key
     }
-    rack           rack.Key                           {
+    rack          rack.Key        {
         @doc value "is the key of the rack the device is connected to."
     }
-    name           string                             {
+    name          string          {
         @doc value "is a human-readable name for the device."
     }
-    serial         string?                            {
+    serial        string?         {
         @doc value           """
             is the serial number of the device. Absent on simulated hardware.
         """
         @validate min_length 1
     }
-    resource_name  string                             {
+    resource_name string          {
         @doc value """
             is the NI-MAX resource name of the device, a GUID that survives renames.
         """
     }
-    alias          string = "" {
+    alias         string = "" {
         @doc value """
             is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it on
             every scan, so it follows a rename.
         """
     }
-    model          string                             {
+    model         string          {
         @doc value "is the product name of the device."
     }
-    chassis        ni_chassis.Key?                    {
+    chassis       ni_chassis.Key? {
         @doc value """
             is the chassis that holds the device. Absent for a standalone device.
         """
     }
-    hardware       Hardware?                          {
+    hardware      Hardware?       {
         @doc value """
             is what the Driver read from DAQmx about the device. Absent until the Driver
             reads it.
         """
     }
-    identifier     string?                            {
+    identifier    string?         {
         @doc value   """
             is the prefix of the device's channel names. Absent while the device is
             unconfigured.
         """
         @go validate pattern "^[A-Za-z][A-Za-z0-9_]{1,11}$" "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores"
     }
-    status         Status?                            {
+    status        Status?         {
         @doc value  "is the current operational status of the device."
         @go marshal omit
     }
-    group          group.Key?                         {
+    group         group.Key?      {
         @doc value "is the group the device sits in, if any."
     }
-    project        project.Key?                       {
+    project       project.Key?    {
         @doc value """
             is the project that holds the device. Absent when the device is global. A
             device in a chassis of a project is always in that project.
