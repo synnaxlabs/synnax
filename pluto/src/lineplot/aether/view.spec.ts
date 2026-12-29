@@ -277,6 +277,18 @@ describe("the view of a live plot", () => {
       expectShown(p.home(), [0, 100]);
     });
 
+    it("should follow again once the newest sample moves back into the view", () => {
+      const p = mount({ x1: [rolling(100)] });
+      p.set({ viewport: view(0.2, 0.4) });
+      p.move(rolling(130));
+      expectShown(p.shown(), [20, 40]);
+      // The newest sample moves back when the line that holds it leaves the plot.
+      p.move(rolling(30));
+      expectShown(p.shown(), [20, 40]);
+      p.move(rolling(50));
+      expectShown(p.shown(), [40, 60]);
+    });
+
     it("should keep its times when the newest line leaves the plot", () => {
       const p = mount({ x1: [rolling(100)] });
       p.set({ viewport: view(0.8, 1) });
