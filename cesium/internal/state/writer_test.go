@@ -2755,6 +2755,8 @@ var _ = Describe("Writer", func() {
 			durable(create(five, 5, 5), create(six, 6, 5), c)
 			to := inheriting(80, 9, 5)
 			Expect(w.MoveTo(ctx, to, []uint32{5})).To(BeTrue())
+			seal := MustSucceed(w.Seal(5))
+			durable(&seal)
 			Expect(to.Close()).To(Succeed())
 
 			between := open(clockWriter(100, false, 5))
