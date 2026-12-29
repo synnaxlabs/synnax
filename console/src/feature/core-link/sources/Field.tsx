@@ -31,7 +31,7 @@ import {
   Synnax,
 } from "@synnaxlabs/pluto";
 import { type deep, destructor, search } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type MouseEvent, type ReactElement, useState } from "react";
 
 import {
   type Choice,
@@ -42,7 +42,7 @@ import {
 } from "@/feature/core-link/sources/choice";
 import {
   build,
-  isCopied,
+  isMadeHere,
   type Line,
   summarize,
   toLines,
@@ -55,9 +55,11 @@ const B = "copy-sources";
 const LINE_HEIGHT = 36;
 
 const STORED = { where: { virtual: false, builtin: { eq: false } } } as const;
-const EVERY_FOLDER = { where: { scope: { eq: "channel" } } } as const;
+const EVERY_FOLDER = { where: Channel.FOLDERS };
 
-const SEARCH_ICON = <Icon.Search color={9} />;
+// A press on an option would blur the number below it, which commits the number and
+// closes the select before the click.
+const keepFocus = (e: MouseEvent): void => e.preventDefault();
 
 /** The option of a line that follows the line above it. */
 const FOLLOW = "follow";
@@ -82,7 +84,7 @@ const useChoices = (): Choices => {
   if (channels.data == null || folders.data == null || projects.data == null) return {};
   return {
     root: build(
-      channels.data.filter((ch) => isCopied(ch, details.clusterKey)),
+      channels.data.filter((ch) => isMadeHere(ch, details.clusterKey)),
       folders.data,
       new Map(projects.data.map(({ id, name }) => [id.key, name])),
     ),
@@ -149,16 +151,26 @@ const ChoiceSelect = ({
       }
     >
       {holder != null && (
-        <Select.Item itemKey={FOLLOW} label={nameChoice(choice)}>
+        <Select.Item
+          itemKey={FOLLOW}
+          label={nameChoice(choice)}
+          onMouseDown={keepFocus}
+        >
           Same as {holder}
         </Select.Item>
       )}
       {offered.map((every) => (
-        <Select.Item key={String(every)} itemKey={String(every)}>
+        <Select.Item
+          key={String(every)}
+          itemKey={String(every)}
+          onMouseDown={keepFocus}
+        >
           {nameChoice(every)}
         </Select.Item>
       ))}
-      <Select.Item itemKey={EXCLUDED}>{nameChoice(EXCLUDED)}</Select.Item>
+      <Select.Item itemKey={EXCLUDED} onMouseDown={keepFocus}>
+        {nameChoice(EXCLUDED)}
+      </Select.Item>
     </Select.Simple>
   );
 };
@@ -271,9 +283,11 @@ const Chooser = ({ root, value, onChange, preview }: ChooserProps): ReactElement
   const [closed, setClosed] = useState<string[]>([]);
   const searching = !search.isBlank(term);
   let shown = root;
+  let missing = NONE;
   if (searching) {
-    const { leaves } = Channel.searchIn(root, term);
-    shown = Channel.narrow(root, ({ key }) => leaves.has(key));
+    const found = Channel.searchIn(root, term);
+    ({ missing } = found);
+    shown = Channel.narrow(root, ({ key }) => found.leaves.has(key));
   }
   const folders = Channel.branchesOf(shown).map(({ key }) => key);
   const expanded = searching ? folders.filter((key) => !closed.includes(key)) : open;
@@ -298,22 +312,14 @@ const Chooser = ({ root, value, onChange, preview }: ChooserProps): ReactElement
   });
   return (
     <Flex.Box y empty full className={CSS.B(B)}>
-      <Flex.Box x align="center" className={CSS.BE(B, "search")}>
-        <Input.Text
-          size="small"
-          level="h5"
-          color={9}
-          variant="text"
-          grow
-          startContent={SEARCH_ICON}
-          value={term}
-          onChange={(next) => {
-            setTerm(next);
-            setClosed([]);
-          }}
-          placeholder="Search channels..."
-        />
-      </Flex.Box>
+      <Channel.Search
+        term={term}
+        onTermChange={(next) => {
+          setTerm(next);
+          setClosed([]);
+        }}
+        missing={children.length > 0 ? missing : NONE}
+      />
       {unlisted.length > 0 && (
         <Flex.Box x align="center" justify="between" className={CSS.BE(B, "unlisted")}>
           <Text.Text level="small" status="warning">
@@ -339,7 +345,7 @@ const Chooser = ({ root, value, onChange, preview }: ChooserProps): ReactElement
           value={{
             choose: (key, choice) => onChange(setChoice(value, key, choice)),
             preview,
-            highlight: searching ? term : undefined,
+            highlight: searching && Channel.isPlain(term) ? term : undefined,
           }}
         >
           <Tree.Tree<string, Line>

@@ -20,21 +20,22 @@ import {
 } from "@/feature/core-link/sources/choice";
 import { Channel } from "@/platform/channel";
 
-/**
- * Reports whether a copy of a folder, a project, or the Core takes the channel. It
- * leaves out channels without stored samples and the copies of another Core.
- */
-export const isCopied = (ch: channel.Channel, clusterKey: string): boolean =>
-  !ch.virtual && !ch.builtin && (ch.origin == null || ch.origin.core === clusterKey);
+/** Reports whether the channel is no copy from another Core. */
+export const isMadeHere = ({ origin }: channel.Channel, clusterKey: string): boolean =>
+  origin == null || origin.core === clusterKey;
 
 /** The names of projects, by key. */
 type Projects = ReadonlyMap<project.Key, string>;
 
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
+// The Core finds the folder of its own metrics by this path, and copies none of them.
+const METRICS_FOLDER = "Metrics";
+
 /**
  * Puts the channels in the tree that a choice follows: the Core, its projects, their
- * folders, and the channels. What is in no project comes after the projects.
+ * folders, and the channels. What is in no project comes after the projects. The metrics
+ * of the Core are left out.
  */
 export const build = (
   channels: readonly channel.Channel[],
@@ -65,7 +66,10 @@ export const build = (
     ...rest,
     key: CORE,
     name: "All channels",
-    branches: [...named, ...rest.branches],
+    branches: [
+      ...named,
+      ...rest.branches.filter(({ name }) => name !== METRICS_FOLDER),
+    ],
   };
 };
 

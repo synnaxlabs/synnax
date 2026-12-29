@@ -21,6 +21,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 import * as z from "zod";
 
 import { Sources } from "@/feature/core-link/sources";
@@ -28,15 +29,15 @@ import { createConsoleWrapper, renderSuspended } from "@/testutil";
 
 const client = createTestClient();
 
-interface Stand {
+interface Fixture {
   project: project.Project;
   /** The name of a folder of the project with two channels. */
   folder: string;
   channels: channel.Channel[];
 }
 
-const createStand = async (): Promise<Stand> => {
-  const project = await client.projects.create({ name: uniqueName("Stand") });
+const createFixture = async (): Promise<Fixture> => {
+  const project = await client.projects.create({ name: uniqueName("Engine tests") });
   const parent: resource.ID = { type: "project", key: project.key };
   const { key, name } = await client.groups.create({
     name: uniqueName("Noisy"),
@@ -105,7 +106,7 @@ const expectSources = async (sources: unknown[]): Promise<void> =>
 
 describe("Sources.Field", () => {
   it("should leave out a folder, and show it on the channels in it", async () => {
-    const { folder, channels } = await createStand();
+    const { folder, channels } = await createFixture();
     await renderField([EVERYTHING]);
     search(folder);
     await choose(folder, "Do not copy");
@@ -118,8 +119,19 @@ describe("Sources.Field", () => {
     await waitFor(() => expect(choice.textContent).toEqual("Do not copy"));
   });
 
+  it("should find a pasted list, and name what is not in it", async () => {
+    const { channels } = await createFixture();
+    await renderField([EVERYTHING]);
+    const names = channels.map(({ name }) => name);
+    fireEvent.paste(await screen.findByPlaceholderText("Search channels..."), {
+      clipboardData: { getData: () => [...names, "no_such_channel"].join("\n") },
+    });
+    await screen.findByText("Not found: no_such_channel");
+    for (const name of names) await findChoice(name);
+  });
+
   it("should let a line follow the one above again", async () => {
-    const { folder, project } = await createStand();
+    const { folder, project } = await createFixture();
     await renderField([
       EVERYTHING,
       { item: { type: "project", project: project.key }, every: 10, excluded: false },
@@ -133,8 +145,22 @@ describe("Sources.Field", () => {
     await waitFor(() => expect(choice.textContent).toEqual("Every sample"));
   });
 
+  it("should take an option after a number was typed", async () => {
+    const { channels } = await createFixture();
+    const [{ key, name }] = channels;
+    await renderField([EVERYTHING]);
+    search(name);
+    fireEvent.click(await findChoice(name));
+    await userEvent.fill(await screen.findByRole("textbox", { name: "1 of" }), "50");
+    await userEvent.click(await screen.findByRole("option", { name: "1 of 10" }));
+    await expectSources([
+      EVERYTHING,
+      { item: { type: "channel", channel: key }, every: 10, excluded: false },
+    ]);
+  });
+
   it("should take a number of samples that is not offered", async () => {
-    const { channels } = await createStand();
+    const { channels } = await createFixture();
     const [{ key, name }] = channels;
     await renderField([EVERYTHING]);
     search(name);
@@ -152,7 +178,7 @@ describe("Sources.Field", () => {
   });
 
   it("should offer to remove the choice of something that is gone", async () => {
-    const { channels } = await createStand();
+    const { channels } = await createFixture();
     const gone: link.copy.Source = {
       item: { type: "channel", channel: channels[0].key },
       every: 10,

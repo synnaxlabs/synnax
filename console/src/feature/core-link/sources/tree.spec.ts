@@ -15,7 +15,7 @@ import { Sources } from "@/feature/core-link/sources";
 
 const HERE = "0197a0d4-0000-7000-8000-000000000001";
 const OTHER = "0197a0d4-0000-7000-8000-000000000002";
-const STAND = "0197a0d4-0000-7000-8000-000000000003";
+const ENGINE = "0197a0d4-0000-7000-8000-000000000003";
 const HOTFIRE = "0197a0d4-0000-7000-8000-000000000004";
 const NOISY = "0197a0d4-0000-7000-8000-000000000005";
 const VIBRATION = "0197a0d4-0000-7000-8000-000000000006";
@@ -26,7 +26,7 @@ const FOLDERS: group.Group[] = [
     key: HOTFIRE,
     name: "Hotfire",
     scope: "channel",
-    parent: { type: "project", key: STAND },
+    parent: { type: "project", key: ENGINE },
   },
   {
     key: NOISY,
@@ -38,12 +38,12 @@ const FOLDERS: group.Group[] = [
     key: VIBRATION,
     name: "Vibration",
     scope: "channel",
-    parent: { type: "project", key: STAND },
+    parent: { type: "project", key: ENGINE },
   },
   { key: LAB, name: "Lab", scope: "channel" },
 ];
 
-const PROJECTS = new Map([[STAND, "Engine stand"]]);
+const PROJECTS = new Map([[ENGINE, "Engine tests"]]);
 
 type Overrides = Partial<channel.New & Pick<channel.Channel, "origin">>;
 
@@ -51,18 +51,18 @@ const make = (key: channel.Key, overrides: Overrides = {}): channel.Channel =>
   new channel.Channel({ key, name: `ch_${key}`, dataType: "float32", ...overrides });
 
 const CHANNELS = [
-  make(1, { project: STAND, group: HOTFIRE }),
-  make(2, { project: STAND, group: HOTFIRE }),
-  make(3, { project: STAND, group: NOISY }),
-  make(4, { project: STAND, group: VIBRATION }),
-  make(5, { project: STAND }),
+  make(1, { project: ENGINE, group: HOTFIRE }),
+  make(2, { project: ENGINE, group: HOTFIRE }),
+  make(3, { project: ENGINE, group: NOISY }),
+  make(4, { project: ENGINE, group: VIBRATION }),
+  make(5, { project: ENGINE }),
   make(6, { group: LAB }),
   make(7),
 ];
 
 const ROOT = Sources.build(CHANNELS, FOLDERS, PROJECTS);
 
-const project: link.copy.Item = { type: "project", project: STAND };
+const project: link.copy.Item = { type: "project", project: ENGINE };
 const folder = (group: group.Key): link.copy.Item => ({ type: "group", group });
 const channelItem = (channel: channel.Key): link.copy.Item => ({
   type: "channel",
@@ -83,31 +83,50 @@ const lineOf = (sources: link.copy.Source[], item?: link.copy.Item): Sources.Lin
 describe("Sources", () => {
   describe("build", () => {
     it("should put the projects first, then what is in no project", () => {
-      expect(ROOT.branches.map(({ name }) => name)).toEqual(["Engine stand", "Lab"]);
+      expect(ROOT.branches.map(({ name }) => name)).toEqual(["Engine tests", "Lab"]);
       expect(ROOT.leaves.map(({ name }) => name)).toEqual(["ch_7"]);
     });
 
     it("should put a folder in its folder, and a channel in its project", () => {
-      const [stand] = ROOT.branches;
-      expect(stand.branches.map(({ name }) => name)).toEqual(["Hotfire", "Vibration"]);
-      expect(stand.branches[0].branches.map(({ name }) => name)).toEqual(["Noisy"]);
-      expect(stand.leaves.map(({ name }) => name)).toEqual(["ch_5"]);
+      const [engine] = ROOT.branches;
+      expect(engine.branches.map(({ name }) => name)).toEqual(["Hotfire", "Vibration"]);
+      expect(engine.branches[0].branches.map(({ name }) => name)).toEqual(["Noisy"]);
+      expect(engine.leaves.map(({ name }) => name)).toEqual(["ch_5"]);
     });
 
     it("should leave out a project with no channel", () => {
       const root = Sources.build([make(1)], [], PROJECTS);
       expect(root.branches).toEqual([]);
     });
+
+    it("should leave out the metrics of the Core, but not a folder in a project", () => {
+      const metrics = uuid.create();
+      const inProject = uuid.create();
+      const root = Sources.build(
+        [make(1, { group: metrics }), make(2, { project: ENGINE, group: inProject })],
+        [
+          { key: metrics, name: "Metrics", scope: "channel" },
+          {
+            key: inProject,
+            name: "Metrics",
+            scope: "channel",
+            parent: { type: "project", key: ENGINE },
+          },
+        ],
+        PROJECTS,
+      );
+      expect(root.branches.map(({ name }) => name)).toEqual(["Engine tests"]);
+      expect(Sources.toLines(root, []).get(Sources.keyOf())?.total).toBe(1);
+    });
   });
 
-  describe("isCopied", () => {
+  describe("isMadeHere", () => {
     it.each<[string, boolean, Overrides]>([
-      ["a stored channel", true, {}],
-      ["a virtual channel", false, { virtual: true }],
+      ["a channel of its own", true, {}],
       ["a copy from another Core", false, { origin: { core: OTHER, channel: 9 } }],
       ["a channel that came back", true, { origin: { core: HERE, channel: 9 } }],
     ])("should tell for %s: %s", (_, expected, overrides) => {
-      expect(Sources.isCopied(make(1, overrides), HERE)).toBe(expected);
+      expect(Sources.isMadeHere(make(1, overrides), HERE)).toBe(expected);
     });
   });
 

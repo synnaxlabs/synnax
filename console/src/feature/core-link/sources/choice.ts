@@ -9,6 +9,8 @@
 
 import type { channel, link } from "@synnaxlabs/client";
 
+import { Channel } from "@/platform/channel";
+
 /** What a copy takes of a channel: one sample of every that many, or nothing. */
 export type Choice = number | "none";
 
@@ -28,9 +30,9 @@ export const keyOf = (item?: link.copy.Item): string => {
     case "project":
       return `project/${item.project}`;
     case "group":
-      return `folder/${item.group}`;
+      return Channel.branchKey(item.group);
     case "channel":
-      return `channel/${item.channel}`;
+      return Channel.leafKey(item.channel);
   }
 };
 
