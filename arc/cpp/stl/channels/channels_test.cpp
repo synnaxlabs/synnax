@@ -715,6 +715,57 @@ TEST(WriteTest, NextWritesDataWhenInputAvailable) {
     EXPECT_EQ(time_in(out).at<int64_t>(1), 501);
 }
 
+/// @brief it should write each element of a series 1 ns apart, after the last write of
+/// the cycle before, and nothing for an empty series.
+TEST(WriteTest, NextWritesEachElementOfASeries) {
+    types::Type series;
+    series.kind = types::Kind::Series;
+    series.elem = types::Type{.kind = types::Kind::F64};
+    WriteUnderTest w;
+    w.ir.nodes[1].inputs[0].type = series;
+    channels::Module module(w.channels, nullptr);
+    const auto sink = ASSERT_NIL_P(module.create(
+        runtime::node::Config(w.ir, w.ir.nodes[1], ASSERT_NIL_P(w.s->node("sink")))
+    ));
+    auto upstream = ASSERT_NIL_P(w.s->node("upstream"));
+
+    const auto cycle = [&](const int64_t now,
+                           const std::vector<std::vector<double>> &values) {
+        auto data = x::mem::make_local_shared<::x::telem::Series>(
+            ::x::telem::BYTES_T,
+            0
+        );
+        for (const auto &v: values)
+            data->write_bytes(
+                {reinterpret_cast<const char *>(v.data()), v.size() * sizeof(double)}
+            );
+        upstream.output(0) = data;
+        upstream.output_time(0) = x::mem::make_local_shared<::x::telem::Series>(
+            std::vector<int64_t>(values.size(), now)
+        );
+        upstream.mark_fresh(0);
+        bool changed = false;
+        runtime::node::Context ctx{.mark_changed = [&](size_t) { changed = true; }};
+        EXPECT_NIL(sink->next(ctx));
+        EXPECT_TRUE(changed);
+        x::telem::Frame out;
+        w.channels->flush_into(out, ::x::telem::Timestamp(now));
+        return out;
+    };
+
+    const auto first = cycle(500, {{1.5, 2.5}, {3.5}});
+    ASSERT_TRUE(first.contains(100));
+    EXPECT_FLOAT_EQ(first.at<float>(100, 0), 1.5f);
+    EXPECT_FLOAT_EQ(first.at<float>(100, 1), 2.5f);
+    EXPECT_FLOAT_EQ(first.at<float>(100, 2), 3.5f);
+    EXPECT_EQ(time_in(first).values<int64_t>(), (std::vector<int64_t>{500, 501, 502}));
+
+    const auto second = cycle(501, {{4.5, 5.5}});
+    EXPECT_EQ(time_in(second).values<int64_t>(), (std::vector<int64_t>{503, 504}));
+
+    EXPECT_TRUE(cycle(600, {{}}).empty());
+}
+
 /// @brief a time input that does not match the data length reports an error and
 /// skips the write instead of synthesizing a time.
 TEST(WriteTest, NextReportsErrorOnTimeLengthMismatch) {

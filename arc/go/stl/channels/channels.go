@@ -210,8 +210,9 @@ func newSink(cfg node.Config, ps *ProgramState) (node.Node, error) {
 		inputIdx:   inputIdx,
 		channelIdx: channelIdx,
 	}
-	if in := cfg.Node.Inputs[inputIdx].Type; in.Kind == types.KindSeries {
-		s.element, _ = in.Unwrap().ToTelem()
+	in, ok := cfg.Node.Inputs.Get(ir.DefaultInputParam)
+	if ok && in.Type.Kind == types.KindSeries {
+		s.element, _ = in.Type.Unwrap().ToTelem()
 	}
 	return s, nil
 }
