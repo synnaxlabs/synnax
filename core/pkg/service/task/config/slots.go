@@ -41,7 +41,8 @@ type Slot struct {
 	Accepts []telem.DataType
 	// Channel is the key in the slot, or zero when it holds none yet.
 	Channel channel.Key
-	// Virtual is whether the samples of the slot are streamed and not stored.
+	// Virtual is whether a channel made for the slot streams its samples and stores
+	// none. A slot that holds a channel keeps it, virtual or not.
 	Virtual bool
 	// Disabled is whether the task skips the slot.
 	Disabled bool
