@@ -103,8 +103,8 @@ func structSource(decl *symbol.Symbol) string {
 }
 
 // structFieldCompletions returns the fields of the struct that holder names, if any.
-// When
-// writes is true, it returns only the fields that hold a channel that can be written.
+// When writes is true, it returns only the fields that hold a channel that can be
+// written.
 func structFieldCompletions(
 	ctx context.Context,
 	doc *document,

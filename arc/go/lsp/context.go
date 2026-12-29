@@ -754,8 +754,7 @@ func detectNesting(tokens []antlr.Token) nestingKind {
 }
 
 // afterArrow reports whether the cursor sits in the slot after a `->`, with or without
-// a
-// partial name.
+// a partial name.
 func afterArrow(content string, pos protocol.Position, cfg parser.Config) bool {
 	tokens := getTokensBeforeCursor(tokenizeContent(content, cfg), pos)
 	i := len(tokens) - 1

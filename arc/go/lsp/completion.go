@@ -804,8 +804,8 @@ func scopeCompletions(
 }
 
 // writeTargetCompletions returns the names at scope that a write in a func body can
-// take
-// as its target: a channel, a name that holds one, and a struct with a channel field.
+// take as its target: a channel, a name that holds one, and a struct with a channel
+// field.
 func writeTargetCompletions(
 	ctx context.Context,
 	scope *symbol.Symbol,

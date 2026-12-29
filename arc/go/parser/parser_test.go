@@ -1112,6 +1112,24 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 				Entry("a target on the next line", "x\n-> out", "x", "out"),
 			)
 
+			// A newline does not end an expression, so a value that starts with '-' or
+			// '[' needs parentheses after a call.
+			DescribeTable("Should split a call and the write on the next line",
+				func(write string, values ...string) {
+					block, diag := parser.ParseBlock("{\nf()\n" + write + "\n}")
+					Expect(diag).To(BeNil())
+					var got []string
+					for _, stmt := range block.AllStatement() {
+						got = append(got, stmt.Expression().GetText())
+					}
+					Expect(got).To(Equal(values))
+				},
+				Entry("for a value in parentheses", "(-1) -> out", "f()", "(-1)"),
+				Entry("not for a value that starts with '-'", "-1 -> out", "f()-1"),
+				Entry("not for a value that starts with '['", "[1][0] -> out",
+					"f()[1][0]"),
+			)
+
 			DescribeTable("Should give no write for another statement",
 				func(source string) {
 					_, _, ok := parser.ChannelWrite(mustParseStatement(source))

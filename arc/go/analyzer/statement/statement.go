@@ -1464,7 +1464,7 @@ func analyzeExprReadReassignment(
 func analyzeArrowWrite(ctx context.Context[parser.IStatementContext]) {
 	expr, id, ok := parser.ChannelWrite(ctx.AST)
 	// The parser reports an arrow with no target.
-	if !ok || expr == nil || id == nil {
+	if !ok {
 		return
 	}
 	target := parser.IdentifierName(id)
