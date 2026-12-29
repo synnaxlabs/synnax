@@ -5070,7 +5070,7 @@ describe("MQTT read form", () => {
       expect(screen.getByText("Group")).toBeTruthy();
       expect(screen.getByText("Data type")).toBeTruthy();
       // A tag that names no type gets a float64 channel.
-      await findDialogTriggerByText("Float64");
+      await findDialogTriggerByText("float64");
       expect(screen.getByText("Scaling")).toBeTruthy();
       expect(screen.queryByText("Timestamp")).toBeNull();
       const tag = screen.getByLabelText(/^Tag( \*)?$/);
