@@ -54,7 +54,7 @@ func (s signatures) add(module, name string, def api.FunctionDefinition) {
 // hostFunctionBodies returns the bodies of functions that use a value v of an element
 // type in each form that calls a host function. Some of them do not compile.
 func hostFunctionBodies(elem string) []string {
-	bodies := []string{
+	forms := []string{
 		`r := time.now()`,
 		`r := time.of(x)`,
 		`r := time.format(time.now())`,
@@ -92,9 +92,12 @@ func hostFunctionBodies(elem string) []string {
 		`s := [1.0]
 			r := s[v]`,
 	}
-	for _, op := range []string{
+	ops := []string{
 		"+", "-", "*", "/", "%", "^", "==", "!=", "<", "<=", ">", ">=", "and", "or",
-	} {
+	}
+	bodies := make([]string, 0, len(forms)+4*len(ops))
+	bodies = append(bodies, forms...)
+	for _, op := range ops {
 		bodies = append(
 			bodies,
 			fmt.Sprintf(`r := v %s v`, op),
