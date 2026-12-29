@@ -37,7 +37,8 @@ def add_commands(
             "Writes one JSON file for each record of the Core to a folder. With "
             "neither --project nor --global, it writes every record. It overwrites the "
             "file of each record, and lists each other file of the tree: its record is "
-            "not in the Core, or is now in another file."
+            "not in the Core, or is now in another file. You need access to each "
+            "record that a file holds or links to."
         ),
     )
     export.add_argument("root", help="The folder of the tree. It can be a new one.")
