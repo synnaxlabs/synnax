@@ -135,7 +135,8 @@ describe("Problems", () => {
     await userEvent.click(count);
     await findLine(writer.name);
     await userEvent.hover(getElement("PT-1"));
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    // The tooltip opens later than a list that no click holds open would close.
+    await screen.findByText("Sample age");
     expect(queryDialog()).not.toBeNull();
     (await findLine(writer.name)).focus();
     await userEvent.keyboard("{Escape}");
