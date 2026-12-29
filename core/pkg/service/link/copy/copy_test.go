@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -708,6 +709,65 @@ var _ = Describe("Copy", func() {
 		Eventually(here.progressTo).WithArguments(ctx, other).
 			WithTimeout(10 * time.Second).
 			Should(HaveField("Details.Positions", Not(BeEmpty())))
+	})
+
+	It("Should save the progress as soon as the copy starts", func(ctx SpecContext) {
+		here.saveInterval = telem.Hour
+		here.reopen(ctx)
+		// With no sample there is no late data, which is saved on its own.
+		here.channels(ctx, nil, "p_01")
+		DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
+		Eventually(here.progressTo).WithArguments(ctx, other).
+			WithTimeout(20 * time.Second).
+			Should(HaveField(
+				"Description", "The other Core has a copy of 1 channel.",
+			))
+	})
+
+	Describe("A link that is not connected", func() {
+		notConnected := func(name string) types.GomegaMatcher {
+			return SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Cannot copy to "+name),
+				HaveField("Description", "The link to "+name+" is not connected. The "+
+					"copy goes on by itself when it is connected again. Settings "+
+					"shows why it is not."),
+			)
+		}
+
+		It("Should show in the status at a start", func(ctx SpecContext) {
+			here.channels(ctx, nil, "p_01")
+			t := here.newTask(ctx, "Copy", wholeCore(here.LinkDown(ctx, "Core C")))
+			DeferCleanup(here.start(ctx, t))
+			Eventually(here.statusOf).WithArguments(ctx, t).
+				WithTimeout(20 * time.Second).
+				Should(notConnected("Core C"))
+		})
+
+		It("Should show in the status while the task works", func(ctx SpecContext) {
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1)
+			t := here.newTask(ctx, "Copy", everything())
+			DeferCleanup(here.start(ctx, t))
+			here.arrive(ctx, other, keys, 1)
+			down := here.LinkDown(ctx, "Core C")
+			var l link.Link
+			Expect(here.Link.NewRetrieve().
+				Where(link.MatchKeys(down)).
+				Entry(&l).
+				Exec(ctx, here.DB)).To(Succeed())
+			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return here.Link.NewWriter(tx).Apply(ctx, line, link.NewSetAction(
+					link.SetPayload{
+						Path:  []string{"route", "address"},
+						Value: l.Route.Variant.(link.DialRoute).Address,
+					},
+				))
+			})).To(Succeed())
+			Eventually(here.statusOf).WithArguments(ctx, t).
+				WithTimeout(20 * time.Second).
+				Should(notConnected("Core B"))
+		})
 	})
 
 	It("Should refuse a link that leads back to this Core", func(ctx SpecContext) {
