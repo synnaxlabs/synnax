@@ -1116,13 +1116,11 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 			// '[' needs parentheses after a call.
 			DescribeTable("Should split a call and the write on the next line",
 				func(write string, values ...string) {
-					block, diag := parser.ParseBlock("{\nf()\n" + write + "\n}")
-					Expect(diag).To(BeNil())
-					var got []string
-					for _, stmt := range block.AllStatement() {
-						got = append(got, stmt.Expression().GetText())
+					block := MustSucceed(parser.ParseBlock("{\nf()\n" + write + "\n}"))
+					Expect(block.AllStatement()).To(HaveLen(len(values)))
+					for i, stmt := range block.AllStatement() {
+						Expect(stmt.Expression().GetText()).To(Equal(values[i]))
 					}
-					Expect(got).To(Equal(values))
 				},
 				Entry("for a value in parentheses", "(-1) -> out", "f()", "(-1)"),
 				Entry("not for a value that starts with '-'", "-1 -> out", "f()-1"),

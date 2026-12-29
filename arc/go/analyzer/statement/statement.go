@@ -1487,9 +1487,8 @@ func analyzeArrowWrite(ctx context.Context[parser.IStatementContext]) {
 	diag := codes.AssignmentTarget.Atf(
 		id, "cannot write to '%s' with '->': it is not a channel", target,
 	)
-	switch sym.Kind {
-	case symbol.KindVariable, symbol.KindStatefulVariable, symbol.KindInput,
-		symbol.KindOutput:
+	if sym.Kind == symbol.KindVariable || sym.Kind == symbol.KindStatefulVariable ||
+		sym.Kind == symbol.KindInput || sym.Kind == symbol.KindOutput {
 		assign := target.Text() + " = " + parser.GetExpressionText(expr)
 		diag = diag.WithEdits(
 			"Change to `"+assign+"`", formatter.Replace(ctx.AST, assign),
