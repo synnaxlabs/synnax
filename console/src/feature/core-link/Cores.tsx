@@ -42,6 +42,8 @@ const HERE = "here";
 
 type Line = record.KeyedNamed<link.Key> | link.Link;
 
+const isLink = (line: Line): line is link.Link => line.key !== HERE;
+
 const { useUpdate: useRenameHere } = Flux.createUpdate<string>({
   name: "Core",
   verbs: verbs.RENAME,
@@ -161,7 +163,7 @@ const LinkItem = (props: List.ItemProps<link.Key>): ReactElement | null => {
 const CoresMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const { getItem } = List.useUtilContext<link.Key, Line>();
   const single = keys.length === 1 ? getItem?.(keys[0]) : undefined;
-  const target = single != null && "secret" in single ? single : undefined;
+  const target = single != null && isLink(single) ? single : undefined;
   const canRename = Access.useUpdateGranted(
     single?.key === HERE ? core.RESOURCE_ID : link.resourceID(keys),
   );
