@@ -25,7 +25,6 @@ import {
   type Fate,
   keeperOf,
   keptBy,
-  type LabeledRange,
   nameKeep,
 } from "@/platform/retention/rule";
 import { KeepSelect, RangesSelect } from "@/platform/retention/selects";
@@ -52,7 +51,7 @@ export interface FormProps {
   follows: boolean;
   draft: Draft;
   /** The ranges with data here. */
-  ranges: LabeledRange[];
+  ranges: SavedData.LabeledRange[];
   /** What the draft does to the saved data, in order of time. */
   pieces: SavedData.Piece[];
   effect?: Effect;
@@ -239,7 +238,7 @@ const Exceptions = ({
 const problemOf = (
   { id, ranges: picked, keep }: Exception,
   draft: Draft,
-  ranges: LabeledRange[],
+  ranges: SavedData.LabeledRange[],
 ): string | undefined => {
   if (picked == null) return "Pick a label. Ranges with it keep their data longer.";
   if (keep != null && draft.keep != null && !keep.greaterThan(draft.keep))
@@ -255,7 +254,7 @@ const problemOf = (
 const describeKept = (
   exception: Exception,
   pieces: SavedData.Piece[],
-  ranges: LabeledRange[],
+  ranges: SavedData.LabeledRange[],
   effect?: Effect,
 ): string => {
   if (effect == null) return "";

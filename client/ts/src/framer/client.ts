@@ -445,7 +445,7 @@ export class Client {
    * Deletes every sample in the time range from the given channels. Deletion is
    * permanent. In a video channel, a delete keeps the frames that the first frame after
    * the time range needs, back to its keyframe.
-   * @param opts - see {@link channel.ProjectOptions}.
+   * @param opts - see {@link DeleteOptions}.
    */
   async delete(
     channels: channel.Params,
