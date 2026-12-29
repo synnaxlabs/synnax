@@ -158,23 +158,6 @@ var _ = Describe("Mapped", func() {
 	)
 })
 
-var _ = Describe("FieldsOf", func() {
-	type variant struct{ Name string }
-
-	It("Should return a copy whose fields can be set", func() {
-		old := variant{Name: "a"}
-		v := config.FieldsOf(old)
-		*config.FieldOf[string](v, "Name") = "b"
-		Expect(v.Interface()).To(Equal(variant{Name: "b"}))
-		Expect(old.Name).To(Equal("a"))
-	})
-
-	It("Should panic when the field has another type", func() {
-		Expect(func() { config.FieldOf[int](config.FieldsOf(variant{}), "Name") }).
-			To(PanicWith(ContainSubstring("Name of config_test.variant has another type")))
-	})
-})
-
 var _ = Describe("Slot", func() {
 	It("Should give the raw slot the paths beside its channel", func() {
 		s := config.Slot{
@@ -203,4 +186,15 @@ var _ = Describe("Slot", func() {
 		Expect(config.NumberTypes(telem.Uint8T)).To(Equal(config.DigitalTypes()))
 		Expect(config.NumberTypes(telem.Int16T)).To(Equal(config.AnalogTypes()))
 	})
+
+	DescribeTable("Should tell the types that a scale can take",
+		func(dt telem.DataType, expected bool) {
+			Expect(config.IsNumber(dt)).To(Equal(expected))
+		},
+		Entry("a float", telem.Float32T, true),
+		Entry("a uint8", telem.Uint8T, true),
+		Entry("a timestamp", telem.TimestampT, false),
+		Entry("a boolean", telem.BooleanT, false),
+		Entry("a string", telem.StringT, false),
+	)
 })

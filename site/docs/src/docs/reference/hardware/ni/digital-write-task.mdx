@@ -59,7 +59,8 @@ gives the command channel `dev1_do_0_0_cmd` and the state channel `dev1_do_0_0_s
   <Fragment slot="python">
 
 When you configure the task, the Core creates each channel that an entry leaves out. To
-choose the name of a channel, create it first.
+choose the names, set `cmd_channel_name` and `state_channel_name` on the entry, or
+create the channels first.
 
 ```python
 import synnax as sy
@@ -89,13 +90,14 @@ task.start()
   <Fragment slot="typescript">
 
 When you configure the task, the Core creates each channel that an entry leaves out. To
-choose the name of a channel, create it first, as in the Python example.
+choose the names, set `cmdChannelName` and `stateChannelName` on the entry, or create
+the channels first, as in the Python example.
 
 ```typescript
 import { ni } from "@synnaxlabs/client";
 
 const dev = await client.ni.devices.retrieve({ key: "<device key>" });
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Valves",
   rack: dev.rack,
   type: "ni_digital_write",

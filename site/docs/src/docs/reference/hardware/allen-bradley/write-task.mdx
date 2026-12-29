@@ -48,7 +48,7 @@ different name, right-click the channel and select **Rename** before you start t
   <Fragment slot="python">
 
 When you configure the task, the Core creates each channel that an entry leaves out. To
-choose the name of a channel, create it first.
+choose its name, set `name` on the entry, or create the channel first.
 
 ```python
 import synnax as sy
@@ -72,7 +72,7 @@ task.start()
   <Fragment slot="typescript">
 
 When you configure the task, the Core creates each channel that an entry leaves out. To
-choose the name of a channel, create it first.
+choose its name, set `name` on the entry, or create the channel first.
 
 ```typescript
 import { logix } from "@synnaxlabs/client";
@@ -83,7 +83,7 @@ const startCmd = await client.channels.create({
   dataType: "boolean",
 });
 
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Pump control",
   rack: controller.rack,
   type: "logix_write",

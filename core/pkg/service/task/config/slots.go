@@ -71,6 +71,11 @@ func AnalogTypes() []telem.DataType {
 // DigitalTypes returns the data types that the channel of a digital entry may have.
 func DigitalTypes() []telem.DataType { return append(AnalogTypes(), telem.Uint8T) }
 
+// IsNumber returns whether samples of dt are numbers that a scale can take.
+func IsNumber(dt telem.DataType) bool {
+	return telem.Reducible(dt) && dt != telem.TimestampT && dt != telem.BooleanT
+}
+
 // NumberTypes returns the data types that the channel of an entry of type dt may have,
 // when the Driver converts between numbers.
 func NumberTypes(dt telem.DataType) []telem.DataType {

@@ -271,14 +271,12 @@ var _ = Describe("Service", func() {
 			})
 			Expect(svc.RTSP.Read.Slots(ctx, db, uuid.UUID(t.Key))).
 				To(Equal([]config.Slot{{
-					Name:      "Pad_Camera_2_video",
-					Entry:     livePath,
-					DataType:  telem.VideoT,
-					Accepts:   []telem.DataType{telem.VideoT},
-					Path:      []string{"channel"},
-					Position:  []string{"channel"},
-					Channel:   ch.Key(),
-					Exclusive: true,
+					Name:     "Pad_Camera_2_video",
+					DataType: telem.VideoT,
+					Accepts:  []telem.DataType{telem.VideoT},
+					Path:     []string{"channel"},
+					Position: []string{"channel"},
+					Channel:  ch.Key(),
 				}}))
 		})
 
