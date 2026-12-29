@@ -10,8 +10,7 @@
 // Package unit compares each project, and the Global tier, with the Git branch that the
 // Core follows. It says how far each one is behind, reads the files that a pull
 // applies, lists and commits what the Core changed, and records at which commit each
-// one is after
-// a push.
+// one is after a push.
 package unit
 
 import (
