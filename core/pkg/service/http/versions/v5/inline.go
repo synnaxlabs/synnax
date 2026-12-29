@@ -45,8 +45,8 @@ type ResolvedRead struct {
 
 // ResolveReadConfig moves the staged requests and fields of cfg into a new ICD named
 // name. Each staged endpoint gets a request message, named after its method and path,
-// as liftRequest makes it, and a JSON reply message named after the request with
-// " response". The request goes before its reply in the ICD. Each endpoint sends its
+// as liftRequest makes it, and a JSON reply message named after the request with "
+// response". The request goes before its reply in the ICD. Each endpoint sends its
 // request and reads its reply. ResolveReadConfig returns the ICD, which the caller must
 // create, and false when cfg holds no inline fields. A field takes the kind of its
 // channel, read through snap with channels. A field binds no channel when it is
@@ -61,9 +61,9 @@ type ResolvedRead struct {
 // value. Any other fill value becomes the default of its field, and an optional float
 // field with no fill value takes the default NaN. A number or boolean field with enum
 // values then gets states through intern, as icdv1.InternStates gives them. An endpoint
-// whose fields are all disabled becomes disabled. note receives the path and each
-// change. ResolveReadConfig returns an error when a staged endpoint is not an endpoint
-// of cfg.
+// whose staged fields are all disabled becomes disabled, but not one whose fields only
+// lose their channels. note receives the path and each change. ResolveReadConfig
+// returns an error when a staged endpoint is not an endpoint of cfg.
 func ResolveReadConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
