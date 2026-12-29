@@ -13,6 +13,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -27,19 +28,26 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	apibackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/core"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/backup"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
@@ -56,6 +64,8 @@ type linkedCore struct {
 	server *httptest.Server
 	creds  auth.Credentials
 	db     *gorp.DB
+	// ownRack runs the tasks of the Core itself, not those of its Driver.
+	ownRack rack.Key
 }
 
 // openLinkedCore opens a Core with the given name, and runs its services, its tasks,
@@ -68,6 +78,9 @@ func openLinkedCore(ctx SpecContext, name string) linkedCore {
 	}
 	api, svc := openLicensedOn(ctx, node, c.creds)
 	c.Layer = svc
+	c.ownRack = MustSucceed(svc.Rack.RetrieveOrCreateEmbedded(
+		ctx, fmt.Sprintf("Node %d", node.Identity.HostKey),
+	)).Key
 	router := bindRouter(api)
 	c.server = httptest.NewServer(router)
 	DeferCleanup(c.server.Close)
@@ -83,7 +96,9 @@ func openLinkedCore(ctx SpecContext, name string) linkedCore {
 		)))
 	})
 	lifetimes := lifetime.NewStack()
-	svc.Start(GinkgoT().Context(), lifetimes)
+	lifetimes.Go(
+		svc.Start(GinkgoT().Context(), lifetimes), "router", router.Run, nil,
+	)
 	if !svc.AwaitReady(ctx, lifetimes) {
 		// Stop returns the error of the lifetime that ended first.
 		Expect(lifetimes.Stop(ctx)).To(Succeed())
@@ -101,6 +116,32 @@ func openLinkedCore(ctx SpecContext, name string) linkedCore {
 func (c linkedCore) write(ctx SpecContext, f func(gorp.Tx) error) {
 	GinkgoHelper()
 	Expect(c.db.WithTx(ctx, f)).To(Succeed())
+}
+
+// start sends a start of t to c, as a client does.
+func (c linkedCore) start(ctx SpecContext, t task.Task) {
+	GinkgoHelper()
+	key := c.Task.CommandChannelKey()
+	w := MustSucceed(c.Framer.OpenWriter(ctx, framer.WriterConfig{
+		Keys:           channel.Keys{key},
+		Start:          telem.Now(),
+		ControlSubject: control.Subject{Name: "person"},
+	}))
+	Expect(w.Write(frame.NewUnary(key, MustSucceed(telem.NewJSONSeriesV(
+		task.Command{Task: t.Key, Type: "start", Key: "start"},
+	))))).To(BeTrue())
+	Expect(w.Close()).To(Succeed())
+}
+
+// statusOf returns the status of owner on c, for the message of a failed spec.
+func (c linkedCore) statusOf[D any](ctx SpecContext, owner resource.ID) string {
+	GinkgoHelper()
+	var s status.Status[D]
+	Expect(c.Status.NewRetrieve[D]().
+		Where(status.MatchOwners[D](owner)).
+		Entry(&s).
+		Exec(ctx, c.db)).To(Succeed())
+	return fmt.Sprintf("status of %s: %s: %s", owner, s.Message, s.Description)
 }
 
 // post sends body to path as the administrator of c.
@@ -172,18 +213,20 @@ var _ = Describe("Link backup", func() {
 		key := coreB.linkTo(ctx, coreA)
 
 		By("Making the first backup when the task starts")
+		t := task.Task{
+			Name: "Backups of Core A",
+			Type: "link_backup",
+			Rack: new(coreB.ownRack),
+			Config: MustSucceed(msgpack.NewEncodedJSON(backup.TaskConfig{
+				Link:     key,
+				Interval: 24 * telem.Hour,
+				Keep:     2,
+			})),
+		}
 		coreB.write(ctx, func(tx gorp.Tx) error {
-			return coreB.Task.NewWriter(tx).Create(ctx, &task.Task{
-				Name: "Backups of Core A",
-				Type: "link_backup",
-				Config: MustSucceed(msgpack.NewEncodedJSON(backup.TaskConfig{
-					AutoStart: true,
-					Link:      key,
-					Interval:  24 * telem.Hour,
-					Keep:      2,
-				})),
-			})
+			return coreB.Task.NewWriter(tx).Create(ctx, &t)
 		})
+		coreB.start(ctx, t)
 		var stored []backup.Backup
 		retrieve := func() ([]backup.Backup, error) {
 			var res apibackup.RetrieveResponse
@@ -193,9 +236,16 @@ var _ = Describe("Link backup", func() {
 			err := json.Unmarshal(got.Body, &res)
 			return res.Backups, err
 		}
-		Eventually(retrieve).WithTimeout(30 * time.Second).
-			WithPolling(100 * time.Millisecond).
-			Should(And(HaveLen(1), HaveEach(HaveField("Name", "Core A"))))
+		Eventually(retrieve).WithTimeout(30*time.Second).
+			WithPolling(100*time.Millisecond).
+			Should(
+				And(HaveLen(1), HaveEach(HaveField("Name", "Core A"))),
+				func() string {
+					return coreB.statusOf[task.StatusDetails](ctx, t.ResourceID()) +
+						"\n" +
+						coreB.statusOf[link.StatusDetails](ctx, link.ResourceID(key))
+				},
+			)
 		stored = MustSucceed(retrieve())
 		Expect(stored[0].Link).To(Equal(key))
 
@@ -214,7 +264,7 @@ var _ = Describe("Link backup", func() {
 		unpackBackup(dir, got.Body)
 		restored := DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
-			storage.LayerConfig{Dirname: dir, InMemory: new(false)},
+			storage.LayerConfig{Dirname: dir, InMemory: new(false), Version: "0.0.0"},
 		))
 		node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: restored.Layer})
 		cores := MustOpen(core.OpenService(ctx, core.ServiceConfig{

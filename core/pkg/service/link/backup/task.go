@@ -33,6 +33,12 @@ const (
 	// after each failed backup doubles from there to maxInterval.
 	lookInterval = time.Minute
 	maxInterval  = time.Hour
+	// linkInterval is the wait after the first look that finds the link down. The wait
+	// after each further one doubles from there to lookInterval.
+	linkInterval = time.Second
+	// linkGrace is how long the link can be down before the status says so. At a start
+	// of this Core, its links open a moment after its tasks start.
+	linkGrace = 5 * time.Second
 	// backupPath is the route of a Core that sends its backup in archiveType.
 	backupPath  = "/api/v1/core/backup"
 	archiveType = "application/x-tar"
@@ -72,23 +78,36 @@ func (t *backupTask) open(context.Context) (func(context.Context) error, error) 
 	if err := t.factoryCfg.Backup.removePartial(t.cfg.Link); err != nil {
 		return nil, err
 	}
-	waits, err := breaker.NewBreaker(breaker.Config{
-		BaseInterval: lookInterval,
-		MaxInterval:  maxInterval,
+	waits, err := t.newWaits(lookInterval, maxInterval)
+	if err != nil {
+		return nil, err
+	}
+	linkWaits, err := t.newWaits(linkInterval, lookInterval)
+	if err != nil {
+		return nil, err
+	}
+	return (&backupRun{backupTask: t, waits: waits, linkWaits: linkWaits}).run, nil
+}
+
+// newWaits returns waits that double from first to longest.
+func (t *backupTask) newWaits(first, longest time.Duration) (breaker.Breaker, error) {
+	return breaker.NewBreaker(breaker.Config{
+		BaseInterval: first,
+		MaxInterval:  longest,
 		Scale:        2,
 		MaxRetries:   breaker.InfiniteRetries,
 		Clock:        t.factoryCfg.Clock,
 	})
-	if err != nil {
-		return nil, err
-	}
-	return (&backupRun{backupTask: t, waits: waits}).run, nil
 }
 
 // backupRun is one stretch of a backupTask between a start and a stop.
 type backupRun struct {
 	*backupTask
-	waits breaker.Breaker
+	// linkWaits holds the waits while the link is down, and waits all others.
+	waits, linkWaits breaker.Breaker
+	// downSince is when a look first found the link down. It is zero after a look that
+	// did not.
+	downSince time.Time
 	// since is when the run began, or made its last backup.
 	since telem.TimeStamp
 	// pruneErr is why the prune after the last backup failed, if it did. The status
@@ -102,17 +121,25 @@ type backupRun struct {
 func (r *backupRun) run(ctx context.Context) error {
 	r.since = telem.NewTimeStamp(r.factoryCfg.Clock.Now())
 	for {
-		// A link that comes back gets its backup within a minute, not after an hour.
-		if err := r.look(ctx); err == nil || errors.Is(err, link.ErrDown) {
+		err := r.look(ctx)
+		down := errors.Is(err, link.ErrDown)
+		// What failed on the other Core before a cut can work after it.
+		if err == nil || down {
 			r.waits.Reset()
 		}
-		if !r.waits.Wait(ctx) {
+		waits := &r.linkWaits
+		if !down {
+			r.linkWaits.Reset()
+			waits = &r.waits
+		}
+		if !waits.Wait(ctx) {
 			return nil
 		}
 	}
 }
 
 // look makes a backup when one is due, and shows the result in the status of the task.
+// A link that is down shows only after linkGrace.
 func (r *backupRun) look(ctx context.Context) error {
 	newest, err := r.factoryCfg.Backup.newest(r.cfg.Link)
 	due := err == nil && r.due(newest)
@@ -132,12 +159,20 @@ func (r *backupRun) look(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err != nil {
-		r.show(ctx, l.Name, newest, err)
-		return err
+	now, down := r.factoryCfg.Clock.Now(), errors.Is(err, link.ErrDown)
+	if !down {
+		r.downSince = time.Time{}
+	} else if r.downSince.IsZero() {
+		r.downSince = now
 	}
-	r.show(ctx, l.Name, newest, r.pruneErr)
-	return nil
+	if err == nil {
+		r.show(ctx, l.Name, newest, r.pruneErr)
+		return nil
+	}
+	if !down || now.Sub(r.downSince) >= linkGrace {
+		r.show(ctx, l.Name, newest, err)
+	}
+	return err
 }
 
 // due reports whether the next backup is due, with newest as the newest one. The clock
@@ -237,7 +272,7 @@ func describe(name string, err error) (_ status.Variant, message, description st
 	switch {
 	case errors.Is(err, link.ErrDown):
 		return status.VariantWarning, "Not backed up", "The link to " + name +
-			" does not work: " + err.Error() + ". This Core tries again each minute."
+			" does not work: " + err.Error() + ". This Core tries again within a minute."
 	case errors.Is(err, freighter.ErrInterrupted):
 		return status.VariantWarning, "Not backed up", "The download from " + name +
 			" was cut short. This Core tries again soon."
