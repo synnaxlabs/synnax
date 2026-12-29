@@ -2436,7 +2436,7 @@ sequence main(limit f64, valve chan f64) {
 
 			It("Should parse a list of members as the type of a parameter", func() {
 				prog := mustParseProgram(`
-sequence main(vent sequence { stage s1, sequence s3 { stage close } stage s4 }) {
+sequence main(vent sequence { stage s1, sequence s3 { stage close }, stage s4, }) {
     stage run { }
 }`)
 				members := prog.TopLevelItem(0).
@@ -2464,6 +2464,10 @@ sequence main(vent sequence { stage s1, sequence s3 { stage close } stage s4 }) 
 						To(MatchError(ContainSubstring("syntax error")))
 				},
 				Entry("with no member", `stage watch(run sequence {}) { }`),
+				Entry(
+					"with no comma between two members",
+					`stage watch(run sequence { stage s1 stage s2 }) { }`,
+				),
 				Entry(
 					"with a list on a member that is a stage",
 					`stage watch(run sequence { stage s1 { stage s2 } }) { }`,

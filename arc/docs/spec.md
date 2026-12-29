@@ -433,7 +433,8 @@ TriggerList ::= InputList
 InputList ::= Input (',' Input)* ','?
 Input ::= Identifier (Type ('=' Literal)? | BodyType)  // no BodyType in a function
 BodyType ::= ('stage' | 'sequence') (Identifier ('.' Identifier)? | MemberList)?
-MemberList ::= '{' (('stage' Identifier | 'sequence' Identifier MemberList?) ','?)+ '}'
+MemberList ::= '{' Member (',' Member)* ','? '}'
+Member ::= 'stage' Identifier | 'sequence' Identifier MemberList?
 
 OutputType ::= Type                                    // single unnamed output
              | Identifier Type                         // single named output

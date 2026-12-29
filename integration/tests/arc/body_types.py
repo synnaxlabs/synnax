@@ -205,10 +205,10 @@ stage list_commas(v sequence { stage s1, sequence s3 { stage close, }, }) {
 }
 stage list_lines(
     v sequence {
-        stage s1
+        stage s1,
         sequence s3 {
-            stage close
-        }
+            stage close,
+        },
     },
 ) {
     bt_go => v.s3.close
@@ -734,6 +734,15 @@ stage skip(v sequence { stage s1, stage s1 }) {
         """
 stage skip(v sequence {}) {
     bt_go => v
+}
+""",
+        "syntax error",
+    ),
+    Rejected(
+        "ListNoComma",
+        """
+stage skip(v sequence { stage s1 stage s2 }) {
+    bt_go => v.s1
 }
 """,
         "syntax error",

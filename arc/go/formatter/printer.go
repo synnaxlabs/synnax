@@ -294,6 +294,9 @@ func (p *printer) shouldAddTrailingComma(
 	if nextType == parser.ArcLexerRBRACE && p.inStructDecl() && !p.inlineStructDecl {
 		return true
 	}
+	if nextType == parser.ArcLexerRBRACE && p.inMemberList() {
+		return true
+	}
 
 	if nextType == parser.ArcLexerRPAREN {
 		depth := len(p.parenContextStack)
@@ -1011,6 +1014,17 @@ func (p *printer) detectParenContext(idx int, tokens []antlr.Token) parenContext
 	return parenContextDefault
 }
 
+// inInputList reports whether the innermost open parenthesis is of a parameter list.
+func (p *printer) inInputList() bool {
+	depth := len(p.parenContextStack)
+	return depth > 0 && p.parenContextStack[depth-1] == parenContextInputList
+}
+
+// inMemberList reports whether the innermost open delimiter is of a list of members.
+func (p *printer) inMemberList() bool {
+	return p.inInputList() && p.inReactiveBodyContext()
+}
+
 // hasMemberList reports whether the parameter list at idx holds a list of members.
 func (p *printer) hasMemberList(idx int, tokens []antlr.Token) bool {
 	end := p.blockEndIdx(idx, tokens)
@@ -1178,7 +1192,7 @@ func (p *printer) handleComma(idx int, tokens []antlr.Token) {
 	// Stage and stageless sequence bodies always format multi-line with
 	// newline separators. Any comma the user wrote between items is dropped
 	// and replaced with a pending line break.
-	if p.inReactiveBodyContext() {
+	if p.inReactiveBodyContext() && !p.inMemberList() {
 		p.pendingBreak = true
 		return
 	}
@@ -1282,8 +1296,7 @@ func (p *printer) needsNewlineBefore(tokType int) bool {
 		return false
 	}
 	// In a parameter list, stage and sequence start a type, or a member on its line.
-	if depth := len(p.parenContextStack); depth > 0 &&
-		p.parenContextStack[depth-1] == parenContextInputList {
+	if p.inInputList() {
 		return p.inReactiveBodyContext() &&
 			(tokType == parser.ArcLexerSTAGE || tokType == parser.ArcLexerSEQUENCE)
 	}

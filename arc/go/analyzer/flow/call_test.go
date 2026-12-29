@@ -1746,12 +1746,6 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 			Entry("a sequence that has each member", `skip => vent_down(n)`),
 			Entry("a sequence that has more members", `skip => first(n)`),
 			Entry("a different sequence that has each member", `skip => first(x)`),
-			Entry("members with no comma between them", `
-				stage loose(v sequence { stage s1 stage s2 }) {
-					skip => v.s2
-				}
-				skip => loose(x)
-			`),
 			Entry("a parameter of the caller with a name that has each member", `
 				stage outer(r sequence nest) {
 					vent_down(r)

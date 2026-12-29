@@ -133,9 +133,9 @@ bodyType
     : (STAGE | SEQUENCE) (identifier | memberList)?
     ;
 
-// The members that a parameter needs. A comma between two members is optional.
+// The members that a parameter needs.
 memberList
-    : LBRACE memberType (COMMA? memberType)* COMMA? RBRACE
+    : LBRACE memberType (COMMA memberType)* COMMA? RBRACE
     ;
 
 memberType
