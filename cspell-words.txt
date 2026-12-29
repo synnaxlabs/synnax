@@ -1,4 +1,5 @@
 absl
+acontext
 actiongraph
 actool
 addopts
@@ -13,14 +14,17 @@ altssh
 anlg
 anypb
 anys
+apiauth
 apikey
 appindicator
 approvable
 aqid
+arcstatus
 arctask
 argjson
 armhf
 asname
+assetsv
 asyncua
 authenticode
 authorised
@@ -59,6 +63,7 @@ cacheonly
 cafile
 callees
 canable
+canbus
 canfd
 cangaroo
 canid
@@ -71,6 +76,7 @@ CBOM
 cdab
 cdaq
 chainless
+channelv
 chans
 checkpointer
 ches
@@ -90,6 +96,7 @@ codingame
 coeffs
 coldflow
 collab
+colorpb
 colorv
 configdc
 configmarker
@@ -144,6 +151,7 @@ disps
 distincts
 dlistt
 docstrings
+docversions
 domutils
 dornik
 downsampler
@@ -184,6 +192,7 @@ fctx
 feedthrough
 ffdxq
 fflate
+fgrpc
 fieldtest
 findstr
 fipsinstall
@@ -269,6 +278,7 @@ htmls
 httpapi
 httprequest
 icds
+icdv
 idents
 iepe
 imager
@@ -279,6 +289,8 @@ importmap
 indexeddb
 infof
 ingesters
+ingestionconfigsv
+ingestv
 interleavings
 interner
 ioav
@@ -346,7 +358,6 @@ mbar
 Mbed
 mbedtls
 mbxprot
-megasecond
 memkv
 memprofilerate
 memtable
@@ -453,6 +464,7 @@ pglite
 picd
 pickable
 pico
+pingv
 pirani
 piwheels
 pjdotson
@@ -466,6 +478,7 @@ prefault
 prerendered
 prerenders
 pressurant
+projectv
 prosys
 prrt
 prüfstand
@@ -478,6 +491,7 @@ qslen
 qstr
 quser
 rackless
+racktask
 rawfile
 rcgen
 rdiv
@@ -518,6 +532,7 @@ retargeted
 retargets
 rigetti
 rngs
+rnode
 rockwellautomation
 rodata
 rotameter
@@ -528,6 +543,7 @@ rtol
 rtprio
 rtrimstr
 rtsps
+runsv
 rustls
 rvdt
 rvid
@@ -553,6 +569,7 @@ servercapabilities
 servicecolor
 servicecolorpb
 setpoints
+shapekind
 shiki
 shownormal
 siftstack
@@ -560,6 +577,8 @@ siifind
 siigetbyte
 siistring
 simdaq
+sizekind
+sizeversions
 skia
 socketcan
 soem
@@ -574,7 +593,10 @@ srcs
 stageless
 statefuls
 statused
+statusv
 steinhart
+stljoin
+stlstrings
 storer
 straightenable
 stratifier
@@ -588,6 +610,7 @@ subtabs
 suiteconfig
 superproject
 suspendable
+svcauth
 svcs
 swaggo
 swiftshader
@@ -626,6 +649,7 @@ testuuidentry
 textutil
 thans
 thermowell
+thingpb
 thrmcpl
 thrmstr
 timegroup
@@ -735,6 +759,7 @@ wrapverb
 writeback
 wsadata
 xcolor
+xconfig
 xcontrol
 xcrun
 xhttp
@@ -743,6 +768,7 @@ xmsgpack
 xstg
 xtce
 xtest
+xtime
 xtypes
 xyflow
 zeroable

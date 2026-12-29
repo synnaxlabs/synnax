@@ -77,17 +77,21 @@ overrides:
     ignoreRegExpList:
       - '/"[^"\n]*"/g'
       - "/'[^'\\n]*'/g"
-  # A name that the compiler checks is safe to skip where it is used. Its declaration is
-  # still read.
+  # A name is safe to skip where it is used, because its declaration is still read.
   - filename: "**/*.go"
     ignoreRegExpList:
-      # Import lines: an optional alias and a path.
-      - '/^\s*(?:import\s+)?(?:[\w.]+\s+)?"[^"\s]+"[ \t]*(?:\/\/.*)?$/gm'
-      # Import paths in the strings of a code generator, with their alias, such as
-      # "canbus" in front of "github.com/org/bus", or after it.
-      - '/(?:\b\w+\s+)?"[\w-]+\.[a-z]+\/[^"\s]+"(?:\]?\s*[:=]\s*"\w+")?/g'
-      # The package in front of an exported name, such as "apichannel.Service".
-      - '/\b[a-z][a-z0-9]*(?=\.[A-Z])/g'
+      # Imports: an optional alias and a path, on a line or in an import block. A comment
+      # after the path is still read.
+      - '/^import[ \t]+(?:[\w.]+[ \t]+)?"[^"\s]+"/gm'
+      - '/(?<=^import \([^)]*)(?:[\w.]+[ \t]+)?"[^"\s]+"/gm'
+      # Import paths in the strings of a code generator, with the alias in front of them,
+      # such as "canbus" in front of "github.com/org/bus".
+      - '/(?:(?<=^[ \t]*|`)\w+[ \t]+)?"github\.com\/[^"\s]+"/gm'
+      # The package in front of an exported name, such as "apichannel.Service". The
+      # lookbehind keeps strings and line comments in the check.
+      - '/(?<=^(?:[^"\/\n]|"(?:\\.|[^"\\\n])*"|\/(?!\/))*)\b[a-z][a-z0-9]*(?=\.[A-Z])/gm'
+      # A string that holds only such a name, such as the "mqttbroker.Broker" of a table.
+      - '/(?<=")[a-z][a-z0-9]*(?=\.[A-Z]\w*")/g'
       # The last letter of a function that takes a format, such as "Wrapf". It keeps
       # the f of a word, such as handoff or typedef.
       - '/(?<=[a-eg-km-np-z])(?<![dr]e)f(?=\()/gi'
@@ -95,10 +99,6 @@ overrides:
       - '/\bTest[A-Z0-9]+(?=\()/g'
       # Tokens of the Arc grammar, such as "LiteralPLUSASSIGN".
       - '/\bLiteral[A-Z]+\b/g'
-  # Go code in a document: the package in front of an exported name.
-  - filename: "**/*.md"
-    ignoreRegExpList:
-      - '/\b[a-z][a-z0-9]*(?=\.[A-Z]\w*[(\[`.])/g'
   - filename: "**/*.{h,cpp}"
     ignoreRegExpList:
       # Constants of open62541, such as "UA_ATTRIBUTEID_VALUERANK".
@@ -110,7 +110,7 @@ overrides:
   - filename: "**/*.nsi"
     ignoreRegExpList:
       # Constants of NSIS, such as "MB_ICONSTOP".
-      - '/\b[A-Z_]{4,}\b/g'
+      - '/\b(?:MUI|MB)_[A-Z_]+\b|\$\{?[A-Z_]+\b|\bIDOK\b/g'
 ignorePaths:
   # Generated code: fix the generator or its schema, not its output.
   - "**/*.gen.*"
