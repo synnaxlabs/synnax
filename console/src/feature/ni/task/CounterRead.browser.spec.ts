@@ -472,7 +472,8 @@ describe("CounterRead disabled channels", () => {
       first.draft.key,
       NI.Task.COUNTER_READ_SCHEMAS,
     );
-    expect(config.channels[1].channel).toBe(config.channels[0].channel);
+    expect(config.channels[0].channel).toBe(0);
+    expect(config.channels[1].channel).not.toBe(0);
     first.unmount();
     const second = await renderCounterRead(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);

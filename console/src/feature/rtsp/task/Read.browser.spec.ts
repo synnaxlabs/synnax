@@ -66,7 +66,8 @@ describe("RTSP read form", async () => {
     const camera = await createCamera(client, rack.key);
     const t = await createRead({ device: camera.key, path: "/live" });
     const { container } = await renderRead(t.key);
-    expect(await screen.findByText(`${camera.name}_video`)).toBeTruthy();
+    const help = `Deploying the task creates ${camera.name}_video.`;
+    expect(await screen.findByText(help, { exact: false })).toBeTruthy();
     const deployed = await deployAndAwaitTask(
       client,
       container,
@@ -174,6 +175,7 @@ describe("RTSP read form", async () => {
     const t = await createRead({ device: camera.key, path: "/live" });
     await renderRead(t.key);
     const expected = `${channel.escapeInvalidName(name)}_video`;
-    expect(await screen.findByText(expected)).toBeTruthy();
+    const help = `Deploying the task creates ${expected}.`;
+    expect(await screen.findByText(help, { exact: false })).toBeTruthy();
   });
 });
