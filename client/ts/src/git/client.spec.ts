@@ -24,17 +24,19 @@ const answering = (res: unknown) => {
   const cache = new query.Cache({ openStreamer: async () => new PushStreamer() });
   onTestFinished(async () => await cache.close());
   const requests: [target: string, req: unknown][] = [];
-  const send = vi
-    .fn()
-    .mockImplementation(
-      async (target: string, req: unknown, reqZ: z.ZodType, resZ: z.ZodType) => {
-        requests.push([target, reqZ.parse(req)]);
-        return resZ.parse(res);
-      },
-    );
-  const unary = { send, use: vi.fn() };
-  const client = new git.Client({ unary, unaryNoRetry: unary, cache });
-  return { client, requests };
+  const send = async (
+    target: string,
+    req: unknown,
+    reqZ: z.ZodType,
+    resZ: z.ZodType,
+  ) => {
+    requests.push([target, reqZ.parse(req)]);
+    return resZ.parse(res);
+  };
+  const unary = { send: vi.fn().mockImplementation(send), use: vi.fn() };
+  const unaryNoRetry = { send: vi.fn().mockImplementation(send), use: vi.fn() };
+  const client = new git.Client({ unary, unaryNoRetry, cache });
+  return { client, requests, unaryNoRetry };
 };
 
 describe("git.Client", () => {
@@ -157,8 +159,8 @@ describe("git.Client", () => {
       expect(requests).toEqual([["/impact/pull/plan", req]]);
     });
 
-    it("should pull with the token and the picks of the plan", async () => {
-      const { client, requests } = answering(PLAN);
+    it("should pull once with the token and the picks of the plan", async () => {
+      const { client, requests, unaryNoRetry } = answering(PLAN);
       const pull = { project: PROJECT, commit: COMMIT };
       const options = { picks: PICKS, holderPicks: [HOLDER] };
       await client.planPull(pull, options);
@@ -173,6 +175,7 @@ describe("git.Client", () => {
         ["/impact/pull/plan", req],
         ["/impact/pull/apply", { ...req, token: "5e" }],
       ]);
+      expect(unaryNoRetry.send).toHaveBeenCalledTimes(1);
     });
 
     it("should refuse two picks for one path before any request", async () => {
