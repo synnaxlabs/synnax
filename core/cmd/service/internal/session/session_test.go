@@ -196,7 +196,7 @@ var _ = Describe("Run", func() {
 		write(valid + "log-file-path: '" + filepath.Join(dir, "synnax.log") + "'\n")
 		Expect(os.WriteFile(
 			filepath.Join(dir, installation.CrashLogFile),
-			[]byte("panic: test-password\n"),
+			[]byte("panic: synnax-password\n"),
 			0o600,
 		)).To(Succeed())
 		runCtx, stop := context.WithCancel(ctx)
