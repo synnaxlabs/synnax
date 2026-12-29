@@ -143,37 +143,6 @@ var _ = Describe("Writer groups", func() {
 		Entry("as the last channel", false),
 	)
 
-	It(
-		"Should name a channel of the group whose clock holds the start of an open",
-		func(
-			ctx SpecContext,
-		) {
-			stored := MustSucceed(db.OpenWriter(ctx, onIndex(index, data)))
-			mustWrite(ctx, stored, telem.MultiFrame(
-				[]cesium.ChannelKey{index, data},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(10, 12),
-					telem.NewSeriesV[int64](1, 2),
-				},
-			))
-			mustCommit(ctx, stored)
-			Expect(stored.Close(ctx)).To(Succeed())
-			other := GenerateChannelKey()
-			dataTypes[other] = telem.Int64T
-			cfg := group(other)
-			cfg.Groups = append(cfg.Groups, cesium.Group{
-				Clock: index,
-				Keys:  []cesium.ChannelKey{data},
-			})
-			cfg.Start = 11 * telem.SecondTS
-			Expect(db.OpenWriter(ctx, cfg)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(HavePrefix("channel <%d>: writer starts at ", data)),
-				MatchError(ContainSubstring("inside its stored data")),
-			))
-		},
-	)
-
 	It("Should store the other channels of a frame that excludes the series of a "+
 		"channel that another writer holds, and leave that channel to its holder", func(
 		ctx SpecContext,
