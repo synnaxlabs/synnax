@@ -46,6 +46,17 @@ describe("Core.formatAddress", () => {
   });
 });
 
+describe("Core.formatName", () => {
+  it("should name the version of the Core", () => {
+    const { state } = pretendSnapshot("running", { state: { version: "0.63.2" } });
+    expect(Core.formatName(state)).toBe("Synnax Core 0.63.2");
+  });
+
+  it("should leave the version out before the Core wrote one", () => {
+    expect(Core.formatName(undefined)).toBe("Synnax Core");
+  });
+});
+
 describe("Core.describe", () => {
   it.each<[Core.Condition, string, string]>([
     ["running", "success", "Running"],

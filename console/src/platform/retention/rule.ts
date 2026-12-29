@@ -94,7 +94,7 @@ const matches = ({ ranges }: Exception, { labels }: LabeledRange): boolean =>
   ranges != null && (ranges === ANY_RANGE || labels.includes(ranges));
 
 /** @returns the exceptions that keep data longer than the rule, the longest first. */
-const longerIn = ({ keep, exceptions }: Draft): Exception[] =>
+export const longerIn = ({ keep, exceptions }: Draft): Exception[] =>
   exceptions.filter((e) => spanOf(e.keep) > spanOf(keep)).sort(LONGEST_FIRST);
 
 /** @returns the exception that keeps the range the longest. */

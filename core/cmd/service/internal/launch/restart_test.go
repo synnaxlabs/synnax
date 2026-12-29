@@ -64,6 +64,22 @@ var _ = Describe("Restart", func() {
 		expectNoHold()
 	})
 
+	It("Should change nothing while an update goes on", func(ctx SpecContext) {
+		update := installation.Update{
+			Phase: installation.UpdatePhaseRunning,
+			Step:  installation.UpdateStepStop,
+			To:    new("0.64.0"),
+		}
+		Expect(installation.WriteUpdate(dir, update)).To(Succeed())
+		Expect(launch.Restart(ctx, out, stop, cfg)).
+			To(MatchError("an update or an undo of the Core is in progress"))
+		Expect(calls).To(BeEmpty())
+		update.Phase = installation.UpdatePhaseWaiting
+		Expect(installation.WriteUpdate(dir, update)).To(Succeed())
+		Expect(launch.Restart(ctx, out, stop, cfg)).To(Succeed())
+		Expect(calls).To(Equal([]string{"stop", "start"}))
+	})
+
 	It("Should not start a Core that did not stop", func(ctx SpecContext) {
 		Expect(launch.Restart(ctx, out, func() error {
 			return errors.New("no answer")

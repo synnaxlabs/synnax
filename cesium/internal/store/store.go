@@ -45,8 +45,6 @@ const (
 	logSwitchInterval = 24 * time.Hour
 	// restartRetryInterval is the wait between two tries of a refused recovery entry.
 	restartRetryInterval = time.Second
-	// StampSize is the stream bytes of one stamp of a clock.
-	StampSize = 8
 )
 
 // Engine is the pointer log layout of a DB: the state owner, the log owner, the
@@ -343,6 +341,7 @@ func (e *Engine) resume(r *recovery.Recovery) (err error) {
 		Generation:    r.Gen,
 		Sequence:      r.First,
 		DeleteReserve: e.Reserve,
+		Clock:         e.Clock,
 		After:         e.State.Done(),
 	}
 	if r.Fresh {
@@ -718,6 +717,9 @@ func (e *Engine) replay(sequence uint64, records []log.Record) error {
 		e.links.replay(r)
 	}
 	err := e.State.Replay(sequence, records)
+	if errors.Is(err, state.ErrRefused) {
+		return errors.Mark(err, recovery.ErrRecordRefused)
+	}
 	if !errors.Is(err, checkpoint.ErrPartReadFailed) {
 		return err
 	}
@@ -1133,17 +1135,19 @@ func (e *Engine) NextPointer(
 	from telem.TimeStamp,
 ) (state.Ref, bool, error) {
 	ch := e.State.Channel(key)
+	if ch != nil && ch.PartedLast >= from {
+		count := e.Register()
+		defer e.Unregister(count)
+		ch = e.LoadChannel(key)
+	}
 	if ch == nil || ch.Last() < from {
 		return state.Ref{}, false, nil
 	}
-	if ch.PartedLast < from {
-		next, ok := nextHeld(ch, from)
-		return next, ok, nil
+	next, found := nextHeld(ch, from)
+	if ch.Oldest == 0 || ch.PartedLast < from {
+		return next, found, nil
 	}
-	count := e.Register()
-	defer e.Unregister(count)
-	_, next, ok, err := e.loadNext(key, from)
-	return next, ok, err
+	return e.Ckpt.Cache().Next(ch, from, next)
 }
 
 // PartAfter confirms a possible backfill against parts alone. A failed read goes to the
@@ -1169,26 +1173,6 @@ func (e *Engine) LoadChannel(key channel.Key) *state.Channel {
 	var chs [1]*state.Channel
 	e.State.Load([]channel.Key{key}, chs[:])
 	return chs[0]
-}
-
-// loadNext searches both the retained pointers and the parts under the caller's count.
-func (e *Engine) loadNext(
-	key channel.Key,
-	from telem.TimeStamp,
-) (*state.Channel, state.Ref, bool, error) {
-	ch := e.LoadChannel(key)
-	if ch == nil || ch.Last() < from {
-		return ch, state.Ref{}, false, nil
-	}
-	next, found := nextHeld(ch, from)
-	if ch.Oldest == 0 || ch.PartedLast < from {
-		return ch, next, found, nil
-	}
-	next, found, err := e.Ckpt.Cache().Next(ch, from, next)
-	if err != nil {
-		return nil, state.Ref{}, false, err
-	}
-	return ch, next, found, nil
 }
 
 // nextHeld returns the pointer that NextPointer returns, of those of the segments that
