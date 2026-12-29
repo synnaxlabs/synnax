@@ -73,7 +73,7 @@ describe("Browser with typed servers", () => {
     expect(args).toEqual({ device: server.key, nodeId: "", field: "" });
   });
 
-  it("should wait the Driver default read node timeout when unset", async () => {
+  it("should wait the default read node timeout when unset", async () => {
     const { server, target } = await renderBrowser({
       endpoint: "opc.tcp://plc:4840",
     });

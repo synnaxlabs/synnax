@@ -300,7 +300,7 @@ password as a secret, never in plain text.
 | `connection.client_timeout`                    | 5 s                     | The wait for a reply to each request and connection attempt.                  |
 | `connection.session_timeout`                   | 20 minutes              | How long the server keeps a session that gets no requests.                    |
 | `connection.secure_channel_lifetime`           | 10 minutes              | How long the keys of the connection last before the Driver renews them.       |
-| `connection.read_node_timeout`                 |                         | The longest time to read the details of one node. Code only. Unset uses 20 s. |
+| `connection.read_node_timeout`                 | 20 s                    | The longest time to read the details of one node. Code only.                  |
 
 The other timeouts are in the **Advanced** section of the dialog. In code, they are
 `TimeSpan` values, such as `5 * sy.TimeSpan.SECOND` in Python or `TimeSpan.seconds(5)`
