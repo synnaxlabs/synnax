@@ -36,8 +36,6 @@ export interface OverlayProps {
   strokes: Strokes;
   sizes: Sizes;
   corners: Corners;
-  /** How far the cells start from the corner of the table. */
-  inset: number;
   className?: string;
 }
 
@@ -46,7 +44,6 @@ export const Overlay = ({
   strokes,
   sizes,
   corners,
-  inset,
   className,
 }: OverlayProps): ReactElement => {
   const resolve = Color.useResolve();
@@ -80,11 +77,7 @@ export const Overlay = ({
     );
   };
   return (
-    <svg
-      className={CSS.cls(CSS.B("table-borders"), className)}
-      style={{ left: inset, top: inset }}
-      aria-hidden
-    >
+    <svg className={CSS.cls(CSS.B("table-borders"), className)} aria-hidden>
       {segments(strokes, sizes, corners).map(renderSegment)}
       {arcs(strokes, sizes, corners).map(({ stroke, path }) => (
         <path key={path} d={path} {...propsOf(stroke, true)} />

@@ -9,17 +9,17 @@
 
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { isComposing, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
-import { type box, xy } from "@synnaxlabs/x";
+import { type direction, xy } from "@synnaxlabs/x";
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
-import { useDrag } from "@/table/drag";
+import { SCROLL_CLASS, useDrag } from "@/table/drag";
+import { Frozen } from "@/table/frozen";
 import {
   cellsInRegion,
   findCellPosition,
   nextCellPosition,
   type RowLayout,
 } from "@/table/layout";
-import { pointIn } from "@/table/sizing";
 
 const ARROWS: Record<string, xy.XY> = {
   ArrowUp: { x: 0, y: -1 },
@@ -103,6 +103,7 @@ export interface UseSelectProps {
   columns: { size: number }[];
   /** The size of the strips with the letters and the numbers, in px. */
   inset: number;
+  frozen: Frozen.Frozen;
   selected: string[];
   editable: boolean;
   /** The table element, which takes the focus with each new selection. */
@@ -134,6 +135,7 @@ export const useSelect = ({
   rows,
   columns,
   inset,
+  frozen,
   selected,
   editable,
   ref,
@@ -182,15 +184,16 @@ export const useSelect = ({
 
   const startDrag = useDrag({
     ref,
+    inset,
+    frozen: frozen.size,
     onStart: () => {
       const cell = pressedRef.current;
       selectBlock({ anchor: cell, head: cell });
     },
-    onMove: (_: box.Box, e: PointerEvent) => {
+    onMove: ({ x, y }: xy.XY) => {
       const block = blockRef.current;
-      if (ref.current == null || block == null) return;
+      if (block == null) return;
       const rows = rowsRef.current;
-      const { x, y } = pointIn(ref.current, inset, e);
       const head = rows.at(indexAt(rows, y))?.cells[indexAt(columnsRef.current, x)];
       if (head != null && head !== block.head)
         selectBlock({ anchor: block.anchor, head });
@@ -249,11 +252,24 @@ export const useSelect = ({
     if (editable) select(rowsRef.current.flatMap(({ cells }) => cells));
   };
 
-  // Scrolls no further than it takes to show the cell.
-  const reveal = (cell: string): void =>
-    ref.current
-      ?.querySelector(`td[id="${cell}"]`)
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  // Scrolls no further than it takes to show the cell beside the frozen ones.
+  const reveal = (cell: string): void => {
+    const view = ref.current?.closest(`.${SCROLL_CLASS}`);
+    const el = ref.current?.querySelector(`td[id="${cell}"]`);
+    const at = findCellPosition(rowsRef.current, cell);
+    if (view == null || el == null || at == null) return;
+    const shown = view.getBoundingClientRect();
+    const { left, right, top, bottom } = el.getBoundingClientRect();
+    const stays = Frozen.staysOf(frozen, at);
+    const by = (dir: direction.Direction, start: number, end: number): number => {
+      if (stays[dir]) return 0;
+      const [from, to] =
+        dir === "x" ? [shown.left, shown.right] : [shown.top, shown.bottom];
+      const before = start - from - inset - frozen.size[dir];
+      return before < 0 ? before : Math.min(before, Math.max(0, end - to));
+    };
+    view.scrollBy(by("x", left, right), by("y", top, bottom));
+  };
 
   useLayoutEffect(() => {
     const block = currentBlock();

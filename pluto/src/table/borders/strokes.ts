@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { color, table } from "@synnaxlabs/client";
-import { color as xcolor, deep, type direction } from "@synnaxlabs/x";
+import { color as xcolor, deep, type direction, type xy } from "@synnaxlabs/x";
 
 import { type Edge, edges, isDrawn, lineOf } from "@/table/borders/borders";
 import type { RowFormat } from "@/table/format";
@@ -66,13 +66,23 @@ export const construct = (
 
 const OUTLINE: Stroke = { style: "solid", width: 2, grid: false };
 
-/** @returns one line round the selected cells. */
-export const outline = (rows: RowFormat[], selected: string[]): Strokes => {
+/**
+ * @returns one line round the selected cells.
+ * @param covered - The first column (x) and row (y) after the frozen ones, when it is
+ * out of view under them. Its near edge is the edge of the frozen ones, which stays in
+ * view, so it has no line there.
+ */
+export const outline = (
+  rows: RowFormat[],
+  selected: string[],
+  covered: Partial<xy.XY> = {},
+): Strokes => {
   const keys = new Set(selected);
-  return collect(rows, ({ before, after }) => {
+  return collect(rows, ({ direction, index, before, after }) => {
     const first = before != null && keys.has(before.cell.key);
     const second = after != null && keys.has(after.cell.key);
-    return first === second ? undefined : OUTLINE;
+    const isCovered = index === covered[direction === "x" ? "y" : "x"];
+    return first === second || (second && isCovered) ? undefined : OUTLINE;
   });
 };
 

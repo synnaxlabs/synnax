@@ -75,6 +75,14 @@ export const useGridlines = Scope.bindHook(
   createSelector(({ gridlines }) => gridlines),
 );
 
+/** @returns the keys of the last row and the last column that stay in view. */
+export const useFrozen = Scope.bindHook(
+  createSelector(
+    ({ frozenRow, frozenColumn }) => ({ row: frozenRow, column: frozenColumn }),
+    deep.equal,
+  ),
+);
+
 export interface CellParams extends KeyParams {
   cellKey: string;
 }
