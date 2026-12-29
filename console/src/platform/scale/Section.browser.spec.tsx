@@ -479,6 +479,24 @@ describe("Scale.Section", () => {
       },
     );
 
+    it("should show the reading in the raw unit of the scale when the input states none", async () => {
+      const s = await createScale(client, { rawUnit: "mA" });
+      const pair = await createPair(true);
+      const [main, raw] = pair;
+      const tsk = await createTask({
+        scale: s.key,
+        channel: main.key,
+        raw: { channel: raw.key },
+      });
+      await reportTaskRunning(client, tsk);
+      await renderSection(tsk, { rawPath });
+      await screen.findByLabelText("Scaled unit");
+      await awaitLive(pair, [250, 5], {
+        "Raw reading now": "5.000 mA",
+        "Value now": "250.0 psi",
+      });
+    });
+
     it("should show one number for an input with no scale", async () => {
       const pair = await createPair(true);
       const [main, raw] = pair;
