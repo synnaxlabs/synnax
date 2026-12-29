@@ -83,7 +83,7 @@ const layoutOf = async (key: table.Key, recorder = canvasTest.record()) => {
     controlled: true,
     renderContext: recorder,
   });
-  const Layout = (props: Omit<Table.TableProps, "visible">): ReactElement => (
+  const Layout = (props: Partial<Table.TableProps>): ReactElement => (
     <Synnax>
       <Suspense>
         <div className="region" style={REGION}>
@@ -163,6 +163,66 @@ describe("Table layout", () => {
       const painted = await first;
       await expect.poll(() => box.center(cellsBox())).toEqual(CENTER);
       expect(painted).toEqual(box.construct(get("#top-left")));
+    });
+  });
+
+  describe("the free space beside the cells", () => {
+    const measure = async (props: Partial<Table.TableProps>) => {
+      const key = await createTable({});
+      const Layout = await layoutOf(key);
+      const onFreeSpaceChange = vi.fn();
+      const view = (next: Partial<Table.TableProps> = {}): ReactElement => (
+        <Layout
+          showIndicators={false}
+          {...props}
+          {...next}
+          onFreeSpaceChange={onFreeSpaceChange}
+        />
+      );
+      const { rerender } = await renderThemed(view());
+      await expect.element(page.getByText("top left")).toBeInTheDocument();
+      return {
+        key,
+        onFreeSpaceChange,
+        show: async (p = {}) => await rerender(view(p)),
+      };
+    };
+
+    it.each<[string, Partial<Table.TableProps>, Table.FreeSpace]>([
+      ["in the center", {}, { top: 160, right: 200, bottom: 160 }],
+      ["at the top left", { centered: false }, { top: 0, right: 400, bottom: 320 }],
+    ])("should tell the space of a table %s, once", async (_, props, space) => {
+      const { onFreeSpaceChange, show } = await measure(props);
+      await expect.poll(() => onFreeSpaceChange.mock.lastCall).toEqual([space]);
+      onFreeSpaceChange.mockClear();
+      await show({ selected: ["top-left"] });
+      expect(onFreeSpaceChange).not.toHaveBeenCalled();
+    });
+
+    it("should follow the labels, the place, and the columns", async () => {
+      const { key, onFreeSpaceChange, show } = await measure({ centered: false });
+      const last = () => onFreeSpaceChange.mock.lastCall?.[0];
+      await expect.poll(last).toEqual({ top: 0, right: 400, bottom: 320 });
+      await show({ showIndicators: true });
+      await expect.poll(() => last().top).toBeGreaterThan(0);
+      const { top, right, bottom } = last();
+      expect({ right, bottom }).toEqual({ right: 400 - top, bottom: 320 - top });
+      const { columns } = await client.tables.retrieve(key);
+      await client.tables.dispatch(
+        key,
+        table.resizeCol({ key: columns[0].key, size: 700 }),
+      );
+      await expect.poll(last).toEqual({ top, right: right - 600, bottom });
+    });
+
+    it("should tell nothing while the table is hidden", async () => {
+      const { onFreeSpaceChange, show } = await measure({ visible: false });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(onFreeSpaceChange).not.toHaveBeenCalled();
+      await show({ visible: true });
+      await expect
+        .poll(() => onFreeSpaceChange.mock.lastCall)
+        .toEqual([{ top: 160, right: 200, bottom: 160 }]);
     });
   });
 

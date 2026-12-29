@@ -1055,4 +1055,108 @@ describe("Table editing", () => {
       expect(confirmLosses).not.toHaveBeenCalled();
     });
   });
+
+  describe("add count", () => {
+    const LIMIT = [
+      ["col", "Add 100 columns or fewer at a time"],
+      ["row", "Add 100 rows or fewer at a time"],
+    ] as const;
+    const control = (kind: "col" | "row") =>
+      page.elementLocator(get(`.pluto-table-frame__add-${kind}`));
+    const field = (kind: "col" | "row") => control(kind).getByRole("textbox");
+    const add = (kind: "col" | "row") => control(kind).getByRole("button");
+    const size = ({ rows, columns }: table.Table) => ({
+      row: rows.length,
+      col: columns.length,
+    });
+
+    it.each(LIMIT)(
+      "should show the limit of a %s and add nothing on a click over it",
+      async (kind, message) => {
+        const { retrieve } = await setup();
+        const before = box.construct(get(".pluto-table"));
+        await userEvent.fill(field(kind), "101");
+        await userEvent.click(add(kind));
+        const alert = page.getByRole("alert");
+        await expect.element(alert).toHaveTextContent(message);
+        await expect.element(field(kind)).toHaveValue("101");
+        await expect.element(field(kind)).toHaveFocus();
+        await expect.element(field(kind)).toHaveAccessibleDescription(message);
+        await expect.element(field(kind)).toBeInvalid();
+        expect(box.construct(get(".pluto-table"))).toEqual(before);
+        const windowBox = box.construct(0, 0, window.innerWidth, window.innerHeight);
+        expect(box.contains(windowBox, box.construct(alert.element()))).toBe(true);
+        // The table takes the next add, so the one over the limit had its time to land.
+        await userEvent.fill(field(kind), "1");
+        await userEvent.click(add(kind));
+        await expect
+          .poll(async () => size(await retrieve()))
+          .toEqual({ row: 3, col: 2, [kind]: kind === "row" ? 4 : 3 });
+        await expect.element(alert).not.toBeInTheDocument();
+      },
+    );
+
+    it.each(LIMIT)("should add 100 of a %s at once", async (kind) => {
+      const { retrieve } = await setup();
+      await userEvent.fill(field(kind), "100");
+      await userEvent.click(add(kind));
+      await expect
+        .poll(async () => size(await retrieve()))
+        .toEqual({ row: 3, col: 2, [kind]: kind === "row" ? 103 : 102 });
+      expect(page.getByRole("alert").query()).toBeNull();
+      await expect.element(field(kind)).toHaveValue("1");
+    });
+
+    it.each([
+      ["Enter", async () => await userEvent.keyboard("{Enter}")],
+      ["a blur", async () => await userEvent.click(cellOf("a1"))],
+    ])("should show the limit on %s until the count is valid", async (_, commit) => {
+      await setup();
+      const alert = page.getByRole("alert");
+      await userEvent.fill(field("row"), "500");
+      expect(alert.query()).toBeNull();
+      await commit();
+      await expect.element(alert).toBeVisible();
+      await userEvent.fill(field("row"), "50");
+      await userEvent.keyboard("{Enter}");
+      await expect.element(alert).not.toBeInTheDocument();
+      await expect.element(field("row")).toBeValid();
+      await expect.element(field("row")).toHaveValue("50");
+    });
+
+    it("should leave Escape to the table after a blur", async () => {
+      const { onSelectionChange } = await setup();
+      const alert = page.getByRole("alert");
+      await userEvent.fill(field("row"), "500");
+      await userEvent.click(cellOf("a1"));
+      await expect.element(alert).toBeVisible();
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a1"]);
+      await userEvent.keyboard("{Escape}");
+      await expect.poll(() => onSelectionChange).toHaveBeenLastCalledWith([]);
+      await expect.element(alert).not.toBeInTheDocument();
+    });
+
+    it("should close the message on Escape in the field", async () => {
+      await setup();
+      const alert = page.getByRole("alert");
+      await userEvent.fill(field("row"), "500");
+      await userEvent.keyboard("{Enter}");
+      await expect.element(alert).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(alert).not.toBeInTheDocument();
+    });
+
+    it("should show a dismissed message again on a focus of the field", async () => {
+      await setup();
+      const alert = page.getByRole("alert");
+      await userEvent.fill(field("row"), "500");
+      await userEvent.keyboard("{Enter}");
+      await expect.element(alert).toBeVisible();
+      await userEvent.click(cellOf("a1"));
+      await expect.element(alert).not.toBeInTheDocument();
+      await expect.element(field("row")).toBeInvalid();
+      await userEvent.click(field("row"));
+      await expect.element(alert).toBeVisible();
+    });
+  });
 });

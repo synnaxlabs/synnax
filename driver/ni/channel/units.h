@@ -25,7 +25,7 @@ inline const std::map<std::string, int32_t> UNITS_MAP = {
     {"DegC", DAQmx_Val_DegC},
     {"C", DAQmx_Val_DegC},
     {"Celsius", DAQmx_Val_DegC},
-    {"Farenheit", DAQmx_Val_DegF},
+    {"Fahrenheit", DAQmx_Val_DegF},
     {"DegR", DAQmx_Val_DegR},
     {"Rankine", DAQmx_Val_DegR},
     {"Kelvins", DAQmx_Val_Kelvins},
