@@ -187,6 +187,7 @@ codingame
 coeffs
 coldflow
 collab
+colorpb
 colortestutil
 colorv
 configdc
@@ -850,6 +851,7 @@ servercapabilities
 serverpb
 servertestutil
 servicecolor
+servicecolorpb
 servicetls
 setpoints
 shapekind
