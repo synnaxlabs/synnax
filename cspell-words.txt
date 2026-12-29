@@ -201,6 +201,7 @@ copyrightignore
 coredumpctl
 coverprofile
 cpath
+cppcoreguidelines
 cppjson
 cppnaming
 cppprimitives
