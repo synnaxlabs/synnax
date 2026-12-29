@@ -71,7 +71,9 @@ const failure = (
 
 const tooLargeTo = (side: "undo" | "redo"): TooLargeText => ({
   message: `Failed to ${side} change`,
-  description: `The change is too large to ${side} in one step.`,
+  description:
+    `The change is too large to ${side}, so the document stays as it is. ` +
+    `You can still ${side} other changes.`,
 });
 
 /** Return value for the `useDispatch` hook. */

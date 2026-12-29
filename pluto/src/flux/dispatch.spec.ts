@@ -332,7 +332,9 @@ describe("Flux.createDispatch", () => {
           expect(result.current.statuses).toContainEqual(
             expect.objectContaining({
               message: `Failed to ${side} change`,
-              description: `The change is too large to ${side} in one step.`,
+              description:
+                `The change is too large to ${side}, so the document stays as it is. ` +
+                `You can still ${side} other changes.`,
             }),
           ),
         );

@@ -517,6 +517,8 @@ const revert = (batch: Batch<unknown, unknown>): void =>
 interface Prepared<Action> {
   actions: Action[];
   commit: (applied: Applied<Action>) => destructor.Destructor;
+  /** Runs when the actions are too large to send on their own. */
+  tooLarge?: () => void;
 }
 
 /**
@@ -1239,7 +1241,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const prepared = prepare(current);
     if (prepared == null) return null;
     const { actions } = prepared;
-    this.params.send?.check?.(key, actions);
+    try {
+      this.params.send?.check?.(key, actions);
+    } catch (e) {
+      prepared.tooLarge?.();
+      throw errors.fromUnknown(e);
+    }
     const { next, ...applied } = this.params.reduce(current, actions);
     const rollback = prepared.commit({ processed: actions, ...applied });
     return {
@@ -1253,9 +1260,22 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     let entryKey: string | undefined;
     return this.applySend(key, () => {
       const prepared = this.prepareReversal(key, side, entryKey);
-      if (prepared != null) entryKey = prepared.entryKey;
-      return prepared;
+      if (prepared == null) return null;
+      const dropped = (entryKey = prepared.entryKey);
+      return { ...prepared, tooLarge: () => this.dropEntry(key, side, dropped) };
     });
+  }
+
+  // Drops an entry that can never be sent, so that it does not block the others. Its
+  // change stays in the doc, so the entries that share a target with it are stale.
+  private dropEntry(key: Key, side: "undo" | "redo", entryKey: string): void {
+    const entry = this.undos.get(key)?.[side].find((e) => e.key === entryKey);
+    if (entry == null) return;
+    this.updateUndo(key, (s) => ({
+      ...s,
+      [side]: s[side].filter((e) => e !== entry),
+    }));
+    this.touchRemote(key, entry.targets, ++this.tick);
   }
 
   /**
@@ -1327,6 +1347,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   /**
    * Apply and send the top live undo entry, moving it to the redo stack. Returns false
    * when nothing is undoable. Rolls back and rethrows on send failure.
+   * @throws {TooLargeError} if the entry is too large to send. The doc keeps the
+   * change, and the next undo skips the entry and those that touch the same parts.
    */
   async undo(key: Key): Promise<boolean> {
     return await this.reverse(key, "undo");
