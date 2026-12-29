@@ -138,16 +138,21 @@ func writesOf(cfg *WriteConfig) []write.Write {
 	var writes []write.Write
 	for i, t := range cfg.Targets {
 		if !t.Disabled {
-			w := write.Write{
-				Path:    []string{"targets", strconv.Itoa(i), "message"},
-				ICD:     t.ICD,
-				Message: t.Message,
-			}
-			if t.Topic != "" {
-				w.Name = "target " + t.Topic
-			}
-			writes = append(writes, w)
+			writes = append(writes, writeOf(i, t))
 		}
 	}
 	return writes
+}
+
+// writeOf returns the write of t, the target at i of a config.
+func writeOf(i int, t WriteTarget) write.Write {
+	w := write.Write{
+		Path:    []string{"targets", strconv.Itoa(i), "message"},
+		ICD:     t.ICD,
+		Message: t.Message,
+	}
+	if t.Topic != "" {
+		w.Name = "target " + t.Topic
+	}
+	return w
 }

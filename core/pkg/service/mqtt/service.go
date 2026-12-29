@@ -180,7 +180,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if s.Write, err = config.OpenService(
 		ctx,
-		writeServiceConfig(cfg, s.writes),
+		s.writeServiceConfig(cfg),
 	); !ok(err, s.Write) {
 		return nil, err
 	}
@@ -248,15 +248,15 @@ func (s *Service) readServiceConfig(
 }
 
 // writeServiceConfig returns the config of the write task config service, which
-// resolves configs with resolver.
-func writeServiceConfig(
+// resolves configs with the resolver of s.
+func (s *Service) writeServiceConfig(
 	cfg ServiceConfig,
-	resolver writeResolver,
 ) config.ServiceConfig[WriteConfig, *WriteConfig] {
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
 		DB:               cfg.DB,
 		References:       writeConfigReferences(),
 		Points:           writePoints,
+		Slots:            s.writeSlots,
 		Instrumentation:  cfg.Instrumentation,
 		Type:             WriteTaskType,
 		Ladder:           versions.WriteConfigLadder,
@@ -264,11 +264,11 @@ func writeServiceConfig(
 		SetEntryKey:      (*WriteConfig).SetKey,
 		PatchEntry:       (*WriteConfig).Patch,
 		HashEntry:        (*WriteConfig).HashContent,
-		HashReferences:   resolver.hash,
-		CheckReferences:  resolver.checkReferences,
-		DetachReferences: resolver.detachReferences,
+		HashReferences:   s.writes.hash,
+		CheckReferences:  s.writes.checkReferences,
+		DetachReferences: s.writes.detachReferences,
 		HashedTables:     hashedTables(),
-		ResolveEntry:     resolver.resolve,
+		ResolveEntry:     s.writes.resolve,
 		InlineReads:      inlineReads,
 		ValidateEntry:    (*WriteConfig).Validate,
 	}

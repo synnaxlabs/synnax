@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
@@ -37,15 +38,6 @@ type SlotRead struct {
 	Disabled bool
 	// VirtualShared is whether the task may write several fields to one virtual channel.
 	VirtualShared bool
-}
-
-// channelTypes holds the data types that a channel of a message field may have.
-var channelTypes = []telem.DataType{
-	telem.Float64T, telem.Float32T,
-	telem.Int64T, telem.Int32T, telem.Int16T, telem.Int8T,
-	telem.Uint64T, telem.Uint32T, telem.Uint16T, telem.Uint8T,
-	telem.BooleanT, telem.TimestampT, telem.UUIDT,
-	telem.StringT, telem.JSONT, telem.BytesT,
 }
 
 // Slots returns the slot of each binding of reads, and after it the slot of its raw
@@ -161,7 +153,7 @@ func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
 	if b.binding.Scale != nil {
 		check, dataType = b.checkScaled, telem.Float64T
 	}
-	accepts := lo.Filter(channelTypes, func(dt telem.DataType, _ int) bool {
+	accepts := lo.Filter(codec.ChannelTypes(), func(dt telem.DataType, _ int) bool {
 		return check(dt, "") == nil
 	})
 	if dt := b.binding.DataType; dt != nil && slices.Contains(accepts, *dt) {
@@ -196,7 +188,7 @@ func (t Tag) Slots(
 	s.Channel = t.Channel
 	s.Exclusive = true
 	s.Virtual = s.DataType.IsVariable()
-	s.Accepts = lo.Filter(channelTypes, func(dt telem.DataType, _ int) bool {
+	s.Accepts = lo.Filter(codec.ChannelTypes(), func(dt telem.DataType, _ int) bool {
 		return takes(dt) && (t.Scale == nil || holdsNumbers(dt))
 	})
 	if t.Raw == nil {

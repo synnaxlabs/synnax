@@ -341,6 +341,7 @@ func (s *Service[R, W, PR, PW]) writeConfig(
 		DetachReferences: s.detachWrite,
 		HashedTables:     slices.Concat(icd.HashedTables(), cfg.DeviceTables),
 		ResolveEntry:     s.resolveWrite,
+		Slots:            s.writeSlots,
 		ValidateEntry:    func(c PW) error { return c.Validate() },
 		Points: func(c PW) []config.Point {
 			return writePoints(

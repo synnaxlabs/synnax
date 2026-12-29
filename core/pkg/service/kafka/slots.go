@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
@@ -70,6 +71,28 @@ func (s *Service) readSlots(
 					VirtualShared: true,
 				}
 			})
+		}),
+	)
+}
+
+// writeSlots returns the command channel of each field that a target of cfg sends.
+func (s *Service) writeSlots(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *WriteConfig,
+) ([]config.Slot, error) {
+	prefix, err := s.slotPrefix(ctx, snap, cfg.Device)
+	if err != nil {
+		return nil, err
+	}
+	return s.writes.writes.Slots(
+		ctx, snap, lo.Map(cfg.Targets, func(t WriteTarget, i int) write.SlotWrite {
+			return write.SlotWrite{
+				Write:    writeOf(i, t),
+				Keys:     []string{"targets", t.Key, "message"},
+				Prefix:   prefix(t.Topic, t.RecordKey),
+				Disabled: t.Disabled,
+			}
 		}),
 	)
 }

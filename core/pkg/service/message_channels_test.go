@@ -23,6 +23,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -37,6 +39,7 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		layer *service.Layer
 		db    *gorp.DB
 		plant cluster.Cluster
+		site  broker.Broker
 		ic    icd.ICD
 		// temp holds numbers, and mode and text hold text.
 		temp, mode, text icd.FieldKey
@@ -72,8 +75,12 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		plant.SetDefaults()
 		r := rack.Rack{
 			Name:         "Stand",
-			Integrations: []rack.Integration{cluster.Integration},
+			Integrations: []rack.Integration{cluster.Integration, broker.Integration},
 		}
+		site = broker.Broker{
+			Name: "Site", Address: net.Address{Host: "mqtt.example.com"},
+		}
+		site.SetDefaults()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.ICD.NewWriter(tx).Create(ctx, &ic); err != nil {
 				return err
@@ -81,8 +88,11 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 			if err := layer.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
 				return err
 			}
-			plant.Rack = r.Key
-			return layer.Kafka.Clusters.NewWriter(tx).Create(ctx, &plant)
+			plant.Rack, site.Rack = r.Key, r.Key
+			if err := layer.Kafka.Clusters.NewWriter(tx).Create(ctx, &plant); err != nil {
+				return err
+			}
+			return layer.MQTT.Brokers.NewWriter(tx).Create(ctx, &site)
 		})).To(Succeed())
 	})
 
@@ -108,6 +118,22 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		return ch
 	}
 
+	// create stores a task with cfg, gives it its channels, and decodes its stored config
+	// into stored.
+	create := func(ctx context.Context, taskType string, cfg, stored any) {
+		GinkgoHelper()
+		t := task.Task{
+			Name:   uuid.New().String(),
+			Rack:   new(plant.Rack),
+			Type:   taskType,
+			Config: MustSucceed(msgpack.NewEncodedJSON(cfg)),
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.TaskProvision.NewWriter(tx).Create(ctx, &t)
+		})).To(Succeed())
+		Expect(t.Config.Unmarshal(stored)).To(Succeed())
+	}
+
 	// deploy stores a task that reads bindings from topic, gives it its channels, and
 	// returns the bindings as they are stored.
 	deploy := func(
@@ -130,17 +156,8 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 				}},
 			}},
 		}
-		t := task.Task{
-			Name:   uuid.New().String(),
-			Rack:   new(plant.Rack),
-			Type:   kafka.ReadTaskType,
-			Config: MustSucceed(msgpack.NewEncodedJSON(cfg)),
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.TaskProvision.NewWriter(tx).Create(ctx, &t)
-		})).To(Succeed())
 		var stored kafka.ReadConfig
-		Expect(t.Config.Unmarshal(&stored)).To(Succeed())
+		create(ctx, kafka.ReadTaskType, cfg, &stored)
 		return stored.Topics[0].Records[0].Messages[0].Bindings
 	}
 
@@ -183,5 +200,84 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		Expect(bound[2].Channel).To(Equal(live[1].Key()))
 		Expect(retrieve(ctx, bound[1].Channel).Virtual).To(BeFalse())
 		Expect(retrieve(ctx, live[0].Key())).To(Equal(live[0]))
+	})
+
+	It("Should make the channels of an MQTT topic and of a tag", func(ctx SpecContext) {
+		plain := mqtt.PlainReadEntry{
+			Topic: "line/1", ICD: ic.Key, Messages: []icd.ReadMessage{{
+				Message:  ic.Messages[0].Key,
+				Bindings: []icd.ReadBinding{{Field: temp}},
+			}},
+		}
+		plain.Key = "plain"
+		tag := mqtt.SparkplugReadEntry{
+			Group: "plant", EdgeNode: "edge", Tag: "flow", DataType: telem.Int32T,
+		}
+		tag.Key = "tag"
+		var stored mqtt.ReadConfig
+		create(ctx, mqtt.ReadTaskType, mqtt.ReadConfig{
+			Device:  new(site.Key),
+			Entries: []mqtt.ReadEntry{{Variant: plain}, {Variant: tag}},
+		}, &stored)
+		read, ok := stored.Entries[0].Variant.(mqtt.PlainReadEntry)
+		Expect(ok).To(BeTrue())
+		Expect(retrieve(ctx, read.Messages[0].Bindings[0].Channel).Name).To(
+			Equal("Site_line_1_temp"),
+		)
+		flow, ok := stored.Entries[1].Variant.(mqtt.SparkplugReadEntry)
+		Expect(ok).To(BeTrue())
+		ch := retrieve(ctx, flow.Channel)
+		Expect(ch.Name).To(Equal("Site_plant_edge_flow"))
+		Expect(ch.DataType).To(Equal(telem.Int32T))
+	})
+
+	It("Should make the command channels of an MQTT topic and of a tag", func(
+		ctx SpecContext,
+	) {
+		plain := mqtt.PlainWriteTarget{
+			Topic: "line/2", ICD: ic.Key, Message: icd.WriteMessage{
+				Message: ic.Messages[0].Key,
+				Bindings: lo.Map(
+					[]icd.FieldKey{temp, mode, text},
+					func(key icd.FieldKey, _ int) icd.WriteBinding {
+						return icd.WriteBinding{Variant: icd.ChannelWriteBinding{
+							WriteBaseBinding: icd.WriteBaseBinding{Field: key},
+						}}
+					},
+				),
+			},
+		}
+		plain.Key = "plain"
+		tag := mqtt.SparkplugWriteTarget{
+			Group:    "plant",
+			EdgeNode: "edge",
+			Tag:      "speed",
+			TagType:  mqtt.SparkplugDataTypeFloat,
+			Command: mqtt.WriteCommand{
+				Variant: mqtt.CreateWriteCommand{Name: "pump_speed"},
+			},
+		}
+		tag.Key = "tag"
+		var stored mqtt.WriteConfig
+		create(ctx, mqtt.WriteTaskType, mqtt.WriteConfig{
+			Device:  new(site.Key),
+			Targets: []mqtt.WriteTarget{{Variant: plain}, {Variant: tag}},
+		}, &stored)
+		sent, ok := stored.Targets[0].Variant.(mqtt.PlainWriteTarget)
+		Expect(ok).To(BeTrue())
+		Expect(lo.Map(sent.Message.Bindings, func(b icd.WriteBinding, _ int) string {
+			bound, ok := b.Variant.(icd.ChannelWriteBinding)
+			Expect(ok).To(BeTrue())
+			return retrieve(ctx, bound.Channel).Name
+		})).To(Equal([]string{
+			"Site_line_2_temp_cmd", "Site_line_2_mode_cmd", "Site_line_2_text_cmd",
+		}))
+		speed, ok := stored.Targets[1].Variant.(mqtt.SparkplugWriteTarget)
+		Expect(ok).To(BeTrue())
+		command, ok := speed.Command.Variant.(mqtt.ChannelWriteCommand)
+		Expect(ok).To(BeTrue())
+		ch := retrieve(ctx, command.Channel)
+		Expect(ch.Name).To(Equal("pump_speed"))
+		Expect(ch.DataType).To(Equal(telem.Float32T))
 	})
 })
