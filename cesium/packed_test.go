@@ -394,6 +394,15 @@ var _ = Describe("Packed segments", func() {
 				To(BeNumerically("~", telem.Size(size*3/4), 1))
 			Expect(left.Channels[data].Deleted).
 				To(BeNumerically("~", telem.Size(size/4), 1))
+			// No record holds the raw length, so a deleted end counts as live.
+			Expect(db.DeleteTimeRange(
+				ctx, []cesium.ChannelKey{data}, nil, stamps[n/2].Range(stamps[n-1]+1),
+			)).To(Succeed())
+			left = MustSucceed(db.DiskUsage(ctx, []cesium.ChannelKey{data}))
+			Expect(left.Channels[data].Size).
+				To(BeNumerically("~", telem.Size(size/2), 1))
+			Expect(left.Channels[data].Deleted).
+				To(BeNumerically("~", telem.Size(size/2), 1))
 		})
 
 	It("Should preview a delete of a packed segment from the size of its file",
