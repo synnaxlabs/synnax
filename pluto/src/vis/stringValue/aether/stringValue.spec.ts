@@ -126,6 +126,12 @@ describe("stringValue.StringValue", () => {
       expect(call.args[1]).toBe(box.center(BOX).x - 2 * GLYPH_WIDTH);
     });
 
+    it("should end text that fits at the right edge when its justify is right", () => {
+      const { recorder } = setup({ value: "IDLE", state: { justify: "right" } });
+      const [call] = calls(recorder, "fillText");
+      expect(call.args[1]).toBe(box.right(BOX) - 4 * GLYPH_WIDTH);
+    });
+
     // The glyph atlas holds a fixed set of characters and drops the rest.
     it("should draw any character with the canvas's own text rendering", () => {
       const { recorder } = setup({ value: "état 👍" });
@@ -187,15 +193,18 @@ describe("stringValue.StringValue", () => {
       expect(fades(recorder)).toEqual([FADE]);
     });
 
-    it("should start a centered value too long for the box at the left edge", () => {
-      const { recorder } = setup({
-        value: "ABCDEFGHIJ",
-        state: { box: narrow, justify: "center" },
-      });
-      const [call] = calls(recorder, "fillText");
-      expect(call.args[1]).toBe(box.left(narrow));
-      expect(fades(recorder)).toEqual([FADE]);
-    });
+    it.each(["center", "right"])(
+      "should start a value too long for the box at the left edge with justify %s",
+      (justify) => {
+        const { recorder } = setup({
+          value: "ABCDEFGHIJ",
+          state: { box: narrow, justify },
+        });
+        const [call] = calls(recorder, "fillText");
+        expect(call.args[1]).toBe(box.left(narrow));
+        expect(fades(recorder)).toEqual([FADE]);
+      },
+    );
 
     // Emoji ignore the fade, so only the clip keeps them inside the box.
     it("should clip a value too long for the box to the box", () => {

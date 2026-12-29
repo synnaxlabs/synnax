@@ -83,8 +83,8 @@ const valueState = live.stateZ.extend({
   // placeholder shows in the quiet color of the fill while the value is empty. It draws
   // from the number atlas, so it holds only the characters that a number can.
   placeholder: z.string().default(""),
-  // group draws the number and its units as one group in the middle of the box, with
-  // the decimal point held still. It takes the place of minWidth and the x of location.
+  // group draws the number and its units as one, with the decimal point held still. It
+  // takes the place of minWidth.
   group: z
     .object({
       // width is the width of the host for the number and its units. A number too wide
@@ -314,6 +314,11 @@ export class Value
     return (stale ? stalenessColor : undefined) ?? this.internal.textColor;
   }
 
+  // side is the space from a side of the box to a number there.
+  private get side(): number {
+    return this.state.side ?? 6 + this.fontHeight * 0.75;
+  }
+
   private get placeholderColor(): color.Color {
     return theme.mutedTextOn(this.internal.live.theme, this.state.fill);
   }
@@ -390,7 +395,10 @@ export class Value
 
   private layoutGroup({ width }: GroupState, value: number, full: string): Group {
     const { unitsWidth } = this.internal;
+    const { side } = this;
+    const { x } = this.state.location;
     const edge = this.groupEdge;
+    const edges = edge + (x === "center" ? edge : side);
     const total = width ?? this.defaultGroupWidth;
     const now = TimeStamp.now();
     let text = full;
@@ -399,20 +407,22 @@ export class Value
       ? { lead: 0, width: this.textWidth(text) }
       : this.slot(unsigned(text), now);
     if (width != null && !empty) {
-      const room = total - 2 * edge - unitsWidth;
+      const room = total - edges - unitsWidth;
       for (let p = this.state.precision - 1; p >= 0 && slot.width > room; p--) {
         text = this.format(value, p);
         slot = this.slot(unsigned(text), now);
       }
     }
-    const side = Math.max(edge, (total - slot.width - unitsWidth) / 2);
-    const left = side + slot.width;
-    const groupWidth = Math.max(total, Math.ceil(left + unitsWidth + side));
+    const content = slot.width + unitsWidth;
+    const groupWidth = Math.max(total, Math.ceil(content + edges));
+    let start = (groupWidth - content) / 2;
+    if (x === "left") start = side;
+    else if (x === "right") start = groupWidth - content - side;
     return {
       text,
-      x: side + slot.lead,
+      x: start + slot.lead,
       groupWidth,
-      width: unitsWidth > 0 ? Math.ceil(left) : groupWidth,
+      width: unitsWidth > 0 ? Math.ceil(start + slot.width) : groupWidth,
     };
   }
 
@@ -441,7 +451,7 @@ export class Value
         fontHeight,
       );
     const offset = { ...xy.ZERO };
-    const { side = 6 + fontHeight * 0.75 } = this.state;
+    const { side } = this;
     if (group != null) offset.x = group.x;
     else if (location.x === "left") offset.x = side;
     else if (location.x === "center") offset.x = box.width(b) / 2 - dims.width / 2;
