@@ -1687,6 +1687,70 @@ var _ = Describe("Go PB Plugin", func() {
 				},
 			)
 
+			Context("two pb packages with the same namespace", func() {
+				BeforeEach(func() {
+					loader.Add("schemas/x/color", `
+					@go output "x/go/color"
+					@pb
+
+					Color struct {
+						r uint8
+					}
+				`)
+					loader.Add("schemas/synnax/color", `
+					@go output "core/pkg/service/color"
+					@pb
+
+					Stop struct {
+						position float64
+					}
+				`)
+				})
+
+				It("Should import each pb package under its own alias", func() {
+					resp := MustGenerate(`
+					import "schemas/x/color"
+					import "schemas/synnax/color"
+
+					@go output "core/pkg/service/vis"
+					@pb
+
+					Gradient struct {
+						key   uint32
+						color color.Color
+						stop  color.Stop
+					}
+				`, "vis", loader, pbPlugin)
+					ExpectContent(resp, "core/pkg/service/vis/pb/translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(
+							`colorpb "github.com/synnaxlabs/synnax/x/go/color/pb"`,
+							`servicecolorpb "github.com/synnaxlabs/synnax/core/pkg/service/color/pb"`,
+							"colorpb.ColorToPB(r.Color)",
+							"servicecolorpb.StopToPB(r.Stop)",
+							"servicecolorpb.StopFromPB(pb.Stop)",
+						)
+				})
+
+				It("Should refuse two Go packages that take the same alias", func() {
+					req := MustGenerateRequest(`
+					import "schemas/x/color"
+					import "schemas/synnax/color"
+
+					@go output "core/pkg/service/vis"
+					@pb
+
+					Gradient struct {
+						key    uint32
+						colors map<string, color.Color>
+						stops  map<string, color.Stop>
+					}
+				`, "vis", loader)
+					Expect(pbPlugin.Generate(req)).Error().
+						To(MatchError(ContainSubstring("import alias conflicts")))
+				})
+			})
+
 			It(
 				"Should call a hand-written translator without an error",
 				func() {

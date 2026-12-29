@@ -15,6 +15,7 @@ package pb
 import (
 	"bytes"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -336,6 +337,8 @@ func (p *Plugin) generateFile(
 		table:                 req.Resolutions,
 		usedEnums:             make(map[string]*resolution.Type),
 		instances:             make(set.Set[string]),
+		pbAliases:             make(map[string]string),
+		pbAliasPaths:          make(map[string]string),
 	}
 
 	parentImportPath := resolveGoImportPath(parentGoPath, req.RepoRoot)
@@ -357,6 +360,9 @@ func (p *Plugin) generateFile(
 		return nil, nil
 	}
 
+	if conflicts := data.Conflicts(); len(conflicts) > 0 {
+		return nil, errors.Newf("import alias conflicts: %v", conflicts)
+	}
 	var buf bytes.Buffer
 	if err := translatorFileTemplate.Execute(&buf, data); err != nil {
 		return nil, err
@@ -716,8 +722,7 @@ func (p *Plugin) resolveUnionTranslatorName(
 	}
 	pbPath := output.GetPBPath(u)
 	if u.FilePath != data.filePath || (pbPath != "" && pbPath != data.OutputPath) {
-		alias := strings.ToLower(u.Namespace) + "pb"
-		data.AddInternal(alias, resolveGoImportPath(pbPath, data.repoRoot))
+		alias := data.pbAlias(u.Namespace, pbPath)
 		prefix = alias + "."
 	}
 	return prefix, name
@@ -2143,8 +2148,7 @@ func (p *Plugin) generateEnumConversion(
 func (p *Plugin) enumPBName(resolved resolution.Type, data *templateData) string {
 	pbPath := enum.FindPBOutputPath(resolved, data.table)
 	if pbPath != "" && pbPath != data.OutputPath {
-		alias := strings.ToLower(resolved.Namespace) + "pb"
-		data.AddInternal(alias, resolveGoImportPath(pbPath, data.repoRoot))
+		alias := data.pbAlias(resolved.Namespace, pbPath)
 		return alias + "." + resolved.Name
 	}
 	if _, exists := data.usedEnums[resolved.QualifiedName]; !exists {
@@ -2911,8 +2915,7 @@ func (p *Plugin) resolvePBTranslatorInfo(
 
 	if pbStruct.FilePath != data.filePath ||
 		(pbPath != "" && pbPath != data.OutputPath) {
-		alias := strings.ToLower(pbStruct.Namespace) + "pb"
-		data.AddInternal(alias, resolveGoImportPath(pbPath, data.repoRoot))
+		alias := data.pbAlias(pbStruct.Namespace, pbPath)
 		translatorPrefix = alias + "."
 	}
 
@@ -3020,22 +3023,44 @@ type templateData struct {
 	usedEnums map[string]*resolution.Type
 	table     *resolution.Table
 	*imports.Manager
-	instances             set.Set[string]
-	ParentGoPath          string
-	Package               string
-	OutputPath            string
-	Namespace             string
-	filePath              string
-	repoRoot              string
-	parentAlias           string
-	DelegationTranslators []delegationTranslatorData
-	EnumTranslators       []enumTranslatorData
-	GenericTranslators    []genericTranslatorData
-	Translators           []translatorData
-	UnionTranslators      []unionTranslatorData
+	instances set.Set[string]
+	// pbAliases maps the path of each pb package that the file imports to its alias,
+	// and pbAliasPaths maps the alias back to the path.
+	pbAliases, pbAliasPaths map[string]string
+	ParentGoPath            string
+	Package                 string
+	OutputPath              string
+	Namespace               string
+	filePath                string
+	repoRoot                string
+	parentAlias             string
+	DelegationTranslators   []delegationTranslatorData
+	EnumTranslators         []enumTranslatorData
+	GenericTranslators      []genericTranslatorData
+	Translators             []translatorData
+	UnionTranslators        []unionTranslatorData
 	// NeedsRecordArrayHelpers reports whether any field converts a []record, requiring
 	// the shared recordsToPB/recordsFromPB helpers.
 	NeedsRecordArrayHelpers bool
+}
+
+// pbAlias imports the pb package at pbPath, which holds the types of namespace, and
+// returns its alias. When a package of another path already holds the alias, it takes
+// the name of the folder above its own folder as a prefix ("servicecolorpb").
+func (d *templateData) pbAlias(namespace, pbPath string) string {
+	if alias, ok := d.pbAliases[pbPath]; ok {
+		return alias
+	}
+	alias := strings.ToLower(namespace) + "pb"
+	if _, taken := d.pbAliasPaths[alias]; taken {
+		alias = strings.ToLower(
+			filepath.Base(filepath.Dir(filepath.Dir(pbPath))),
+		) + alias
+	}
+	d.pbAliases[pbPath] = alias
+	d.pbAliasPaths[alias] = pbPath
+	d.AddInternal(alias, resolveGoImportPath(pbPath, d.repoRoot))
+	return alias
 }
 
 type translatorData struct {
