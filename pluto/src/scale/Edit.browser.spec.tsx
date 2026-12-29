@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { id, TimeStamp } from "@synnaxlabs/x";
+import { Telem } from "@synnaxlabs/lyra/telem";
+import { id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -42,5 +43,52 @@ describe("Scale.Editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Due" }));
     fireEvent.click(await screen.findByText("No date"));
     await waitFor(async () => expect(await due()).toBeUndefined());
+  });
+
+  describe("calibration dates", () => {
+    const FUTURE = "Date is in the future";
+    const EARLY = "Date is before the calibration";
+    const today = Telem.Text.toUTCDay(TimeStamp.now());
+
+    const renderDates = async (dates: { calibrated?: TimeStamp; due?: TimeStamp }) => {
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { key } = await client.scales.create({
+        ...Scale.createDraft(`scale-${id.create()}`, "V", { lower: 0, upper: 10 }),
+        ...dates,
+      });
+      render(<Scale.Editor scale={key} />, { wrapper });
+      await screen.findByLabelText("Raw unit");
+      return key;
+    };
+
+    it("should warn when the calibration is in the future", async () => {
+      await renderDates({ calibrated: today.add(TimeSpan.days(2)) });
+      expect(screen.getByText(FUTURE)).toBeTruthy();
+      expect(screen.queryByText(EARLY)).toBeNull();
+    });
+
+    it("should not warn about a calibration today that is due today", async () => {
+      await renderDates({ calibrated: today, due: today });
+      expect(screen.queryByText(FUTURE)).toBeNull();
+      expect(screen.queryByText(EARLY)).toBeNull();
+    });
+
+    it("should warn about a due date before the calibration and still save it", async () => {
+      const key = await renderDates({
+        calibrated: new TimeStamp("2026-03-03T00:00:00Z"),
+        due: new TimeStamp("2099-03-03T00:00:00Z"),
+      });
+      expect(screen.queryByText(EARLY)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Due" }));
+      const field = screen.getByPlaceholderText("Dec 1, in 1 year");
+      fireEvent.change(field, { target: { value: "2026-03-02" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(await screen.findByText(EARLY)).toBeTruthy();
+      await waitFor(async () =>
+        expect((await createTestClient().scales.retrieve(key)).due).toEqual(
+          new TimeStamp("2026-03-02T00:00:00Z"),
+        ),
+      );
+    });
   });
 });
