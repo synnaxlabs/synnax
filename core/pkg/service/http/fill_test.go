@@ -229,6 +229,38 @@ var _ = Describe("Channels that a v0.62.1 device stores", func() {
 			},
 		)
 
+		It(
+			"Should give neither of two paths the channels of a key that both can stand for, "+
+				"also when they stand in two tasks",
+			func(ctx SpecContext) {
+				key := uuid.New()
+				Expect(gorp.WrapWriter[uuid.UUID, *http.ReadConfig](db).Set(
+					ctx,
+					&http.ReadConfig{
+						Key:       key,
+						Rate:      1,
+						Device:    new(device.TypedKey(dev.Key)),
+						Endpoints: []http.ReadEndpoint{{Key: "other"}},
+					},
+				)).To(Succeed())
+				staged := http.InlineRead{Endpoints: []http.InlineEndpoint{{
+					Key:    "other",
+					Fields: []http.ReadField{field("/temp", ramp.Key())},
+					Method: xhttp.MethodGet,
+					Path:   "/tank_level",
+				}}}
+				Expect(db.Set(
+					ctx,
+					v5.StagedFieldsKVKey(key),
+					MustSucceed(json.Marshal(staged)),
+				)).To(Succeed())
+				got := fill(ctx, map[string]any{"/tank_level": at(0,
+					map[string]channel.Key{"/temp": temp.Key()},
+				)}, "/tankLevel", "", field("/temp", 0))
+				Expect(got.on).To(Equal(map[string]channel.Key{"/temp": 0}))
+			},
+		)
+
 		It("Should keep the channel that a field holds", func(ctx SpecContext) {
 			got := fill(ctx, map[string]any{"/level": at(0, map[string]channel.Key{
 				"/temp": ramp.Key(),
@@ -358,6 +390,14 @@ var _ = Describe("Channels that a v0.62.1 device stores", func() {
 					pump.Key(),
 					Not(Or(BeZero(), Equal(channel.Key(99999)))),
 				))
+			},
+		)
+
+		It("Should give the channel of a key that two paths can stand for to neither",
+			func(ctx SpecContext) {
+				Expect(fill(ctx, map[string]any{"/set_p_v": valve.Key()},
+					endpoint{path: "/setPV"}, endpoint{path: "/set_p_v"},
+				)).To(Equal([]channel.Key{0, 0}))
 			},
 		)
 

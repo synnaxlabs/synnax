@@ -50,11 +50,30 @@ type storedChannels struct {
 	legacyWrites
 }
 
+// addresses holds the paths that the stored tasks of each server name, and the pointers
+// that they read at each path. A stored key that two addresses can stand for belongs to
+// neither, also when they stand in two tasks.
+type addresses map[server.Key]map[string]set.Set[string]
+
+func (a addresses) add(dev *server.Key, path string, pointers ...string) {
+	if dev == nil {
+		return
+	}
+	if a[*dev] == nil {
+		a[*dev] = make(map[string]set.Set[string])
+	}
+	if a[*dev][path] == nil {
+		a[*dev][path] = make(set.Set[string])
+	}
+	a[*dev][path].Add(pointers...)
+}
+
 // channelFiller gives the entries of the stored tasks the channels that the properties
 // of their legacy devices hold.
 type channelFiller struct {
 	config.Filler
 	devices map[server.Key]storedChannels
+	own     addresses
 }
 
 // legacyServers returns the HTTP devices of legacy.
@@ -89,7 +108,10 @@ func (s *Service) newChannelFiller(
 	if err != nil {
 		return channelFiller{}, err
 	}
-	f := channelFiller{devices: make(map[server.Key]storedChannels, len(devices))}
+	f := channelFiller{
+		devices: make(map[server.Key]storedChannels, len(devices)),
+		own:     make(addresses),
+	}
 	keys := make(set.Set[channel.Key])
 	for _, d := range devices {
 		p := storedChannels{
@@ -122,6 +144,12 @@ func decodeStored[P any](ins alamos.Instrumentation, d device.Device, kind strin
 	return p
 }
 
+func pointersOf(ep v5.InlineEndpoint) []string {
+	return lo.Map(ep.Fields, func(field v5.ReadField, _ int) string {
+		return string(field.Pointer)
+	})
+}
+
 // fillReads gives the staged fields of a read config of the device with key dev their
 // channels. A field that gives the time of its endpoint takes none, since the lift
 // finds the time without one.
@@ -129,24 +157,22 @@ func (f channelFiller) fillReads(dev *server.Key, eps []v5.InlineEndpoint) {
 	if dev == nil {
 		return
 	}
-	stored := f.devices[*dev].Read
-	paths, used := make(set.Set[string]), make(set.Set[channel.Key])
+	used := make(set.Set[channel.Key])
 	for _, ep := range eps {
-		paths.Add(ep.Path)
 		for _, field := range ep.Fields {
 			if !field.Disabled {
 				used.Add(field.Channel)
 			}
 		}
 	}
+	own := f.own[*dev]
+	reads := config.Mapped(f.devices[*dev].Read, set.New(lo.Keys(own)...))
 	for _, ep := range eps {
-		src := config.Mapped(stored, paths, ep.Path)
-		pointers := set.New(lo.Map(ep.Fields, func(field v5.ReadField, _ int) string {
-			return string(field.Pointer)
-		})...)
+		src := reads(ep.Path)
+		channels := config.Mapped(src.Channels, own[ep.Path])
 		for i := range ep.Fields {
 			field := &ep.Fields[i]
-			ch := config.Mapped(src.Channels, pointers, string(field.Pointer))
+			ch := channels(string(field.Pointer))
 			if field.Key == ep.Index || ch == src.Index {
 				continue
 			}
@@ -160,25 +186,26 @@ func (f channelFiller) fillWrites(cfg *WriteConfig, eps []v5.InlineWriteEndpoint
 	if cfg.Device == nil {
 		return
 	}
-	stored := f.devices[*cfg.Device].Write
 	disabled := make(set.Set[string])
 	for _, ep := range cfg.Endpoints {
 		if ep.Disabled {
 			disabled.Add(ep.Key)
 		}
 	}
-	paths, used := make(set.Set[string]), make(set.Set[channel.Key])
+	used := make(set.Set[channel.Key])
 	for _, ep := range eps {
-		paths.Add(ep.Path)
 		if !disabled.Contains(ep.Key) {
 			used.Add(ep.Channel.Channel)
 		}
 	}
+	commands := config.Mapped(
+		f.devices[*cfg.Device].Write, set.New(lo.Keys(f.own[*cfg.Device])...),
+	)
 	for i := range eps {
 		ep := &eps[i]
 		f.Take(
 			&ep.Channel.Channel,
-			config.Mapped(stored, paths, ep.Path),
+			commands(ep.Path),
 			codec.ChannelTypes(),
 			disabled.Contains(ep.Key),
 			used,

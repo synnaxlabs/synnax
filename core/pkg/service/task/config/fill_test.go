@@ -128,17 +128,31 @@ var _ = Describe("Filler", Ordered, func() {
 })
 
 var _ = Describe("Mapped", func() {
-	channels := map[string]channel.Key{"tankPV": 1, "motor_r_p_m": 2, "fan_speed": 3}
+	stored := map[string]channel.Key{
+		"tankPV": 1, "tank_p_v": 2, "motor_r_p_m": 3, "fan_speed": 4, "level": 5,
+		"PV_tank": 6, "TTLevel": 7, "S=PV": 8, "flow_rate": 9, "flowRate": 10,
+	}
+	mapped := config.Mapped(stored, set.New(
+		"tankPV", "tank_p_v", "motorRPM", "fanSpeed", "fan_speed", "level", "PV_tank",
+		"TT_level", "S=PV", "flow_rate", "valve",
+	))
 
 	DescribeTable("Should return the channel of an address",
 		func(address string, expected channel.Key) {
-			Expect(config.Mapped(channels, set.New("fan_speed"), address)).
-				To(Equal(expected))
+			Expect(mapped(address)).To(Equal(expected))
 		},
-		Entry("under the address", "tankPV", channel.Key(1)),
-		Entry("under its snake case", "motorRPM", channel.Key(2)),
-		Entry("that another entry names", "fan_speed", channel.Key(3)),
-		Entry("but not under the address of another entry",
+		Entry("under the address", "level", channel.Key(5)),
+		Entry("under the address after one save", "PV_tank", channel.Key(6)),
+		Entry("under the form after two saves", "TT_level", channel.Key(7)),
+		Entry("under its snake case", "motorRPM", channel.Key(3)),
+		Entry("whose capitals no save changes", "S=PV", channel.Key(8)),
+		Entry("under the address before another key of its form",
+			"flow_rate", channel.Key(9)),
+		Entry("under an address with capitals, which only one node can have",
+			"tankPV", channel.Key(1)),
+		Entry("but not under a key that another address can stand for",
+			"tank_p_v", channel.Key(0)),
+		Entry("but not under a form that another address has",
 			"fanSpeed", channel.Key(0)),
 		Entry("that the map does not hold", "valve", channel.Key(0)),
 	)

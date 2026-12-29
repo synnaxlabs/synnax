@@ -88,6 +88,32 @@ func StagedMigration[E gorp.Entry[uuid.UUID], V any](
 	)
 }
 
+// EachStaged calls visit with each config that has a value staged as JSON under prefix
+// plus its key, and with that value.
+func EachStaged[E gorp.Entry[uuid.UUID], V any](
+	ctx context.Context,
+	tx gorp.Tx,
+	prefix string,
+	visit func(cfg E, staged V),
+) error {
+	staged, err := stagedValues[V](tx, prefix)
+	if err != nil || len(staged) == 0 {
+		return err
+	}
+	var cfgs []E
+	if err = gorp.NewRetrieve[uuid.UUID, E]().
+		Where(gorp.MatchKeys[uuid.UUID, E](lo.Keys(staged)...)).
+		SkipMissingKeys().
+		Entries(&cfgs).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	for _, c := range cfgs {
+		visit(c, staged[c.GorpKey()])
+	}
+	return nil
+}
+
 func stagedValues[V any](tx gorp.Tx, prefix string) (map[uuid.UUID]V, error) {
 	iter, err := tx.OpenIterator(kv.IterPrefix([]byte(prefix)))
 	if err != nil {

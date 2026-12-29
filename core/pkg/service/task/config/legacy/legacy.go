@@ -107,6 +107,24 @@ var Scan = Rewrite{Post: func(config msgpack.EncodedJSON) {
 	FlipBool(config, "enabled", "disabled")
 }}
 
+// SnakeToCamel is a Go port of the TS wire codec's snakeToCamel string conversion.
+func SnakeToCamel(str string) string {
+	isUpper := func(c byte) bool { return c >= 'A' && c <= 'Z' }
+	out := make([]byte, 0, len(str))
+	for i := 0; i < len(str); i++ {
+		if str[i] == '_' && i+1 < len(str) && str[i+1] >= 'a' && str[i+1] <= 'z' {
+			i++
+			out = append(out, str[i]-'a'+'A')
+		} else {
+			out = append(out, str[i])
+		}
+	}
+	if len(out) > 0 && isUpper(out[0]) && (len(out) == 1 || !isUpper(out[1])) {
+		out[0] += 'a' - 'A'
+	}
+	return string(out)
+}
+
 // CamelToSnake is a Go port of the TS wire codec's camelToSnake string conversion, so
 // legacy Console-written keys convert exactly as they would have on the wire. A capital
 // breaks a word when it follows a lowercase or digit, or when it continues an uppercase

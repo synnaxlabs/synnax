@@ -40,6 +40,15 @@ func (s *Service) ICDMigration(
 			if err != nil {
 				return err
 			}
+			if err = config.EachStaged(ctx, tx, v5.StagedFieldsKVPrefix,
+				func(cfg *ReadConfig, staged v5.InlineRead) {
+					for _, ep := range staged.Endpoints {
+						f.own.add(cfg.Device, ep.Path, pointersOf(ep)...)
+					}
+				},
+			); err != nil {
+				return err
+			}
 			intern := s.cfg.Enumeration.NewWriter(tx).NewInterner().Intern
 			return config.StagedMigration(
 				key,
@@ -93,6 +102,15 @@ func (s *Service) WriteICDMigration(
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			f, err := s.newChannelFiller(ctx, tx, ins, legacy)
 			if err != nil {
+				return err
+			}
+			if err = config.EachStaged(ctx, tx, v5.StagedWriteFieldsKVPrefix,
+				func(cfg *WriteConfig, staged v5.InlineWrite) {
+					for _, ep := range staged.Endpoints {
+						f.own.add(cfg.Device, ep.Path)
+					}
+				},
+			); err != nil {
 				return err
 			}
 			intern := s.cfg.Enumeration.NewWriter(tx).NewInterner().Intern

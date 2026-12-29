@@ -197,13 +197,12 @@ describe.each(MAKES)("$name read task form", ({ task, createDevice }) => {
   });
 
   it("should show and give a new channel the numbered name when its name is taken", async () => {
-    const { container, dev, key } = await renderRead();
+    const dev = await createDevice(client);
     const name = `${dev.name}_1_temperature`;
     await client.channels.create({ name, dataType: "float64", virtual: true });
     const entry = await createEntry(client, TEXT);
-    await client.tasks.dispatch(key, [
-      task.set({ path: ["config", "entries"], value: [entry] }),
-    ]);
+    const { container, key } = await renderDraft(dev.key, [entry]);
+    await awaitEditableForm();
     fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
     await screen.findByPlaceholderText(`${name}_2`);
     const { config } = await deployAndAwaitTask(client, container, key, READ_SCHEMAS);
