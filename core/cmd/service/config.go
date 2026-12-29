@@ -14,9 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
-	"github.com/samber/lo"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
@@ -144,22 +142,6 @@ func resolvePaths() error {
 	return nil
 }
 
-// listenAddress returns the listen address in v, or each address of a listen list.
-func listenAddress(v *viper.Viper) string {
-	list, ok := v.Get(listener.FlagListen).([]any)
-	if !ok {
-		return v.GetString(listener.FlagListen)
-	}
-	return strings.Join(lo.FilterMap(list, func(item any, _ int) (string, bool) {
-		l, ok := item.(map[string]any)
-		if !ok {
-			return "", false
-		}
-		address, ok := l["address"].(string)
-		return address, ok
-	}), ", ")
-}
-
 // configInfo is what the config file of the service sets.
 type configInfo struct {
 	// ConfigPath is the path of the config file of the service.
@@ -187,7 +169,7 @@ func readConfigInfo(path string) configInfo {
 		info.DataDir = v.GetString(cmdstart.FlagData)
 		info.LogFile = v.GetString(cmdinst.FlagLogFilePath)
 		info.CertsDir = v.GetString(cert.FlagCertsDir)
-		info.Listen = listenAddress(v)
+		info.Listen = listener.Addresses(v)
 		info.Insecure = v.GetBool(cmdstart.FlagInsecure)
 	}
 	return info

@@ -594,6 +594,7 @@ mbar
 Mbed
 mbedtls
 mbxprot
+mdfind
 megasecond
 megaseconds
 memkv
