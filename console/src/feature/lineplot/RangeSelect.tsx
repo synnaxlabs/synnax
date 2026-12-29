@@ -221,8 +221,9 @@ const LiveRow = ({ span, onChange }: LiveRowProps): ReactElement => (
   </Flex.Box>
 );
 
-const RECENT_RE = /^(?:the\s+)?(?:last|past)\s+(?:an?\s+)?(.+)$/i;
-const SHORT_UNIT_RE = /^(?:hour|minute|second)$/i;
+const RECENT_RE =
+  /^(?:(?:with)?in\s+)?(?:the\s+)?(?:last|past|this\s+past|previous)\s+(?:an?\s+)?(.+)$/i;
+const SHORT_UNIT_RE = /^(?:hour|hr|minute|min|second|sec)$/i;
 
 // `last 2 hours` and `past hour` read as their duration. Only a short unit drops its
 // number, because `last week` names the calendar week.
@@ -341,10 +342,11 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
   const refs = LinePlot.useRanges();
   const states = Session.Range.useSelectMultiple();
   const dispatch = LinePlot.useSingleDispatch();
-  const { data, getItem, subscribe, status, more, search } = Flux.useList(
-    (c) => c.ranges,
-    { name: "ranges", query: { order: Range.NEWEST } },
-  );
+  const list = Flux.useList((c) => c.ranges, {
+    name: "ranges",
+    query: { order: Range.NEWEST },
+  });
+  const { data, getItem, subscribe, status, more, search } = list;
   // `1h ago` reads against the time it was typed, so Enter adds what the option shows.
   const clock = useClock();
   const [{ term, typedAt }, setTerm] = useState(() => ({ term: "", typedAt: clock() }));
@@ -443,6 +445,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
           subscribe={subscribeRange}
           onFetchMore={more}
           initialHover={0}
+          searchVariant={Flux.searchVariant(list, term)}
           virtual
           selectedFirst
         >
