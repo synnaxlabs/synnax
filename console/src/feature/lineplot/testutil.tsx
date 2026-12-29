@@ -13,7 +13,7 @@ import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { LinePlot, Panel } from "@synnaxlabs/pluto";
 import { aether, lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
-import { type bounds, type box, id, TimeStamp } from "@synnaxlabs/x";
+import { type bounds, type box, deep, id, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
@@ -60,8 +60,10 @@ const leafStub = (type: string): aether.ComponentConstructor =>
 export interface WorkerAnswers {
   /** The values of x1 that the plot reads for each span of the home view. */
   x1Bounds?: bounds.Bounds;
-  /** The box that the plot gives for each viewport to store. */
-  homeViewport?: box.Box;
+  /** Gives the box to store for a viewport. Defaults to the viewport. */
+  getHomeViewport?: (viewport: box.Box) => box.Box;
+  /** What the plot gives for a break action. With it, the plot has a closed break. */
+  breakChange?: pLineplot.BreaksChange;
   /** The range that the strip of x1 reads as under the pointer. */
   hoveredRange?: Omit<LinePlot.Range.MenuProps, "zoomed" | "onZoom">;
 }
@@ -69,13 +71,14 @@ export interface WorkerAnswers {
 const plotMethodsZ = {
   getXBounds: pLineplot.linePlotMethodsZ.getXBounds,
   getHomeViewport: pLineplot.linePlotMethodsZ.getHomeViewport,
+  getBreakChange: pLineplot.linePlotMethodsZ.getBreakChange,
 };
 
-// linePlotStub stubs the worker of a plot. With no homeViewport, the home view never
-// moves.
+// linePlotStub stubs the worker of a plot.
 const linePlotStub = ({
   x1Bounds,
-  homeViewport,
+  getHomeViewport = (viewport) => viewport,
+  breakChange,
 }: WorkerAnswers = {}): aether.ComponentConstructor =>
   class
     extends aether.Composite<
@@ -89,11 +92,19 @@ const linePlotStub = ({
     static readonly TYPE = "LinePlot";
     override schema = stubStateZ;
     override methods = plotMethodsZ;
+    override afterUpdate(): void {
+      const breaks = { open: 0, closed: 1 };
+      if (breakChange != null && !deep.equal(this.state.breaks, breaks))
+        this.setState((s) => ({ ...s, breaks }));
+    }
     getXBounds(): Record<string, bounds.Bounds> {
       return x1Bounds == null ? {} : { x1: x1Bounds };
     }
     getHomeViewport(viewport: box.Box): box.Box {
-      return homeViewport ?? viewport;
+      return getHomeViewport(viewport);
+    }
+    getBreakChange(): pLineplot.BreaksChange | null {
+      return breakChange ?? null;
     }
   };
 
