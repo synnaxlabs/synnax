@@ -113,11 +113,17 @@ export const requestKey = (spec: Spec): string => {
   );
 };
 
+// A fetch of a tile, and the range it reads.
+interface Pending {
+  range: TimeRange;
+  fetch: Promise<Result>;
+}
+
 /** Reads reduced tiles of channel data, caching each finished tile in the store. */
 export class Reader {
   private readonly props: Required<ReaderProps>;
   // pending holds each tile's fetching reads by channel, keyed by tile request key.
-  private readonly pending = new Map<string, Map<channel.Key, Promise<Result>>>();
+  private readonly pending = new Map<string, Map<channel.Key, Pending>>();
 
   constructor({ now = () => TimeStamp.now(), ...props }: ReaderProps) {
     this.props = { ...props, now };
@@ -148,20 +154,37 @@ export class Reader {
       }
     const reads = map.getOrInsert(this.pending, tile, () => new Map());
     const pending = reads.get(spec.key);
-    if (pending != null) return await pending;
-    const fetched = this.readFresh(spec);
+    if (pending != null) return await pending.fetch;
+    const range = grid.tileRange(spec);
+    const fetched = { range, fetch: this.readFresh(spec) };
     reads.set(spec.key, fetched);
+    // An outdated fetch can miss late samples, so it is not cached.
+    const current = (): boolean => this.pending.get(tile)?.get(spec.key) === fetched;
     try {
-      const result = await fetched;
-      store.set(
-        key,
-        new Tile(spec.key, grid.tileRange(spec), result, this.props.now()),
-      );
+      const result = await fetched.fetch;
+      if (current())
+        store.set(key, new Tile(spec.key, range, result, this.props.now()));
       return result;
     } finally {
-      reads.delete(spec.key);
-      if (reads.size === 0) this.pending.delete(tile);
+      if (current()) this.forget(tile, spec.key);
     }
+  }
+
+  /**
+   * Makes later reads of the channel's tiles that miss late samples in tr fetch them
+   * again. A fetch in flight still answers the reads that wait on it.
+   */
+  outdate(ch: channel.Key, tr: TimeRange): void {
+    this.props.store.outdate(ch, tr);
+    this.pending.forEach((reads, tile) => {
+      if (reads.get(ch)?.range.overlapsWith(tr) === true) this.forget(tile, ch);
+    });
+  }
+
+  private forget(tile: string, ch: channel.Key): void {
+    const reads = this.pending.get(tile);
+    reads?.delete(ch);
+    if (reads?.size === 0) this.pending.delete(tile);
   }
 
   // Fetches the tile again while a history change over its span lands during the fetch,

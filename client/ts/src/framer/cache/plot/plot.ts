@@ -623,15 +623,17 @@ export class Plot {
     const { late, newest } = this;
     if (late == null) return;
     this.late = null;
-    this.props.store.outdate(this.key, late);
+    this.props.tiles.outdate(this.key, late);
     this.before.outdate(late);
     this.after.outdate(late);
     if (this.tiles.outdate(late)) {
       this.late = late;
       this.readLate();
     }
-    if (newest.end !== undefined && (this.dynamic || !late.end.after(this.home().end)))
-      newest.end = TimeStamp.max(newest.end ?? late.end, late.end);
+    if (newest.end !== undefined) {
+      const end = TimeStamp.min(late.end, this.home().end);
+      newest.end = TimeStamp.max(newest.end ?? end, end);
+    }
     this.changed();
   }
 
