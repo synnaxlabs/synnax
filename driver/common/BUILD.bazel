@@ -60,6 +60,7 @@ cc_library(
     srcs = ["tare.cpp"],
     hdrs = [
         "block.h",
+        "claims.h",
         "command_log.h",
         "common.h",
         "data_types.h",
@@ -133,6 +134,7 @@ cc_test(
     name = "common_test",
     srcs = [
         "block_test.cpp",
+        "claims_test.cpp",
         "command_log_test.cpp",
         "common_test.cpp",
         "data_types_test.cpp",
@@ -157,6 +159,7 @@ cc_test(
         "//client/cpp/scale/testutil",
         "//client/cpp/task/testutil",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:channel_grpc",
         "//driver/bypass",
         "//driver/bypass/pipeline",
         "//driver/common",
