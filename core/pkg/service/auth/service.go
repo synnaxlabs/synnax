@@ -404,6 +404,24 @@ func (s *Service) Accepts(method Method) error {
 	return nil
 }
 
+type subjectKey struct{}
+
+// WithSubject returns a ctx on which the Service accepts only subject.
+// [Service.LogIn], [Service.Authenticate], and [Writer.Open] refuse every other
+// identity, and end none of its sessions.
+func WithSubject(ctx context.Context, subject resource.ID) context.Context {
+	return context.WithValue(ctx, subjectKey{}, subject)
+}
+
+// checkSubject returns refusal when ctx is for another subject. It adds no reason: that
+// would tell the other end of the connection that a guessed password is right.
+func checkSubject(ctx context.Context, subject resource.ID, refusal error) error {
+	if only, ok := ctx.Value(subjectKey{}).(resource.ID); ok && only != subject {
+		return refusal
+	}
+	return nil
+}
+
 // LogIn checks the proof with the authenticator for its method and opens a session for
 // the identity it proves, narrowed to scope when it is not nil. It returns the session
 // and its token, which is shown once. A proof for a method with no authenticator is a
@@ -479,6 +497,9 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 		}
 		if match, stale = MatchSecret(session.Hash, secret); !match {
 			return ErrInvalidToken
+		}
+		if err := checkSubject(ctx, session.Subject, ErrInvalidToken); err != nil {
+			return err
 		}
 		current, err = s.current(ctx, snap, session)
 		return err
@@ -645,8 +666,8 @@ func (s *Service) touch(
 	})
 }
 
-// Writer ends and opens sessions in one transaction. It makes no identity check: the
-// caller authorizes the change.
+// Writer ends and opens sessions in one transaction. The caller authorizes the change:
+// Writer checks only that [Writer.Open] gets the subject of [WithSubject].
 type Writer struct {
 	svc *Service
 	tx  gorp.Tx
@@ -690,7 +711,7 @@ func (w Writer) SetCredentialVersion(
 // to scope when it is not nil. It returns the session and its token, which is shown
 // once. It returns an error wrapping query.ErrNotFound when no authenticator holds the
 // credential, one wrapping [ErrInvalidCredentials] when the credential no longer logs
-// in, and a validation error for an invalid scope.
+// in or ctx is for another subject, and a validation error for an invalid scope.
 func (w Writer) Open(
 	ctx context.Context,
 	subject resource.ID,
@@ -733,6 +754,9 @@ func (w Writer) open(
 	identity Identity,
 	scope *Scope,
 ) (Session, string, error) {
+	if err := checkSubject(ctx, identity.Subject, ErrInvalidCredentials); err != nil {
+		return Session{}, "", err
+	}
 	if scope != nil {
 		if err := validateScope(*scope); err != nil {
 			return Session{}, "", validate.PathedError(err, "scope")

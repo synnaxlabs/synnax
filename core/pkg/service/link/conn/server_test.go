@@ -33,9 +33,11 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/status"
 )
 
 type healthTransport struct{ *health.Server }
@@ -115,7 +117,7 @@ var _ = Describe("Listener of a Server", func() {
 			Connections: lis,
 		}))
 		StartRun(srv.Run)
-		go func() { served <- lis.Serve(serving) }()
+		go func() { served <- lis.Serve(serving, unchanged) }()
 
 		streams := &http.Transport{
 			Protocols: http2Only(),
@@ -176,7 +178,7 @@ var _ = Describe("Listener of a Server", func() {
 		Expect(next()).To(MatchJSON("2"))
 	}, NodeTimeout(20*time.Second))
 
-	It("Should serve a gRPC client", func(ctx SpecContext) {
+	It("Should refuse a gRPC client", func(ctx SpecContext) {
 		client := MustOpen(grpc.NewClient(
 			"passthrough:///core",
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -186,8 +188,8 @@ var _ = Describe("Listener of a Server", func() {
 				},
 			),
 		))
-		res := MustSucceed(healthpb.NewHealthClient(client).
-			Check(ctx, &healthpb.HealthCheckRequest{}))
-		Expect(res.Status).To(Equal(healthpb.HealthCheckResponse_SERVING))
+		Expect(healthpb.NewHealthClient(client).
+			Check(ctx, &healthpb.HealthCheckRequest{})).Error().
+			To(WithTransform(status.Code, Equal(codes.Unimplemented)))
 	}, NodeTimeout(20*time.Second))
 })
