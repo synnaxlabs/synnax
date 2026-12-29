@@ -329,7 +329,7 @@ var _ = Describe("SeriesFactory", func() {
 			Expect(data[1]).To(HaveKeyWithValue("b", 2.0))
 		})
 
-		It("Should return an error when unmarshalling into wrong type", func() {
+		It("Should return an error when unmarshaling into wrong type", func() {
 			s := MustSucceed(telem.NewJSONSeriesV([]int{1, 2, 3}))
 			Expect(s.DecodeJSON[string]()).Error().
 				To(MatchError(ContainSubstring(

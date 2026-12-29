@@ -1,13 +1,19 @@
 absl
+acdt
 acontext
+acst
 actiongraph
 actool
 addopts
 advapi
 advfirewall
 adyen
+aedt
+aest
 affordances
 airtd
+akdt
+akst
 algoliasearch
 alives
 altssh
@@ -33,6 +39,7 @@ autoclean
 automations
 autosequence
 aveva
+awst
 azerty
 backplane
 backticked
@@ -81,6 +88,7 @@ chans
 checkpointer
 ches
 choco
+chst
 cigps
 CISA
 ckpt
@@ -166,6 +174,7 @@ DWMWINDOWATTRIBUTE
 ecat
 ecrt
 eeprom
+eest
 einride
 elistt
 embbadcrc
@@ -296,6 +305,9 @@ interleavings
 interner
 ioav
 iovs
+irdt
+irkt
+irst
 itemless
 jdoe
 jitless
@@ -313,7 +325,9 @@ keyout
 keyspace
 kfake
 kolkata
+krat
 kratos
+kuala
 kvaser
 kvfs
 labjack
@@ -347,10 +361,12 @@ lookback
 lreal
 lsan
 luks
+lumpur
 lvclass
 lvdt
 macroend
 maintidx
+manaus
 mapbox
 markable
 marshalers
@@ -362,6 +378,7 @@ mbxprot
 memkv
 memprofilerate
 memtable
+minh
 minisign
 mjson
 mldsa
@@ -425,6 +442,8 @@ nptdms
 nrse
 nsis
 ntdll
+nzdt
+nzst
 objcopy
 oici
 okalias
@@ -560,6 +579,8 @@ schemadiff
 scpi
 scrollport
 sddl
+sdset
+sdshow
 SECUREBITS
 sedosaur
 seldon
@@ -742,6 +763,7 @@ vcan
 vdisk
 versionless
 vhdx
+vlat
 vmsgpack
 volname
 vsym
@@ -753,6 +775,7 @@ wdac
 webglcontextlost
 webglcontextrestored
 wght
+wita
 withresolvers
 wordmark
 wrapf
@@ -772,6 +795,7 @@ xtest
 xtime
 xtypes
 xyflow
+yakt
 zeroable
 zidx
 zitadel
