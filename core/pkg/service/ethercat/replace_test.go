@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -144,5 +145,25 @@ var _ = Describe("Replace", func() {
 			MatchError(ContainSubstring("EL3102 must be on the same bus as Pressures")),
 		))
 		Expect(retrieve(ctx)).To(HaveLen(3))
+	})
+
+	Describe("SlavesOnBus", func() {
+		It("Should return each slave on the bus of the slave", func(ctx SpecContext) {
+			other := master.Master{Rack: bus.Rack, Name: "Other", Interface: "eth1"}
+			Expect(svc.Masters.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			third.Master = other.Key
+			create(ctx)
+			Expect(svc.SlavesOnBus(ctx, tx, old.Key)).
+				To(ConsistOf(old.ResourceID(), next.ResourceID()))
+			Expect(svc.SlavesOnBus(ctx, tx, third.Key)).
+				To(ConsistOf(third.ResourceID()))
+		})
+
+		It("Should return a not found error for a slave that does not exist", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.SlavesOnBus(ctx, tx, uuid.New())).Error().
+				To(MatchError(query.ErrNotFound))
+		})
 	})
 })

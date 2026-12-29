@@ -102,8 +102,8 @@ func (c StopperConfig) Validate() error {
 	return v.Error()
 }
 
-// Stopper stops running tasks ahead of a delete, so that the channels of a task are
-// free once the delete returns.
+// Stopper stops running tasks ahead of a write that needs them stopped, such as a
+// delete, which frees the channels of a task.
 type Stopper struct{ cfg StopperConfig }
 
 // NewStopper creates a Stopper from the given configurations.
@@ -118,7 +118,8 @@ func NewStopper(cfgs ...StopperConfig) (*Stopper, error) {
 // Stop stops the tasks with the given keys that report running, and waits for each to
 // report that it stopped. The caller must authorize keys. The Core marks the tasks of a
 // silent rack as not running, so an offline Driver costs no wait. A timeout is not an
-// error: the caller deletes the tasks anyway. Stop returns the error of a canceled ctx.
+// error: a caller that needs every task stopped checks Running after. Stop returns the
+// error of a canceled ctx.
 func (s *Stopper) Stop(ctx context.Context, keys []Key) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)

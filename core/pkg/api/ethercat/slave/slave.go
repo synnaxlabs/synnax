@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
@@ -33,10 +34,14 @@ import (
 
 // ServiceConfig is the configuration for the EtherCAT slave API service.
 type ServiceConfig struct {
-	// EtherCAT stores and retrieves slaves, and finds the tasks on their bus.
+	// EtherCAT stores, retrieves, and replaces slaves.
 	//
 	// [REQUIRED]
 	EtherCAT *ethercat.Service
+	// Task finds the tasks on the bus of a slave before a replace.
+	//
+	// [REQUIRED]
+	Task *task.Service
 	// Stopper stops the tasks on the bus of a slave before a replace.
 	//
 	// [REQUIRED]
@@ -52,6 +57,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.EtherCAT = override.Nil(c.EtherCAT, other.EtherCAT)
+	c.Task = override.Nil(c.Task, other.Task)
 	c.Stopper = override.Nil(c.Stopper, other.Stopper)
 	c.Status = override.Nil(c.Status, other.Status)
 	return c
@@ -61,6 +67,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("ethercat", c.EtherCAT)
+	v.NotNil("task", c.Task)
 	v.NotNil("stopper", c.Stopper)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -277,8 +284,21 @@ func (s *Service) ReplaceHandler(
 			snap bind.Snapshot,
 			req ReplaceRequest,
 		) (busTasks, error) {
-			keys, err := s.cfg.EtherCAT.TasksOnBus(ctx, snap, req.Key)
-			return busTasks{keys: keys, snap: snap}, err
+			slaves, err := s.cfg.EtherCAT.SlavesOnBus(ctx, snap, req.Key)
+			if err != nil {
+				return busTasks{}, err
+			}
+			var tasks []task.Task
+			err = s.cfg.Task.NewRetrieve().
+				Where(task.MatchDevices(slaves...)).
+				Entries(&tasks).
+				Exec(ctx, snap)
+			return busTasks{
+				names: lo.SliceToMap(tasks, func(t task.Task) (task.Key, string) {
+					return t.Key, t.Name
+				}),
+				rights: snap.Rights(),
+			}, err
 		})
 	)
 	return func(ctx context.Context, req ReplaceRequest) (struct{}, error) {
@@ -296,25 +316,28 @@ func (s *Service) ReplaceHandler(
 	}
 }
 
-// busTasks are the tasks that use a bus, with the access of the subject to them.
+// busTasks are the tasks that use a bus.
 type busTasks struct {
-	keys []task.Key
-	snap bind.Snapshot
+	// names holds the name of each task.
+	names map[task.Key]string
+	// rights are what the subject of the request can do to the tasks.
+	rights rbac.Rights
 }
 
 // stop stops the tasks that run on a bus. It stops none when the subject cannot update
 // one of them.
 func (s *Service) stop(ctx context.Context, tasks busTasks) error {
-	running, err := s.cfg.Stopper.Running(ctx, tasks.keys)
+	running, err := s.cfg.Stopper.Running(ctx, lo.Keys(tasks.names))
 	if err != nil || len(running) == 0 {
 		return err
 	}
-	canUpdate := tasks.snap.Rights().Allowed(access.ActionUpdate)
+	canUpdate := tasks.rights.Allowed(access.ActionUpdate)
+	visible := tasks.rights.Allowed(access.ActionRetrieve)
 	for _, id := range task.ResourceIDs(running) {
 		if !canUpdate(id) {
 			return bind.Redact(
 				access.Denied(auth.GetSubject(ctx), access.ActionUpdate, id),
-				tasks.snap.Allowed,
+				visible,
 			)
 		}
 	}
@@ -324,11 +347,15 @@ func (s *Service) stop(ctx context.Context, tasks busTasks) error {
 	if running, err = s.cfg.Stopper.Running(ctx, running); err != nil {
 		return err
 	}
-	if len(running) > 0 {
-		return errors.Wrap(
-			validate.ErrValidation,
-			"a task on the bus did not stop in time: stop it, then replace the module",
-		)
+	if len(running) == 0 {
+		return nil
 	}
-	return nil
+	name := "a task on the bus"
+	if visible(task.ResourceID(running[0])) {
+		name = tasks.names[running[0]]
+	}
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"%s did not stop in time: stop it, then replace the module", name,
+	)
 }

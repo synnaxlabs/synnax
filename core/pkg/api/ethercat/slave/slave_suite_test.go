@@ -56,6 +56,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	svc = layer.Start(ctx, node)
 	apiSvc = MustSucceed(apiethercatslave.NewService(apiethercatslave.ServiceConfig{
 		EtherCAT: svc.EtherCAT,
+		Task:     svc.Task,
 		Status:   svc.Status,
 		Stopper:  svc.TaskStopper,
 	}))

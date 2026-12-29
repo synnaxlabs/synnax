@@ -2048,6 +2048,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.EtherCATSlave, err = ethercatslave.NewService(ethercatslave.ServiceConfig{
 		EtherCAT: cfg.Service.EtherCAT,
+		Task:     cfg.Service.Task,
 		Status:   cfg.Service.Status,
 		Stopper:  cfg.Service.TaskStopper,
 	}); err != nil {

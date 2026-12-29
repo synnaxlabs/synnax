@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -43,13 +44,13 @@ var _ = Describe("Service", func() {
 		m      master.Master
 		serial uint64
 	)
-	BeforeEach(func(ctx SpecContext) {
-		u = testutil.CreateUser(ctx, db, svc)
-		m = master.Master{
+	createMaster := func(ctx SpecContext, iface string) master.Master {
+		GinkgoHelper()
+		m := master.Master{
 			Key:       uuid.New(),
 			Rack:      svc.Rack.EmbeddedKey,
-			Name:      "EtherCAT bus",
-			Interface: "eth0",
+			Name:      "EtherCAT bus " + iface,
+			Interface: iface,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.EtherCAT.Masters.NewWriter(tx).Create(ctx, &m)
@@ -59,6 +60,11 @@ var _ = Describe("Service", func() {
 				return svc.EtherCAT.Masters.NewWriter(tx).Delete(ctx, m.Key)
 			})).To(Succeed())
 		})
+		return m
+	}
+	BeforeEach(func(ctx SpecContext) {
+		u = testutil.CreateUser(ctx, db, svc)
+		m = createMaster(ctx, "eth0")
 	})
 
 	newSlave := func(overrides ...func(*slave.Slave)) slave.Slave {
@@ -100,9 +106,10 @@ var _ = Describe("Service", func() {
 			Exec(ctx, db)).To(Succeed())
 		return s
 	}
-	writeSlave := func(ctx SpecContext) slave.Slave {
+	writeSlave := func(ctx SpecContext, overrides ...func(*slave.Slave)) slave.Slave {
 		GinkgoHelper()
-		s := newSlave(func(s *slave.Slave) { s.Name += " " + uuid.New().String() })
+		s := newSlave(overrides...)
+		s.Name += " " + uuid.New().String()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.EtherCAT.Slaves.NewWriter(tx).Create(ctx, &s)
 		})).To(Succeed())
@@ -138,6 +145,7 @@ var _ = Describe("Service", func() {
 			func(field string, unset func(*apiethercatslave.ServiceConfig)) {
 				cfg := apiethercatslave.ServiceConfig{
 					EtherCAT: svc.EtherCAT,
+					Task:     svc.Task,
 					Status:   svc.Status,
 					Stopper:  svc.TaskStopper,
 				}
@@ -148,6 +156,9 @@ var _ = Describe("Service", func() {
 			Entry("ethercat", "ethercat", func(c *apiethercatslave.ServiceConfig) {
 				c.EtherCAT = nil
 			}),
+			Entry("task", "task", func(c *apiethercatslave.ServiceConfig) {
+				c.Task = nil
+			}),
 			Entry("stopper", "stopper", func(c *apiethercatslave.ServiceConfig) {
 				c.Stopper = nil
 			}),
@@ -157,7 +168,10 @@ var _ = Describe("Service", func() {
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			base := apiethercatslave.ServiceConfig{EtherCAT: svc.EtherCAT}
+			base := apiethercatslave.ServiceConfig{
+				EtherCAT: svc.EtherCAT,
+				Task:     svc.Task,
+			}
 			Expect(apiethercatslave.NewService(base, apiethercatslave.ServiceConfig{
 				Status:  svc.Status,
 				Stopper: svc.TaskStopper,
@@ -470,6 +484,7 @@ var _ = Describe("Service", func() {
 			handler := MustSucceed(
 				apiethercatslave.NewService(apiethercatslave.ServiceConfig{
 					EtherCAT: svc.EtherCAT,
+					Task:     svc.Task,
 					Status:   svc.Status,
 					Stopper: MustSucceed(task.NewStopper(task.StopperConfig{
 						DB:      db,
@@ -506,10 +521,9 @@ var _ = Describe("Service", func() {
 				return svc.Status.NewWriter(tx).Set(ctx, &stat)
 			})).To(Succeed())
 		}
-		// createRunning creates a running read task with one channel on another slave
-		// of
-		// the bus.
-		createRunning := func(ctx SpecContext) task.Task {
+		// createRunning creates a running read task with one channel on the slave with
+		// key.
+		createRunning := func(ctx SpecContext, key slave.Key) task.Task {
 			GinkgoHelper()
 			t := task.Task{
 				Type: svc.EtherCAT.Read.Type(),
@@ -518,7 +532,7 @@ var _ = Describe("Service", func() {
 				Config: msgpack.EncodedJSON{"channels": []any{map[string]any{
 					"type":       "entry",
 					"key":        "a",
-					"device":     writeSlave(ctx).Key,
+					"device":     key,
 					"index":      0x6000,
 					"sub_index":  1,
 					"bit_length": 16,
@@ -548,7 +562,10 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			grantWrites(ctx)
-			setRunning(ctx, createRunning(ctx), false)
+			setRunning(ctx, createRunning(ctx, writeSlave(ctx).Key), false)
+			createRunning(ctx, writeSlave(ctx, func(s *slave.Slave) {
+				s.Master = createMaster(ctx, "eth1").Key
+			}).Key)
 			Eventually(replace(ctx)).Should(Receive(Succeed()))
 			expectReplaced(ctx)
 		})
@@ -557,7 +574,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			grantWrites(ctx)
-			t := createRunning(ctx)
+			t := createRunning(ctx, writeSlave(ctx).Key)
 			testutil.Grant(
 				ctx, db, svc, u, []access.Action{access.ActionUpdate}, t.ResourceID(),
 			)
@@ -569,36 +586,62 @@ var _ = Describe("Service", func() {
 			expectReplaced(ctx)
 		})
 
-		It("Should change nothing when a task does not stop in time", func(
-			ctx SpecContext,
-		) {
-			grantWrites(ctx)
-			t := createRunning(ctx)
-			testutil.Grant(
-				ctx, db, svc, u, []access.Action{access.ActionUpdate}, t.ResourceID(),
-			)
-			done := replace(ctx)
-			Eventually(clock.Pending).Should(Equal(1))
-			clock.Advance(timeout)
-			Eventually(done).Should(Receive(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("did not stop in time")),
-			)))
-			Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(old.Serial))
-		})
+		DescribeTable("Should change nothing when a task does not stop in time",
+			func(
+				ctx SpecContext,
+				message func(task.Task) string,
+				actions ...access.Action,
+			) {
+				grantWrites(ctx)
+				t := createRunning(ctx, writeSlave(ctx).Key)
+				testutil.Grant(ctx, db, svc, u, actions, t.ResourceID())
+				done := replace(ctx)
+				Eventually(clock.Pending).Should(Equal(1))
+				clock.Advance(timeout)
+				Eventually(done).Should(Receive(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message(t)+" did not stop in time")),
+				)))
+				Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(old.Serial))
+			},
+			Entry("by the name of the task",
+				func(t task.Task) string { return t.Name },
+				access.ActionUpdate, access.ActionRetrieve,
+			),
+			Entry("with no name when the subject cannot retrieve the task",
+				func(task.Task) string { return "a task on the bus" },
+				access.ActionUpdate,
+			),
+		)
 
 		It("Should stop no task when the subject cannot update one", func(
 			ctx SpecContext,
 		) {
 			grantWrites(ctx)
-			createRunning(ctx)
+			createRunning(ctx, writeSlave(ctx).Key)
 			Eventually(replace(ctx)).Should(Receive(MatchError(access.ErrDenied)))
 			Expect(clock.Pending()).To(BeZero())
 			Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(old.Serial))
 		})
 
+		It("Should stop no task when a task uses the replacement", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx)
+			t := createRunning(ctx, next.Key)
+			testutil.Grant(
+				ctx, db, svc, u, []access.Action{access.ActionUpdate}, t.ResourceID(),
+			)
+			var err error
+			Eventually(replace(ctx)).Should(Receive(&err))
+			_, restricted := errors.AsType[gorp.RestrictError](err)
+			Expect(restricted).To(BeTrue())
+			Expect(clock.Pending()).To(BeZero())
+			Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(old.Serial))
+		})
+
 		It("Should stop no task when the replace is refused", func(ctx SpecContext) {
-			t := createRunning(ctx)
+			t := createRunning(ctx, writeSlave(ctx).Key)
 			testutil.Grant(
 				ctx, db, svc, u, []access.Action{access.ActionUpdate}, t.ResourceID(),
 			)

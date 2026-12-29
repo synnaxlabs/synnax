@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/service"
@@ -128,14 +127,4 @@ func (s *Service) NewRetrieve() Retrieve {
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
 	}
-}
-
-// Uses returns the ID of every record in snap that uses the slave with key, once each.
-// Each one refuses the delete of the slave.
-func (s *Service) Uses(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	key Key,
-) ([]resource.ID, error) {
-	return resource.Uses(ctx, snap, s.table, key)
 }

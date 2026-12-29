@@ -18,10 +18,11 @@ import (
 
 // Replace gives the device stored under key the hardware of the device stored under
 // replacement, then deletes the replacement. The device under key keeps its key, name,
-// group, and tasks, and moves to the chassis of the replacement. Replace returns an
-// error wrapping query.ErrNotFound when either device does not exist, a validation
-// error when the two are the same device or differ in model or rack, and a
-// gorp.RestrictError when a task uses the replacement.
+// and tasks. It moves to the chassis of the replacement, and keeps its group only when
+// that is the chassis it was in. Replace returns an error wrapping query.ErrNotFound
+// when either device does not exist, a validation error when the two are the same
+// device or differ in model or rack, and a gorp.RestrictError when a task uses the
+// replacement.
 func (w Writer) Replace(ctx context.Context, key, replacement Key) error {
 	old, err := w.retrieve(ctx, key)
 	if err != nil {
@@ -70,8 +71,7 @@ func (w Writer) retrieve(ctx context.Context, key Key) (*Device, error) {
 }
 
 // newOptionalAction returns the action that sets field to value, or clears it when
-// value
-// is nil.
+// value is nil.
 func newOptionalAction[T any](field string, value *T) Action {
 	if value == nil {
 		return newSetAction(field, nil)
