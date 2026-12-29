@@ -197,7 +197,7 @@ func groupFlexCodecs(
 }
 
 // checkVersioned fails when a codec package is not a versions/vN package. A codec pins
-// a persisted wire format to a type shape, so every marshalled type must live where
+// a persisted wire format to a type shape, so every marshaled type must live where
 // that shape is immutable. A codec target outside versions/vN means the type (or one it
 // persists) is not a member of its resource's current version file.
 func checkVersioned(

@@ -11,7 +11,7 @@ import { channel, impact } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Channel as PChannel } from "@synnaxlabs/pluto";
-import { DataType, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { DataType } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Copy } from "@/feature/channel/Copy";
@@ -41,9 +41,6 @@ export interface ContextMenuProps {
   /** Items the surface adds among the copy and link items. */
   extraMenuItems?: ReactNode;
 }
-
-/** What the download starts from. The user sets the times in its dialog. */
-const DOWNLOAD_SPAN = TimeSpan.HOUR;
 
 /** @returns whether a file can hold the samples of the channel. */
 const isDownloadable = ({ virtual, calculated, dataType }: channel.Channel): boolean =>
@@ -76,7 +73,6 @@ export const ContextMenu = ({
   const openInProject = Panel.useOpenInProject();
   const canOpenTab = Panel.useCanOpenTab() === true;
   const openDelete = Impact.useDialog();
-  const openDownload = Framer.useDownloadModal();
   // A click on empty space, or channels that still load, leave nothing to act on.
   if (channels.length === 0)
     return (
@@ -89,15 +85,6 @@ export const ContextMenu = ({
   const movable = channels.filter(({ builtin }) => !builtin);
   const downloadable = channels.filter(isDownloadable);
   const stored = channels.filter(({ virtual }) => !virtual);
-  const handleDownload = (): void => {
-    const now = TimeStamp.now();
-    openDownload({
-      timeRanges: [new TimeRange(now.sub(DOWNLOAD_SPAN), now)],
-      channels: downloadable.map(({ key }) => key),
-      name: single?.name ?? `${downloadable.length} channels`,
-      icon: <Icon.Channel />,
-    });
-  };
   return (
     <Base.Menu>
       {primaryMenuItems}
@@ -140,10 +127,11 @@ export const ContextMenu = ({
       <Menu.Divider />
       <Copy channels={channels} />
       {downloadable.length > 0 && (
-        <Menu.Item itemKey="download" onClick={handleDownload}>
-          <Icon.DownloadData />
-          Download data
-        </Menu.Item>
+        <Framer.DownloadDataMenuItem
+          channels={downloadable.map(({ key }) => key)}
+          name={single?.name ?? `${downloadable.length} channels`}
+          icon={<Icon.Channel />}
+        />
       )}
       {single != null && stored.length > 0 && (
         <Retention.RuleMenuItem

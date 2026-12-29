@@ -23,7 +23,10 @@ import {
   openRangeStripMenu,
   renderLinePlot,
   STUB_REGISTRY,
+  type WorkerAnswers,
 } from "@/feature/lineplot/testutil";
+import { Session } from "@/session";
+import { documentIn } from "@/session/window/testutil";
 import { getBySelector } from "@/testutil";
 
 await LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type].Content.preload();
@@ -142,5 +145,53 @@ describe("LinePlot context menu", () => {
     await openRangeMenu();
     expect(await screen.findByText("Set T0...")).toBeDefined();
     expect(screen.queryByText("Reset T0")).toBeNull();
+  });
+});
+
+describe("LinePlot view", () => {
+  const HOME = box.construct(-2, 0, 0.5, 1);
+
+  // render renders a plot with worker answers, and records each stored viewport.
+  const render = async (answers: WorkerAnswers) => {
+    const { key, result, store } = await renderLinePlot(ContentInPointer, {
+      additionalRegistry: createStubRegistry(answers),
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    const state = () => documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key);
+    const stored = [state()?.viewport];
+    store.subscribe(() => {
+      const viewport = state()?.viewport;
+      if (viewport !== stored.at(-1)) stored.push(viewport);
+    });
+    const mask = getBySelector(result.container, ".pluto-viewport-mask__container");
+    const zoomIn = (): void => {
+      const { x, y } = box.center(box.construct(mask));
+      fireEvent.wheel(mask, { deltaY: -100, clientX: x, clientY: y });
+    };
+    return { state, stored: () => stored.slice(1), zoomIn };
+  };
+
+  const viewportOf = (b: box.Box) =>
+    expect.objectContaining({ pan: box.bottomLeft(b), zoom: box.dims(b) });
+
+  it("should store the box of a zoom across the current home view", async () => {
+    const { stored, zoomIn } = await render({ getHomeViewport: () => HOME });
+    zoomIn();
+    await waitFor(() => expect(stored()).toEqual([viewportOf(HOME)]));
+  });
+
+  it("should store the box of a break change after that of the zoom before it", async () => {
+    const viewport = box.construct(0.25, 0, 0.5, 1);
+    const zoomHome = box.construct(-3, 0, 0.5, 1);
+    const { state, stored, zoomIn } = await render({
+      breakChange: { openBreaks: [5], viewport, held: [], selection: box.ZERO },
+      getHomeViewport: (b) => (box.equals(b, viewport) ? HOME : zoomHome),
+    });
+    openPlotMenu();
+    const open = await screen.findByText("Open all breaks");
+    zoomIn();
+    fireEvent.click(open);
+    await waitFor(() => expect(state()?.breaks.open).toEqual([5]));
+    expect(stored()).toEqual([viewportOf(zoomHome), viewportOf(HOME)]);
   });
 });
