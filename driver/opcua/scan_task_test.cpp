@@ -1729,7 +1729,6 @@ TEST_F(TestScanTask, testHealthCheckParksInvalidNamespaceURI) {
     EXPECT_TRUE(stored.reads.empty());
     ASSERT_EQ(stored.unresolved.size(), 1);
     EXPECT_EQ(std::get<srv::ReadUnresolved>(stored.unresolved[0]).node, "ns=2;s=Tank1");
-    bad_server.stop();
 }
 
 /// @brief browses the node at path in the server at endpoint, and returns the status.
@@ -1836,7 +1835,6 @@ TEST_F(TestScanTask, testBrowseLeavesOutInvalidMemberNames) {
     ASSERT_EQ(channels.size(), 2);
     EXPECT_EQ(channels[0]["name"], "Speed");
     EXPECT_EQ(channels[1]["name"], "Position");
-    motor_server.stop();
 }
 
 /// @brief it should list the other nodes, with a warning or a skipped reason, when the
@@ -1879,7 +1877,6 @@ TEST_F(TestScanTask, testBrowseWarnsAboutInvalidIdentifiers) {
     const x::json::json data = found.details.data.value();
     const auto skipped = data.at("skipped").get<std::vector<std::string>>();
     EXPECT_TRUE(std::ranges::contains(skipped, "NS=0;I=85: " + text));
-    bad_server.stop();
 }
 
 /// @brief it should list the members of a nested structure member.
@@ -1967,7 +1964,6 @@ TEST_F(TestScanTask, testBrowsesChildrenOfUnbuiltStructure) {
         (*it)["node_id"],
         "nsu=urn:open62541.server.application;s=TestBrokenChild"
     );
-    server.stop();
 }
 
 /// @brief it should fail to list the members of a node that holds no structure.
