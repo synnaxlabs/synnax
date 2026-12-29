@@ -68,6 +68,15 @@ func (h Handles[K, E]) stored(ctx context.Context, key K) handle.Handle {
 	return h.Handle(e)
 }
 
+// handleSpecs holds what the specs of DescribeHandles share. Each spec has its own
+// record name.
+type handleSpecs[K gorp.Key, E gorp.Entry[K]] struct {
+	Handles[K, E]
+	name string
+	// made is the handle that the service makes from name.
+	made handle.Handle
+}
+
 // DescribeHandles describes the handles of the records of a service. handles runs
 // before each spec, after the suite setup. The specs commit nothing.
 func DescribeHandles[K gorp.Key, E gorp.Entry[K]](
@@ -75,129 +84,138 @@ func DescribeHandles[K gorp.Key, E gorp.Entry[K]](
 ) bool {
 	ginkgo.GinkgoHelper()
 	return ginkgo.Describe("Handles", func() {
-		var (
-			h    Handles[K, E]
-			name string
-			made handle.Handle
-		)
+		s := new(handleSpecs[K, E])
 		ginkgo.BeforeEach(func(ctx ginkgo.SpecContext) {
-			h = handles(ctx)
-			name = "Pump " + uuid.New().String()[:8]
-			made = h.from(name, "")
+			s.Handles = handles(ctx)
+			s.name = "Pump " + uuid.New().String()[:8]
+			s.made = s.from(s.name, "")
 		})
-		refuse := func(message string) gomega.OmegaMatcher {
-			return gomega.SatisfyAll(
-				gomega.MatchError(validate.ErrValidation),
-				gomega.MatchError(gomega.ContainSubstring(message)),
-			)
+		s.describeCreates()
+		s.describeFilter()
+		s.describeFills()
+		s.describeChanges()
+	})
+}
+
+func refuse(message string) gomega.OmegaMatcher {
+	return gomega.SatisfyAll(
+		gomega.MatchError(validate.ErrValidation),
+		gomega.MatchError(gomega.ContainSubstring(message)),
+	)
+}
+
+func (s *handleSpecs[K, E]) describeCreates() {
+	ginkgo.It("Should make a handle from the name", func(ctx ginkgo.SpecContext) {
+		first, second := s.New(s.name, ""), s.New(s.name+".", "")
+		gomega.Expect(s.Create(ctx, first)).To(gomega.Succeed())
+		gomega.Expect(s.Create(ctx, second)).To(gomega.Succeed())
+		clashed := handle.Numbered(s.made, 2)
+		if s.Rack != 0 {
+			racks := gorp.WrapReader[rack.Key, *rack.Rack](s.Tx)
+			r := testutil.MustSucceed(racks.Get(ctx, s.Rack))
+			clashed = s.from(s.name, " "+r.Name)
 		}
+		gomega.Expect(s.Handle(first)).To(gomega.Equal(s.made))
+		gomega.Expect(s.Handle(second)).To(gomega.Equal(clashed))
+		gomega.Expect(s.stored(ctx, second.GorpKey())).To(gomega.Equal(clashed))
+	})
 
-		ginkgo.It("Should make a handle from the name", func(ctx ginkgo.SpecContext) {
-			first, second := h.New(name, ""), h.New(name+".", "")
-			gomega.Expect(h.Create(ctx, first)).To(gomega.Succeed())
-			gomega.Expect(h.Create(ctx, second)).To(gomega.Succeed())
-			clashed := handle.Numbered(made, 2)
-			if h.Rack != 0 {
-				racks := gorp.WrapReader[rack.Key, *rack.Rack](h.Tx)
-				r := testutil.MustSucceed(racks.Get(ctx, h.Rack))
-				clashed = h.from(name, " "+r.Name)
+	ginkgo.It("Should refuse a create with a taken handle", func(
+		ctx ginkgo.SpecContext,
+	) {
+		gomega.Expect(s.Create(ctx, s.New(s.name, s.made))).To(gomega.Succeed())
+		gomega.Expect(s.Create(ctx, s.New(s.name+" B", s.made))).
+			To(refuse("with the handle " + string(s.made) + " already exists"))
+	})
+
+	ginkgo.It("Should refuse a handle that no file could hold", func(
+		ctx ginkgo.SpecContext,
+	) {
+		gomega.Expect(s.Create(ctx, s.New(s.name, "Not A Handle"))).
+			To(refuse("Handle must hold only"))
+	})
+}
+
+func (s *handleSpecs[K, E]) describeFilter() {
+	ginkgo.DescribeTable("Should retrieve by handle", func(
+		ctx ginkgo.SpecContext,
+		where func(made handle.Handle) filter.String,
+	) {
+		target := s.New(s.name, "")
+		gomega.Expect(s.Create(ctx, target)).To(gomega.Succeed())
+		gomega.Expect(s.Create(ctx, s.New(s.name+" B", ""))).To(gomega.Succeed())
+		found := testutil.MustSucceed(s.Matched(ctx, where(s.made)))
+		gomega.Expect(found).To(gomega.HaveLen(1))
+		gomega.Expect(found[0].GorpKey()).To(gomega.Equal(target.GorpKey()))
+	},
+		ginkgo.Entry("that is equal", func(made handle.Handle) filter.String {
+			return filter.String{Eq: &made}
+		}),
+		ginkgo.Entry("that is in a list", func(made handle.Handle) filter.String {
+			return filter.String{In: []string{made, "no_such_handle"}}
+		}),
+		ginkgo.Entry("in other letters", func(made handle.Handle) filter.String {
+			return filter.String{
+				Eq: new(strings.ToUpper(made)), CaseInsensitive: true,
 			}
-			gomega.Expect(h.Handle(first)).To(gomega.Equal(made))
-			gomega.Expect(h.Handle(second)).To(gomega.Equal(clashed))
-			gomega.Expect(h.stored(ctx, second.GorpKey())).To(gomega.Equal(clashed))
+		}),
+	)
+}
+
+func (s *handleSpecs[K, E]) describeFills() {
+	ginkgo.It("Should fill the handles of an older release", func(
+		ctx ginkgo.SpecContext,
+	) {
+		// A write past the table takes no handle, as v0.62 took none.
+		old := s.New(s.name, "")
+		gomega.Expect(gorp.WrapWriter[K, E](s.Tx).Set(ctx, old)).
+			To(gomega.Succeed())
+		gomega.Expect(s.FillHandles(ctx, s.Tx)).To(gomega.Succeed())
+		gomega.Expect(s.stored(ctx, old.GorpKey())).To(gomega.Equal(s.made))
+	})
+
+	ginkgo.It("Should leave a handle to the fill of an upgrade", func(
+		ctx ginkgo.SpecContext,
+	) {
+		if s.CreateLater == nil {
+			ginkgo.Skip("no upgrade creates records in the service")
+		}
+		e := s.New(s.name, "")
+		gomega.Expect(s.CreateLater(ctx, e)).To(gomega.Succeed())
+		gomega.Expect(s.stored(ctx, e.GorpKey())).To(gomega.BeEmpty())
+		gomega.Expect(s.FillHandles(ctx, s.Tx)).To(gomega.Succeed())
+		gomega.Expect(s.stored(ctx, e.GorpKey())).To(gomega.Equal(s.made))
+	})
+}
+
+func (s *handleSpecs[K, E]) describeChanges() {
+	ginkgo.Describe("Changes", func() {
+		var first, second E
+		ginkgo.BeforeEach(func(ctx ginkgo.SpecContext) {
+			if s.SetHandle == nil {
+				ginkgo.Skip("the records of the service keep their handles")
+			}
+			first, second = s.New(s.name, ""), s.New(s.name+" B", "")
+			gomega.Expect(s.Create(ctx, first)).To(gomega.Succeed())
+			gomega.Expect(s.Create(ctx, second)).To(gomega.Succeed())
 		})
 
-		ginkgo.It("Should refuse a create with a taken handle", func(
-			ctx ginkgo.SpecContext,
-		) {
-			gomega.Expect(h.Create(ctx, h.New(name, made))).To(gomega.Succeed())
-			gomega.Expect(h.Create(ctx, h.New(name+" B", made))).
-				To(refuse("with the handle " + string(made) + " already exists"))
-		})
-
-		ginkgo.It("Should refuse a handle that no file could hold", func(
-			ctx ginkgo.SpecContext,
-		) {
-			gomega.Expect(h.Create(ctx, h.New(name, "Not A Handle"))).
-				To(refuse("Handle must hold only"))
-		})
-
-		ginkgo.DescribeTable("Should retrieve by handle", func(
-			ctx ginkgo.SpecContext,
-			where func(made handle.Handle) filter.String,
-		) {
-			target := h.New(name, "")
-			gomega.Expect(h.Create(ctx, target)).To(gomega.Succeed())
-			gomega.Expect(h.Create(ctx, h.New(name+" B", ""))).To(gomega.Succeed())
-			found := testutil.MustSucceed(h.Matched(ctx, where(made)))
-			gomega.Expect(found).To(gomega.HaveLen(1))
-			gomega.Expect(found[0].GorpKey()).To(gomega.Equal(target.GorpKey()))
-		},
-			ginkgo.Entry("that is equal", func(made handle.Handle) filter.String {
-				return filter.String{Eq: &made}
-			}),
-			ginkgo.Entry("that is in a list", func(made handle.Handle) filter.String {
-				return filter.String{In: []string{made, "no_such_handle"}}
-			}),
-			ginkgo.Entry("in other letters", func(made handle.Handle) filter.String {
-				return filter.String{
-					Eq: new(strings.ToUpper(made)), CaseInsensitive: true,
-				}
-			}),
-		)
-
-		ginkgo.It("Should fill the handles of an older release", func(
-			ctx ginkgo.SpecContext,
-		) {
-			// A write past the table takes no handle, as v0.62 took none.
-			old := h.New(name, "")
-			gomega.Expect(gorp.WrapWriter[K, E](h.Tx).Set(ctx, old)).
+		ginkgo.It("Should take a free handle", func(ctx ginkgo.SpecContext) {
+			gomega.Expect(s.SetHandle(ctx, first.GorpKey(), "renamed")).
 				To(gomega.Succeed())
-			gomega.Expect(h.FillHandles(ctx, h.Tx)).To(gomega.Succeed())
-			gomega.Expect(h.stored(ctx, old.GorpKey())).To(gomega.Equal(made))
+			gomega.Expect(s.stored(ctx, first.GorpKey())).
+				To(gomega.BeEquivalentTo("renamed"))
 		})
 
-		ginkgo.It("Should leave a handle to the fill of an upgrade", func(
-			ctx ginkgo.SpecContext,
-		) {
-			if h.CreateLater == nil {
-				ginkgo.Skip("no upgrade creates records in the service")
-			}
-			e := h.New(name, "")
-			gomega.Expect(h.CreateLater(ctx, e)).To(gomega.Succeed())
-			gomega.Expect(h.stored(ctx, e.GorpKey())).To(gomega.BeEmpty())
-			gomega.Expect(h.FillHandles(ctx, h.Tx)).To(gomega.Succeed())
-			gomega.Expect(h.stored(ctx, e.GorpKey())).To(gomega.Equal(made))
+		ginkgo.It("Should refuse a taken handle", func(ctx ginkgo.SpecContext) {
+			gomega.Expect(s.SetHandle(ctx, second.GorpKey(), s.made)).
+				To(refuse("with the handle " + string(s.made) + " already exists"))
 		})
 
-		ginkgo.Describe("Changes", func() {
-			var first, second E
-			ginkgo.BeforeEach(func(ctx ginkgo.SpecContext) {
-				if h.SetHandle == nil {
-					ginkgo.Skip("the records of the service keep their handles")
-				}
-				first, second = h.New(name, ""), h.New(name+" B", "")
-				gomega.Expect(h.Create(ctx, first)).To(gomega.Succeed())
-				gomega.Expect(h.Create(ctx, second)).To(gomega.Succeed())
-			})
-
-			ginkgo.It("Should take a free handle", func(ctx ginkgo.SpecContext) {
-				gomega.Expect(h.SetHandle(ctx, first.GorpKey(), "renamed")).
-					To(gomega.Succeed())
-				gomega.Expect(h.stored(ctx, first.GorpKey())).
-					To(gomega.BeEquivalentTo("renamed"))
-			})
-
-			ginkgo.It("Should refuse a taken handle", func(ctx ginkgo.SpecContext) {
-				gomega.Expect(h.SetHandle(ctx, second.GorpKey(), made)).
-					To(refuse("with the handle " + string(made) + " already exists"))
-			})
-
-			ginkgo.It("Should refuse to clear a handle", func(ctx ginkgo.SpecContext) {
-				gomega.Expect(h.SetHandle(ctx, first.GorpKey(), "")).
-					To(refuse("handle"))
-				gomega.Expect(h.stored(ctx, first.GorpKey())).To(gomega.Equal(made))
-			})
+		ginkgo.It("Should refuse to clear a handle", func(ctx ginkgo.SpecContext) {
+			gomega.Expect(s.SetHandle(ctx, first.GorpKey(), "")).
+				To(refuse("handle"))
+			gomega.Expect(s.stored(ctx, first.GorpKey())).To(gomega.Equal(s.made))
 		})
 	})
 }
