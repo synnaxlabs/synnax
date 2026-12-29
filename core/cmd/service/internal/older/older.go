@@ -116,7 +116,10 @@ func Find(
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
-	candidates, problems := cfg.candidates(ctx)
+	candidates, problems := cfg.ask(ctx, append(cfg.known(), source{
+		does: "search for folders named " + dataName,
+		find: cfg.findFolders,
+	}))
 	folders := make([]*folder, len(candidates))
 	unread := make([]error, len(candidates))
 	var wg sync.WaitGroup
@@ -148,8 +151,8 @@ func Find(
 // candidate is a folder that can hold the data of a Core.
 type candidate struct {
 	path string
-	// listen is nil when the settings of the Core are not known.
-	listen *string
+	// settings is nil when the settings of the Core are not known.
+	settings *settings
 	// process is nil when no Core that runs named the folder.
 	process *uint32
 	// desktop is whether the folder belongs to the Core of Synnax Desktop.
@@ -158,8 +161,8 @@ type candidate struct {
 
 // merge adds what o knows about the same folder to c.
 func (c *candidate) merge(o candidate) {
-	if c.listen == nil {
-		c.listen = o.listen
+	if c.settings == nil {
+		c.settings = o.settings
 	}
 	if c.process == nil {
 		c.process = o.process
@@ -167,18 +170,27 @@ func (c *candidate) merge(o candidate) {
 	c.desktop = c.desktop || o.desktop
 }
 
-// candidates asks each source, and returns each path once. A source that fails or takes
-// too long still gives what it found.
-func (c Config) candidates(ctx context.Context) (all []candidate, problems error) {
-	// The first source knows the most about a folder.
-	sources := []struct {
-		does string
-		find func(ctx context.Context, found func(candidate)) error
-	}{
+// source is a way to find folders. It can give candidates and then fail.
+type source struct {
+	find func(ctx context.Context, found func(candidate)) error
+	does string
+}
+
+// known returns the sources that know the settings of a Core. The first one knows the
+// most about a folder.
+func (c Config) known() []source {
+	return []source{
 		{does: "look for a Core that runs", find: c.findCores},
 		{does: "read the config file of an older Core", find: c.findConfigFiles},
-		{does: "search for folders named " + dataName, find: c.findFolders},
 	}
+}
+
+// ask asks each source, and returns each path once. A source that fails or takes too
+// long still gives what it found.
+func (c Config) ask(
+	ctx context.Context,
+	sources []source,
+) (all []candidate, problems error) {
 	lists := make([]list, len(sources))
 	failed := make([]error, len(sources))
 	var wg sync.WaitGroup
@@ -278,11 +290,7 @@ func (c Config) older(folders []*folder) []*folder {
 		}
 	}
 	unique = slices.DeleteFunc(unique, func(f *folder) bool {
-		return f.desktop || slices.ContainsFunc(c.Installed, func(path string) bool {
-			// A folder that the person cannot reach is not the one that Find reached.
-			info, err := os.Stat(path)
-			return err == nil && os.SameFile(info, f.info)
-		})
+		return f.desktop || c.isInstalled(f)
 	})
 	slices.SortFunc(unique, func(a, b *folder) int {
 		if a.running() != b.running() {
@@ -294,6 +302,11 @@ func (c Config) older(folders []*folder) []*folder {
 		return strings.Compare(a.path, b.path)
 	})
 	return unique
+}
+
+// isInstalled reports whether the installed Core has its data in f.
+func (c Config) isInstalled(f *folder) bool {
+	return slices.ContainsFunc(c.Installed, f.isAt)
 }
 
 // resolve returns the absolute form of a path that a Core got, or false when that needs

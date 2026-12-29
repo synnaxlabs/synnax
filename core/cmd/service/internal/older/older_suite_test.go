@@ -18,7 +18,9 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"os/signal"
 	"testing"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
@@ -32,6 +34,7 @@ import (
 const envLock = "TEST_OLDER_LOCK"
 
 func TestMain(m *testing.M) {
+	interruptWindow()
 	path := os.Getenv(envLock)
 	if path == "" {
 		os.Exit(m.Run())
@@ -41,18 +44,32 @@ func TestMain(m *testing.M) {
 	}
 }
 
-// holdLock locks the file at path until the input of this process ends.
+// holdLock locks the file at path until the input of this process ends or a person
+// presses Ctrl+C.
 func holdLock(path string) (err error) {
 	lock, err := vfs.Default.Lock(path)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Combine(err, lock.Close()) }()
+	pressed := make(chan os.Signal, 1)
+	signal.Notify(pressed, os.Interrupt)
 	if _, err = fmt.Println("locked"); err != nil {
 		return err
 	}
-	_, err = io.Copy(io.Discard, os.Stdin)
-	return err
+	ended := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(io.Discard, os.Stdin)
+		ended <- err
+	}()
+	select {
+	case err = <-ended:
+		return err
+	case <-pressed:
+		// A Core takes a moment to stop.
+		time.Sleep(200 * time.Millisecond)
+		return nil
+	}
 }
 
 // startHolder starts a process that locks the file at path until the spec ends, and
@@ -63,8 +80,10 @@ func startHolder(path string) uint32 {
 	cmd.Env = append(os.Environ(), envLock+"="+path)
 	in := MustSucceed(cmd.StdinPipe())
 	out := bufio.NewReader(MustSucceed(cmd.StdoutPipe()))
+	openWindow(cmd)
 	Expect(cmd.Start()).To(Succeed())
 	DeferCleanup(func() {
+		// The process can be gone already.
 		Expect(in.Close()).To(Succeed())
 		Expect(cmd.Wait()).To(Succeed())
 	})

@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -43,10 +44,21 @@ type lock struct {
 
 func (f *folder) running() bool { return f.lock.held || f.process != nil }
 
+// isAt reports whether path leads to f. A folder that the person cannot reach is not
+// f, which this process reached.
+func (f *folder) isAt(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && os.SameFile(info, f.info)
+}
+
 func (f *folder) record() installation.OlderData {
 	process := f.process
 	if process == nil {
 		process = f.lock.process
+	}
+	var listen *string
+	if f.settings != nil {
+		listen = new(listener.Addresses(f.settings.Viper))
 	}
 	return installation.OlderData{
 		Path:    f.path,
@@ -54,7 +66,7 @@ func (f *folder) record() installation.OlderData {
 		Written: telem.NewTimeStamp(f.written),
 		Running: f.running(),
 		Process: process,
-		Listen:  f.listen,
+		Listen:  listen,
 	}
 }
 

@@ -22,7 +22,9 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
+	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/listener"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/x/errors"
 	xos "github.com/synnaxlabs/x/os"
@@ -36,6 +38,9 @@ const (
 	// homeConfigName is the config file in the home folder that a Core up to 0.62 reads
 	// when --config is empty.
 	homeConfigName = ".synnax"
+	// oldCertsDir is the folder of the certificates by default. On Windows, it is on
+	// the current disk of the Core.
+	oldCertsDir = "/usr/local/synnax/certs"
 )
 
 // Process is a process that can be a Core.
@@ -89,11 +94,14 @@ func (c Config) findCores(ctx context.Context, found func(candidate)) error {
 		return err
 	}
 	for _, p := range processes {
-		flags, ok := c.parse(p.Args)
-		if !ok {
+		flags, parseErr := c.parse(p.Args)
+		if parseErr != nil {
+			err = errors.Join(err, parseErr)
+		}
+		if flags == nil {
 			continue
 		}
-		v, readErr := c.settings(flags, p)
+		v, readErr := c.read(flags, p)
 		if readErr != nil {
 			err = errors.Join(err, readErr)
 			// The config file can name another folder.
@@ -107,7 +115,7 @@ func (c Config) findCores(ctx context.Context, found func(candidate)) error {
 		}
 		data.process = &p.ID
 		if readErr != nil {
-			data.listen = nil
+			data.settings = nil
 		}
 		found(data)
 	}
@@ -128,6 +136,7 @@ func (c Config) findConfigFiles(_ context.Context, found func(candidate)) (err e
 		}
 		// Nobody knows the working folder of a Core that does not run.
 		if data, ok := dataOf(v, ""); ok {
+			data.settings.config = path
 			found(data)
 		}
 	}
@@ -150,23 +159,88 @@ func (c Config) flags() *pflag.FlagSet {
 	return cmd.Flags()
 }
 
-// parse returns the flags in args, or false when args do not start a Core.
-func (c Config) parse(args []string) (*pflag.FlagSet, bool) {
+// parse returns the flags in args, or nil when args do not start a Core. It returns an
+// error for a Core with a flag that this one refuses.
+func (c Config) parse(args []string) (*pflag.FlagSet, error) {
 	// Other programs have a start command too, such as npm.
 	if len(args) == 0 ||
 		!strings.Contains(strings.ToLower(filepath.Base(args[0])), "synnax") {
-		return nil, false
+		return nil, nil
 	}
 	flags := c.flags()
 	// An older Core can have a flag that this one does not.
 	flags.ParseErrorsAllowlist.UnknownFlags = true
-	err := flags.Parse(args[1:])
-	return flags, err == nil && flags.Arg(0) == startArg
+	if err := flags.Parse(args[1:]); err != nil {
+		if errors.Is(err, pflag.ErrHelp) || !slices.Contains(args, startArg) {
+			return nil, nil
+		}
+		return nil, errors.Wrap(err, "failed to read the flags of a Core that runs")
+	}
+	if flags.Arg(0) != startArg {
+		return nil, nil
+	}
+	return flags, nil
 }
 
-// settings returns the settings of the Core with the given flags that runs in p. When
+// settings are the settings of a Core.
+type settings struct {
+	*viper.Viper
+	// dir is the working folder of the Core, or empty when it is not known.
+	dir string
+	// config is the config file of a Core that does not run.
+	config string
+}
+
+// portable returns what goes with the data to another Core.
+func (s settings) portable() (setting.Portable, error) {
+	return setting.Collect(s.Viper, func(path string) (string, error) {
+		dir := s.dir
+		if dir == "" && path != "" && os.IsPathSeparator(path[0]) {
+			// On Windows, such a path and the config file are on the same disk by
+			// default.
+			dir = s.config
+		}
+		if resolved, ok := resolve(dir, path); ok {
+			return resolved, nil
+		}
+		return "", errors.Newf(
+			"the settings of the older Core do not say in which folder %s is. Put the "+
+				"full path in them, and try again",
+			path,
+		)
+	})
+}
+
+// envFlags are the flags whose environment variables count.
+var envFlags = []string{
+	start.FlagData,
+	start.FlagMem,
+	start.FlagStopOnStdinClose,
+	start.FlagInsecure,
+	start.FlagUsername,
+	start.FlagLicenseKey,
+	start.FlagLicenseFile,
+	start.FlagSecretsKey,
+	start.FlagSecretsKeyFile,
+	start.FlagNoDriver,
+	start.FlagEnableIntegrations,
+	start.FlagDisableIntegrations,
+	start.FlagTaskOpTimeout,
+	start.FlagTaskPollInterval,
+	start.FlagTaskShutdownTimeout,
+	start.FlagTaskWorkerCount,
+	listener.FlagListen,
+	cmdcert.FlagAutoCert,
+	cmdcert.FlagCertsDir,
+	cmdcert.FlagCACert,
+	cmdcert.FlagCAKey,
+	cmdcert.FlagNodeCert,
+	cmdcert.FlagNodeKey,
+}
+
+// read returns the settings of the Core with the given flags that runs in p. When
 // it cannot read the config file, it returns an error and what p says.
-func (c Config) settings(flags *pflag.FlagSet, p Process) (*viper.Viper, error) {
+func (c Config) read(flags *pflag.FlagSet, p Process) (*viper.Viper, error) {
 	path, err := c.configPath(flags, p.Dir)
 	var v *viper.Viper
 	if err == nil {
@@ -176,12 +250,7 @@ func (c Config) settings(flags *pflag.FlagSet, p Process) (*viper.Viper, error) 
 		v = viper.New()
 		err = errors.Join(err, v.BindPFlags(flags))
 	}
-	for _, name := range []string{
-		start.FlagData,
-		start.FlagMem,
-		start.FlagStopOnStdinClose,
-		listener.FlagListen,
-	} {
+	for _, name := range envFlags {
 		if value := p.variable(name); value != "" && !flags.Changed(name) {
 			v.Set(name, value)
 		}
@@ -235,6 +304,7 @@ func readConfig(flags *pflag.FlagSet, path string) (*viper.Viper, error) {
 	if err := v.BindPFlags(flags); err != nil {
 		return nil, err
 	}
+	v.SetDefault(cmdcert.FlagCertsDir, oldCertsDir)
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return v, nil
@@ -264,8 +334,8 @@ func dataOf(v *viper.Viper, dir string) (candidate, bool) {
 		return candidate{}, false
 	}
 	return candidate{
-		path:    path,
-		listen:  new(listener.Addresses(v)),
-		desktop: v.GetBool(start.FlagStopOnStdinClose),
+		path:     path,
+		settings: &settings{Viper: v, dir: dir},
+		desktop:  v.GetBool(start.FlagStopOnStdinClose),
 	}, true
 }
