@@ -167,7 +167,12 @@ const Entry = ({
           {self ? " (you)" : ""}
         </Text.Text>
         {error != null && (
-          <Status.Summary variant="error" level="small" message={error} />
+          <Status.Summary
+            variant="error"
+            className="portal-error"
+            level="small"
+            message={error}
+          />
         )}
       </Flex.Box>
       <Text.Text level="p" color={10} overflow="fade">
@@ -236,13 +241,23 @@ const Sent = ({ organization, invitation: inv, now }: SentProps): ReactElement =
           {inv.email}
         </Text.Text>
         {error != null && (
-          <Status.Summary variant="error" level="small" message={error} />
+          <Status.Summary
+            variant="error"
+            className="portal-error"
+            level="small"
+            message={error}
+          />
         )}
       </Flex.Box>
       <Text.Text level="p" color={10}>
         {roleName(inv.role)}
       </Text.Text>
-      <Text.Text level="p" color={10} status={expired ? "error" : undefined}>
+      <Text.Text
+        level="p"
+        color={10}
+        status={expired ? "error" : undefined}
+        className={expired ? "portal-error" : undefined}
+      >
         {expired ? "Expired" : clock.date(inv.expiresAt)}
       </Text.Text>
       <Flex.Box x justify="end" gap="tiny">

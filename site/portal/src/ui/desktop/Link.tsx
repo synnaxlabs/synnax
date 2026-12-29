@@ -210,6 +210,7 @@ const Privacy = (): ReactElement => (
     el="a"
     level="small"
     variant="link"
+    className="portal-link"
     href={PRIVACY_URL}
     target="_blank"
     rel="noreferrer"

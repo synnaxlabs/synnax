@@ -48,6 +48,7 @@ export const SSOCallback = ({ target }: SSOCallbackProps): ReactElement => {
             el="a"
             level="small"
             variant="link"
+            className="portal-link"
             href={withTarget("/login", target)}
           >
             Back to login

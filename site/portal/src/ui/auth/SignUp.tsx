@@ -115,6 +115,7 @@ export const SignUp = ({ target, invited }: SignUpProps): ReactElement => {
               el="a"
               level="small"
               variant="link"
+              className="portal-link"
               href={withTarget("/login", target)}
             >
               Log in

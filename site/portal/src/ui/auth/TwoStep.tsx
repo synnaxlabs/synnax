@@ -107,6 +107,7 @@ export const useTwoStep = (target: string): TwoStep => {
                 el="button"
                 level="small"
                 variant="link"
+                className="portal-link"
                 disabled={sendAction.loading}
                 onClick={resend}
               >
@@ -118,6 +119,7 @@ export const useTwoStep = (target: string): TwoStep => {
                 el="button"
                 level="small"
                 variant="link"
+                className="portal-link"
                 onClick={chooseBackup}
               >
                 Use a backup code

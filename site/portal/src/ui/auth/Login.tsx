@@ -78,6 +78,7 @@ export const Login = ({ target, invited }: LoginProps): ReactElement => {
               el="a"
               level="small"
               variant="link"
+              className="portal-link"
               href={withTarget("/sign-up", target)}
             >
               Create an account
@@ -122,7 +123,7 @@ export const Login = ({ target, invited }: LoginProps): ReactElement => {
             level="small"
             variant="link"
             href={withTarget("/login/reset", target)}
-            className="portal-auth__reset"
+            className="portal-link portal-auth__reset"
           >
             Forgot your password?
           </Text.Text>
