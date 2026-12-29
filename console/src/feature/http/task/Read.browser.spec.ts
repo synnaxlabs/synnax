@@ -9,6 +9,7 @@
 
 import { channel, http, icd, type Synnax, type task } from "@synnaxlabs/client";
 import {
+  createRunningRack,
   createTestClient,
   createTestClientWithRole,
   holdRequests,
@@ -25,7 +26,6 @@ import type { z } from "zod";
 
 import { HTTP } from "@/feature/http";
 import { createHTTPServer, pasteText } from "@/feature/http/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { ICD } from "@/platform/icd";
 import {
   pickMessageFormat,

@@ -43,7 +43,9 @@ impl Frame {
             }
             Condition::Running if snapshot.offer().is_some() => Self::Update,
             Condition::Running => Self::Plain,
-            Condition::Starting | Condition::Stopping | Condition::Updating => Self::Busy(step % 3),
+            Condition::Starting | Condition::Stopping | Condition::Updating | Condition::Moving => {
+                Self::Busy(step % 3)
+            }
             Condition::Held | Condition::Stopped => Self::Stopped,
             Condition::Crashed | Condition::Failed => Self::Problem,
             Condition::Unknown => Self::Unknown,
@@ -103,6 +105,7 @@ fn title(condition: Condition) -> &'static str {
         Condition::Starting => "Starting",
         Condition::Stopping => "Stopping",
         Condition::Updating => "Updating",
+        Condition::Moving => "Moving data",
         Condition::Held | Condition::Stopped => "Stopped",
         Condition::Crashed => "Stopped by itself",
         Condition::Failed => "Can't start",

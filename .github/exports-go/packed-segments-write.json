@@ -1,0 +1,35 @@
+[
+  {
+    "module": "cesium",
+    "package": "github.com/synnaxlabs/cesium/internal/segment",
+    "name": "Packer",
+    "caller": "packed-segments-write"
+  },
+  {
+    "module": "cesium",
+    "package": "github.com/synnaxlabs/cesium/internal/segment",
+    "name": "NewPacker",
+    "caller": "packed-segments-write"
+  },
+  {
+    "module": "cesium",
+    "package": "github.com/synnaxlabs/cesium/internal/segment",
+    "receiver": "Packer",
+    "name": "Add",
+    "caller": "packed-segments-write"
+  },
+  {
+    "module": "cesium",
+    "package": "github.com/synnaxlabs/cesium/internal/segment",
+    "receiver": "Packer",
+    "name": "Close",
+    "caller": "packed-segments-write"
+  },
+  {
+    "module": "cesium",
+    "package": "github.com/synnaxlabs/cesium/internal/segment",
+    "receiver": "Packer",
+    "name": "Fits",
+    "caller": "packed-segments-write"
+  }
+]

@@ -28,7 +28,7 @@ import type { reader } from "@/framer/cache/reader";
 import { spans as cacheSpans } from "@/framer/cache/spans";
 import { LOADING, NO_HISTORY, READ_FAILED, SUCCESS } from "@/framer/cache/status";
 import type { store as cacheStore } from "@/framer/cache/store";
-import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
+import type { streamer } from "@/framer/cache/streamer";
 import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
 import type { PointsLimit, Snapshot } from "@/framer/subscription";
@@ -37,7 +37,7 @@ import { status } from "@/status";
 export interface Props {
   /** Reports the history changes that make the points out of date. */
   store: cacheStore.Store;
-  streamer: cacheStreamer.Multiplexed;
+  streamer: streamer.Multiplexed;
   /** Reads reduced ranges. */
   reduced: reader.Reduced;
   /** Reads the newest count stored samples of each channel in the time range. */
@@ -82,7 +82,7 @@ const timed = (
  */
 export class Points {
   private spans: cacheSpans.Spans;
-  private demand: cacheStreamer.Demand | null = null;
+  private demand: streamer.Demand | null = null;
   // found is true once the channel is found, and readable while the Core stores it.
   private found = false;
   private readable = true;
