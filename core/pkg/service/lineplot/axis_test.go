@@ -12,11 +12,9 @@ package lineplot_test
 import (
 	"fmt"
 	"math"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/x/defaults"
@@ -100,81 +98,61 @@ var _ = Describe("Axis actions", func() {
 	)
 })
 
-var _ = Describe("Tick spacing", func() {
-	keys := []lineplot.AxisKey{
-		lineplot.AxisKeyX1,
-		lineplot.AxisKeyY1,
-		lineplot.AxisKeyY2,
-		lineplot.AxisKeyY3,
-		lineplot.AxisKeyY4,
-	}
-	// least returns the smallest tick spacing that the axis with key k accepts.
-	least := func(k lineplot.AxisKey) float64 {
-		if k == lineplot.AxisKeyX1 {
-			return 50
+var _ = DescribeTableSubtree("Tick spacing",
+	func(key lineplot.AxisKey, least float64) {
+		set := func(spacing float64) lineplot.Action {
+			return lineplot.NewSetAxisTickSpacingAction(
+				lineplot.SetAxisTickSpacingPayload{Key: key, TickSpacing: spacing},
+			)
 		}
-		return 15
-	}
-	// spaced returns a plot whose axis with key k has the given tick spacing.
-	spaced := func(k lineplot.AxisKey, spacing float64) lineplot.LinePlot {
-		GinkgoHelper()
-		return MustSucceed(lineplot.Reduce(
-			defaults.Fill(lineplot.LinePlot{
-				Name: uuid.New().String(), Project: &proj.Key,
-			}),
-			setSpacing(k, spacing),
-		))
-	}
-	create := func(ctx SpecContext, p *lineplot.LinePlot) error {
-		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, p)
-		})
-	}
-	refused := func(k lineplot.AxisKey) types.GomegaMatcher {
-		return SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(fmt.Sprintf(
-				"axes.%s.tick_spacing: must be greater than or equal to %v",
-				k, least(k),
-			))),
-		)
-	}
-
-	It("Should accept the least of each axis and a large value", func(ctx SpecContext) {
-		for _, k := range keys {
-			for _, spacing := range []float64{least(k), 1000} {
-				p := spaced(k, spacing)
-				Expect(create(ctx, &p)).To(Succeed())
-				Expect(dispatch(ctx, p.Key, "d1", []lineplot.Action{
-					setSpacing(k, spacing),
-				})).To(Succeed())
-			}
+		// create creates a plot whose axis has the given tick spacing.
+		create := func(ctx SpecContext, spacing float64) error {
+			GinkgoHelper()
+			p := MustSucceed(lineplot.Reduce(
+				defaults.Fill(lineplot.LinePlot{Name: "spaced", Project: &proj.Key}),
+				set(spacing),
+			))
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &p)
+			})
 		}
-	})
-
-	DescribeTable("Should refuse a value below the least of each axis",
-		func(ctx SpecContext, below func(least float64) float64) {
+		edit := func(ctx SpecContext, spacing float64) error {
+			GinkgoHelper()
 			plot := createPlot(ctx)
-			for _, k := range keys {
-				spacing := below(least(k))
-				p := spaced(k, spacing)
-				Expect(create(ctx, &p)).To(refused(k))
-				Expect(dispatch(ctx, plot.Key, "d1", []lineplot.Action{
-					setSpacing(k, spacing),
-				})).To(refused(k))
-			}
-		},
-		Entry("just below", func(least float64) float64 { return least - 0.1 }),
-		Entry("zero", func(float64) float64 { return 0 }),
-		Entry("negative", func(float64) float64 { return -5 }),
-		Entry("NaN", func(float64) float64 { return math.NaN() }),
-		Entry("infinite", func(float64) float64 { return math.Inf(1) }),
-	)
-})
+			return dispatch(ctx, plot.Key, "d1", []lineplot.Action{set(spacing)})
+		}
 
-// setSpacing returns the action that sets the tick spacing of the axis with key k.
-func setSpacing(k lineplot.AxisKey, spacing float64) lineplot.Action {
-	return lineplot.NewSetAxisTickSpacingAction(
-		lineplot.SetAxisTickSpacingPayload{Key: k, TickSpacing: spacing},
-	)
-}
+		DescribeTable("Should accept",
+			func(ctx SpecContext, spacing float64) {
+				Expect(create(ctx, spacing)).To(Succeed())
+				Expect(edit(ctx, spacing)).To(Succeed())
+			},
+			Entry("the least", least),
+			Entry("a large value", 1000.0),
+		)
+
+		DescribeTable("Should refuse",
+			func(ctx SpecContext, spacing float64) {
+				refused := SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(fmt.Sprintf(
+						"axes.%s.tick_spacing: must be greater than or equal to %v",
+						key, least,
+					))),
+				)
+				Expect(create(ctx, spacing)).To(refused)
+				Expect(edit(ctx, spacing)).To(refused)
+			},
+			Entry("a value just below the least", least-0.1),
+			Entry("zero", 0.0),
+			Entry("a negative value", -5.0),
+			Entry("NaN", math.NaN()),
+			Entry("an infinite value", math.Inf(1)),
+		)
+	},
+	Entry("on x1", lineplot.AxisKeyX1, 50.0),
+	Entry("on y1", lineplot.AxisKeyY1, 15.0),
+	Entry("on y2", lineplot.AxisKeyY2, 15.0),
+	Entry("on y3", lineplot.AxisKeyY3, 15.0),
+	Entry("on y4", lineplot.AxisKeyY4, 15.0),
+)
