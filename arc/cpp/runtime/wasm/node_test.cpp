@@ -2093,6 +2093,50 @@ func series_weighted() i32 {
     EXPECT_EQ(v, 140);
 }
 
+/// @brief it should run each operation of a str series in a compiled program.
+TEST(StrSeriesTest, RunsEachOperation) {
+    struct Case {
+        std::string name, body, want;
+    };
+    const std::vector<Case> cases{
+        {"literal", R"(s := ["a", "", "日本"])", "a;;日本;"},
+        {"write",
+         R"(s := ["a", "b", "c"]
+            s[0] = "long"
+            s[-1] += "d")",
+         "long;b;cd;"},
+        {"slice",
+         R"(s := ["a", "bb", "ccc"]
+            s = s[1:])",
+         "bb;ccc;"},
+        {"join of series", R"(s := ["a", "b"] + ["c", "d"])", "ac;bd;"},
+        {"join of scalars", R"(s := "<" + ["a", "b"] + ">")", "<a>;<b>;"},
+        {"equality of series",
+         R"(m := ["a", "b"] == ["a", "c"]
+            s := [str(m[0]), str(m[1])])",
+         "true;false;"},
+        {"inequality of a scalar",
+         R"(m := "a" != ["a", "b"]
+            s := [str(m[0]), str(m[1])])",
+         "false;true;"},
+        {"stateful write",
+         R"(s series str $= ["a", "b"]
+            s[1] = s[0] + "c")",
+         "a;ac;"},
+    };
+    const auto c = new_test_client();
+    for (const auto &[name, body, want]: cases)
+        EXPECT_EQ(
+            call_func<int64_t>(c, "func f() i64 {\n" + body + R"(
+            r := ""
+            for e := s { r = r + e + ";" }
+            if r == ")" + want + R"(" { return 1 }
+            return 0
+        })"),
+            1
+        ) << name;
+}
+
 /// @brief iterating an empty series produces zero iterations.
 TEST(ForLoopTest, EmptySeriesZeroIterations) {
     const auto c = new_test_client();
