@@ -143,7 +143,8 @@ client.tasks.change_port("engine.ox_pt_1", "AIN9", device="DAQ right", deploy=Tr
 ```
 
 To change several channels at once, pass a list of `sy.task.PortChange`. Set `dry_run`
-to see what would change.
+to see what would change. When several projects have a channel at the same path, set
+`project` to the name of the project.
 
   </Fragment>
   <Fragment slot="typescript">
@@ -159,7 +160,8 @@ await client.tasks.changePort(
 ```
 
 To change several channels at once, pass a list of changes. Set `dryRun` to see what
-would change.
+would change. When several projects have a channel at the same path, set `project` to
+the name of the project.
 
   </Fragment>
 </Client.Tabs>

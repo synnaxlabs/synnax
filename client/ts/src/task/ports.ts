@@ -11,6 +11,7 @@ import { unique } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
+import type { project } from "@/project";
 import { resource } from "@/resource";
 import { type Key, keyZ } from "@/task/types.gen";
 
@@ -39,6 +40,11 @@ export interface PortChange {
 
 /** The options of a change of ports. */
 export interface ChangePortOptions {
+  /**
+   * The project to read each channel path in. Without it, a path that several projects
+   * hold is an error.
+   */
+  project?: project.Lookup;
   /**
    * Whether a channel that holds a port of a change gets the port that the change
    * leaves. Without it, a taken port is an error.

@@ -492,8 +492,11 @@ export interface ClientConfig {
   framer: framer.Client;
   cache: query.Cache;
   statuses: status.Client;
-  /** Finds the channel of each lookup, in order. */
-  lookUpChannels: (lookups: channel.Lookup[]) => Promise<channel.Payload[]>;
+  /** Finds the channel of each lookup, in order. Reads each path in the project. */
+  lookUpChannels: (
+    lookups: channel.Lookup[],
+    project?: project.Lookup,
+  ) => Promise<channel.Payload[]>;
   /** Receives the keys of tasks whose config changed on the Core. */
   onConfigChange?: (tasks: ReadonlySet<Key>) => void;
 }
@@ -754,6 +757,8 @@ export class Client extends query.Retriever<
    * all the channels of the task go there.
    * @returns the entries that moved, and the tasks that the Core made or emptied.
    * @throws {NotFoundError} if a channel does not exist.
+   * @throws {MultipleFoundError} if several projects hold a channel at a path, and no
+   * project is given.
    * @throws {PathError} at `changes.<index>` if a port is taken or does not fit the
    * channel, or if no device has the name.
    */
@@ -762,7 +767,10 @@ export class Client extends query.Retriever<
     options: ChangePortOptions = {},
   ): Promise<PortChanges> {
     const all = array.toArray(changes);
-    const channels = await this.cfg.lookUpChannels(all.map((c) => c.channel));
+    const channels = await this.cfg.lookUpChannels(
+      all.map((c) => c.channel),
+      options.project,
+    );
     const res = await this.cfg.unary.send(
       "/task/change-port",
       changePortReq(

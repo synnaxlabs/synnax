@@ -12,8 +12,9 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
-import { NotFoundError, PathError } from "@/index";
+import { MultipleFoundError, NotFoundError, PathError } from "@/index";
 import { labjack } from "@/labjack";
+import type { project } from "@/project";
 import type { rack } from "@/rack";
 import { task } from "@/task";
 import { createTestClient } from "@/testutil";
@@ -48,9 +49,11 @@ describe("changePort", () => {
   const createRead = async (
     device: labjack.device.Key,
     channels: channel.Channel[],
+    project?: project.Key,
   ): Promise<task.Task> =>
     await client.tasks.create({
       name: uniqueName("read"),
+      project,
       type: "labjack_read",
       config: {
         device,
@@ -93,6 +96,28 @@ describe("changePort", () => {
       deploy: [],
     });
     expect(await ports(key)).toEqual(["AIN9", "AIN1"]);
+  });
+
+  it("should read a path in the project of the options", async () => {
+    const name = uniqueName("c").replaceAll("-", "_");
+    const projects = await client.projects.create([
+      { name: uniqueName("stand") },
+      { name: uniqueName("stand") },
+    ]);
+    const [, ch] = await client.channels.create(
+      projects.map(({ key: project }) => ({
+        name,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        project,
+      })),
+    );
+    const device = await createDevice();
+    const { key } = await createRead(device.key, [ch], projects[1].key);
+    const change = { channel: name, port: 9 };
+    await expect(client.tasks.changePort(change)).rejects.toThrow(MultipleFoundError);
+    await client.tasks.changePort(change, { project: projects[1].name });
+    expect(await ports(key)).toEqual(["AIN9"]);
   });
 
   it("should change nothing in a dry run", async () => {

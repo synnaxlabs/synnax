@@ -776,7 +776,8 @@ export default class Synnax extends framer.Client {
       framer: this,
       cache,
       statuses: this.statuses,
-      lookUpChannels: async (lookups) => await this.channels.lookUp(lookups),
+      lookUpChannels: async (lookups, project) =>
+        await this.channels.lookUp(lookups, { project }),
       onConfigChange: (tasks) => this.channels.refreshTaskUses(tasks),
     });
     this.impact = new impact.Client({

@@ -747,6 +747,7 @@ class Client:
         device: UUID | str | None = None,
         from_port: str | None = None,
         task: Key | None = None,
+        project: project_.Lookup | None = None,
         swap: bool = False,
         dry_run: bool = False,
         deploy: bool = False,
@@ -757,6 +758,7 @@ class Client:
         self,
         channel: Sequence[PortChange],
         *,
+        project: project_.Lookup | None = None,
         swap: bool = False,
         dry_run: bool = False,
         deploy: bool = False,
@@ -770,6 +772,7 @@ class Client:
         device: UUID | str | None = None,
         from_port: str | None = None,
         task: Key | None = None,
+        project: project_.Lookup | None = None,
         swap: bool = False,
         dry_run: bool = False,
         deploy: bool = False,
@@ -792,6 +795,9 @@ class Client:
             tasks use needs it.
         :param task: The key of the task that takes the channel, when several tasks use
             the device.
+        :param project: The project to read each path in: its key, its name, or the
+            project. Without it, a path that several projects hold fails with a
+            MultipleFoundError.
         :param swap: Whether a channel that holds the port gets the port that this one
             leaves. Without it, a taken port is an error.
         :param dry_run: Whether to return what would change, and change nothing.
@@ -800,6 +806,8 @@ class Client:
             start.
         :returns: The entries that moved, and the tasks that the Core made or emptied.
         :raises NotFoundError: If no channel has the key or the path.
+        :raises MultipleFoundError: If several projects hold a channel at a path, and no
+            project is given.
         :raises ValidationError: If a port is taken or does not fit the channel, or if
             no device has the name.
         :raises RuntimeError: If the Driver fails to start a task. The ports stay
@@ -821,7 +829,12 @@ class Client:
             ]
         res = self._client.send(
             "/task/change-port",
-            to_request(self._channels, changes, swap=swap, dry_run=dry_run),
+            to_request(
+                self._channels.in_project(project),
+                changes,
+                swap=swap,
+                dry_run=dry_run,
+            ),
             PortChanges,
         )
         if deploy and not dry_run:

@@ -16,7 +16,7 @@ import pytest
 
 import synnax as sy
 from synnax import labjack
-from synnax.exceptions import NotFoundError, ValidationError
+from synnax.exceptions import MultipleFoundError, NotFoundError, ValidationError
 from tests.driver import Driver, set_reply
 from x.strings import random_name
 
@@ -84,6 +84,29 @@ class TestChangePort:
         assert res.moved[0].to.device_name == rig.daq.name
         assert res.moved[0].to.task_name == task.name
         assert rig.ports(task.key) == {rig.a.key: "AIN9", rig.b.key: "AIN1"}
+
+    def test_project(self, client: sy.Synnax, rig: Rig) -> None:
+        """Should read a path in the project that the caller names."""
+        name = random_name()
+        projects = [client.projects.create(name=random_name()) for _ in range(2)]
+        chs = [
+            client.channels.create(
+                name=name, data_type=sy.DataType.FLOAT32, virtual=True, project=p.key
+            )
+            for p in projects
+        ]
+        entry = {"key": "0", "type": "analog", "port": "AIN0", "channel": chs[1].key}
+        task = client.tasks.create(
+            name=random_name(),
+            type="labjack_read",
+            rack=rig.rack.key,
+            project=projects[1].key,
+            config={"device": rig.daq.key, "channels": [entry]},
+        )
+        with pytest.raises(MultipleFoundError):
+            client.tasks.change_port(name, 9)
+        client.tasks.change_port(name, 9, project=projects[1].name)
+        assert rig.ports(task.key) == {chs[1].key: "AIN9"}
 
     def test_dry_run(self, client: sy.Synnax, rig: Rig) -> None:
         """Should return the same answer as the change, and change nothing."""
