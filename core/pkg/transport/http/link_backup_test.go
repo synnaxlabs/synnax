@@ -174,10 +174,10 @@ var _ = Describe("Link backup", func() {
 				Name: "Backups of Core A",
 				Type: "link_backup",
 				Config: MustSucceed(msgpack.NewEncodedJSON(backup.TaskConfig{
-					StartConfig: task.StartConfig{AutoStart: true},
-					Link:        key,
-					Interval:    24 * telem.Hour,
-					Keep:        2,
+					AutoStart: true,
+					Link:      key,
+					Interval:  24 * telem.Hour,
+					Keep:      2,
 				})),
 			})
 		})
