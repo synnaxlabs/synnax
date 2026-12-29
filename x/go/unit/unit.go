@@ -32,9 +32,8 @@ var variants = strings.NewReplacer(
 )
 
 // Find returns the unit that text names, by its symbol, an alias, or its name. A text
-// of
-// three or more characters matches in any case when only one unit fits, except that a
-// first m or M keeps its case unless the whole text is in capitals, because it tells
+// of three or more characters matches in any case when only one unit fits, except that
+// a first m or M keeps its case unless the whole text is in capitals, because it tells
 // milli from mega. Find returns false for text that names no unit, or that could name
 // two, such as C.
 func Find(text string) (Unit, bool) {
