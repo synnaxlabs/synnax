@@ -338,6 +338,7 @@ var _ = Describe("LiftMessage", func() {
 	})
 
 	It("Should return the binding of a disabled field apart from the read", func() {
+		found = map[channel.Key]v0.Channel{7: {Name: "level"}}
 		disabled := inlineField(telem.Float64T)
 		disabled.Key, disabled.Name, disabled.Disabled = "f2", "spare", true
 		msg, read, off := v0.LiftMessage(

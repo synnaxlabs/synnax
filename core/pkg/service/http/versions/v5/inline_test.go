@@ -936,7 +936,7 @@ var _ = Describe("ResolveReadConfig", func() {
 				},
 			})
 			Expect(off(cfg.Endpoints[0].Messages[0])).To(Equal([]channel.Key{13}))
-			Expect(notes).To(ContainElement("endpoints.0.fields.2"))
+			Expect(notes).To(ContainElement("endpoints.0"))
 		})
 
 		It("Should not note a disabled field of a read with no time field", func(
