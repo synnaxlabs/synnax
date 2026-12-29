@@ -36,17 +36,48 @@ const NODES: layout.Node[] = [
 ];
 const EDGES = ["a", "b", "c"].map((from) => ({ from, to: "channel" }));
 
+// Three blocks in a row, so a longer label makes a wider diagram.
+const chain = (labelLength: number): layout.Node[] =>
+  [0, 1, 2].map((column) => ({
+    key: `${column}`,
+    label: "m".repeat(labelLength),
+    caption: "caption",
+    column,
+  }));
+const CHAIN_EDGES = [
+  { from: "0", to: "1" },
+  { from: "1", to: "2" },
+];
+
+const shown = (container: Element): SVGSVGElement[] =>
+  [...container.querySelectorAll<SVGSVGElement>(".block-diagram__svg")].filter(
+    (svg) => computed(svg, "display") !== "none",
+  );
+
+const textSize = (svg: SVGSVGElement): number => {
+  const text = [
+    ...svg.querySelectorAll(".block-diagram__label, .block-diagram__caption"),
+  ];
+  const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+  return Math.min(...text.map((el) => parseFloat(computed(el, "font-size")))) * scale;
+};
+
 const find = <E extends Element>(container: Element, selector: string): E => {
   const el = container.querySelector<E>(selector);
   if (el == null) throw new Error(`${selector} not found`);
   return el;
 };
 
-const setup = async (viewport: number, column: number): Promise<Element> => {
+const setup = async (
+  viewport: number,
+  column: number,
+  nodes = NODES,
+  edges = EDGES,
+): Promise<Element> => {
   await page.viewport(viewport, 844);
   const { container } = await render(
     <div style={{ width: column }}>
-      <Diagram.Block title="Diagram" nodes={NODES} edges={EDGES} />
+      <Diagram.Block title="Diagram" nodes={nodes} edges={edges} />
     </div>,
   );
   return container;
@@ -58,11 +89,8 @@ const paddingX = (el: Element): number =>
 describe("Block", () => {
   it("should keep its text readable on a phone", async () => {
     const container = await setup(PHONE, PHONE_COLUMN);
-    const svg = find<SVGSVGElement>(container, ".block-diagram__svg--narrow");
-    const caption = find(svg, ".block-diagram__caption");
-    const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
-    const size = parseFloat(computed(caption, "font-size")) * scale;
-    expect(size).toBeGreaterThanOrEqual(MIN_TEXT_SIZE);
+    const [svg] = shown(container);
+    expect(textSize(svg)).toBeGreaterThanOrEqual(MIN_TEXT_SIZE);
   });
 
   it("should give its blocks the padding that the layout leaves for them", async () => {
@@ -102,11 +130,38 @@ describe("Block", () => {
     "should show only the %s layout in a %i px window",
     async (name, viewport, column) => {
       const container = await setup(viewport, column);
-      const shown = [...container.querySelectorAll(".block-diagram__svg")].filter(
-        (svg) => computed(svg, "display") !== "none",
-      );
-      expect(shown).toHaveLength(1);
-      expect(shown[0].classList).toContain(`block-diagram__svg--${name}`);
+      const svgs = shown(container);
+      expect(svgs).toHaveLength(1);
+      expect(svgs[0].classList).toContain(`block-diagram__svg--${name}`);
     },
   );
+
+  it.each([10, 18, 20, 23, 27, 34])(
+    "should keep labels of %i characters readable in a column of any width",
+    async (length) => {
+      const container = await setup(COMPUTER, 400, chain(length), CHAIN_EDGES);
+      const column = find<HTMLElement>(container, "div");
+      for (let width = 400; width <= 1000; width += 5) {
+        column.style.width = `${width}px`;
+        const svgs = shown(container);
+        expect(svgs).toHaveLength(1);
+        expect(textSize(svgs[0]), `${width} px`).toBeGreaterThanOrEqual(MIN_TEXT_SIZE);
+      }
+    },
+  );
+
+  it.each([10, 18, 20, 23])(
+    "should keep the wide layout of labels of %i characters where it fits",
+    async (length) => {
+      const container = await setup(COMPUTER, 1000, chain(length), CHAIN_EDGES);
+      const [svg] = shown(container);
+      expect(svg.classList).toContain("block-diagram__svg--wide");
+    },
+  );
+
+  it("should draw only the narrow layout when no column fits the wide one", async () => {
+    const container = await setup(COMPUTER, 1000, chain(34), CHAIN_EDGES);
+    expect(container.querySelectorAll(".block-diagram__svg")).toHaveLength(1);
+    expect(shown(container)[0].classList).toContain("block-diagram__svg--narrow");
+  });
 });
