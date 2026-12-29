@@ -70,8 +70,8 @@ var _ = Describe("Delete checks", func() {
 				Name:       UniqueChannelName(),
 				Expression: "return " + input.Name + " * 2",
 			}))
-			sock := createSocket(ctx, layer, db, oldTime.Key())
-			held := readChannelsOf(ctx, layer, db, sock.Key)
+			tared := createTaredTask(ctx, layer, db, oldTime.Key())
+			held := taredChannelsOf(ctx, layer, db, tared.Key)
 			var applied impact.Plan
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				applied, err = apply(ctx, layer, tx, calc.Key())
@@ -85,7 +85,7 @@ var _ = Describe("Delete checks", func() {
 					Exists(ctx, db))).To(Equal(kept.Contains(key)))
 			}
 			Expect(held).To(ContainElement(oldTime.Key()))
-			Expect(readChannelsOf(ctx, layer, db, sock.Key)).To(Equal(held))
+			Expect(taredChannelsOf(ctx, layer, db, tared.Key)).To(Equal(held))
 		},
 	)
 })

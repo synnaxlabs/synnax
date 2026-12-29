@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
@@ -123,7 +122,7 @@ var _ = Describe("Delete", Ordered, func() {
 		) {
 			ch := createChannel(ctx, db, layer)
 			tsk := createReadTask(ctx, db, layer, ch.Key())
-			sock := createSocket(ctx, layer, db, ch.Key())
+			tared := createTaredTask(ctx, layer, db, ch.Key())
 			plot := createPlot(ctx, ch.Key())
 			createSchematic(ctx, ch.Key())
 			owner := channel.ResourceID(ch.Key())
@@ -148,7 +147,7 @@ var _ = Describe("Delete", Ordered, func() {
 			}, ch.Key()))
 			Expect(p.Entries).To(ConsistOf(
 				entry(task.ResourceID(tsk.Key), impact.EffectRestrict),
-				entry(socket.ResourceID(sock.Key), impact.EffectDetach),
+				entry(task.ResourceID(tared.Key), impact.EffectDetach),
 				entry(status.ResourceID(st.Key), impact.EffectCascade),
 			))
 			Expect(p.Kept).To(Equal(uint32(2)))
@@ -163,7 +162,7 @@ var _ = Describe("Delete", Ordered, func() {
 				Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
 			Expect(stored.Channels.Y1).To(Equal([]channel.Key{ch.Key()}))
-			Expect(readChannelsOf(ctx, layer, db, sock.Key)).To(BeEmpty())
+			Expect(taredChannelsOf(ctx, layer, db, tared.Key)).To(BeEmpty())
 		},
 	)
 
@@ -190,7 +189,7 @@ var _ = Describe("Delete", Ordered, func() {
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx, db, layer)
-			sock := createSocket(ctx, layer, db, ch.Key())
+			tared := createTaredTask(ctx, layer, db, ch.Key())
 			plot := createPlot(ctx, ch.Key())
 			sch := createSchematic(ctx, ch.Key())
 			applied := MustSucceed(apply(ctx, impact.ApplyOptions{}, ch.Key()))
@@ -202,7 +201,7 @@ var _ = Describe("Delete", Ordered, func() {
 				Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
 			Expect(stored.Channels.Y1).To(Equal([]channel.Key{ch.Key()}))
-			Expect(readChannelsOf(ctx, layer, db, sock.Key)).To(BeEmpty())
+			Expect(taredChannelsOf(ctx, layer, db, tared.Key)).To(BeEmpty())
 			var kept schematic.Schematic
 			Expect(layer.Schematic.NewRetrieve().
 				Where(schematic.MatchKeys(sch.Key)).
@@ -260,7 +259,7 @@ var _ = Describe("Delete", Ordered, func() {
 
 	It("Should refuse a pick that its entry does not allow", func(ctx SpecContext) {
 		ch := createChannel(ctx, db, layer)
-		id := socket.ResourceID(createSocket(ctx, layer, db, ch.Key()).Key).String()
+		id := task.ResourceID(createTaredTask(ctx, layer, db, ch.Key()).Key).String()
 		Expect(apply(ctx, impact.ApplyOptions{
 			Picks: picksOf(map[string]impact.Effect{id: impact.EffectDelete}),
 		}, ch.Key())).Error().To(And(
@@ -440,7 +439,7 @@ var _ = Describe("Delete", Ordered, func() {
 			first := plan(ctx, ch.Key())
 			Expect(first.Token).To(HaveLen(16))
 			Expect(plan(ctx, ch.Key()).Token).To(Equal(first.Token))
-			createSocket(ctx, layer, db, ch.Key())
+			createTaredTask(ctx, layer, db, ch.Key())
 			Expect(plan(ctx, ch.Key()).Token).ToNot(Equal(first.Token))
 		})
 
@@ -458,7 +457,7 @@ var _ = Describe("Delete", Ordered, func() {
 		) {
 			ch := createChannel(ctx, db, layer)
 			stale := plan(ctx, ch.Key())
-			sock := createSocket(ctx, layer, db, ch.Key())
+			tared := createTaredTask(ctx, layer, db, ch.Key())
 			applied, err := apply(
 				ctx,
 				impact.ApplyOptions{Token: stale.Token},
@@ -468,7 +467,7 @@ var _ = Describe("Delete", Ordered, func() {
 			Expect(err).To(MatchError("the records that the change touches changed"))
 			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(Equal([]impact.Entry{
-				entry(socket.ResourceID(sock.Key), impact.EffectDetach),
+				entry(task.ResourceID(tared.Key), impact.EffectDetach),
 			}))
 			Expect(changed.Plan.Token).To(Equal(plan(ctx, ch.Key()).Token))
 			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
@@ -544,7 +543,7 @@ var _ = Describe("Delete", Ordered, func() {
 		It("Should leave a pick that the plan does not reach out of the plan and its "+
 			"token", func(ctx SpecContext) {
 			ch := createChannel(ctx, db, layer)
-			createSocket(ctx, layer, db, ch.Key())
+			createTaredTask(ctx, layer, db, ch.Key())
 			tsk := createReadTask(ctx, db, layer, createChannel(ctx, db, layer).Key())
 			picked := MustSucceed(layer.Impact.Plan(
 				ctx,
@@ -561,7 +560,7 @@ var _ = Describe("Delete", Ordered, func() {
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx, db, layer)
-			sock := createSocket(ctx, layer, db, ch.Key())
+			tared := createTaredTask(ctx, layer, db, ch.Key())
 			current := plan(ctx, ch.Key())
 			applied := MustSucceed(apply(
 				ctx,
@@ -569,7 +568,7 @@ var _ = Describe("Delete", Ordered, func() {
 				ch.Key(),
 			))
 			Expect(applied.Entries).To(Equal([]impact.Entry{
-				entry(socket.ResourceID(sock.Key), impact.EffectDetach),
+				entry(task.ResourceID(tared.Key), impact.EffectDetach),
 			}))
 			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeFalse())
 		})
