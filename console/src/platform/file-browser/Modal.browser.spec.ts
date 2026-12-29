@@ -24,10 +24,10 @@ await vi.hoisted(async () => {
 import { Command } from "@/platform/command";
 import { createRunningRack } from "@/platform/device/testutil";
 import { FileBrowser } from "@/platform/file-browser";
-import type { Entry } from "@/platform/file-browser/list";
 import {
   createFileRack,
   createListing,
+  type Entry,
   serveListings,
 } from "@/platform/file-browser/testutil";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
