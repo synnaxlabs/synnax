@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bounds, box, direction, location, scale } from "@synnaxlabs/x";
+import { bounds, box, direction, location, scale, type TimeStamp } from "@synnaxlabs/x";
 
 import {
   AXES,
@@ -195,6 +195,19 @@ export class YAxis
 
   get fetching(): boolean {
     return this.lines.some((el) => el.fetching);
+  }
+
+  /** Has each line tell the page what it lost at now. */
+  checkLost(now: TimeStamp): void {
+    // The lines of a group draw one signal, so the first that takes samples answers for
+    // all of them.
+    Map.groupBy(this.lines, (l) => l.state.group ?? l.key).forEach((lines) => {
+      const lost = lines.reduce<line.Lost | null>(
+        (found, l) => found ?? l.findLost(now),
+        null,
+      );
+      lines.forEach((l) => l.reportLost(lost ?? line.NOT_LOST));
+    });
   }
 
   // dataBounds returns the y bounds of each visible line over its span inside the

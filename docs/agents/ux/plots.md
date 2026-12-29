@@ -89,6 +89,27 @@
 - A line ends at the newest sample, not at the clock. It breaks where the channel has no
   samples, and dims to 40% when the number goes stale.
 
+## Why data is lost
+
+A plot gives the reason, the count, and the list of a schematic. "Why data is lost" in
+`symbols.md` has the rules that they share.
+
+- The legend shows the clock of a line that stopped sending, or a "?" when its channel
+  has sent nothing. Hover on the line's legend entry gives the reason. Rejected: a clock
+  at the end of the line in the plot.
+- Only a line that can still get samples can be lost: one on a live window, or on a
+  running range. A plot of a past range shows no clock and no count.
+- A line is lost by its own pace: after three times the usual gap between its samples,
+  and never before 5 s. The usual gap is the second longest gap of its last 100 samples,
+  so one old outage does not count. A channel stores no rate. Rejected: a fixed 5 s,
+  which calls each slow channel lost between two samples.
+- The count shows and hides with the controls. It stays while its list is open, and
+  while the legend is hidden, because no clock shows then.
+- A line of the list fades the other lines to 25% and their legend entries to 40%. In
+  relative time, the lost line stays bright in every range. When it has left the window,
+  only its legend entry stays bright.
+- A plot has no edit mode, so the clocks, the count, and the reasons always show.
+
 ## Video view
 
 - A live picture has no sign. A sign to the left of the buttons shows only while the
@@ -181,6 +202,8 @@
   the end of a long name, where names often differ.
 - The eyes take no room at rest. On hover the legend grows to the right as they fade in,
   so no text moves.
+- The clock of a line that lost its data sits before the eye, at the right edge. All
+  clocks share one column, the column of the T0 badges, however long the names are.
 - Option or Alt click on an eye shows only that item, and a second one restores what was
   hidden before. A channel hidden in all ranges shows again only in the range whose eye
   the user clicks. A rolling window is named as its saved range is, such as "Rolling
