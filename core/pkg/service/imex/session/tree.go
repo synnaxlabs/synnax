@@ -76,10 +76,11 @@ func readTree(
 }
 
 // recordLinks returns the links of format that readTree and Tree resolve. The channel
-// links go through the readers and writers of the channel service.
+// links go through the readers and writers of the channel service. A link by key to a
+// record that no file holds, such as the status of an alert, keeps its key.
 func recordLinks(format imex.Format) []imex.Link {
 	return slices.DeleteFunc(slices.Clone(format.Links), func(l imex.Link) bool {
-		return l.Type == resource.TypeChannel
+		return l.Type == resource.TypeChannel || !l.ID && outside.Contains(l.Type)
 	})
 }
 
