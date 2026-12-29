@@ -347,7 +347,7 @@ describe("Symbol node", () => {
       return box.construct(el);
     };
 
-    const openMenu = async (config: Partial<Config> = {}) => {
+    const openMenu = async (config: Partial<Config> = {}, zoom = 1) => {
       const { factory } = TelemTest.createChannels();
       const Wrapper = createSynnaxWrapper({
         client: null,
@@ -358,7 +358,17 @@ describe("Symbol node", () => {
       const { container } = await renderNode(
         ({ children }) => (
           <Wrapper>
-            <div style={{ position: "absolute", left: 200, top: 200 }}>{children}</div>
+            <div
+              style={{
+                position: "absolute",
+                left: 200,
+                top: 200,
+                transform: `scale(${zoom})`,
+                transformOrigin: "0 0",
+              }}
+            >
+              {children}
+            </div>
           </Wrapper>
         ),
         {
@@ -377,6 +387,7 @@ describe("Symbol node", () => {
       return {
         node: rect('[data-id="s1"]'),
         menu: box.construct(menu.element()),
+        drawing: rect(".pluto-symbol__drawing"),
         readout: rect(".pluto-symbol__readout"),
         name: rect(".pluto-symbol__label"),
       };
@@ -402,6 +413,18 @@ describe("Symbol node", () => {
       expect(box.area(box.intersection(menu, readout))).toBe(0);
       expect(box.area(box.intersection(menu, name))).toBe(0);
     });
+
+    it.each([0.5, 2])(
+      "should open next to the symbol at a zoom of %s",
+      async (zoom) => {
+        const { menu, drawing, readout, name } = await openMenu({}, zoom);
+        const lowest = Math.max(...[drawing, readout, name].map((b) => box.bottom(b)));
+        const gap = box.top(menu) - lowest;
+        expect(gap).toBeGreaterThanOrEqual(0);
+        // The space around the items of the symbol grows with the zoom.
+        expect(gap).toBeLessThan(20 * zoom);
+      },
+    );
   });
 
   it("should take a click on a valve's drawing but not beside it in its box", async () => {
