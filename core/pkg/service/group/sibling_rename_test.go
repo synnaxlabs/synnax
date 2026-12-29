@@ -60,7 +60,7 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		_, err := create(ctx, name, scope, nil)
 		return err
 	}
-	taken := MatchError(MatchRegexp("a (folder|channel) named .* already exists"))
+	taken := MatchError(MatchRegexp("a (folder|group|channel) named .* already exists"))
 
 	It("Should refuse two root folders of the channel scope with one name", func(
 		ctx SpecContext,
