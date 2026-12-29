@@ -99,6 +99,8 @@ interface UseCommandProps {
 
 interface UseCommandReturn {
   deleted: boolean;
+  /** lost is true when another took the cell from this table. */
+  lost: boolean;
   disabled: boolean;
   guard: Control.Parts.Guard;
 }
@@ -109,11 +111,12 @@ const useCommand = (
   { cellKey, commandChannel, stateChannel = 0 }: UseCommandProps,
 ): UseCommandReturn => {
   const deleted = Channel.useAnyDeleted([commandChannel, stateChannel]);
-  const { guard } = Control.Parts.usePart(cellKey, CONTROL_NAMES[variant], [
+  const { lost, guard } = Control.Parts.usePart(cellKey, CONTROL_NAMES[variant], [
     commandChannel,
   ]);
   return {
     deleted,
+    lost,
     disabled: deleted || primitive.isZero(commandChannel),
     guard,
   };
@@ -122,7 +125,8 @@ const useCommand = (
 interface UseSettableReturn extends UseCommandReturn {
   /** The last value sent, by any session. */
   value: number | null;
-  send: (value: number) => void;
+  /** Sends value, and returns false when another has control and it cannot go out. */
+  send: (value: number) => boolean;
 }
 
 // Registers the command of a cell that follows the value it sends.
@@ -229,9 +233,10 @@ const SWITCH_STATES: Options.State[] = [OFF, ON];
  * or does not follow the last command.
  */
 export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElement => {
-  const { cellKey, stateChannel, stalenessTimeout, onClickDelay } = props;
+  const { cellKey, commandChannel, stateChannel, stalenessTimeout, onClickDelay } =
+    props;
   const resolve = Color.useResolve();
-  const { deleted, disabled, guard, value, send } = useSettable("switch", props);
+  const { deleted, lost, disabled, guard, value, send } = useSettable("switch", props);
   const { key, stale } = StateIndicator.use({
     aetherKey: stateKey(cellKey),
     source: telem.streamChannelValue({ channel: stateChannel }),
@@ -239,13 +244,19 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
     stalenessTimeout,
   });
   const state = SWITCH_STATES.find((s) => s.key === key);
-  const pending = state != null && value != null && value !== state.value;
+  const channel = commandChannel.toString();
+  const lastSent = Command.useLastSent({ reported: { [channel]: value }, lost });
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const [asking, setAsking] = useState(false);
   const ask = guard(() => setAsking(true));
+  const sendAndRecord = (v: number): void => {
+    if (send(v)) lastSent.record(channel, v);
+  };
   const handleChange = (): void => {
+    const newest = lastSent.get(channel);
+    const pending = state != null && newest != null && newest !== state.value;
     if (state == null || pending) ask();
-    else send(state === ON ? OFF.value : ON.value);
+    else sendAndRecord(state === ON ? OFF.value : ON.value);
   };
   const tint = color.rgbaString(resolve(props.fillColor));
   const style: CSSProperties = { [COLOR]: tint };
@@ -280,7 +291,7 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
               name,
               onSelect: () => {
                 setAsking(false);
-                send(value);
+                sendAndRecord(value);
               },
             }))}
           />

@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"maps"
+	"math/rand/v2"
 	"path"
 	"slices"
 	"sync"
@@ -156,7 +157,13 @@ var _ = Describe("Deletes that free less than a copy needs", func() {
 		}
 		release = sync.OnceFunc(func() { close(room.released) })
 		DeferCleanup(release)
-		db = mustOpenDBOnFS(ctx, segmentRoomFS{FS: mem, room: room}, errs.handler())
+		db = mustOpenDBOnFS(
+			ctx,
+			segmentRoomFS{FS: mem, room: room},
+			errs.handler(),
+			// With no room to encode, only the deletes copy a file.
+			cesium.WithRewriteRoom(func() telem.Size { return 0 }),
+		)
 		idx, large, small = GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey()
 	})
@@ -165,9 +172,11 @@ var _ = Describe("Deletes that free less than a copy needs", func() {
 		GinkgoHelper()
 		keys := []cesium.ChannelKey{idx, key}
 		stamps, values := make([]telem.TimeStamp, n), make([]int64, n)
+		// No method shrinks random values, so each copy is raw.
+		r := rand.New(rand.NewPCG(uint64(first), uint64(n)))
 		for i := range n {
 			stamps[i] = telem.TimeStamp(first+i) * telem.SecondTS
-			values[i] = int64(first + i)
+			values[i] = int64(r.Uint64())
 		}
 		Expect(commitOn(
 			ctx, db, idx, stamps[0],
