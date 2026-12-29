@@ -10,9 +10,11 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <future>
+#include <latch>
 #include <mutex>
 #include <new>
 #include <optional>
@@ -1368,6 +1370,70 @@ TEST_F(TaskManagerTest, BootAfterFailedRunsSaysTheDriverRestarted) {
         s.description,
         "The Driver restarted while the task was starting. Start the task again."
     );
+}
+
+/// @brief a factory whose boot waits until every factory of its group boots.
+class MeetingFactory final : public Factory {
+    std::latch &boots;
+    std::string task_name;
+
+public:
+    std::atomic<bool> met{false};
+
+    MeetingFactory(std::latch &boots, std::string task_name):
+        boots(boots), task_name(std::move(task_name)) {}
+
+    std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
+    configure_initial_tasks(
+        const std::shared_ptr<Context> &,
+        const synnax::rack::Rack &,
+        x::breaker::Breaker &
+    ) override {
+        this->boots.count_down();
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::seconds(10);
+        while (!this->boots.try_wait() && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        this->met = this->boots.try_wait();
+        std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>> tasks;
+        tasks.emplace_back(synnax::task::Task{.name = this->task_name}, nullptr);
+        return tasks;
+    }
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &,
+        const synnax::task::Task &,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        return {nullptr, false};
+    }
+};
+
+/// @brief it should configure the initial tasks of every factory at the same time, and
+/// return them in the order of the factories.
+TEST(MultiFactoryTest, ConfiguresInitialTasksAtTheSameTime) {
+    std::latch boots(3);
+    std::vector<std::unique_ptr<Factory>> factories;
+    std::vector<MeetingFactory *> members;
+    for (const auto *name: {"a", "b", "c"}) {
+        auto factory = std::make_unique<MeetingFactory>(boots, name);
+        members.push_back(factory.get());
+        factories.push_back(std::move(factory));
+    }
+    MultiFactory multi(std::move(factories));
+    x::breaker::Breaker cancel;
+    const auto tasks = multi.configure_initial_tasks(
+        nullptr,
+        synnax::rack::Rack(),
+        cancel
+    );
+    for (const auto *member: members)
+        EXPECT_TRUE(member->met);
+    ASSERT_EQ(tasks.size(), 3);
+    EXPECT_EQ(tasks[0].first.name, "a");
+    EXPECT_EQ(tasks[1].first.name, "b");
+    EXPECT_EQ(tasks[2].first.name, "c");
 }
 
 /// @brief cuts the Core connection in the first run, during the boot of the factories,
@@ -5770,8 +5836,24 @@ class ScriptedStream final : public synnax::framer::StreamerStream {
     std::condition_variable cv;
     std::vector<grpc::framer::StreamerResponse> responses;
     bool closed = false;
+    /// @brief encodes frames of the channels that the open request names. Null before
+    /// that request.
+    std::unique_ptr<synnax::framer::Codec> codec;
 
 public:
+    /// @brief pushes a frame, once the stream is open.
+    void push_frame(const x::telem::Frame &fr) {
+        std::vector<std::uint8_t> bytes;
+        {
+            std::unique_lock lock(this->mu);
+            this->cv.wait(lock, [this] { return this->codec != nullptr; });
+            EXPECT_NIL(this->codec->encode(fr, bytes));
+        }
+        grpc::framer::StreamerResponse res;
+        res.set_buffer(bytes.data(), bytes.size());
+        this->push(std::move(res));
+    }
+
     void push(grpc::framer::StreamerResponse res) {
         {
             std::lock_guard lock(this->mu);
@@ -5798,6 +5880,20 @@ public:
         return true;
     }
 
+    /// @brief opens the stream for the channels of req.
+    void open(const grpc::framer::StreamerRequest &req) {
+        const std::vector<synnax::channel::Key> keys(
+            req.keys().begin(),
+            req.keys().end()
+        );
+        const std::vector types(keys.size(), x::telem::JSON_T);
+        {
+            std::lock_guard lock(this->mu);
+            this->codec = std::make_unique<synnax::framer::Codec>(keys, types);
+        }
+        this->cv.notify_all();
+    }
+
     x::errors::Error send(grpc::framer::StreamerRequest &) const override {
         return x::errors::NIL;
     }
@@ -5822,6 +5918,7 @@ public:
     void reopen() {
         std::lock_guard lock(this->mu);
         this->closed = false;
+        this->codec = nullptr;
     }
 };
 
@@ -5850,7 +5947,8 @@ public:
                 return this->s->read(res);
             }
             x::errors::Error send(grpc::framer::StreamerRequest &req) const override {
-                return this->s->send(req);
+                this->s->open(req);
+                return x::errors::NIL;
             }
             void close_send() override { this->s->close_send(); }
             void cancel() override { this->s->cancel(); }
@@ -5908,13 +6006,7 @@ TEST_F(TaskManagerTest, MissedTaskChangesSyncTasksInPlace) {
         .type = "test",
         .key = unique_key("before")
     };
-    grpc::framer::StreamerResponse cmd_res;
-    *cmd_res.mutable_frame() = x::telem::Frame(
-                                   cmd_ch.key,
-                                   x::telem::Series(cmd.to_json())
-    )
-                                   .to_proto();
-    stream->push(cmd_res);
+    stream->push_frame(x::telem::Frame(cmd_ch.key, x::telem::Series(cmd.to_json())));
     grpc::framer::StreamerResponse missed;
     missed.set_missed(true);
     stream->push(missed);
@@ -6327,10 +6419,7 @@ TEST_F(ScriptedControlTest, TransferDuringAMonitorReadIsKept) {
     this->scripted.control->reply({}, freighter::UNREACHABLE);
     miss();
     ASSERT_TRUE(this->scripted.control->wait_for_reads(3));
-    grpc::framer::StreamerResponse transfer;
-    *transfer.mutable_frame() = transfer_frame(control_ch.key, BUS_KEY, OTHER)
-                                    .to_proto();
-    this->scripted.stream->push(transfer);
+    this->scripted.stream->push_frame(transfer_frame(control_ch.key, BUS_KEY, OTHER));
     ASSERT_EVENTUALLY_EQ_F([&] { return st->is_authorized(BUS_KEY, OTHER); }, true);
     // The monitor read started before the transfer.
     this->scripted.control->reply(
@@ -6352,12 +6441,8 @@ TEST_F(ScriptedControlTest, SteadyTransfersDuringARetryLetItApply) {
     start([this] { this->scripted.control->reply({}, freighter::UNREACHABLE); });
     const auto st = this->states();
     ASSERT_TRUE(this->scripted.control->wait_for_reads(2));
-    for (synnax::channel::Key key = 1; key <= 5; key++) {
-        grpc::framer::StreamerResponse transfer;
-        *transfer.mutable_frame() = transfer_frame(control_ch.key, key, OTHER)
-                                        .to_proto();
-        this->scripted.stream->push(transfer);
-    }
+    for (synnax::channel::Key key = 1; key <= 5; key++)
+        this->scripted.stream->push_frame(transfer_frame(control_ch.key, key, OTHER));
     ASSERT_EVENTUALLY_EQ_F([&] { return held_by(*st, 5, OTHER); }, true);
     this->scripted.control->reply(
         {{.subject = OWNER, .resource = BUS_KEY, .authority = 200}}

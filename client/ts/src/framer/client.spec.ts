@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Unreachable } from "@synnaxlabs/freighter";
-import { id, TimeRange, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
+import { id, MultiSeries, TimeRange, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 import * as z from "zod";
 
@@ -168,6 +168,17 @@ describe("Client", () => {
       const series = await client.read(TimeRange.MAX, data.key);
       expect(Array.from(series)).toEqual([1, 2]);
     });
+    it("should read one channel object as a MultiSeries, and a list of one as a Frame", async () => {
+      const data = await newStoredChannel(client);
+      const start = TimeStamp.now();
+      await client.write(start, data, [1, 2], { time: secondsAfter(start, 2) });
+      const series = await client.read(TimeRange.MAX, data);
+      expect(series).toBeInstanceOf(MultiSeries);
+      expect(Array.from(series)).toEqual([1, 2]);
+      const frame = await client.read(TimeRange.MAX, [data]);
+      expect(frame).toBeInstanceOf(framer.Frame);
+      expect(Array.from(frame.get(data.key))).toEqual([1, 2]);
+    });
     it("should write and read a list that mixes objects, names, and keys", async () => {
       const a = await newStoredChannel(client);
       const b = await newStoredChannel(client);
@@ -245,6 +256,18 @@ describe("Client", () => {
       ]);
     });
 
+    it("should read the latest N samples of one channel object as a MultiSeries", async () => {
+      const data = await newStoredChannel(client);
+      const start = TimeStamp.now();
+      await client.write(start, data, [1, 2, 3], { time: secondsAfter(start, 3) });
+      const series = await client.readLatest(data, 2);
+      expect(series).toBeInstanceOf(MultiSeries);
+      expect(Array.from(series)).toEqual([2, 3]);
+      const frame = await client.readLatest([data], 2);
+      expect(frame).toBeInstanceOf(framer.Frame);
+      expect(Array.from(frame.get(data.key))).toEqual([2, 3]);
+    });
+
     it("should return empty series when no data exists", async () => {
       const data = await newStoredChannel(client);
 
@@ -301,6 +324,15 @@ describe("Client", () => {
       expect(await untimedKeysOf(async () => await client.readLatest(data, 1))).toEqual(
         [data],
       );
+    });
+
+    it("should send the key of a single channel object read as untimed", async () => {
+      const data = await newStoredChannel(client);
+      const now = TimeStamp.now();
+      await client.write(now, { time: [now], [data.key]: [1] });
+      expect(
+        await untimedKeysOf(async () => await client.read(TimeRange.MAX, data)),
+      ).toEqual([data.key]);
     });
 
     it("should send no untimed keys for a read of several channels", async () => {

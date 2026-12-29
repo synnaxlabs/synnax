@@ -127,12 +127,14 @@ type runningCore struct {
 	server *httptest.Server
 	line   *cuttable
 	clock  *gatedClock
-	user   user.Key
+	// user is the user of apiKey, or zero when apiKey is the key of a rack.
+	user user.Key
 	// version is the release that the connectivity check gives.
 	version atomic.Pointer[string]
 	// apiKey is the key that the Core accepts.
 	apiKey string
-	// logins counts the logins, and token is the one that the last login got.
+	// logins counts the logins, and token is the one that the last login got, or "none"
+	// after its logout.
 	logins atomic.Int32
 	token  atomic.Pointer[string]
 	// refusals counts the connections with a token that the Core does not know.
@@ -152,8 +154,13 @@ type runningCore struct {
 	half atomic.Pointer[string]
 }
 
-// openCore opens a Core with the given name. Its routes run until the spec ends.
-func openCore(ctx SpecContext, name string) *runningCore {
+// openCore opens a Core with the given name, whose link service gets cfgs. Its routes
+// run until the spec ends.
+func openCore(
+	ctx SpecContext,
+	name string,
+	cfgs ...link.ServiceConfig,
+) *runningCore {
 	GinkgoHelper()
 	disk := &unreadableKV{DB: memkv.New()}
 	db := DeferClose(gorp.Wrap(disk))
@@ -166,21 +173,25 @@ func openCore(ctx SpecContext, name string) *runningCore {
 		DB: db, Status: stat, User: users,
 	}))
 	clock := &gatedClock{Clock: timetestutil.NewClock(time.Now())}
+	cfg := link.ServiceConfig{
+		DB: db, Status: stat, Access: acc.RBAC, Clock: clock,
+		PlaintextServed: new(true),
+	}
+	for _, c := range cfgs {
+		cfg = cfg.Override(c)
+	}
 	c := &runningCore{
-		services: openServicesFor(ctx, users, acc.Rack, link.ServiceConfig{
-			DB: db, Status: stat, Access: acc.RBAC, Clock: clock,
-			PlaintextServed: new(true),
-		}),
-		clock:  clock,
-		db:     db,
-		disk:   disk,
-		apiKey: "key",
-		status: stat,
-		access: acc.RBAC,
-		user:   uuid.New(),
-		scoped: true,
-		hold:   make(chan struct{}),
-		held:   make(chan struct{}, 1),
+		services: openServicesFor(ctx, users, acc.Rack, cfg),
+		clock:    clock,
+		db:       db,
+		disk:     disk,
+		apiKey:   "key",
+		status:   stat,
+		access:   acc.RBAC,
+		user:     uuid.New(),
+		scoped:   true,
+		hold:     make(chan struct{}),
+		held:     make(chan struct{}, 1),
 	}
 	c.version.Store(new(version.Get()))
 	c.token.Store(new("none"))
@@ -278,6 +289,10 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 		c.refuse(w, auth.ErrInvalidCredentials)
 		return
 	}
+	if err := c.guests.failure(); err != nil {
+		c.refuse(w, err)
+		return
+	}
 	session, opened := map[string]any{}, ""
 	if req.Scope == nil || strings.Contains(req.Scope.Name, ", through ") {
 		session["key"], opened = c.guests.open(req.Scope)
@@ -289,10 +304,11 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 	if c.scoped {
 		session["scope"] = req.Scope
 	}
-	c.respond(w, http.StatusOK, map[string]any{
-		"token": opened, "session": session,
-		"user": user.User{Key: c.user, Name: "Backup of Core B"},
-	})
+	answer := map[string]any{"token": opened, "session": session}
+	if c.user != uuid.Nil() {
+		answer["user"] = user.User{Key: c.user, Name: "Backup of Core B"}
+	}
+	c.respond(w, http.StatusOK, answer)
 }
 
 func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {
@@ -543,13 +559,20 @@ var _ = Describe("Connections", func() {
 			)))
 		})
 
-		It("Should refuse a session that is not narrowed", func(ctx SpecContext) {
-			a.scoped = false
-			key := b.dial(ctx, a, "Core A", false)
-			b.keep()
-			Eventually(b.statusOf).WithArguments(ctx, key).
-				Should(beDown("too many rights"))
-		})
+		DescribeTable("Should refuse a session and leave none open on the other Core",
+			func(ctx SpecContext, change func(), reason string) {
+				change()
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(reason))
+				Expect(a.logins.Load()).To(BeEquivalentTo(1))
+				Expect(a.token.Load()).To(HaveValue(Equal("none")))
+			},
+			Entry("that is not narrowed", func() { a.scoped = false },
+				"the other Core opened a session with too many rights"),
+			Entry("of the key of a rack", func() { a.user = uuid.Nil() },
+				"the API key of the link is not the key of a user"),
+		)
 
 		It("Should refuse a Core of another release", func(ctx SpecContext) {
 			a.version.Store(new("9.41.0"))
@@ -558,9 +581,9 @@ var _ = Describe("Connections", func() {
 			reason := "Core A runs 9.41.0 and this Core runs " + version.Get()
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(reason))
 			Expect(b.get(ctx, key, "/name")).Error().To(SatisfyAll(
-				MatchError(link.ErrRelease),
+				MatchError(link.ErrDown),
 				MatchError(ContainSubstring(reason)),
-				Not(MatchError(link.ErrDown)),
+				Not(MatchError(ContainSubstring("the link is down"))),
 			))
 		})
 
@@ -787,6 +810,30 @@ var _ = Describe("Connections", func() {
 			b.keep()
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
 			Expect(b.get(ctx, key, "/name")).To(Equal("Core A"))
+		})
+
+		Describe("To a Core that serves its API only over TLS", func() {
+			var secure *runningCore
+			BeforeEach(func(ctx SpecContext) {
+				secure = openCore(
+					ctx, "Core C", link.ServiceConfig{PlaintextServed: new(false)},
+				)
+			})
+
+			It("Should not connect over plain TCP", func(ctx SpecContext) {
+				key := b.dial(ctx, secure, "Core C", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(beDown("serves its API only over TLS"))
+			})
+
+			It("Should connect over TLS", func(ctx SpecContext) {
+				s := secure.serveTLS(nil)
+				key := b.create(ctx, "Core C", b.overTLS(ctx, s, s.Certificate()))
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+				Expect(b.get(ctx, key, "/name")).To(Equal("Core C"))
+			})
 		})
 
 		It("Should write one status for tries that fail for one cause",
@@ -1036,18 +1083,21 @@ var _ = Describe("Connections", func() {
 
 var _ = Describe("ErrorProvider", func() {
 	codec := errors.NewCodec(link.ErrorProvider())
-	DescribeTable("Should keep an error and its text over the wire",
-		func(err, kind error) {
-			Expect(codec.Decode(codec.Encode(err, false))).To(SatisfyAll(
-				MatchError(kind), MatchError(err.Error()),
+	DescribeTable("Should keep an error, its type, and its text over the wire",
+		func(sent errors.Payload) {
+			err := codec.Decode(sent)
+			Expect(err).To(SatisfyAll(
+				MatchError(link.ErrDown), MatchError(sent.Data),
 			))
+			Expect(codec.Encode(err, false)).To(Equal(sent))
 		},
-		Entry("down", link.ErrDown, link.ErrDown),
+		Entry("down", codec.Encode(link.ErrDown, false)),
 		Entry("down, with the Core",
-			errors.Wrap(link.ErrDown, "Core A"), link.ErrDown),
-		Entry("release", link.ErrRelease, link.ErrRelease),
-		Entry("release, with the Cores",
-			errors.Wrap(link.ErrRelease, "Core A runs 0.64.0"), link.ErrRelease),
+			codec.Encode(errors.Wrap(link.ErrDown, "Core A"), false)),
+		Entry("down, with a cause in other words",
+			errors.Payload{Type: "sy.link.down", Data: "Core A refused the key"}),
+		Entry("another release",
+			errors.Payload{Type: "sy.link.release", Data: "Core A runs 0.64.0"}),
 	)
 
 	It("Should leave other errors to other providers", func() {

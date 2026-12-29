@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from typing import Any, Literal, overload, override
+from uuid import UUID
 
 from pydantic import PrivateAttr
 
@@ -96,8 +97,8 @@ class Channel(Payload):
         :param description: Free text that says what the channel holds, at most 1,024
             characters.
         :param project: The project that holds the channel, or None when global.
-        :param origin: The channel on another Core that this channel is a copy of. The
-            Core sets it.
+        :param origin: The channel on another Core that this channel is a copy of, or
+            None for a channel made on this Core.
         :returns: The created channel.
         :param _frame_client: The backing client for reading and writing data to and
         from the channel. This is provided by the Synnax py during calls to
@@ -382,6 +383,7 @@ class Client:
         search_term: str = ...,
         include_uses: bool = ...,
         include_path: bool = ...,
+        origin_core: UUID | None = ...,
         project: project_.Lookup | None = ...,
         one: bool = ...,
     ) -> Channel: ...
@@ -410,6 +412,7 @@ class Client:
         search_term: str = ...,
         include_uses: bool = ...,
         include_path: bool = ...,
+        origin_core: UUID | None = ...,
         project: project_.Lookup | None = ...,
         one: bool = ...,
     ) -> Channel: ...
@@ -438,6 +441,7 @@ class Client:
         search_term: str = ...,
         include_uses: bool = ...,
         include_path: bool = ...,
+        origin_core: UUID | None = ...,
         project: project_.Lookup | None = ...,
         one: bool = ...,
     ) -> Channel: ...
@@ -474,6 +478,7 @@ class Client:
         search_term: str = ...,
         include_uses: bool = ...,
         include_path: bool = ...,
+        origin_core: UUID | None = ...,
         project: project_.Lookup | None = ...,
         one: Literal[True],
     ) -> Channel: ...
@@ -513,6 +518,7 @@ class Client:
         after: Cursor | None = ...,
         include_uses: bool = ...,
         include_path: bool = ...,
+        origin_core: UUID | None = ...,
         project: project_.Lookup | None = ...,
         one: Literal[False] = ...,
     ) -> list[Channel]: ...
@@ -531,6 +537,7 @@ class Client:
         after: Cursor | None = None,
         include_uses: bool = False,
         include_path: bool = False,
+        origin_core: UUID | None = None,
         project: project_.Lookup | None = None,
         one: bool = False,
         **fields: Any,
@@ -584,6 +591,8 @@ class Client:
             and that the caller can retrieve. A task config shows as its task.
         :param include_path: Attaches each channel's path. A channel gets None when the
             subject cannot retrieve every folder on its path.
+        :param origin_core: Keeps only the channels that were copied from one Core, by
+            its cluster key.
         :param project: The project to read each path in: its key, its name, or the
             project. A path starts at the top of the project or of the Global tier.
             Without it, a path that several projects hold fails when it names one
@@ -617,6 +626,7 @@ class Client:
             and limit is None
             and order is None
             and after is None
+            and origin_core is None
         ):
             lookup = lookup_request(channel, retriever.project_key())
             lookup.include_uses = include_uses
@@ -657,6 +667,7 @@ class Client:
             after=after,
             include_uses=include_uses,
             include_path=include_path,
+            origin_core=origin_core,
             project=retriever.project_key(),
         )
         if channel is None or positional or by_key:

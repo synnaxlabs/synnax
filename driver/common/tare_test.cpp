@@ -306,6 +306,54 @@ TEST_F(TestTare, testMeasuresFiniteSamples) {
     EXPECT_EQ(floats.at<float>(2, 0), 1);
 }
 
+/// @brief it should subtract the whole offset from an integer, and write the closest
+/// value that the type holds.
+TEST_F(TestTare, testTaresIntegers) {
+    this->open({input(1, x::telem::INT16_T), input(2, x::telem::UINT16_T)});
+    this->tare->tare("tare_cmd", {{"keys", {1, 2}}});
+    this->tare->transform(frame<std::int16_t>(1, {10, 10, 10, 11}));
+    this->tare->transform(frame<std::uint16_t>(2, {10, 10, 10, 11}));
+    ASSERT_EVENTUALLY_EQ(this->answered("tare_cmd"), synnax::status::VARIANT_SUCCESS);
+    const auto ints = frame<std::int16_t>(1, {13, 11, 10, -20, -32768});
+    this->tare->transform(ints);
+    EXPECT_EQ(ints.at<std::int16_t>(1, 0), 3);
+    EXPECT_EQ(ints.at<std::int16_t>(1, 1), 1);
+    EXPECT_EQ(ints.at<std::int16_t>(1, 2), 0);
+    EXPECT_EQ(ints.at<std::int16_t>(1, 3), -30);
+    EXPECT_EQ(ints.at<std::int16_t>(1, 4), -32768);
+    const auto unsigned_ints = frame<std::uint16_t>(2, {13, 4});
+    this->tare->transform(unsigned_ints);
+    EXPECT_EQ(unsigned_ints.at<std::uint16_t>(2, 0), 3);
+    EXPECT_EQ(unsigned_ints.at<std::uint16_t>(2, 1), 0);
+}
+
+/// @brief it should tare only the float channels when a command names none, so that a
+/// digital input that is on does not read as off.
+TEST_F(TestTare, testTaresFloatsByDefault) {
+    this->open({input(1), input(2, x::telem::UINT8_T)});
+    this->tare->tare("tare_cmd", {});
+    x::telem::Frame fr(2);
+    fr.emplace(1, x::telem::Series(std::vector<double>{4}));
+    fr.emplace(2, x::telem::Series(std::vector<std::uint8_t>{1}));
+    this->tare->transform(fr);
+    ASSERT_EVENTUALLY_EQ(this->answered("tare_cmd"), synnax::status::VARIANT_SUCCESS);
+    this->tare->transform(fr);
+    EXPECT_EQ(fr.at<std::uint8_t>(2, 0), 1);
+    ASSERT_EQ(this->store->tares().size(), 1);
+    EXPECT_EQ(this->store->tares()[0].channel, 1);
+}
+
+/// @brief it should refuse a command that names no channel when the task has no float
+/// channel.
+TEST_F(TestTare, testRefusesToTareNothing) {
+    this->open({input(1, x::telem::UINT8_T)});
+    this->tare->tare("tare_cmd", {});
+    const auto status = this->answer("tare_cmd").value();
+    EXPECT_EQ(status.message, "Failed to tare");
+    EXPECT_NE(status.description.find("Name each channel to tare."), std::string::npos);
+    EXPECT_EQ(this->store->requests(), 0);
+}
+
 /// @brief it should tare all channels without the ones that hold no numbers.
 TEST_F(TestTare, testSkipsChannelsWithoutNumbers) {
     this->open({

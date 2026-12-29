@@ -131,6 +131,7 @@ const Scaling = ({ path }: Pick<Task.Views.DetailsProps<ReadChannel>, "path">) =
       }
       scales={Scale.keysOf(channels)}
       tareable
+      skipped={ch.disabled}
     />
   );
 };

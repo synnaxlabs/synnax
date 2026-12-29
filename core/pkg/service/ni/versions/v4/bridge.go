@@ -14,7 +14,7 @@ import (
 
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	"github.com/synnaxlabs/x/curve"
+	curve "github.com/synnaxlabs/x/curve/versions/v0"
 )
 
 // calibration is the sensor calibration of a v3 force, pressure, or torque bridge.

@@ -26,6 +26,7 @@ export interface LegendRange {
   name: string;
   /** Shows under the name. */
   detail?: string;
+  /** The color of each line of the range. With none, each line shows its own color. */
   color?: color.Crude;
   /** The time that the range draws at zero. A range with none does not draw. */
   zero?: TimeStamp;
@@ -99,10 +100,11 @@ const groupRanges = (
     note: zero == null ? ABSOLUTE_ONLY : undefined,
     data: lines
       .filter((l) => l.legendGroup === key)
-      .map(({ key, label, visible, axis }) => ({
+      .map(({ key, label, visible, axis, color: lineColor }) => ({
         key,
         label,
         visible,
+        color: color == null ? lineColor : undefined,
         start:
           !axisNamed || axis == null ? undefined : (
             <Text.Text level="small" color={9} weight={500}>
@@ -135,11 +137,9 @@ export const Legend = ({
     return (
       <Base.Grouped
         data={groupRanges(ranges, lines, hiddenRanges)}
-        onVisibleChange={onLineVisibleChange}
-        onLabelChange={onLineLabelChange}
+        {...handlers}
         onGroupVisibleChange={onRangeVisibleChange}
         onGroupColorChange={onRangeColorChange}
-        onHoverChange={onHoverChange}
         nested
         {...rest}
       />

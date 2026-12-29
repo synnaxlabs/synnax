@@ -28,7 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -157,7 +157,7 @@ func (c *Core) CreateChannels(ctx context.Context, n int) channel.Keys {
 	channels := make([]channel.Channel, n)
 	for i := range channels {
 		channels[i] = channel.Channel{
-			Name: UniqueChannelName(), DataType: telem.Int64T,
+			Name: channeltestutil.UniqueChannelName(), DataType: telem.Int64T,
 		}
 	}
 	Expect(c.DB.WithTx(ctx, func(tx gorp.Tx) error {

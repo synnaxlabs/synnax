@@ -77,7 +77,7 @@ type ServiceConfig struct {
 	// [OPTIONAL]
 	Signals *signals.Provider
 	// PlaintextServed is true when this Core serves its own API over plain TCP. When it
-	// is false, a link over plain TCP cannot serve that API.
+	// is false, no link over plain TCP can call that API.
 	//
 	// [OPTIONAL] - Defaults to false.
 	PlaintextServed *bool

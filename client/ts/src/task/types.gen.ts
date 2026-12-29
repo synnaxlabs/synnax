@@ -138,6 +138,7 @@ export type Where = {
   internal?: filter.Bool;
   arcs?: string[];
   icds?: string[];
+  devices?: resource.ID[];
   projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
@@ -158,6 +159,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     arcs: zod.nullToUndefined(z.uuid().array()),
     /** icds matches the tasks that use any of the ICDs with the given keys. */
     icds: zod.nullToUndefined(z.uuid().array()),
+    /** devices matches the tasks that use any of the given devices. */
+    devices: zod.nullToUndefined(resource.idZ.array()),
     /** projects matches the tasks in any of the given projects. */
     projects: zod.nullToUndefined(project.keyZ.array()),
   },

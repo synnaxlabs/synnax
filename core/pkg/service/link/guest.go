@@ -311,15 +311,15 @@ func (s *Service) openSessionOn(
 	switch {
 	case err == nil:
 		return session, nil
-	case errors.Is(err, ErrDown), errors.Is(err, ErrRelease):
+	case errors.Is(err, ErrDown):
 		return openedSession{}, err
 	case errors.Is(err, auth.ErrAuth):
-		return openedSession{}, errors.Wrapf(
-			ErrDown, "%s refused the key of this Core", p.link.Load().Name,
-		)
+		return openedSession{}, unsentError(p.link.Load().Name +
+			" refused the key of this Core, so the call was not sent")
 	default:
-		return openedSession{}, errors.Wrapf(
-			ErrDown, "failed to log in to %s: %s", p.link.Load().Name, err.Error(),
+		return openedSession{}, unsentError(
+			"the call was not sent, because the login to " + p.link.Load().Name +
+				" failed: " + err.Error(),
 		)
 	}
 }
@@ -335,12 +335,11 @@ func (s *Service) checkGuest(ctx context.Context, p *peer, g *guest) error {
 		ctx, renewPath, g.session.token, struct{}{},
 	)
 	if err == nil || isRefusedToken(err) || ctx.Err() != nil ||
-		errors.IsAny(err, ErrDown, ErrRelease) {
+		errors.Is(err, ErrDown) {
 		return err
 	}
-	return errors.Wrapf(
-		ErrDown, "failed to reach %s: %s", p.link.Load().Name, err.Error(),
-	)
+	return unsentError("the call was not sent, because " + p.link.Load().Name +
+		" did not confirm the session: " + err.Error())
 }
 
 // logOut ends session on the other Core of p. A session that it cannot end stops
@@ -353,12 +352,7 @@ func (s *Service) logOut(p *peer, session openedSession) {
 	defer cancel()
 	client, err := s.client(p)
 	if err == nil {
-		_, err = client.Send[logoutRequest, struct{}](
-			ctx,
-			logoutPath,
-			session.token,
-			logoutRequest{Keys: []auth.SessionKey{session.key}},
-		)
+		err = logOut(ctx, client, session)
 	}
 	if err != nil && !isRefusedToken(err) {
 		s.cfg.L.Info("failed to end a session on another Core", zap.Error(err))

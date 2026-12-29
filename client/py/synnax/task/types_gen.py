@@ -20,6 +20,7 @@ from synnax import (
     channel as channel_,
     project as project_,
     rack as rack_,
+    resource,
     status as status_,
 )
 from synnax.resource import ID
@@ -114,6 +115,7 @@ class Where(BaseModel):
         internal: Selects by internal.
         arcs: Matches the tasks that run any of the Arcs with the given keys.
         icds: Matches the tasks that use any of the ICDs with the given keys.
+        devices: Matches the tasks that use any of the given devices.
         projects: Matches the tasks in any of the given projects.
     """
 
@@ -130,9 +132,10 @@ class Where(BaseModel):
     internal: filter.Bool | None = None
     arcs: list[UUID] | None = None
     icds: list[UUID] | None = None
+    devices: list[resource.ID] | None = None
     projects: list[project_.Key] | None = None
 
-    @field_validator("arcs", "icds", "projects", mode="before")
+    @field_validator("arcs", "icds", "devices", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -154,6 +157,7 @@ WhereInput = TypedDict(
         "internal": filter.BoolInput,
         "arcs": UUID | list[UUID],
         "icds": UUID | list[UUID],
+        "devices": resource.ID | list[resource.ID],
         "projects": project_.Key | list[project_.Key],
     },
     total=False,
@@ -270,8 +274,8 @@ class Payload(BaseModel):
             ignored on writes from clients. Compare against a status's config_hash to
             detect drift.
         tares: Are the tares of the channels that the task writes, at most one for each.
-            The Core changes them only through the tare commands of the task, and
-            ignores them on every other write.
+            Only the tare commands of the task change them: a create stores none, and
+            the Core refuses an action that sets them.
         internal: Is true if this is an internal system task.
         status: Is the current execution status of the task.
         project: Is the project that holds the task. Absent when the task is global.

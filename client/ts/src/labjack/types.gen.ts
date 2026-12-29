@@ -30,7 +30,7 @@ const baseReadChannelZSchema = z.object({
   name: z.string().default(""),
   /** disabled is true when the channel is excluded from acquisition. */
   disabled: z.boolean().default(false),
-  /** channel is the Synnax channel that raw samples are written to. */
+  /** channel is the Synnax channel that samples are written to. */
   channel: channel.keyZ.default(0),
   /** port is the physical port the channel reads from (e.g. 'AIN0', 'DIO4'). */
   port: z.string().default(""),

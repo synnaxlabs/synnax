@@ -235,10 +235,10 @@ export const bindReadChannel = (
 };
 
 /**
- * @returns the end that the name of the read channel takes: `_calibrated` or `_raw`
- * when it is scaled and a scaled channel of its entry has the other calibration, its
- * data type when it is unscaled and the first channel of its entry holds another type,
- * else nothing.
+ * @returns the end that the name of the read channel takes: `_calibrated` or
+ * `_uncalibrated` when it is scaled and a scaled channel of its entry has the other
+ * calibration, its data type when it is unscaled and the first channel of its entry
+ * holds another type, else nothing.
  */
 export const readNameSuffix = (
   slave: Slave,
@@ -252,7 +252,7 @@ export const readNameSuffix = (
     const calibrated = (b: ethercat.slave.ReadBinding) =>
       CALIBRATED_SAMPLES.includes(b.samples);
     if (!bound.some((b) => scaled(b) && calibrated(b) !== ch.calibrated)) return "";
-    return ch.calibrated ? "_calibrated" : "_raw";
+    return ch.calibrated ? "_calibrated" : "_uncalibrated";
   }
   const first = bound.find((b) => !scaled(b));
   const dataType = readDataType(ch);

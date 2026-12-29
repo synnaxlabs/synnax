@@ -10,6 +10,7 @@
 import "schemas/synnax/channel"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
 import "schemas/x/patch"
@@ -137,8 +138,8 @@ Task struct<
     tares       Tare[] = [] {
         @doc value """
             are the tares of the channels that the task writes, at most one for each.
-            The Core changes them only through the tare commands of the task, and
-            ignores them on every other write.
+            Only the tare commands of the task change them: a create stores none, and
+            the Core refuses an action that sets them.
         """
     }
     internal    bool = false {
@@ -211,6 +212,10 @@ Where filter Task {
     icds     uuid[]        {
         @cpp omit
         @doc value "matches the tasks that use any of the ICDs with the given keys."
+    }
+    devices  resource.ID[] {
+        @cpp omit
+        @doc value "matches the tasks that use any of the given devices."
     }
     projects project.Key[] {
         @cpp omit

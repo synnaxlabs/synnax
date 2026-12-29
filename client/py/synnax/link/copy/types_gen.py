@@ -88,6 +88,7 @@ class Details(BaseModel):
 
     Attributes:
         task: Is the key of the task that copies to the other Core.
+        link: Is the key of the link by which the task reached that Core.
         start: Is the time from which on every sample to copy is sent or in the fills.
         positions: Holds how far each channel is copied. A channel that the task no
             longer copies stays until it is deleted.
@@ -99,6 +100,7 @@ class Details(BaseModel):
     """
 
     task: task_.Key
+    link: types_gen.Key
     start: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     positions: list[Position] = Field(default_factory=list)
     fills: list[late.Fill] = Field(default_factory=list)

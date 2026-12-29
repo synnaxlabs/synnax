@@ -11,15 +11,16 @@ package copy
 
 import (
 	"context"
+	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // madeHere returns true for a channel that was made on the Core with cluster key core,
@@ -55,8 +56,8 @@ func itemID(item *Item) resource.ID {
 	}
 }
 
-// goneItems names each item of sources that this Core no longer has. stored holds the
-// key of each channel of the Core.
+// goneItems returns the kind of each item of sources that this Core no longer has, such
+// as "folder". stored holds the key of each channel of the Core.
 func (c FactoryConfig) goneItems(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -69,23 +70,23 @@ func (c FactoryConfig) goneItems(
 			continue
 		}
 		var (
-			name string
+			kind string
 			held bool
 			err  error
 		)
 		switch i := s.Item.Variant.(type) {
 		case ProjectItem:
-			name = "project `" + i.Project.String() + "`"
+			kind = "project"
 			held, err = c.Project.NewRetrieve().
 				Where(project.MatchKeys(i.Project)).
 				Exists(ctx, snap)
 		case GroupItem:
-			name = "folder `" + i.Group.String() + "`"
+			kind = "folder"
 			held, err = c.Group.NewRetrieve().
 				Where(group.MatchKeys(i.Group)).
 				Exists(ctx, snap)
 		case ChannelItem:
-			name = "channel `" + i.Channel.String() + "`"
+			kind = "channel"
 			held = stored.Contains(i.Channel)
 		default:
 			continue
@@ -94,10 +95,23 @@ func (c FactoryConfig) goneItems(
 			return nil, err
 		}
 		if !held {
-			gone = append(gone, name)
+			gone = append(gone, kind)
 		}
 	}
 	return gone, nil
+}
+
+// countGone returns how many items of each kind gone holds, such as "1 project and 2
+// folders".
+func countGone(gone []string) string {
+	kinds := lo.CountValues(gone)
+	counts := lo.FilterMap(
+		[]string{"project", "folder", "channel"},
+		func(kind string, _ int) (string, bool) {
+			return count(kinds[kind], kind), kinds[kind] > 0
+		},
+	)
+	return strings.Join(counts, " and ")
 }
 
 // resolve returns the channels of the Core with cluster key core that sources copy. The
@@ -123,8 +137,10 @@ func resolve(
 	if err != nil {
 		return nil, nil, err
 	}
-	v := validate.New()
-	var resolved []copied
+	var (
+		resolved []copied
+		refused  []string
+	)
 	for i, ch := range stored {
 		source, ok := channel.Nearest(byItem, ch, paths[i])
 		if !ok || source.Excluded {
@@ -133,18 +149,14 @@ func resolve(
 		_, named := byItem[ch.ResourceID()]
 		switch {
 		case named:
-			v.Ternaryf(
-				"sources",
-				ch.Virtual,
-				"%s is virtual, so it has no stored samples",
-				ch.Name,
-			)
-			v.Ternaryf(
-				"sources",
-				!madeHere(ch, core),
-				"%s is a copy of a channel of another Core. Copy it from that Core",
-				ch.Name,
-			)
+			if ch.Virtual {
+				refused = append(refused, ch.Name+
+					" is virtual, so it has no stored samples.")
+			}
+			if !madeHere(ch, core) {
+				refused = append(refused, ch.Name+
+					" is a copy of a channel of another Core. Copy it from that Core.")
+			}
 		case ch.Virtual || svc.IsBuiltin(ch.Key()) || !madeHere(ch, core):
 			continue
 		}
@@ -152,8 +164,9 @@ func resolve(
 			resolved, copied{Channel: ch, path: paths[i], every: source.Every},
 		)
 	}
-	if err := v.Error(); err != nil {
-		return nil, nil, err
+	if len(refused) > 0 {
+		return nil, nil, refuse(strings.Join(refused, " ") +
+			" Take what cannot be copied out of the task.")
 	}
 	return resolved, set.New(channel.KeysFromChannels(stored)...), nil
 }

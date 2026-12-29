@@ -15,14 +15,12 @@ import (
 	"io"
 	"path"
 
-	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/kv"
-	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -320,17 +318,9 @@ func (d stoppedData) mismatch() (mismatch, error) {
 // storeIdentity makes the metadata store of d record id as the identity of the
 // database of the telemetry files.
 func (d stoppedData) storeIdentity(ctx context.Context, id uint64) error {
-	logger := pebblekv.NewLogger(d.cfg.Child("kv"))
-	db, err := pebble.Open(d.kvDir(), &pebble.Options{
-		FS:               d.kvFS,
-		Logger:           logger,
-		ErrorIfNotExists: true,
+	return changeStore(d.kvFS, d.kvDir(), d.cfg.Child("kv"), func(store kv.DB) error {
+		return writeIdentity(ctx, store, id)
 	})
-	if err != nil {
-		return errors.Wrapf(err, "failed to open the metadata store in %s", d.kvDir())
-	}
-	store := pebblekv.Wrap(db, pebblekv.Config{Logger: logger})
-	return errors.Join(writeIdentity(ctx, store, id), store.Close())
 }
 
 // backups returns the backups of d, with a check that a Restore on d finished.

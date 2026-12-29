@@ -88,14 +88,19 @@ var _ = Describe("Channel", func() {
 		Expect(stored.ToPayload()).ToNot(HaveKey("origin"))
 	})
 
-	DescribeTable("Should refuse an origin that does not name a channel of a Core",
+	DescribeTable(
+		"Should refuse an origin that does not name a channel of a Core",
 		func(origin v4.Origin, message string) {
 			ch := stored
 			ch.Origin = &origin
 			Expect(ch.Validate()).To(MatchError(ContainSubstring(message)))
 		},
-		Entry("no Core", v4.Origin{Channel: 7}, "origin.core: required"),
-		Entry("no channel", v4.Origin{Core: uuid.New()}, "origin.channel: required"),
+		Entry("no Core", v4.Origin{Channel: 7}, "origin.core: must be non-zero"),
+		Entry(
+			"no channel",
+			v4.Origin{Core: uuid.New()},
+			"origin.channel: must be non-zero",
+		),
 	)
 
 	It("Should give signals no index and no local key", func() {

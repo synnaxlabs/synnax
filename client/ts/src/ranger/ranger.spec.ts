@@ -12,12 +12,13 @@ import {
   DataType,
   id,
   math,
+  MultiSeries,
   TimeRange,
   TimeSpan,
   TimeStamp,
   uuid,
 } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { NotCachedError, NotFoundError, type Synnax, ValidationError } from "@/index";
 import { query } from "@/query";
@@ -392,6 +393,19 @@ describe("range", () => {
       const time = [start, start.add(TimeSpan.seconds(1))];
       await r.write(data, new Float32Array([1, 2]), { time });
       const series = await r.read(data.key);
+      expect(Array.from(series)).toEqual([1, 2]);
+    });
+    it("should read one channel object as a MultiSeries", async () => {
+      const data = await newStoredChannel(client, DataType.FLOAT32);
+      const start = TimeStamp.now();
+      const r = await client.ranges.create({
+        name: "read-one-object",
+        timeRange: start.spanRange(TimeSpan.seconds(10)),
+      });
+      const time = [start, start.add(TimeSpan.seconds(1))];
+      await r.write(data, new Float32Array([1, 2]), { time });
+      const series = await r.read(data);
+      expect(series).toBeInstanceOf(MultiSeries);
       expect(Array.from(series)).toEqual([1, 2]);
     });
     it("should write a list of the time and channel objects", async () => {
@@ -827,6 +841,22 @@ describe("range", () => {
         name: `optimistic-${id.create()}`,
         timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
       });
+
+    it("should add only the copies from a Core to a list of its copies", async () => {
+      const originCore = uuid.create();
+      const list = client.ranges.watch({ originCore });
+      onTestFinished(list.onChange(() => {}));
+      expect((await list.retrieve()).records).toEqual([]);
+      await createRange();
+      const copy = await client.ranges.create({
+        name: `copy-${id.create()}`,
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        origin: originCore,
+      });
+      await expect
+        .poll(() => list.getCached()?.records.map((r) => r.key))
+        .toEqual([copy.key]);
+    });
 
     describe("delete", () => {
       it("should drop the range from the cache before the write commits", async () => {

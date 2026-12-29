@@ -116,7 +116,7 @@ func (s *Service) checkSources(
 		if items.Contains(id) {
 			v.Exec(func() error {
 				return validate.PathedError(errors.Wrap(
-					validate.ErrValidation, "must not be in the sources twice",
+					validate.ErrValidation, "must not be in the list twice",
 				), path...)
 			})
 		}

@@ -895,6 +895,50 @@ var _ = Describe("Writer", func() {
 				To(Equal([]state.Pointer{pointer(number, 0, 100, 110, 0, 8, 2)}))
 		})
 
+		It("Should log a refused Seal at no switch before the take back of its "+
+			"samples, and at its durable length at the next one", func() {
+			Expect(w.Commit(nil, first())).Error().To(Succeed())
+			durable(create(clk, 5, 5), create(data, 6, 5), first())
+			c := commit(1, number, 2, 120, 120, slot(clk, 24), slot(data, 12))
+			Expect(w.Commit(nil, c)).Error().To(Succeed())
+			seal := MustSucceed(w.Seal(6))
+			Expect(seal.Length).To(Equal(uint32(12)))
+			Expect(s.Refused([]log.Record{c, &seal}, errors.New("log file is full"))).
+				To(Succeed())
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(a.seals()).To(BeEmpty())
+			seals, taken := MustSucceed2(w.TakeBack())
+			Expect(seals).To(Equal([]log.Seal{{Segment: clk, Length: 16, TailCRC: 48}}))
+			Expect(taken).To(Equal(takenOf(111, 121, 5, 6)))
+			Expect(s.Switch(5)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(2))
+			Expect(a.seals()).To(
+				Equal([]log.Seal{{Segment: data, Length: 8, TailCRC: 24}}),
+			)
+			durable(&seals[0], &a.seals()[0])
+			Expect(s.Err()).To(Succeed())
+		})
+
+		It("Should log no Seal of a segment whose Create the log refused, at a switch "+
+			"before the take back", func() {
+			Expect(w.Commit(nil, first())).Error().To(Succeed())
+			durable(create(clk, 5, 5))
+			seal := MustSucceed(w.Seal(6))
+			Expect(s.Refused(
+				[]log.Record{create(data, 6, 5), first(), &seal},
+				errors.New("log file is full"),
+			)).To(Succeed())
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(a.seals()).To(BeEmpty())
+			seals, taken := MustSucceed2(w.TakeBack())
+			Expect(seals).To(Equal([]log.Seal{{Segment: clk}}))
+			Expect(taken).To(Equal(takenOf(100, 111, 5, 6)))
+			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(data, 6, 0)))
+			Expect(s.Err()).To(Succeed())
+		})
+
 		DescribeTable("Should keep the visible samples that no record covers when a "+
 			"durable Tombstone cuts the durable part of their pointer, as replay does",
 			func(tombstone func() *log.Tombstone, want func() []state.Pointer) {

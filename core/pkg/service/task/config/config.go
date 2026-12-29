@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -90,10 +91,7 @@ type Store interface {
 	// under key, read through snap, or nil when the store sets none. It returns an
 	// error wrapping query.ErrNotFound when no record exists.
 	Check(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) error
-	// Detach runs ServiceConfig.DetachReferences on the record stored under key, read
-	// through tx, and stores the result when it changed. It reports whether it did. It
-	// returns an error wrapping query.ErrNotFound when no record exists.
-	Detach(ctx context.Context, tx gorp.Tx, key uuid.UUID) (bool, error)
+	rewriter
 	// Delete removes the records stored under keys. Delete is idempotent.
 	Delete(ctx context.Context, tx gorp.Tx, keys ...uuid.UUID) error
 	// Decode converts a config blob at the given version, decoded with opts, to the
@@ -116,6 +114,19 @@ type Store interface {
 	Version() imex.Version
 	// SetHooks sets the hooks of the store. Call it before the store serves writes.
 	SetHooks(hooks Hooks)
+}
+
+// rewriter changes the record of a task in place. Each method reports whether it did,
+// and returns an error wrapping query.ErrNotFound when no record exists.
+type rewriter interface {
+	// Detach runs ServiceConfig.DetachReferences on the record stored under key, read
+	// through tx, and stores the result when it changed.
+	Detach(ctx context.Context, tx gorp.Tx, key uuid.UUID) (bool, error)
+	// DisableAutoStart makes the task whose record is stored under key wait for a
+	// person to start it. It does not validate the record, so a record that a newer
+	// rule refuses changes too. It returns false for a type that has no setting for
+	// the start.
+	DisableAutoStart(ctx context.Context, tx gorp.Tx, key uuid.UUID) (bool, error)
 }
 
 // Hooks holds the functions that a Store runs in the transactions that affect its
@@ -720,6 +731,37 @@ func (s *Service[T, E]) Detach(
 	return true, s.create(ctx, tx, e)
 }
 
+// autoStartField is the name of the field AutoStart of task.StartConfig, which each
+// config that has a setting for the start extends.
+const autoStartField = "auto_start"
+
+// DisableAutoStart implements Store.
+func (s *Service[T, E]) DisableAutoStart(
+	ctx context.Context,
+	tx gorp.Tx,
+	key uuid.UUID,
+) (bool, error) {
+	e, err := s.retrieve(ctx, tx, key)
+	if err != nil {
+		return false, err
+	}
+	data, err := encode(e)
+	if err != nil {
+		return false, err
+	}
+	if on, ok := data[autoStartField].(bool); !ok || !on {
+		return false, nil
+	}
+	c, err := patch.Begin(patch.Set{Path: []string{autoStartField}, Value: false})
+	if err != nil {
+		return false, err
+	}
+	if err = s.cfg.PatchEntry(e, c); err != nil {
+		return false, err
+	}
+	return true, s.create(ctx, tx, e)
+}
+
 func encode[E any](e E) (msgpack.EncodedJSON, error) {
 	b, err := json.Marshal(e)
 	if err != nil {
@@ -1010,6 +1052,42 @@ func (r Registry) Points(
 		return nil, err
 	}
 	return lo.GroupBy(points, func(p Point) channel.Key { return p.Channel }), nil
+}
+
+// DeviceChannels returns the keys of the channels that tasks read or write on any of
+// devices, as snap sees the configs that db holds, once each. It counts the points that
+// a task skips.
+func (r Registry) DeviceChannels(
+	ctx context.Context,
+	db *gorp.DB,
+	snap gorp.Snapshot,
+	devices []resource.ID,
+) (channel.Keys, error) {
+	keys := make(set.Set[channel.Key])
+	for _, device := range devices {
+		holders, err := db.Uses(
+			ctx,
+			snap,
+			gorp.Target{Table: string(device.Type), Key: device.Key},
+		)
+		if err != nil {
+			return nil, err
+		}
+		for _, holder := range holders {
+			points, err := r.Points(ctx, snap, holder)
+			if err != nil {
+				return nil, err
+			}
+			for key, at := range points {
+				if key != 0 && slices.ContainsFunc(at, func(p Point) bool {
+					return p.Device == device
+				}) {
+					keys.Add(key)
+				}
+			}
+		}
+	}
+	return keys.Slice(), nil
 }
 
 // Types returns the task types the registry routes, in no particular order.

@@ -45,11 +45,12 @@ var _ = Describe("Writer", func() {
 		})
 		It("Should store the Core that a range was copied from", func(ctx SpecContext) {
 			core := uuid.New()
-			copied := ranger.Range{Name: "Copied", Origin: &core}
+			tr := telem.SecondTS.Range(2 * telem.SecondTS)
+			copied := ranger.Range{Name: "Copied", TimeRange: tr, Origin: &core}
 			Expect(w.CreateMany(ctx, &[]ranger.Range{
 				copied,
-				{Name: "From another Core", Origin: new(uuid.New())},
-				{Name: "Made here"},
+				{Name: "From another Core", TimeRange: tr, Origin: new(uuid.New())},
+				{Name: "Made here", TimeRange: tr},
 			})).To(Succeed())
 			var got []ranger.Range
 			Expect(svc.NewRetrieve().

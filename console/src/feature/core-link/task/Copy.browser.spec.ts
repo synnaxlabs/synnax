@@ -154,6 +154,7 @@ describe("Copy form", () => {
           description: "The other Core has a copy of 3 channels.",
           details: {
             task: taskKey,
+            link: target.key,
             start: TimeStamp.ZERO,
             positions: [
               { sent: TimeStamp.ZERO, channels: [1] },

@@ -346,10 +346,8 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   return [config, target.rack];
 };
 
-const useRedeployTooltip = (): string =>
-  Task.redeployTooltip(
-    Scale.useRedeployParts(Scale.keysOf(Form.useFieldValue(path.config.channels))),
-  );
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(Form.useFieldValue(path.config.channels)));
 
 export const Read = Task.wrapForm({
   type: "opc_read",

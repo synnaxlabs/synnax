@@ -45,12 +45,12 @@ import {
   Pinned,
 } from "@/feature/channel/explorer/Heading";
 import { Line } from "@/feature/channel/explorer/Line";
-import { Provider } from "@/feature/channel/explorer/Values";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import type { Panel } from "@/platform/panel";
 import { View } from "@/platform/view";
+import { Session } from "@/session";
 
 const B = "channel-explorer";
 
@@ -217,6 +217,7 @@ interface LinesProps {
 
 const Lines = ({ grouping, onOpenChange, onOpenAll }: LinesProps): ReactElement => {
   const { data } = List.useData<EntryKey>();
+  const visible = Session.Panel.useSelectIsTabVisible();
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     ref.current?.scrollTo({ top: 0 });
@@ -229,7 +230,7 @@ const Lines = ({ grouping, onOpenChange, onOpenAll }: LinesProps): ReactElement 
     onOpenChange(key, open);
   };
   return (
-    <Provider>
+    <Channel.Values visible={visible}>
       <View.SelectAllKeys />
       <View.Items<EntryKey>
         ref={ref}
@@ -259,7 +260,7 @@ const Lines = ({ grouping, onOpenChange, onOpenAll }: LinesProps): ReactElement 
           )
         }
       </View.Items>
-    </Provider>
+    </Channel.Values>
   );
 };
 

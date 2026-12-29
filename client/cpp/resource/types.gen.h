@@ -65,6 +65,6 @@ constexpr const char *TYPE_LOGIX_CONTROLLER = "logix_controller";
 constexpr const char *TYPE_COMMIT = "commit";
 constexpr const char *TYPE_SCALE = "scale";
 constexpr const char *TYPE_GIT_REMOTE = "git_remote";
-constexpr const char *TYPE_CLEANUP_RULE = "cleanup_rule";
+constexpr const char *TYPE_RETENTION_RULE = "retention_rule";
 constexpr const char *TYPE_CORE_LINK = "core_link";
 }

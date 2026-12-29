@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -174,6 +175,41 @@ var _ = Describe("Writer", func() {
 		Entry("for live samples", framer.WriterModePersistStream),
 		Entry("for a late span", framer.WriterModePersistOnly),
 	)
+
+	It("Should end more domains in one write than answers can wait", func(
+		ctx SpecContext,
+	) {
+		const clocks, domains = 20, 1000
+		copies = other.CreateChannels(ctx, clocks)
+		cfg.Copies, cfg.Groups = make(map[channel.Key]writer.Copy), nil
+		from := make(map[channel.Key]telem.TimeStamp)
+		for i := range clocks {
+			key := channel.Key(i + 1)
+			cfg.Copies[key] = copyTo(copies[i], 1)
+			cfg.Groups = append(cfg.Groups, channel.Keys{key})
+			from[key] = 0
+		}
+		var (
+			fr     framer.Frame
+			values []int64
+		)
+		for d := range uint32(domains) {
+			second := telem.TimeStamp(d + 1)
+			values = append(values, int64(second))
+			for i := range uint32(clocks) {
+				one := frame(clock+i, d, 0, channel.Keys{channel.Key(i + 1)}, second)
+				for j, key := range one.RawKeys() {
+					fr = fr.Append(key, one.RawSeriesAt(j))
+				}
+			}
+		}
+		w := MustSucceed(writer.Open(ctx, cfg, from))
+		Expect(w.Write(ctx, fr)).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+		for _, key := range copies {
+			Expect(other.Stored(ctx, key)).To(Equal(values))
+		}
+	}, SpecTimeout(time.Minute))
 
 	It("Should give the span of samples that never came, and leave it free there",
 		func(ctx SpecContext) {

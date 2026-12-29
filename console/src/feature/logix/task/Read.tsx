@@ -46,7 +46,9 @@ const Form = createForm({
 });
 
 const useRedeployTooltip = () =>
-  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(CHANNELS)));
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(CHANNELS)), {
+    deploysDevice: true,
+  });
 
 export const Read = Task.wrapForm({
   Properties,

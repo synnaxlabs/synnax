@@ -709,6 +709,53 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("DisableAutoStart", func() {
+		disable := func(ctx context.Context, key uuid.UUID) (disabled bool, err error) {
+			err = db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				disabled, err = svc.DisableAutoStart(ctx, tx, key)
+				return err
+			})
+			return disabled, err
+		}
+
+		It("Should turn off the auto start once, and keep the rest", func(
+			ctx SpecContext,
+		) {
+			arcKey := uuid.New().String()
+			key := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+				"arc_key":    arcKey,
+				"auto_start": true,
+			}))
+			Expect(disable(ctx, key)).To(BeTrue())
+			Expect(svc.Read(ctx, db, key)).To(SatisfyAll(
+				HaveKeyWithValue("auto_start", false),
+				HaveKeyWithValue("arc_key", arcKey),
+			))
+			Expect(disable(ctx, key)).To(BeFalse())
+		})
+
+		It("Should turn off the auto start of a record that the rules refuse", func(
+			ctx SpecContext,
+		) {
+			c := arctask.Config{ArcKey: uuid.New(), Performance: "retired"}
+			key := uuid.New()
+			c.SetKey(key)
+			c.AutoStart = true
+			Expect(c.Validate()).To(MatchError(validate.ErrValidation))
+			Expect(gorp.WrapWriter[uuid.UUID, *arctask.Config](db).Set(ctx, &c)).
+				To(Succeed())
+			Expect(disable(ctx, key)).To(BeTrue())
+			Expect(svc.Read(ctx, db, key)).To(SatisfyAll(
+				HaveKeyWithValue("auto_start", false),
+				HaveKeyWithValue("performance", "retired"),
+			))
+		})
+
+		It("Should return not found for a missing record", func(ctx SpecContext) {
+			Expect(disable(ctx, uuid.New())).Error().To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove a stored record idempotently", func(ctx SpecContext) {
 			key := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
@@ -1472,6 +1519,98 @@ var _ = Describe("With a detach reference", func() {
 			})).Error().To(MatchError(errMove))
 			Expect(migrated).To(BeTrue())
 		})
+	})
+
+	Describe("Registry.DeviceChannels", func() {
+		var (
+			svc   *config.Service[arctask.Config, *arctask.Config]
+			tasks *tasktestutil.Tasks
+			reg   config.Registry
+			// points holds the points of each config by the target that it names.
+			points      map[uuid.UUID][]config.Point
+			left, right resource.ID
+		)
+		// at returns a point for ch on device.
+		at := func(device resource.ID, ch channel.Key) config.Point {
+			return config.Point{Device: device, Channel: ch}
+		}
+		createDevice := func(ctx SpecContext) resource.ID {
+			GinkgoHelper()
+			return resource.ID{
+				Type: targetTable,
+				Key:  createTarget(ctx).Key.String(),
+			}
+		}
+		// create stores a config that names device and has the points ps.
+		create := func(ctx SpecContext, device resource.ID, ps ...config.Point) {
+			GinkgoHelper()
+			key := uuid.MustParse(device.Key)
+			points[key] = append(points[key], ps...)
+			MustSucceed(tasks.Create(
+				ctx,
+				svc,
+				msgpack.EncodedJSON{"arc_key": device.Key},
+			))
+		}
+		BeforeEach(func(ctx SpecContext) {
+			points = make(map[uuid.UUID][]config.Point)
+			svc = openService(
+				ctx,
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
+					Points: func(c *arctask.Config) []config.Point { return points[c.ArcKey] },
+				},
+			)
+			tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+				DB:     ldb,
+				Stores: []config.Store{svc},
+			}))
+			reg = MustSucceed(config.NewRegistry(svc))
+			left, right = createDevice(ctx), createDevice(ctx)
+		})
+
+		It("Should return the channels of the points on the devices, once each", func(
+			ctx SpecContext,
+		) {
+			create(ctx, left, at(left, 1), at(left, 2), at(left, 1), at(right, 3))
+			create(ctx, right, at(right, 1), at(right, 4))
+			Expect(reg.DeviceChannels(ctx, ldb, ldb, []resource.ID{left})).
+				To(ConsistOf(channel.Key(1), channel.Key(2)))
+			Expect(reg.DeviceChannels(ctx, ldb, ldb, []resource.ID{left, right})).
+				To(ConsistOf(channel.Key(1), channel.Key(2), channel.Key(4)))
+		})
+
+		It("Should count a skipped point and leave out a point with no channel", func(
+			ctx SpecContext,
+		) {
+			create(
+				ctx,
+				left,
+				config.Point{Device: left, Channel: 1, Disabled: true},
+				at(left, 0),
+			)
+			Expect(reg.DeviceChannels(ctx, ldb, ldb, []resource.ID{left})).
+				To(ConsistOf(channel.Key(1)))
+		})
+
+		It("Should read the configs that the snapshot holds", func(ctx SpecContext) {
+			create(ctx, left, at(left, 1))
+			tx := DeferClose(ldb.OpenTx())
+			Expect(targets.NewDelete().
+				Where(gorp.MatchKeys[uuid.UUID, *target](uuid.MustParse(left.Key))).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(reg.DeviceChannels(ctx, ldb, tx, []resource.ID{left})).To(BeEmpty())
+			Expect(reg.DeviceChannels(ctx, ldb, ldb, []resource.ID{left})).
+				To(ConsistOf(channel.Key(1)))
+		})
+
+		It("Should return none for a device that no config names, or for no device",
+			func(ctx SpecContext) {
+				create(ctx, left, at(left, 1))
+				Expect(reg.DeviceChannels(ctx, ldb, ldb, []resource.ID{right})).
+					To(BeEmpty())
+				Expect(reg.DeviceChannels(ctx, ldb, ldb, nil)).To(BeEmpty())
+			},
+		)
 	})
 
 	Describe("OnRewrite", func() {

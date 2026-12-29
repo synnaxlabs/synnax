@@ -852,9 +852,9 @@ The old Core can run meanwhile:
 synnax update retry
 ```
 
-On Windows and macOS, a button in the
-[Synnax Core](/reference/enterprise/service#update-the-core-with-no-terminal) tool does
-the same. See
+On Windows and macOS, a button in
+[Synnax Core Manager](/reference/enterprise/service#update-the-core-with-no-terminal)
+does the same. See
 [When an update fails](/reference/enterprise/upgrade#when-an-update-fails).
 
 <Divider.Divider x />
@@ -974,6 +974,40 @@ folder, so that user owns the files that it writes.
 
 <Divider.Divider x />
 
+## Restore
+
+The `restore` command rebuilds a lost Core from a
+[backup of its metadata](/reference/enterprise/production-checklist#save-the-metadata-of-a-running-core).
+The new Core has the records, the users, and the identity of the old one. Give the file
+and the `secrets.key` of the old Core:
+
+```bash
+synnax restore synnax-backup.tar --secrets-key-file old/secrets.key
+```
+
+The command needs an empty data folder. A Core that was just installed has already
+started once, so stop it and move its folder away. The version of the Core must be the
+version of the backup or newer. The command checks the backup, says what it does not
+hold, and asks if the old Core is off. It checks the key before it changes the data.
+
+The first start turns off the auto start of every task, and a status names the tasks. A
+Driver that never stopped keeps its running tasks, and its samples go to the new Core.
+
+When the command stops before its end, run it again with the same backup before you
+start the Core.
+
+To go back to a backup that an update made, use [`synnax update undo`](#update-undo).
+
+For the Linux service, run it with `sudo`. The command works as the owner of the data
+folder, so that user owns the files that it writes.
+
+- `--secrets-key-file` -> the `secrets.key` of the Core that made the backup. The file
+  stays where it is.
+- `--yes` -> restore without asking. Without a terminal, the command needs it.
+- `--data` -> the folder where the Core keeps its data.
+
+<Divider.Divider x />
+
 ## Version
 
 The `version` command, or `synnax --version`, prints the version of the Core:
@@ -989,8 +1023,9 @@ synnax version
 ## Service
 
 The `service` commands run the Core as a service on Linux, Windows, and macOS. Run them
-as root or as an administrator. On Windows and macOS, every user can run `service start`
-and `service status`. For the steps, see
+as root or as an administrator. On Windows and macOS, every user can run
+`service start`, `service restart`, `service status`, `service log`, and
+`service support-file`. For the steps, see
 [Run the Core as a service](/reference/enterprise/service).
 
 On Linux, the service is the systemd unit `synnax`, and it runs as the `synnax` system
@@ -1077,10 +1112,10 @@ prove who it is, so another program that answers on its port can read the passwo
 
 Removes the service. On Windows, it does not stop a running service, so run
 `synnax service stop` first. On Linux and macOS, it stops the service. On Windows and
-macOS, it also removes the
-[Synnax Core](/reference/enterprise/service#control-the-core-with-no-terminal) tool. The
-data, the logs, and the config file stay. When the command fails, fix the cause that it
-names, then use it again to finish the removal.
+macOS, it also removes
+[Synnax Core Manager](/reference/enterprise/service#control-the-core-with-no-terminal).
+The data, the logs, and the config file stay. When the command fails, fix the cause that
+it names, then use it again to finish the removal.
 
 ```bash
 synnax service uninstall
@@ -1114,8 +1149,9 @@ Stops the service and starts it again.
 
 On Windows and macOS, the command waits until the Core is ready, and it changes nothing
 while a stop with `--hold` is on. When the Core does not start again, the command prints
-the cause, and the service stays stopped until the next `synnax service start`. On
-Linux, `synnax service status` shows whether the Core started.
+the cause, and the service stays stopped until the next `synnax service start`. A user
+who is not an administrator asks the Core for the restart, which the Core refuses during
+an update. On Linux, `synnax service status` shows whether the Core started.
 
 ```bash
 synnax service restart
@@ -1157,8 +1193,7 @@ the service is stopped, it also shows the last 10 warnings and errors.
 
 On Windows and macOS, it also shows the step of a start, why the Core stopped, a stop
 with `--hold`, the addresses, the code of the CA certificate, a full disk, and the tasks
-and clients that save data now. A user who is not an administrator sees these, but not
-the settings or the last errors.
+and clients that save data now.
 
 ```bash
 synnax service status
@@ -1166,8 +1201,8 @@ synnax service status
 
 ### service log
 
-On Windows and macOS, prints the last 10 MB of the log as text, oldest entry first. On
-Linux, run `journalctl -u synnax` instead.
+On Windows and macOS, prints the last 10 MB of the log as text, oldest entry first,
+without the secrets of the config file. On Linux, run `journalctl -u synnax` instead.
 
 ```bash
 synnax service log
@@ -1177,7 +1212,8 @@ synnax service log
 
 Saves a [support file](/reference/enterprise/service#get-help-with-a-problem), with each
 secret of the config file removed. The file goes to the current folder unless you give a
-path. The command replaces no file, and it sends nothing.
+path. The command replaces no file, and it sends nothing. On Windows and macOS, only an
+administrator gets the list of the backups that updates made.
 
 ```bash
 synnax service support-file support.zip

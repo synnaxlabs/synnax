@@ -180,7 +180,8 @@ const onConfigure: Task.OnConfigure<typeof analogReadConfigZ> = async (
   config,
 ) => [
   config,
-  await configureRead(client, config.channels, {
+  await configureRead(client, config, {
+    hardwareZ: analogReadHardwareZ,
     kind: "analogInput",
     dataType: "float32",
     keyOf: getAIChannelDeviceKey,
@@ -189,7 +190,9 @@ const onConfigure: Task.OnConfigure<typeof analogReadConfigZ> = async (
 ];
 
 const useRedeployTooltip = () =>
-  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)));
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)), {
+    deploysDevice: true,
+  });
 
 export const AnalogRead = Task.wrapForm({
   Properties,

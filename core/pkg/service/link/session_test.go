@@ -84,10 +84,12 @@ var _ = Describe("Session", func() {
 
 	It("Should download the bytes of an answer", func(ctx SpecContext) {
 		a.api = func(w http.ResponseWriter, r *http.Request) {
-			MustSucceed(io.WriteString(w, r.Header.Get("Accept")))
+			defer GinkgoRecover()
+			Expect(r.Header.Get("Accept")).To(Equal(tar))
+			MustSucceed(io.WriteString(w, "an archive"))
 		}
 		body := DeferClose(MustSucceed(open(ctx).Download(ctx, path, tar, greeting{})))
-		Expect(io.ReadAll(body)).To(BeEquivalentTo(tar))
+		Expect(io.ReadAll(body)).To(BeEquivalentTo("an archive"))
 	})
 
 	It("Should end a download that the link cuts with an error",
@@ -103,7 +105,10 @@ var _ = Describe("Session", func() {
 				a.line.cut()
 				return got.Write(p)
 			}), body)
-			Expect(err).To(MatchError(io.ErrUnexpectedEOF))
+			Expect(err).To(SatisfyAll(
+				MatchError(freighter.ErrInterrupted),
+				Not(MatchError(auth.ErrSessionEnded)),
+			))
 			Expect(n).To(BeEquivalentTo(len("done")))
 			Expect(got.String()).To(Equal("done"))
 			Expect(body.Close()).To(Succeed())
@@ -163,6 +168,26 @@ var _ = Describe("Session", func() {
 			Expect(start(ctx, s)).Error().To(MatchError(link.ErrDown))
 		})
 	})
+
+	It("Should say that the session ended when its link ends in a download",
+		func(ctx SpecContext) {
+			a.api = func(w http.ResponseWriter, r *http.Request) {
+				defer GinkgoRecover()
+				MustSucceed(io.Copy(io.Discard, r.Body))
+				MustSucceed(io.WriteString(w, "half"))
+				Expect(http.NewResponseController(w).Flush()).To(Succeed())
+				<-r.Context().Done()
+			}
+			body := DeferClose(
+				MustSucceed(open(ctx).Download(ctx, path, tar, greeting{})),
+			)
+			Expect(io.ReadFull(body, make([]byte, len("half")))).To(Equal(len("half")))
+			b.remove(ctx, key)
+			Expect(body.Read(make([]byte, 1))).Error().To(SatisfyAll(
+				MatchError(auth.ErrSessionEnded),
+				MatchError(freighter.ErrInterrupted),
+			))
+		}, SpecTimeout(20*time.Second))
 
 	It("Should say that the other Core may have acted when its answer is cut short",
 		func(ctx SpecContext) {
@@ -279,18 +304,22 @@ var _ = Describe("Session", func() {
 			a.guests.refuseKey()
 			Expect(b.link.Session(ctx, key)).Error().To(SatisfyAll(
 				MatchError(link.ErrDown),
-				MatchError(ContainSubstring("Core A refused the key of this Core")),
+				MatchError(
+					"Core A refused the key of this Core, so the call was not sent",
+				),
 			))
 		})
 
-		It("Should fail with ErrRelease for a Core of another release",
+		It("Should fail with ErrDown for a Core of another release",
 			func(ctx SpecContext) {
 				a.version.Store(new("9.41.0"))
 				other := b.dial(ctx, a, "Core A after its update", false)
 				Eventually(b.statusOf).WithArguments(ctx, other).
 					Should(beDown("runs 9.41.0"))
-				Expect(b.link.Session(ctx, other)).
-					Error().To(MatchError(link.ErrRelease))
+				Expect(b.link.Session(ctx, other)).Error().To(SatisfyAll(
+					MatchError(link.ErrDown),
+					MatchError(ContainSubstring("runs 9.41.0 and this Core runs")),
+				))
 			})
 
 		It("Should return the error of its context", func(ctx SpecContext) {

@@ -113,7 +113,7 @@ export type TableColumnProps<V = unknown> =
  * Declares one column of a {@link Table}. It renders nothing itself: the table reads
  * its props to build the header and every row's cell.
  *
- * @example <Input.TableColumn name="Pre-scaled" />
+ * @example <Input.TableColumn name="Raw" />
  * @example <Input.TableColumn name="Label" type="string" />
  * @example <Input.TableColumn name="Enabled" type="boolean" />
  */
@@ -441,7 +441,7 @@ const useLatest = <Args extends unknown[]>(
  *
  * @example
  * <Input.Table value={rows} onChange={setRows}>
- *   <Input.TableColumn name="Pre-scaled" />
+ *   <Input.TableColumn name="Raw" />
  *   <Input.TableColumn name="Scaled" />
  * </Input.Table>
  */
