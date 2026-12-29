@@ -132,14 +132,10 @@ func (r *usageRoot) commit(
 			}
 		case usageInt, usageAlone, usageAlone2:
 			// No method shrinks random samples.
-			r, samples := rand.New(
-				rand.NewPCG(uint64(first), uint64(n)),
-			), make(
-				[]int64,
-				n,
-			)
+			random := rand.New(rand.NewPCG(uint64(first), uint64(n)))
+			samples := make([]int64, n)
 			for j := range samples {
-				samples[j] = int64(r.Uint64())
+				samples[j] = int64(random.Uint64())
 			}
 			series[i] = telem.NewSeries(samples)
 		default:

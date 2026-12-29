@@ -141,8 +141,8 @@ func openCompactBench(b *testing.B, opts ...cesium.Option) *compactBench {
 
 // prepare stores a sealed segment of size bytes of int64 samples at stretch i, and
 // returns the middle half of its stamps and its whole stretch. It watches the file of
-// the data. Open the database with noRoom, so that a rewrite of the data is the only one
-// in progress.
+// the data. Open the database with noRoom, so that a rewrite of the data is the only
+// one in progress.
 func (c *compactBench) prepare(i, size int) (middle, whole telem.TimeRange) {
 	c.b.Helper()
 	n := size / 8
@@ -230,9 +230,9 @@ func BenchmarkEncode(b *testing.B) {
 // a millisecond, beside background work: none; the roll of a file about every 50
 // writes; the encoding of a clock of 64 MiB at the default rate; the packing of a
 // sensor of 64 MiB, at a rate; the delete of the middle half of a 64 MiB segment; or
-// that delete and the rewrite that follows it, at a rate. A window of an iteration lasts
-// a second, or as long as its work. It reports the p50, p99, and max of the times of the
-// Writes in the windows, and their count.
+// that delete and the rewrite that follows it, at a rate. A window of an iteration
+// lasts a second, or as long as its work. It reports the p50, p99, and max of the times
+// of the Writes in the windows, and their count.
 func BenchmarkWriteLatency(b *testing.B) {
 	for _, shape := range []struct {
 		name              string
