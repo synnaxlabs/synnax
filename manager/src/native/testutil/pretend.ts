@@ -507,7 +507,11 @@ const SCENES: Record<string, () => Core.Snapshot> = {
       state: PRETEND_NEW,
       snapshot: {
         request: {
-          change: { type: "use_data", path: `${PRETEND_HOME}/Desktop/synnax-data` },
+          change: {
+            type: "use_data",
+            path: `${PRETEND_HOME}/Desktop/synnax-data`,
+            stop: true,
+          },
           error: "a Core of the user maria works with the data. Stop it there first",
         },
       },

@@ -23,7 +23,9 @@ export const isOlder = (move: Move): boolean => move.older === true;
 /** @returns that the move, or the copy of older data, failed, in one line. */
 export const describeMoveFailure = (move: Move): string =>
   describeFailure(
-    isOlder(move) ? { type: "use_data", path: move.from } : { type: "move" },
+    isOlder(move)
+      ? { type: "use_data", path: move.from, stop: false }
+      : { type: "move" },
   );
 
 /**

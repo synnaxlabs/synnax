@@ -20,10 +20,10 @@ const changeZ = z.discriminatedUnion("type", [
   /** Moves the data to the folder that the person chose. */
   z.object({ type: z.literal("move") }),
   /**
-   * Stops an older Core that works with the data at the path, and lets this Core use a
-   * copy of it.
+   * Lets this Core use a copy of the data of an older Core. With `stop`, an older Core
+   * that works with the data stops first.
    */
-  z.object({ type: z.literal("use_data"), path: z.string() }),
+  z.object({ type: z.literal("use_data"), path: z.string(), stop: z.boolean() }),
   /** Gives up a move, or a copy of older data, that copies. */
   z.object({ type: z.literal("cancel_move") }),
   z.object({ type: z.literal("log") }),

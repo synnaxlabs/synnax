@@ -264,7 +264,12 @@ export const Older = ({ first, close }: OlderProps): ReactElement => {
     );
 
   const empty = first || Core.isNew(core);
-  const change = { type: "use_data", path: selected.path } as const;
+  // The person agreed to a stop only when the question names one.
+  const change = {
+    type: "use_data",
+    path: selected.path,
+    stop: selected.running,
+  } as const;
   const question = Core.describeOlderQuestion(selected, core, empty);
   if (confirming && question == null) setConfirming(false);
   if (confirming && question != null) {

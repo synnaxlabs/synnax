@@ -116,6 +116,7 @@ describe("Older", () => {
       expect(change).toHaveBeenCalledExactlyOnceWith({
         type: "use_data",
         path: STOPPED.path,
+        stop: false,
       });
     });
 
@@ -131,7 +132,11 @@ describe("Older", () => {
       expect(options()).toHaveLength(1);
       await click(button(USE));
       await click(button(USE));
-      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "use_data", path: PATH });
+      expect(change).toHaveBeenCalledExactlyOnceWith({
+        type: "use_data",
+        path: PATH,
+        stop: true,
+      });
     });
 
     it("should use the folder that the person selects", async () => {
@@ -141,6 +146,7 @@ describe("Older", () => {
       expect(change).toHaveBeenCalledExactlyOnceWith({
         type: "use_data",
         path: STOPPED.path,
+        stop: false,
       });
     });
 
@@ -187,6 +193,7 @@ describe("Older", () => {
       expect(change).toHaveBeenCalledExactlyOnceWith({
         type: "use_data",
         path: other.path,
+        stop: false,
       });
     });
 
@@ -235,7 +242,7 @@ describe("Older", () => {
 
   it("should say why the Core did not use the data, and let the person retry", async () => {
     const request = {
-      change: { type: "use_data", path: PATH },
+      change: { type: "use_data", path: PATH, stop: true },
       error: "a Core of the user maria works with it",
     } as const;
     await renderOlder({ ...NEW, request }, [pretendOlder()]);
