@@ -685,7 +685,9 @@ var _ = Describe("Pass", func() {
 			a.guests.refuseKey()
 			Expect(refusal(ctx, "channel/retrieve")).To(SatisfyAll(
 				MatchError(link.ErrDown),
-				MatchError(ContainSubstring("Core A refused the key of this Core")),
+				MatchError(
+					"Core A refused the key of this Core, so the call was not sent",
+				),
 				Not(MatchError(auth.ErrAuth)),
 			))
 		})
