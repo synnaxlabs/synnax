@@ -516,6 +516,23 @@ describe("Task", async () => {
         expect((await client.channels.retrieve(b)).name).toBe(`${dev.identifier}_AIN1`);
       });
 
+      it("should make new channels in the folder of the task", async () => {
+        const dev = await createDevice();
+        const folder = await client.groups.create({
+          name: `task-folder ${id.create()}`,
+          scope: "channel",
+        });
+        const configured = await client.tasks.configure({
+          name: `task-provision-folder ${id.create()}`,
+          type: "labjack_read",
+          channelGroup: folder.key,
+          config: { device: dev.key, channels: [analog("a", "AIN0")] },
+        });
+        expect(configured.channelGroup).toBe(folder.key);
+        const [made] = channelsOf(configured);
+        expect((await client.channels.retrieve(made)).group).toBe(folder.key);
+      });
+
       it("should keep neither the edit nor a channel when a provision fails", async () => {
         const dev = await createDevice();
         const first = await client.tasks.configure({
@@ -582,7 +599,7 @@ describe("Task", async () => {
         });
         const slots = await client.tasks.retrieveChannelSlots(key);
         expect(slots.map(({ path }) => path.at(-1))).toEqual(
-          expect.arrayContaining(["commandChannel", "stateChannel"]),
+          expect.arrayContaining(["cmdChannel", "stateChannel"]),
         );
       });
 
