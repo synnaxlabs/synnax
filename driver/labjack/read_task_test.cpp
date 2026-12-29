@@ -1648,11 +1648,17 @@ TEST_F(ReadTaskTest, testRejectsChannelOnTwoPorts) {
     const auto errors = p.error_json()["errors"];
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.1.channel");
-    EXPECT_EQ(errors[0]["message"], "another channel in the task reads into it");
+    const auto key = first["channel"].get<synnax::channel::Key>();
+    const auto shared = ASSERT_NIL_P(this->client->channels.retrieve(key));
+    EXPECT_EQ(
+        errors[0]["message"],
+        "AIN0 and AIN1 both use channel " + shared.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
+    );
 }
 
 /// @brief it should accept a channel on two ports when one of them is disabled.
-TEST_F(ReadTaskTest, testAcceptsChannelOnADisabledPort) {
+TEST_F(ReadTaskTest, testAcceptsADisabledEntryOnASharedChannel) {
     auto first = this->analog("AIN0");
     auto second = this->analog("AIN1");
     second["channel"] = first["channel"];

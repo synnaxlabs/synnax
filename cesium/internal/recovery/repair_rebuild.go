@@ -897,8 +897,8 @@ func (rp *repairer) clockStamps(
 	return c.checkStamps(f, com, start, n)
 }
 
-// checkStamps reads n stamps starting at the raw byte offset start. A copy of the
-// clock can hold progressions, whose encoded length does not bound that offset.
+// checkStamps reads n stamps starting at the raw byte offset start. The length of an
+// encoded copy of the clock does not bound that offset.
 func (s span) checkStamps(
 	f io.ReaderAt,
 	com segment.Committed,
@@ -911,8 +911,8 @@ func (s span) checkStamps(
 		b := buf[:min(int64(len(buf)), (n-i)*segment.StampSize)]
 		off := start + i*segment.StampSize
 		switch {
-		case com.Version == segment.ProgressionVersion:
-			err = rd.Stamps(f, com, b, off/segment.StampSize)
+		case com.Encoded():
+			err = com.Stamps(rd, f, b, off, 0)
 		case off+int64(len(b)) > com.Length:
 			return 0, 0, false, errors.Wrapf(io.ErrUnexpectedEOF,
 				"read of %d bytes at %d, past %d", len(b), off, com.Length)

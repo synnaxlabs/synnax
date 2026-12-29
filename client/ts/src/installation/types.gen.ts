@@ -53,6 +53,19 @@ export interface UpdateStepZ extends UpdateStepZSchema {}
 export const updateStepZ: UpdateStepZ = updateStepZSchema;
 export type UpdateStep = z.infer<typeof updateStepZ>;
 
+export const MOVE_PHASES = [
+  "waiting",
+  "copying",
+  "switching",
+  "done",
+  "failed",
+] as const;
+const movePhaseZSchema = z.enum(MOVE_PHASES);
+type MovePhaseZSchema = typeof movePhaseZSchema;
+export interface MovePhaseZ extends MovePhaseZSchema {}
+export const movePhaseZ: MovePhaseZ = movePhaseZSchema;
+export type MovePhase = z.infer<typeof movePhaseZ>;
+
 export const LOG_LEVELS = ["debug", "info", "warn", "error", "fatal"] as const;
 const logLevelZSchema = z.enum(LOG_LEVELS);
 type LogLevelZSchema = typeof logLevelZSchema;
@@ -188,9 +201,11 @@ const diskZSchema = z.object({
   telemetry: telem.sizeZ,
   /** free is the free space. */
   free: telem.sizeZ,
-  /** total is the size of the disk. */
-  total: telem.sizeZ,
-  /** reserve is the free space at which the Core stops saving. */
+  /** size is the size of the disk. */
+  size: telem.sizeZ,
+  /**
+   * reserve is the free space at which the Core stops saving. With zero it never stops.
+   */
   reserve: telem.sizeZ,
 });
 type DiskZSchema = typeof diskZSchema;
@@ -247,6 +262,31 @@ export interface UpdateZ extends UpdateZSchema {}
 /** Update is the last update or undo of an installed Core, or the update that waits. */
 export const updateZ: UpdateZ = updateZSchema;
 export interface Update extends z.infer<typeof updateZ> {}
+const moveZSchema = z.object({
+  /** from is the folder that held the data before the move. */
+  from: z.string(),
+  /** to is the new folder of the data. */
+  to: z.string(),
+  /** phase is where the move is. */
+  phase: movePhaseZ,
+  /** copied is how much the move has copied. */
+  copied: telem.sizeZ,
+  /** total is how much the move has to copy, which can change while it copies. */
+  total: telem.sizeZ,
+  /** process is the ID of the process that moves the data. */
+  process: z.uint32(),
+  /** started is when that process started. */
+  started: telem.timeStampZ,
+  /** updated is when that process last wrote this move. */
+  updated: telem.timeStampZ,
+  /** error is why the move failed. The Core then uses the old folder. */
+  error: z.string().optional(),
+});
+type MoveZSchema = typeof moveZSchema;
+export interface MoveZ extends MoveZSchema {}
+/** Move is the last move of the data of an installed Core to another folder. */
+export const moveZ: MoveZ = moveZSchema;
+export interface Move extends z.infer<typeof moveZ> {}
 const logEntryZSchema = z.object({
   /** time is when the Core wrote the entry. */
   time: telem.timeStampZ,
@@ -321,6 +361,18 @@ export interface DataRefusedCauseZ extends DataRefusedCauseZSchema {}
 export const dataRefusedCauseZ: DataRefusedCauseZ = dataRefusedCauseZSchema;
 export interface DataRefusedCause extends z.infer<typeof dataRefusedCauseZ> {}
 
+const dataMissingCauseZSchema = baseCauseZ.extend({
+  type: z.literal("data_missing"),
+});
+type DataMissingCauseZSchema = typeof dataMissingCauseZSchema;
+export interface DataMissingCauseZ extends DataMissingCauseZSchema {}
+/**
+ * DataMissingCause is a data folder on a disk that is not connected, or in a folder
+ * that does not exist.
+ */
+export const dataMissingCauseZ: DataMissingCauseZ = dataMissingCauseZSchema;
+export interface DataMissingCause extends z.infer<typeof dataMissingCauseZ> {}
+
 const configInvalidCauseZSchema = baseCauseZ.extend({
   type: z.literal("config_invalid"),
 });
@@ -368,6 +420,7 @@ export const CAUSE_TYPES = [
   "disk_full",
   "data_locked",
   "data_refused",
+  "data_missing",
   "config_invalid",
   "certificate_invalid",
   "driver_unavailable",
@@ -384,6 +437,7 @@ const causeZSchema = z.discriminatedUnion("type", [
   diskFullCauseZ,
   dataLockedCauseZ,
   dataRefusedCauseZ,
+  dataMissingCauseZ,
   configInvalidCauseZ,
   certificateInvalidCauseZ,
   driverUnavailableCauseZ,
@@ -398,6 +452,7 @@ export type Cause =
   | DiskFullCause
   | DataLockedCause
   | DataRefusedCause
+  | DataMissingCause
   | ConfigInvalidCause
   | CertificateInvalidCause
   | DriverUnavailableCause
@@ -410,6 +465,7 @@ export const CAUSE_SCHEMAS: {
   disk_full: diskFullCauseZ,
   data_locked: dataLockedCauseZ,
   data_refused: dataRefusedCauseZ,
+  data_missing: dataMissingCauseZ,
   config_invalid: configInvalidCauseZ,
   certificate_invalid: certificateInvalidCauseZ,
   driver_unavailable: driverUnavailableCauseZ,
@@ -555,11 +611,6 @@ const infoZSchema = z.object({
   state: stateZ,
   /** lastBackup is the newest backup. It is absent when there is none. */
   lastBackup: backupZ.optional(),
-  /**
-   * freeSpace is the free space on the disk that holds the data. It is absent for a
-   * Core that keeps its data in memory.
-   */
-  freeSpace: telem.sizeZ.optional(),
   /**
    * update is the update that waits or goes on, or that failed. It is absent once the
    * Core has the version of the update.

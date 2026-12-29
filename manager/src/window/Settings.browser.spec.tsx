@@ -18,6 +18,7 @@ import {
   PRETEND_NETWORKS,
   PRETEND_SETTINGS,
   PRETEND_SHARED,
+  pretendMove,
   pretendSnapshot,
 } from "@/native/testutil";
 import { Window } from "@/window";
@@ -166,6 +167,30 @@ describe("Settings", () => {
       expect(bottom, note.textContent).toBeLessThanOrEqual(card?.bottom ?? 0);
       above = bottom;
     }
+  });
+
+  it.each<[string, Partial<Core.Snapshot>]>([
+    ["goes on", { move: pretendMove() }],
+    [
+      "failed",
+      {
+        request: {
+          change: { type: "move" },
+          error:
+            "other accounts can move the folder /Volumes/Data. Choose a folder that only administrators can change",
+        },
+      },
+    ],
+  ])("should reach each setting while a move %s", async (_, snapshot) => {
+    const { container, getByLabelText } = await openSettings({ ...idle, ...snapshot });
+    const note = container.querySelector(".manager-settings__note");
+    const card = note?.closest(".manager-page__card");
+    expect(note?.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      card?.getBoundingClientRect().bottom ?? 0,
+    );
+    const last = getByLabelText("Detailed log").element();
+    last.scrollIntoView();
+    expect(isInView(last)).toBe(true);
   });
 
   it("should cut no label, description, or note", async () => {

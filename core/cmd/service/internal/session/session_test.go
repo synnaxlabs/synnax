@@ -41,7 +41,7 @@ import (
 // The configs start a Core that touches no other Core on the computer.
 const (
 	onDisk = "listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\n" +
-		"password: test-password\n"
+		"password: synnax-password\n"
 	valid = onDisk + "mem: true\n"
 )
 
@@ -196,7 +196,7 @@ var _ = Describe("Run", func() {
 		write(valid + "log-file-path: '" + filepath.Join(dir, "synnax.log") + "'\n")
 		Expect(os.WriteFile(
 			filepath.Join(dir, installation.CrashLogFile),
-			[]byte("panic: test-password\n"),
+			[]byte("panic: synnax-password\n"),
 			0o600,
 		)).To(Succeed())
 		runCtx, stop := context.WithCancel(ctx)
@@ -239,7 +239,7 @@ var _ = Describe("Run", func() {
 	}, SpecTimeout(2*time.Minute))
 
 	Describe("Requests of an administrator", func() {
-		const secret = "test-password"
+		const secret = "synnax-password"
 		logIn := func() testutil.Client {
 			GinkgoHelper()
 			address := read().Addresses[0]
@@ -398,18 +398,18 @@ var _ = Describe("Run", func() {
 			SpecTimeout(time.Minute)),
 		Entry("a password that is a list", "password: [SECRET]",
 			SpecTimeout(time.Minute)),
-		Entry("a license key", "password: test-password\nlicense-key: SECRET",
+		Entry("a license key", "password: synnax-password\nlicense-key: SECRET",
 			SpecTimeout(time.Minute)),
-		Entry("an encryption key", "password: test-password\nsecrets-key: SECRET",
+		Entry("an encryption key", "password: synnax-password\nsecrets-key: SECRET",
 			SpecTimeout(time.Minute)),
 		Entry("a client secret of a provider with no issuer",
-			"password: test-password\noidc-providers: [{client-secret: SECRET}]",
+			"password: synnax-password\noidc-providers: [{client-secret: SECRET}]",
 			SpecTimeout(time.Minute)),
 		Entry("a client secret that is a list",
-			"password: test-password\noidc-providers: [{client-secret: [SECRET]}]",
+			"password: synnax-password\noidc-providers: [{client-secret: [SECRET]}]",
 			SpecTimeout(time.Minute)),
 		Entry("a client secret where the list has text",
-			"password: test-password\noidc-providers: SECRET",
+			"password: synnax-password\noidc-providers: SECRET",
 			SpecTimeout(time.Minute)),
 	)
 
@@ -533,6 +533,28 @@ var _ = Describe("Run", func() {
 		Expect(read().Phase).To(Equal(installation.PhaseFailed))
 		Expect(read().Cause.Variant).
 			To(BeAssignableToTypeOf(installation.PortInUseCause{}))
+	}, SpecTimeout(time.Minute))
+
+	It("Should make no data folder while the disk of the data is not there", func(
+		ctx SpecContext,
+	) {
+		disk := filepath.Join(GinkgoT().TempDir(), "disk")
+		data := filepath.Join(disk, "data")
+		write(onDisk + "data: '" + data + "'\n")
+		missing := "the data folder " + data + " is not there"
+		Eventually(run(ctx)).WithContext(ctx).Should(Receive(MatchError(missing)))
+		Expect(read().Phase).To(Equal(installation.PhaseFailed))
+		Expect(read().Cause.Variant).To(Equal(installation.DataMissingCause{
+			Message: missing,
+		}))
+		Expect(disk).ToNot(BeAnExistingFile())
+		// Another disk with the same name holds no data of the Core.
+		Expect(os.Mkdir(disk, 0o700)).To(Succeed())
+		Expect(installation.WriteMove(state, installation.Move{
+			From: "/old", To: data, Phase: installation.MovePhaseDone,
+		})).To(Succeed())
+		Eventually(run(ctx)).WithContext(ctx).Should(Receive(MatchError(missing)))
+		Expect(data).ToNot(BeAnExistingFile())
 	}, SpecTimeout(time.Minute))
 
 	It("Should prepare the service also for a Core that never serves", func(

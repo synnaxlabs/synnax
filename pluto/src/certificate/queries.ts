@@ -123,15 +123,21 @@ const newOf = (values: z.infer<typeof createFormSchema>): certificate.New => {
   };
 };
 
+// The labels of the fields whose key is not their label in words.
+const CREATE_LABELS: Partial<Record<string, string>> = {
+  pem: "Certificate",
+  privateKeyPem: "Private key",
+  path: "Certificate file",
+};
+
 /** A form that creates a certificate when the caller saves it. */
 export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
   name: RESOURCE_NAME,
   initialValues: ZERO_CREATE_FORM_VALUES,
   schema: createFormSchema,
-  labels: {
-    pem: "Certificate",
-    privateKeyPem: "Private key",
-    path: "Certificate file",
+  refusalText: (path, message) => {
+    const label = CREATE_LABELS[path];
+    return label == null ? null : Flux.refusalText(label, message);
   },
   update: async ({ client, value, set }) => {
     const { key } = await client.certificates.create(newOf(value()));

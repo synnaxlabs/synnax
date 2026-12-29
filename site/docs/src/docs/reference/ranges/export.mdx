@@ -15,8 +15,9 @@ export const components = mdxOverrides;
 
 The Console exports channel data as a CSV file or an NI TDMS file. You can export the
 data of a [range](/reference/ranges), of a [line plot](/reference/visualize/line-plots),
-or of a region that you select on a line plot. Each way opens the same download dialog.
-To send data to Sift instead, see [Send data to Sift](/reference/ranges/sift).
+of a region that you select on a line plot, or of [channels](/reference/channels) and
+their folders. Each way opens the same download dialog. To send data to Sift instead,
+see [Send data to Sift](/reference/ranges/sift).
 
 <Divider.Divider x />
 
@@ -57,6 +58,15 @@ The dialog uses the start and end of the selection.
 
 Right-click a range bar on the line plot and select **Download data**. The dialog uses
 the start and end of that range.
+
+<Divider.Divider x />
+
+## Export channels or folders
+
+Right-click the channels or the folders in the
+[channels toolbar](/reference/channels#channels-in-the-console) and select **Download
+data**. The dialog selects the channels, or every channel in the folders and their
+sub-folders, and starts with the last hour.
 
 <Divider.Divider x />
 

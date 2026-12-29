@@ -684,21 +684,19 @@ describe("useForm", () => {
 
     interface RefusedOptions {
       autoSave?: boolean;
-      labels?: Record<string, string>;
       /** Holds the refused update open until it settles. */
       held?: Promise<void>;
     }
 
     const renderRefused = async (
       error: Error,
-      { autoSave = false, labels, held }: RefusedOptions = {},
+      { autoSave = false, held }: RefusedOptions = {},
     ) => {
       const entered = Promise.withResolvers<void>();
       const useForm = Flux.createForm<Params, typeof refusedSchema>({
         initialValues: { key: "", config: { displayName: "" } },
         schema: refusedSchema,
         name: "test",
-        labels,
         // Every record has one display name, so only a re-point tells them apart.
         retrieve: async ({ query: { key } }) => ({
           key: key as string,
@@ -766,16 +764,6 @@ describe("useForm", () => {
       expect(result.current.notifications).toEqual([]);
     });
 
-    it("should start the sentence with the label that the form gives the field", async () => {
-      const { result, save } = await renderRefused(unique(), {
-        labels: { displayName: "Oven name" },
-      });
-      expect(await save().settled()).toBe(false);
-      expect(result.current.form.get(refused.config.displayName).status.message).toBe(
-        "Oven name must be unique",
-      );
-    });
-
     it("should put the error of a create in a list of one on the field", async () => {
       const { result, focused, save } = await renderRefused(
         new PathError(
@@ -790,6 +778,54 @@ describe("useForm", () => {
       });
       expect(focused).toHaveBeenCalledWith("config.displayName");
       expect(result.current.notifications).toEqual([]);
+    });
+
+    it.each([
+      ["a named list of one", ["records", "0", "config", "display_name"]],
+      [
+        "a batch that sends a named list of one first",
+        ["requests", "0", "records", "0", "config", "display_name"],
+      ],
+    ])("should put the error of a create in %s on the field", async (_, path) => {
+      const { result, focused, save } = await renderRefused(
+        new PathError(path, new ValidationError("must be unique")),
+      );
+      expect(await save().settled()).toBe(false);
+      expect(result.current.form.get(refused.config.displayName).status).toMatchObject({
+        variant: "error",
+        message: "Display name must be unique",
+      });
+      expect(focused).toHaveBeenCalledWith("config.displayName");
+      expect(result.current.notifications).toEqual([]);
+    });
+
+    it("should keep the name of a list that the record holds", async () => {
+      const listSchema = z.object({
+        name: z.string(),
+        scalePoints: z.object({ name: z.string() }).array(),
+      });
+      const listPath = deep.path<z.infer<typeof listSchema>>();
+      const useForm = Flux.createForm<Params, typeof listSchema>({
+        initialValues: { name: "Oven", scalePoints: [{ name: "low" }] },
+        schema: listSchema,
+        name: "test",
+        update: async () => {
+          throw new PathError(
+            ["scale_points", "0", "name"],
+            new ValidationError("must be unique"),
+          );
+        },
+      });
+      const { result } = renderHook(() => useForm({ query: null }), {
+        wrapper: Wrapper,
+      });
+      const focused = vi.fn();
+      act(() => {
+        result.current.form.addFocusHandler(listPath.scalePoints[0].name, focused);
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      expect(focused).toHaveBeenCalledWith("scalePoints.0.name");
+      expect(result.current.form.get(listPath.name).status.variant).toBe("success");
     });
 
     it("should show the error of another record of a create in a toast", async () => {
