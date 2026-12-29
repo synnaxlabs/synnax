@@ -43,7 +43,9 @@ A `-` is not part of an identifier, so `ox-pt-1` reads as `ox - pt - 1`.
 
 ### Keywords
 
-These words are reserved. You cannot use them as identifiers.
+These words are reserved. You cannot use them as identifiers: `struct := 5` fails with
+`'struct' is a reserved word and cannot be a name`. To name a channel that has such a
+name, write it in single quotes, such as `'struct'`.
 
 | Group       | Keywords                                                               |
 | ----------- | ---------------------------------------------------------------------- |

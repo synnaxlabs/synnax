@@ -260,9 +260,8 @@ func unwrapRange(r protocol.Range, end protocol.Position) protocol.Range {
 	}
 }
 
-// parseWithContext executes the parsing with proper error handling.
-// It sets up the lexer, parser, and error listener, then invokes the provided
-// parse function to generate the appropriate parse tree node.
+// parseWithContext parses source with parseFn. When a syntax error comes from a
+// reserved word that source uses as a name, it returns only the errors for such words.
 func parseWithContext[T any](
 	source string,
 	cfg Config,
@@ -270,11 +269,42 @@ func parseWithContext[T any](
 	bodyStart int,
 	parseFn func(*ArcParser) T,
 ) (T, *diagnostics.Diagnostics) {
+	result, f, diag := parseOnce(source, cfg, position, bodyStart, parseFn)
+	if diag == nil || f.token == nil {
+		return result, diag
+	}
+	at := position
+	if position != nil {
+		// The text that reservedNames parses can be longer than source.
+		end := utf8.RuneCountInString(source)
+		at = func(index int) (int, int) { return position(min(index, end)) }
+	}
+	names := reservedNames(source, f, func(source string) (bool, failure) {
+		_, f, diag := parseOnce(source, cfg, at, bodyStart, parseFn)
+		return diag == nil, f
+	})
+	if len(names) > 0 {
+		return result, &names
+	}
+	return result, diag
+}
+
+// parseOnce executes the parsing with proper error handling.
+// It sets up the lexer, parser, and error listener, then invokes the provided
+// parse function to generate the appropriate parse tree node. It also returns the place
+// of the first syntax error.
+func parseOnce[T any](
+	source string,
+	cfg Config,
+	position Position,
+	bodyStart int,
+	parseFn func(*ArcParser) T,
+) (T, failure, *diagnostics.Diagnostics) {
 	var zeroT T
 	diag := &diagnostics.Diagnostics{}
 	if len(source) > maxSourceSize {
 		diag.Add(sizeDiagnostic(source))
-		return zeroT, diag
+		return zeroT, failure{}, diag
 	}
 	var (
 		lexer              = newLexer(source, cfg, bodyStart)
@@ -294,11 +324,11 @@ func parseWithContext[T any](
 	stream := antlr.NewCommonTokenStream(tokens, 0)
 	stream.Fill()
 	if exceeded := checkNesting(stream); exceeded != nil {
-		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+		return zeroT, failure{}, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
 	all := stream.GetAllTokens()
 	if gaps := append(parenGaps(all), braceGaps(all)...); len(gaps) > 0 {
-		return zeroT, &gaps
+		return zeroT, failure{}, &gaps
 	}
 	markCallParens(stream.GetAllTokens())
 	MarkStructBraces(stream.GetAllTokens())
@@ -309,7 +339,7 @@ func parseWithContext[T any](
 		result, exceeded = parseExact(stream, limit, errLis, parseFn)
 	}
 	if exceeded != nil {
-		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+		return zeroT, failure{}, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
 	// Only the program rule ends at EOF, so the parse of any other rule can stop before
 	// the end of source.
@@ -324,9 +354,9 @@ func parseWithContext[T any](
 		)
 	}
 	if !diag.Ok() {
-		return zeroT, diag
+		return zeroT, failureAt(errLis.first, stream.GetAllTokens()), diag
 	}
-	return result, nil
+	return result, failure{}, nil
 }
 
 // parseExact parses stream with SLL prediction. SLL prediction is much faster than LL,
@@ -403,6 +433,8 @@ type errorListener struct {
 	// position, when set, maps a line and column the lexer counts to the enclosing
 	// source.
 	position func(line, column int) (int, int)
+	// first is the token of the first syntax error, nil when there is none.
+	first antlr.Token
 }
 
 // positionedTokens gives each token the position of its first rune in an enclosing
@@ -460,6 +492,8 @@ func (e *errorListener) SyntaxError(
 	)
 	if hint := e.pathHint(recognizer, offending); hint != "" {
 		d = d.WithNote(hint)
+	} else if t, ok := offending.(antlr.Token); ok && e.Empty() {
+		e.first = t
 	}
 	e.Add(d)
 }
