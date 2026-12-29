@@ -556,7 +556,7 @@ func openGuest(
 	if err != nil {
 		return nil, runtime.Budget{}, err
 	}
-	if _, err = series.NewHost(ctx, hostRT, cs.series); err != nil {
+	if _, err = series.NewHost(ctx, hostRT, cs.series, cs.strings); err != nil {
 		return nil, runtime.Budget{}, err
 	}
 	stringsMod, err := stlstrings.NewHost(ctx, hostRT, cs.strings, nil)
