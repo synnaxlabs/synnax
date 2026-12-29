@@ -228,6 +228,7 @@ func readServiceConfig(
 		HashEntry:        (*ReadConfig).HashContent,
 		HashReferences:   reads.hash,
 		CheckReferences:  reads.checkReferences,
+		CheckUnits:       reads.checkUnits,
 		DetachReferences: reads.detachReferences,
 		HashedTables:     hashedTables(),
 		Slots:            reads.slots,

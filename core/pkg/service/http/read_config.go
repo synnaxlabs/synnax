@@ -262,9 +262,8 @@ func (r readResolver) hash(
 }
 
 // checkReferences checks each enabled endpoint of cfg as check does. It also refuses an
-// endpoint with no request, a message of an endpoint that binds no field, a scale that
-// takes another unit than its field has, and a message that is not a reply of the
-// request of its endpoint, which a save keeps as a draft.
+// endpoint with no request, a message of an endpoint that binds no field, and a message
+// that is not a reply of the request of its endpoint, which a save keeps as a draft.
 func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -286,6 +285,20 @@ func (r readResolver) checkReferences(
 		return err
 	}
 	return checkReplies(cfg, icds)
+}
+
+// checkUnits checks that each scale of cfg, read through snap, takes the unit of its
+// field.
+func (r readResolver) checkUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) error {
+	icds, err := icdsOf(ctx, snap, r.icds, readICDs(cfg), nil)
+	if err != nil {
+		return err
+	}
+	return r.reads.CheckUnits(ctx, snap, readsOf(cfg, icds))
 }
 
 // detachReferences removes from the endpoints of cfg each binding of a field that its

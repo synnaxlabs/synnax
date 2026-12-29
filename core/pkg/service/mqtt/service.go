@@ -246,6 +246,7 @@ func (s *Service) readServiceConfig(
 		HashEntry:        (*ReadConfig).HashContent,
 		HashReferences:   resolver.hash,
 		CheckReferences:  resolver.checkReferences,
+		CheckUnits:       resolver.checkUnits,
 		DetachReferences: resolver.detachReferences,
 		HashedTables:     hashedTables(),
 		ResolveEntry:     resolver.resolve,

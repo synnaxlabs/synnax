@@ -205,7 +205,7 @@ var _ = Describe("Detach", func() {
 	})
 })
 
-var _ = Describe("CheckStart", func() {
+var _ = Describe("CheckStart and CheckUnits", func() {
 	var (
 		ic       icd.ICD
 		resolver read.Resolver
@@ -301,24 +301,25 @@ var _ = Describe("CheckStart", func() {
 				return icdSvc.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
 		})
-		check := func(ctx context.Context, unit string) error {
+		// readOf returns a read of the field through a scale that takes unit.
+		readOf := func(ctx context.Context, unit string) []read.Read {
 			GinkgoHelper()
 			key := MustSucceed(scaletestutil.Create(ctx, db, scales, unit))
 			rm := bound(oven)
 			rm.Bindings[0].Field = oven.Payload.FieldBases()[0].Key
 			rm.Bindings[0].Scale = &key
-			return resolver.CheckStart(ctx, db, reads(rm))
+			return reads(rm)
 		}
 
 		It("Should pass when the scale takes the unit of the field", func(
 			ctx SpecContext,
 		) {
-			Expect(check(ctx, "V")).To(Succeed())
+			Expect(resolver.CheckUnits(ctx, db, readOf(ctx, "V"))).To(Succeed())
 		})
 
 		It("Should return an error that names the field when the scale takes another",
 			func(ctx SpecContext) {
-				Expect(check(ctx, "K")).To(SatisfyAll(
+				Expect(resolver.CheckUnits(ctx, db, readOf(ctx, "K"))).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(HavePrefix(
 						`field temp of message "Oven" is in V, but its scale`,
@@ -326,5 +327,11 @@ var _ = Describe("CheckStart", func() {
 				))
 			},
 		)
+
+		It("Should let a task start whose scale takes another unit", func(
+			ctx SpecContext,
+		) {
+			Expect(resolver.CheckStart(ctx, db, readOf(ctx, "K"))).To(Succeed())
+		})
 	})
 })

@@ -162,7 +162,7 @@ func (w Writer) checkFit(ctx context.Context, t task.Task) error {
 	if !ok {
 		return errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
 	}
-	err := store.Check(ctx, w.tx, t.Key)
+	err := store.CheckStart(ctx, w.tx, t.Key)
 	if _, ok := errors.AsType[validate.PathError](err); ok {
 		return validate.PathedError(err, "config")
 	}
