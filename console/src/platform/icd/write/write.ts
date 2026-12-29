@@ -43,7 +43,7 @@ export const commandName = (prefix: string, { name }: Pick<Field, "name">): stri
 const unbindField = (b: icd.WriteBinding): icd.WriteBinding =>
   b.type === "channel" ? { ...b, channel: 0 } : b;
 
-/** @returns message with no command channels, so a deploy gives each field a new one. */
+/** @returns message with no command channels, so a deploy makes one for each field. */
 export const unbind = (message: icd.WriteMessage): icd.WriteMessage => ({
   ...message,
   bindings: message.bindings.map(unbindField),
@@ -485,8 +485,8 @@ export const reuse = async ({
 };
 
 /**
- * @returns write, a new write of next, with the command channels that before, a write of
- * prior, has for the fields at the same pointers.
+ * @returns write, a new write of next, with the command channels that before, a write
+ * of prior, has for the fields at the same pointers.
  */
 export const keepChannels = (
   write: icd.WriteMessage,

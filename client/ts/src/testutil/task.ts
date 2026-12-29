@@ -30,6 +30,7 @@ export const createTaredTask = async (
     config: { channels: [] },
   });
   // The Driver stores a tare, so no client method does.
+  // eslint-disable-next-line dot-notation -- the transport of a client is private
   await client["transport"].unary.send(
     "/task/tare",
     {

@@ -19,7 +19,7 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/serial/port/actions.gen";
-import { lineZ, type Port, portZ } from "@/serial/port/types.gen";
+import { lineZ, type Port } from "@/serial/port/types.gen";
 
 const documentZ = z.object({
   rack: rack.keyZ,

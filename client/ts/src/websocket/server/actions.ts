@@ -21,7 +21,7 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/websocket/server/actions.gen";
-import { type Server, serverZ } from "@/websocket/server/types.gen";
+import type { Server } from "@/websocket/server/types.gen";
 
 const documentZ = z.object({
   rack: rack.keyZ,

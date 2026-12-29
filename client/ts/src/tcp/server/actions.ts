@@ -19,7 +19,7 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/tcp/server/actions.gen";
-import { type Server, serverZ } from "@/tcp/server/types.gen";
+import type { Server } from "@/tcp/server/types.gen";
 
 const documentZ = z.object({
   rack: rack.keyZ,
