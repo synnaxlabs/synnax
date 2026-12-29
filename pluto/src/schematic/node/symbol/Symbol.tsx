@@ -9,7 +9,7 @@
 
 import type { channel, schematic } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
-import { dimensions, direction } from "@synnaxlabs/x";
+import { box, dimensions, direction } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
 
 import { Color } from "@/color";
@@ -40,6 +40,7 @@ import { Vessels } from "@/schematic/node/vessels";
 import { Coil } from "@/schematic/node/vessels/coil";
 import { Tooltip } from "@/schematic/tooltip";
 import { Command } from "@/vis/command";
+import { Diagram } from "@/vis/diagram";
 import { Options } from "@/vis/options";
 
 type Config = schematic.SymbolNodeConfig;
@@ -318,6 +319,27 @@ const resolveClick = (
   };
 };
 
+/**
+ * @returns the box as wide as body and as high as the symbol with the items outside its
+ * body, such as its name and its readout, in the coordinates that place body. A dialog
+ * above or below it covers no item, and still lines up with the drawing.
+ */
+const promptBox = (nodeKey: string, body: HTMLElement): box.Box => {
+  const parent = body.offsetParent;
+  const symbol = Diagram.selectNodesScreenBounds(Diagram.selectNode(nodeKey));
+  if (!(parent instanceof HTMLElement) || symbol == null) return box.ZERO;
+  const origin = parent.getBoundingClientRect();
+  const drawn = body.getBoundingClientRect();
+  const zoom = origin.width / parent.offsetWidth;
+  return box.construct(
+    {
+      x: (drawn.left - origin.left) / zoom - parent.clientLeft,
+      y: (box.top(symbol) - origin.top) / zoom - parent.clientTop,
+    },
+    { width: drawn.width / zoom, height: box.height(symbol) / zoom },
+  );
+};
+
 export const Node = (props: NodeProps<Config>): ReactElement => {
   const { nodeKey, name, onConfigChange, config } = props;
   const {
@@ -356,7 +378,9 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     stalenessTimeout,
   });
   const lastSent = Command.useLastSent({ reported: commanded, lost: taken });
+  const [body, setBody] = useState<HTMLElement | null>(null);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [bounds, setBounds] = useState(box.ZERO);
   const [request, setRequest] = useState<Request>();
   const [promptVisible, setPromptVisible] = useState(false);
   Tooltip.useHidden(promptVisible);
@@ -377,6 +401,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   const actions = {
     send,
     ask: (r: Request) => {
+      if (body != null) setBounds(promptBox(nodeKey, body));
       setRequest(r);
       setPromptVisible(true);
     },
@@ -479,9 +504,17 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         onClick={onClick}
         partClicks={deleted ? undefined : partClicks}
         onClickDelay={config.onClickDelay}
-        anchorRef={setAnchor}
+        anchorRef={setBody}
         disabled={deleted}
       />
+      {/* The items draw outside the box of the node, so no element of it can place the
+      prompt clear of them. */}
+      {promptVisible && (
+        <div
+          ref={setAnchor}
+          style={{ ...box.css(bounds), position: "absolute", pointerEvents: "none" }}
+        />
+      )}
       <Dialog.Frame
         visible={promptVisible}
         onVisibleChange={setPromptVisible}

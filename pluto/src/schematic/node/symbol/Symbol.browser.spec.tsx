@@ -14,7 +14,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fillInPage, pressInPage } from "@synnaxlabs/lyra/testutil";
-import { id } from "@synnaxlabs/x";
+import { box, id } from "@synnaxlabs/x";
 import { type NodeProps, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import {
   act,
@@ -79,6 +79,7 @@ const renderNode = async (
   Wrapper: FC<PropsWithChildren>,
   config: Config,
   onConfigChange = vi.fn(),
+  name = "",
 ) =>
   await render(
     <Wrapper>
@@ -91,7 +92,7 @@ const renderNode = async (
               <Node.REGISTRY.symbol.Node
                 nodeKey="s1"
                 selected={false}
-                name=""
+                name={name}
                 onNameChange={() => {}}
                 onConfigChange={onConfigChange}
                 config={schematic.symbolNodeConfigZ.parse({
@@ -337,6 +338,70 @@ describe("Symbol node", () => {
     await clickInPage(open);
     await expect.poll(() => sinks.get(7)?.values).toEqual([1]);
     await expect.element(open).not.toBeInTheDocument();
+  });
+
+  describe("where the command menu opens", () => {
+    const rect = (selector: string): box.Box => {
+      const el = document.querySelector(selector);
+      assert(el != null, `nothing matches ${selector}`);
+      return box.construct(el);
+    };
+
+    const openMenu = async (config: Partial<Config> = {}) => {
+      const { factory } = TelemTest.createChannels();
+      const Wrapper = createSynnaxWrapper({
+        client: null,
+        additionalRegistry: REGISTRY,
+        renderContext: canvasTest.record(),
+        telemFactories: [factory],
+      });
+      const { container } = await renderNode(
+        ({ children }) => (
+          <Wrapper>
+            <div style={{ position: "absolute", left: 200, top: 200 }}>{children}</div>
+          </Wrapper>
+        ),
+        {
+          spec: { type: "builtin", name: "valve" },
+          states: [{ key: "active", source: { type: "channel", key: 5, command: 7 } }],
+          ...config,
+        },
+        undefined,
+        "Fuel valve",
+      );
+      await clickInPage(await vi.waitUntil(() => queryButton(container)));
+      const menu = page.getByRole("dialog");
+      await expect.element(menu).toBeVisible();
+      // The frame places the menu after its first layout.
+      await vi.waitUntil(() => (menu.element() as HTMLElement).style.left !== "");
+      return {
+        node: rect('[data-id="s1"]'),
+        menu: box.construct(menu.element()),
+        readout: rect(".pluto-symbol__readout"),
+        name: rect(".pluto-symbol__label"),
+      };
+    };
+
+    it.each<[string, Partial<Config>]>([
+      ["in its usual place", {}],
+      ["above", { places: { items: [{ item: "readout", side: "top" }], sides: [] } }],
+      ["beside", { places: { items: [{ item: "readout", side: "left" }], sides: [] } }],
+      [
+        "moved by a person",
+        {
+          places: {
+            items: [{ item: "readout", side: "bottom", nudge: { x: 30, y: 25 } }],
+            sides: [],
+          },
+        },
+      ],
+    ])("should keep clear of a readout %s and of the name", async (_, config) => {
+      const { node, menu, readout, name } = await openMenu(config);
+      // The readout is outside the box of the node, so that box cannot place the menu.
+      expect(box.contains(node, readout)).toBe(false);
+      expect(box.area(box.intersection(menu, readout))).toBe(0);
+      expect(box.area(box.intersection(menu, name))).toBe(0);
+    });
   });
 
   it("should take a click on a valve's drawing but not beside it in its box", async () => {
