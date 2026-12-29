@@ -10,6 +10,7 @@
 package link_test
 
 import (
+	"bufio"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -24,6 +25,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	"slices"
 	"strings"
 	"sync"
@@ -383,26 +385,29 @@ func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {
 // returns what closes when c says goodbye over it.
 func (c *runningCore) visit(ctx context.Context, query string) <-chan struct{} {
 	GinkgoHelper()
+	line := MustOpen((&net.Dialer{}).DialContext(
+		ctx, "tcp", c.server.Listener.Addr().String(),
+	))
 	req := MustSucceed(http.NewRequestWithContext(
 		ctx, http.MethodGet, c.server.URL+"/api/v1/link/connect"+query, http.NoBody,
 	))
 	req.Header.Set("Authorization", "Bearer "+*c.token.Load())
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Upgrade", "synnax-link")
-	res := MustSucceed((&http.Transport{}).RoundTrip(req))
-	Expect(res.StatusCode).To(Equal(http.StatusSwitchingProtocols))
-	line, ok := res.Body.(io.ReadWriteCloser)
-	Expect(ok).To(BeTrue())
-	DeferClose(line)
+	Expect(req.Write(line)).To(Succeed())
+	from := bufio.NewReader(line)
+	answer := textproto.NewReader(from)
+	Expect(answer.ReadLine()).To(Equal("HTTP/1.1 101 Switching Protocols"))
+	MustSucceed(answer.ReadMIMEHeader())
 	goodbye := make(chan struct{})
 	go func() {
 		head := make([]byte, 5)
 		for {
-			if _, err := io.ReadFull(line, head); err != nil {
+			if _, err := io.ReadFull(from, head); err != nil {
 				return
 			}
 			content := make([]byte, binary.BigEndian.Uint32(head[1:]))
-			if _, err := io.ReadFull(line, content); err != nil {
+			if _, err := io.ReadFull(from, content); err != nil {
 				return
 			}
 			switch head[0] {
