@@ -1574,19 +1574,21 @@ var _ = Describe("Repair", func() {
 	DescribeTable(
 		"Should offer nothing for a segment of a format version that it does "+
 			"not know, and change no file",
-		func(ctx SpecContext, refused bool, opens error) {
+		func(ctx SpecContext, refused bool, opens types.GomegaMatcher) {
 			write(ctx, []telem.TimeStamp{10, 11})
 			if refused {
 				testutil.AppendRefusedSeal(fs)
 			}
 			testutil.AppendRecord(fs, 1, unknown)
 			before := snapshotFS(fs)
-			Expect(open(ctx)).Error().To(beMarked(opens))
+			Expect(open(ctx)).Error().To(opens)
 			Expect(snapshotFS(fs)).To(Equal(before))
 			expectUnknown(ctx)
 		},
-		Entry("alone", false, log.ErrUnknown),
-		Entry("after a record that the state refuses", true, cesium.ErrRecordRefused),
+		Entry("alone", false,
+			And(beMarked(log.ErrUnknown), Not(beMarked(cesium.ErrRecordRefused)))),
+		Entry("after a record that the state refuses", true,
+			beMarked(cesium.ErrRecordRefused)),
 	)
 
 	It("Should set aside the segments that a lost Create made when no later record "+
