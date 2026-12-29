@@ -152,6 +152,23 @@ describe("CoreLink.Cores", () => {
     expect((await client.links.retrieve({ key })).name).toBe(name);
   });
 
+  it("should replace the API key of a link", async () => {
+    const { name, secret: key } = await createLink();
+    const before = await client.secrets.retrieve(key);
+    await renderCores();
+    await findLine(name);
+    await openContextMenu(name);
+    await clickAndSettle("Replace API key");
+    fireEvent.change(await screen.findByPlaceholderText("New value"), {
+      target: { value: "another key" },
+    });
+    fireEvent.click(findButton("Replace"));
+    await waitFor(async () => {
+      const { updated } = await client.secrets.retrieve(key);
+      expect(updated.after(before.updated)).toBe(true);
+    });
+  });
+
   it("should rename this Core", async () => {
     // Every spec file shares the Core, so its name stays as it is.
     const renameCore = vi.spyOn(client.core, "rename").mockResolvedValue();
@@ -178,6 +195,7 @@ describe("CoreLink.Cores", () => {
     await openContextMenu(name);
     await screen.findByText("Reload Console");
     expect(screen.queryByText("Rename")).toBeNull();
+    expect(screen.queryByText("Replace API key")).toBeNull();
   });
 
   it("should let a user who can only update the Core rename nothing else", async () => {

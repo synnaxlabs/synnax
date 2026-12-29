@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { core, link } from "@synnaxlabs/client";
+import { core, link, secret } from "@synnaxlabs/client";
 import { Badge } from "@synnaxlabs/lyra/badge";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useNow } from "@synnaxlabs/lyra/hooks";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -26,6 +27,7 @@ import { Collection } from "@/platform/collection";
 import { Connection } from "@/platform/connection";
 import { ContextMenu } from "@/platform/context-menu";
 import { CoreLink } from "@/platform/core-link";
+import { Secret } from "@/platform/secret";
 import { Version } from "@/platform/version";
 import { Session } from "@/session";
 
@@ -38,7 +40,7 @@ const COLUMNS: List.Column[] = [
 /** The key of the line of this Core, which has no link to itself. */
 const HERE = "here";
 
-type Line = record.KeyedNamed<link.Key>;
+type Line = record.KeyedNamed<link.Key> | link.Link;
 
 const { useUpdate: useRenameHere } = Flux.createUpdate<string>({
   name: "Core",
@@ -159,11 +161,15 @@ const LinkItem = (props: List.ItemProps<link.Key>): ReactElement | null => {
 const CoresMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const { getItem } = List.useUtilContext<link.Key, Line>();
   const single = keys.length === 1 ? getItem?.(keys[0]) : undefined;
-  const isHere = single?.key === HERE;
+  const target = single != null && "secret" in single ? single : undefined;
   const canRename = Access.useUpdateGranted(
-    isHere ? core.RESOURCE_ID : link.resourceID(keys),
+    single?.key === HERE ? core.RESOURCE_ID : link.resourceID(keys),
+  );
+  const canReplaceKey = Access.useUpdateGranted(
+    target == null ? [] : secret.resourceID(target.secret),
   );
   const canDelete = Access.useDeleteGranted(link.resourceID(keys));
+  const openReplace = Secret.useCreateModal();
   const openDelete = useDeleteModal();
   return (
     <ContextMenu.Menu>
@@ -172,9 +178,18 @@ const CoresMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
           onClick={() => Text.edit(List.itemNameID(single.key))}
         />
       )}
+      {target != null && canReplaceKey && (
+        <Menu.Item
+          itemKey="replaceKey"
+          onClick={() => void openReplace({ replace: target.secret })}
+        >
+          <Icon.Refresh />
+          Replace API key
+        </Menu.Item>
+      )}
       <Menu.Divider />
-      {single != null && !isHere && canDelete && (
-        <ContextMenu.DeleteItem onClick={() => openDelete({ link: single })} />
+      {target != null && canDelete && (
+        <ContextMenu.DeleteItem onClick={() => openDelete({ link: target })} />
       )}
       <Menu.Divider />
       <ContextMenu.ReloadConsoleItem />
@@ -205,7 +220,7 @@ const useLines = (): Collection.TableData<link.Key, Line> => {
 
 /**
  * This Core and every Core that it has a link to, with whether each link is up. The
- * menu of a line renames it, or deletes the link.
+ * menu of a line renames it, gives the link a new API key, or deletes the link.
  */
 export const Cores = (): ReactElement => {
   const list = useLines();
