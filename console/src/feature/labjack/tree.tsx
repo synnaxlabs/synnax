@@ -142,6 +142,8 @@ const TreeItem = Tree.createItem({
   icon: <Icon.Logo.LabJack />,
   typeName: "LabJack device",
   children: PlatformDevice.listChannels,
+  canDrop: PlatformDevice.canDropChannels,
+  useDrop: PlatformDevice.useDropChannels,
   Content,
   ContextMenu: TreeContextMenu,
 });

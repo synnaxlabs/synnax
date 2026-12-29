@@ -92,6 +92,8 @@ const TreeItem = Tree.createItem({
   typeName: "EtherCAT slave",
   linkable: true,
   children: Device.listChannels,
+  canDrop: Device.canDropChannels,
+  useDrop: Device.useDropChannels,
   Content,
   ContextMenu: TreeContextMenu,
 });

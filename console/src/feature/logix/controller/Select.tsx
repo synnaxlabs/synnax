@@ -17,7 +17,7 @@ import { formatLocation } from "@/feature/logix/controller/location";
 import { use, useMultiple } from "@/feature/logix/controller/queries";
 import { Device } from "@/platform/device";
 
-const SelectList = Device.createTypedList<
+export const SelectList = Device.createTypedList<
   logix.controller.RetrieveRequest,
   logix.controller.Controller,
   logix.controller.RetrieveSingleParams

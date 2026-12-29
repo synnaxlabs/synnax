@@ -18,6 +18,7 @@ import { Copy } from "@/feature/channel/Copy";
 import { PlotItems } from "@/feature/channel/PlotItems";
 import { Channel } from "@/platform/channel";
 import { ContextMenu as Base } from "@/platform/context-menu";
+import { Device } from "@/platform/device";
 import { Framer } from "@/platform/framer";
 import { Impact } from "@/platform/impact";
 import { Panel } from "@/platform/panel";
@@ -63,6 +64,7 @@ export const ContextMenu = ({
   const { data = [] } = PChannel.useResultMultiple({
     where: { key: { in: keys } },
     includePath: true,
+    includeUses: true,
   });
   // The Core answers in its own order, and a copy or a plot follows that of the keys.
   const places = new Map(keys.map((key, i) => [key, i]));
@@ -134,6 +136,7 @@ export const ContextMenu = ({
             <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
           )}
           {movable.length > 0 && <Channel.MoveToFolder channels={movable} />}
+          <Device.ChangePortMenuItem channels={channels} />
           {editMenuItems}
         </>
       )}

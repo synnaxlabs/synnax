@@ -1,0 +1,219 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { channel, resource, task } from "@synnaxlabs/client";
+import { describe, expect, it } from "vitest";
+
+import { Device } from "@/platform/device";
+
+const T7: resource.ID = { type: "labjack_device", key: "t7" };
+const T4: resource.ID = { type: "labjack_device", key: "t4" };
+
+const usedBy = (
+  task: string,
+  address: string,
+  { device = T7, direction = "write" }: Partial<channel.Point & channel.Use> = {},
+): channel.Use => ({
+  id: { type: "task", key: task },
+  direction,
+  points: [{ device, address, disabled: false }],
+});
+
+const ch = (key: channel.Key, name: string, ...uses: channel.Use[]) => ({
+  key,
+  name,
+  uses,
+});
+
+const port = (
+  address: string,
+  { free = true, ...rest }: Partial<Device.DevicePort> = {},
+): Device.DevicePort => ({
+  address,
+  terminal: address,
+  kind: address.replace(/\d+$/, ""),
+  free,
+  ...rest,
+});
+
+const line = (address: string) => ({
+  key: address,
+  address,
+  kind: address.replace(/\d+$/, ""),
+});
+
+describe("portLines", () => {
+  describe("portLinesOf", () => {
+    it("should put a command and its state on one line", () => {
+      const lines = Device.portLinesOf([
+        ch(1, "valve_cmd", usedBy("w", "DIO4", { direction: "read" })),
+        ch(2, "valve_state", usedBy("w", "DIO4")),
+      ]);
+      expect(lines).toHaveLength(1);
+      expect(Device.nameOfLine(lines[0])).toBe("valve_cmd, valve_state");
+    });
+
+    it("should name a channel once that a task reads and writes", () => {
+      const [first] = Device.portLinesOf([
+        ch(1, "valve", usedBy("w", "DIO4"), usedBy("w", "DIO4", { direction: "read" })),
+      ]);
+      expect(first.channels).toEqual([{ key: 1, name: "valve" }]);
+    });
+
+    it("should give a channel a line for each of its ports", () => {
+      const lines = Device.portLinesOf([
+        ch(1, "pt", usedBy("a", "AIN10"), usedBy("b", "AIN2", { device: T4 })),
+        ch(2, "tc", usedBy("a", "AIN9")),
+      ]);
+      expect(lines.map(({ device, address }) => [device.key, address])).toEqual([
+        ["t4", "AIN2"],
+        ["t7", "AIN9"],
+        ["t7", "AIN10"],
+      ]);
+    });
+
+    it("should leave out records and tasks that name no port", () => {
+      const plot = {
+        ...usedBy("p", "AIN0"),
+        id: { type: "lineplot", key: "p" },
+      } as const;
+      expect(
+        Device.portLinesOf([ch(1, "pt", plot, usedBy("a", "")), ch(2, "plain")]),
+      ).toEqual([]);
+    });
+  });
+
+  describe("placeLines", () => {
+    it("should keep the same port when it is free", () => {
+      const placed = Device.placeLines([line("AIN3")], [port("AIN0"), port("AIN3")]);
+      expect(placed.get("AIN3")).toBe("AIN3");
+    });
+
+    it("should pick the next free port when the same one is taken", () => {
+      const placed = Device.placeLines(
+        [line("AIN0")],
+        [port("AIN0", { free: false }), port("AIN1", { free: false }), port("AIN2")],
+      );
+      expect(placed.get("AIN0")).toBe("AIN2");
+    });
+
+    it("should not give away a port that a later line keeps", () => {
+      const placed = Device.placeLines(
+        [line("AIN9"), line("AIN0")],
+        [port("AIN0"), port("AIN1")],
+      );
+      expect([...placed]).toEqual([
+        ["AIN0", "AIN0"],
+        ["AIN9", "AIN1"],
+      ]);
+    });
+
+    it("should pick only ports of the kind", () => {
+      const placed = Device.placeLines([line("DAC5")], [port("AIN0"), port("DAC1")]);
+      expect(placed.get("DAC5")).toBe("DAC1");
+    });
+
+    it("should use a terminal once when two kinds share it", () => {
+      const placed = Device.placeLines(
+        [line("AIN4"), line("DIO9")],
+        [
+          port("AIN4", { terminal: "FIO4" }),
+          port("DIO4", { terminal: "FIO4" }),
+          port("DIO5", { terminal: "FIO5" }),
+        ],
+      );
+      expect(placed.get("DIO9")).toBe("DIO5");
+    });
+
+    it("should leave a line out when no port is left, or only one on a connector", () => {
+      const placed = Device.placeLines(
+        [line("AIN0"), line("AIN1")],
+        [port("AIN5"), port("AIN48", { connector: "Mux80 X3" })],
+      );
+      expect([...placed]).toEqual([["AIN0", "AIN5"]]);
+    });
+  });
+
+  describe("describePortChanges", () => {
+    const at = (task: string, address: string, device = T7): task.Port => ({
+      device,
+      address,
+      task,
+      taskName: `Task ${task}`,
+    });
+    const NONE: task.PortChanges = {
+      moved: [],
+      created: [],
+      emptied: [],
+      needs: [],
+      stop: [],
+      deploy: [],
+    };
+    const lines = Device.portLinesOf([ch(1, "pt", usedBy("a", "AIN0"))]);
+    const describeChanges = (
+      changes: Partial<task.PortChanges>,
+      tared: number[] = [],
+    ) =>
+      Device.describePortChanges({
+        changes: { ...NONE, ...changes },
+        lines,
+        nameAt: ({ address }) => (address === "AIN1" ? "tc" : undefined),
+        tared: new Set(tared),
+      });
+    const picked = { channels: [1], from: at("a", "AIN0"), to: at("a", "AIN1") };
+
+    it("should say nothing about the move that the person picked", () => {
+      expect(describeChanges({ moved: [picked] })).toEqual([]);
+    });
+
+    it("should name the channel of a swap and its new port", () => {
+      const swap = { channels: [2], from: at("a", "AIN1"), to: at("a", "AIN0") };
+      expect(describeChanges({ moved: [picked, swap] })).toEqual(["tc goes to AIN0."]);
+    });
+
+    it("should count the channels of many swaps", () => {
+      const swaps = [2, 3, 4, 5].map((c) => ({
+        channels: [c],
+        from: at("a", `AIN${c}`),
+        to: at("a", `AIN${c + 10}`),
+      }));
+      expect(describeChanges({ moved: [picked, ...swaps] })).toEqual([
+        "4 other channels take the ports that these leave.",
+      ]);
+    });
+
+    it("should name a task that it creates and one that it empties", () => {
+      const to = at("b", "AIN0", T4);
+      expect(
+        describeChanges({
+          moved: [{ ...picked, to }],
+          created: ["b"],
+          emptied: ["a"],
+        }),
+      ).toEqual(["Creates the task Task b.", "Task a has no channels left."]);
+    });
+
+    it("should name the task that the channels join", () => {
+      const moved = [{ ...picked, to: at("b", "AIN0", T4) }];
+      expect(describeChanges({ moved })).toEqual(["Adds to the task Task b."]);
+    });
+
+    it("should ask for a check of a cold junction, and say that a tare goes", () => {
+      expect(
+        describeChanges(
+          { moved: [picked], needs: [{ channel: 1, address: "AIN14" }] },
+          [1],
+        ),
+      ).toEqual([
+        "Check the cold junction of pt, which stays on AIN14.",
+        "Clears the tare of pt.",
+      ]);
+    });
+  });
+});

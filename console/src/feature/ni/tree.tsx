@@ -232,6 +232,8 @@ const TreeItem = Tree.createItem({
   icon: <Icon.Logo.NI />,
   typeName: "NI device",
   children: PlatformDevice.listChannels,
+  canDrop: PlatformDevice.canDropChannels,
+  useDrop: PlatformDevice.useDropChannels,
   Content,
   ContextMenu: TreeContextMenu,
 });
