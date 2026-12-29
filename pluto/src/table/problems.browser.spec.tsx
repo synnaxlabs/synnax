@@ -12,7 +12,6 @@ import {
   color as clientColor,
   connection,
   DataType,
-  rack,
   table,
   task,
 } from "@synnaxlabs/client";
@@ -64,27 +63,12 @@ type CellInput = z.input<typeof table.cellConfigZ>;
 const createChannel = async (dataType = DataType.FLOAT32): Promise<channel.Channel> =>
   await client.channels.create({ name: `ch_${id.create()}`, dataType, virtual: true });
 
-/** Creates a failed task that writes the channels, on a rack whose Driver runs. */
-const createFailedTask = async (...channels: channel.Channel[]): Promise<task.Task> => {
-  const host = await client.racks.create({ name: id.create() });
-  await client.statuses.set<typeof rack.statusDetailsZ>({
-    owner: rack.resourceID(host.key),
-    name: host.name,
-    variant: "success",
-    message: "Driver running",
-    details: { running: true },
-  });
-  const created = await host.createTask({
+/** Creates a failed task that writes the channel. It has no rack, whose Driver stops. */
+const createFailedTask = async (ch: channel.Channel): Promise<task.Task> => {
+  const created = await client.tasks.create({
     name: `Sensors ${id.create()}`,
     type: "labjack_read",
-    config: {
-      channels: channels.map(({ key }, i) => ({
-        type: "analog",
-        key: String(i),
-        channel: key,
-        port: `AIN${i}`,
-      })),
-    },
+    config: { channels: [{ type: "analog", key: "0", channel: ch.key, port: "AIN0" }] },
   });
   await client.statuses.set<task.StatusDetailsZodObject>({
     owner: task.resourceID(created.key),
