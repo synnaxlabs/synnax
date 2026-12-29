@@ -47,7 +47,9 @@ const useLosesValues = (
   field: icd.FieldKey,
 ): boolean => {
   const keys = read.bindings.map((b) => b.channel).filter((key) => key !== 0);
-  const { data } = Channel.useResultMultiple(keys.length === 0 ? null : { keys });
+  const { data } = Channel.useResultMultiple(
+    keys.length === 0 ? null : { where: { key: { in: keys } } },
+  );
   const isVirtual = (key: channel.Key): boolean | undefined =>
     data?.find((ch) => ch.key === key)?.virtual;
   const own = read.bindings.find((b) => b.field === field);

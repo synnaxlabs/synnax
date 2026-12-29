@@ -50,7 +50,6 @@ var _ = Describe("Service", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		env := racktestutil.OpenServicesOn(ctx, db, 1)
-		groups := env.Group
 		stat = env.Status
 		rackSvc = env.Rack
 		secrets = secrettestutil.OpenService(

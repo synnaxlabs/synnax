@@ -153,7 +153,11 @@ var _ = Describe("Resolver.Slots", func() {
 
 	DescribeTable("Should let fields share a channel only when the task allows it",
 		func(ctx SpecContext, key channel.Key, shared, exclusive bool) {
-			ic := icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{status}}
+			ic := icd.ICD{
+				Key:      uuid.New(),
+				Name:     "Plant",
+				Messages: []icd.Message{status},
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icdSvc.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
@@ -179,7 +183,11 @@ var _ = Describe("Resolver.Slots", func() {
 				Channel: valueKey,
 				Raw:     &scale.RawReadings{Channel: levelKey},
 			}.Slots(
-				config.Slot{Name: "dev_flow", DataType: telem.Float32T, Entry: "tag flow"},
+				config.Slot{
+					Name:     "dev_flow",
+					DataType: telem.Float32T,
+					Entry:    "tag flow",
+				},
 				[]string{"entries", "a"},
 				numbers,
 			)

@@ -1114,7 +1114,7 @@ const Entries: FC<EntriesProps> = ({
         const { value } = ctx.get(read);
         ctx.set(
           read,
-          bindings.reduce((r, { field }) => ICD.withRead(r, field, true), {
+          bindings.reduce<icd.ReadMessage>((r, { field }) => ICD.withRead(r, field, true), {
             ...value,
             time: time ?? value.time,
           }),

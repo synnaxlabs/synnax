@@ -644,7 +644,8 @@ func (c Checker) message(
 		}
 		if err := at(
 			validate.Errorf(
-				"field %s is enabled and disabled at the same time", fields[b.Field].name,
+				"field %s is enabled and disabled at the same time",
+				fields[b.Field].name,
 			),
 			"disabled_bindings", strconv.Itoa(j), "field",
 		); err != nil {

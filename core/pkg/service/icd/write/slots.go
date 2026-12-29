@@ -33,7 +33,8 @@ type SlotWrite struct {
 	Disabled bool
 }
 
-// Slots returns the slot of each channel binding of writes. It leaves out a binding of a
+// Slots returns the slot of each channel binding of writes. It leaves out a binding of
+// a
 // field that its ICD, read through snap, does not hold, or that fills a parameter.
 func (r Resolver) Slots(
 	ctx context.Context,
@@ -45,7 +46,9 @@ func (r Resolver) Slots(
 	}
 	icds, err := r.icds.NewRetrieve().
 		Where(icd.MatchKeys(
-			lo.Uniq(lo.Map(writes, func(w SlotWrite, _ int) icd.Key { return w.ICD }))...,
+			lo.Uniq(
+				lo.Map(writes, func(w SlotWrite, _ int) icd.Key { return w.ICD }),
+			)...,
 		)).
 		SkipMissingKeys().
 		ByKey(ctx, snap)
@@ -65,7 +68,10 @@ func (r Resolver) Slots(
 func (w SlotWrite) slots(msg icd.Message) []config.Slot {
 	// bindings takes the keys of the new channels, one call of Set after another.
 	bindings := slices.Clone(w.Message.Bindings)
-	fields := lo.KeyBy(fieldsOf(msg.Payload), func(f field) icd.FieldKey { return f.key })
+	fields := lo.KeyBy(
+		fieldsOf(msg.Payload),
+		func(f field) icd.FieldKey { return f.key },
+	)
 	var slots []config.Slot
 	for j, b := range bindings {
 		bound, ok := b.Variant.(icd.ChannelWriteBinding)

@@ -16,11 +16,9 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
-	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -180,15 +178,12 @@ func tagCommandSlot(
 	i int,
 	command func(channel.Key) any,
 ) config.Slot {
-	accepts := lo.Filter(codec.ChannelTypes(), func(dt telem.DataType, _ int) bool {
-		return sparkplug.Compatible(dt, sparkplugTypes[t])
-	})
 	dataType := channelTypes[t]
 	return config.Slot{
 		Path:     []string{list, key, "command", "channel"},
 		Position: []string{list, strconv.Itoa(i), "command"},
 		DataType: dataType,
-		Accepts:  accepts,
+		Accepts:  tagTypes(t),
 		Virtual:  dataType.IsVariable(),
 		Set: func(ch channel.Key) ([]string, any) {
 			return []string{list, key, "command"}, command(ch)

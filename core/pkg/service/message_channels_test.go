@@ -89,7 +89,8 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 				return err
 			}
 			plant.Rack, site.Rack = r.Key, r.Key
-			if err := layer.Kafka.Clusters.NewWriter(tx).Create(ctx, &plant); err != nil {
+			if err := layer.Kafka.Clusters.NewWriter(tx).
+				Create(ctx, &plant); err != nil {
 				return err
 			}
 			return layer.MQTT.Brokers.NewWriter(tx).Create(ctx, &site)
@@ -118,7 +119,8 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		return ch
 	}
 
-	// create stores a task with cfg, gives it its channels, and decodes its stored config
+	// create stores a task with cfg, gives it its channels, and decodes its stored
+	// config
 	// into stored.
 	create := func(ctx context.Context, taskType string, cfg, stored any) {
 		GinkgoHelper()
@@ -166,7 +168,13 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 			ctx, "oven", icd.ReadBinding{Field: temp}, icd.ReadBinding{Field: mode},
 		)
 		Expect(bound).To(HaveLen(2))
-		first, second := retrieve(ctx, bound[0].Channel), retrieve(ctx, bound[1].Channel)
+		first, second := retrieve(
+			ctx,
+			bound[0].Channel,
+		), retrieve(
+			ctx,
+			bound[1].Channel,
+		)
 		Expect(first.Name).To(Equal("Plant_1_oven_temp"))
 		Expect(first.DataType).To(Equal(telem.Float64T))
 		Expect(first.Virtual).To(BeFalse())

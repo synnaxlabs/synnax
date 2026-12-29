@@ -10,8 +10,6 @@
 package port_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/port"

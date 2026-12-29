@@ -253,7 +253,10 @@ func checkDisabled(wm icd.WriteMessage, msg icd.Message, report report) error {
 		})
 		err := report(
 			[]string{"disabled_bindings", strconv.Itoa(j), "field"},
-			validate.Errorf("field %s is enabled and disabled at the same time", f.Name),
+			validate.Errorf(
+				"field %s is enabled and disabled at the same time",
+				f.Name,
+			),
 		)
 		if err != nil {
 			return err

@@ -236,6 +236,9 @@ func (f channelFiller) fillRead(c *ReadConfig, icds map[icd.Key]icd.ICD) bool {
 			}
 		}
 	}
+	readTypes := lo.Filter(codec.ChannelTypes(), func(dt telem.DataType, _ int) bool {
+		return takesTags(dt)
+	})
 	for i, e := range c.Entries {
 		switch e := e.Variant.(type) {
 		case PlainReadEntry:
@@ -261,7 +264,7 @@ func (f channelFiller) fillRead(c *ReadConfig, icds map[icd.Key]icd.ICD) bool {
 			path := tagPath(e.Group, e.EdgeNode, e.Device, e.Tag)
 			// A tag is one value, which the Console stored under the empty pointer.
 			ch := stored.Read[path].Channels[""]
-			if f.Take(&e.Channel, ch, tagTypes(e.TagType), e.Disabled, used) {
+			if f.Take(&e.Channel, ch, readTypes, e.Disabled, used) {
 				c.Entries[i].Variant, filled = e, true
 			}
 		}

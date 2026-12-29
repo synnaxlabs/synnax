@@ -69,7 +69,13 @@ var _ = Describe("LiftMessage", func() {
 		if index {
 			indexKey = old.Key
 		}
-		msg, read, _ := v0.LiftMessage([]v0.InlineField{old}, indexKey, found, "e", note)
+		msg, read, _ := v0.LiftMessage(
+			[]v0.InlineField{old},
+			indexKey,
+			found,
+			"e",
+			note,
+		)
 		return jsonFields(msg)[0], read
 	}
 

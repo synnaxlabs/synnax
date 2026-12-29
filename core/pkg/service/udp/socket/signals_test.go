@@ -10,8 +10,6 @@
 package socket_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"

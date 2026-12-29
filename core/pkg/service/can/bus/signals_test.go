@@ -10,8 +10,6 @@
 package bus_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"

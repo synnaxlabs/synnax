@@ -113,9 +113,6 @@ export const ZERO_FORM_VALUES: FormValues = {
   auth: { type: "none" },
   keepAlive: mqtt.broker.brokerZ.shape.keepAlive.parse(undefined),
   sparkplug: { mode: { type: "passive" }, groups: [] },
-  reads: [],
-  writes: [],
-  edgeCommands: [],
 };
 
 type Stored = Omit<mqtt.broker.Broker, "key" | "status">;

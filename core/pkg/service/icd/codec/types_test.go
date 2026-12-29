@@ -39,15 +39,34 @@ var _ = Describe("Types", func() {
 		})
 	})
 
-	DescribeTable("Encodes",
+	DescribeTable(
+		"Encodes",
 		func(k payload.Kind, dt telem.DataType, scaled, encodes bool) {
 			Expect(codec.Encodes(k, dt, scaled)).To(Equal(encodes))
 		},
-		Entry("a float to an integer", payload.KindInteger, telem.Float64T, false, true),
-		Entry("an integer to a boolean", payload.KindBoolean, telem.Uint8T, false, true),
+		Entry(
+			"a float to an integer",
+			payload.KindInteger,
+			telem.Float64T,
+			false,
+			true,
+		),
+		Entry(
+			"an integer to a boolean",
+			payload.KindBoolean,
+			telem.Uint8T,
+			false,
+			true,
+		),
 		Entry("text to a number", payload.KindFloat, telem.StringT, false, false),
 		Entry("text to text", payload.KindString, telem.StringT, false, true),
-		Entry("a float to a scaled field", payload.KindInteger, telem.Float32T, true, true),
+		Entry(
+			"a float to a scaled field",
+			payload.KindInteger,
+			telem.Float32T,
+			true,
+			true,
+		),
 		Entry("an integer to a scaled field",
 			payload.KindInteger, telem.Int64T, true, false),
 	)

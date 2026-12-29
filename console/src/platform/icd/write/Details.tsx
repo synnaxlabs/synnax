@@ -43,6 +43,7 @@ import {
   withBinding,
   withChannel,
   withDefault,
+  withoutField,
 } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
@@ -296,7 +297,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
                   <Button.Button
                     variant="text"
                     size="small"
-                    onClick={() => set(path, bindings.toSpliced(i, 1))}
+                    onClick={() => setWrite(withoutField(write, field.key))}
                     disabled={only}
                   >
                     Remove channel
