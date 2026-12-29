@@ -12,6 +12,7 @@ package engine_test
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -131,6 +132,8 @@ var _ = Describe("Engine", func() {
 		fills        *late.Fills
 		deletes      *engine.Deletes
 		cfg          engine.Config
+		// attempts counts the starts of the Engine, first and after each failure.
+		attempts atomic.Int32
 	)
 	// connect sets up the copy of two new channels of source to target.
 	connect := func(ctx context.Context, source, target testutil.Core) {
@@ -142,6 +145,7 @@ var _ = Describe("Engine", func() {
 		fills.Track(keys)
 		deletes.Track(keys)
 		fills.Start(0)
+		attempts.Store(0)
 		cfg = engine.Config{
 			Remote:  line,
 			Framer:  from.Framer,
@@ -149,6 +153,7 @@ var _ = Describe("Engine", func() {
 			Fills:   fills,
 			Deletes: deletes,
 			Copies: func(ctx context.Context) (map[channel.Key]writer.Copy, error) {
+				attempts.Add(1)
 				held := make(map[channel.Key]writer.Copy, len(keys))
 				for i, key := range keys {
 					ok, err := to.Channel.NewRetrieve().
@@ -350,6 +355,19 @@ var _ = Describe("Engine", func() {
 		arrive(ctx, 10, 11, 12, 13, 14, 15, 16, 17)
 	})
 
+	It("Should fill the time after its last live sample without a new start", func(
+		ctx SpecContext,
+	) {
+		start(ctx)
+		store(ctx, svcframer.WriterModePersistStream, 10, 11)
+		arrive(ctx, 10, 11)
+		store(ctx, svcframer.WriterModePersistOnly, 13, 14)
+		arrive(ctx, 10, 11, 13, 14)
+		store(ctx, svcframer.WriterModePersistStream, 16)
+		arrive(ctx, 10, 11, 13, 14, 16)
+		Expect(attempts.Load()).To(BeEquivalentTo(1))
+	})
+
 	It("Should send samples that this Core stored at the end without a stream", func(
 		ctx SpecContext,
 	) {
@@ -460,6 +478,7 @@ var _ = Describe("Engine", func() {
 		line.set(func() { line.delay = 0 })
 		write(w, 200)
 		arrive(ctx, append(values, 200)...)
+		Expect(attempts.Load()).To(BeEquivalentTo(1))
 	})
 
 	It("Should send live values over a line with a long delay", func(ctx SpecContext) {

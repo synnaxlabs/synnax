@@ -48,10 +48,12 @@ var _ = Describe("Writer", func() {
 		skipped, storedF []late.Fill
 		refused          []late.Fill
 		answers          []writer.Response
+		held             map[channel.Key]telem.TimeStamp
 	)
 	BeforeEach(func(ctx SpecContext) {
 		copies = other.CreateChannels(ctx, len(here))
 		skipped, storedF, refused, answers = nil, nil, nil, nil
+		held = make(map[channel.Key]telem.TimeStamp)
 		cfg = writer.Config{
 			Stream: func(
 				ctx context.Context,
@@ -73,6 +75,11 @@ var _ = Describe("Writer", func() {
 			OnRefuse: func(res writer.Response, fills []late.Fill) {
 				refused = append(refused, fills...)
 				answers = append(answers, res)
+			},
+			OnHold: func(keys channel.Keys, from telem.TimeStamp) {
+				for _, key := range keys {
+					held[key] = from
+				}
 			},
 		}
 	})
@@ -437,6 +444,43 @@ var _ = Describe("Writer", func() {
 		Expect(w.Write(ctx, frame(clock, 4, 2, here, 12))).To(Succeed())
 		Expect(w.Close()).To(Succeed())
 		Expect(other.Stored(ctx, copies[0])).To(Equal([]int64{12}))
+	})
+
+	It("Should tell from which time on it keeps other writers off", func(
+		ctx SpecContext,
+	) {
+		holds := func(from telem.TimeStamp) {
+			GinkgoHelper()
+			Expect(held).To(Equal(map[channel.Key]telem.TimeStamp{1: from, 2: from}))
+		}
+		// store stores a sample at second with a writer of its own.
+		store := func(second telem.TimeStamp) error {
+			GinkgoHelper()
+			behindCfg := cfg
+			behindCfg.Mode = framer.WriterModePersistOnly
+			behindCfg.OnHold = func(channel.Keys, telem.TimeStamp) {}
+			at := second * telem.SecondTS
+			behind := MustSucceed(writer.Open(
+				ctx, behindCfg, map[channel.Key]telem.TimeStamp{1: at, 2: at},
+			))
+			Expect(behind.Write(
+				ctx, frame(clock2, uint32(second), 0, here, second),
+			)).To(Succeed())
+			return behind.Close()
+		}
+		w := open(ctx, 10)
+		holds(telem.TimeStampMax)
+		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
+		holds(10 * telem.SecondTS)
+		commit(w)
+		Expect(store(13)).To(MatchError(ContainSubstring("holds it")))
+		Expect(w.Write(ctx, frame(clock, 5, 0, here, 16))).To(Succeed())
+		holds(10 * telem.SecondTS)
+		commit(w)
+		holds(16 * telem.SecondTS)
+		Expect(store(13)).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+		Expect(other.Stored(ctx, copies[0])).To(Equal([]int64{10, 11, 13, 16}))
 	})
 
 	It("Should return the error of a stream that does not open", func(ctx SpecContext) {

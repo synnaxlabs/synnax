@@ -166,10 +166,13 @@ func (s *lateSender) confirm() {
 // sendPart sends the newest part of the spans. It returns false when there is nothing
 // to send, or when the other Core did not take the part.
 func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
-	var end telem.TimeStamp
-	for _, sp := range s.spans {
-		if n := len(sp.ranges); n > 0 {
-			end = max(end, sp.ranges[n-1].End)
+	var (
+		free = s.free()
+		end  telem.TimeStamp
+	)
+	for _, ranges := range free {
+		if n := len(ranges); n > 0 {
+			end = max(end, ranges[n-1].End)
 		}
 	}
 	if end == 0 {
@@ -178,8 +181,8 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	part := telem.TimeRange{Start: max(0, end-telem.TimeStamp(s.window)), End: end}
 	// A read shares the samples of the channels with the same times.
 	reads := make(map[telem.TimeRange]channel.Keys)
-	for _, sp := range s.spans {
-		for _, r := range within(sp.ranges, part) {
+	for i, sp := range s.spans {
+		for _, r := range within(free[i], part) {
 			reads[r] = append(reads[r], sp.Channel)
 		}
 	}
@@ -199,9 +202,9 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 		s.confirm()
 		return false, nil
 	}
-	for _, sp := range s.spans {
+	for i, sp := range s.spans {
 		if sp.ranges != nil {
-			sp.ranges = within(sp.ranges, telem.TimeRange{End: part.Start})
+			sp.ranges = without(sp.ranges, within(free[i], part))
 		}
 	}
 	s.confirm()
@@ -211,6 +214,27 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 		telem.Millisecond, telem.TimeSpan(float64(s.window)*growth),
 	), maxWindow)
 	return true, nil
+}
+
+// free returns the times still to send of each span that the live writer does not hold,
+// and notes the others as waiting.
+func (s *lateSender) free() [][]telem.TimeRange {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.waiting = make(map[channel.Key]telem.TimeStamp)
+	free := make([][]telem.TimeRange, len(s.spans))
+	for i, sp := range s.spans {
+		held, ok := s.holds[sp.Channel]
+		if !ok {
+			held = telem.TimeStampMax
+		}
+		free[i] = within(sp.ranges, telem.TimeRange{End: held})
+		if n := len(sp.ranges); n > 0 && sp.ranges[n-1].End > held {
+			end := sp.ranges[n-1].End
+			s.waiting[sp.Channel] = max(s.waiting[sp.Channel], end)
+		}
+	}
+	return free
 }
 
 // write writes the samples of reads, which lie in part, with one writer, and takes what
@@ -236,6 +260,7 @@ func (s *lateSender) write(
 	// The time before a sample that does not follow the last one holds no samples.
 	cfg.OnSkip = func([]late.Fill) {}
 	cfg.OnStore = s.onStore
+	cfg.OnHold = func(channel.Keys, telem.TimeStamp) {}
 	cfg.OnRefuse = func(res writer.Response, _ []late.Fill) {
 		whole = false
 		// The spans stay as they are, so there is nothing to add.

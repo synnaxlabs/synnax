@@ -90,7 +90,10 @@ func (s *liveSender) serve(ctx, wCtx context.Context) error {
 			// before the last scan that the writer does not know never streamed, or
 			// its writer stored it later.
 			s.skipStored()
-			err = s.scan(ctx)
+			if err = s.scan(ctx); err == nil && s.held() {
+				// No live sample came that moves the hold on.
+				err = s.reopen(wCtx)
+			}
 		case <-s.cfg.Deletes.added:
 			err = s.deleteThere(ctx, wCtx)
 		case <-s.frames.ready:
@@ -145,8 +148,21 @@ func (s *liveSender) open(
 	cfg := s.writerConfig(framer.WriterModePersistStream, groups)
 	cfg.OnSkip = s.onSkip
 	cfg.OnStore = s.onStore
-	s.writer, err = writer.Open(ctx, cfg, from)
-	return err
+	cfg.OnHold = s.hold
+	w, err := writer.Open(ctx, cfg, from)
+	if err != nil {
+		return err
+	}
+	s.writer = w
+	return nil
+}
+
+// reopen frees each time that the writer holds on the other Core.
+func (s *liveSender) reopen(ctx context.Context) error {
+	if err := s.close(); err != nil {
+		return err
+	}
+	return s.open(ctx, s.writer.Positions())
 }
 
 // close stores what the writer wrote, and keeps the rest as late spans.

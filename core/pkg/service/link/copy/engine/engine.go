@@ -188,8 +188,13 @@ type Engine struct {
 	copies map[channel.Key]writer.Copy
 	keys   channel.Keys
 	mu     sync.Mutex
-	// state is what State returns. mu guards it.
+	// state is what State returns. mu guards it, holds, and waiting.
 	state State
+	// holds is, for each channel, the time from which on the live writer keeps the late
+	// spans off the copy. That writer holds none of a channel that is not in holds.
+	holds map[channel.Key]telem.TimeStamp
+	// waiting is, for each channel, the end of the late spans that holds kept back.
+	waiting map[channel.Key]telem.TimeStamp
 	// parts keeps a delete out of the time in which a part of a late span goes out,
 	// which could bring back what the delete removes.
 	parts sync.Mutex
@@ -223,6 +228,27 @@ func (e *Engine) update(fn func(s *State)) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	fn(&e.state)
+}
+
+// hold notes that the live writer keeps the late spans of keys off the time after from.
+func (e *Engine) hold(keys channel.Keys, from telem.TimeStamp) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, key := range keys {
+		e.holds[key] = from
+	}
+}
+
+// held returns whether late spans still wait for a time that the live writer holds.
+func (e *Engine) held() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for key, end := range e.waiting {
+		if from, ok := e.holds[key]; ok && from < end {
+			return true
+		}
+	}
+	return false
 }
 
 // Run copies samples until ctx ends, and starts again after each failure. It returns
@@ -263,6 +289,8 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 		return ctx.Err()
 	}
 	e.cfg.Fills.Restart()
+	e.holds = make(map[channel.Key]telem.TimeStamp, len(e.keys))
+	e.waiting = nil
 	sCtx, cancel := signal.WithCancel(
 		ctx, signal.WithInstrumentation(e.cfg.Instrumentation),
 	)
