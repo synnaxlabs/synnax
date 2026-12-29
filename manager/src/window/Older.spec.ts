@@ -281,6 +281,22 @@ describe("Older", () => {
       expect(options()).toHaveLength(1);
     });
 
+    it("should say what to do about the older Core after a cancel", async () => {
+      const { setCore, dismissMove } = await renderOlder(NEW, [pretendOlder()]);
+      setCore(withCopy({}));
+      await act(async () => {
+        setCore(withCopy({ phase: "failed" }));
+      });
+      expect(screen.getByText("The copy is canceled")).toBeTruthy();
+      expect(
+        screen.getByText(/To start the older Core again, stop this Core first\.$/),
+      ).toBeTruthy();
+      expect(screen.queryByText("Failed to use the older data")).toBeNull();
+      expect(options()).toHaveLength(1);
+      await click(button("Dismiss"));
+      expect(dismissMove).toHaveBeenCalledOnce();
+    });
+
     it("should say how it ended, and who can connect", async () => {
       const { setCore } = await renderOlder(
         withCopy({ phase: "done" }, PRETEND_ENCRYPTED),

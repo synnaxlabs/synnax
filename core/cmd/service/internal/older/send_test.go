@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -54,15 +55,13 @@ var _ = Describe("The data in one folder", func() {
 				return older.Interrupt(process)
 			},
 			StopTimeout: 10 * time.Second,
-			Config: older.Config{
-				Home:       GinkgoT().TempDir(),
-				ConfigPath: filepath.Join(root, "etc", "config.yaml"),
-				Processes: func(context.Context) ([]older.Process, error) {
-					return nil, nil
-				},
-				Timeout:       10 * time.Second,
-				AccessTimeout: 10 * time.Second,
+			Home:        GinkgoT().TempDir(),
+			ConfigPath:  filepath.Join(root, "etc", "config.yaml"),
+			Processes: func(context.Context) ([]older.Process, error) {
+				return nil, nil
 			},
+			Timeout:       10 * time.Second,
+			AccessTimeout: 10 * time.Second,
 		}
 	})
 	// startCore starts a process that works with the data and stops on Ctrl+C, and that
@@ -153,7 +152,7 @@ var _ = Describe("The data in one folder", func() {
 			stream := MustSucceed(storage.OpenStream(out))
 			to := GinkgoT().TempDir()
 			Expect(stream.Extract(ctx, storage.ExtractConfig{To: to})).To(Succeed())
-			Expect(os.ReadFile(filepath.Join(to, "kv", "000001.log"))).
+			Expect(fs.ReadFile(os.DirFS(to), "kv/000001.log")).
 				To(BeEquivalentTo("12345"))
 			if stream.Note() == nil {
 				return nil

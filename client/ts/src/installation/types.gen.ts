@@ -284,7 +284,10 @@ const moveZSchema = z.object({
   started: telem.timeStampZ,
   /** updated is when that process last wrote this move. */
   updated: telem.timeStampZ,
-  /** error is why the move failed. The Core then uses the old folder. */
+  /**
+   * error is why the move failed. The Core then uses the old folder. It is not there
+   * when an administrator canceled the copy of the data of an older Core.
+   */
   error: z.string().optional(),
   /**
    * older is whether the new folder gets a copy of the data of an older Core, which a

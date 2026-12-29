@@ -13,7 +13,6 @@ package older_test
 
 import (
 	"bufio"
-	"fmt"
 	"io"
 	"log"
 	"os"
@@ -54,7 +53,7 @@ func holdLock(path string) (err error) {
 	defer func() { err = errors.Combine(err, lock.Close()) }()
 	pressed := make(chan os.Signal, 1)
 	signal.Notify(pressed, os.Interrupt)
-	if _, err = fmt.Println("locked"); err != nil {
+	if _, err = io.WriteString(os.Stdout, "locked\n"); err != nil {
 		return err
 	}
 	ended := make(chan error, 1)

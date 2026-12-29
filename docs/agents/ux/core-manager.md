@@ -82,7 +82,9 @@ too. This file holds what is only here.
 - The copy has the card of a move, with its own words: "Copying the data", and "The data
   is copied". A new Core shows only that card until the copy ends, because it has
   nothing to do yet. A copy that fails brings the page back, with the reason above the
-  folders.
+  folders. A copy that a person cancels does too, with "The copy is canceled", which is
+  no error. Both say that the older Core can start again once this Core is stopped,
+  because this Core can have its port now.
 - When the data still has the password that each older Core started with, the page of
   the first password shows, with "Keep the current password" beside "Set password". The
   result of the copy waits until then.

@@ -194,13 +194,21 @@ impl Snapshot {
         self.latest.filter(|latest| self.refused != Some(*latest))
     }
 
+    /// Returns whether the data moves to another folder now, or older data gets copied.
+    pub fn is_moving(&self) -> bool {
+        self.data_move
+            .as_ref()
+            .is_some_and(|data| data["phase"] != "done" && data["phase"] != "failed")
+    }
+
     /// Returns whether the copy of the data of an older Core is on, and this Core has
     /// nothing to do until its end.
     pub fn awaits_older(&self) -> bool {
-        let Some(copy) = &self.data_move else {
-            return false;
-        };
-        if copy["older"] != true || copy["phase"] == "done" || copy["phase"] == "failed" {
+        let older = self
+            .data_move
+            .as_ref()
+            .is_some_and(|copy| copy["older"] == true);
+        if !older || !self.is_moving() {
             return false;
         }
         let setup = self.state.as_ref().map(|state| &state["setup"]);

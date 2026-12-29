@@ -99,11 +99,12 @@ func sendConfig(folder string, stop bool) (older.SendConfig, error) {
 				reserve = state.Settings.DiskReserve
 			}
 			above := filepath.Dir(state.Data)
-			// The other side checks again, with rights that this user can lack.
-			if _, err := os.Stat(above); err != nil {
-				return nil
+			// This user can lack the right to see the folder. The other side checks
+			// again.
+			if _, err := os.Stat(above); err == nil {
+				return storage.CheckRoom(above, size, reserve)
 			}
-			return storage.CheckRoom(above, size, reserve)
+			return nil
 		},
 		Config: cfg,
 	}, nil
@@ -187,7 +188,8 @@ func useFolder(
 	}
 	if found.Running && !stop {
 		return errors.Newf(
-			"%w. Add --%s to stop it, or stop it yourself", older.ErrInUse, flagStop,
+			"a Core works with this data now. Add --%s to stop it, or stop it yourself",
+			flagStop,
 		)
 	}
 	c.Println("Copying the data. `synnax service status` shows the progress.")
@@ -198,7 +200,10 @@ func useFolder(
 	if found.Running {
 		now, lookErr := older.Look(c.Context(), cfg.Config, cfg.Folder)
 		if lookErr == nil && !now.Running {
-			c.Println("The older Core is stopped now. You can start it again.")
+			c.Println(
+				"The older Core is stopped now. To start it again, stop this Core first " +
+					"with `synnax service stop`.",
+			)
 		}
 	}
 	return err

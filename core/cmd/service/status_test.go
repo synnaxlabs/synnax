@@ -365,6 +365,11 @@ var _ = Describe("FormatStatus", func() {
 				"Move:    The data of an older Core did not get to /new: the disk is " +
 					"full\n",
 			))
+			move.Error = nil
+			Expect(show(installation.MovePhaseFailed, false)).To(ContainSubstring(
+				"Move:    An administrator canceled the copy of the data of an older " +
+					"Core.\n",
+			))
 			Expect(os.Mkdir(move.From, 0o700)).To(Succeed())
 			Expect(show(installation.MovePhaseDone, false)).To(ContainSubstring(
 				"Move:    The Core has the data of an older Core, in /new. The data " +

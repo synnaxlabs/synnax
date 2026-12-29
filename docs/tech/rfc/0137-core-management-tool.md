@@ -638,9 +638,11 @@ Data of an older Core
 - **The switch**: The rest is a move (§5.7), with the same record, lock, bar, cancel,
   and way back. The config file changes once, and the certificates get a new folder, so
   the old file brings all of it back. The tool must stay open for the copy. After a
-  failure, the person starts the older Core again. The older users come along, so the
-  first setup asks for no password. When the root user still has the shared password of
-  0.62, the page for the first password follows, with "Keep the current password".
+  failure or a cancel, the person can start the older Core again, once the new one gives
+  its port back. So the record of a canceled copy stays, without an error, and the tool
+  says this until the person dismisses it. The older users come along, so the first
+  setup asks for no password. When the root user still has the shared password of 0.62,
+  the page for the first password follows, with "Keep the current password".
 - **In a terminal**: `sudo synnax service use-data [--stop] <folder>` does both halves.
   The other two commands are hidden.
 

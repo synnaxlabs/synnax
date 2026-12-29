@@ -32,6 +32,8 @@ type folder struct {
 	// size is nil when it is not known.
 	size *telem.Size
 	lock lock
+	// problem is what this computer could not find out about the Core of the folder.
+	problem error
 }
 
 // lock is the lock of the key-value store. A Core of any release holds it while it

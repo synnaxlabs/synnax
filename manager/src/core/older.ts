@@ -20,6 +20,10 @@ import type { Snapshot } from "@/core/snapshot";
  */
 export const isOlder = (move: installation.Move): boolean => move.older;
 
+/** @returns whether an administrator canceled the copy of the data of an older Core. */
+export const isCopyCanceled = (move: installation.Move): boolean =>
+  isOlder(move) && move.phase === "failed" && move.error == null;
+
 /** @returns that the move, or the copy of older data, failed, in one line. */
 export const describeMoveFailure = (move: installation.Move): string =>
   describeFailure(

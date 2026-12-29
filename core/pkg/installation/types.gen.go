@@ -915,7 +915,8 @@ type Move struct {
 	Started telem.TimeStamp `json:"started" msgpack:"started"`
 	// Updated is when that process last wrote this move.
 	Updated telem.TimeStamp `json:"updated" msgpack:"updated"`
-	// Error is why the move failed. The Core then uses the old folder.
+	// Error is why the move failed. The Core then uses the old folder. It is not there
+	// when an administrator canceled the copy of the data of an older Core.
 	Error *string `json:"error,omitzero" msgpack:"error,omitempty"`
 	// Older is whether the new folder gets a copy of the data of an older Core, which a
 	// person started by hand, in place of the data in the old folder.

@@ -40,34 +40,34 @@ func (o output) Write(p []byte) (int, error) {
 	return n, errors.Mark(err, ErrOutput)
 }
 
-// open returns the folder at path with what this computer knows about its Core. The
-// problem is what it could not find out about that Core.
-func (c Config) open(ctx context.Context, path string) (_ *folder, problem, err error) {
+// open returns the folder at path with what this computer knows about its Core.
+func (c Config) open(ctx context.Context, path string) (*folder, error) {
 	f, err := c.look(ctx, candidate{path: path})
 	if errors.Is(err, os.ErrPermission) {
 		err = errors.Wrapf(err, "you cannot read all of %s", path)
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if f == nil {
-		return nil, nil, validate.Errorf("%s does not hold the data of a Core", path)
+		return nil, validate.Errorf("%s does not hold the data of a Core", path)
 	}
 	if c.isInstalled(f) {
-		return nil, nil, validate.Errorf("the installed Core uses %s already", path)
+		return nil, validate.Errorf("the installed Core uses %s already", path)
 	}
 	known, problem := c.ask(ctx, c.known())
+	f.problem = problem
 	for _, k := range known {
 		if f.isAt(k.path) {
 			f.merge(k)
 		}
 	}
 	if f.desktop {
-		return nil, nil, validate.Errorf(
+		return nil, validate.Errorf(
 			"Synnax Desktop works with %s. Quit Synnax Desktop, and try again", path,
 		)
 	}
-	return f, problem, nil
+	return f, nil
 }
 
 // Look returns the data of a Core in the folder at path, as Find does. It returns
@@ -80,7 +80,7 @@ func Look(
 	if err := cfg.validate(); err != nil {
 		return installation.OlderData{}, err
 	}
-	f, _, err := cfg.open(ctx, path)
+	f, err := cfg.open(ctx, path)
 	if err != nil {
 		return installation.OlderData{}, err
 	}
@@ -141,7 +141,7 @@ func Send(ctx context.Context, w io.Writer, cfg SendConfig) (err error) {
 	if err = cfg.validate(); err != nil {
 		return err
 	}
-	f, problem, err := cfg.open(ctx, cfg.Folder)
+	f, err := cfg.open(ctx, cfg.Folder)
 	if err != nil {
 		return err
 	}
@@ -159,9 +159,9 @@ func Send(ctx context.Context, w io.Writer, cfg SendConfig) (err error) {
 		if note, err = json.Marshal(portable); err != nil {
 			return err
 		}
-	} else if problem != nil {
+	} else if f.problem != nil {
 		// The new Core would silently get another address than the older one.
-		return errors.Wrap(problem, "the settings of the older Core are not known")
+		return errors.Wrap(f.problem, "the settings of the older Core are not known")
 	}
 	extent, err := storage.Measure(cfg.Folder)
 	if err != nil {

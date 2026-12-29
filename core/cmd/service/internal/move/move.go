@@ -296,8 +296,10 @@ var ErrNotMoving = errors.Wrap(
 	"no move of the data is in progress",
 )
 
-// Cancel makes the process of a move give it up, and returns once the copy and the
-// record of the move are gone. The Core keeps its folder, and works on.
+// Cancel makes the process of a move give it up, and returns once the copy is gone. The
+// Core keeps its folder, and works on. Only a copy of older data leaves its record,
+// with
+// no error.
 //
 // Cancel returns ErrNotMoving when no move is in progress. It refuses a move that needs
 // the Core stopped, because that one ends soon.
@@ -344,7 +346,10 @@ func awaitCancel(ctx context.Context, dir string) error {
 			return errors.Newf("too late to cancel: the data moved to %s", m.To)
 		}
 		if m.Phase == installation.MovePhaseFailed {
-			return errors.New(lo.FromPtr(m.Error))
+			if m.Error == nil {
+				return nil
+			}
+			return errors.New(*m.Error)
 		}
 		if live, err := m.Live(); err != nil {
 			return err

@@ -89,10 +89,22 @@ export const Moved = (): ReactElement | null => {
         {dismiss}
       </Notice>
     );
+  // This Core can have the port of the older one now.
+  const goBack =
+    "The older folder is as it was. To start the older Core again, stop this Core first.";
+  if (Core.isCopyCanceled(move))
+    return (
+      <Notice
+        icon={<Icon.Info className={CSS.BE("page", "notice-icon")} />}
+        title="The copy is canceled"
+        detail={goBack}
+      >
+        {dismiss}
+      </Notice>
+    );
   const error = strings.completeSentence(move.error ?? "");
   let left = "";
-  if (older)
-    left = " The older folder is as it was, so the older Core can start again.";
+  if (older) left = ` ${goBack}`;
   else if (state?.data === move.from) left = " The Core uses the old folder.";
   return (
     <Notice

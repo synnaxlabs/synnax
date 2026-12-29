@@ -88,12 +88,10 @@ func Receive(ctx context.Context, cfg ReceiveConfig) (err error) {
 		return err
 	}
 	r := &receiver{
-		cfg: cfg,
-		mover: mover{
-			Config: cfg.Config,
-			made:   []string{to},
-			record: installation.Move{From: cfg.From, To: to, Older: true},
-		},
+		cfg:    cfg,
+		Config: cfg.Config,
+		made:   []string{to},
+		record: installation.Move{From: cfg.From, To: to, Older: true},
 	}
 	if err = record(cfg.Config, r.record); err != nil {
 		return errors.Combine(err, remove(to))

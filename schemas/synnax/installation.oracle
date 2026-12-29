@@ -486,7 +486,10 @@ Move struct {
         @doc value "is when that process last wrote this move."
     }
     error   string?         {
-        @doc value "is why the move failed. The Core then uses the old folder."
+        @doc value """
+            is why the move failed. The Core then uses the old folder. It is not there
+            when an administrator canceled the copy of the data of an older Core.
+        """
     }
     older   bool = false {
         @doc value """

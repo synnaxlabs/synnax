@@ -62,7 +62,7 @@ const Update = (): ReactElement | null => {
 const Move = (): ReactElement | null => {
   const core = Native.useCore();
   const { move } = core;
-  if (move?.phase === "failed")
+  if (move?.phase === "failed" && !Core.isCopyCanceled(move))
     return <Process failure={Core.describeMoveFailure(move)} />;
   if (move == null || !Core.isMoving(core)) return null;
   return <Process progress={Core.measureMove(move)} />;

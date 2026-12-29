@@ -10,6 +10,7 @@
 package setting_test
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,7 +26,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-const secretsKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+var secretsKey = base64.StdEncoding.EncodeToString(
+	[]byte("0123456789abcdef0123456789abcdef"),
+)
 
 var _ = Describe("Portable", func() {
 	var (
@@ -46,8 +49,8 @@ var _ = Describe("Portable", func() {
 	certify := func(hosts ...string) {
 		GinkgoHelper()
 		factory := MustSucceed(cert.NewFactory(cert.FactoryConfig{
-			LoaderConfig: cert.LoaderConfig{CertsDir: certs},
-			Hosts:        hosts,
+			CertsDir: certs,
+			Hosts:    hosts,
 		}))
 		Expect(factory.CreateAll()).To(Succeed())
 	}
@@ -71,9 +74,9 @@ var _ = Describe("Portable", func() {
 		Expect(v.ReadConfig(strings.NewReader(lines))).To(Succeed())
 		return v
 	}
-	collect := func(lines string) setting.Portable {
+	collect := func(lines string) *setting.Portable {
 		GinkgoHelper()
-		return MustSucceed(setting.Collect(settings(lines), resolve))
+		return new(MustSucceed(setting.Collect(settings(lines), resolve)))
 	}
 	// adopt returns the settings of an installed Core with the config data that adopted
 	// p.
@@ -113,7 +116,7 @@ var _ = Describe("Portable", func() {
 				"license-file: none.txt\nsecrets-key-file: none.txt\n" +
 				"no-driver: true\nenable-integrations: [ni, opc]\n" +
 				"task-op-timeout: 2m\ntask-worker-count: 8\n")
-			Expect(p).To(Equal(setting.Portable{
+			Expect(p).To(Equal(&setting.Portable{
 				Listen:             "0.0.0.0:9091",
 				Insecure:           true,
 				LicenseKey:         "the license",
@@ -235,7 +238,7 @@ var _ = Describe("Portable", func() {
 
 		It("Should serve each network, as the older Core did", func() {
 			certify("localhost")
-			v := adopt(installed, new(collect("")))
+			v := adopt(installed, collect(""))
 			Expect(v.Get("listen")).To(Equal("localhost:9090"))
 			listeners := MustSucceed(listener.Parse(v))
 			Expect(listeners.Loopback()).To(BeFalse())
@@ -245,7 +248,7 @@ var _ = Describe("Portable", func() {
 
 		It("Should keep its comments and what the older Core does not name", func() {
 			data := string(MustSucceed(setting.Adopt(
-				[]byte(installed), "/core/data 2", new(collect("insecure: true\n")),
+				[]byte(installed), "/core/data 2", collect("insecure: true\n"),
 				"/core/certs 2",
 			)))
 			Expect(data).To(And(
@@ -261,11 +264,11 @@ var _ = Describe("Portable", func() {
 			v := adopt(
 				installed+"license-file: /core/license\nenable-integrations: [opc]\n"+
 					"node-cert: other.crt\n",
-				new(collect("listen: lab:9091\ninsecure: true\nusername: '12'\n"+
+				collect("listen: lab:9091\ninsecure: true\nusername: '12'\n"+
 					"license-key: the license\nno-driver: true\n"+
 					"disable-integrations: [ni]\ntask-op-timeout: 2m\n"+
 					"task-poll-interval: 2s\ntask-shutdown-timeout: 3s\n"+
-					"task-worker-count: 8\nsecrets-key: "+secretsKey+"\n")),
+					"task-worker-count: 8\nsecrets-key: "+secretsKey+"\n"),
 			)
 			Expect(v.GetString("listen")).To(Equal("lab:9091"))
 			Expect(v.GetBool("insecure")).To(BeTrue())
@@ -289,11 +292,11 @@ var _ = Describe("Portable", func() {
 			for _, ext := range []string{"crt", "key"} {
 				write("lab."+ext, testutil.ReadDir(certs)["node."+ext])
 			}
-			v := adopt(installed, new(collect("listen:\n"+
+			v := adopt(installed, collect("listen:\n"+
 				"  - address: localhost:9090\n    advertise: true\n"+
 				"    plain-loopback: true\n    cert: {source: auto}\n"+
 				"  - address: lab:9091\n    name: lab\n    networks: [10.0.0.0/8]\n"+
-				"    cert: {source: file, cert: lab.crt, key: lab.key}\n")))
+				"    cert: {source: file, cert: lab.crt, key: lab.key}\n"))
 			listeners := MustSucceed(listener.Parse(v))
 			Expect(listeners).To(HaveLen(2))
 			Expect(listeners[0].Advertise).To(BeTrue())

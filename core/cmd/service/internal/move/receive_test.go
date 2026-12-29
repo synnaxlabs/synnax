@@ -14,6 +14,7 @@ package move_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json/v2"
 	"io"
 	"os"
@@ -37,7 +38,9 @@ import (
 var errTest = errors.New("the test failed the call")
 
 var _ = Describe("Receive", func() {
-	const secretsKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+	secretsKey := base64.StdEncoding.EncodeToString(
+		[]byte("0123456789abcdef0123456789abcdef"),
+	)
 	var (
 		c   *core
 		cfg move.ReceiveConfig
@@ -180,8 +183,8 @@ var _ = Describe("Receive", func() {
 	) {
 		dir := GinkgoT().TempDir()
 		factory := MustSucceed(cert.NewFactory(cert.FactoryConfig{
-			LoaderConfig: cert.LoaderConfig{CertsDir: dir},
-			Hosts:        []string{"localhost"},
+			CertsDir: dir,
+			Hosts:    []string{"localhost"},
 		}))
 		Expect(factory.CreateAll()).To(Succeed())
 		files := testutil.ReadDir(dir)
@@ -251,7 +254,7 @@ var _ = Describe("Receive", func() {
 
 	It("Should not start a Core that an administrator holds", func(ctx SpecContext) {
 		c.off = true
-		cfg.Off = c.Config.Off
+		cfg.Off = c.Off
 		Expect(receive(ctx)).To(Succeed())
 		Expect(c.calls).To(HaveExactElements("stop", "save"))
 	})
@@ -307,7 +310,7 @@ var _ = Describe("Receive", func() {
 			return received
 		}
 
-		DescribeTable("Should leave nothing",
+		DescribeTable("Should leave only the record",
 			func(ctx SpecContext, bytesRead int, phase installation.MovePhase) {
 				before := c.config()
 				received := receiveSlowly(ctx, bytesRead)
@@ -320,7 +323,12 @@ var _ = Describe("Receive", func() {
 					Should(Receive(MatchError("an administrator canceled it")))
 				expectUnchanged(before)
 				Expect(c.calls).To(BeEmpty())
-				Expect(installation.ReadMove(c.StateDir)).To(BeNil())
+				// The record tells the person that the older Core is stopped.
+				Expect(installation.ReadMove(c.StateDir)).To(HaveValue(And(
+					HaveField("Phase", installation.MovePhaseFailed),
+					HaveField("Older", BeTrue()),
+					HaveField("Error", BeNil()),
+				)))
 				Expect(filepath.Join(c.StateDir, "move-cancel")).
 					ToNot(BeAnExistingFile())
 			},
@@ -332,8 +340,12 @@ var _ = Describe("Receive", func() {
 			received := receiveSlowly(ctx, 0)
 			Eventually(installation.ReadMove).WithArguments(c.StateDir).
 				ShouldNot(BeNil())
-			Expect(move.Receive(ctx, cfg)).ToNot(Succeed())
-			Expect(move.Request(c.Config, c.from, c.to)).ToNot(Succeed())
+			Expect(move.Receive(ctx, cfg)).To(MatchError(
+				ContainSubstring("another change of the Core is in progress"),
+			))
+			Expect(move.Request(c.Config, c.from, c.to)).To(MatchError(
+				ContainSubstring("another change of the Core is in progress"),
+			))
 			Expect(move.Cancel(ctx, c.Config)).To(Succeed())
 			Eventually(received).WithTimeout(5 * time.Second).Should(Receive())
 		})

@@ -90,7 +90,7 @@ type mover struct {
 }
 
 // finish records the result err of the move, and removes the new folders when the Core
-// does not use them. It returns errCanceled alone when nothing is left of a move that a
+// does not use them. It returns errCanceled alone when no copy is left of a move that a
 // person canceled.
 func (m *mover) finish(err error) error {
 	switch {
@@ -98,7 +98,7 @@ func (m *mover) finish(err error) error {
 		err = errors.Combine(m.enter(installation.MovePhaseDone), m.progressErr)
 	case errors.Is(err, errCanceled):
 		if err = m.remove(); err == nil {
-			err = installation.RemoveMove(m.StateDir)
+			err = m.forget()
 		}
 		if err == nil {
 			err = errCanceled
@@ -114,6 +114,15 @@ func (m *mover) finish(err error) error {
 		return errors.Join(err, left)
 	}
 	return err
+}
+
+// forget ends the record of a move that a person canceled. The record of older data
+// stays, without an error, because it tells the person that the older Core is stopped.
+func (m *mover) forget() error {
+	if m.record.Older {
+		return m.enter(installation.MovePhaseFailed)
+	}
+	return installation.RemoveMove(m.StateDir)
 }
 
 func (m *mover) fail(err error) error {

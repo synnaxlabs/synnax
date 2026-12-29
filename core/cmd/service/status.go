@@ -182,12 +182,16 @@ func formatMove(c *cobra.Command, info StatusInfo) {
 		if _, err := os.Lstat(move.From); err == nil {
 			c.Printf(text, move.To, move.From)
 		}
+	case move.Phase == installation.MovePhaseFailed && move.Error == nil:
+		c.Println(
+			"Move:    An administrator canceled the copy of the data of an older Core.",
+		)
 	case move.Phase == installation.MovePhaseFailed:
 		text := "Move:    The data did not move to %s: %s\n"
 		if move.Older {
 			text = "Move:    The data of an older Core did not get to %s: %s\n"
 		}
-		c.Printf(text, move.To, installation.Printable(lo.FromPtr(move.Error)))
+		c.Printf(text, move.To, installation.Printable(*move.Error))
 	case stopped:
 		c.Printf("Move:    The move of the data to %s did not end.\n", move.To)
 	case move.Phase == installation.MovePhaseSwitching:

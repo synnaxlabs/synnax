@@ -201,7 +201,7 @@ func (r *reader) text(path string) string {
 }
 
 // Certificates returns the content of each certificate file by its name.
-func (p Portable) Certificates() map[string][]byte {
+func (p *Portable) Certificates() map[string][]byte {
 	files := map[string][]byte{
 		cert.DefaultLoaderConfig.CACertPath:   p.CACert,
 		cert.DefaultLoaderConfig.CAKeyPath:    p.CAKey,
@@ -222,8 +222,8 @@ func listenerFile(i int, ext string) string {
 
 // Check returns the error of a Core that starts with p, as far as that comes before the
 // Core opens its data and its ports.
-func (p Portable) Check() error {
-	_, err := Adopt([]byte("{}\n"), "data", &p, "certs")
+func (p *Portable) Check() error {
+	_, err := Adopt([]byte("{}\n"), "data", p, "certs")
 	return err
 }
 
@@ -274,7 +274,7 @@ func IsLoopback(data []byte) (bool, error) {
 }
 
 // apply sets the settings in the mapping node root.
-func (p Portable) apply(root *yaml.Node, certs string) error {
+func (p *Portable) apply(root *yaml.Node, certs string) error {
 	set(root, start.FlagInsecure, p.Insecure)
 	set(root, cmdcert.FlagAutoCert, p.AutoCert && !p.Insecure)
 	set(root, start.FlagNoDriver, p.NoDriver)
@@ -316,21 +316,21 @@ func (p Portable) apply(root *yaml.Node, certs string) error {
 	return put(root, listener.FlagListen, p.listenList(certs))
 }
 
-func (p Portable) listenList(certs string) []map[string]any {
+func (p *Portable) listenList(certs string) []map[string]any {
 	list := make([]map[string]any, len(p.Listeners))
 	for i, l := range p.Listeners {
 		item := map[string]any{keyAddress: l.Address}
 		if l.Name != "" {
 			item["name"] = l.Name
 		}
-		for key, isOn := range map[string]bool{
-			"advertise":      l.Advertise,
-			keyLoopback:      l.Loopback,
-			keyPlainLoopback: l.PlainLoopback,
-		} {
-			if isOn {
-				item[key] = true
-			}
+		if l.Advertise {
+			item["advertise"] = true
+		}
+		if l.Loopback {
+			item[keyLoopback] = true
+		}
+		if l.PlainLoopback {
+			item[keyPlainLoopback] = true
 		}
 		if len(l.Networks) > 0 {
 			item[keyNetworks] = l.Networks
@@ -353,7 +353,7 @@ func (p Portable) listenList(certs string) []map[string]any {
 
 // check returns the error of a Core that starts with the config data and the
 // certificates of p in the folder certs.
-func (p Portable) check(data []byte, certs string) error {
+func (p *Portable) check(data []byte, certs string) error {
 	if p.SecretsKey != "" {
 		if _, err := secret.ParseEncryptionKey(p.SecretsKey); err != nil {
 			return errors.Wrap(err, "the key of the stored secrets is not valid")
@@ -375,7 +375,7 @@ func (p Portable) check(data []byte, certs string) error {
 
 // WriteCertificates writes the Certificates to new files in the folder certs of fsys,
 // and syncs them. The folder must exist.
-func (p Portable) WriteCertificates(fsys xfs.FS, certs string) error {
+func (p *Portable) WriteCertificates(fsys xfs.FS, certs string) error {
 	for name, content := range p.Certificates() {
 		if err := writeFile(fsys, path.Join(certs, name), content); err != nil {
 			return err

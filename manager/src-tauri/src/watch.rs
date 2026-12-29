@@ -292,6 +292,7 @@ impl Watcher {
                     .as_ref()
                     .and_then(|state| state["data"].as_str());
                 let moving = inner.show_move(files.data_move.take(), mover_lives, data);
+                inner.hand_over();
                 inner.snapshot.latest = inner.release.filter(|release| {
                     version.is_some_and(|version| release.is_newer_than(version))
                 });
@@ -543,7 +544,12 @@ impl Watcher {
             }
             _ => (inner.notices.update, before.update),
         };
-        inner.snapshot.request = match result {
+        let mine = inner
+            .snapshot
+            .request
+            .as_ref()
+            .is_some_and(|request| request.change == change);
+        let request = match result {
             Ok(()) | Err(Refusal::Declined) => None,
             // The process of the change already wrote why it failed, and that outlives
             // this tool.
@@ -556,6 +562,10 @@ impl Watcher {
                 })
             }
         };
+        // The person can have asked for another change since a hand over.
+        if mine || request.is_some() {
+            inner.snapshot.request = request;
+        }
         drop(inner);
         self.check();
     }
@@ -606,6 +616,21 @@ impl Inner {
         let dismissed = notice.is_some() && notice == self.dismissed.data_move;
         self.snapshot.data_move = value.filter(|_| !dismissed);
         moving
+    }
+
+    /// Ends the request for the data of an older Core once the record of the copy tells
+    /// how far it is. The system answers only at the end, and a person can cancel before.
+    fn hand_over(&mut self) {
+        let asked = matches!(
+            &self.snapshot.request,
+            Some(Request {
+                change: Change::UseData { .. },
+                error: None
+            })
+        );
+        if asked && self.snapshot.is_moving() {
+            self.snapshot.request = None;
+        }
     }
 
     /// Keeps the answer of a look for a new release: the release, or None for no answer.
@@ -1167,6 +1192,34 @@ mod tests {
         let before = core.0.begin(copy.clone()).unwrap();
         core.put("move.json", &data_move("failed", 7).unwrap().value);
         core.0.finish(copy, before.notices, fail());
+        assert_eq!(core.request(), None);
+    }
+
+    #[test]
+    fn lets_a_person_cancel_a_copy_of_older_data() {
+        let core = Pretend::new("cancel");
+        let copy = Change::UseData {
+            path: "/data".into(),
+            stop: true,
+        };
+        let before = core.0.begin(copy.clone()).unwrap();
+        assert_eq!(core.request(), request(copy.clone(), None));
+        // This process copies.
+        let process = std::process::id();
+        let mut record = data_move("copying", 5).unwrap().value;
+        record["process"] = json!(process);
+        let started = service::process_start(process).unwrap().unwrap();
+        record["started"] = json!(started.to_string());
+        core.put("move.json", &record);
+        assert_eq!(core.request(), None);
+
+        let cancel = core.0.begin(Change::CancelMove).unwrap();
+        core.put("move.json", &data_move("failed", 6).unwrap().value);
+        let refusal = Err(Refusal::Failed("an administrator canceled it".into()));
+        core.0.finish(copy, before.notices, refusal);
+        // The end of the copy is not the end of the other request.
+        assert_eq!(core.request(), request(Change::CancelMove, None));
+        core.0.finish(Change::CancelMove, cancel.notices, Ok(()));
         assert_eq!(core.request(), None);
     }
 

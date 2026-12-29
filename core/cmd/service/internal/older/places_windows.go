@@ -63,7 +63,10 @@ func (c Config) findFolders(ctx context.Context, found func(candidate)) error {
 			return err
 		}
 		// Windows keeps folders in each home folder that nobody can read.
-		if err != nil || !d.IsDir() {
+		if err != nil {
+			return fs.SkipDir
+		}
+		if !d.IsDir() {
 			return nil
 		}
 		if strings.EqualFold(d.Name(), dataName) {
