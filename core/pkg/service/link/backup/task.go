@@ -33,6 +33,12 @@ const (
 	// after each failed backup doubles from there to maxInterval.
 	lookInterval = time.Minute
 	maxInterval  = time.Hour
+	// linkInterval is the wait after the first look that finds the link down. The wait
+	// after each further one doubles from there to lookInterval.
+	linkInterval = time.Second
+	// linkGrace is how long the link can be down before the status says so. At a start
+	// of this Core, its links open a moment after its tasks start.
+	linkGrace = 5 * time.Second
 	// backupPath is the route of a Core that sends its backup in archiveType.
 	backupPath  = "/api/v1/core/backup"
 	archiveType = "application/x-tar"
@@ -72,23 +78,36 @@ func (t *backupTask) open(context.Context) (func(context.Context) error, error) 
 	if err := t.factoryCfg.Backup.removePartial(t.cfg.Link); err != nil {
 		return nil, err
 	}
-	waits, err := breaker.NewBreaker(breaker.Config{
-		BaseInterval: lookInterval,
-		MaxInterval:  maxInterval,
+	waits, err := t.newWaits(lookInterval, maxInterval)
+	if err != nil {
+		return nil, err
+	}
+	linkWaits, err := t.newWaits(linkInterval, lookInterval)
+	if err != nil {
+		return nil, err
+	}
+	return (&backupRun{backupTask: t, waits: waits, linkWaits: linkWaits}).run, nil
+}
+
+// newWaits returns waits that double from first to longest.
+func (t *backupTask) newWaits(first, longest time.Duration) (breaker.Breaker, error) {
+	return breaker.NewBreaker(breaker.Config{
+		BaseInterval: first,
+		MaxInterval:  longest,
 		Scale:        2,
 		MaxRetries:   breaker.InfiniteRetries,
 		Clock:        t.factoryCfg.Clock,
 	})
-	if err != nil {
-		return nil, err
-	}
-	return (&backupRun{backupTask: t, waits: waits}).run, nil
 }
 
 // backupRun is one stretch of a backupTask between a start and a stop.
 type backupRun struct {
 	*backupTask
-	waits breaker.Breaker
+	// linkWaits holds the waits while the link is down, and waits all others.
+	waits, linkWaits breaker.Breaker
+	// downSince is when a look first found the link down. It is zero after a look that
+	// did not.
+	downSince time.Time
 	// since is when the run began, or made its last backup.
 	since telem.TimeStamp
 	// pruneErr is why the prune after the last backup failed, if it did. The status
@@ -102,17 +121,26 @@ type backupRun struct {
 func (r *backupRun) run(ctx context.Context) error {
 	r.since = telem.NewTimeStamp(r.factoryCfg.Clock.Now())
 	for {
+		err := r.look(ctx)
+		waits := &r.waits
+		if errors.Is(err, link.ErrDown) {
+			waits = &r.linkWaits
+		} else {
+			r.linkWaits.Reset()
+			r.downSince = time.Time{}
+		}
 		// A link that comes back gets its backup within a minute, not after an hour.
-		if err := r.look(ctx); err == nil || errors.Is(err, link.ErrDown) {
+		if err == nil || waits == &r.linkWaits {
 			r.waits.Reset()
 		}
-		if !r.waits.Wait(ctx) {
+		if !waits.Wait(ctx) {
 			return nil
 		}
 	}
 }
 
 // look makes a backup when one is due, and shows the result in the status of the task.
+// A link that is down shows only after linkGrace.
 func (r *backupRun) look(ctx context.Context) error {
 	newest, err := r.factoryCfg.Backup.newest(r.cfg.Link)
 	due := err == nil && r.due(newest)
@@ -133,11 +161,22 @@ func (r *backupRun) look(ctx context.Context) error {
 		return ctx.Err()
 	}
 	if err != nil {
-		r.show(ctx, l.Name, newest, err)
+		if !errors.Is(err, link.ErrDown) || r.downFor() >= linkGrace {
+			r.show(ctx, l.Name, newest, err)
+		}
 		return err
 	}
 	r.show(ctx, l.Name, newest, r.pruneErr)
 	return nil
+}
+
+// downFor returns how long the looks have found the link down, this one included.
+func (r *backupRun) downFor() time.Duration {
+	now := r.factoryCfg.Clock.Now()
+	if r.downSince.IsZero() {
+		r.downSince = now
+	}
+	return now.Sub(r.downSince)
 }
 
 // due reports whether the next backup is due, with newest as the newest one. The clock
