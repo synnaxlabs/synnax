@@ -389,12 +389,13 @@ var _ = Describe("Writer", func() {
 					UniqueChannelName(),
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).RenameMany(
-						ctx,
-						keys,
-						names,
-						false,
-					)
+					w := svc.NewWriter(tx)
+					for i, k := range keys {
+						if err := w.Rename(ctx, k, names[i], false); err != nil {
+							return err
+						}
+					}
+					return nil
 				})).To(Succeed())
 				var resChannels []channel.Channel
 				Expect(

@@ -622,6 +622,16 @@ Fields of a listener:
   Default false. A Core before version 0.63 ignores this field.
 </Field.Item>
 
+<Field.Item name="networks" id="listener-networks">
+  A list of networks, such as `192.168.1.0/24`. The Core closes a connection that comes
+  in through another network. Programs on this computer can always connect. A [client
+  behind a router](/reference/enterprise/listeners#limit-a-listener-to-some-networks)
+  can connect to an address in one of the networks. Without the field, every computer
+  that reaches the port can connect. The Core does not start with an empty list, a value
+  that is no network, or `networks` beside `loopback`. A Core before version 0.63
+  ignores this field, and lets in every network.
+</Field.Item>
+
 </Field.List>
 
 ### OpenID Connect providers
@@ -843,9 +853,9 @@ The old Core can run meanwhile:
 synnax update retry
 ```
 
-On Windows and macOS, a button in the
-[Synnax Core](/reference/enterprise/service#update-the-core-with-no-terminal) tool does
-the same. See
+On Windows and macOS, a button in
+[Synnax Core Manager](/reference/enterprise/service#update-the-core-with-no-terminal)
+does the same. See
 [When an update fails](/reference/enterprise/upgrade#when-an-update-fails).
 
 <Divider.Divider x />
@@ -959,8 +969,9 @@ synnax version
 ## Service
 
 The `service` commands run the Core as a service on Linux, Windows, and macOS. Run them
-as root or as an administrator. On Windows and macOS, every user can run `service start`
-and `service status`. For the steps, see
+as root or as an administrator. On Windows and macOS, every user can run
+`service start`, `service restart`, `service status`, `service log`, and
+`service support-file`. For the steps, see
 [Run the Core as a service](/reference/enterprise/service).
 
 On Linux, the service is the systemd unit `synnax`, and it runs as the `synnax` system
@@ -1000,9 +1011,9 @@ These flags are only for `install`:
 
 - `--encrypt` -> write the settings that the Windows and macOS installers use for a new
   Core. The Core makes its own certificate, and only programs on this computer can
-  connect. `synnax service set other-computers on` lets in the others. When the
-  certificate folder holds only one of `ca.crt` and `ca.key`, the command installs
-  nothing and says which file is missing.
+  connect. `synnax service set networks all` lets in the others. When the certificate
+  folder holds only one of `ca.crt` and `ca.key`, the command installs nothing and says
+  which file is missing.
 - `--auto-start` -> on Linux and Windows, start the service when the computer starts.
   Default true. On macOS, the service always does.
 - `--delayed-start` -> on Windows, start the service after Windows finishes starting.
@@ -1047,10 +1058,10 @@ prove who it is, so another program that answers on its port can read the passwo
 
 Removes the service. On Windows, it does not stop a running service, so run
 `synnax service stop` first. On Linux and macOS, it stops the service. On Windows and
-macOS, it also removes the
-[Synnax Core](/reference/enterprise/service#control-the-core-with-no-terminal) tool. The
-data, the logs, and the config file stay. When the command fails, fix the cause that it
-names, then use it again to finish the removal.
+macOS, it also removes
+[Synnax Core Manager](/reference/enterprise/service#control-the-core-with-no-terminal).
+The data, the logs, and the config file stay. When the command fails, fix the cause that
+it names, then use it again to finish the removal.
 
 ```bash
 synnax service uninstall
@@ -1084,8 +1095,9 @@ Stops the service and starts it again.
 
 On Windows and macOS, the command waits until the Core is ready, and it changes nothing
 while a stop with `--hold` is on. When the Core does not start again, the command prints
-the cause, and the service stays stopped until the next `synnax service start`. On
-Linux, `synnax service status` shows whether the Core started.
+the cause, and the service stays stopped until the next `synnax service start`. A user
+who is not an administrator asks the Core for the restart, which the Core refuses during
+an update. On Linux, `synnax service status` shows whether the Core started.
 
 ```bash
 synnax service restart
@@ -1093,11 +1105,11 @@ synnax service restart
 
 ### service set
 
-On Windows and macOS, changes a setting in `config.yaml`. The Core restarts with it,
-except for `console-updates`:
+On Windows and macOS, changes one or more settings in `config.yaml`. The Core restarts
+one time with all of them. A change of only `console-updates` needs no restart:
 
 ```bash
-synnax service set port 9091
+synnax service set port 9091 networks 192.168.1.0/24
 ```
 
 - `port` -> the port of the Core.
@@ -1106,18 +1118,25 @@ synnax service set port 9091
   on this computer can also connect without TLS. The command makes only the files that
   are missing in the certificate folder, and never changes one that is there. When only
   one file of a pair is there, it changes nothing and says which file is missing.
-- `other-computers` -> `on` or `off`. With `off`, only programs on this computer can
-  connect. On Windows, `on` also adds rules for the Core to Windows Firewall, and `off`
-  removes them.
+- `networks` -> the other computers that can connect: `none`, `all`, or the ones that
+  connect through one network, such as `192.168.1.0/24`. Programs on this computer can
+  always connect. On Windows, `none` also removes the rules of the Core from Windows
+  Firewall, and each other value adds them. Version 0.62 ignores a limit to one network.
+- `disk-reserve` -> the free space, in megabytes, at which the Core stops saving data.
+  With `default`, the Core picks it. See
+  [`--disk-reserve`](/reference/enterprise/cli-reference#start).
+- `driver` -> `on` or `off`. With `off`, the Core does not start its built-in Driver.
+- `verbose` -> `on` or `off`. With `on`, the log has more detail.
 - `console-updates` -> `on` or `off`. With `on`, an administrator can
   [update the Core from the Console](/reference/enterprise/service#update-from-the-console)
   over a connection with TLS. Default `off`. The Core does not restart.
 
-The command refuses a value that the Core cannot use, such as the port of another
-program. When the Core does not start with the new value, the command puts the old one
-back and starts the Core with it. For a Core with more than one listener, edit
-`config.yaml` instead. When `config.yaml` names a certificate of your own in `node-cert`
-or `node-key`, the command also refuses `encryption on` and `other-computers off`.
+The command changes nothing when the Core cannot use one of the values, such as the port
+of another program. When the Core does not start with the new values, the command puts
+the old ones back and starts the Core with them. For a Core with more than one listener,
+change `port`, `encryption`, and `networks` in `config.yaml` instead. When `config.yaml`
+names a certificate of your own in `node-cert` or `node-key`, the command also refuses
+`encryption on`, `networks none`, and one network.
 
 ### service status
 
@@ -1127,8 +1146,7 @@ the service is stopped, it also shows the last 10 warnings and errors.
 
 On Windows and macOS, it also shows the step of a start, why the Core stopped, a stop
 with `--hold`, the addresses, the code of the CA certificate, a full disk, and the tasks
-and clients that save data now. A user who is not an administrator sees these, but not
-the settings or the last errors.
+and clients that save data now.
 
 ```bash
 synnax service status
@@ -1136,8 +1154,8 @@ synnax service status
 
 ### service log
 
-On Windows and macOS, prints the last 10 MB of the log as text, oldest entry first. On
-Linux, run `journalctl -u synnax` instead.
+On Windows and macOS, prints the last 10 MB of the log as text, oldest entry first,
+without the secrets of the config file. On Linux, run `journalctl -u synnax` instead.
 
 ```bash
 synnax service log
@@ -1147,7 +1165,8 @@ synnax service log
 
 Saves a [support file](/reference/enterprise/service#get-help-with-a-problem), with each
 secret of the config file removed. The file goes to the current folder unless you give a
-path. The command replaces no file, and it sends nothing.
+path. The command replaces no file, and it sends nothing. On Windows and macOS, only an
+administrator gets the list of the backups that updates made.
 
 ```bash
 synnax service support-file support.zip

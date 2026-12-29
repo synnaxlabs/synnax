@@ -403,11 +403,11 @@ func (rd *Reader) positionPacked(
 	if err := rd.loadPacked(r, s); err != nil {
 		return 0, false, err
 	}
-	if n <= 0 || first < 0 || (first+n)*stampSize > rd.packed.raw {
+	if n <= 0 || first < 0 || (first+n)*StampSize > rd.packed.raw {
 		return 0, false, rd.corruptPacked(s, "search of %d stamps from stamp %d of %d",
-			n, first, rd.packed.raw/stampSize)
+			n, first, rd.packed.raw/StampSize)
 	}
-	const perBlock = BlockSize / stampSize
+	const perBlock = BlockSize / StampSize
 	// Find the last block whose first stamp is not after ts.
 	lo, hi := first/perBlock, (first+n-1)/perBlock
 	for lo < hi {
@@ -437,7 +437,7 @@ func (rd *Reader) positionPacked(
 	}
 	exact := false
 	if i < e.samples {
-		at := rd.word[:stampSize]
+		at := rd.word[:StampSize]
 		if err = rd.unpackBlock(r, s, at, lo, e, i); err != nil {
 			return 0, false, err
 		}
@@ -453,10 +453,10 @@ func (rd *Reader) firstStamp(r io.ReaderAt, s Committed, k int64) (int64, error)
 	if err != nil {
 		return 0, err
 	}
-	if (e.Method != pack.Raw && e.Method != pack.Steps) || e.end-e.from < stampSize {
+	if (e.Method != pack.Raw && e.Method != pack.Steps) || e.end-e.from < StampSize {
 		return 0, rd.corruptPacked(s, "block %d of a clock has method %d", k, e.Method)
 	}
-	b := rd.word[:stampSize]
+	b := rd.word[:StampSize]
 	err = rd.readPacked(r, s, b, e.from)
 	return int64(binary.LittleEndian.Uint64(b)), err
 }

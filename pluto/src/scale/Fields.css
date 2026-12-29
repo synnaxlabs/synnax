@@ -76,8 +76,8 @@
     align-self: stretch;
     width: 100%;
 
-    /* The box around a number is the item of the line, not the number itself. The value
-       goes under its reading before either number is cut off. */
+    /* The box around a number is the item of the line, not the number itself. The
+       scaled number goes under the raw one before either is cut off. */
     & :has(> .pluto-scale-fields__number) {
         flex: 1 1 18rem;
         min-width: 0;

@@ -9,7 +9,7 @@
 
 import { curve } from "@synnaxlabs/x";
 
-type Point = [reading: number, value: number];
+type Point = [raw: number, scaled: number];
 
 const IDENTITY: Point[] = [
   [0, 0],
@@ -24,13 +24,13 @@ const pointsOf = (c: curve.Curve): Point[] => {
   switch (c.type) {
     case "map":
       return [
-        [c.preScaled.lower, c.scaled.lower],
-        [c.preScaled.upper, c.scaled.upper],
+        [c.raw.lower, c.scaled.lower],
+        [c.raw.upper, c.scaled.upper],
       ];
     case "table":
       if (c.breakpoints.length < 2) return IDENTITY;
       return c.breakpoints
-        .map(({ preScaled, scaled }): Point => [preScaled, scaled])
+        .map(({ raw, scaled }): Point => [raw, scaled])
         .sort(([a], [b]) => a - b);
     case "linear":
     case "polynomial":
@@ -56,15 +56,15 @@ export const convert = (c: curve.Curve, kind: curve.Type): curve.Curve => {
     case "table":
       return {
         type: "table",
-        breakpoints: points.map(([preScaled, scaled]) => ({
-          preScaled,
+        breakpoints: points.map(([raw, scaled]) => ({
+          raw,
           scaled: tidy(scaled),
         })),
       };
     case "map":
       return {
         type: "map",
-        preScaled: { lower: r1, upper: r2 },
+        raw: { lower: r1, upper: r2 },
         scaled: { lower: tidy(v1), upper: tidy(v2) },
       };
   }

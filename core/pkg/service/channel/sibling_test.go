@@ -134,13 +134,8 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			func(ctx SpecContext, inFolder bool) {
 				parent, taken := place(ctx, inFolder), UniqueChannelName()
 				x.folder(ctx, taken, parent)
-				a := x.createIn(ctx, UniqueChannelName(), nil)
-				b := x.createIn(ctx, UniqueChannelName(), parent)
-				Expect(x.renameMany(
-					ctx,
-					[]channel.Key{a.Key(), b.Key()},
-					UniqueChannelName(), taken,
-				)).To(refusedAt(1))
+				ch := x.createIn(ctx, UniqueChannelName(), parent)
+				Expect(x.rename(ctx, ch.Key(), taken)).To(refusedAt(0))
 			},
 			Entry("at the top level", false),
 			Entry("in a folder", true),

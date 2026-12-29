@@ -178,8 +178,9 @@ type configInfo struct {
 	ConfigError error
 }
 
-func readConfigInfo() configInfo {
-	info := configInfo{ConfigPath: ConfigPath()}
+// readConfigInfo returns what the config file at path sets.
+func readConfigInfo(path string) configInfo {
+	info := configInfo{ConfigPath: path}
 	v := viper.New()
 	v.SetConfigFile(info.ConfigPath)
 	if info.ConfigError = cmdstart.ReadConfigFile(v); info.ConfigError == nil {

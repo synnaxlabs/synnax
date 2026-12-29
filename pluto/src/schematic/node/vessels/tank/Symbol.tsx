@@ -106,7 +106,7 @@ const Body = (props: BodyProps): ReactElement => {
           return { width: size.width, height: size.height + below };
         },
       }}
-      stale={staleIndicated}
+      stale={staleIndicated ? [config.channel] : []}
       deleted={deleted}
     >
       <Drawing

@@ -125,7 +125,7 @@ func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 // when rd is nil. It decodes the stamp of a version 2 or version 5 segment through rd,
 // which must not be nil.
 func (s *Committed) Stamp(rd *Reader, r io.ReaderAt, off int64, i int) (int64, error) {
-	var b [stampSize]byte
+	var b [StampSize]byte
 	if err := s.Stamps(rd, r, b[:], off, i); err != nil {
 		return 0, err
 	}
@@ -143,12 +143,12 @@ func (s *Committed) Stamps(
 ) error {
 	switch s.Version {
 	case ProgressionVersion:
-		return rd.Stamps(r, *s, dst, off/stampSize+int64(i))
+		return rd.Stamps(r, *s, dst, off/StampSize+int64(i))
 	case PackedVersion:
-		return rd.Unpack(r, *s, dst, off+int64(i)*stampSize)
+		return rd.Unpack(r, *s, dst, off+int64(i)*StampSize)
 	default:
 	}
-	return s.read(rd, r, dst, off+int64(i)*stampSize)
+	return s.read(rd, r, dst, off+int64(i)*StampSize)
 }
 
 // read reads len(p) stream bytes from stream offset off of s in r, through rd as Read
