@@ -11,7 +11,7 @@ import { type channel, labjack } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
-import { id } from "@synnaxlabs/x";
+import { deep, id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { FC } from "react";
@@ -23,15 +23,13 @@ import { renderTaskFormTab } from "@/platform/task/testutil";
 
 const KEYS = ["a", "b", "c"];
 
-const channelPath = (key: string): string => `config.channels.${key}.channel`;
-
-const namePath = (key: string): string => `config.channels.${key}.name`;
-
 const schemas = {
   type: z.literal("labjack_read"),
   config: labjack.readConfigZ,
   statusData: z.unknown(),
 };
+
+const { channels } = deep.path<Task.Values<typeof schemas>>().config;
 
 const client = createTestClient();
 
@@ -78,20 +76,20 @@ describe("channelSlots", () => {
       return KEYS.map((key) => (
         <Counted key={key} id={key}>
           <Task.ChannelField
-            path={channelPath(key)}
-            namePath={namePath(key)}
+            path={channels[key].channel}
+            namePath={channels[key].name}
             defaultName={`default_${key}`}
           />
         </Counted>
       ));
     };
     await openForm(Fields);
-    const set = (path: string, value: unknown): void =>
+    const set = <V,>(path: deep.Target<V>, value: NoInfer<V>): void =>
       act(() => form?.set(path, value));
     // The Core has named the slots once it numbers a name that another channel has.
     const settle = async (key: string): Promise<void> => {
       const { name } = await createChannel();
-      set(namePath(key), name);
+      set(channels[key].name, name);
       await screen.findByText(`Saves as ${name}_2`);
     };
     await settle("a");
@@ -109,7 +107,7 @@ describe("channelSlots", () => {
 
   it("should not render a name again when the first answer keeps it", async () => {
     const { Counted, counts } = createRenderCounter();
-    const Name = () => Task.usePlannedChannelName(channelPath("a"), "pressure");
+    const Name = () => Task.usePlannedChannelName(channels.a.channel, "pressure");
     const Count = () => `creates ${Task.useNewChannelCount()}`;
     await openForm(() => (
       <>
@@ -127,14 +125,14 @@ describe("channelSlots", () => {
   it("should offer a channel again once another entry gives it up", async () => {
     const { set } = await openFields();
     const { key, name } = await createChannel();
-    set(channelPath("a"), key);
+    set(channels.a.channel, key);
     fireEvent.click(screen.getAllByText("New channel")[0]);
     const search = await screen.findByPlaceholderText("Search channels...");
     fireEvent.change(search, { target: { value: name } });
     const offered = () =>
       screen.getAllByRole("option").map(({ textContent }) => textContent);
     await waitFor(() => expect(offered()).toEqual(["New channel"]));
-    set(channelPath("a"), 0);
+    set(channels.a.channel, 0);
     await waitFor(() => expect(offered()).toEqual([name, "New channel"]));
   });
 });

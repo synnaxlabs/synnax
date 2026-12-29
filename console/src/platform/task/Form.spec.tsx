@@ -83,7 +83,7 @@ const INITIAL_VALUES = {
   config: { channels: [] },
 };
 
-/** A task that deploys with no device, since the Core makes no channels for its type. */
+/** Deploys with no device, since the Core makes no channels for a task of its type. */
 const DEPLOYABLE_VALUES = { ...INITIAL_VALUES, type: "http_read" };
 
 const createRenderer = ({
@@ -1389,10 +1389,18 @@ describe("deploy with the form closed", () => {
 describe("Driver field errors", () => {
   const readSchemas = {
     type: z.literal("opc_read"),
-    config: z.looseObject({
+    config: z.object({
+      device: z.string(),
       sampleRate: z.number().min(1, "Must be at least 1").default(50),
       channels: z
-        .array(z.looseObject({ key: z.string(), nodeId: z.string() }))
+        .array(
+          z.object({
+            key: z.string(),
+            nodeId: z.string(),
+            nodeName: z.string(),
+            dataType: z.string(),
+          }),
+        )
         .default([]),
     }),
     statusData: Task.fieldErrorsZ.nullish(),
