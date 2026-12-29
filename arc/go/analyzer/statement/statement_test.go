@@ -3742,6 +3742,53 @@ var _ = Describe("A variable that is a step", func() {
 	})
 })
 
+var _ = Describe("A series expression of only literals", func() {
+	analyze := func(bCtx SpecContext, source string) context.Context[parser.IProgramContext] {
+		GinkgoHelper()
+		ctx := context.NewRoot(bCtx, MustSucceed(parser.Parse(source)), NewRoot(nil))
+		analyzer.AnalyzeProgram(ctx)
+		return ctx
+	}
+
+	DescribeTable("Should take the concrete element type of its target",
+		func(bCtx SpecContext, source string) {
+			Expect(analyze(bCtx, source).Diagnostics).To(HaveNoDiagnostics())
+		},
+		Entry("a declaration", "func f() {\n s series i64 := [1] + 1\n}"),
+		Entry("a stateful declaration", "func f() {\n s series i64 $= [1] + 1\n}"),
+		Entry("an integer into a float series",
+			"func f() {\n s series f32 := [1] * 2\n}"),
+		Entry("a float into a float series",
+			"func f() {\n s series f32 := 1.5 + [1]\n}"),
+		Entry("a whole float into an integer series",
+			"func f() {\n s series i64 := [1.0] + 1\n}"),
+		Entry("a negation", "func f() {\n s series i64 := -[1]\n}"),
+		Entry("parentheses", "func f() {\n s series i64 := ([1])\n}"),
+		Entry("a return", "func f() series i64 {\n return [1] + 1\n}"),
+		Entry("a write to a channel of series",
+			"func f(c chan series f64) {\n c = [1] + 1\n}"),
+	)
+
+	DescribeTable("Should report a target that it does not fit",
+		func(bCtx SpecContext, body, message string) {
+			ctx := analyze(bCtx, "func f() {\n"+body+"\n}")
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.TypeMismatch.Code))
+			Expect(d.Message).To(Equal("type mismatch: " + message))
+		},
+		Entry("a float into an integer series", "s series i64 := [1] + 1.5",
+			"cannot assign series float to 's' (type series i64)"),
+		Entry("a number into a string series", "s series str := [1] + 1",
+			"cannot assign series integer to 's' (type series str)"),
+		Entry("a series into a scalar", "s i64 := [1] + 1",
+			"cannot assign series integer to 's' (type i64)"),
+		Entry("an untyped empty series in the expression",
+			"y := []\n s series f64 := 1 + y",
+			"cannot assign series integer to 's' (type series f64)"),
+	)
+})
+
 var _ = Describe("A variable that declares its stage or sequence", func() {
 	analyze := func(
 		bCtx SpecContext,

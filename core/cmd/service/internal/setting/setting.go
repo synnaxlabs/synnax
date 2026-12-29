@@ -86,10 +86,10 @@ func (c change) isTo(name, value string) bool {
 // setting cannot have. The error repeats no word that is not the name of a setting.
 func Parse(words []string) (Changes, error) {
 	if len(words) == 0 {
-		return nil, invalid("no setting is given")
+		return nil, validate.Errorf("no setting is given")
 	}
 	if len(words)%2 != 0 {
-		return nil, invalid("a setting has no value")
+		return nil, validate.Errorf("a setting has no value")
 	}
 	changes := make(Changes, 0, len(words)/2)
 	for pair := range slices.Chunk(words, 2) {
@@ -98,7 +98,7 @@ func Parse(words []string) (Changes, error) {
 			return nil, err
 		}
 		if changes.has(c.name) {
-			return nil, invalid("the setting " + c.name + " is there twice")
+			return nil, validate.Errorf("the setting %s is there twice", c.name)
 		}
 		changes = append(changes, c)
 	}
@@ -133,7 +133,7 @@ func parseChange(name, value string) (change, error) {
 	case portName:
 		port, err := strconv.ParseUint(value, 10, 16)
 		if err != nil || port == 0 {
-			return change{}, invalid("a port is a number from 1 to 65535")
+			return change{}, validate.Errorf("a port is a number from 1 to 65535")
 		}
 		return change{
 			name:  portName,
@@ -155,8 +155,9 @@ func parseChange(name, value string) (change, error) {
 	case consoleUpdatesName:
 		return parseSwitch(consoleUpdatesName, value, setConsoleUpdates)
 	default:
-		return change{}, invalid(
-			"the setting is not known. The settings are " + strings.Join([]string{
+		return change{}, validate.Errorf(
+			"the setting is not known. The settings are %s",
+			strings.Join([]string{
 				portName, encryptionName, networksName, reserveName, driverName,
 				verboseName, "and " + consoleUpdatesName,
 			}, ", "),
@@ -166,7 +167,7 @@ func parseChange(name, value string) (change, error) {
 
 func parseSwitch(name, value string, set func(isOn bool) editor) (change, error) {
 	if value != on && value != off {
-		return change{}, invalid(name + " is " + on + " or " + off)
+		return change{}, validate.Errorf("%s is %s or %s", name, on, off)
 	}
 	return change{name: name, value: value, edit: set(value == on)}, nil
 }
@@ -175,7 +176,7 @@ func parseNetworks(value string) (change, error) {
 	if value != noNetworks && value != allNetworks {
 		network, err := listener.ParseNetwork(value)
 		if err != nil {
-			return change{}, invalid(
+			return change{}, validate.Errorf(
 				networksName + " is " + noNetworks + ", " + allNetworks +
 					", or one network such as 192.168.1.0/24",
 			)
@@ -190,7 +191,7 @@ func parseReserve(value string) (change, error) {
 		// 32 bits keep the number of bytes in the range of a telem.Size.
 		size, err := strconv.ParseUint(value, 10, 32)
 		if err != nil {
-			return change{}, invalid(
+			return change{}, validate.Errorf(
 				reserveName + " is a number of megabytes, or " + defaultReserve,
 			)
 		}
@@ -204,10 +205,6 @@ func switchValue(isOn bool) string {
 		return on
 	}
 	return off
-}
-
-func invalid(message string) error {
-	return errors.Mark(errors.New(message), validate.ErrValidation)
 }
 
 // Config is how Changes reach the Core.
@@ -325,7 +322,7 @@ func (c Changes) applyAgain(ctx context.Context, cfg Config) error {
 		_, err := c.fitFirewall(ctx, cfg)
 		return err
 	}
-	return invalid("the Core has " + c.String() + " already")
+	return validate.Errorf("the Core has %s already", c)
 }
 
 // fitFirewall makes the firewall fit the new networks, and returns how to put it back.
