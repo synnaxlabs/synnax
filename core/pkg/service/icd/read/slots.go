@@ -138,21 +138,14 @@ func (rd SlotRead) slots(
 			if b.binding.Raw == nil {
 				continue
 			}
-			slots = append(slots, config.Slot{
-				Path:      rd.inBinding(rd.Keys, i, b.at, "raw", "channel"),
-				Position:  rd.inBinding(rd.Path, i, b.at, "raw", "channel"),
-				Channel:   b.binding.Raw.Channel,
-				Entry:     "the raw reading of " + s.Entry,
-				Disabled:  rd.Disabled,
-				Exclusive: true,
-				RawOf:     true,
-				Set: func(key channel.Key) ([]string, any) {
-					raw := *b.binding.Raw
-					raw.Channel = key
-					messages[i].Bindings[b.at].Raw = &raw
-					return rd.messagesPath(), messages
-				},
-			})
+			raw := s.Raw(b.binding.Raw.Channel)
+			raw.Set = func(key channel.Key) ([]string, any) {
+				saved := *b.binding.Raw
+				saved.Channel = key
+				messages[i].Bindings[b.at].Raw = &saved
+				return rd.messagesPath(), messages
+			}
+			slots = append(slots, raw)
 		}
 	}
 	return slots
@@ -176,8 +169,8 @@ func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
 		entry += " (" + rd.Name + ")"
 	}
 	return config.Slot{
-		Path:     rd.inBinding(rd.Keys, i, b.at, "channel"),
-		Position: rd.inBinding(rd.Path, i, b.at, "channel"),
+		Path:     channelIn(rd.Keys, i, b.at),
+		Position: channelIn(rd.Path, i, b.at),
 		Channel:  b.binding.Channel,
 		DataType: dataType,
 		Accepts:  accepts,
@@ -206,15 +199,7 @@ func (t Tag) Slots(
 	if t.Raw == nil {
 		return []config.Slot{s}
 	}
-	return []config.Slot{s, {
-		Path:      slices.Concat(keys, []string{"raw", "channel"}),
-		Position:  slices.Concat(t.Path, []string{"raw", "channel"}),
-		Channel:   t.Raw.Channel,
-		Entry:     "the raw reading of " + s.Entry,
-		Disabled:  s.Disabled,
-		Exclusive: true,
-		RawOf:     true,
-	}}
+	return []config.Slot{s, s.Raw(t.Raw.Channel)}
 }
 
 // messagesPath returns the path of the messages of rd in its config.
@@ -222,12 +207,11 @@ func (rd SlotRead) messagesPath() []string {
 	return append(slices.Clone(rd.Keys), "messages")
 }
 
-// inBinding returns the path of a field of binding j of message i under base.
-func (rd SlotRead) inBinding(base []string, i, j int, field ...string) []string {
-	return slices.Concat(
-		base,
-		[]string{"messages", strconv.Itoa(i), "bindings", strconv.Itoa(j)},
-		field,
+// channelIn returns the path of the channel of binding j of message i under base.
+func channelIn(base []string, i, j int) []string {
+	return append(
+		slices.Clone(base),
+		"messages", strconv.Itoa(i), "bindings", strconv.Itoa(j), "channel",
 	)
 }
 

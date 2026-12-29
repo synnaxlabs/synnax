@@ -31,7 +31,8 @@ type Slot struct {
 	// DataType is the data type of a channel made for the slot.
 	DataType telem.DataType
 	// Path is the path of the key in the config, in the form of the path of a set
-	// action: a segment into a list names the key of the entry.
+	// action: a segment into a list names the key of the entry, or its position when
+	// the entry has no key of its own.
 	Path []string
 	// Position is Path with the position of each list entry in place of its key, as the
 	// path of a validation error has it.

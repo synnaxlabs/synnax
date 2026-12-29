@@ -122,6 +122,7 @@ const SparkplugTargetPane = ({ path, deviceName }: PaneProps<SparkplugWriteTarge
               onPick={handlePick}
               preview={preview}
               full="x"
+              shared
             />
           )}
         </PForm.Field>

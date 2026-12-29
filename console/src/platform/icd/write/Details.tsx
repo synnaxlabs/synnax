@@ -325,6 +325,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
                 path={deep.variant(bindingPath, "type", "channel").channel}
                 defaultName={channelName}
                 skipped={skipped}
+                shared
               />
               <Task.Payload.DataTypeField
                 path={deep.variant(bindingPath, "type", "channel").dataType}

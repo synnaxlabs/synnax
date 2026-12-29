@@ -49,6 +49,8 @@ export interface ChannelSelectProps
     > {
   /** Stores a pick, for a form that does not keep the bare key at path. */
   onPick?: (channel: channel.Key) => void;
+  /** Offers a channel that another entry of the task holds, since they can share it. */
+  shared?: boolean;
 }
 
 /**
@@ -60,6 +62,7 @@ export const ChannelSelect = ({
   namePath,
   rawPath,
   onPick,
+  shared = false,
   ...rest
 }: ChannelSelectProps): ReactElement => {
   const { batch, get, set } = Form.useContext();
@@ -87,7 +90,7 @@ export const ChannelSelect = ({
   };
   const isOpen = ({ key, uses = [] }: channel.Channel): boolean =>
     key === value ||
-    (!held.has(key) &&
+    ((shared || !held.has(key)) &&
       !uses.some(
         ({ id, direction }) =>
           direction === "write" && id.type === "task" && id.key !== taskKey,
@@ -126,7 +129,8 @@ export const ChannelSelect = ({
   );
 };
 
-export interface ChannelFieldProps extends ChannelPaths {
+export interface ChannelFieldProps
+  extends ChannelPaths, Pick<ChannelSelectProps, "shared"> {
   /** The name of a new channel that the user does not name, if no channel has it. */
   defaultName: string;
   /** Deploying the task does not create the channel, because it is disabled. */
