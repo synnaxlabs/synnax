@@ -91,7 +91,7 @@ var _ = Describe("Channel keys after the data of a backup is put back", func() {
 	) {
 		GinkgoHelper()
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.Channel.NewWriter(tx).Delete(ctx, key)
+			return l.Channel.NewWriter(tx).Delete(ctx, key, false)
 		})).To(Succeed())
 	}
 	stored := func(name string) channel.Channel {
