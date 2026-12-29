@@ -555,6 +555,27 @@ describe("Disk.Settings", () => {
     );
   });
 
+  it("should say that the sizes did not load again, until they do", async () => {
+    const folder = await createFolder();
+    const [ch] = await createChannels(1, { group: folder.key });
+    const user = await createReader([ch], { reads: readsOnly(folder.key, ch.key) });
+    let broken = false;
+    failRequests(
+      user,
+      (target) => broken && target.endsWith("/frame/disk-usage"),
+      new Error("The disk did not answer."),
+    );
+    hurry();
+    await renderDisk(user);
+    await waitFor(() => expect(readOver(folder.name)).not.toBeNull());
+    broken = true;
+    expect(await screen.findByText("Failed to read the saved data")).toBeTruthy();
+    expect(cellsOf(await findLine(folder.name))[1]).toBe("160 B");
+    expect(readOver(folder.name)).not.toBeNull();
+    broken = false;
+    expect(await screen.findByText(/^Saved data per/)).toBeTruthy();
+  });
+
   it("should keep the page while the sizes do not load again", async () => {
     const [from, to] = [await createFolder(), await createFolder()];
     const channels = await createWrittenTogether([[from.key, 2]]);

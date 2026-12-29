@@ -230,9 +230,10 @@ const createDisk = (
 const REFRESH = TimeSpan.seconds(30);
 
 export interface DiskResult {
-  /** Absent until it loads. */
+  /** Absent until it loads. A later read that fails does not take it away. */
   disk?: Disk;
   usage?: framer.DiskUsage;
+  /** Why the last read failed. */
   error?: Error;
   retry: () => void;
 }
@@ -248,7 +249,7 @@ export const useDisk = (tree?: Retention.Tree): DiskResult => {
     visible ? REFRESH : undefined,
   );
   if (tree == null || last == null) return { error, retry };
-  return { disk: createDisk(tree, last, colors), usage: last.usage, retry };
+  return { disk: createDisk(tree, last, colors), usage: last.usage, error, retry };
 };
 
 /** The bars of the chart, with the part of each item by its key. */

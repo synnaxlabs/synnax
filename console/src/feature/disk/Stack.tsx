@@ -30,10 +30,20 @@ const NO_BARS: SavedData.Bar[] = [];
 export interface StackProps extends LightProps {
   tops: Top[];
   stored: TimeRange;
+  /** Why the sizes of the items did not load again. */
+  error?: Error;
+  retry: () => void;
 }
 
 /** Shows the saved data over time, split by the items at the top. */
-export const Stack = ({ tops, stored, lit, onLight }: StackProps): ReactElement => {
+export const Stack = ({
+  tops,
+  stored,
+  error: sizesError,
+  retry: retrySizes,
+  lit,
+  onLight,
+}: StackProps): ReactElement => {
   const client = Synnax.use();
   const now = useNow(Telem.Text.nextMidnight);
   const [size, setSize] = useState<dimensions.Dimensions>(dimensions.ZERO);
@@ -71,7 +81,16 @@ export const Stack = ({ tops, stored, lit, onLight }: StackProps): ReactElement 
   return (
     <Flex.Box y gap="medium" className={CSS.B(B)}>
       <Flex.Box x align="center" gap="large">
-        <SavedData.Caption timeline={{ step: last?.step, error, retry }} />
+        <SavedData.Caption
+          timeline={{
+            step: last?.step,
+            error: error ?? sizesError,
+            retry: () => {
+              if (error != null) retry();
+              if (sizesError != null) retrySizes();
+            },
+          }}
+        />
       </Flex.Box>
       <div
         ref={resizeRef}

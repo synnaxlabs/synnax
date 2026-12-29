@@ -26,12 +26,17 @@ const B = "disk-overview";
 
 export interface OverviewProps extends LightProps {
   disk: Disk;
+  /** Why the sizes did not load again. */
+  error?: Error;
+  retry: () => void;
   forecast: Retention.TrendResult;
 }
 
 /** Shows how full the disk is, when it fills, and what fills it over time. */
 export const Overview = ({
   disk: { tops, total, deleted, stored, space },
+  error,
+  retry,
   forecast,
   lit,
   onLight,
@@ -80,7 +85,14 @@ export const Overview = ({
         )}
       </div>
       {stored != null && tops.length > 0 && (
-        <Stack tops={tops} stored={stored} lit={lit} onLight={onLight} />
+        <Stack
+          tops={tops}
+          stored={stored}
+          error={error}
+          retry={retry}
+          lit={lit}
+          onLight={onLight}
+        />
       )}
     </Flex.Box>
   );

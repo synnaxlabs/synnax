@@ -134,3 +134,5 @@
   retention rule. The menu of a line offers "Retention rule" and "Delete data".
 - Once the Core says that the disk is full or almost full, its words replace the
   forecast.
+- When the sizes do not load again, the page keeps the last ones, and the caption of the
+  chart says so and offers "Try again".

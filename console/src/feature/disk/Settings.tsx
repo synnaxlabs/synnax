@@ -31,7 +31,7 @@ export const Settings = (): ReactElement => {
         />
       </Page.Card>
     );
-  if (diskError != null)
+  if (disk == null && diskError != null)
     return (
       <Page.Card>
         <SavedData.Failure error={diskError} retry={retry} />
@@ -41,7 +41,14 @@ export const Settings = (): ReactElement => {
   return (
     <>
       <Page.Card>
-        <Overview disk={disk} forecast={forecast} lit={lit} onLight={setLit} />
+        <Overview
+          disk={disk}
+          error={diskError}
+          retry={retry}
+          forecast={forecast}
+          lit={lit}
+          onLight={setLit}
+        />
       </Page.Card>
       <Page.Card title="Folders" flush>
         <List disk={disk} tree={tree} lit={lit} onLight={setLit} />
