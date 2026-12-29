@@ -297,6 +297,23 @@ class TestOpenLink:
         with pytest.raises(sy.ValidationError, match="leads back to this Core"):
             client.links.copies.plan(config)
 
+    def test_copy_task(self, client: sy.Synnax, key: link.Key) -> None:
+        """Should store a task that copies the whole Core unless told otherwise."""
+        pair = link.copy.ProjectPair(there=uuid4())
+        task = client.tasks.configure(
+            link.copy.Task(name=f"Copy {uuid4()}", link=key, projects=[pair], start=5)
+        )
+        try:
+            stored = link.copy.Task(client.tasks.retrieve(key=task.key))
+            assert stored.config == task.config
+            assert stored.config.sources == [link.copy.Source()]
+            assert stored.config.projects == [pair]
+            assert stored.config.from_ == 5
+        finally:
+            client.tasks.delete(task.key)
+        with pytest.raises(ValueError, match="needs a link"):
+            link.copy.Task(name="Copy")
+
     def test_backups(
         self, client: sy.Synnax, linked: sy.Synnax, key: link.Key, tmp_path: Path
     ) -> None:

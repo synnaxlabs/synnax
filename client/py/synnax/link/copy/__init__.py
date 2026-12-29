@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.link.copy.client import Client
+from synnax.link.copy.types import Task
 from synnax.link.copy.types_gen import (
     ChannelItem,
     Config,
@@ -39,4 +40,5 @@ __all__ = [
     "Source",
     "Span",
     "TakenPath",
+    "Task",
 ]

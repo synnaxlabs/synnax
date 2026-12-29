@@ -73,6 +73,17 @@ func (l *layout) hold(at group.Sibling, h holder) {
 	}
 }
 
+func (l *layout) rename(ch thereChannel, name string) {
+	at := ch.place()
+	delete(l.held, at)
+	// Another project can have the name too. Then the other Core refuses a Global one.
+	if l.tops[at.Name] == at.Project {
+		delete(l.tops, at.Name)
+	}
+	ch.Name = name
+	l.addChannel(ch)
+}
+
 // placeOf returns the place of g. A parent of an unknown type counts as the top of the
 // Global tier.
 func placeOf(g group.Group) group.Sibling {
@@ -142,10 +153,19 @@ type placement struct {
 	projects []project.Project
 	folders  [][]group.Group
 	channels []thereChannel
-	renames  map[channel.Key]string
-	taken    []TakenPath
+	// renames are in the order in which each name is free.
+	renames []rename
+	taken   []TakenPath
+	// takenAt holds the index in taken of each path.
+	takenAt map[string]int
 	// unlicensed counts the channels that the license of the other Core refused.
 	unlicensed int
+}
+
+// rename is a new name of a copy on the other Core.
+type rename struct {
+	held thereChannel
+	name string
 }
 
 // target returns the project there that gets the channels of the project with key here,
@@ -167,6 +187,14 @@ func (p *placement) target(here project.Key) (there project.Key, found, gone boo
 	return there, found, false
 }
 
+// nameOf returns the name on the screen of the project with key here.
+func (p *placement) nameOf(here project.Key) string {
+	if here == (project.Key{}) {
+		return "Global"
+	}
+	return p.names[here]
+}
+
 // newPlacement returns a placement of the channels of cfg on the Core with the name
 // there, which plans nothing yet.
 func (c FactoryConfig) newPlacement(
@@ -178,7 +206,7 @@ func (c FactoryConfig) newPlacement(
 		core:    c.ClusterKey,
 		there:   there,
 		picked:  toPairs(cfg.Projects),
-		renames: make(map[channel.Key]string),
+		takenAt: make(map[string]int),
 	}
 	var projects []project.Project
 	if err := c.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
@@ -235,7 +263,7 @@ func (p *placement) folderKeys(channels []copied) []group.Key {
 func (p *placement) place(c copied) {
 	there, found, gone := p.target(c.path.Project)
 	if gone {
-		p.take(p.names[c.path.Project], c.Key(), "The project for these channels is "+
+		p.take(p.nameOf(c.path.Project), c.Key(), "The project for these channels is "+
 			"gone on "+p.there+", or the user of the link cannot see it. Pick "+
 			"another project in the task.")
 		return
@@ -303,18 +331,34 @@ func (p *placement) enter(
 	return made.Key, true
 }
 
-// rename plans the name of c for its copy held. A copy keeps its place, and it keeps
-// its name while something else there has the new one.
-func (p *placement) rename(c copied, held thereChannel) {
-	at := held.place()
-	at.Name = c.Name
-	if !p.isFree(at, c.Key(), ". Until then the copy has the name "+held.Name) {
-		return
+// rename plans renames. A copy keeps its place, and it keeps its name while something
+// else there has the new one. A rename can free the name of an earlier one, so rename
+// tries again until nothing more gets free.
+func (p *placement) rename(renames []rename) {
+	for {
+		blocked := lo.Reject(renames, func(r rename, _ int) bool {
+			at := r.held.place()
+			at.Name = r.name
+			if p.clash(at) != "" {
+				return false
+			}
+			p.layout.rename(r.held, r.name)
+			p.renames = append(p.renames, r)
+			return true
+		})
+		if len(blocked) == len(renames) {
+			break
+		}
+		renames = blocked
 	}
-	delete(p.layout.held, held.place())
-	held.Name = c.Name
-	p.layout.addChannel(held)
-	p.renames[c.Key()] = c.Name
+	for _, r := range renames {
+		at := r.held.place()
+		at.Name = r.name
+		p.isFree(
+			at, r.held.Origin.Channel,
+			". Until then the copy has the name "+r.held.Name,
+		)
+	}
 }
 
 // isFree returns true when nothing there stops a name at the place at. Otherwise the
@@ -346,12 +390,12 @@ func (p *placement) clash(at group.Sibling) string {
 		return ""
 	case at.Project != (project.Key{}):
 		if _, ok = p.layout.held[group.Sibling{Name: at.Name}]; ok {
-			return "The Global tier has this name at its top, so no project can."
+			return "Global has this name at its top, so no project can use it."
 		}
 	default:
 		if in, ok := p.layout.tops[at.Name]; ok {
 			return "The project " + p.layout.projects[in] +
-				" has this name at its top, so the Global tier cannot."
+				" has this name at its top, so Global cannot use it."
 		}
 	}
 	return ""
@@ -368,12 +412,11 @@ func (p *placement) refusal(path string, err error) TakenPath {
 
 // take adds the channel with key ch to those that cannot use path.
 func (p *placement) take(path string, ch channel.Key, reason string) {
-	for i := range p.taken {
-		if p.taken[i].Path == path {
-			p.taken[i].Channels = append(p.taken[i].Channels, ch)
-			return
-		}
+	if i, ok := p.takenAt[path]; ok {
+		p.taken[i].Channels = append(p.taken[i].Channels, ch)
+		return
 	}
+	p.takenAt[path] = len(p.taken)
 	p.taken = append(
 		p.taken, TakenPath{Path: path, Channels: channel.Keys{ch}, Reason: reason},
 	)
@@ -392,7 +435,7 @@ func (p *placement) plan() Plan {
 		if !found {
 			continue
 		}
-		planned := PlannedProject{Name: "Global"}
+		planned := PlannedProject{Name: p.nameOf(key)}
 		if key != (project.Key{}) {
 			planned.Project = &key
 		}

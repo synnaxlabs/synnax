@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -417,14 +418,32 @@ func (p *progress) know(here []copied, stored set.Set[channel.Key]) []copied {
 	return p.unknownLocked(here)
 }
 
-// unknown returns the channels of here that the progress does not hold.
-func (p *progress) unknown(here []copied) []copied {
+// next returns the pairs of projects, and the channels of here that the progress does
+// not hold, as the next start of a task that uses the link with key finds them. A start
+// forgets a progress whose status is gone, and that of a task that copies no more.
+func (p *progress) next(
+	ctx context.Context,
+	key link.Key,
+	here []copied,
+) (map[project.Key]project.Key, []copied, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.unknownLocked(here)
+	held, err := p.isHeld(ctx, p.cfg.DB)
+	if err != nil {
+		return nil, nil, err
+	}
+	_, cfg, copies, err := p.taskLocked(ctx, p.cfg.DB)
+	if err != nil {
+		return nil, nil, err
+	}
+	if p.stored && !held || !copies && cfg.Link != key {
+		return nil, here, nil
+	}
+	return toPairs(p.status.Details.Projects), p.unknownLocked(here), nil
 }
 
-// unknownLocked is unknown with p.mu held.
+// unknownLocked returns the channels of here that the progress does not hold. p.mu must
+// be held.
 func (p *progress) unknownLocked(here []copied) []copied {
 	return lo.Reject(here, func(c copied, _ int) bool {
 		_, ok := p.positions[c.Key()]
