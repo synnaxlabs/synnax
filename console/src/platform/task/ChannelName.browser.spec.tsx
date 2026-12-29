@@ -141,7 +141,7 @@ describe("ChannelName", () => {
     act(() =>
       form.current?.setStatus(path.config.name, {
         variant: "error",
-        message: "Enter a name",
+        message: "enter a name",
       }),
     );
     expect(await hoverTip("No channel")).toBe(

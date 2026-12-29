@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Channel } from "@synnaxlabs/pluto";
-import { type deep, type optional, primitive } from "@synnaxlabs/x";
+import { type deep, type optional, primitive, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
@@ -183,7 +183,7 @@ const Unbound = ({ namePath, defaultName, icon, skipped, ...rest }: UnboundProps
     return (
       <Message
         variant="error"
-        message={field.status.message}
+        message={strings.capitalize(field.status.message)}
         description="Rename the channel, then deploy the task."
       >
         {lead(
