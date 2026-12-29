@@ -12,6 +12,7 @@ package opcua
 import (
 	"bytes"
 	"context"
+	"encoding/pem"
 	"strings"
 	"uuid"
 
@@ -31,8 +32,9 @@ import (
 const pemHeader = "-----BEGIN CERTIFICATE-----"
 
 // migrateServerCertificate stores pem, the pinned server certificate of dev, and
-// returns its key. It leaves out a block that is cut, so the device keeps its pin. It
-// returns an empty key when pem is not PEM or does not parse.
+// returns its key. It leaves out a broken block after the leaf, which is the only
+// certificate that the Driver compares. It returns an empty key when pem is not PEM or
+// does not parse, or when its leaf is broken.
 func migrateServerCertificate(
 	ctx context.Context,
 	w certificate.Writer,
@@ -43,16 +45,15 @@ func migrateServerCertificate(
 	if !strings.Contains(pem, pemHeader) {
 		return "", nil
 	}
-	blocks, _ := xpem.DecodeAll(encoding.TrimBOM([]byte(pem)))
-	var whole bytes.Buffer
-	if err := xpem.Write(&whole, blocks...); err != nil {
+	pem, err := dropBrokenBlocks(pem)
+	if err != nil {
 		return "", errors.Wrapf(err, "server certificate of device %s", dev.Key)
 	}
 	c := certificate.Certificate{Variant: certificate.StoredCertificate{
 		Base: certificate.Base{Name: dev.Name + " server certificate"},
-		Pem:  whole.String(),
+		Pem:  pem,
 	}}
-	err := w.Create(ctx, &c, nil)
+	err = w.Create(ctx, &c, nil)
 	if errors.Is(err, validate.ErrValidation) {
 		ins.L.Warn(
 			"cleared the pinned server certificate of an OPC UA device, since it does "+
@@ -67,6 +68,23 @@ func migrateServerCertificate(
 		return "", errors.Wrapf(err, "server certificate of device %s", dev.Key)
 	}
 	return c.Base().Key.String(), nil
+}
+
+// dropBrokenBlocks returns the PEM blocks of text that can be read. It returns text as
+// it is when a broken block comes before the first of them, as the next certificate
+// must not take the place of a broken leaf.
+func dropBrokenBlocks(text string) (string, error) {
+	data := encoding.TrimBOM([]byte(text))
+	_, rest := pem.Decode(data)
+	if _, whole := xpem.DecodeAll(data[:len(data)-len(rest)]); !whole {
+		return text, nil
+	}
+	blocks, _ := xpem.DecodeAll(data)
+	var out bytes.Buffer
+	if err := xpem.Write(&out, blocks...); err != nil {
+		return "", err
+	}
+	return out.String(), nil
 }
 
 // migrateClientCertificate saves path, the client certificate of dev, as a file

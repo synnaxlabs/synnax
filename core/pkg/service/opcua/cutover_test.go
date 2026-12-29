@@ -235,6 +235,21 @@ var _ = Describe("Cutover", func() {
 		Expect(stored.Pem).To(Equal(pem))
 	})
 
+	It("Should trust the first certificate when the stored leaf is cut", func(
+		ctx SpecContext,
+	) {
+		leaf, _ := certtestutil.NewPair()
+		ca, _ := certtestutil.NewPair()
+		s := move(ctx, map[string]any{
+			"endpoint":           "opc.tcp://localhost:4840",
+			"security_mode":      "Sign",
+			"security_policy":    "Basic256Sha256",
+			"server_certificate": leaf[:100] + "\n" + ca,
+		})
+		Expect(secured(s).ServerTrust.Variant).To(Equal(server.FirstUseTrust{}))
+		Expect(e.certs.NewRetrieve().Count(ctx, e.db)).To(BeZero())
+	})
+
 	It("Should trust the first certificate when the stored one does not parse", func(
 		ctx SpecContext,
 	) {

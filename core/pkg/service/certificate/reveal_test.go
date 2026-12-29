@@ -123,6 +123,12 @@ var _ = Describe("Reveal", func() {
 		data := "comment\n" + string(key) + pemText
 		Expect(chainOf(ctx, holding([]byte(data)))).To(Equal([]byte(pemText)))
 	})
+	It("Should keep each certificate that follows a byte order mark", func(
+		ctx SpecContext,
+	) {
+		data := "\uFEFF" + pemText + "\uFEFF" + pemText
+		Expect(chainOf(ctx, holding([]byte(data)))).To(Equal([]byte(pemText + pemText)))
+	})
 	DescribeTable("Should refuse a file that holds no whole certificate",
 		func(ctx SpecContext, data func() []byte, msg string) {
 			c := e.create(ctx, holding(data()), nil)
