@@ -397,6 +397,18 @@ testutil::Route route(
     };
 }
 
+/// @brief returns a POST route at /api/query that answers with body.
+testutil::Route query_route(const std::string &body = R"({"value": 42.0})") {
+    auto r = route("/api/query", body);
+    r.method = Method::POST;
+    return r;
+}
+
+/// @brief returns a GET route at /api/data that answers a value with a time field.
+testutil::Route timed_route() {
+    return route("/api/data", R"({"value": 1.5, "time": 1700000000})");
+}
+
 /// @brief returns a GET route at path that answers {"value": 1.0} after delay.
 testutil::Route value_route(const std::string &path, const x::telem::TimeSpan delay) {
     return route(path, R"({"value": 1.0})", 200, delay);
@@ -487,7 +499,6 @@ TEST(HTTPReadTask, SingleEndpointGETNumericField) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_endpoint(
         client,
@@ -517,7 +528,6 @@ TEST(HTTPReadTask, TextMessage) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     synnax::icd::DelimitedTextField value;
     value.key = x::uuid::create();
@@ -548,7 +558,6 @@ TEST(HTTPReadTask, BinaryMessage) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     synnax::icd::FloatBinaryField value;
     value.key = x::uuid::create();
@@ -580,7 +589,6 @@ TEST(HTTPReadTask, TextFieldFailures) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     synnax::icd::TextPayload payload{.prefix = "T"};
     const auto add = [&payload](const std::string &name, const std::uint32_t position) {
@@ -624,7 +632,6 @@ TEST(HTTPReadTask, BinaryFieldMissing) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     synnax::icd::UnsignedBinaryField first;
     first.key = x::uuid::create();
@@ -657,7 +664,6 @@ TEST(HTTPReadTask, TimesMessageByRequestMidpoint) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_float_endpoint(client, "/api/data");
     const auto before = x::telem::Timestamp::now();
@@ -681,7 +687,6 @@ TEST(HTTPReadTask, MultipleEndpoints) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto temp = create_float_endpoint(client, "/api/temp", "/temp");
     const auto pressure = create_float_endpoint(client, "/api/pressure", "/pressure");
@@ -699,17 +704,9 @@ TEST(HTTPReadTask, MultipleEndpoints) {
 /// @brief it should send POST body and read the response.
 TEST(HTTPReadTask, POSTWithBody) {
     testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/query",
-                .status_code = 200,
-                .response_body = R"({"result": 99.9})",
-            }},
-        }
+        testutil::ServerConfig{.routes = {query_route(R"({"result": 99.9})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/api/query", "/result", post_query());
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
@@ -732,17 +729,11 @@ TEST(HTTPReadTask, IdempotentPOSTFollowsMovedEndpoint) {
                     .status_code = 301,
                     .redirect_to = "/api/query",
                 },
-                {
-                    .method = Method::POST,
-                    .path = "/api/query",
-                    .status_code = 200,
-                    .response_body = R"({"result": 99.9})",
-                },
+                query_route(R"({"result": 99.9})"),
             },
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto query = post_query();
     query.idempotent = true;
@@ -769,17 +760,11 @@ TEST(HTTPReadTask, POSTToMovedEndpointFails) {
                     .status_code = 301,
                     .redirect_to = "/api/query",
                 },
-                {
-                    .method = Method::POST,
-                    .path = "/api/query",
-                    .status_code = 200,
-                    .response_body = R"({"value": 99.9})",
-                },
+                query_route(R"({"value": 99.9})"),
             },
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto [fr, res] = read_local(
         local_endpoint("/api/old", post_query()),
         server.base_url()
@@ -798,7 +783,6 @@ TEST(HTTPReadTask, RepeatedReads) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_float_endpoint(client, "/api/data");
     auto [source, processor] = make_source(
@@ -821,13 +805,8 @@ TEST(HTTPReadTask, RepeatedReads) {
 /// @brief it should drop the samples of a poll whose time field repeats the Unix
 /// seconds of the last poll, and not warn before the time stalls.
 TEST(HTTPReadTask, DropsRepeatedTimestamp) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {timed_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_timed_endpoint(client, "/api/data");
     auto [source, processor] = make_source(
@@ -854,13 +833,8 @@ TEST(HTTPReadTask, DropsRepeatedTimestamp) {
 /// @brief it should warn when the time field of an endpoint stops increasing for the
 /// stall delay.
 TEST(HTTPReadTask, WarnsWhenTheTimestampStalls) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {timed_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_timed_endpoint(client, "/api/data");
     auto [source, processor] = make_source(
@@ -889,13 +863,8 @@ TEST(HTTPReadTask, WarnsWhenTheTimestampStalls) {
 /// @brief it should keep the last timestamp of a time field across a stop and a
 /// start, so it never writes a timestamp that the Core already holds.
 TEST(HTTPReadTask, KeepsLastTimestampAcrossRestart) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {timed_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_timed_endpoint(client, "/api/data");
     auto [source, processor] = make_source(
@@ -928,7 +897,6 @@ TEST(HTTPReadTask, UnboundTimeFieldFailures) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto bad = create_timed_endpoint(client, "/api/bad");
     const auto gone = create_timed_endpoint(client, "/api/gone");
@@ -1046,7 +1014,6 @@ TEST(HTTPReadTask, AllEndpoints4xxBacksOff) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto [fr, res] = read_once(
         client,
@@ -1085,7 +1052,6 @@ TEST(HTTPReadTask, UnsupportedRequestStopsTask) {
             }
         );
         ASSERT_NIL(server.start());
-        x::defer::defer stop_server([&server] { server.stop(); });
         const auto client = new_test_client();
         const auto [fr, res] = read_once(
             client,
@@ -1107,7 +1073,6 @@ TEST(HTTPReadTask, RejectionLeavesOutQueryAPIKey) {
         testutil::ServerConfig{.routes = {route("/a", "unauthorized", 401)}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto [fr, res] = read_once(
         client,
@@ -1129,7 +1094,6 @@ TEST(HTTPReadTask, FailureLeavesOutQueryAPIKey) {
         testutil::ServerConfig{.routes = {value_route("/slow", 2 * x::telem::SECOND)}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto [fr, res] = read_once(
         client,
@@ -1160,7 +1124,6 @@ TEST(HTTPReadTask, AllEndpoints5xxBacksOff) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto [fr, res] = read_once(
         client,
@@ -1186,7 +1149,6 @@ TEST(HTTPReadTask, MixedStatusFailuresBackOff) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto [fr, res] = read_once(
         client,
@@ -1216,7 +1178,6 @@ TEST(HTTPReadTask, PartialStatusFailureWarnsWithOneLineBody) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto eps = create_value_endpoints(client, {"/a", "/b"});
     const auto [fr, res] = read_once(client, create_config(eps), server.base_url());
@@ -1247,7 +1208,6 @@ TEST(HTTPReadTask, SkippedEndpointsCollapseIntoOneLine) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto [fr, res] = read_once(
         client,
@@ -1277,7 +1237,6 @@ TEST(HTTPReadTask, CapWarningWhenPollOverrunsPeriod) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto [fr, res] = read_once(
         client,
@@ -1311,7 +1270,6 @@ TEST(HTTPReadTask, NoCapWarningWithinPeriod) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto [fr, res] = read_once(
         client,
@@ -1343,7 +1301,6 @@ testutil::ServerConfig secure(std::vector<testutil::Route> routes) {
 TEST(HTTPReadTask, HTTPSReadSingleEndpoint) {
     testutil::Server server(secure({route("/api/data", R"({"value": 77.7})")}));
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_float_endpoint(client, "/api/data");
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
@@ -1359,7 +1316,6 @@ TEST(HTTPReadTask, HTTPSMultipleEndpoints) {
         route("/api/pressure", R"({"pressure": 1015.0})"),
     }));
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto temp = create_float_endpoint(client, "/api/temp", "/temp");
     const auto pressure = create_float_endpoint(client, "/api/pressure", "/pressure");
@@ -1378,7 +1334,6 @@ TEST(HTTPReadTask, HTTPSMultipleEndpoints) {
 TEST(HTTPReadTask, HTTPSRepeatedReads) {
     testutil::Server server(secure({route("/api/data", R"({"value": 55.5})")}));
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_float_endpoint(client, "/api/data");
     auto [source, processor] = make_source(
@@ -1400,14 +1355,8 @@ TEST(HTTPReadTask, HTTPSRepeatedReads) {
 
 /// @brief it should POST to an HTTPS endpoint and read the response.
 TEST(HTTPReadTask, HTTPSPostWithBody) {
-    testutil::Server server(secure({{
-        .method = Method::POST,
-        .path = "/api/query",
-        .status_code = 200,
-        .response_body = R"({"result": 88.8})",
-    }}));
+    testutil::Server server(secure({query_route(R"({"result": 88.8})")}));
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/api/query", "/result", post_query());
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
@@ -1425,7 +1374,6 @@ TEST(HTTPReadTask, TransportErrorTimeoutUnreachable) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto [fr, res] = read_once(
         client,
@@ -1452,7 +1400,6 @@ TEST(HTTPReadTask, TransportErrorPartialTimeout) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto eps = create_value_endpoints(client, {"/api/fast", "/api/slow"});
     const auto [fr, res] = read_once(
@@ -1480,7 +1427,6 @@ TEST(HTTPReadTask, PartialFailureFirstEndpoint5xx) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto failing = create_endpoint(
         client,
@@ -1518,7 +1464,6 @@ TEST(HTTPReadTask, PartialFailureSecondEndpointCritical4xx) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ok = create_float_endpoint(client, "/api/ok");
     const auto failing = create_endpoint(
@@ -1555,7 +1500,6 @@ TEST(HTTPReadTask, PartialFailureMissingFieldInSecondEndpoint) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto temp = create_float_endpoint(client, "/api/temp", "/temp");
     const auto pressure = create_float_endpoint(client, "/api/pressure", "/pressure");
@@ -1586,7 +1530,6 @@ TEST(HTTPReadTask, PartialFailureInvalidJSONInOneEndpoint) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ok = create_float_endpoint(client, "/api/ok");
     const auto broken = create_float_endpoint(client, "/api/broken", "/data");
@@ -1615,7 +1558,6 @@ TEST(HTTPReadTask, PartialFailureTypeConversionError) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto good = create_float_endpoint(client, "/api/good");
     const auto bad = create_endpoint(
@@ -1645,7 +1587,6 @@ TEST(HTTPReadTask, SampleClockRegulatesRate) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 1.0})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto [source, processor] = make_source(
         client,
@@ -1671,7 +1612,6 @@ TEST(HTTPReadTask, SampleClockDoesNotAffectData) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 99.9})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_float_endpoint(client, "/api/data");
     auto [source, processor] = make_source(
@@ -1697,7 +1637,6 @@ TEST(HTTPReadTask, EndpointQueryParams) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto key = parameter("api_key", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY);
     const auto format = parameter(
         "format",
@@ -1724,7 +1663,6 @@ TEST(HTTPReadTask, EndpointHeaders) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 1.0})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto accept = parameter(
         "Accept",
         synnax::icd::HTTP_PARAMETER_LOCATION_HEADER
@@ -1748,7 +1686,6 @@ TEST(HTTPReadTask, LeavesOutOpenHeaderAndQueryParameter) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 1.0})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto token = parameter(
         "X-Token",
         synnax::icd::HTTP_PARAMETER_LOCATION_HEADER
@@ -1769,7 +1706,6 @@ TEST(HTTPReadTask, FillsPathParameter) {
         testutil::ServerConfig{.routes = {route("/devices/pump-1/status", "{}")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto id = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_PATH);
     const auto ep = local_endpoint(
         "/devices/{id}/status",
@@ -1787,18 +1723,8 @@ TEST(HTTPReadTask, FillsPathParameter) {
 /// @brief it should send the body of a POST request with the Content-Type of its JSON
 /// format.
 TEST(HTTPReadTask, POSTSetsContentTypeJSON) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/query",
-                .status_code = 200,
-                .response_body = R"({"value": 42.0})",
-            }},
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {query_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     ASSERT_NIL(read_local(local_endpoint("/api/query", post_query()), server.base_url())
                    .second.error);
     const auto reqs = server.received_requests();
@@ -1809,17 +1735,8 @@ TEST(HTTPReadTask, POSTSetsContentTypeJSON) {
 
 /// @brief it should send a text body with the Content-Type text/plain.
 TEST(HTTPReadTask, POSTSetsContentTypeText) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/query",
-                .response_body = R"({"value": 42.0})",
-            }},
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {query_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     synnax::icd::DelimitedTextField level;
     level.key = x::uuid::create();
     level.name = "level";
@@ -1838,17 +1755,8 @@ TEST(HTTPReadTask, POSTSetsContentTypeText) {
 /// @brief it should send no body for a POST request whose message encodes to no bytes,
 /// with the form Content-Type that libcurl gives a POST, as v0.62.1 sent it.
 TEST(HTTPReadTask, EmptyBodySendsTheContentTypeOfV0621) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/query",
-                .response_body = R"({"value": 42.0})",
-            }},
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {query_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto ep = local_endpoint(
         "/api/query",
         {.method = "POST", .body = synnax::icd::TextPayload{}}
@@ -1870,7 +1778,6 @@ TEST(HTTPReadTask, GETSendsNoBody) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto ep = local_endpoint(
         "/api/data",
         {.method = "GET", .body = post_query().body}
@@ -1885,17 +1792,8 @@ TEST(HTTPReadTask, GETSendsNoBody) {
 /// @brief it should send a Content-Type header parameter in place of the type of the
 /// format, whatever its letter case.
 TEST(HTTPReadTask, ContentTypeParameterWins) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/query",
-                .response_body = R"({"value": 42.0})",
-            }},
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {query_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     auto sent = post_query();
     sent.parameters = {parameter(
         "content-type",
@@ -1916,17 +1814,8 @@ TEST(HTTPReadTask, ContentTypeParameterWins) {
 /// @brief it should encode the body again for each poll, so a random default sends a
 /// new value each time.
 TEST(HTTPReadTask, EncodesBodyOnEachPoll) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/query",
-                .response_body = R"({"value": 42.0})",
-            }},
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {query_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     auto id = field<synnax::icd::UUIDJSONField>("/id");
     id.default_ = synnax::icd::RandomUUIDDefault{};
     const auto ep = local_endpoint(
@@ -1971,7 +1860,6 @@ Pressures read_pressures(
     );
     if (const auto err = server.start(); err)
         return {.result = common::ReadResult{.error = err}};
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_endpoint(
         client,
@@ -2091,7 +1979,6 @@ TEST(HTTPReadTask, FailedRequestWritesNothingWhenFilled) {
             }
         );
         ASSERT_NIL(server.start());
-        x::defer::defer stop_server([&server] { server.stop(); });
         const auto client = new_test_client();
         const auto down = create_float_endpoint(client, "/api/down", "/speed");
         const auto up = create_float_endpoint(client, "/api/up", "/up");
@@ -2116,7 +2003,6 @@ TEST(HTTPReadTask, ResponseMatchingNoMessageWarns) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     synnax::icd::StringJSONMatch match;
     match.pointer = "/type";
