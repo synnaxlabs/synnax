@@ -200,9 +200,9 @@ describe("CoreLink.Cores", () => {
     await clickAndSettle("Edit connection");
     const host = await screen.findByRole("textbox", { name: /Host/ });
     fireEvent.change(host, { target: { value: "127.0.0.1" } });
-    fireEvent.change(screen.getByRole("textbox", { name: /Port/ }), {
-      target: { value: "1" },
-    });
+    const port = screen.getByRole("textbox", { name: /Port/ });
+    fireEvent.change(port, { target: { value: "1" } });
+    fireEvent.blur(port);
     fireEvent.click(findButton("Connect"));
     // No Core answers there, so the dialog stays and the old address comes back.
     await screen.findByText(
