@@ -130,6 +130,28 @@ class LicenseLimitExceeded(LicenseError):
     TYPE = LicenseError.TYPE + ".too_many"
 
 
+class LinkError(Error):
+    """Raised by a call through a link that never left this Core."""
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "link"
+
+
+class LinkDown(LinkError):
+    """Raised by a call through a link that is down, such as one to a Core that is off.
+    The message names the cause.
+    """
+
+    TYPE = LinkError.TYPE + ".down"
+
+
+class LinkReleaseMismatch(LinkError):
+    """Raised by a call through a link to a Core whose release does not work with this
+    one.
+    """
+
+    TYPE = LinkError.TYPE + ".release"
+
+
 class UnexpectedError(Error):
     """Raised when an unexpected error occurs."""
 
@@ -310,6 +332,13 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
         if encoded.type.startswith(LicenseLimitExceeded.TYPE):
             return LicenseLimitExceeded(encoded.data)
         return LicenseError(encoded.data)
+
+    if encoded.type == LinkError.TYPE or encoded.type.startswith(LinkError.TYPE + "."):
+        if encoded.type == LinkDown.TYPE:
+            return LinkDown(encoded.data)
+        if encoded.type == LinkReleaseMismatch.TYPE:
+            return LinkReleaseMismatch(encoded.data)
+        return LinkError(encoded.data)
 
     return UnexpectedError(encoded.data)
 

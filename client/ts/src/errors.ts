@@ -417,6 +417,18 @@ export class LicenseFingerprintError
 /** Raised when a channel would exceed the license's channel cap. */
 export class LicenseLimitError extends /* @__PURE__ */ LicenseError.sub("too_many") {}
 
+/** Raised by a call through a link that never left this Core. */
+export class LinkError extends /* @__PURE__ */ SynnaxError.sub("link") {}
+
+/**
+ * Raised by a call through a link that is down, such as one to a Core that is off. The
+ * message names the cause.
+ */
+export class LinkDownError extends /* @__PURE__ */ LinkError.sub("down") {}
+
+/** Raised by a call through a link to a Core whose release does not fit this one. */
+export class LinkReleaseError extends /* @__PURE__ */ LinkError.sub("release") {}
+
 const belongsTo = (type: string, family: string): boolean =>
   type === family || type.startsWith(`${family}.`);
 
@@ -510,6 +522,13 @@ const decode = (payload: errors.Payload): Error | null => {
     if (payload.type.startsWith(LicenseLimitError.TYPE))
       return new LicenseLimitError(payload.data);
     return new LicenseError(payload.data);
+  }
+
+  if (belongsTo(payload.type, LinkError.TYPE)) {
+    if (payload.type === LinkDownError.TYPE) return new LinkDownError(payload.data);
+    if (payload.type === LinkReleaseError.TYPE)
+      return new LinkReleaseError(payload.data);
+    return new LinkError(payload.data);
   }
 
   return new UnexpectedError(payload.data);
