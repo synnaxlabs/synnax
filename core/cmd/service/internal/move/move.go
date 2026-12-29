@@ -49,10 +49,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Stop func() error
-	// CheckStart returns why the service must not start now, such as a hold.
+	// Off reports whether the start of the service is off, such as by a hold.
 	//
 	// [REQUIRED]
-	CheckStart func() error
+	Off func() (bool, error)
 	// Start starts the service, and waits until the Core serves.
 	//
 	// [REQUIRED]
@@ -202,7 +202,8 @@ func invalidf(format string, args ...any) error {
 	return errors.Mark(errors.Newf(format, args...), validate.ErrValidation)
 }
 
-// CheckWaiting returns an error when no move waits for Run in the state folder dir.
+// CheckWaiting returns an error when no move waits for Run in the state folder dir. A
+// move waits only as long as the process that called Request lives.
 func CheckWaiting(dir string) error {
 	_, err := waiting(dir)
 	return err
@@ -213,10 +214,14 @@ func waiting(dir string) (installation.Move, error) {
 	if err != nil {
 		return installation.Move{}, err
 	}
-	if m == nil || m.Phase != installation.MovePhaseWaiting {
-		return installation.Move{}, errors.New("no move of the data waits")
+	if m != nil && m.Phase == installation.MovePhaseWaiting {
+		// Every user can ask the service to start the move that waits, so one whose
+		// command ended must not count.
+		if live, err := m.Live(); err != nil || live {
+			return *m, err
+		}
 	}
-	return *m, nil
+	return installation.Move{}, errors.New("no move of the data waits")
 }
 
 const (

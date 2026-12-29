@@ -12,6 +12,7 @@
 package move
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -36,8 +37,7 @@ const (
 // Run does the move that Request recorded, and records its progress and its result. It
 // copies the data while the Core works, stops the Core for the rest, and starts it with
 // the new folder. A Core that did not run starts too, because a full disk can be why.
-// Only a Core that Config.CheckStart refuses to start stays stopped. The old folder
-// stays.
+// Only a Core whose start is off stays stopped. The old folder stays.
 //
 // When the move fails, Run makes the Core use the old folder again and starts it,
 // removes the copy, and returns the error.
@@ -64,7 +64,8 @@ func Run(ctx context.Context, cfg Config) (err error) {
 
 type mover struct {
 	Config
-	// moved is whether the config file names the new folder.
+	// moved is whether the config file can name the new folder, so nothing may remove
+	// it.
 	moved bool
 	// mu guards the fields below, because the copy calls progress from several
 	// goroutines.
@@ -133,7 +134,8 @@ func (m *mover) run(ctx context.Context) (err error) {
 		return err
 	}
 	if err = m.Stop(); err != nil {
-		return errors.Wrap(err, "the Core did not stop")
+		// The Core can still stop later.
+		return errors.Join(errors.Wrap(err, "the Core did not stop"), m.start(ctx))
 	}
 	return m.change(ctx, c)
 }
@@ -184,8 +186,14 @@ func (m *mover) goBack(old []byte) error {
 	if !m.moved {
 		return nil
 	}
-	if err := m.Save(old); err != nil {
-		return errors.Wrapf(err, "failed to put %s back in %s", m.record.From, m.ConfigPath)
+	// A save that failed can have left the file as it was.
+	now, err := os.ReadFile(filepath.Clean(m.ConfigPath))
+	if err != nil || !bytes.Equal(now, old) {
+		if err = m.Save(old); err != nil {
+			return errors.Wrapf(
+				err, "failed to put %s back in %s", m.record.From, m.ConfigPath,
+			)
+		}
 	}
 	m.moved = false
 	return mark(m.record.To)
@@ -197,21 +205,27 @@ func (m *mover) use(old []byte) error {
 	if err != nil {
 		return err
 	}
-	if err = xfs.Default.SyncDir(filepath.Dir(m.record.To)); err != nil {
+	// After a power cut, the marker must not be in a folder that the Core uses, because
+	// a later move removes a folder that has it.
+	if err = xfs.RemoveFile(filepath.Join(m.record.To, markerFile)); err != nil {
 		return err
 	}
-	if err = m.Save(data); err != nil {
-		return err
+	for _, dir := range []string{m.record.To, filepath.Dir(m.record.To)} {
+		if err = xfs.Default.SyncDir(dir); err != nil {
+			return err
+		}
 	}
+	// A save that fails can still have changed the file.
 	m.moved = true
-	return xfs.RemoveFile(filepath.Join(m.record.To, markerFile))
+	return m.Save(data)
 }
 
-// start starts the Core, unless it must not start: an administrator can put a hold on
-// it at any time.
+// start starts the Core, unless its start is off: an administrator can put a hold on it
+// at any time.
 func (m *mover) start(ctx context.Context) error {
-	if m.CheckStart() != nil {
-		return nil
+	off, err := m.Off()
+	if err != nil || off {
+		return err
 	}
 	return m.Start(ctx)
 }

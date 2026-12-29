@@ -36,10 +36,13 @@ type core struct {
 	// from holds the data, and to is where it can move.
 	from, to string
 	calls    []string
-	// onStop and onStart run in each stop and start.
-	onStop, onStart func() error
-	startErr        error
-	saveErr         error
+	// onStop and onStart run in each stop and start, and onSave runs after each save.
+	onStop, onStart, onSave func() error
+	// saveErr is the error of a save that changes nothing.
+	saveErr error
+	// off and offErr tell whether the start is off.
+	off    bool
+	offErr error
 }
 
 const samples = "samples"
@@ -52,6 +55,7 @@ func newCore() *core {
 		to:      filepath.Join(dir, "disk", "Synnax Core"),
 		onStop:  func() error { return nil },
 		onStart: func() error { return nil },
+		onSave:  func() error { return nil },
 	}
 	Expect(os.MkdirAll(filepath.Join(c.from, "cesium"), 0o700)).To(Succeed())
 	Expect(os.Mkdir(filepath.Dir(c.to), 0o700)).To(Succeed())
@@ -65,13 +69,13 @@ func newCore() *core {
 				return c.saveErr
 			}
 			c.calls = append(c.calls, "save")
-			return os.WriteFile(c.ConfigPath, data, 0o600)
+			return errors.Join(os.WriteFile(c.ConfigPath, data, 0o600), c.onSave())
 		},
 		Stop: func() error {
 			c.calls = append(c.calls, "stop")
 			return c.onStop()
 		},
-		CheckStart: func() error { return c.startErr },
+		Off: func() (bool, error) { return c.off, c.offErr },
 		Start: func(context.Context) error {
 			c.calls = append(c.calls, "start")
 			return c.onStart()
@@ -377,7 +381,7 @@ var _ = Describe("Run", func() {
 	It("Should not start a Core that an administrator holds", func(ctx SpecContext) {
 		c.request()
 		c.onStop = func() error {
-			c.startErr = errors.New("held")
+			c.off = true
 			return nil
 		}
 		Expect(move.Run(ctx, c.Config)).To(Succeed())
@@ -418,6 +422,49 @@ var _ = Describe("Run", func() {
 		},
 	)
 
+	It("Should go back when a save that failed changed the config file",
+		func(ctx SpecContext) {
+			before := c.config()
+			c.request()
+			c.onSave = func() error {
+				if c.config() == before {
+					return nil
+				}
+				return errors.New("no rights")
+			}
+			Expect(move.Run(ctx, c.Config)).
+				To(MatchError(ContainSubstring("no rights")))
+			Expect(c.calls).
+				To(Equal([]string{"stop", "save", "stop", "save", "start"}))
+			expectBack(before, "no rights")
+		},
+	)
+
+	It("Should not mark a folder that the config file names", func(ctx SpecContext) {
+		// The next move removes a folder with the mark, and a power cut can come here.
+		c.request()
+		marker := filepath.Join(c.to, "MOVING")
+		Expect(marker).To(BeAnExistingFile())
+		c.onSave = func() error {
+			Expect(marker).ToNot(BeAnExistingFile())
+			return nil
+		}
+		Expect(move.Run(ctx, c.Config)).To(Succeed())
+		expectMoved()
+	})
+
+	It("Should go back when it cannot tell whether the Core can start",
+		func(ctx SpecContext) {
+			before := c.config()
+			c.request()
+			c.offErr = errors.New("no answer")
+			Expect(move.Run(ctx, c.Config)).
+				To(MatchError(ContainSubstring("no answer")))
+			Expect(c.calls).To(Equal([]string{"stop", "save", "stop", "save"}))
+			expectBack(before, "no answer")
+		},
+	)
+
 	It("Should keep the copy when the config file stays on it", func(ctx SpecContext) {
 		c.request()
 		c.onStart = func() error {
@@ -433,13 +480,13 @@ var _ = Describe("Run", func() {
 		Expect(c.last().Phase).To(Equal(installation.MovePhaseFailed))
 	})
 
-	It("Should change nothing when the Core does not stop", func(ctx SpecContext) {
+	It("Should start a Core that did not stop in time", func(ctx SpecContext) {
 		before := c.config()
 		c.request()
 		c.onStop = func() error { return errors.New("hangs") }
 		Expect(move.Run(ctx, c.Config)).
 			To(MatchError(ContainSubstring("the Core did not stop: hangs")))
-		Expect(c.calls).To(Equal([]string{"stop"}))
+		Expect(c.calls).To(Equal([]string{"stop", "start"}))
 		expectBack(before, "hangs")
 	})
 
@@ -466,4 +513,15 @@ var _ = Describe("Run", func() {
 		Expect(move.Run(ctx, c.Config)).To(none)
 		Expect(c.last().Phase).To(Equal(installation.MovePhaseDone))
 	})
+
+	It("Should do nothing when the command that asked for the move is gone",
+		func(ctx SpecContext) {
+			c.request()
+			c.abandon(installation.MovePhaseWaiting)
+			none := MatchError("no move of the data waits")
+			Expect(move.CheckWaiting(c.StateDir)).To(none)
+			Expect(move.Run(ctx, c.Config)).To(none)
+			Expect(c.calls).To(BeEmpty())
+		},
+	)
 })

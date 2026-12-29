@@ -154,7 +154,7 @@ func moveConfig() move.Config {
 		ConfigPath: ConfigPath(),
 		Save:       saveConfig,
 		Stop:       Stop,
-		CheckStart: func() error { return launch.CheckStart(StateDir(), core()) },
+		Off:        core().Off,
 		Start: func(ctx context.Context) error {
 			return launch.Start(ctx, io.Discard, launchConfig())
 		},
