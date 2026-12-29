@@ -53,7 +53,7 @@ var _ = Describe("Rack of a task", func() {
 		coreRack, driverRack = own.Key, l.Rack.EmbeddedKey
 		Expect(coreRack).ToNot(Equal(driverRack))
 		line = link.Link{Name: "Core B", Route: link.Route{Variant: link.DialRoute{
-			Address:   net.Address{Host: "127.0.0.1", Port: 1},
+			Address:   net.Address{Host: "127.0.0.1", Port: new(uint16(1))},
 			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 		}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
