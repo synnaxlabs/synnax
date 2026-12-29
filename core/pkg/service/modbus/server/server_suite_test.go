@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
@@ -74,30 +73,4 @@ func requestPolicy() server.RequestPolicy {
 		MaxGap:            125,
 		WriteFunction:     server.WriteFunctionMultiple,
 	}
-}
-
-// holdingWrite binds the value of the holding register at address to channel.
-func holdingWrite(
-	address uint16,
-	value server.WriteValueVariant,
-	ch channel.Key,
-) server.Write {
-	return server.Write{
-		Key: ch.String(),
-		Location: server.WriteLocation{Variant: server.HoldingRegisterWriteLocation{
-			Address: address,
-			Value:   server.WriteValue{Variant: value},
-		}},
-		Channel: ch,
-	}
-}
-
-// whole returns a write of a number of the data type.
-func whole(dt telem.NumericDataType) server.WholeWriteValue {
-	return server.WholeWriteValue{DataType: dt}
-}
-
-// bit returns a write of one bit of a register.
-func bit(b uint8) server.BitWriteValue {
-	return server.BitWriteValue{Bit: b}
 }

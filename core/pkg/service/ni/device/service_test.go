@@ -96,19 +96,6 @@ var _ = Describe("Service", func() {
 		Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
 		return d
 	}
-	createChannels := func(ctx context.Context, count int) channel.Keys {
-		GinkgoHelper()
-		channels := make([]channel.Channel, count)
-		for i := range channels {
-			channels[i] = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Float64T,
-				Virtual:  true,
-			}
-		}
-		Expect(channelSvc.NewWriter(tx).CreateMany(ctx, &channels)).To(Succeed())
-		return channel.KeysFromChannels(channels)
-	}
 	createChassis := func(ctx context.Context) chassis.Key {
 		GinkgoHelper()
 		c := chassis.Chassis{

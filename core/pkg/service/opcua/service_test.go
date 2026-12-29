@@ -424,19 +424,19 @@ var _ = Describe("Service", func() {
 		}
 
 		It("Should return the slots of a read task", func(ctx SpecContext) {
-			factor := scale.Scale{
+			factors := []scale.Scale{{
 				Name:  uuid.New().String(),
 				Curve: curve.Curve{Variant: curve.LinearCurve{Slope: 2}},
-			}
+			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return scales.NewWriter(tx).Create(ctx, &factor)
+				return scales.NewWriter(tx).CreateMany(ctx, factors)
 			})).To(Succeed())
 			found := MustSucceed(slots(ctx, svc.Read, msgpack.EncodedJSON{
 				"device": srv.Key,
 				"channels": []any{
 					map[string]any{
 						"key": "a", "node_id": "NS=2;S=T", "node_name": "Pump temp",
-						"data_type": "int16", "scale": factor.Key,
+						"data_type": "int16", "scale": factors[0].Key,
 						"raw": map[string]any{"channel": 0},
 					},
 					map[string]any{
