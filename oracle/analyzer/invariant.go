@@ -175,62 +175,205 @@ func checkUnionDefaultConstructible(c *analysisCtx) {
 // constructible reports whether a default value can leave f unset.
 func constructible(f resolution.Field) bool { return f.Default != nil || f.Optional }
 
-// checkArrayDefaultSize enforces that a fixed-size array in a field's own default has
-// exactly as many elements as the array. It checks the default itself, array elements,
-// and the fields of a struct literal whose type is a struct, an alias of one, or a
-// union variant. It does not check a struct literal typed through a type parameter, a
-// distinct type, or a map, nor a default that a struct inherits.
-func checkArrayDefaultSize(c *analysisCtx) {
+// checkLiteralDefaults enforces that an array or struct literal in a field's own
+// default fits the field's type. A struct literal sets only fields that the type
+// declares, each once, and leaves out none that is required and has no default, except
+// that {} is the empty value of any struct. A fixed-size array has all its elements.
+// Each value has the kind of its type. The generators do not report a literal that does
+// not fit: Go drops the default, and TypeScript writes it as it stands. The check
+// passes a value whose type is a type parameter, a map, a record, or bytes, and a
+// default that a struct inherits.
+func checkLiteralDefaults(c *analysisCtx) {
 	forEachDefaultedField(c, func(typ resolution.Type, f resolution.Field) {
-		checkArraySizes(c, typ, f, f.Type, *f.Default)
+		if k := f.Default.Kind; k != resolution.ValueKindArray &&
+			k != resolution.ValueKindStruct {
+			return
+		}
+		literal{c: c, typ: typ, field: f}.check(f.Name, f.Type, *f.Default)
 	})
 }
 
-func checkArraySizes(
-	c *analysisCtx,
-	typ resolution.Type,
-	f resolution.Field,
+// literal is the array or struct literal that field, of the struct typ, defaults to.
+type literal struct {
+	c     *analysisCtx
+	typ   resolution.Type
+	field resolution.Field
+}
+
+func (l literal) report(problem string) {
+	l.c.diag.Add(diagnostics.Errorf(
+		nil,
+		"default of field %q in %q %s",
+		l.field.Name,
+		l.typ.Name,
+		problem,
+	))
+}
+
+// check reports where val, or a value inside it, does not fit ref. name is the field
+// that holds val.
+func (l literal) check(
+	name string,
 	ref resolution.TypeRef,
 	val resolution.ExpressionValue,
 ) {
 	switch val.Kind {
 	case resolution.ValueKindArray:
-		size, ok := resolution.ArraySize(ref, c.table)
+		size, ok := resolution.ArraySize(ref, l.c.table)
 		if ok && int64(len(val.Elements)) != size {
-			c.diag.Add(diagnostics.Errorf(
-				nil,
-				"default of field %q in %q has an array of %d elements, but its type "+
-					"holds exactly %d",
-				f.Name,
-				typ.Name,
+			l.report(fmt.Sprintf(
+				"has an array of %d elements, but its type holds exactly %d",
 				len(val.Elements),
 				size,
 			))
 		}
-		elem, ok := resolution.ArrayElement(ref, c.table)
-		if !ok {
+		if elem, ok := resolution.ArrayElement(ref, l.c.table); ok {
+			for _, el := range val.Elements {
+				l.check(name, elem, el)
+			}
 			return
-		}
-		for _, el := range val.Elements {
-			checkArraySizes(c, typ, f, elem, el)
 		}
 	case resolution.ValueKindStruct:
-		fields, ok := literalFields(ref, val, c.table)
-		if !ok {
+		if l.checkFields(ref, val) {
 			return
 		}
-		for _, fv := range val.Fields {
-			if field, ok := lo.Find(fields, func(field resolution.Field) bool {
-				return field.Name == fv.Name
-			}); ok {
-				checkArraySizes(c, typ, f, field.Type, fv.Value)
-			}
+	case resolution.ValueKindIdent:
+		if _, ok := validation.ResolveUnionVariant(
+			val.IdentValue, ref, l.c.table,
+		); ok {
+			return
 		}
 	case resolution.ValueKindString,
 		resolution.ValueKindInt,
 		resolution.ValueKindFloat,
-		resolution.ValueKindBool,
-		resolution.ValueKindIdent:
+		resolution.ValueKindBool:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
+	}
+	if want, ok := l.mismatch(ref, val); ok {
+		l.report(fmt.Sprintf(
+			"has %s for %q, whose type is %s", describeValue(val), name, want,
+		))
+	}
+}
+
+// checkFields reports where the fields that the struct literal val sets do not fit ref.
+// It returns false when ref is neither a struct nor a union.
+func (l literal) checkFields(
+	ref resolution.TypeRef,
+	val resolution.ExpressionValue,
+) bool {
+	resolved, _, ok := resolution.Dealias(ref, l.c.table)
+	if !ok {
+		return false
+	}
+	fields, ok := literalFields(ref, val, l.c.table)
+	union, isUnion := resolved.Form.(resolution.UnionForm)
+	if isUnion && !ok {
+		l.report(fmt.Sprintf(
+			"names no variant of %s in %q", resolved.Name, union.Discriminator,
+		))
+		return true
+	}
+	if !ok {
+		return false
+	}
+	seen := set.New[string]()
+	for _, fv := range val.Fields {
+		if seen.Contains(fv.Name) {
+			l.report(fmt.Sprintf("sets %q of %s twice", fv.Name, resolved.Name))
+			continue
+		}
+		seen.Add(fv.Name)
+		if isUnion && fv.Name == union.Discriminator {
+			continue
+		}
+		field, ok := lo.Find(fields, func(field resolution.Field) bool {
+			return field.Name == fv.Name
+		})
+		if !ok {
+			l.report(fmt.Sprintf(
+				"sets %q, which %s does not declare", fv.Name, resolved.Name,
+			))
+			continue
+		}
+		l.check(fv.Name, field.Type, fv.Value)
+	}
+	if len(seen) == 0 {
+		return true
+	}
+	for _, field := range fields {
+		if !seen.Contains(field.Name) && !constructible(field) {
+			l.report(fmt.Sprintf(
+				"leaves out %q, which %s requires", field.Name, resolved.Name,
+			))
+		}
+	}
+	return true
+}
+
+// mismatch returns the name of the type of ref when that type cannot hold val, and
+// false when it can or when the check does not know.
+func (l literal) mismatch(
+	ref resolution.TypeRef,
+	val resolution.ExpressionValue,
+) (string, bool) {
+	resolved, _, ok := resolution.Dealias(ref, l.c.table)
+	if !ok {
+		return "", false
+	}
+	switch form := resolved.Form.(type) {
+	case resolution.EnumForm:
+		if val.Kind == resolution.ValueKindIdent {
+			_, ok := validation.ResolveEnumVariant(val.IdentValue, ref, l.c.table)
+			return resolved.Name, !ok
+		}
+		return resolved.Name, !lo.ContainsBy(
+			form.Values,
+			func(member resolution.EnumValue) bool {
+				if form.IsIntEnum {
+					return val.Kind == resolution.ValueKindInt &&
+						member.IntValue() == val.IntValue
+				}
+				return val.Kind == resolution.ValueKindString &&
+					member.StringValue() == val.StringValue
+			},
+		)
+	case resolution.StructForm, resolution.UnionForm:
+		return resolved.Name, true
+	}
+	primitive := resolution.PrimitiveBase(ref, l.c.table)
+	switch {
+	case resolution.IsStringPrimitive(primitive):
+		return primitive, val.Kind != resolution.ValueKindString
+	case primitive == "bool":
+		return primitive, val.Kind != resolution.ValueKindBool
+	case primitive == "float32", primitive == "float64":
+		return primitive, val.Kind != resolution.ValueKindInt &&
+			val.Kind != resolution.ValueKindFloat
+	case resolution.IsNumberPrimitive(primitive):
+		return primitive, val.Kind != resolution.ValueKindInt
+	}
+	return "", false
+}
+
+// describeValue names the kind of val as a schema author sees it.
+func describeValue(val resolution.ExpressionValue) string {
+	switch val.Kind {
+	case resolution.ValueKindArray:
+		return "a list"
+	case resolution.ValueKindStruct:
+		return "an object"
+	case resolution.ValueKindIdent:
+		return "the name " + val.IdentValue
+	case resolution.ValueKindString:
+		return fmt.Sprintf("the text %q", val.StringValue)
+	case resolution.ValueKindInt:
+		return fmt.Sprintf("the number %d", val.IntValue)
+	case resolution.ValueKindFloat:
+		return fmt.Sprintf("the number %v", val.FloatValue)
+	case resolution.ValueKindBool:
+		return fmt.Sprintf("the boolean %t", val.BoolValue)
 	default:
 		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
 	}
