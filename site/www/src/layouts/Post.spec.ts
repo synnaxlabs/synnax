@@ -118,7 +118,7 @@ describe("Post", () => {
     const url = new URL("https://www.synnaxlabs.com/blog/a-post");
     const markdown = fromPage(doc.documentElement.outerHTML, url);
     expect(markdown).not.toContain("Do you test or operate hardware?");
-    expect(markdown).toContain("Need more than 50 channels?");
+    expect(markdown).toContain("Larger system?");
   });
 
   it("should end with a Desktop download that reports the blog as its location", async () => {
