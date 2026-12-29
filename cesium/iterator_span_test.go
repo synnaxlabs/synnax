@@ -78,7 +78,7 @@ var _ = Describe("Spans of an iterator", func() {
 			fr := i.Value()
 			Expect(int64s(fr, data)).To(HaveExactElements(st.want), "step %d", n)
 			if stamped {
-				Expect(secondsOf(fr, index)).To(
+				Expect(wholeSeconds(fr, index)).To(
 					HaveExactElements(st.want), "step %d", n,
 				)
 			}
@@ -523,7 +523,7 @@ var _ = Describe("Spans of an iterator", func() {
 			if len(out) == 20 {
 				return errors.New("the read sent over 20 chunks")
 			}
-			Expect(secondsOf(fr, index)).To(HaveExactElements(int64s(fr, data)))
+			Expect(wholeSeconds(fr, index)).To(HaveExactElements(int64s(fr, data)))
 			var chunk []int64
 			for _, key := range keys {
 				chunk = append(chunk, int64s(fr, key)...)
