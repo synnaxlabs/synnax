@@ -38,25 +38,15 @@ client = sy.Synnax()
 # Update this with the name you gave the device in the Synnax Console
 dev = client.labjack.devices.retrieve(name="My LabJack T7")
 
-# Create an index channel that will be used to store the timestamps for the data.
-labjack_time = client.channels.create(
-    name="labjack_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 # Create Synnax channels to store the analog input data.
 ain0 = client.channels.create(
     name="labjack_ain0",
-    index=labjack_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 
 ain1 = client.channels.create(
     name="labjack_ain1",
-    index=labjack_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
@@ -136,3 +126,6 @@ except KeyboardInterrupt:
 finally:
     # Ensure cursor is always shown even if something goes wrong
     print("\033[?25h", end="", flush=True)
+
+# Task names are unique, so delete the task to let the example start again.
+client.tasks.delete(tsk.key)

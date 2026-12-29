@@ -320,6 +320,8 @@ class Partition<S extends object> {
    * @throws {Error} if the store refuses the pointer read.
    */
   async stage(state: S): Promise<Entry[] | null> {
+    // What an earlier failed write staged never reached the ring.
+    this.staged = null;
     const data: Partial<S> = {};
     this.keys().forEach((key) => {
       const slice = state[key];

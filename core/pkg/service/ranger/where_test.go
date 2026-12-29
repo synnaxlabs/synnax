@@ -251,7 +251,7 @@ var _ = Describe("Where", func() {
 		})
 
 		It(
-			"Should scan when the parent index failed to populate",
+			"Should fail when the parent index failed to populate",
 			func(ctx SpecContext) {
 				kvDB := &failArmedDB{DB: memkv.New()}
 				db := DeferClose(gorp.Wrap(kvDB))
@@ -289,8 +289,8 @@ var _ = Describe("Where", func() {
 				Expect(reader.NewRetrieve().
 					Where(ranger.MatchAncestors(root.Key)).
 					Entries(&res).
-					Exec(ctx, db)).To(Succeed())
-				Expect(res).To(HaveExactElements(HaveField("Name", "Child")))
+					Exec(ctx, db),
+				).To(MatchError(ContainSubstring("index failed to populate")))
 			},
 		)
 

@@ -100,7 +100,8 @@ var _ = Describe("Check: a drop of parted keys and a create of them again", func
 			}
 			clock := timetestutil.NewClock(time.Unix(1_000_000, 0))
 			fs := &partDelFS{FS: disk, im: im}
-			db := MustSucceed(partDelOpen(ctx, fs, clock, sizeCap))
+			watch, taken := watchHeads()
+			db := MustSucceed(partDelOpen(ctx, fs, clock, sizeCap, watch))
 			stop := StartRun(db.Run)
 			keys := []cesium.ChannelKey{partDelIndex, partDelData}
 			index := testutil.Channel{
@@ -162,8 +163,8 @@ var _ = Describe("Check: a drop of parted keys and a create of them again", func
 				commit(w, (i+1)*100, 1)
 			}
 			Expect(w.Close(ctx)).To(Succeed())
-			partDelSwitch(disk, clock, nudge)
-			partDelSwitch(disk, clock, nudge)
+			partDelSwitch(taken, clock, nudge)
+			partDelSwitch(taken, clock, nudge)
 			_, parts := partedNewest(disk)
 			Expect(parts).To(BeNumerically(">", 0), "parts after two switches")
 			old := partDelValues(telem.TimeRange{})
@@ -177,7 +178,7 @@ var _ = Describe("Check: a drop of parted keys and a create of them again", func
 				HaveField("Deleted", false),
 			)))
 			if headFirst {
-				partDelSwitch(disk, clock, nudge)
+				partDelSwitch(taken, clock, nudge)
 			}
 			// A writer of a key waits for the files of its drop to go.
 			Eventually(func() error {
@@ -205,7 +206,7 @@ var _ = Describe("Check: a drop of parted keys and a create of them again", func
 			Expect(w.Close(ctx)).To(Succeed())
 			all := partDropValues(partDropCommits)
 			Expect(partDelRead(ctx, db)).To(Equal(all), "a read after the create")
-			partDelSwitch(disk, clock, nudge)
+			partDelSwitch(taken, clock, nudge)
 			Expect(partDelRead(ctx, db)).To(Equal(all), "a read after the next head")
 			im.set(false, true)
 			stop()

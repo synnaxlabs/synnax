@@ -21,6 +21,7 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	chassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -251,7 +252,8 @@ var _ = Describe("Codec", func() {
 						Lines: map[uint8]channel.CommandStatePair{61: {Command: channel.Key(62), State: new(channel.Key(63))}},
 					},
 				},
-				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456783f"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456783f"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567840"))),
 			}),
 			Entry("zero values", v2.Device{
 				Key:           uuid.Nil(),
@@ -270,6 +272,7 @@ var _ = Describe("Codec", func() {
 				DigitalInput:  map[uint16]v2.DigitalInputChannels{},
 				DigitalOutput: map[uint16]v2.DigitalOutputChannels{},
 				Group:         nil,
+				Project:       nil,
 			}),
 			Entry("empty collections", v2.Device{
 				Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -306,6 +309,7 @@ var _ = Describe("Codec", func() {
 				DigitalInput:  map[uint16]v2.DigitalInputChannels{},
 				DigitalOutput: map[uint16]v2.DigitalOutputChannels{},
 				Group:         new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
+				Project:       new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567821"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -662,7 +666,8 @@ func BenchmarkEncodeDecodeDevice(b *testing.B) {
 				Lines: map[uint8]channel.CommandStatePair{61: {Command: channel.Key(62), State: new(channel.Key(63))}},
 			},
 		},
-		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456783f"))),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456783f"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567840"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1184,7 +1189,8 @@ func FuzzDecodeDevice(f *testing.F) {
 					Lines: map[uint8]channel.CommandStatePair{61: {Command: channel.Key(62), State: new(channel.Key(63))}},
 				},
 			},
-			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456783f"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456783f"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567840"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1210,6 +1216,7 @@ func FuzzDecodeDevice(f *testing.F) {
 			DigitalInput:  map[uint16]v2.DigitalInputChannels{},
 			DigitalOutput: map[uint16]v2.DigitalOutputChannels{},
 			Group:         nil,
+			Project:       nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1253,6 +1260,7 @@ func FuzzDecodeDevice(f *testing.F) {
 			DigitalInput:  map[uint16]v2.DigitalInputChannels{},
 			DigitalOutput: map[uint16]v2.DigitalOutputChannels{},
 			Group:         new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
+			Project:       new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567821"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

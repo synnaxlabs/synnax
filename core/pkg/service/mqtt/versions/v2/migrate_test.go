@@ -189,7 +189,7 @@ var _ = Describe("ResolveReadConfig", func() {
 			Expect(lifted.Base().Name).To(Equal("stamp"))
 			Expect(lifted.Base().Pointer).To(Equal("/meta/stamp"))
 			ts, ok := lifted.Variant.(icd.TimestampJSONField)
-			Expect(MustBeOk(ts, ok).TimeFormat).To(Equal(payload.TimeFormatUnixMs))
+			Expect(MustBeOK(ts, ok).TimeFormat).To(Equal(payload.TimeFormatUnixMs))
 			Expect(plainEntry(cfg.Entries[0]).Messages[0].Bindings).To(BeEmpty())
 		},
 	)

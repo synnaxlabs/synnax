@@ -7,26 +7,38 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { useRef } from "react";
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
+import type { Control } from "@/telem/control";
 import { button } from "@/vis/button/aether";
 
 export type Mode = button.Mode;
 
 export interface UseProps extends z.input<typeof button.buttonStateZ> {
   aetherKey: string;
+  /** guard stops a command that cannot go out, as when another has control. */
+  guard?: Control.Parts.Guard;
 }
 
 export interface UseReturn {
   onClick: () => void;
   onMouseDown: () => void;
+  /** onMouseUp releases a press that went out, also when control changed since. */
   onMouseUp: () => void;
 }
 
-export const use = ({ aetherKey, sink, mode }: UseProps): UseReturn => {
+const SEND: Control.Parts.Guard =
+  (send) =>
+  (...args) => {
+    send(...args);
+    return true;
+  };
+
+export const use = ({ aetherKey, sink, mode, guard = SEND }: UseProps): UseReturn => {
   const {
-    methods: { onMouseDown: mouseDown, onMouseUp: mouseUp },
+    methods: { onMouseDown: press, onMouseUp: release },
   } = Aether.useUnidirectional({
     aetherKey,
     type: button.Button.TYPE,
@@ -34,8 +46,18 @@ export const use = ({ aetherKey, sink, mode }: UseProps): UseReturn => {
     methods: button.buttonMethodsZ,
     state: { sink, mode },
   });
-  // Wrap to prevent React event from being passed as argument
-  const onMouseDown = () => mouseDown();
-  const onMouseUp = () => mouseUp();
-  return { onClick: onMouseUp, onMouseDown, onMouseUp };
+  const pressed = useRef(false);
+  // No handler passes the event of React on to a method of the worker.
+  const send = guard(() => release());
+  const sendPress = guard(() => press());
+  return {
+    onClick: () => void send(),
+    onMouseDown: () => {
+      pressed.current = sendPress();
+    },
+    onMouseUp: () => {
+      if (pressed.current) release();
+      pressed.current = false;
+    },
+  };
 };

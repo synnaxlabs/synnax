@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
@@ -25,25 +25,17 @@ describe("OPCUA.Device bindings", async () => {
       name: uniqueName("opcua_server"),
       connection: { endpoint: "opc.tcp://localhost:4840" },
     });
-  const createChannel = async (isIndex: boolean, index?: number): Promise<number> =>
-    (
-      await client.channels.create({
-        name: uniqueName("opcua_ch"),
-        dataType: isIndex ? "timestamp" : "float32",
-        isIndex,
-        index,
-      })
-    ).key;
+  const createChannel = async (): Promise<number> =>
+    (await newStoredChannel(client)).key;
 
   it("should store reads and writes on the typed server", async () => {
     const server = await create();
     const target = await OPCUA.Device.retrieveTarget(client, server.key);
     expect(target.name).toBe(server.name);
     expect(target.rack).toBe(rack.key);
-    const index = await createChannel(true);
-    const temperature = await createChannel(false, index);
-    const pressure = await createChannel(false, index);
-    const cmd = await createChannel(false, await createChannel(true));
+    const temperature = await createChannel();
+    const pressure = await createChannel();
+    const cmd = await createChannel();
     const after = deep.copy(target.bindings);
     after.reads.push(
       { node: NODE, field: "", channel: temperature },
@@ -78,8 +70,7 @@ describe("OPCUA.Device bindings", async () => {
   it("should park a node that names its namespace by index as unresolved", async () => {
     const server = await create();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
-    const index = await createChannel(true);
-    const ch = await createChannel(false, index);
+    const ch = await createChannel();
     const after = deep.copy(bindings);
     after.reads.push({ node: "ns=2;s=Tag", field: "", channel: ch });
     await OPCUA.Device.writeBindings(client, server.key, bindings, after);
@@ -103,8 +94,7 @@ describe("OPCUA.Device bindings", async () => {
   it("should keep a binding that another write stored", async () => {
     const server = await create();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
-    const index = await createChannel(true);
-    const [a, b] = await Promise.all([0, 1].map(() => createChannel(false, index)));
+    const [a, b] = await Promise.all([0, 1].map(() => createChannel()));
     const first = deep.copy(bindings);
     first.reads.push({ node: "nsu=urn:bench;s=A", field: "", channel: a });
     await OPCUA.Device.writeBindings(client, server.key, bindings, first);
@@ -118,8 +108,7 @@ describe("OPCUA.Device bindings", async () => {
   it("should rebind a channel that another write stored on another node", async () => {
     const server = await create();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
-    const index = await createChannel(true);
-    const ch = await createChannel(false, index);
+    const ch = await createChannel();
     const first = deep.copy(bindings);
     first.reads.push({ node: "ns=2;s=A", field: "", channel: ch });
     await OPCUA.Device.writeBindings(client, server.key, bindings, first);
@@ -138,8 +127,7 @@ describe("OPCUA.Device bindings", async () => {
   it("should replace the read of a node that binds another channel", async () => {
     const server = await create();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
-    const index = await createChannel(true);
-    const [a, b] = await Promise.all([0, 1].map(() => createChannel(false, index)));
+    const [a, b] = await Promise.all([0, 1].map(() => createChannel()));
     const first = deep.copy(bindings);
     first.reads.push({ node: NODE, field: "", channel: a });
     await OPCUA.Device.writeBindings(client, server.key, bindings, first);
@@ -162,8 +150,7 @@ describe("OPCUA.Device bindings", async () => {
   it("should find a read whose node the Core rewrote by its channel", async () => {
     const server = await create();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
-    const index = await createChannel(true);
-    const ch = await createChannel(false, index);
+    const ch = await createChannel();
     const source = { nodeId: "ns=0;I=2258", field: "", channel: 0 };
     const after = deep.copy(bindings);
     OPCUA.Device.bindRead(after, source, ch);
@@ -183,10 +170,7 @@ describe("OPCUA.Device bindings", async () => {
   it("should replace a read that the scan task resolved", async () => {
     const server = await create();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
-    const index = await createChannel(true);
-    const [old, next] = await Promise.all(
-      [0, 1].map(() => createChannel(false, index)),
-    );
+    const [old, next] = await Promise.all([0, 1].map(() => createChannel()));
     const source = { nodeId: "ns=2;s=Tag", field: "", channel: 0 };
     const parked = deep.copy(bindings);
     OPCUA.Device.bindRead(parked, source, old);
@@ -229,7 +213,7 @@ describe("OPCUA.Device bindings", async () => {
     const server = await create();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
     const [old, next] = await Promise.all(
-      [0, 1].map(async () => await createChannel(false, await createChannel(true))),
+      [0, 1].map(async () => await createChannel()),
     );
     const source = { nodeId: "ns=0;I=85", cmdChannel: 0 };
     const first = deep.copy(bindings);
@@ -249,10 +233,7 @@ describe("OPCUA.Device bindings", async () => {
   it("should find the read of a node in the form the Core stores", async () => {
     const server = await create();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
-    const index = await createChannel(true);
-    const [core, parked] = await Promise.all(
-      [0, 1].map(() => createChannel(false, index)),
-    );
+    const [core, parked] = await Promise.all([0, 1].map(() => createChannel()));
     const after = deep.copy(bindings);
     after.reads.push(
       { node: "NS=0;I=2258", field: "", channel: core },
@@ -276,7 +257,7 @@ describe("OPCUA.Device bindings", async () => {
   it("should reject a read of a node whose namespace URI is not UTF-8", async () => {
     const server = await create();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
-    const ch = await createChannel(false, await createChannel(true));
+    const ch = await createChannel();
     const after = deep.copy(bindings);
     after.reads.push({ node: "nsu=urn:%FF;s=Tag", field: "", channel: ch });
     await expect(
@@ -287,7 +268,7 @@ describe("OPCUA.Device bindings", async () => {
   it("should find the command of a node in the form the Core stores", async () => {
     const server = await create();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
-    const cmd = await createChannel(false, await createChannel(true));
+    const cmd = await createChannel();
     const after = deep.copy(bindings);
     after.writes.push({ node: "NS=0;I=85", channel: cmd });
     await OPCUA.Device.writeBindings(client, server.key, bindings, after);

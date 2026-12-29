@@ -15,6 +15,7 @@ import {
   type CrudeRate,
   DataType,
   disposable,
+  errors,
   Rate,
   type Reduction,
   Series,
@@ -36,20 +37,21 @@ import { query } from "@/query";
 const CHUNK = 1e5;
 // An alignment domain holds at most 2^32 samples. Each restart starts a new one.
 const DOMAIN = 1n << 32n;
-const INDEX_KEY = 1;
-const HISTORY_CHANGE_KEY = 1 << 20;
 // The node that stores every channel of the Core.
 const NODE = 1;
+// A channel's key holds its node above 20 bits.
+const HISTORY_CHANGE_KEY = NODE << 20;
+const INDEX_KEY = HISTORY_CHANGE_KEY + 1;
 
 export interface SyntheticCoreProps {
-  /** The rate of the index channel. */
+  /** The rate of the time channel. */
   rate: CrudeRate;
   /** The time of the first sample. */
   start: TimeStamp;
   /** The time on the Core's clock. Every sample before it is written. */
   now: TimeStamp;
   /**
-   * The number of float32 channels sampled on the index.
+   * The number of float32 channels sampled on the time channel.
    * @default 1
    */
   channels?: number;
@@ -57,7 +59,7 @@ export interface SyntheticCoreProps {
   derived?: boolean;
   /** How long the Core takes to ack a stream update after it applies the keys. */
   ackDelay?: TimeSpan;
-  /** Streams the data samples in a frame after the frame of their index samples. */
+  /** Streams the data samples in a frame after the frame of their times. */
   dataFramedApart?: boolean;
   /** Streams data series with no time range. */
   dataUntimed?: boolean;
@@ -74,8 +76,8 @@ export interface SyntheticCoreProps {
   /** When the writer stops, as when a test ends. No sample at or after it exists. */
   end?: TimeStamp;
   /**
-   * Gives the data channels no index channel. Their samples stream and read on the
-   * clock of the index's stamps, and the index is no channel a client can retrieve.
+   * Hides the time channel from a client that retrieves channels. The data channels
+   * keep its clock.
    */
   clockOnly?: boolean;
 }
@@ -95,7 +97,7 @@ interface Pause {
 }
 
 /**
- * A Core in memory that serves one index channel and float32 channels sampled on it at
+ * A Core in memory that serves one time channel and float32 channels sampled on it at
  * a fixed rate. Reads follow the Core's group sizes, group anchors, alignments, and
  * time ranges, but reduced points of a data channel are not reductions of its raw
  * samples. A read costs time in proportion to the points it returns, so years of
@@ -105,11 +107,11 @@ export class SyntheticCore {
   readonly index: channel.Channel;
   readonly data: channel.Channel[];
   /**
-   * A calculated channel of data_0, when derived channels were asked for. It has no
-   * index: the Core stamps its series with the clock of data_0.
+   * A calculated channel of data_0, when derived channels were asked for. The Core
+   * stamps its series with the clock of data_0.
    */
   readonly calculated?: channel.Channel;
-  /** A virtual channel with no index, when derived channels were asked for. */
+  /** A virtual channel with no clock, when derived channels were asked for. */
   readonly virtual?: channel.Channel;
   /** The channel history changes stream on. */
   readonly historyChange: channel.Channel;
@@ -193,7 +195,6 @@ export class SyntheticCore {
       key: INDEX_KEY,
       name: "time",
       dataType: DataType.TIMESTAMP,
-      isIndex: true,
       leaseholder: NODE,
     });
     this.data = Array.from(
@@ -203,7 +204,6 @@ export class SyntheticCore {
           key: INDEX_KEY + 1 + i,
           name: `data_${i}`,
           dataType: DataType.FLOAT32,
-          index: clockOnly ? 0 : INDEX_KEY,
           leaseholder: NODE,
         }),
     );
@@ -367,7 +367,7 @@ export class SyntheticCore {
 
     if (this.virtual != null) {
       const { key } = this.virtual;
-      // The Core streams each frame of a free channel with no index at alignment 0.
+      // The Core streams each frame of a free channel at alignment 0.
       this.raw(key, from, to).forEach((s) =>
         index.push(key, new Series({ ...seriesProps(s), alignment: 0n })),
       );
@@ -524,6 +524,7 @@ export class SyntheticCore {
       config,
       this.ackDelay,
       (keys) => this.checkAccess(keys),
+      (key) => this.clockOf(key),
       (s) => this.streamers.delete(s),
     );
     this.streamers.add(streamer);
@@ -586,8 +587,9 @@ export class SyntheticCore {
     return this.all().filter((c) => !this.clockOnly || c !== this.index);
   }
 
-  private isIndex(key: channel.Key): boolean {
-    return key === this.index.key;
+  private dataTypeOf(key: channel.Key): DataType {
+    if (key === this.index.key) return DataType.TIMESTAMP;
+    return this.dataTypes.get(key) ?? DataType.FLOAT32;
   }
 
   private value(key: channel.Key, i: number): number {
@@ -690,7 +692,7 @@ export class SyntheticCore {
       const next = this.restarts.find((r) => r > lo);
       const hi = next == null ? to : Math.min(next, to);
       const first = domain === 0 ? 0 : this.restarts[domain - 1];
-      // A calculation and its index take the alignments of the primary input, data_0.
+      // A calculation takes the alignments of the primary input, data_0.
       const alignment = DOMAIN * BigInt(domain + 1) + BigInt(lo - first);
       const timeRange =
         view == null
@@ -727,10 +729,8 @@ export class SyntheticCore {
       | BigInt64Array<ArrayBuffer>
       | Float32Array<ArrayBuffer>
       | Float64Array<ArrayBuffer>;
-    const dataType = this.isIndex(key)
-      ? DataType.TIMESTAMP
-      : (this.dataTypes.get(key) ?? DataType.FLOAT32);
-    if (this.isIndex(key)) {
+    const dataType = this.dataTypeOf(key);
+    if (dataType.equals(DataType.TIMESTAMP)) {
       const times = new BigInt64Array(n);
       for (let i = 0; i < n; i++) times[i] = this.time(from + i);
       data = times;
@@ -750,14 +750,11 @@ export class SyntheticCore {
     });
   }
 
-  // Returns the clock that the Core stamps the series of key with: its index, or the
-  // index of data_0 for the calculated channel.
+  // Returns the clock that the Core stamps the series of key with, or 0 for a channel
+  // whose samples have no stored time.
   private clockOf(key: channel.Key): number {
-    const ch = this.all().find((c) => c.key === key);
-    if (ch == null) return 0;
-    if (ch === this.calculated || (this.clockOnly && this.data.includes(ch)))
-      return this.index.key;
-    return ch.isIndex ? ch.key : ch.index;
+    const timed = [this.index, ...this.data, this.calculated];
+    return timed.some((c) => c?.key === key) ? this.index.key : 0;
   }
 
   // reduced returns the samples in [first, last) in groups of size samples anchored at
@@ -776,9 +773,9 @@ export class SyntheticCore {
     const perGroup = minMax ? 2 : 1;
     const head = Math.floor(first / size);
     const groups = Math.floor((last - 1) / size) - head + 1;
-    const isIndex = this.isIndex(key);
-    const times = isIndex ? new BigInt64Array(groups * perGroup) : null;
-    const values = isIndex ? null : new Float32Array(groups * perGroup);
+    const isTime = this.dataTypeOf(key).equals(DataType.TIMESTAMP);
+    const times = isTime ? new BigInt64Array(groups * perGroup) : null;
+    const values = isTime ? null : new Float32Array(groups * perGroup);
     for (let g = 0; g < groups; g++) {
       const lo = Math.max((head + g) * size, first);
       const hi = Math.min((head + g + 1) * size, last) - 1;
@@ -795,7 +792,7 @@ export class SyntheticCore {
     }
     return new Series({
       data: times ?? values!,
-      dataType: isIndex ? DataType.TIMESTAMP : DataType.FLOAT32,
+      dataType: isTime ? DataType.TIMESTAMP : DataType.FLOAT32,
       timeRange: bound(this.range(0, this.written()), tr),
       alignment: DOMAIN + BigInt(head * size),
       alignmentMultiple: BigInt(minMax ? size / 2 : size),
@@ -830,14 +827,19 @@ class SyntheticStreamer implements framer.Streamer {
   private readonly onMissed?: framer.MissedHandler;
   // queue holds the frames and missed markers not yet read, in stream order.
   private readonly queue: Array<framer.Frame | Map<channel.Key, TimeRange>> = [];
-  // waiting resolves the pending pull with the next frame, or with null on close.
-  private waiting: ((frame: framer.Frame | null) => void) | null = null;
+  // waiting settles the pending pull: with the next frame, with null on close, or with
+  // the refusal that ended the stream.
+  private waiting: ((frame: framer.Frame | null | Promise<never>) => void) | null =
+    null;
   private closed = false;
+  // refusal is the error that ended the stream when the Core refused an update.
+  private refusal?: Error;
 
   constructor(
     config: framer.StreamerConfig,
     private readonly ackDelay: TimeSpan,
     private readonly checkAccess: (keys: channel.Key[]) => void,
+    private readonly clockOf: (key: channel.Key) => number,
     private readonly onClose: (s: SyntheticStreamer) => void,
   ) {
     this.keys = toKeys(framer.streamerConfigZ.parse(config).channels);
@@ -846,14 +848,18 @@ class SyntheticStreamer implements framer.Streamer {
     checkAccess(this.keys);
   }
 
+  // A frame that holds only the time of a streamed channel's clock goes out too, as the
+  // Core sends it for a writer whose samples came before their stamps.
   push(frame: framer.Frame, times: Series[]): void {
     if (this.closed) return;
     const filtered = frame.get(this.keys);
-    if (filtered.series.length === 0) return;
-    const named = new Set(filtered.series.map((s) => s.clock));
-    times.forEach((t) => {
-      if (named.has(t.clock)) addTime(filtered, t);
-    });
+    const clocks = new Set([
+      ...this.keys.map((k) => this.clockOf(k)),
+      ...filtered.series.map((s) => s.clock),
+    ]);
+    const named = times.filter((t) => clocks.has(t.clock));
+    if (filtered.series.length === 0 && named.length === 0) return;
+    named.forEach((t) => addTime(filtered, t));
     if (this.waiting == null) return void this.queue.push(filtered);
     this.waiting(filtered);
     this.waiting = null;
@@ -887,13 +893,23 @@ class SyntheticStreamer implements framer.Streamer {
     this.onMissed(ranges);
   }
 
-  // The keys apply at once, so frames of new keys can arrive before the ack.
+  // The keys apply at once, so frames of new keys can arrive before the ack. A refused
+  // update ends the stream, as in the Core.
   async update(
     channels: channel.Params,
     _?: framer.StreamerUpdateOptions,
   ): Promise<void> {
+    if (this.refusal != null) throw this.refusal;
     const keys = toKeys(channels);
-    this.checkAccess(keys);
+    try {
+      this.checkAccess(keys);
+    } catch (e) {
+      this.refusal = errors.fromUnknown(e);
+      this.waiting?.(Promise.reject(this.refusal));
+      this.waiting = null;
+      this.close();
+      throw this.refusal;
+    }
     this.keys = keys;
     if (!this.ackDelay.isZero) await sleep.sleep(this.ackDelay);
   }
@@ -922,6 +938,7 @@ class SyntheticStreamer implements framer.Streamer {
   }
 
   private async pull(): Promise<framer.Frame | null> {
+    if (this.refusal != null) throw this.refusal;
     if (this.closed) return null;
     for (let next = this.queue.shift(); next != null; next = this.queue.shift()) {
       if (next instanceof framer.Frame) return next;

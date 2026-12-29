@@ -11,7 +11,7 @@ import type { icd } from "@synnaxlabs/client";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Store } from "@synnaxlabs/lyra/store";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import { useEffect } from "react";
 
 /** The ICDs that a search finds to hold some messages. */
@@ -36,7 +36,7 @@ const PAGE_SIZE = 500;
  * time, until it finds each message, reads every ICD, or a read fails.
  */
 export const useHolders = (messages: icd.MessageKey[]): Holders => {
-  const icds = PICD.useList({
+  const icds = ICD.useList({
     eager: true,
     initialSize: FIRST_PAGE_SIZE,
     pageSize: PAGE_SIZE,

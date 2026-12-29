@@ -22,6 +22,7 @@ import { Schematic } from "@/feature/schematic";
 import { Status } from "@/feature/status";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
+import { Video } from "@/feature/video";
 import { Panel } from "@/platform/panel";
 import { View } from "@/platform/view";
 
@@ -36,6 +37,7 @@ const TABS: Panel.Tabs = {
   ...Log.TABS,
   ...Schematic.TABS,
   ...Table.TABS,
+  ...Video.TABS,
   ...Task.TABS,
   ...Settings.TABS,
   ...Library.TABS,

@@ -314,7 +314,11 @@ BaseConnection::from_proto(const ::service::modbus_server::pb::BaseConnection &p
     cpp.bytes_swapped = pb.bytes_swapped();
     cpp.words_swapped = pb.words_swapped();
     cpp.timeout = ::x::telem::TimeSpan::from_proto(pb.timeout());
-    cpp.retries = pb.retries();
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.retries());
+        if (err) return {{}, err};
+        cpp.retries = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -339,11 +343,31 @@ RequestPolicy::to_proto() const {
 inline std::pair<RequestPolicy, x::errors::Error>
 RequestPolicy::from_proto(const ::service::modbus_server::pb::RequestPolicy &pb) {
     RequestPolicy cpp;
-    cpp.max_read_registers = pb.max_read_registers();
-    cpp.max_write_registers = pb.max_write_registers();
-    cpp.max_read_bits = pb.max_read_bits();
-    cpp.max_write_bits = pb.max_write_bits();
-    cpp.max_gap = pb.max_gap();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.max_read_registers());
+        if (err) return {{}, err};
+        cpp.max_read_registers = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.max_write_registers());
+        if (err) return {{}, err};
+        cpp.max_write_registers = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.max_read_bits());
+        if (err) return {{}, err};
+        cpp.max_read_bits = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.max_write_bits());
+        if (err) return {{}, err};
+        cpp.max_write_bits = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.max_gap());
+        if (err) return {{}, err};
+        cpp.max_gap = v;
+    }
     {
         auto [v, err] = write_function_from_pb(pb.write_function());
         if (err) return {{}, err};
@@ -390,7 +414,11 @@ RegisterBit::to_proto() const {
 inline std::pair<RegisterBit, x::errors::Error>
 RegisterBit::from_proto(const ::service::modbus_server::pb::RegisterBit &pb) {
     RegisterBit cpp;
-    cpp.bit = pb.bit();
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.bit());
+        if (err) return {{}, err};
+        cpp.bit = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -404,7 +432,11 @@ BaseLocation::to_proto() const {
 inline std::pair<BaseLocation, x::errors::Error>
 BaseLocation::from_proto(const ::service::modbus_server::pb::BaseLocation &pb) {
     BaseLocation cpp;
-    cpp.address = pb.address();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.address());
+        if (err) return {{}, err};
+        cpp.address = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -798,7 +830,11 @@ inline std::pair<TCPConnection, x::errors::Error> TCPConnection::from_proto(
         if (err) return {{}, err};
         cpp.address = v;
     }
-    cpp.unit_id = pb.unit_id();
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.unit_id());
+        if (err) return {{}, err};
+        cpp.unit_id = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -845,7 +881,11 @@ inline std::pair<RtuConnection, x::errors::Error> RtuConnection::from_proto(
         if (err) return {{}, err};
         cpp.stop_bits = v;
     }
-    cpp.unit_id = pb.unit_id();
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.unit_id());
+        if (err) return {{}, err};
+        cpp.unit_id = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -885,7 +925,11 @@ BitValue::to_proto() const {
 inline std::pair<BitValue, x::errors::Error>
 BitValue::from_proto(const ::service::modbus_server::pb::ValueBitPayload &pb) {
     BitValue cpp;
-    cpp.bit = pb.bit();
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.bit());
+        if (err) return {{}, err};
+        cpp.bit = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -900,7 +944,11 @@ StringValue::to_proto() const {
 inline std::pair<StringValue, x::errors::Error>
 StringValue::from_proto(const ::service::modbus_server::pb::ValueStringPayload &pb) {
     StringValue cpp;
-    cpp.length = pb.length();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.length());
+        if (err) return {{}, err};
+        cpp.length = v;
+    }
     if (pb.has_bytes_swapped()) cpp.bytes_swapped = pb.bytes_swapped();
     return {cpp, x::errors::NIL};
 }
@@ -1020,7 +1068,11 @@ inline std::pair<BitWriteValue, x::errors::Error> BitWriteValue::from_proto(
     const ::service::modbus_server::pb::WriteValueBitPayload &pb
 ) {
     BitWriteValue cpp;
-    cpp.bit = pb.bit();
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.bit());
+        if (err) return {{}, err};
+        cpp.bit = v;
+    }
     return {cpp, x::errors::NIL};
 }
 

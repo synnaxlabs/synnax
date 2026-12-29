@@ -326,21 +326,74 @@ TEST(Sender, WaitsForFirstCommandOfFieldWithNoDefault) {
     ASSERT_EQ(t.writes, (Writes{"3\n"}));
 }
 
-/// @brief it should keep the command of a target with a period while the transport is
-/// closed, and send it on the next period.
-TEST(Sender, KeepsCommandOfPeriodicTargetWhileClosed) {
+/// @brief it should return the error of a closed transport for a command of a target
+/// with a period, and go on with the command before it once the transport opens.
+TEST(Sender, KeepsNoCommandOfPeriodicTargetWhileClosed) {
     Steady clock;
-    Config cfg;
-    cfg.bind_text(0, 2, 7);
-    cfg.target.period = 100 * x::telem::MILLISECOND;
-    auto s = ASSERT_NIL_P(cfg.create(false, clock.clock()));
-    ASSERT_TRUE(
-        ASSERT_NIL_P(s.write({nullptr, CLOSED}, frame(2, x::telem::Series(3.0))))
-            .empty()
-    );
+    auto s = ASSERT_NIL_P(periodic().create(false, clock.clock()));
     Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(1.0))));
+    const auto late = frame(2, x::telem::Series(std::vector<double>{3, 4}));
+    ASSERT_OCCURRED_AS_P(
+        s.write({nullptr, CLOSED}, late),
+        transport::UNREACHABLE_ERROR
+    );
     ASSERT_NIL_P(s.send(t));
-    ASSERT_EQ(t.writes, (Writes{"3\n"}));
+    ASSERT_EQ(t.writes, (Writes{"1,5\n"}));
+    ASSERT_NIL_P(s.write(open(t), late));
+    clock.time += std::chrono::milliseconds(100);
+    ASSERT_NIL_P(s.send(t));
+    ASSERT_EQ(t.writes, (Writes{"1,5\n", "4,5\n"}));
+}
+
+/// @brief it should warn about a command that its field refuses while the transport is
+/// closed, and return no error that has the caller send it again.
+TEST(Sender, RefusesCommandOfPeriodicTargetWhileClosed) {
+    Config cfg;
+    synnax::icd::DelimitedTextField a;
+    a.name = "a";
+    a.max = 10;
+    cfg.bind<synnax::icd::TextPayload>(a, 2);
+    cfg.target.period = 100 * x::telem::MILLISECOND;
+    auto s = ASSERT_NIL_P(cfg.create());
+    const auto warning = ASSERT_NIL_P(
+        s.write({nullptr, CLOSED}, frame(2, x::telem::Series(99.0)))
+    );
+    EXPECT_EQ(warning.message, "Skipped invalid command");
+    EXPECT_EQ(s.refused(), std::vector<synnax::channel::Key>{2});
+}
+
+/// @brief it should return no error of a closed transport for a frame with no command
+/// of a target with a period.
+TEST(Sender, IgnoresOtherChannelsWhileClosed) {
+    auto s = ASSERT_NIL_P(periodic().create());
+    ASSERT_NIL_P(s.write({nullptr, CLOSED}, frame(9, x::telem::Series(1.0))));
+}
+
+/// @brief it should keep no command of a target with a period when another target
+/// closes the transport in the same write, in either order of the targets.
+TEST(Sender, KeepsNoPeriodicCommandOfWriteThatClosesTransport) {
+    const auto every = periodic();
+    Config once;
+    once.bind_text(0, 4);
+    auto channels = every.channels;
+    channels.insert(once.channels.begin(), once.channels.end());
+    for (const auto &targets:
+         {std::vector{every.target, once.target},
+          std::vector{once.target, every.target}}) {
+        auto s = ASSERT_NIL_P(
+            Sender::create(targets, {every.ic, once.ic}, channels, {}, false)
+        );
+        Wire t;
+        t.err = CLOSED;
+        ASSERT_OCCURRED_AS_P(
+            s.write(open(t), frame(2, 3, 4, 7)),
+            transport::UNREACHABLE_ERROR
+        );
+        t.err = x::errors::NIL;
+        ASSERT_NIL_P(s.send(t));
+        EXPECT_EQ(t.writes, (Writes{"0,5\n"}));
+    }
 }
 
 /// @brief it should return the error of a closed transport when a target with no period

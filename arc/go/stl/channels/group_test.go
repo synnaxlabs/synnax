@@ -10,8 +10,6 @@
 package channels_test
 
 import (
-	"context"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/graph"
@@ -42,45 +40,14 @@ var _ = Describe("NewGroups", func() {
 				To(Equal(expected))
 		},
 		Entry(
-			"an index in no group",
-			[]channels.Digest{{Key: 2, Index: 2}},
-			[]uint32{2},
-			nil,
-			[]channels.Group(nil),
-		),
-		Entry(
-			"the outputs on one index in one group",
-			[]channels.Digest{{Key: 3, Index: 9}, {Key: 1, Index: 9}},
-			[]uint32{1, 3},
-			nil,
-			[]channels.Group{{Channels: []uint32{1, 3}, Clock: 9}},
-		),
-		Entry(
-			"a virtual output with an index in the group of its index",
-			[]channels.Digest{{Key: 1, Index: 9}, {Key: 3, Index: 9, Virtual: true}},
-			[]uint32{1, 3},
-			nil,
-			[]channels.Group{{Channels: []uint32{1, 3}, Clock: 9}},
-		),
-		Entry(
-			"the outputs on two indexes in two groups",
-			[]channels.Digest{{Key: 3, Index: 8}, {Key: 1, Index: 9}},
-			[]uint32{1, 3},
-			nil,
-			[]channels.Group{
-				{Channels: []uint32{1}, Clock: 9},
-				{Channels: []uint32{3}, Clock: 8},
-			},
-		),
-		Entry(
-			"a virtual output with no index in no group",
+			"a virtual output in no group",
 			[]channels.Digest{{Key: 3, Virtual: true}},
 			[]uint32{3},
 			nil,
 			[]channels.Group(nil),
 		),
 		Entry(
-			"each stored output with no index in a group of its own",
+			"each stored output in a group of its own",
 			[]channels.Digest{{Key: 4}, {Key: 3}},
 			[]uint32{3, 4},
 			nil,
@@ -88,20 +55,13 @@ var _ = Describe("NewGroups", func() {
 		),
 		Entry(
 			"a channel that is not an output in no group",
-			[]channels.Digest{{Key: 1, Index: 9}, {Key: 3}},
+			[]channels.Digest{{Key: 1}, {Key: 3}},
 			[]uint32{},
 			nil,
 			[]channels.Group(nil),
 		),
 		Entry(
-			"a channel that two digests name once",
-			[]channels.Digest{{Key: 1, Index: 9}, {Key: 1, Index: 9}},
-			[]uint32{1},
-			nil,
-			[]channels.Group{{Channels: []uint32{1}, Clock: 9}},
-		),
-		Entry(
-			"the stored outputs with no index in one compiled group in one group",
+			"the stored outputs in one compiled group in one group",
 			[]channels.Digest{{Key: 4}, {Key: 3}, {Key: 5}},
 			[]uint32{3, 4, 5},
 			[]ir.TimeGroup{{Channels: []uint32{3, 4}}},
@@ -113,16 +73,6 @@ var _ = Describe("NewGroups", func() {
 			[]uint32{1, 2, 3, 4},
 			[]ir.TimeGroup{{Channels: []uint32{2, 4}}, {Channels: []uint32{1, 3}}},
 			[]channels.Group{{Channels: []uint32{1, 3}}, {Channels: []uint32{2, 4}}},
-		),
-		Entry(
-			"an output of a compiled group with an index in the group of its index",
-			[]channels.Digest{{Key: 3, Index: 9}, {Key: 4}, {Key: 5}},
-			[]uint32{3, 4, 5},
-			[]ir.TimeGroup{{Channels: []uint32{3, 4, 5}}},
-			[]channels.Group{
-				{Channels: []uint32{3}, Clock: 9},
-				{Channels: []uint32{4, 5}},
-			},
 		),
 		Entry(
 			"a virtual output of a compiled group in no group",
@@ -148,37 +98,28 @@ var _ = Describe("Group time", func() {
 			Expect(fr.Get(key).Series).To(HaveLen(1))
 			return fr.Get(key).Series[0]
 		}
-		writeIndex = func(s *channels.ProgramState, key uint32, ts telem.TimeStamp) {
-			GinkgoHelper()
-			rt, _ := openHost(s)
-			rt.CallVoid(
-				context.Background(),
-				channels.Name,
-				"write_i64",
-				stltest.U32(key),
-				stltest.I64(int64(ts)),
-			)
-		}
 		supplied = flushNow - 5*telem.SecondTS
 	)
 
-	It("Should flush the time of one output under its index", func() {
-		s := newState([]channels.Digest{
-			{Key: 1, DataType: telem.Float32T, Index: 2},
-			{Key: 2, DataType: telem.TimestampT, Index: 2},
-		})
+	It("Should flush the time of one output under its clock", func() {
+		s := newState(
+			[]channels.Digest{{Key: 1, DataType: telem.Float32T}},
+			channels.Group{Channels: []uint32{1}, Clock: 2},
+		)
 		writeValue(s, 1, telem.NewSeriesV[float32](1))
 		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 		Expect(fr.KeysSlice()).To(Equal([]uint32{1, 2}))
 		Expect(data(2, fr)).To(MatchSeriesDataV(flushNow))
 	})
 
-	It("Should flush one time for two outputs on one index", func() {
-		s := newState([]channels.Digest{
-			{Key: 1, DataType: telem.Float32T, Index: 2},
-			{Key: 3, DataType: telem.Float32T, Index: 2},
-			{Key: 2, DataType: telem.TimestampT, Index: 2},
-		})
+	It("Should flush one time for two outputs in one group", func() {
+		s := newState(
+			[]channels.Digest{
+				{Key: 1, DataType: telem.Float32T},
+				{Key: 3, DataType: telem.Float32T},
+			},
+			channels.Group{Channels: []uint32{1, 3}, Clock: 2},
+		)
 		writeValue(s, 1, telem.NewSeriesV[float32](1))
 		writeValue(s, 3, telem.NewSeriesV[float32](2))
 		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
@@ -186,13 +127,13 @@ var _ = Describe("Group time", func() {
 		Expect(data(2, fr)).To(MatchSeriesDataV(flushNow))
 	})
 
-	It("Should flush a time for each of two indexes", func() {
+	It("Should flush a time for each of two groups", func() {
 		s := newState([]channels.Digest{
-			{Key: 1, DataType: telem.Float32T, Index: 2},
-			{Key: 3, DataType: telem.Float32T, Index: 4},
-			{Key: 2, DataType: telem.TimestampT, Index: 2},
-			{Key: 4, DataType: telem.TimestampT, Index: 4},
-		})
+			{Key: 1, DataType: telem.Float32T},
+			{Key: 3, DataType: telem.Float32T},
+		},
+			channels.Group{Channels: []uint32{1}, Clock: 2},
+			channels.Group{Channels: []uint32{3}, Clock: 4})
 		writeChannel(
 			s,
 			1,
@@ -205,55 +146,12 @@ var _ = Describe("Group time", func() {
 		Expect(data(4, fr)).To(MatchSeriesDataV(flushNow))
 	})
 
-	It("Should write an index by name as a channel when no output is on it", func() {
-		s := newState([]channels.Digest{{Key: 2, DataType: telem.TimestampT, Index: 2}})
-		writeIndex(s, 2, supplied)
-		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-		Expect(fr.KeysSlice()).To(Equal([]uint32{2}))
-		Expect(data(2, fr)).To(MatchSeriesDataV(supplied))
-	})
-
-	It("Should give the time that names an index to the output on it", func() {
+	It("Should flush no time for a virtual output", func() {
 		s := newState([]channels.Digest{
-			{Key: 1, DataType: telem.Float32T, Index: 2},
-			{Key: 2, DataType: telem.TimestampT, Index: 2},
-		})
-		writeIndex(s, 2, supplied)
-		writeValue(s, 1, telem.NewSeriesV[float32](1))
-		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-		Expect(fr.KeysSlice()).To(Equal([]uint32{1, 2}))
-		Expect(data(2, fr)).To(MatchSeriesDataV(supplied))
-	})
-
-	It("Should flush only the time when a cycle writes only the index", func() {
-		s := newState([]channels.Digest{
-			{Key: 1, DataType: telem.Float32T, Index: 2},
-			{Key: 2, DataType: telem.TimestampT, Index: 2},
-		})
-		writeIndex(s, 2, supplied)
-		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-		Expect(fr.KeysSlice()).To(Equal([]uint32{2}))
-		Expect(data(2, fr)).To(MatchSeriesDataV(supplied))
-	})
-
-	It("Should flush the time of a virtual output with an index", func() {
-		s := newState([]channels.Digest{
-			{Key: 1, DataType: telem.Float32T, Index: 2},
-			{Key: 3, DataType: telem.Float32T, Index: 2, Virtual: true},
-			{Key: 2, DataType: telem.TimestampT, Index: 2},
-		})
-		writeValue(s, 3, telem.NewSeriesV[float32](2))
-		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-		Expect(fr.KeysSlice()).To(Equal([]uint32{3, 2}))
-		Expect(data(2, fr)).To(MatchSeriesDataV(flushNow))
-	})
-
-	It("Should flush no time for a virtual output with no index", func() {
-		s := newState([]channels.Digest{
-			{Key: 1, DataType: telem.Float32T, Index: 2},
+			{Key: 1, DataType: telem.Float32T},
 			{Key: 3, DataType: telem.Float32T, Virtual: true},
-			{Key: 2, DataType: telem.TimestampT, Index: 2},
-		})
+		},
+			channels.Group{Channels: []uint32{1}, Clock: 2})
 		writeValue(s, 1, telem.NewSeriesV[float32](1))
 		writeValue(s, 3, telem.NewSeriesV[float32](2))
 		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
@@ -262,7 +160,7 @@ var _ = Describe("Group time", func() {
 	})
 
 	It(
-		"Should flush the own time of each output with no index under its clock",
+		"Should flush the own time of each output under its clock",
 		func() {
 			digests := []channels.Digest{
 				{Key: 3, DataType: telem.Float32T},
@@ -287,7 +185,7 @@ var _ = Describe("Group time", func() {
 	)
 
 	It(
-		"Should flush time only for the output with no index whose clock it sets",
+		"Should flush time only for the output whose clock it sets",
 		func() {
 			s := newState([]channels.Digest{
 				{Key: 3, DataType: telem.Float32T},
@@ -339,10 +237,10 @@ var _ = Describe("Group time", func() {
 		)
 
 		It("Should flush the time under each clock set, in turn", func() {
-			s := newState([]channels.Digest{
-				{Key: 1, DataType: telem.Float32T, Index: 2},
-				{Key: 2, DataType: telem.TimestampT, Index: 2},
-			})
+			s := newState(
+				[]channels.Digest{{Key: 1, DataType: telem.Float32T}},
+				channels.Group{Channels: []uint32{1}, Clock: 2},
+			)
 			s.SetClock(1, 8)
 			writeValue(s, 1, telem.NewSeriesV[float32](1))
 			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
@@ -355,10 +253,10 @@ var _ = Describe("Group time", func() {
 		})
 
 		It("Should flush no time after the clock is set to zero", func() {
-			s := newState([]channels.Digest{
-				{Key: 1, DataType: telem.Float32T, Index: 2},
-				{Key: 2, DataType: telem.TimestampT, Index: 2},
-			})
+			s := newState(
+				[]channels.Digest{{Key: 1, DataType: telem.Float32T}},
+				channels.Group{Channels: []uint32{1}, Clock: 2},
+			)
 			s.SetClock(1, 0)
 			writeValue(s, 1, telem.NewSeriesV[float32](1))
 			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
@@ -401,12 +299,12 @@ var _ = Describe("Reads by clock", func() {
 		inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 		Expect(diagnostics).To(HaveNoDiagnostics())
 		channelState = newState([]channels.Digest{
-			{Key: 10, DataType: telem.Float32T, Index: 99},
-			{Key: 12, DataType: telem.Float32T, Index: 99},
-			{Key: 30, DataType: telem.Float32T, Index: 31},
-			{Key: 99, DataType: telem.TimestampT, Index: 99},
-			{Key: 31, DataType: telem.TimestampT, Index: 31},
-		})
+			{Key: 10, DataType: telem.Float32T},
+			{Key: 12, DataType: telem.Float32T},
+			{Key: 30, DataType: telem.Float32T},
+		},
+			channels.Group{Channels: []uint32{10, 12}, Clock: 99},
+			channels.Group{Channels: []uint32{30}, Clock: 31})
 		progState = MustSucceed(rnode.New(inter))
 		host = MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 	})
@@ -636,17 +534,21 @@ var _ = Describe("Reads by clock", func() {
 		},
 	)
 
-	It("Should read an index by name with its own samples", func(ctx SpecContext) {
-		s0 := source("s0", 99, types.TimeStamp())
-		ingest(
-			[]uint32{99, 10},
-			stamps(st(5, 0), 99, 100, 200),
-			values(st(5, 0), 99, 1, 2),
-		)
-		Expect(fires(ctx, s0)).To(BeTrue())
-		Expect(*progState.Node("s0").Output(0)).
-			To(MatchSeriesDataV[telem.TimeStamp](100, 200))
-		Expect(*progState.Node("s0").OutputTime(0)).
-			To(MatchSeriesDataV[telem.TimeStamp](100, 200))
-	})
-})
+	It(
+		"Should read a channel that is its own clock with its own samples",
+		func(ctx SpecContext) {
+			s0 := source("s0", 99, types.TimeStamp())
+			ingest(
+				[]uint32{99, 10},
+				stamps(st(5, 0), 99, 100, 200),
+				values(st(5, 0), 99, 1, 2),
+			)
+			Expect(fires(ctx, s0)).To(BeTrue())
+			Expect(*progState.Node("s0").Output(0)).
+				To(MatchSeriesDataV[telem.TimeStamp](100, 200))
+			Expect(*progState.Node("s0").OutputTime(0)).
+				To(MatchSeriesDataV[telem.TimeStamp](100, 200))
+		},
+	)
+},
+)

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -28,6 +29,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/strings/strings.h"
 
+#include "driver/common/claims.h"
 #include "driver/common/write_task.h"
 #include "driver/errors/errors.h"
 #include "driver/opcua/connection/connection.h"
@@ -65,16 +67,20 @@ struct WriteTaskConfig : ::synnax::task::PersistConfig {
         device_key(parser.field<std::string>("device", "")) {
         if (this->device_key.empty())
             parser.field_err("device", "this field is required");
+        common::ChannelClaims claims;
         parser.iter("channels", [&](x::json::Parser &cp) {
             const auto parsed = ::synnax::opcua::WriteChannel::parse(cp);
             if (parsed.disabled) return;
             auto chan = std::make_unique<OutputChan>(parsed, cp);
             if (parsed.cmd_channel == 0) return;
-            if (!channels.try_emplace(parsed.cmd_channel, std::move(chan)).second)
-                cp.field_err(
+            if (claims.claim(
+                    client->channels,
+                    cp,
                     "cmd_channel",
-                    "another channel in the task takes commands from it"
-                );
+                    parsed.cmd_channel,
+                    types::display_name(parsed)
+                ))
+                channels.emplace(parsed.cmd_channel, std::move(chan));
         });
         if (this->channels.empty()) {
             parser.field_err("channels", "task must have at least one enabled channel");
@@ -142,6 +148,7 @@ class WriteTaskSink final : public common::Sink {
     std::unordered_map<synnax::channel::Key, const UA_DataType *> targets;
     types::WriteRequestBuilder builder;
     std::vector<synnax::channel::Key> written_keys;
+    std::function<std::chrono::steady_clock::time_point()> now;
 
     /// @brief writes on conn from now on.
     /// @returns the error of reading the types of the nodes, after which the sink has
@@ -188,11 +195,14 @@ class WriteTaskSink final : public common::Sink {
     }
 
 public:
+    /// @param now the clock that times the wait for a connection in write().
     WriteTaskSink(
         std::shared_ptr<synnax::Synnax> client,
         std::shared_ptr<connection::Pool> pool,
         std::shared_ptr<secret::Reader> reader,
-        WriteTaskConfig cfg
+        WriteTaskConfig cfg,
+        std::function<std::chrono::steady_clock::time_point()> now =
+            std::chrono::steady_clock::now
     ):
         Sink(cfg.cmd_channels()),
         cfg(std::move(cfg)),
@@ -203,7 +213,8 @@ public:
             this->cfg.device_key,
             "[opc.write] "
         ),
-        connection(nullptr, nullptr, "") {}
+        connection(nullptr, nullptr, ""),
+        now(std::move(now)) {}
 
     /// @brief retrieves the server again, so a changed trusted server certificate takes
     /// effect on restart. A server that is off or refuses Sessions does not stop the
@@ -227,14 +238,14 @@ public:
     /// @returns errors::UNREACHABLE, with the connection open and nothing sent, when
     /// the command waited past MAX_CONNECT_WAIT.
     x::errors::Error write(::x::telem::Frame &frame) override {
-        const auto latest = std::chrono::steady_clock::now() + MAX_CONNECT_WAIT;
+        const auto latest = this->now() + MAX_CONNECT_WAIT;
         const x::errors::Error waited(
             errors::UNREACHABLE,
             "The server took too long to connect."
         );
         if (!this->connection) {
             if (const auto err = this->connect()) return err;
-            if (std::chrono::steady_clock::now() > latest) return waited;
+            if (this->now() > latest) return waited;
         }
         auto err = this->perform_write(frame);
         if (!err.matches(errors::UNREACHABLE)) return err;
@@ -242,7 +253,7 @@ public:
                      << err;
         this->connection = connection::Pool::Connection(nullptr, nullptr, "");
         if (const auto conn_err = this->connect()) return conn_err;
-        if (std::chrono::steady_clock::now() > latest) return waited;
+        if (this->now() > latest) return waited;
         return this->perform_write(frame);
     }
 

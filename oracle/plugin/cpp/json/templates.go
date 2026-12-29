@@ -40,7 +40,7 @@ var jsonTemplate = template.Must(
 {{- end}}
 namespace {{.Namespace}} {
 {{- range .Serializers}}
-{{- if .IsGeneric}}
+{{- if and .IsGeneric (not .HasExtends)}}
 
 template <{{range $i, $p := .TypeParams}}{{if $i}}, {{end}}typename {{$p.Name}}{{end}}>
 {{.Name}}<{{.TypeParamNames}}> {{.Name}}<{{.TypeParamNames}}>::parse(x::json::Parser parser) {
@@ -71,8 +71,8 @@ x::json::json {{.Name}}<{{.TypeParamNames}}>::to_json() const {
 }
 {{- else if .HasExtends}}
 
-inline {{.Name}} {{.Name}}::parse(x::json::Parser parser) {
-    {{.Name}} result;
+{{.Prefix}}{{.Self}} {{.Self}}::parse(x::json::Parser parser) {
+    {{.Self}} result;
 {{- range .ParentTypes}}
     static_cast<{{.QualifiedName}}&>(result) = {{.QualifiedName}}::parse(parser);
 {{- end}}
@@ -89,7 +89,7 @@ inline {{.Name}} {{.Name}}::parse(x::json::Parser parser) {
     return result;
 }
 
-inline x::json::json {{.Name}}::to_json() const {
+{{.Prefix}}x::json::json {{.Self}}::to_json() const {
     x::json::json j = x::json::json::object();
 {{- range .ParentTypes}}
     if (const auto parent = {{.QualifiedName}}::to_json(); parent.is_object()) j.update(parent);

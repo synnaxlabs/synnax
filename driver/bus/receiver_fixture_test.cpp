@@ -81,7 +81,8 @@ TEST(ReceiverFixtures, AcceptValidTasks) {
     }
 }
 
-/// @brief it should refuse every invalid task fixture of the Core with its error.
+/// @brief it should refuse every invalid task fixture of the Core with its error, or
+/// with its Driver error when the fixture holds one.
 TEST(ReceiverFixtures, RefuseInvalidTasksWithTheirErrors) {
     const auto paths = codec::testutil::fixture_paths(FIXTURES / "invalid");
     ASSERT_FALSE(paths.empty());
@@ -90,7 +91,10 @@ TEST(ReceiverFixtures, RefuseInvalidTasksWithTheirErrors) {
         const auto doc = load(path);
         const auto err = create(doc);
         EXPECT_TRUE(err.matches(driver::errors::CONFIGURATION_ERROR)) << err;
-        EXPECT_EQ(err.data(), doc.at("error").get<std::string>());
+        EXPECT_EQ(
+            err.data(),
+            doc.value("driver_error", doc.at("error").get<std::string>())
+        );
     }
 }
 }

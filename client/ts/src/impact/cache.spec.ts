@@ -24,12 +24,12 @@ import {
   waitForCacheCurrent,
 } from "@/testutil";
 
-/** Returns a client whose cache learns of no change once hold is called. */
+/** Returns a client whose cache learns of no change from hold until release. */
 const createHeldClient = async (params?: Parameters<typeof createTestClient>[0]) => {
   const client = createTestClient(params);
-  const { engage: hold } = holdChanges(client);
+  const { engage: hold, release } = holdChanges(client);
   await waitForCacheCurrent(client);
-  return { client, hold };
+  return { client, hold, release };
 };
 
 const holdApply = (client: Synnax) =>
@@ -40,6 +40,78 @@ const groupOf = async (client: Synnax, key: channel.Key) =>
 
 const parentOf = async (client: Synnax, key: group.Key) =>
   (await client.groups.retrieve({ key })).parent;
+
+const placeOf = async (client: Synnax, key: channel.Key) => {
+  const { name, group } = await client.channels.retrieve(key);
+  return { name, group };
+};
+
+const folderOf = async (client: Synnax, key: group.Key) => {
+  const { name, parent } = await client.groups.retrieve({ key });
+  return { name, parent };
+};
+
+interface Edit {
+  /** The change that the client applies. */
+  change: impact.Change;
+  /**
+   * The change that another client makes after it. A rename gives a third name, which
+   * shows a cache that goes back to the old record. A move goes back, which shows a
+   * cache that takes a record with its old value as not changed.
+   */
+  later: impact.Change;
+  /** Reads the record that both change. */
+  read: (client: Synnax) => Promise<unknown>;
+}
+
+const EDITS: Array<[string, (client: Synnax) => Promise<Edit>]> = [
+  [
+    "a channel rename",
+    async (client) => {
+      const { key } = await newVirtualChannel(client);
+      return {
+        change: impact.renameChannel(key, id.create()),
+        later: impact.renameChannel(key, id.create()),
+        read: async (c) => await placeOf(c, key),
+      };
+    },
+  ],
+  [
+    "a channel move",
+    async (client) => {
+      const folder = await createChannelGroup(client);
+      const { key } = await newVirtualChannel(client);
+      return {
+        change: impact.moveChannels([key], folder.key),
+        later: impact.moveChannels([key]),
+        read: async (c) => await placeOf(c, key),
+      };
+    },
+  ],
+  [
+    "a folder rename",
+    async (client) => {
+      const { key } = await createChannelGroup(client);
+      return {
+        change: impact.renameGroup(key, id.create()),
+        later: impact.renameGroup(key, id.create()),
+        read: async (c) => await folderOf(c, key),
+      };
+    },
+  ],
+  [
+    "a folder move",
+    async (client) => {
+      const parent = await createChannelGroup(client);
+      const { key } = await createChannelGroup(client);
+      return {
+        change: impact.moveGroups([key], parent.key),
+        later: impact.moveGroups([key]),
+        read: async (c) => await folderOf(c, key),
+      };
+    },
+  ],
+];
 
 describe("impact cache", () => {
   it("should show an ungrouped channel in the parent beside its folders", async () => {
@@ -195,18 +267,58 @@ describe("impact cache", () => {
     expect({ name: shown, group: into }).toEqual({ name, group: folder.key });
   });
 
-  it("should keep a later change of another client", async () => {
+  it.each(EDITS)("should keep a change of another client after %s", async (_, edit) => {
     const { client } = await createHeldClient();
-    const ch = await newVirtualChannel(client);
+    const { change, later, read } = await edit(client);
+    const before = await read(client);
     const response = holdApply(client);
-    const applied = client.impact.apply(impact.renameChannel(ch.key, id.create()));
+    const applied = client.impact.apply(change);
+    await expect.poll(async () => await read(client)).not.toEqual(before);
     await response.responded;
-    const later = id.create();
-    await createTestClient().channels.rename(ch.key, later);
-    const nameOf = async () => (await client.channels.retrieve(ch.key)).name;
-    await expect.poll(nameOf).toEqual(later);
+    const other = createTestClient();
+    await other.impact.apply(later);
+    const expected = await read(other);
+    await expect.poll(async () => await read(client)).toEqual(expected);
     response.release();
     await applied;
-    expect(await nameOf()).toEqual(later);
+    expect(await read(client)).toEqual(expected);
+    expect(await read(createTestClient())).toEqual(expected);
+  });
+
+  it("should show a rename that the Core commits after another client once its frame lands", async () => {
+    const request = createRequestHold((target) => target.endsWith("/impact/apply"));
+    const { client, hold, release } = await createHeldClient({
+      middleware: [request.middleware],
+    });
+    const ch = await newVirtualChannel(client);
+    const [earlier, name] = [id.create(), id.create()];
+    request.engage();
+    const applied = client.impact.apply(impact.renameChannel(ch.key, name));
+    await createTestClient().impact.apply(impact.renameChannel(ch.key, earlier));
+    await expect
+      .poll(async () => (await placeOf(client, ch.key)).name)
+      .toEqual(earlier);
+    hold();
+    request.release();
+    await applied;
+    expect((await placeOf(createTestClient(), ch.key)).name).toEqual(name);
+    release();
+    await expect.poll(async () => (await placeOf(client, ch.key)).name).toEqual(name);
+  });
+
+  it("should move a channel out of nested folders when the outer one is not cached", async () => {
+    const other = createTestClient();
+    const parent = await createChannelGroup(other);
+    const outer = await createChannelGroup(other, parent);
+    const inner = await createChannelGroup(other, outer);
+    const ch = await newVirtualChannel(other, inner);
+    const { client, hold } = await createHeldClient();
+    expect(await groupOf(client, ch.key)).toEqual(inner.key);
+    await folderOf(client, inner.key);
+    hold();
+    expect(client.groups.store.has(outer.key)).toBe(false);
+    await client.impact.apply(impact.ungroupGroups([inner.key, outer.key]));
+    expect(await groupOf(createTestClient(), ch.key)).toEqual(parent.key);
+    expect(await groupOf(client, ch.key)).toEqual(parent.key);
   });
 });

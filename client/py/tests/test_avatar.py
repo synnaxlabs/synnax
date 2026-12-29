@@ -26,7 +26,7 @@ PICTURE = base64.b64decode(
 class TestAvatar:
     @pytest.fixture
     def user(self, client: sy.Synnax, empty_role: sy.Role) -> sy.user.User:
-        return create_user(client, str(uuid()), "test", empty_role.key)
+        return create_user(client, str(uuid()), "synnax-password", empty_role.key)
 
     def test_set(self, client: sy.Synnax, user: sy.user.User) -> None:
         """Should give a user a picture that the Core stores as a JPEG."""
@@ -43,11 +43,17 @@ class TestAvatar:
         [avatar] = client.avatars.retrieve([user.key])
         assert avatar.source == "removed"
 
+    def test_reset(self, client: sy.Synnax, user: sy.user.User) -> None:
+        """Should delete the avatar of a user."""
+        client.avatars.remove(user.key)
+        client.avatars.reset(user.key)
+        assert client.avatars.retrieve([user.key]) == []
+
     def test_caller(self, client: sy.Synnax, empty_role: sy.Role) -> None:
         """Should change and read the caller's own avatar by default."""
         username = str(uuid())
-        user = create_user(client, username, "test", empty_role.key)
-        caller = log_in(username, "test")
+        user = create_user(client, username, "synnax-password", empty_role.key)
+        caller = log_in(username, "synnax-password")
         assert caller.avatars.retrieve() == []
         caller.avatars.set(PICTURE)
         [avatar] = caller.avatars.retrieve()
@@ -55,6 +61,8 @@ class TestAvatar:
         caller.avatars.remove()
         [avatar] = caller.avatars.retrieve()
         assert avatar.source == "removed"
+        caller.avatars.reset()
+        assert caller.avatars.retrieve() == []
 
     def test_no_avatar(self, client: sy.Synnax, user: sy.user.User) -> None:
         """Should leave out a user with no avatar."""
@@ -63,8 +71,8 @@ class TestAvatar:
     def test_no_users(self, client: sy.Synnax, empty_role: sy.Role) -> None:
         """Should return no avatars, not the caller's, for an empty list."""
         username = str(uuid())
-        create_user(client, username, "test", empty_role.key)
-        caller = log_in(username, "test")
+        create_user(client, username, "synnax-password", empty_role.key)
+        caller = log_in(username, "synnax-password")
         caller.avatars.set(PICTURE)
         assert caller.avatars.retrieve([]) == []
 
@@ -78,11 +86,14 @@ class TestAvatar:
     ) -> None:
         """Should deny a caller that may not change another user's avatar."""
         username = str(uuid())
-        create_user(client, username, "test", empty_role.key)
-        caller = log_in(username, "test")
+        create_user(client, username, "synnax-password", empty_role.key)
+        caller = log_in(username, "synnax-password")
         with pytest.raises(sy.AccessDenied):
             caller.avatars.set(PICTURE, user.key)
         with pytest.raises(sy.AccessDenied):
             caller.avatars.remove(user.key)
+        client.avatars.remove(user.key)
+        with pytest.raises(sy.AccessDenied):
+            caller.avatars.reset(user.key)
         with pytest.raises(sy.AccessDenied):
             caller.avatars.retrieve([user.key])

@@ -10,6 +10,7 @@
 package text
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -112,6 +113,80 @@ func CalleeAt(tokens []antlr.Token, i int) bool {
 		i += 2
 	}
 	return callFollows(tokens, i)
+}
+
+// ArgumentCallee reports whether the identifier at i names an argument of a call, as
+// `period` in `interval(period=1s)`, and returns the name that the call calls. The path
+// is empty when the call calls no plain name, as in `tour().three(a=1)`.
+func ArgumentCallee(tokens []antlr.Token, i int) (Path, bool) {
+	if tokens[i].GetTokenType() != parser.ArcLexerIDENTIFIER {
+		return Path{}, false
+	}
+	next, ok := visible(tokens, i, 1)
+	if !ok || next.GetTokenType() != parser.ArcLexerASSIGN {
+		return Path{}, false
+	}
+	prev, ok := visible(tokens, i, -1)
+	if !ok || (prev.GetTokenType() != parser.ArcLexerLPAREN &&
+		prev.GetTokenType() != parser.ArcLexerCOMMA) {
+		return Path{}, false
+	}
+	// A comma also splits the items of a stage body, where the name is the target of an
+	// assignment.
+	open := opener(tokens, i)
+	if open < 0 || tokens[open].GetTokenType() != parser.ArcLexerLPAREN {
+		return Path{}, false
+	}
+	return nameBefore(tokens, open), true
+}
+
+// nameBefore returns the bare or dotted name that ends before the token at end, or an
+// empty path when none does.
+func nameBefore(tokens []antlr.Token, end int) Path {
+	var (
+		idents    []int
+		wantIdent = true
+	)
+	for i := end - 1; i >= 0; i-- {
+		if tokens[i].GetChannel() != antlr.TokenDefaultChannel {
+			continue
+		}
+		want := parser.ArcLexerDOT
+		if wantIdent {
+			want = parser.ArcLexerIDENTIFIER
+		}
+		if tokens[i].GetTokenType() != want {
+			break
+		}
+		if wantIdent {
+			idents = append(idents, i)
+		}
+		wantIdent = !wantIdent
+	}
+	// A dot that no identifier comes before continues an expression, not a name.
+	if wantIdent {
+		return Path{}
+	}
+	slices.Reverse(idents)
+	return Path{Idents: idents, Name: name(tokens, idents)}
+}
+
+// opener returns the index of the innermost bracket that is open at i, or -1 when none
+// is.
+func opener(tokens []antlr.Token, i int) int {
+	depth := 0
+	for j := i - 1; j >= 0; j-- {
+		switch tokens[j].GetTokenType() {
+		case parser.ArcLexerRPAREN, parser.ArcLexerRBRACE, parser.ArcLexerRBRACKET:
+			depth++
+		case parser.ArcLexerLPAREN, parser.ArcLexerLBRACE, parser.ArcLexerLBRACKET:
+			if depth == 0 {
+				return j
+			}
+			depth--
+		}
+	}
+	return -1
 }
 
 // visible returns the nearest token that the parser reads from i in the direction step,

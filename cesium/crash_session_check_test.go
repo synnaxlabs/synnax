@@ -15,7 +15,6 @@ import (
 	"math/rand/v2"
 	"os"
 	"slices"
-	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -254,12 +253,9 @@ var _ = Describe("Check: a short clock segment at open", func() {
 			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 			// The run of the engine ends with the spec's context, so it closes here.
 			Expect(e.Close(ctx)).To(Succeed())
-			segs := segFiles(image, sessionClock)
+			segs := segments(image, sessionClock)
 			Expect(segs).To(HaveLen(1))
-			f := MustSucceed(image.Open(
-				strconv.FormatUint(uint64(sessionClock), 10)+"/"+segs[0],
-				os.O_RDWR,
-			))
+			f := MustSucceed(image.Open(segs[0], os.O_RDWR))
 			// fixedTrailer is the size of the trailer of a block of a fixed-density
 			// type in the segment format.
 			const fixedTrailer = 4
@@ -322,12 +318,9 @@ var _ = Describe("Check: a short segment of a data key at open", func() {
 		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 		// The run of the engine ends with the spec's context, so it closes here.
 		Expect(e.Close(ctx)).To(Succeed())
-		segs := segFiles(image, sessionLength)
+		segs := segments(image, sessionLength)
 		Expect(segs).To(HaveLen(1))
-		f := MustSucceed(image.Open(
-			strconv.FormatUint(uint64(sessionLength), 10)+"/"+segs[0],
-			os.O_RDWR,
-		))
+		f := MustSucceed(image.Open(segs[0], os.O_RDWR))
 		Expect(f.Truncate(segment.Config{}.FileOffset(segment.BlockSize))).To(Succeed())
 		Expect(f.Close()).To(Succeed())
 		re := MustSucceed(newCrashSessionEngine(ctx, image))

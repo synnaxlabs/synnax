@@ -20,6 +20,19 @@ import (
 )
 
 var _ = Describe("Pointer", func() {
+	DescribeTable("Should report whether a sample of the pointer is at an alignment",
+		func(at telem.Alignment, held bool) {
+			p := state.Pointer{Alignment: telem.NewAlignment(2, 5), Samples: 3}
+			Expect(p.Holds(at)).To(Equal(held))
+		},
+		Entry("before the first sample", telem.NewAlignment(2, 4), false),
+		Entry("at the first sample", telem.NewAlignment(2, 5), true),
+		Entry("at the last sample", telem.NewAlignment(2, 7), true),
+		Entry("after the last sample", telem.NewAlignment(2, 8), false),
+		Entry("in an earlier domain", telem.NewAlignment(1, 6), false),
+		Entry("in a later domain", telem.NewAlignment(3, 6), false),
+	)
+
 	DescribeTable("Should start the time range of a pointer after the one before it",
 		func(alignment telem.Alignment, start telem.TimeStamp) {
 			prev := state.Pointer{
@@ -69,6 +82,29 @@ var _ = Describe("Channel", func() {
 			{ID: 6},
 		}))
 	})
+
+	DescribeTable(
+		"Should report whether a part can hold a live record of the key",
+		func(ch *state.Channel, part uint64, may bool) {
+			Expect(ch.MayHold(part)).To(Equal(may))
+		},
+		Entry("with no channel", nil, uint64(3), false),
+		Entry("with no part", &state.Channel{}, uint64(0), false),
+		Entry(
+			"below the oldest",
+			&state.Channel{Oldest: 3, Newest: 5},
+			uint64(2),
+			false,
+		),
+		Entry("at the oldest", &state.Channel{Oldest: 3, Newest: 5}, uint64(3), true),
+		Entry("at the newest", &state.Channel{Oldest: 3, Newest: 5}, uint64(5), true),
+		Entry(
+			"above the newest",
+			&state.Channel{Oldest: 3, Newest: 5},
+			uint64(6),
+			false,
+		),
+	)
 
 	Describe("Time order", func() {
 		// Pointer 20..22 goes on with the alignment of 10..12, so its range starts at
@@ -126,10 +162,10 @@ var _ = Describe("Channel", func() {
 			Entry("after the last", telem.TimeStamp(50), 3),
 		)
 		It("Should start a pointer that goes on from the one before it", func() {
-			r := MustBeOk(ch.At(1))
+			r := MustBeOK(ch.At(1))
 			Expect(r.Segment.ID).To(Equal(uint64(2)))
 			Expect(r.TimeRange()).To(Equal(telem.TimeRange{Start: 13, End: 23}))
-			Expect(MustBeOk(ch.At(2)).TimeRange()).
+			Expect(MustBeOK(ch.At(2)).TimeRange()).
 				To(Equal(telem.TimeRange{Start: 40, End: 42}))
 			Expect(ch.At(3)).To(BeZero())
 			Expect(ch.At(-1)).To(BeZero())
@@ -210,8 +246,8 @@ var _ = Describe("Open segment", func() {
 	)
 
 	It("Should find an open segment by its identity", func() {
-		Expect(MustBeOk(ch.OpenSegment(2))).To(Equal(state.Segment{ID: 2, Length: 8}))
-		Expect(MustBeOk(ch.OpenSegment(6))).To(Equal(state.Segment{ID: 6, Length: 4}))
+		Expect(MustBeOK(ch.OpenSegment(2))).To(Equal(state.Segment{ID: 2, Length: 8}))
+		Expect(MustBeOK(ch.OpenSegment(6))).To(Equal(state.Segment{ID: 6, Length: 4}))
 	})
 
 	DescribeTable("Should find no open segment", func(id uint64) {

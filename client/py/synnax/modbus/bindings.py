@@ -12,7 +12,6 @@ from collections.abc import Sequence
 
 from freighter import UnaryClient
 from synnax import channel, telem
-from synnax.channel.types_gen import RetrieveRequest
 from synnax.exceptions import NotFoundError
 from synnax.modbus import server
 from synnax.modbus.types_gen import (
@@ -30,7 +29,6 @@ from synnax.modbus.types_gen import (
     ReadChannel,
     WriteChannel,
 )
-from x import filter
 
 
 def _whole(
@@ -70,19 +68,6 @@ def _read_location(ch: ReadChannel) -> server.Location:
         case InputRegisterBitReadChannel():
             b = server.BitValue(bit=ch.bit)
             return server.InputRegisterLocation(address=a, value=b)
-
-
-def _read_key(loc: server.Location) -> tuple[object, ...]:
-    """Returns the value that a read of loc reads, without the swap overrides, as the
-    Core compares reads."""
-    if isinstance(loc, (server.CoilLocation, server.DiscreteInputLocation)):
-        return (loc.table, loc.address)
-    v = loc.value
-    if isinstance(v, server.WholeValue):
-        return (loc.table, loc.address, v.type, v.data_type)
-    if isinstance(v, server.BitValue):
-        return (loc.table, loc.address, v.type, v.bit)
-    return (loc.table, loc.address, v.type, v.length)
 
 
 def _write_location(ch: WriteChannel) -> server.WriteLocation:
@@ -150,10 +135,8 @@ def write(
     writes: Sequence[WriteChannel] = (),
 ) -> None:
     """Binds the channels of a task to their values on the server. A binding replaces
-    the binding of the same channel, a read binding of the same value whose channel has
-    the same index, and a write binding that sets one of its addresses. A virtual
-    channel has no index, so its read replaces no read of another channel. A read
-    binding whose channel the caller cannot retrieve stays.
+    the binding of the same channel, and a write binding that sets one of its addresses.
+    The reads of other channels stay, as other tasks can read the same value.
 
     :raises NotFoundError: If the server or a read channel does not exist.
     :raises ValidationError: If another deploy bound the channel of a binding, or an
@@ -163,45 +146,18 @@ def write(
     srv = servers.retrieve(key)
     reads = [r for r in reads if r.channel != 0]
     keys = [r.channel for r in reads]
-    retriever = channel.Retriever(client=client)
-    indexes = {
-        ch.key: ch.key if ch.is_index else ch.index for ch in retriever.retrieve(keys)
-    }
-    missing = [k for k in keys if k not in indexes]
+    found = {ch.key for ch in channel.Retriever(client=client).retrieve(keys)}
+    missing = [k for k in keys if k not in found]
     if missing:
         raise NotFoundError(f"channels not found matching {json.dumps(missing)}")
-    values = {_read_key(_read_location(r)) for r in reads}
-    others = [
-        b.channel
-        for b in srv.reads
-        if _read_key(b.location) in values and b.channel not in indexes
-    ]
-    if others:
-        # Keys under "and" filter, so the Core leaves out the channels of other tasks
-        # that the caller cannot retrieve instead of denying the request.
-        by_key = channel.Where(key=filter.Set[channel.Key](in_=others))
-        req = RetrieveRequest(where=channel.Where(and_=[by_key]))
-        for ch in retriever.filter(req):
-            indexes[ch.key] = ch.key if ch.is_index else ch.index
     actions: list[server.Action] = []
     stored_reads = list(srv.reads)
     for r in reads:
         loc = _read_location(r)
-        target = _read_key(loc)
-        index = indexes[r.channel]
         if any(b.location == loc and b.channel == r.channel for b in stored_reads):
             continue
         read = server.Read(location=loc, channel=r.channel)
-        same_reads = [
-            b
-            for b in stored_reads
-            if b.channel == r.channel
-            or (
-                index != 0
-                and _read_key(b.location) == target
-                and indexes.get(b.channel) == index
-            )
-        ]
+        same_reads = [b for b in stored_reads if b.channel == r.channel]
         actions += _bind("reads", read, same_reads)
         stored_reads = [b for b in stored_reads if b not in same_reads] + [read]
     stored_writes = list(srv.writes)

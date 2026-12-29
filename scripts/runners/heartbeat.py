@@ -23,8 +23,8 @@ class Heartbeat:
     """Writes value() (true by default) to the boolean channel every HEARTBEAT_INTERVAL
     from a daemon thread, and false on clean exit, so a lasting true means the
     process died. beat() writes at once for a state change; stop() also runs atexit
-    and is safe to call twice. Stored on its own <name>_time index, so the last
-    value survives a restart."""
+    and is safe to call twice. Stored on its own times, named time or
+    <name>_time, so the last value survives a restart."""
 
     def __init__(
         self,
@@ -33,16 +33,13 @@ class Heartbeat:
         channels: Channels,
         name: str,
         value: Callable[[], bool] = lambda: True,
-        index: str | None = None,
+        time: str | None = None,
     ) -> None:
         self.name = name
         self.value = value
         self.stopped = threading.Event()
         self.wake = threading.Event()
-        channels.data(
-            index=channels.index(index or f"{name}_time"),
-            channels={name: sy.DataType.BOOLEAN},
-        )
+        channels.timed(time or f"{name}_time", channels={name: sy.DataType.BOOLEAN})
         self.publisher = Publisher(
             client=client, name=name, channels=[name], auto_index=True
         )

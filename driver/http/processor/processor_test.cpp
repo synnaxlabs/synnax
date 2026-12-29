@@ -41,6 +41,9 @@ using ::testing::Pair;
 // test that wants a timeout sets a short one itself.
 const auto TIMEOUT = 5 * x::telem::SECOND;
 const std::string CERT_PATH = "driver/http/testutil/test_cert.pem";
+/// Names localhost in its Common Name only. It has the key of CERT_PATH.
+const std::string COMMON_NAME_CERT_PATH = "driver/http/testutil/"
+                                          "test_common_name_cert.pem";
 const std::string KEY_PATH = "driver/http/testutil/test_key.pem";
 
 std::string read_file(const std::string &path) {
@@ -430,6 +433,29 @@ TEST(ProcessorTest, CertificateAuthority) {
     auto req = make_request(server->base_url(), "/r");
     req.tls.certificate_authority = read_file(CERT_PATH);
     Processor proc;
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.body, "ok");
+}
+
+/// @brief it should refuse a trusted server certificate that names the host only in its
+/// Common Name, unless verification is disabled.
+TEST(ProcessorTest, CommonNameIgnored) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {route("/r")},
+            .secure = true,
+            .cert_path = COMMON_NAME_CERT_PATH,
+            .key_path = KEY_PATH,
+        }
+    );
+    ASSERT_NIL(server.start());
+    const auto port = server.base_url().substr(server.base_url().rfind(':'));
+    auto req = make_request("https://localhost" + port, "/r");
+    req.tls.certificate_authority = read_file(COMMON_NAME_CERT_PATH);
+
+    Processor proc;
+    ASSERT_OCCURRED_AS_P(proc.execute(req), errors::CRITICAL_ERROR);
+    req.tls.verification_disabled = true;
     const auto resp = ASSERT_NIL_P(proc.execute(req));
     EXPECT_EQ(resp.body, "ok");
 }

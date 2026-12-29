@@ -13,6 +13,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
@@ -68,10 +69,16 @@ type rangeDocument struct {
 	Layout RangeLayout `json:"layout"`
 }
 
+// statusDocument is the part of a status view that path actions edit.
+type statusDocument struct {
+	document[status.Where]
+	Sort StatusSort `json:"sort"`
+}
+
 // channelDocument is the part of a channel view that path actions edit.
 type channelDocument struct {
 	document[channel.Where]
-	Layout ChannelLayout `json:"layout"`
+	Grouping ChannelGrouping `json:"grouping"`
 }
 
 // edit applies a path action to a copy of the view's document. An action outside the
@@ -94,17 +101,10 @@ func edit(v View, a patch.Action) (View, error) {
 		variant.Sort, variant.Layout = d.Sort, d.Layout
 		return View{Variant: variant}, nil
 	case StatusView:
-		d, err := patch.Edit(newDocument(variant.Base, variant.Where), a)
-		if err != nil {
-			return View{}, err
-		}
-		variant.Base, variant.Where = d.base(variant.Key), d.Where
-		return View{Variant: variant}, nil
-	case ChannelView:
 		d, err := patch.Edit(
-			channelDocument{
+			statusDocument{
 				document: newDocument(variant.Base, variant.Where),
-				Layout:   variant.Layout,
+				Sort:     variant.Sort,
 			},
 			a,
 		)
@@ -112,7 +112,21 @@ func edit(v View, a patch.Action) (View, error) {
 			return View{}, err
 		}
 		variant.Base, variant.Where = d.base(variant.Key), d.Where
-		variant.Layout = d.Layout
+		variant.Sort = d.Sort
+		return View{Variant: variant}, nil
+	case ChannelView:
+		d, err := patch.Edit(
+			channelDocument{
+				document: newDocument(variant.Base, variant.Where),
+				Grouping: variant.Grouping,
+			},
+			a,
+		)
+		if err != nil {
+			return View{}, err
+		}
+		variant.Base, variant.Where = d.base(variant.Key), d.Where
+		variant.Grouping = d.Grouping
 		return View{Variant: variant}, nil
 	}
 	return View{}, errors.Newf(

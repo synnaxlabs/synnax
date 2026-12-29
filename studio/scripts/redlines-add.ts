@@ -14,7 +14,7 @@ import { cells, drawer } from "./common/table";
 const COLUMNS = 2;
 
 /**
- * Docs `reference/alarms/redlines` (Add a redline): select a value cell of a table,
+ * Docs `reference/alarms/redlines` (Add a redline): select a readout cell of a table,
  * press V, open the Redline tab, click Add band twice, and set the thresholds. The live
  * value takes the color of its band.
  */
@@ -25,11 +25,11 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await capture.logIn(session);
     await capture.createComponent(session, "Table");
     await session.waitFor(page.locator(".console-table").first());
-    const { setText, setValue } = cells(session, COLUMNS);
+    const { setText, setReadout } = cells(session, COLUMNS);
     await setText(0, 0, "Location");
     await setText(0, 1, "Pressure");
     await setText(1, 0, "Tank");
-    await setValue(1, 1, fixture.channels[0]);
+    await setReadout(1, 1, fixture.channels[0]);
     // A selected cell holds the toolbar open.
     await session.click({ x: 900, y: 600 }, { zoom: false });
     await capture.hideBottomToolbar(session);

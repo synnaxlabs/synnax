@@ -19,7 +19,10 @@ import (
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
@@ -182,6 +185,69 @@ var _ = Describe("Codec", func() {
 			Entry("slip variant", v1.Framing{Variant: v1.SlipFraming{}}),
 		)
 	})
+	Describe("HTTPParameter", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v1.HTTPParameter) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v1.HTTPParameter
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v1.HTTPParameter{
+				Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Name:     "test_2",
+				Location: v1.HTTPParameterLocation("header"),
+				Default:  new(string("test_4")),
+			}),
+			Entry("zero values", v1.HTTPParameter{
+				Key:      uuid.Nil(),
+				Name:     "",
+				Location: v1.HTTPParameterLocation(""),
+				Default:  nil,
+			}),
+		)
+	})
+	Describe("HTTPRequest", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v1.HTTPRequest) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v1.HTTPRequest
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v1.HTTPRequest{
+				Method: http.Method("GET"),
+				Path:   "test_2",
+				Parameters: []v1.HTTPParameter{
+					{
+						Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+						Name:     "test_5",
+						Location: v1.HTTPParameterLocation("header"),
+						Default:  new(string("test_7")),
+					},
+				},
+				Idempotent: false,
+			}),
+			Entry("zero values", v1.HTTPRequest{
+				Method:     http.Method(""),
+				Path:       "",
+				Parameters: []v1.HTTPParameter{},
+				Idempotent: false,
+			}),
+			Entry("empty collections", v1.HTTPRequest{
+				Method:     http.Method("GET"),
+				Path:       "test_2",
+				Parameters: []v1.HTTPParameter{},
+				Idempotent: false,
+			}),
+		)
+	})
 	Describe("ICD", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v1.ICD) {
@@ -218,21 +284,39 @@ var _ = Describe("Codec", func() {
 							},
 						}},
 						CycleTime: new(telem.TimeSpan(18)),
+						Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")},
+						ReplyTime: new(telem.TimeSpan(20)),
+						HTTP: new(v1.HTTPRequest{
+							Method: http.Method("GET"),
+							Path:   "test_22",
+							Parameters: []v1.HTTPParameter{
+								{
+									Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
+									Name:     "test_25",
+									Location: v1.HTTPParameterLocation("header"),
+									Default:  new(string("test_27")),
+								},
+							},
+							Idempotent: false,
+						}),
 					},
 				},
-				Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_19"}}),
+				Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_30"}}),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
 			}),
 			Entry("zero values", v1.ICD{
 				Key:      uuid.Nil(),
 				Name:     "",
 				Messages: []v1.Message{},
 				Framing:  nil,
+				Project:  nil,
 			}),
 			Entry("empty collections", v1.ICD{
 				Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Name:     "test_2",
 				Messages: []v1.Message{},
 				Framing:  new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_5"}}),
+				Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -394,6 +478,21 @@ var _ = Describe("Codec", func() {
 					},
 				}},
 				CycleTime: new(telem.TimeSpan(15)),
+				Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f")},
+				ReplyTime: new(telem.TimeSpan(17)),
+				HTTP: new(v1.HTTPRequest{
+					Method: http.Method("GET"),
+					Path:   "test_19",
+					Parameters: []v1.HTTPParameter{
+						{
+							Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
+							Name:     "test_22",
+							Location: v1.HTTPParameterLocation("header"),
+							Default:  new(string("test_24")),
+						},
+					},
+					Idempotent: true,
+				}),
 			}),
 			Entry("zero values", v1.Message{
 				Key:  uuid.Nil(),
@@ -404,6 +503,34 @@ var _ = Describe("Codec", func() {
 					Fields:     []v1.BinaryField{},
 				}},
 				CycleTime: nil,
+				Replies:   []uuid.UUID{},
+				ReplyTime: nil,
+				HTTP:      nil,
+			}),
+			Entry("empty collections", v1.Message{
+				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Name: "test_2",
+				Payload: v1.Payload{Variant: v1.BinaryPayload{
+					Length: new(uint16(5)),
+					Identifier: new(v1.Identifier{Variant: v1.CANIdentifier{
+						ID:              7,
+						Extended:        true,
+						Fd:              false,
+						BitrateSwitched: true,
+						Mask:            new(uint32(11)),
+						Transport:       v1.Transport{Variant: v1.FrameTransport{}},
+					}}),
+					Fields: []v1.BinaryField{},
+				}},
+				CycleTime: new(telem.TimeSpan(14)),
+				Replies:   []uuid.UUID{},
+				ReplyTime: new(telem.TimeSpan(16)),
+				HTTP: new(v1.HTTPRequest{
+					Method:     http.Method("GET"),
+					Path:       "test_18",
+					Parameters: []v1.HTTPParameter{},
+					Idempotent: false,
+				}),
 			}),
 		)
 	})
@@ -488,11 +615,15 @@ var _ = Describe("Codec", func() {
 				Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Channel:  channel.Key(3),
 				DataType: new(telem.DataType("test_3")),
+				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+				Raw:      new(scale.RawReadings{Channel: channel.Key(7)}),
 			}),
 			Entry("zero values", v1.ReadBinding{
 				Field:    uuid.Nil(),
 				Channel:  channel.Key(0),
 				DataType: nil,
+				Scale:    nil,
+				Raw:      nil,
 			}),
 		)
 	})
@@ -515,6 +646,8 @@ var _ = Describe("Codec", func() {
 						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
 						Channel:  channel.Key(6),
 						DataType: new(telem.DataType("test_6")),
+						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+						Raw:      new(scale.RawReadings{Channel: channel.Key(10)}),
 					},
 				},
 			}),
@@ -817,6 +950,57 @@ func BenchmarkEncodeDecodeFraming(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeHTTPParameter(b *testing.B) {
+	seed := v1.HTTPParameter{
+		Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Name:     "test_2",
+		Location: v1.HTTPParameterLocation("header"),
+		Default:  new(string("test_4")),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v1.HTTPParameter
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeHTTPRequest(b *testing.B) {
+	seed := v1.HTTPRequest{
+		Method: http.Method("GET"),
+		Path:   "test_2",
+		Parameters: []v1.HTTPParameter{
+			{
+				Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+				Name:     "test_5",
+				Location: v1.HTTPParameterLocation("header"),
+				Default:  new(string("test_7")),
+			},
+		},
+		Idempotent: false,
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v1.HTTPRequest
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeICD(b *testing.B) {
 	seed := v1.ICD{
 		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -843,9 +1027,25 @@ func BenchmarkEncodeDecodeICD(b *testing.B) {
 					},
 				}},
 				CycleTime: new(telem.TimeSpan(18)),
+				Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")},
+				ReplyTime: new(telem.TimeSpan(20)),
+				HTTP: new(v1.HTTPRequest{
+					Method: http.Method("GET"),
+					Path:   "test_22",
+					Parameters: []v1.HTTPParameter{
+						{
+							Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
+							Name:     "test_25",
+							Location: v1.HTTPParameterLocation("header"),
+							Default:  new(string("test_27")),
+						},
+					},
+					Idempotent: false,
+				}),
 			},
 		},
-		Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_19"}}),
+		Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_30"}}),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -952,6 +1152,21 @@ func BenchmarkEncodeDecodeMessage(b *testing.B) {
 			},
 		}},
 		CycleTime: new(telem.TimeSpan(15)),
+		Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f")},
+		ReplyTime: new(telem.TimeSpan(17)),
+		HTTP: new(v1.HTTPRequest{
+			Method: http.Method("GET"),
+			Path:   "test_19",
+			Parameters: []v1.HTTPParameter{
+				{
+					Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
+					Name:     "test_22",
+					Location: v1.HTTPParameterLocation("header"),
+					Default:  new(string("test_24")),
+				},
+			},
+			Idempotent: true,
+		}),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1023,6 +1238,8 @@ func BenchmarkEncodeDecodeReadBinding(b *testing.B) {
 		Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		Channel:  channel.Key(3),
 		DataType: new(telem.DataType("test_3")),
+		Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+		Raw:      new(scale.RawReadings{Channel: channel.Key(7)}),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1048,6 +1265,8 @@ func BenchmarkEncodeDecodeReadMessage(b *testing.B) {
 				Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
 				Channel:  channel.Key(6),
 				DataType: new(telem.DataType("test_6")),
+				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Raw:      new(scale.RawReadings{Channel: channel.Key(10)}),
 			},
 		},
 	}
@@ -1516,6 +1735,124 @@ func FuzzDecodeFraming(f *testing.F) {
 	})
 }
 
+func FuzzDecodeHTTPParameter(f *testing.F) {
+	{
+		seed := v1.HTTPParameter{
+			Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Name:     "test_2",
+			Location: v1.HTTPParameterLocation("header"),
+			Default:  new(string("test_4")),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v1.HTTPParameter{
+			Key:      uuid.Nil(),
+			Name:     "",
+			Location: v1.HTTPParameterLocation(""),
+			Default:  nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v1.HTTPParameter
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v1.HTTPParameter
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeHTTPRequest(f *testing.F) {
+	{
+		seed := v1.HTTPRequest{
+			Method: http.Method("GET"),
+			Path:   "test_2",
+			Parameters: []v1.HTTPParameter{
+				{
+					Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+					Name:     "test_5",
+					Location: v1.HTTPParameterLocation("header"),
+					Default:  new(string("test_7")),
+				},
+			},
+			Idempotent: false,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v1.HTTPRequest{
+			Method:     http.Method(""),
+			Path:       "",
+			Parameters: []v1.HTTPParameter{},
+			Idempotent: false,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v1.HTTPRequest{
+			Method:     http.Method("GET"),
+			Path:       "test_2",
+			Parameters: []v1.HTTPParameter{},
+			Idempotent: false,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v1.HTTPRequest
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v1.HTTPRequest
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeICD(f *testing.F) {
 	{
 		seed := v1.ICD{
@@ -1543,9 +1880,25 @@ func FuzzDecodeICD(f *testing.F) {
 						},
 					}},
 					CycleTime: new(telem.TimeSpan(18)),
+					Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")},
+					ReplyTime: new(telem.TimeSpan(20)),
+					HTTP: new(v1.HTTPRequest{
+						Method: http.Method("GET"),
+						Path:   "test_22",
+						Parameters: []v1.HTTPParameter{
+							{
+								Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
+								Name:     "test_25",
+								Location: v1.HTTPParameterLocation("header"),
+								Default:  new(string("test_27")),
+							},
+						},
+						Idempotent: false,
+					}),
 				},
 			},
-			Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_19"}}),
+			Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_30"}}),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1559,6 +1912,7 @@ func FuzzDecodeICD(f *testing.F) {
 			Name:     "",
 			Messages: []v1.Message{},
 			Framing:  nil,
+			Project:  nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1572,6 +1926,7 @@ func FuzzDecodeICD(f *testing.F) {
 			Name:     "test_2",
 			Messages: []v1.Message{},
 			Framing:  new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_5"}}),
+			Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1895,6 +2250,21 @@ func FuzzDecodeMessage(f *testing.F) {
 				},
 			}},
 			CycleTime: new(telem.TimeSpan(15)),
+			Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f")},
+			ReplyTime: new(telem.TimeSpan(17)),
+			HTTP: new(v1.HTTPRequest{
+				Method: http.Method("GET"),
+				Path:   "test_19",
+				Parameters: []v1.HTTPParameter{
+					{
+						Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
+						Name:     "test_22",
+						Location: v1.HTTPParameterLocation("header"),
+						Default:  new(string("test_24")),
+					},
+				},
+				Idempotent: true,
+			}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1912,6 +2282,41 @@ func FuzzDecodeMessage(f *testing.F) {
 				Fields:     []v1.BinaryField{},
 			}},
 			CycleTime: nil,
+			Replies:   []uuid.UUID{},
+			ReplyTime: nil,
+			HTTP:      nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v1.Message{
+			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Name: "test_2",
+			Payload: v1.Payload{Variant: v1.BinaryPayload{
+				Length: new(uint16(5)),
+				Identifier: new(v1.Identifier{Variant: v1.CANIdentifier{
+					ID:              7,
+					Extended:        true,
+					Fd:              false,
+					BitrateSwitched: true,
+					Mask:            new(uint32(11)),
+					Transport:       v1.Transport{Variant: v1.FrameTransport{}},
+				}}),
+				Fields: []v1.BinaryField{},
+			}},
+			CycleTime: new(telem.TimeSpan(14)),
+			Replies:   []uuid.UUID{},
+			ReplyTime: new(telem.TimeSpan(16)),
+			HTTP: new(v1.HTTPRequest{
+				Method:     http.Method("GET"),
+				Path:       "test_18",
+				Parameters: []v1.HTTPParameter{},
+				Idempotent: false,
+			}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2068,6 +2473,8 @@ func FuzzDecodeReadBinding(f *testing.F) {
 			Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Channel:  channel.Key(3),
 			DataType: new(telem.DataType("test_3")),
+			Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			Raw:      new(scale.RawReadings{Channel: channel.Key(7)}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2080,6 +2487,8 @@ func FuzzDecodeReadBinding(f *testing.F) {
 			Field:    uuid.Nil(),
 			Channel:  channel.Key(0),
 			DataType: nil,
+			Scale:    nil,
+			Raw:      nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2119,6 +2528,8 @@ func FuzzDecodeReadMessage(f *testing.F) {
 					Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
 					Channel:  channel.Key(6),
 					DataType: new(telem.DataType("test_6")),
+					Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+					Raw:      new(scale.RawReadings{Channel: channel.Key(10)}),
 				},
 			},
 		}

@@ -118,7 +118,9 @@ the [execution model](/reference/control/arc/execution-model).
 To refer to a channel in a folder by its path, join the folder names and the channel
 name with dots, such as `stand.sensors.pt_01 -> stand.valve_cmd`. A path works in each
 place that a channel name works. A path that no channel has fails with `E4011`:
-`stand.pt_02 does not exist`.
+`stand.pt_02 does not exist`. An automation in a
+[project](/reference/channels#channels-in-a-project) finds the channels of that project
+and the global channels. A global automation finds only global channels.
 
 A dotted name that a call follows, such as `math.avg()`, is always a module member. A
 dotted name that is both a member of an imported module and the path of a channel, such
@@ -195,8 +197,9 @@ func peak() f64 {
 }
 ```
 
-- An operation on two series needs series of the same length. Different lengths cause a
-  runtime error.
+- An operation on two series needs series of the same length. When literals set both
+  lengths, as in `[1, 2] + [1]`, different lengths fail to compile with error E2012.
+  Other different lengths cause a runtime error.
 - An untyped `[]` takes its element type from its first typed write or use. `e[0] = n`
   with `n i32` gives `series i32`, and `e = [true]` or `not e` gives `series bool`.
   Number literals and arithmetic keep it numeric: `e += 1` then `e += 1.5` is valid. If

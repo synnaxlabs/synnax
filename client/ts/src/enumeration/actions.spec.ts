@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color as xcolor } from "@synnaxlabs/x";
+import { color } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { enumeration } from "@/enumeration";
 
 const KEY = "5a7d3e1c-2f4b-4c6d-8e9f-0a1b2c3d4e5f";
 const NAMED = "6b8e4f2d-3a5c-4d7e-9fa0-1b2c3d4e5f60";
+const PROJECT = "7c9f5a3e-4b6d-4e8f-8ab1-2c3d4e5f6071";
 
 const createValve = (): enumeration.Enumeration =>
   enumeration.enumerationZ.parse({
@@ -53,8 +54,19 @@ describe("enumeration.reduceAll", () => {
       ]);
       expect(next.entries[0].color).toEqual({
         type: "fixed",
-        value: xcolor.construct("#ff0000"),
+        value: color.construct("#ff0000"),
       });
+    });
+
+    it("should set and clear the project", () => {
+      const { next } = enumeration.reduceAll(createValve(), [
+        enumeration.set({ path: ["project"], value: PROJECT }),
+      ]);
+      expect(next.project).toBe(PROJECT);
+      const cleared = enumeration.reduceAll(next, [
+        enumeration.set({ path: ["project"], value: null }),
+      ]);
+      expect(cleared.next.project).toBeUndefined();
     });
 
     it("should return an inverse that restores the enumeration", () => {
@@ -142,7 +154,7 @@ describe("enumeration.encode", () => {
       state,
       enumeration.set({
         path: ["entries", "closed", "color"],
-        value: { type: "fixed", value: xcolor.construct("#ff0000") },
+        value: { type: "fixed", value: color.construct("#ff0000") },
       }),
     );
     expect(encoded).toEqual(

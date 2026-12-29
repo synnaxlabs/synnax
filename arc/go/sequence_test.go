@@ -171,11 +171,15 @@ var _ = Describe("Sequence", func() {
 			out, _ := h.Flush()
 			Expect(drainStrings(out, 101)).To(Equal([]string{"after"}))
 		}
-		args := append(make([]any, 0, 1+len(names)), advancesPast)
+		entries := make([]TableEntry, 0, len(names))
 		for _, name := range names {
-			args = append(args, Entry(name, steps[name]))
+			entries = append(entries, Entry(name, steps[name]))
 		}
-		DescribeTable("Should advance past the step once its node runs", args...)
+		DescribeTable(
+			"Should advance past the step once its node runs",
+			advancesPast,
+			entries,
+		)
 	})
 
 	// A nested sequence is one step of its parent: when its last step
@@ -8844,8 +8848,8 @@ var _ = Describe("Sequence", func() {
 				channels.Digest{Key: 303, DataType: telem.StringT},
 			)
 		}
-		pushVal := func(h *runtimeHarness, ctx SpecContext, v uint8) {
-			h.Ingest(301, telem.NewSeriesV(v))
+		pushNine := func(h *runtimeHarness, ctx SpecContext) {
+			h.Ingest(301, telem.NewSeriesV[uint8](9))
 			for range 5 {
 				advance(h, ctx, telem.Millisecond)
 			}
@@ -8858,7 +8862,7 @@ var _ = Describe("Sequence", func() {
 			trigger(h, ctx, 302)
 			out, _ := h.Flush()
 			Expect(lastString(out, 303)).To(Equal("v=3"))
-			pushVal(h, ctx, 9)
+			pushNine(h, ctx)
 			trigger(h, ctx, 302)
 			out, _ = h.Flush()
 			Expect(lastString(out, 303)).To(Equal("v=9"))
@@ -8886,7 +8890,7 @@ var _ = Describe("Sequence", func() {
 			defer h.Close(ctx)
 			trigger(h, ctx, 300)
 			_, _ = h.Flush()
-			pushVal(h, ctx, 9)
+			pushNine(h, ctx)
 			out, _ := h.Flush()
 			Expect(out.Get(303).Series).To(BeEmpty(),
 				"a write must not fire the triggered read")
@@ -8919,7 +8923,7 @@ var _ = Describe("Sequence", func() {
 				trigger(h, ctx, 302)
 				out, _ := h.Flush()
 				Expect(lastString(out, 303)).To(Equal("3"))
-				pushVal(h, ctx, 9)
+				pushNine(h, ctx)
 				trigger(h, ctx, 302)
 				out, _ = h.Flush()
 				Expect(lastString(out, 303)).To(Equal("9"))
@@ -8941,7 +8945,7 @@ var _ = Describe("Sequence", func() {
 			trigger(h, ctx, 302)
 			out, _ := h.Flush()
 			Expect(lastString(out, 303)).To(Equal("v=3"))
-			pushVal(h, ctx, 9)
+			pushNine(h, ctx)
 			trigger(h, ctx, 302)
 			out, _ = h.Flush()
 			Expect(lastString(out, 303)).To(Equal("v=9"))
@@ -8965,7 +8969,7 @@ var _ = Describe("Sequence", func() {
 				trigger(h, ctx, 302)
 				out, _ := h.Flush()
 				Expect(lastString(out, 303)).To(Equal("3-3"))
-				pushVal(h, ctx, 9)
+				pushNine(h, ctx)
 				trigger(h, ctx, 302)
 				out, _ = h.Flush()
 				Expect(lastString(out, 303)).To(Equal("3-9"))
@@ -9003,7 +9007,7 @@ var _ = Describe("Sequence", func() {
 			)
 			defer h.Close(ctx)
 			trigger(h, ctx, 300)
-			pushVal(h, ctx, 9)
+			pushNine(h, ctx)
 			trigger(h, ctx, 302)
 			out, _ := h.Flush()
 			Expect(lastString(out, 303)).To(Equal("v=9"))
@@ -10512,8 +10516,7 @@ var _ = Describe("Sequence", func() {
     start_cmd == 1 => main()`, resolver,
 				channels.Digest{Key: startCmd, DataType: telem.Uint8T},
 				channels.Digest{Key: goCmd, DataType: telem.Uint8T},
-				channels.Digest{Key: ptIdx, DataType: telem.TimestampT},
-				channels.Digest{Key: pt, DataType: telem.Float32T, Index: ptIdx},
+				channels.Digest{Key: pt, DataType: telem.Float32T},
 				channels.Digest{Key: ptSeen, DataType: telem.Float32T},
 			)
 		}

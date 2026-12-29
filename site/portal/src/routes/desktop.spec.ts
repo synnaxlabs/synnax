@@ -11,7 +11,7 @@ import { uuid } from "@synnaxlabs/x";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { POST as unlinkRoute } from "@/pages/api/activations/[key]/unlink";
+import { POST } from "@/pages/api/activations/[key]/unlink";
 import { POST as linkRoute } from "@/pages/api/desktop/link";
 import { OPTIONS, POST as renewRoute } from "@/pages/api/desktop/renew";
 import { POST as desktopUnlinkRoute } from "@/pages/api/desktop/unlink";
@@ -98,7 +98,7 @@ describe("desktop routes", () => {
     );
 
   const postUnlink = async (key: string) =>
-    await unlinkRoute(createAPIContext(harness.portal, { params: { key } }));
+    await POST(createAPIContext(harness.portal, { params: { key } }));
 
   const postDesktopUnlink = async (authorization?: string) =>
     await desktopUnlinkRoute(

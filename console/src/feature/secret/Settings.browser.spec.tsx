@@ -12,7 +12,7 @@ import {
   NotFoundError,
   pagerduty,
   secret,
-  type Synnax as Client,
+  type Synnax,
   task,
 } from "@synnaxlabs/client";
 import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
@@ -113,7 +113,7 @@ const createAlertTask = async (routingKey: secret.Key, name = uniqueName("alerts
 
 const renderPage = async (
   page: ReactElement,
-  as: Client = client,
+  as: Synnax = client,
   items: Tree.Items = Secret.TREE_ITEMS,
 ) => {
   const { wrapper, store } = await createConsoleWrapper({ client: as });
@@ -130,13 +130,13 @@ const renderPage = async (
 };
 
 const renderSecrets = (
-  as?: Client,
+  as?: Synnax,
   items?: Tree.Items,
   onSelectCertificate = vi.fn(),
 ) =>
   renderPage(<Secret.Secrets onSelectCertificate={onSelectCertificate} />, as, items);
 
-const renderCertificates = (as?: Client) => renderPage(<Secret.Certificates />, as);
+const renderCertificates = (as?: Synnax) => renderPage(<Secret.Certificates />, as);
 
 const retrieveByName = async (name: string): Promise<secret.Secret[]> =>
   (await client.secrets.retrieve({})).filter((s) => s.name === name);

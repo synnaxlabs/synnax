@@ -34,12 +34,10 @@ var _ = Describe("Node", func() {
 	It("Should record the channels it creates for the framer", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		ch := MustSucceed(n.CreateChannels(ctx, []channel.Channel{{
-			Name:        "SG_01",
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Leaseholder: 1,
+			Name:     "SG_01",
+			DataType: telem.TimestampT,
 		}}))[0]
-		Expect(ch.Key().Lease()).To(Equal(node.Key(1)))
+		Expect(ch.Key().Free()).To(BeFalse())
 		iter := MustSucceed(n.Framer.OpenIterator(ctx, framer.IteratorConfig{
 			Keys:   channel.Keys{ch.Key()},
 			Bounds: telem.TimeRangeMax,
@@ -53,10 +51,9 @@ var _ = Describe("Node", func() {
 			n := testutil.NewNode(ctx)
 			tx := DeferClose(n.DB.OpenTx())
 			Expect(n.CreateChannels(ctx, []channel.Channel{{
-				Name:        "SG_02",
-				DataType:    telem.Float64T,
-				Virtual:     true,
-				Leaseholder: 1,
+				Name:     "SG_02",
+				DataType: telem.Float64T,
+				Virtual:  true,
 			}})).To(HaveLen(1))
 			Expect(tx.Commit(ctx)).To(Succeed())
 		},

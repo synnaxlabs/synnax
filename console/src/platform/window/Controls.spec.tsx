@@ -62,11 +62,11 @@ describe("Window.Controls", () => {
     mocks.engine = "tauri";
     const { store } = await renderWithConsole(<Window.Controls forceOS="Windows" />);
     const group = screen.getByRole("group", { name: "Window controls" });
-    expect(group.classList.contains("console--inactive")).toBe(false);
+    expect(group.classList.contains("lyra--inactive")).toBe(false);
     act(() => {
       store.dispatch(Drift.setWindowProps({ focus: false }));
     });
-    expect(group.classList.contains("console--inactive")).toBe(true);
+    expect(group.classList.contains("lyra--inactive")).toBe(true);
   });
 
   // The native controls leave the title bar in fullscreen, so their place goes too.

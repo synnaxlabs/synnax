@@ -623,7 +623,7 @@ var _ = Describe("EscapePlaceholder", func() {
 		func(open, end, want string) {
 			_, flags, ok := literal.StripQuotes(open + end)
 			Expect(ok).To(BeTrue())
-			source := MustBeOk(flags.EscapePlaceholder(expr))
+			source := MustBeOK(flags.EscapePlaceholder(expr))
 			Expect(source).To(Equal(want))
 			body, flags, ok := literal.StripQuotes(open + "{" + source + "}" + end)
 			Expect(ok).To(BeTrue())
@@ -640,7 +640,7 @@ var _ = Describe("EscapePlaceholder", func() {
 		_, ok := raw.EscapePlaceholder(`'6" valve'`)
 		Expect(ok).To(BeFalse())
 		raw.Multi = true
-		Expect(MustBeOk(raw.EscapePlaceholder(`'6" valve\'s'`))).
+		Expect(MustBeOK(raw.EscapePlaceholder(`'6" valve\'s'`))).
 			To(Equal(`'6" valve\'s'`))
 	})
 })

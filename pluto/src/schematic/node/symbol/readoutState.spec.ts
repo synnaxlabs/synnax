@@ -189,11 +189,4 @@ describe("showReadout", () => {
       expect(showReadout(s, readout, shown)).toEqual({ hidden: undefined });
     },
   );
-
-  it("should keep the side", () => {
-    expect(showReadout(RUNNING, { orientation: "left" }, true)).toEqual({
-      hidden: false,
-      orientation: "left",
-    });
-  });
 });

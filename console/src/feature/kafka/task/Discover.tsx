@@ -684,7 +684,7 @@ const TopicValues = ({
         fields.set(key, [json.shapeKey(shape), f.pointer]);
         let lock: ICD.Picker.Lock | undefined;
         if (block != null) lock = block.lock;
-        else if (f.pointer === shape.index) lock = ICD.Picker.INDEX;
+        else if (f.pointer === shape.index) lock = ICD.Picker.TIME;
         else if (taken.has(f.pointer))
           lock = carried.has(f.pointer) ? ANY_KEY : ICD.Picker.TAKEN;
         else if (!extendable) lock = NOT_EXTENDABLE;

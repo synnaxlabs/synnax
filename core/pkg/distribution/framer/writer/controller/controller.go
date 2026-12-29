@@ -7,22 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package controller controls write access to a channel over discrete time regions.
+// Package controller controls which writers of a channel have its control.
 package controller
 
 import (
 	"slices"
 	"sync"
+	"sync/atomic"
 
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 type (
@@ -32,183 +27,192 @@ type (
 	Transfer = control.Transfer[channel.Key]
 )
 
-// Config is the configuration for opening a controller.
-type Config struct {
-	alamos.Instrumentation
-	// Key is the key of the channel that the controller controls. It names the channel
-	// in control states and transfers.
-	//
-	// [REQUIRED]
-	Key channel.Key
-	// Concurrency specifies whether shared control is allowed over regions in the
-	// controller.
-	//
-	// [OPTIONAL] Defaults to control.ConcurrencyExclusive.
-	Concurrency control.Concurrency
-}
-
-var _ config.Config[Config] = Config{}
-
-// Validate implements config.Config.
-func (c Config) Validate() error {
-	v := validate.New()
-	v.NonZero("key", c.Key)
-	return v.Error()
-}
-
-// Override implements config.Config.
-func (c Config) Override(other Config) Config {
-	c.Key = override.Numeric(c.Key, other.Key)
-	c.Concurrency = override.Numeric(c.Concurrency, other.Concurrency)
-	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
-	return c
-}
-
-// Controller controls access to one channel over discrete time regions. A Controller
-// maintains a set of regions that occupy non-overlapping time ranges. If the controller
-// is open with control.ConcurrencyExclusive, each region can only have one subject,
-// managed by a Gate, controlling it at a single time. Each region manages an
-// independent set of gates that bid for control over the channel using a mix of both
-// first-come-first-serve precedence and specified control authorities
-// (control.Authority).
+// Controller controls access to one channel through the gates that writers open on it.
+// The gate with the highest authority leads the control of the channel, and on a tie,
+// the one that opened first. Under control.ConcurrencyExclusive only the leader has
+// control. Under control.ConcurrencyShared each gate with the authority of the leader
+// has control too.
 type Controller struct {
-	Config
-	regions []*region
-	mu      sync.RWMutex
+	key         channel.Key
+	concurrency control.Concurrency
+	// mu guards gates, leader, and the authority of each gate.
+	mu sync.RWMutex
+	// gates holds the open gates in the order they opened.
+	gates []*Gate
+	// leader is the gate that leads the control, or nil when no gate is open.
+	leader *Gate
+	// barrier holds the writes that lost control of the channel and may not have ended,
+	// or nil. A transfer sets it under the write lock, and Enter clears it under the
+	// read lock once they end.
+	barrier atomic.Pointer[barrier]
 }
 
-// New creates a new Controller of the channel that cfg names.
-func New(cfg Config) (*Controller, error) {
-	cfg, err := config.New(Config{Concurrency: control.ConcurrencyExclusive}, cfg)
-	if err != nil {
-		return nil, err
-	}
-	return &Controller{Config: cfg}, nil
+// New creates a new Controller of the channel of key.
+func New(key channel.Key, concurrency control.Concurrency) *Controller {
+	return &Controller{key: key, concurrency: concurrency}
 }
 
 // GateConfig is the configuration for opening a gate.
 type GateConfig struct {
-	// ErrIfControlled indicates whether the controller should return an error if any
-	// other gates are currently controlling the channel.
-	//
-	// [OPTIONAL] Defaults to false.
-	ErrIfControlled *bool
-	// ErrOnUnauthorizedOpen indicates whether the controller should return an error if
-	// the gate does not immediately take control when it is opened.
-	//
-	// [OPTIONAL] Defaults to false.
-	ErrOnUnauthorizedOpen *bool
 	// Subject sets the identity of the gate, and names it in control states and
 	// transfers.
 	//
 	// [REQUIRED]
 	Subject control.Subject
-	// TimeRange sets the time range for the gate. Any subsequent calls to OpenGate with
-	// overlapping time ranges will bind themselves to the same control region.
-	//
-	// [REQUIRED]
-	TimeRange telem.TimeRange
-	// Authority sets the authority of the gate over the channel. Among the gates of a
-	// region, the one with the highest authority is in control, and on a tie, the one
-	// that opened first.
+	// Authority sets the authority of the gate over the channel.
 	//
 	// [REQUIRED]
 	Authority control.Authority
+	// ErrOnUnauthorized makes OpenGate return an error if the gate does not have
+	// control when it opens.
+	//
+	// [OPTIONAL] Defaults to false.
+	ErrOnUnauthorized bool
 	// Flight is the flight that the writes through the gate mark.
 	//
 	// [OPTIONAL] A gate with no flight marks no writes.
 	Flight *Flight
 }
 
-var _ config.Config[GateConfig] = GateConfig{}
-
-func defaultGateConfig() GateConfig {
-	return GateConfig{
-		ErrIfControlled:       new(false),
-		ErrOnUnauthorizedOpen: new(false),
-	}
-}
-
-// Validate implements config.Config.
-func (c GateConfig) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("subject.key", c.Subject.Key)
-	v.NonZeroable("time_range", c.TimeRange)
-	v.NotNil("err_if_controlled", c.ErrIfControlled)
-	v.NotNil("err_on_unauthorized_open", c.ErrOnUnauthorizedOpen)
-	return v.Error()
-}
-
-// Override implements config.Config.
-func (c GateConfig) Override(other GateConfig) GateConfig {
-	c.Authority = override.Numeric(c.Authority, other.Authority)
-	c.Subject.Key = override.String(c.Subject.Key, other.Subject.Key)
-	c.Subject.Name = override.String(c.Subject.Name, other.Subject.Name)
-	c.TimeRange.Start = override.Numeric(c.TimeRange.Start, other.TimeRange.Start)
-	c.TimeRange.End = override.Numeric(c.TimeRange.End, other.TimeRange.End)
-	c.ErrIfControlled = override.Nil(c.ErrIfControlled, other.ErrIfControlled)
-	c.ErrOnUnauthorizedOpen = override.Nil(
-		c.ErrOnUnauthorizedOpen,
-		other.ErrOnUnauthorizedOpen,
-	)
-	c.Flight = override.Nil(c.Flight, other.Flight)
-	return c
-}
-
-// LeadingState returns the current control State of the leading region in the
-// controller. Returns nil if no regions are under control.
+// LeadingState returns the state of the gate that leads the control of the channel, or
+// nil when no gate is open.
 func (c *Controller) LeadingState() *State {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	if len(c.regions) == 0 {
+	if c.leader == nil {
 		return nil
 	}
-	return c.regions[0].state()
+	return c.leader.state()
 }
 
-// OpenGate opens a new gate for the region occupying the specified time range. If the
-// region exists, the new gate joins its authority chain. If not, OpenGate creates the
-// region.
-func (c *Controller) OpenGate(cfg GateConfig) (g *Gate, t Transfer, err error) {
-	if cfg, err = config.New(defaultGateConfig(), cfg); err != nil {
-		return g, t, err
-	}
+// OpenGate opens a new gate on the channel, and returns the transfer of control that
+// the open caused. It returns control.ErrSubjectTaken when an open gate has the subject
+// of cfg.
+func (c *Controller) OpenGate(cfg GateConfig) (*Gate, Transfer, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	var joined *region
-	for _, reg := range c.regions {
-		if !reg.timeRange.OverlapsWith(cfg.TimeRange) {
+	for _, g := range c.gates {
+		if g.subject.Key == cfg.Subject.Key {
+			return nil, Transfer{}, errors.Wrapf(
+				control.ErrSubjectTaken,
+				"control subject %s is already registered on the channel",
+				cfg.Subject,
+			)
+		}
+	}
+	g := &Gate{
+		controller: c,
+		subject:    cfg.Subject,
+		authority:  cfg.Authority,
+		flight:     cfg.Flight,
+	}
+	// held reads the gates before the transfer, and seal runs after it.
+	var buf [4]*Gate
+	held := c.held(buf[:0])
+	c.gates = append(c.gates, g)
+	t := c.elect()
+	if cfg.ErrOnUnauthorized && !g.unsafeAuthorized() {
+		c.gates = slices.Delete(c.gates, len(c.gates)-1, len(c.gates))
+		return nil, Transfer{}, errors.Wrapf(
+			control.ErrHeld,
+			"%s has no control authority - it is currently held by %s",
+			g.subject,
+			c.leader.subject,
+		)
+	}
+	c.seal(held)
+	return g, t, nil
+}
+
+// elect makes the gate with the highest authority the leader, and on a tie, the one
+// that opened first. It returns the transfer from the last leader, or none when the
+// leader stays. The caller holds the write lock.
+func (c *Controller) elect() (t Transfer) {
+	prev := c.leader
+	c.leader = nil
+	for _, g := range c.gates {
+		if c.leader == nil || g.authority > c.leader.authority {
+			c.leader = g
+		}
+	}
+	if c.leader == prev {
+		return t
+	}
+	if prev != nil {
+		t.From = prev.state()
+	}
+	if c.leader != nil {
+		t.To = c.leader.state()
+	}
+	return t
+}
+
+// release closes g. It takes control from no other gate, so it seals nothing.
+func (c *Controller) release(g *Gate) Transfer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := slices.Index(c.gates, g)
+	if i < 0 {
+		return Transfer{}
+	}
+	c.gates = slices.Delete(c.gates, i, i+1)
+	return c.elect()
+}
+
+func (c *Controller) setAuthority(g *Gate, auth control.Authority) Transfer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// held reads the gates before the transfer, and seal runs after it.
+	var buf [4]*Gate
+	held := c.held(buf[:0])
+	led, from := c.leader == g, g.state()
+	g.authority = auth
+	t := c.elect()
+	if led {
+		// The state that elect gives for g has the new authority, so From is the state
+		// before it. A leader that stays reports its new authority too.
+		t = Transfer{From: from, To: c.leader.state()}
+	}
+	c.seal(held)
+	return t
+}
+
+// held appends to buf the gates of c that have control and a mark of a running write.
+// The caller holds the write lock.
+func (c *Controller) held(buf []*Gate) []*Gate {
+	for _, g := range c.gates {
+		if g.flight != nil && g.flight.marks(g) && g.unsafeAuthorized() {
+			buf = append(buf, g)
+		}
+	}
+	return buf
+}
+
+// seal makes each gate of held that lost control stale, and adds its write to the
+// barrier of c. held holds the gates that had control and a marked write before a
+// transfer. seal never waits. The caller holds the write lock.
+func (c *Controller) seal(held []*Gate) {
+	var ended []chan struct{}
+	for _, g := range held {
+		if g.unsafeAuthorized() {
 			continue
 		}
-		// v1 optimization: one writer can only overlap with one region at any given
-		// time.
-		if joined != nil {
-			err = errors.Newf(
-				"encountered multiple control regions for time range %s",
-				cfg.TimeRange,
-			)
-			c.L.DPanic(err.Error())
-			return nil, t, err
+		if ch, ok := g.flight.markStale(g); ok {
+			ended = append(ended, ch)
 		}
-		joined = reg
 	}
-	if joined == nil {
-		joined = c.unsafeInsertRegion(cfg.TimeRange)
+	if len(ended) > 0 {
+		c.barrier.Store(c.barrier.Load().extend(ended))
 	}
-	return joined.open(cfg)
 }
 
-func (c *Controller) unsafeInsertRegion(t telem.TimeRange) *region {
-	r := &region{gates: make(set.Set[*Gate]), timeRange: t, controller: c}
-	pos, _ := slices.BinarySearchFunc(c.regions, r, func(a, b *region) int {
-		return int(a.timeRange.Start - b.timeRange.Start)
-	})
-	c.regions = slices.Insert(c.regions, pos, r)
-	return r
-}
-
-func (c *Controller) unsafeRemove(r *region) {
-	c.regions = slices.DeleteFunc(c.regions, func(reg *region) bool {
-		return reg == r
-	})
+// unsafeBarrier returns the barrier of c, or nil once its writes have ended. The caller
+// holds a lock of c.
+func (c *Controller) unsafeBarrier() *barrier {
+	b := c.barrier.Load()
+	if b != nil && b.pending() == nil {
+		c.barrier.CompareAndSwap(b, nil)
+		return nil
+	}
+	return b
 }

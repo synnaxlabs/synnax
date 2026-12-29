@@ -195,7 +195,7 @@ done => program.exit(message="x", variant="bogus")`,
 				newExitModule(exit).Create(exitSpec.Config("Done", "info")),
 			)
 			n.Next(node.Context{Context: ctx})
-			Expect(MustBeOk(exit.Requested())).To(Equal(program.Exit{
+			Expect(MustBeOK(exit.Requested())).To(Equal(program.Exit{
 				Message: "Done",
 				Variant: status.VariantInfo,
 			}))
@@ -208,7 +208,7 @@ done => program.exit(message="x", variant="bogus")`,
 			second := MustSucceed(mod.Create(exitSpec.Config("second", "")))
 			first.Next(node.Context{Context: ctx})
 			second.Next(node.Context{Context: ctx})
-			Expect(MustBeOk(exit.Requested()).Message).To(Equal("first"))
+			Expect(MustBeOK(exit.Requested()).Message).To(Equal("first"))
 		})
 
 		It("Should name its module program", func() {

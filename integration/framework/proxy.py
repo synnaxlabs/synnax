@@ -16,6 +16,15 @@ from collections.abc import Callable
 import synnax as sy
 
 
+def _send_at_once(s: socket.socket) -> None:
+    # As gRPC does. Without it, the kernel can hold a chunk for 40 ms, until the peer
+    # acks the chunk before it. macOS refuses the option once the peer has closed.
+    try:
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except OSError:
+        pass
+
+
 def _shutdown(s: socket.socket) -> None:
     try:
         s.shutdown(socket.SHUT_RDWR)
@@ -52,6 +61,7 @@ class SeverableProxy:
         self._stalled = False
         self._replaced: tuple[bytes, bytes] | None = None
         self._round_trip = 0.0
+        self._replies = 0
         self._threads: set[threading.Thread] = set()
         self.port = self._listen(0)
 
@@ -111,6 +121,8 @@ class SeverableProxy:
         # create_connection leaves its connect timeout on the socket, where it would
         # expire on a quiet stream and drop a healthy link.
         upstream.settimeout(None)
+        _send_at_once(downstream)
+        _send_at_once(upstream)
         with self._lock:
             live = not self._severed
             if live:
@@ -157,6 +169,7 @@ class SeverableProxy:
                 return
             with self._lock:
                 replaced = self._replaced
+                self._replies += replies
             if replies and replaced is not None:
                 data = data.replace(*replaced)
             try:
@@ -175,6 +188,12 @@ class SeverableProxy:
                 self._sockets.discard(s)
         for s in socks:
             _shutdown(s)
+
+    @property
+    def replies(self) -> int:
+        """The number of chunks that came from the target."""
+        with self._lock:
+            return self._replies
 
     def delay(self, round_trip: sy.CrudeTimeSpan) -> None:
         """Add latency to every connection, as a distant Core has. Bytes keep their

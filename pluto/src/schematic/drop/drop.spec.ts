@@ -18,8 +18,7 @@ let next = 1;
 const createChannel = (
   name: string,
   dataType: DataType = DataType.FLOAT32,
-  isIndex = false,
-): Drop.Channel => ({ key: next++, name, dataType, isIndex });
+): Drop.Channel => ({ key: next++, name, dataType });
 
 const VALVE = Node.BUILTINS.get("gate_valve");
 
@@ -58,10 +57,10 @@ describe("Drop.symbolsOf", () => {
     expect(config.variant).toBe("readout");
   });
 
-  it("should make nothing for an index, UUID, or video channel", () => {
+  it("should make nothing for a timestamp, UUID, or video channel", () => {
     expect(
       Drop.symbolsOf([
-        createChannel("time", DataType.TIMESTAMP, true),
+        createChannel("time", DataType.TIMESTAMP),
         createChannel("id", DataType.UUID),
         createChannel("camera", DataType.VIDEO),
       ]),
@@ -105,12 +104,13 @@ describe("Drop.symbolsOf", () => {
     expect(symbols.map((s) => s.config.variant)).toEqual(["readout", "readout"]);
   });
 
-  it("should pair only a _cmd channel with a _state channel", () => {
-    const symbols = Drop.symbolsOf([
-      createChannel("a_cmd", DataType.UINT8),
-      createChannel("a", DataType.UINT8),
+  it("should make one valve for a command and the bare name with no state", () => {
+    const bare = createChannel("vlv", DataType.UINT8);
+    const cmd = createChannel("vlv_cmd", DataType.UINT8);
+    const symbols = Drop.symbolsOf([bare, cmd]);
+    expect(symbols).toMatchObject([
+      { name: "vlv", config: { states: [binding(bare.key, cmd.key)] } },
     ]);
-    expect(symbols.map((s) => s.config.variant)).toEqual(["readout", "readout"]);
   });
 
   it("should not pair string channels", () => {
@@ -203,11 +203,7 @@ describe("Drop.fill", () => {
       [createChannel("n")],
     ],
     ["a _cmd channel on a readout", () => readout(), [createChannel("x_cmd")]],
-    [
-      "an index channel",
-      () => readout(),
-      [createChannel("t", DataType.TIMESTAMP, true)],
-    ],
+    ["a timestamp channel", () => readout(), [createChannel("t", DataType.TIMESTAMP)]],
     [
       "two channels that are not a pair",
       () => valve(),

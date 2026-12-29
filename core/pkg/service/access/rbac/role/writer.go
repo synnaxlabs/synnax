@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -23,6 +24,7 @@ type Writer struct {
 	tx            gorp.Tx
 	allowInternal bool
 	table         *gorp.Table[Key, *Role]
+	named         group.NamedTable[Key, *Role]
 	dispatcher    actions.Dispatcher[Key, Action]
 }
 
@@ -33,9 +35,16 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a role whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates a new role in the database. It returns an error wrapping
-// validate.ErrValidation when a role with the key exists. The commit carries a create
-// action that holds the stored role.
+// validate.ErrValidation when a role with the key or the name exists. The commit
+// carries a create action that holds the stored role.
 func (w Writer) Create(ctx context.Context, r *Role) error {
 	if r.Key == uuid.Nil() {
 		r.Key = uuid.New()
@@ -46,7 +55,7 @@ func (w Writer) Create(ctx context.Context, r *Role) error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(r).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, r); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, r.Key, NewCreateAction(CreatePayload{Role: *r}))

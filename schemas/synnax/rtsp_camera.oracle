@@ -9,6 +9,7 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/group"
+import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
@@ -36,9 +37,12 @@ Auth union on type {
             @validate required
         }
         password secret.Key? {
-            @doc value """
+            @doc value     """
                 is the secret that holds the password. Absent sends an empty password.
             """
+            @ref kind      use
+            @ref on_delete restrict
+            @ref same      rack
         }
 
         @doc value "sends a user name and an optional password."
@@ -105,7 +109,9 @@ Camera struct {
     name      string        {
         @doc value         "is a human-readable name for the camera."
         @filter
+        @index sibling     project
         @index sorted
+        @index space       "device"
         @patch
         @search
         @validate required
@@ -142,6 +148,15 @@ Camera struct {
         @ref kind      place
         @ref on_delete detach
     }
+    project   project.Key?  {
+        @doc value     """
+            is the project that holds the camera. Absent when the camera is global.
+        """
+        @patch
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
+    }
 
     action Create {
         camera Camera
@@ -173,12 +188,15 @@ Where filter Camera {
     key
     name
     rack
-    groups  group.Key[] {
+    groups   group.Key[]   {
         @doc value "matches the cameras in any of the given groups."
     }
-    grouped bool        {
+    grouped  bool          {
         @doc value "matches the cameras in a group, or in no group when false."
         @go match  MatchHasGroup
+    }
+    projects project.Key[] {
+        @doc value "matches the cameras in any of the given projects."
     }
 
     @doc value         "is a filter that selects RTSP cameras."

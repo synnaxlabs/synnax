@@ -88,16 +88,27 @@ const headsLostRefusal = "the heads and logs of the telemetry files are lost. Pu
 	"the lost `.head` and `.log` files back in the cesium directory, or run " +
 	"`synnax repair`, which sets aside every segment file and starts an empty database"
 
+// recordRefusal is the text of an open that found a record that breaks a rule, which a
+// start does not repair.
+const recordRefusal = "the storage log of the telemetry files holds a record that " +
+	"breaks a rule. Run `synnax repair`. If it can skip the record and lose no " +
+	"sample, it lists the record, then asks"
+
 // repairAndOpen repairs the time-series data of cfg on fs, which an open refused with
 // damage, an error that wraps cesium.ErrCorrupt, then opens it again, once. held is the
 // database identity that db stores. A read fault can pass, so it opens again also when
-// the repair found nothing. It sends the error handler of cfg a RepairedError once the
-// repair commits. The caller holds the lock of the directory.
+// the repair found nothing. It repairs nothing when a record with no damage before it
+// breaks a rule, since only a person can skip it. After a bad frame or a part that does
+// not read, or with no head that passes its checks, the state before such a record is
+// lost and the record can be right, so the repair skips it and reports it. It sends the
+// error handler of cfg a RepairedError once the repair commits. The caller holds the
+// lock of the directory.
 func repairAndOpen(
 	ctx context.Context,
 	cfg LayerConfig,
 	fs xfs.FS,
 	db kv.DB,
+	backups *Backups,
 	held uint64,
 	damage error,
 ) (*cesium.DB, error) {
@@ -117,12 +128,15 @@ func repairAndOpen(
 				"found this damage in the time-series files",
 				zap.Any("report", rep),
 			)
-			return true
+			return !rep.Refused
 		},
 		opts...,
 	)
 	if committed, ok := errors.AsType[cesium.CommittedError](err); ok {
 		rep = committed.Report
+	}
+	if rep.Refused {
+		return nil, errors.Mark(damage, cesium.ErrRecordRefused)
 	}
 	if err != nil && !rep.Repaired {
 		return nil, errors.Join(
@@ -140,7 +154,7 @@ func repairAndOpen(
 			"repaired the time-series files, and failed to set their damaged files aside",
 		))
 	}
-	return openTS(ctx, cfg, fs, db)
+	return openTS(ctx, cfg, fs, db, backups)
 }
 
 // oldLayoutMsg says why a data directory on the old storage layout has nothing to
@@ -363,15 +377,15 @@ func (d stoppedData) checkRepair() error {
 	if err != nil {
 		return err
 	}
-	_, version, pending, err := backups.pendingUpdate()
+	pending, err := backups.pendingUpdate()
 	if err != nil {
 		return err
 	}
-	if pending {
+	if pending != nil {
 		return errors.Mark(errors.Newf(
 			"An update of the data to Core %s did not commit. Start the Core on the "+
 				"data to undo it, then run `synnax repair` again.",
-			version,
+			pending.version,
 		), ErrRefused)
 	}
 	state, err := backups.UpdateState(d.cfg.Version)

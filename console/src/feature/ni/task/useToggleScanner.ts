@@ -7,13 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DisconnectedError, type rack, task } from "@synnaxlabs/client";
+import { DisconnectedError, type rack } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
 
-import { SCAN_SCHEMAS, SCAN_TYPE } from "@/feature/ni/task/types";
+import { SCAN_TYPE } from "@/feature/ni/task/types";
+import { Device } from "@/platform/device";
 
-/** Toggles the enabled state of the NI device scanner on a specific rack. */
+/**
+ * Turns the NI device scanner of a rack off or on, and reports it once the Driver scans
+ * that way.
+ */
 export const useToggleScanner = (rackKey: rack.Key) => {
   const client = Synnax.use();
   const addStatus = Status.useAdder();
@@ -26,13 +30,16 @@ export const useToggleScanner = (rackKey: rack.Key) => {
         type: SCAN_TYPE,
         rack: rackKey,
         one: true,
+        includeStatus: true,
       });
-      const disabled = !SCAN_SCHEMAS.config.parse(scanner.config).disabled;
-      const set = task.set({ path: ["config", "disabled"], value: disabled });
-      await client.tasks.dispatch(scanner.key, set);
-      addStatus({
-        variant: "success",
-        message: `${disabled ? "Disabled" : "Enabled"} NI device scanning`,
-      });
+      const r = await client.racks.retrieve({ key: rackKey, includeStatus: true });
+      const disabled = !Device.isScanDisabled(r, scanner);
+      const warning = await Device.setScanDisabled(client, r, scanner.key, disabled);
+      addStatus(
+        warning ?? {
+          variant: "success",
+          message: `${disabled ? "Disabled" : "Enabled"} NI device scanning`,
+        },
+      );
     }, "Failed to toggle NI device scanner");
 };

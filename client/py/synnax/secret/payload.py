@@ -14,9 +14,10 @@ from pydantic import BaseModel, Field
 
 from synnax import rack as rack_
 from synnax.secret.types_gen import Key
+from x.sensitive import SensitiveModel
 
 
-class NewStored(BaseModel):
+class NewStored(SensitiveModel):
     """A secret whose value the Core encrypts and stores. No client can read the value
     back.
 
@@ -26,7 +27,7 @@ class NewStored(BaseModel):
     key: Key = Field(default_factory=uuid4)
     name: str
     source: Literal["stored"] = "stored"
-    value: str
+    value: str = Field(repr=False)
 
 
 class NewFile(BaseModel):

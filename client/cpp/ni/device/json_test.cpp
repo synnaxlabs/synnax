@@ -33,9 +33,7 @@ TEST(DigitalOutputChannels, RoundTripsLines) {
 /// @brief it should round trip the analog input channels keyed by port number.
 TEST(AnalogInputPorts, RoundTripsChannels) {
     const AnalogInputPorts ports{.temperature = 2, .channels = {{3, 4}}};
-    x::json::Parser parser(ports.to_json());
-    const auto parsed = AnalogInputPorts::parse(parser);
-    ASSERT_NIL(parser.error());
+    const auto parsed = x::testutil::expect_json_round_trip(ports);
     ASSERT_EQ(parsed.temperature, 2U);
     ASSERT_EQ(parsed.channels.at(3), 4);
 }

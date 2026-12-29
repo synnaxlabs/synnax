@@ -64,7 +64,7 @@ func (c ServiceConfig) Validate() error {
 	return v.Error()
 }
 
-// Service sets, removes, and lists the avatars of users.
+// Service sets, removes, resets, and lists the avatars of users.
 type Service struct {
 	db     *gorp.DB
 	avatar *avatar.Service
@@ -159,6 +159,28 @@ func (s *Service) Remove(
 		return struct{}{}, err
 	}
 	return struct{}{}, s.avatar.NewWriter(tx).Remove(ctx, subject)
+}
+
+// ResetRequest takes back the choice of picture of a user.
+type ResetRequest struct {
+	// Subject is the user whose avatar to delete. Empty means the caller.
+	Subject resource.ID `json:"subject"`
+}
+
+// Reset deletes the avatar of the subject, so its next login through a provider copies
+// the provider's picture. For another user, it needs delete on that user. It returns a
+// validation error when the subject is not a user, and does nothing for a user with no
+// avatar.
+func (s *Service) Reset(
+	ctx context.Context,
+	tx gorp.Tx,
+	req ResetRequest,
+) (struct{}, error) {
+	subject, err := apiauth.ResolveUser(ctx, req.Subject)
+	if err != nil {
+		return struct{}{}, err
+	}
+	return struct{}{}, s.avatar.NewWriter(tx).Reset(ctx, subject)
 }
 
 // RetrieveRequest selects avatars to read.

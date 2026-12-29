@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package slices adds slice operations to the slices package of the standard library:
-// truncation for display, negative indexes, and endless iteration.
+// truncation for display and negative indexes.
 package slices
 
 import (
@@ -34,12 +34,12 @@ func Truncate[T any](slice []T, maxDisplayValues int) (first, last []T) {
 //
 // Panics if the negative index is out of bounds.
 func ConvertNegativeIndex(i, length int) int {
-	if i < 0 {
-		adjusted := i + length
-		if adjusted > length || adjusted < 0 {
-			panic(fmt.Sprintf("index out of range [%v] with length %v", i, length))
-		}
-		return adjusted
+	if i >= 0 {
+		return i
 	}
-	return i
+	adjusted := i + length
+	if adjusted < 0 {
+		panic(fmt.Sprintf("index out of range [%v] with length %v", i, length))
+	}
+	return adjusted
 }

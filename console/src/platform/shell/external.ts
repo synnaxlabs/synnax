@@ -9,4 +9,3 @@
 
 export * from "@/platform/shell/Connection";
 export * from "@/platform/shell/Island";
-export * from "@/platform/shell/Mark";

@@ -46,6 +46,10 @@ export const VISUALIZE_NAV: Nav.PageNavNode = {
       name: "Logs",
     },
     {
+      href: "/reference/visualize/video",
+      name: "Video",
+    },
+    {
       href: "/reference/visualize/share",
       name: "Share",
     },

@@ -14,7 +14,7 @@ import {
   type UnaryClient,
   viaTLSProxy,
 } from "@synnaxlabs/freighter";
-import { errors, url } from "@synnaxlabs/x";
+import { errors, url, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { apiKey } from "@/auth/apikey";
@@ -52,21 +52,24 @@ import { user } from "@/user";
 
 const createReqZ = z.object({ proof: proofZ, cookie: z.boolean().optional() });
 const createResZ = z.object({
-  token: z.string(),
+  token: zod.sensitive(z.string()),
   session: sessionZ,
   user: user.userZ.optional(),
 });
 const redeemInviteReqZ = z.object({
-  token: z.string(),
+  token: zod.sensitive(z.string()),
   credentials: oidcCredentialsZ,
   cookie: z.boolean().optional(),
 });
 const redeemInviteWithPasswordReqZ = redeemInviteReqZ.extend({
-  credentials: credentialsZ,
+  credentials: credentialsZ.extend(password.plaintextZ.shape),
 });
 const renewResZ = z.object({ session: sessionZ, user: user.userZ.optional() });
-const rotateAPIKeyReqZ = z.object({ token: z.string() });
-const rotateAPIKeyResZ = z.object({ token: z.string(), key: apiKey.apiKeyZ });
+const rotateAPIKeyReqZ = z.object({ token: zod.sensitive(z.string()) });
+const rotateAPIKeyResZ = z.object({
+  token: zod.sensitive(z.string()),
+  key: apiKey.apiKeyZ,
+});
 
 const oidcLoginZ = z.object({
   /** provider is the name of the provider. */
@@ -249,8 +252,9 @@ export interface RedeemInviteWithPasswordParams extends Omit<
  * @throws {RepeatedUsernameError} when another user or the Core's root user has the
  * username.
  * @throws {PasswordExistsError} when the user already has a password.
- * @throws {ValidationError} when the Core does not accept the password method or a
- * credential is empty.
+ * @throws {ValidationError} when the Core does not accept the password method.
+ * @throws {Error} when the username is empty or the password does not have 15 to 256
+ * characters. The client checks both before it sends the request.
  * @throws {Unreachable} if the Core cannot be reached.
  */
 export const redeemInviteWithPassword = async (
@@ -493,13 +497,15 @@ export class Client {
       throw new ValidationError(
         "cannot rotate an API key that the client loads; rotate it where it is stored",
       );
+    const generation = this.generation;
     const rotated = await this.client.send(
       API_KEY_ROTATE_ENDPOINT,
       { token: this.apiKey ?? "" },
       rotateAPIKeyReqZ,
       rotateAPIKeyResZ,
     );
-    this.apiKey = rotated.token;
+    // a logout or new credentials during the request forgot the old key
+    if (generation === this.generation) this.apiKey = rotated.token;
     return rotated;
   }
 

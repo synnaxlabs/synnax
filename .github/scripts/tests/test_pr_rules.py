@@ -237,7 +237,7 @@ class TestMain:
         nodes = [fork] if orphan else [fork, node]
         current: dict[str, Any] = {}
 
-        def gh(*args: str) -> str:
+        def api(*args: str) -> str:
             if "graphql" in args:
                 self.paths.append("graphql")
                 if "head=sy-1-parent" in args:
@@ -256,7 +256,7 @@ class TestMain:
             current.update(reads.pop(0) if len(reads) > 1 else reads[0])
             return json.dumps({k: v for k, v in current.items() if k != "stack"})
 
-        monkeypatch.setattr(pr_rules, "gh", gh)
+        monkeypatch.setattr(pr_rules, "api", api)
         monkeypatch.setattr(pr_rules, "STACK_POLL_SECONDS", 0)
         monkeypatch.setenv("GITHUB_REPOSITORY", "synnaxlabs/synnax")
         monkeypatch.setattr(sys, "argv", ["pr_rules.py", "12", *argv])

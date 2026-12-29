@@ -103,6 +103,7 @@ const createMessage = (name: string): icd.Message => ({
   key: uuid.create(),
   name,
   payload: { format: "json", fields: [] },
+  replies: [],
 });
 
 /**

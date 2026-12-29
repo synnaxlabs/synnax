@@ -1,0 +1,93 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The frame draws over a photo of any color, so its lines are white in both themes. */
+.lyra-crop {
+    --pluto-crop-grid-line: rgb(255 255 255 / 55%);
+}
+
+.lyra-crop__stage {
+    position: relative;
+    overflow: hidden;
+    height: 56rem;
+    border-radius: var(--pluto-border-radius-medium);
+    background: var(--pluto-gray-l2);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+
+    &:active {
+        cursor: grabbing;
+    }
+
+    &:focus-visible {
+        outline: 1px solid var(--pluto-primary-z);
+        outline-offset: var(--pluto-focus-ring-offset);
+    }
+}
+
+.lyra-crop__image {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+/* The corners match those of an avatar. The shadow fades what the frame leaves out. */
+.lyra-crop__frame {
+    position: absolute;
+    inset: 0;
+    width: var(--pluto-crop-frame-side);
+    height: var(--pluto-crop-frame-side);
+    margin: auto;
+    border-radius: 10%;
+    box-shadow:
+        0 0 0 1px rgb(0 0 0 / 30%),
+        0 0 0 200rem color-mix(in srgb, var(--pluto-gray-l0) 68%, transparent);
+
+    &::before,
+    &::after {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        content: "";
+    }
+
+    &::after {
+        border: 2px solid #fff;
+    }
+
+    /* Thirds help to place a face. They show only while a drag moves the image. The
+       border covers the last line on each axis. */
+    &::before {
+        background:
+            repeating-linear-gradient(
+                to right,
+                transparent 0 calc(100% / 3 - 1px),
+                var(--pluto-crop-grid-line) 0 calc(100% / 3)
+            ),
+            repeating-linear-gradient(
+                to bottom,
+                transparent 0 calc(100% / 3 - 1px),
+                var(--pluto-crop-grid-line) 0 calc(100% / 3)
+            );
+        opacity: 0;
+        transition: opacity 0.15s;
+    }
+
+    .lyra-crop__stage:active > &::before {
+        opacity: 1;
+    }
+}
+
+.lyra-crop__slider {
+    flex: 1;
+}

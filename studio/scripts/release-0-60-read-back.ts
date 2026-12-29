@@ -41,31 +41,23 @@ const GAP = 22;
 const VALUE_GAP = 22;
 
 interface Channels {
-  index: channel.Key;
   supply: channel.Key;
   regulator: channel.Key;
   tank: channel.Key;
-  cmdIndex: channel.Key;
   cmd: channel.Key;
 }
 
 const createChannels = async (client: Synnax): Promise<Channels> => {
-  const [index, cmdIndex] = await client.channels.create([
-    { name: "press_time", isIndex: true, dataType: "timestamp" },
-    { name: "press_reg_cmd_time", isIndex: true, dataType: "timestamp" },
-  ]);
   const [supply, regulator, tank, cmd] = await client.channels.create([
-    { name: "supply_pt", dataType: "float64", index: index.key },
-    { name: "press_reg_pt", dataType: "float64", index: index.key },
-    { name: "tank_pt", dataType: "float64", index: index.key },
-    { name: "press_reg_cmd", dataType: "float64", index: cmdIndex.key },
+    { name: "supply_pt", dataType: "float64" },
+    { name: "press_reg_pt", dataType: "float64" },
+    { name: "tank_pt", dataType: "float64" },
+    { name: "press_reg_cmd", dataType: "float64" },
   ]);
   return {
-    index: index.key,
     supply: supply.key,
     regulator: regulator.key,
     tank: tank.key,
-    cmdIndex: cmdIndex.key,
     cmd: cmd.key,
   };
 };
@@ -342,13 +334,13 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const ch = await createChannels(client);
     const writer = await client.openWriter({
       start: TimeStamp.now(),
-      channels: [ch.index, ch.supply, ch.regulator, ch.tank],
+      channels: [ch.supply, ch.regulator, ch.tank],
     });
     const jitter = (v: number, by: number) => v + (Math.random() - 0.5) * by;
     report = (async () => {
       while (reporting) {
         await writer.write({
-          [ch.index]: [TimeStamp.now()],
+          time: [TimeStamp.now()],
           [ch.supply]: [jitter(READINGS.supply, 0.3)],
           [ch.regulator]: [jitter(READINGS.regulator, 0.04)],
           [ch.tank]: [jitter(READINGS.tank, 0.2)],
@@ -385,9 +377,9 @@ export default async (session: capture.CaptureSession): Promise<void> => {
 
     const command = await client.openWriter({
       start: TimeStamp.now(),
-      channels: [ch.cmdIndex, ch.cmd],
+      channels: [ch.cmd],
     });
-    await command.write({ [ch.cmdIndex]: [TimeStamp.now()], [ch.cmd]: [COMMANDED] });
+    await command.write({ time: [TimeStamp.now()], [ch.cmd]: [COMMANDED] });
     await command.close();
     const field = setpoint.locator("input").first();
     for (let tries = 0; Number(await field.inputValue()) !== COMMANDED; tries++) {

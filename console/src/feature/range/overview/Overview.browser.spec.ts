@@ -68,6 +68,15 @@ describe("range/overview", () => {
       );
     });
 
+    it("should keep the name when the edit leaves only spaces", async () => {
+      const rng = await createTestRange(client);
+      await renderOverview(rng.key);
+      const name = await screen.findByDisplayValue(rng.name);
+      fireEvent.change(name, { target: { value: "   " } });
+      fireEvent.blur(name);
+      expect(name).toHaveProperty("value", rng.name);
+    });
+
     it("should add a picked label to the range", async () => {
       const rng = await createTestRange(client);
       const lbl = await createTestLabel(client, {
@@ -447,13 +456,11 @@ describe("range/overview", () => {
       const { restore } = TAB;
       assert(restore != null);
       const rng = await createTestRange(client);
-      const { project } = await renderOverview(rng.key);
+      await renderOverview(rng.key);
       await screen.findByDisplayValue(rng.name);
       await act(async () => await client.ranges.delete(rng.key));
       await screen.findByText(`${rng.name} was deleted`);
-      await act(
-        async () => await restore({ client, project, resource: rng.resourceID }),
-      );
+      await act(async () => await restore({ client, resource: rng.resourceID }));
       await screen.findByDisplayValue(rng.name);
     });
 
@@ -470,8 +477,7 @@ describe("range/overview", () => {
           true,
         ),
       );
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      await restore({ client, project: proj.key, resource: rng.resourceID });
+      await restore({ client, resource: rng.resourceID });
       // Read back through a second client: the restoring client writes through to its
       // own cache, so a retrieve on it would pass even if the Core never got it.
       const remote = createTestClient();
@@ -505,7 +511,8 @@ describe("range/overview", () => {
 
     it("should show the name as text to a subject who cannot update the range", async () => {
       const rng = await renderAs({});
-      await screen.findByText(rng.name);
+      // The tab shows the name too.
+      expect(await screen.findAllByText(rng.name)).toHaveLength(2);
       expect(screen.queryByDisplayValue(rng.name)).toBeNull();
     });
 

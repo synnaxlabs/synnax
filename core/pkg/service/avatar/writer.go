@@ -42,6 +42,14 @@ func (w Writer) Remove(ctx context.Context, subject resource.ID) error {
 	})
 }
 
+// Reset deletes the avatar of subject, which can hold none. The next login of subject
+// through a provider then copies the provider's picture.
+func (w Writer) Reset(ctx context.Context, subject resource.ID) error {
+	return w.svc.table.NewDelete().
+		Where(MatchSubjects(subject)(w.svc.NewRetrieve())).
+		Exec(ctx, w.tx)
+}
+
 // put stores the variant that build makes as the one avatar of subject. An avatar that
 // it replaces keeps its key.
 func (w Writer) put(

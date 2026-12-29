@@ -179,9 +179,9 @@ func compileUserFunction(
 ) (compiledFunction, error) {
 	if !hasNamedOutputs(fn) {
 		defaultOutput, _ := fn.Outputs.Get(ir.DefaultOutputParam)
-		return compileItem(rootCtx, fn, fn.Inputs, defaultOutput.Type, 0)
+		return compileItem(rootCtx, fn, defaultOutput.Type, 0)
 	}
-	return compileItem(rootCtx, fn, fn.Inputs, types.Type{}, outputMemoryBase)
+	return compileItem(rootCtx, fn, types.Type{}, outputMemoryBase)
 }
 
 // outputMemorySize returns the bytes that the named outputs of fn take in memory,
@@ -215,7 +215,6 @@ func outputMemorySize(fn ir.Function) (uint32, error) {
 func compileItem(
 	rootCtx ccontext.Context[antlr.ParserRuleContext],
 	fn ir.Function,
-	params types.Params,
 	results types.Type,
 	outputMemoryBase uint32,
 ) (compiledFunction, error) {
@@ -224,8 +223,8 @@ func compileItem(
 	if err != nil {
 		return compiledFunction{}, err
 	}
-	wasmParams := make([]wasm.ValueType, 0, len(params))
-	for _, param := range params {
+	wasmParams := make([]wasm.ValueType, 0, len(fn.Inputs))
+	for _, param := range fn.Inputs {
 		wasmParams = append(wasmParams, wasm.ConvertType(param.Type))
 	}
 	var wasmResults []wasm.ValueType

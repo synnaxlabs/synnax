@@ -13,6 +13,7 @@ package icd
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/filter"
 )
 
@@ -254,6 +255,25 @@ type TextPayload = versions.TextPayload
 
 // JSONPayload is a payload of one JSON document.
 type JSONPayload = versions.JSONPayload
+
+// HTTPParameterLocation is the part of an HTTP request that carries a parameter.
+type HTTPParameterLocation = versions.HTTPParameterLocation
+
+const (
+	// HTTPParameterLocationHeader is a header of the request.
+	HTTPParameterLocationHeader HTTPParameterLocation = versions.HTTPParameterLocationHeader
+	// HTTPParameterLocationQuery is a query parameter of the request URL.
+	HTTPParameterLocationQuery HTTPParameterLocation = versions.HTTPParameterLocationQuery
+	// HTTPParameterLocationPath is the text between braces in the request path, which
+	// the request sends as one path segment.
+	HTTPParameterLocationPath HTTPParameterLocation = versions.HTTPParameterLocationPath
+)
+
+// HTTPParameter is a header, query, or path parameter of an HTTP request.
+type HTTPParameter = versions.HTTPParameter
+
+// HTTPRequest is the HTTP request whose body is a message.
+type HTTPRequest = versions.HTTPRequest
 
 // Message is the layout of one message a system sends or receives.
 type Message = versions.Message
@@ -515,4 +535,6 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Projects matches the ICDs in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }

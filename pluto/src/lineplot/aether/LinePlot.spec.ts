@@ -7,7 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient, testClientParams } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  newStoredChannel,
+  testClientParams,
+} from "@synnaxlabs/client/testutil";
 import {
   bounds,
   box,
@@ -840,7 +844,7 @@ describe("LinePlot break hits", () => {
     expect(p.plot.pick({ x: seamX(p), y: y.label })).toBeNull();
     p.setPlot({ openBreaks: [gap] });
     p.render();
-    const props = { hold: false, breaksHidden: false, viewport: box.DECIMAL };
+    const props = { ...p.plot.state, viewport: box.DECIMAL };
     const coordinates = p.xAxis("x1").coordinates({ ...props, openBreaks: [gap] });
     const r = p.region();
     const x = box.left(r) + coordinates.mark(coordinates.gaps[0]) * box.width(r);
@@ -925,6 +929,7 @@ describe("LinePlot trace spans", () => {
     plot: box.construct(0, 0, 1000, 500),
     container: box.construct(0, 0, 1000, 500),
     viewport: box.DECIMAL,
+    resets: 0,
     hold: false,
     breaksHidden: true,
     openBreaks: [],
@@ -965,16 +970,7 @@ describe("LinePlot against a Core", () => {
 
   // Writes a 1 kHz sine over DURATION and returns the range it covers.
   const writeData = async () => {
-    const time = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT32,
-      index: time.key,
-    });
+    const data = await newStoredChannel(synnax, DataType.FLOAT32);
     const start = TimeStamp.seconds(2_000_000);
     const count = Number(DURATION.seconds) * RATE;
     const step = TimeSpan.milliseconds(1).valueOf();
@@ -984,7 +980,7 @@ describe("LinePlot against a Core", () => {
       times[i] = start.valueOf() + BigInt(i) * step;
       values[i] = Math.sin(i / 100);
     }
-    await synnax.write(start, { [time.key]: times, [data.key]: values });
+    await synnax.write(start, { time: times, [data.key]: values });
     return { data, home: new TimeRange(start, start.add(DURATION)) };
   };
 
@@ -1085,16 +1081,7 @@ describe("LinePlot against a Core", () => {
   });
 
   it("should draw samples as a live writer commits them", async () => {
-    const time = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT32,
-      index: time.key,
-    });
+    const data = await newStoredChannel(synnax, DataType.FLOAT32);
     const { plot, render, xBounds, find } = mount({
       channel: data.key,
       window: dynamicWindow(TimeSpan.seconds(10)),
@@ -1113,7 +1100,7 @@ describe("LinePlot against a Core", () => {
       .toBe(false);
     const writer = await synnax.openWriter({
       start: TimeStamp.now(),
-      channels: [time.key, data.key],
+      channels: [data.key],
     });
     const step = TimeSpan.milliseconds(1).valueOf();
     let last = TimeStamp.now();
@@ -1126,7 +1113,7 @@ describe("LinePlot against a Core", () => {
           times[i] = start.valueOf() + BigInt(i) * step;
           values[i] = Math.sin(i / 10);
         }
-        await writer.write({ [time.key]: times, [data.key]: values });
+        await writer.write({ time: times, [data.key]: values });
         last = new TimeStamp(times[99]);
         await sleep.sleep(TimeSpan.milliseconds(100));
       }
@@ -1139,6 +1126,70 @@ describe("LinePlot against a Core", () => {
         .toBeLessThan(tolerance);
       // The live window ends at the exclusive end of the newest sample.
       expect(xBounds().upper).toBe(Number(last.valueOf() + 1n));
+    } finally {
+      await writer.close();
+    }
+  });
+
+  it("should keep the samples of a zoom that the live window leaves", async () => {
+    const data = await newStoredChannel(synnax, DataType.FLOAT32);
+    const { plot, render, xBounds, find, setViewport } = mount({
+      channel: data.key,
+      window: dynamicWindow(TimeSpan.milliseconds(500)),
+    });
+    await expect
+      .poll(
+        () => {
+          render();
+          return plot.state.loading;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(false);
+    const step = TimeSpan.milliseconds(1).valueOf();
+    let next = TimeStamp.now().valueOf();
+    const writer = await synnax.openWriter({
+      start: new TimeStamp(next),
+      channels: [data.key],
+    });
+    // Writes 100 samples at 1 kHz until the live window reaches the time until.
+    const writeTo = async (until: number): Promise<void> => {
+      await expect
+        .poll(
+          async () => {
+            const first = next;
+            const times = BigInt64Array.from(
+              { length: 100 },
+              (_, i) => first + BigInt(i) * step,
+            );
+            next += 100n * step;
+            const values = Float32Array.from(times, (_, i) => Math.sin(i / 10));
+            await writer.write({ time: times, [data.key]: values });
+            render();
+            return xBounds().upper;
+          },
+          { timeout: 20_000, interval: 100 },
+        )
+        .toBeGreaterThan(until);
+    };
+    const span = Number(TimeSpan.milliseconds(500).valueOf());
+    try {
+      await writeTo(Number(next) + 2 * span);
+      render();
+      const zoom = { lower: 0.2, upper: 0.6 };
+      const before = plot.getXBounds(zoom).x1;
+      setViewport(box.construct(0.2, 0, 0.4, 1));
+      render();
+      await writeTo(before.upper + 4 * span);
+      expect(xBounds().lower).toBeGreaterThan(before.upper);
+      const targets = [0.1, 0.4, 0.6, 0.9].map(
+        (f) => before.lower + f * (before.upper - before.lower),
+      );
+      await expect
+        .poll(() => Math.max(...gaps(find, targets)), { timeout: 10_000 })
+        .toBeLessThan(Number(TimeSpan.milliseconds(20).valueOf()));
+      // The box of the zoom still holds the same times.
+      expect(plot.getXBounds(zoom).x1).toEqual(before);
     } finally {
       await writer.close();
     }
@@ -1259,7 +1310,7 @@ describe("LinePlot tracks", () => {
       lanes: 1,
       height: 28,
       count: 0,
-      windows: [],
+      pieces: [],
       delay: undefined,
       held: null,
     }));
@@ -1294,7 +1345,7 @@ describe("LinePlot tracks", () => {
       lanes: height > 0 ? 1 : 0,
       height,
       count: 0,
-      windows: [],
+      pieces: [],
       delay: undefined,
       held: null,
     });

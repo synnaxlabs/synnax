@@ -165,9 +165,9 @@ first piece of a FIPS mode for the whole Core.
 **API keys.** A key is `syk_`, the record key, and 32 random bytes. The Core finds the
 record by its key and compares the hash. The key is shown once, never expires, and acts
 as its subject with no permissions of its own. A subject creates its own keys. A key for
-a rack takes the permission to create racks, which Engineer holds. A key for a user
-takes a permission only Owner holds, because the holder can then act as that user. The
-Console shows whether a key is in use by listing its live sessions.
+a rack takes create and update on the rack, which Engineer holds. A key for a user takes
+create and update on the user, which only Owner holds, because the holder can then act
+as that user. The Console shows whether a key is in use by listing its live sessions.
 
 **OIDC links.** `provider` is the `name` of an entry in `oidc-providers`, a string
 because providers are site configuration. `account` is the `sub` claim, the permanent
@@ -189,8 +189,9 @@ provider. A site with smart cards puts the card check there.
 
 The Core validates the ID token and reads two claims: `sub` becomes `account`, which the
 [specification](https://openid.net/specs/openid-connect-core-1_0.html) says is never
-reassigned, and `name` fills a new user's `name`. Nothing else is stored, and every
-provider token is discarded.
+reassigned, and `name` fills a new user's `name`. After the login, the Core also copies
+the account's picture (RFC 0136 §3.4). It holds the access token in memory for that
+copy, and stores no provider token.
 
 1. The first login creates a user with the built-in Viewer role, so everyone in the
    provider's directory can read the Core's data. A provider setting turns this off.

@@ -244,30 +244,16 @@ var _ = Describe("Stamps that repeat or fall", func() {
 		Expect(out.Runs[0].Values[1].Data).To(Equal(telem.NewSeriesV("a", "ccc").Data))
 	})
 
-	It(
-		"Should report that the primary waits until Next has passed its samples",
-		func() {
-			j := newJoin(1, 0, 0)
-			Expect(j.Waits()).To(BeFalse())
-			Expect(j.Push(0, values(1, 2), stamps(0, 1, 2))).To(Succeed())
-			var out join.Output
-			j.Next(telem.SecondTS, &out)
-			Expect(j.Waits()).To(BeTrue())
-			j.Next(2*telem.SecondTS, &out)
-			Expect(j.Waits()).To(BeFalse())
-		},
-	)
-
-	It("Should report that the primary waits for its newest stamp when its last one "+
-		"falls below it", func() {
+	It("Should pass the newest stamp of the primary when its last one falls below "+
+		"it", func() {
 		j := newJoin(1, 0, 0)
 		Expect(j.Push(0, values(1, 2, 3), stamps(0, 1, 5, 2))).To(Succeed())
 		var out join.Output
 		j.Next(3*telem.SecondTS, &out)
-		Expect(j.Waits()).To(BeTrue())
-		j.Next(5*telem.SecondTS, &out)
 		got, _ := samples(out)
+		Expect(got).To(Equal([]sample{{1, 0, []float64{1}}}))
+		j.Next(5*telem.SecondTS, &out)
+		got, _ = samples(out)
 		Expect(got).To(Equal([]sample{{1, 0, []float64{1}}, {5, 1, []float64{2}}}))
-		Expect(j.Waits()).To(BeFalse())
 	})
 })

@@ -31,7 +31,7 @@ const useRename = Tree.createUseRename({
 
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
-    selection: { ids, parentID },
+    selection: { ids },
   } = props;
   const hasUpdatePermission = Access.useUpdateGranted(ids);
   const canCreateDirectory = Access.useCreateGranted(arc.directory.TYPE_RESOURCE_ID);
@@ -42,8 +42,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       keys={ids.map(({ key }) => key)}
       primaryMenuItems={
         canCreateDirectory &&
-        hasUpdatePermission &&
-        parentID != null && (
+        hasUpdatePermission && (
           <Menu.Item itemKey="newDirectory" onClick={() => createDirectory(props)}>
             <Icon.Group />
             New directory

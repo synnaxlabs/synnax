@@ -21,8 +21,8 @@ const RED = color.construct("#ff0000");
 
 // The bands cover 0 to 125.
 const BANDS: color.Band[] = [
-  { key: "high", threshold: 100, color: RED, flashing: false },
-  { key: "low", threshold: 50, color: YELLOW, flashing: false },
+  { key: "high", threshold: 100, color: RED, flashing: false, normal: false },
+  { key: "low", threshold: 50, color: YELLOW, flashing: false, normal: false },
 ];
 
 const renderStrip = async (scale: color.Scale) => {
@@ -62,6 +62,15 @@ describe("BandStrip", () => {
     ]);
     expect(zones[0].image).toContain("255, 255, 0");
     expect(zones[1].image).toContain("255, 0, 0");
+  });
+
+  it("should start a band under a normal one at the low end", async () => {
+    const bands = BANDS.map((band) => ({ ...band, normal: band.key === "high" }));
+    const { zones } = await renderStrip({ bands, smooth: false });
+    expect(zones).toMatchObject([
+      { left: 0, width: 100 },
+      { left: 100, width: 100 },
+    ]);
   });
 
   it("should blend each zone into the next on a smooth scale", async () => {

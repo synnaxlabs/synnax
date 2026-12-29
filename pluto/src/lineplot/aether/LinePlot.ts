@@ -45,7 +45,16 @@ const numericBoundsZ = z.object({ lower: z.number(), upper: z.number() });
 
 export const linePlotStateZ = z.object({
   container: box.box,
+  /**
+   * The view, in decimal space across the home view at the last reset. The space moves
+   * with a view that follows live data, and stays with one that does not.
+   */
   viewport: box.box,
+  /**
+   * Counts the resets of the viewport. After each one, the viewport is a box across the
+   * current home view.
+   */
+  resets: z.number().default(0),
   hold: z.boolean().default(false),
   /** Set when x1 shows its gaps at their true width, with no breaks. */
   breaksHidden: z.boolean().default(false),
@@ -93,6 +102,11 @@ export const linePlotMethodsZ = {
     input: z.tuple([breaksRequestZ]),
     output: breaksChangeZ.nullable(),
   }),
+  /**
+   * Returns the box across the current home view that holds the times on x1 of a
+   * viewport of the plot. A plot that mounts with that box shows the same view.
+   */
+  getHomeViewport: z.function({ input: z.tuple([box.box]), output: box.box }),
   /** Returns the decimal positions across the home view of the seams of x1. */
   getSeams: z.function({ input: z.tuple([]), output: z.array(z.number()) }),
   /**
@@ -104,7 +118,7 @@ export const linePlotMethodsZ = {
 
 interface InternalState {
   handleError: status.ErrorHandler;
-  renderCtx: render.Context;
+  renderCtx: render.GLContext;
   pointer: render.PointerContext;
   stopListeningRestore?: destructor.Destructor;
   stopListeningPointer?: destructor.Destructor;
@@ -194,7 +208,7 @@ export class LinePlot
 
   override afterUpdate(ctx: aether.Context): void {
     this.internal.handleError = status.useErrorHandler(ctx);
-    this.internal.renderCtx = render.Context.use(ctx);
+    this.internal.renderCtx = render.GLContext.use(ctx);
     render.control(ctx, (reason, priority) => {
       if (!this.state.visible) return;
       this.requestRender(reason, priority);
@@ -280,6 +294,12 @@ export class LinePlot
     const x1 = this.axes.find(isX1);
     if (x1 == null) return null;
     return x1.breaks(this.state, req);
+  }
+
+  getHomeViewport(viewport: box.Box): box.Box {
+    const x1 = this.axes.find(isX1);
+    if (x1 == null) return viewport;
+    return x1.homeViewport({ ...this.state, viewport });
   }
 
   getXBounds(positions: bounds.Bounds): AxesBounds {

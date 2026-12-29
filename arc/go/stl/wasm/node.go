@@ -106,8 +106,6 @@ func (n *nodeImpl) call(ctx context.Context) ([]result, error) {
 	return n.outputValues, nil
 }
 
-func (n *nodeImpl) Init(node.Context) {}
-
 // dataFresh reports whether any input other than $sel has unconsumed data.
 func (n *nodeImpl) dataFresh() bool {
 	for i := range n.ir.Inputs {
@@ -166,6 +164,7 @@ func (n *nodeImpl) Next(ctx node.Context) {
 	if n.nodeKeySetter != nil {
 		n.nodeKeySetter.SetNodeKey(n.ir.Key)
 	}
+	n.channels.SetReserveStamps(ctx.ReserveStamps)
 	batched := n.batch != nil && maxLength > 1 && n.runBatch(ctx, maxLength, stamps)
 	trapped := !batched && n.runSamples(ctx, maxLength, stamps, stringResults)
 	n.emitOutputs(ctx, stringResults)

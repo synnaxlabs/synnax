@@ -1,0 +1,63 @@
+{
+  "auto_start": false,
+  "device": "0cb20d19-5143-4398-ae17-5a69c38940d6",
+  "name": "mqtt sends an index",
+  "targets": [
+    {
+      "channel": {
+        "channel": 1048583,
+        "data_type": "timestamp",
+        "enum_values": [],
+        "json_type": "number",
+        "name": "feed_time",
+        "pointer": "/t",
+        "time_format": "unix_ms"
+      },
+      "disabled": false,
+      "fields": [],
+      "key": "f3caaae3-6c6b-4c69-bf60-8502d6369de7",
+      "qos": "at_least_once",
+      "retained": false,
+      "topic": "uses/ms",
+      "type": "plain"
+    },
+    {
+      "channel": {
+        "channel": 1048583,
+        "data_type": "timestamp",
+        "enum_values": [],
+        "json_type": "string",
+        "name": "feed_time",
+        "pointer": "/t",
+        "time_format": "iso8601"
+      },
+      "disabled": false,
+      "fields": [],
+      "key": "923cb95c-b02b-4348-b9dd-7b3506b267cb",
+      "qos": "at_least_once",
+      "retained": false,
+      "topic": "uses/iso",
+      "type": "plain"
+    },
+    {
+      "channel": {
+        "channel": 1048586,
+        "data_type": "timestamp",
+        "enum_values": [],
+        "json_type": "number",
+        "name": "lone_time",
+        "pointer": "/t",
+        "time_format": "unix_ns"
+      },
+      "disabled": false,
+      "fields": [],
+      "key": "5cd56277-4d4c-49bb-911e-da6f49848347",
+      "qos": "at_least_once",
+      "retained": false,
+      "topic": "uses/lone",
+      "type": "plain"
+    }
+  ],
+  "type": "mqtt_write",
+  "version": 2
+}

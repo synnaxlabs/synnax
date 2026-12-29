@@ -47,7 +47,7 @@ var _ = Describe("On source mark checks", func() {
 		inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 		Expect(diagnostics).To(HaveNoDiagnostics())
 		channelState = newState([]channels.Digest{
-			{Key: 10, DataType: telem.Float32T, Index: 99},
+			{Key: 10, DataType: telem.Float32T},
 		})
 		progState = MustSucceed(rnode.New(inter))
 		factory := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
@@ -64,7 +64,7 @@ var _ = Describe("On source mark checks", func() {
 			State: progState.Node("s0"),
 		}))
 	})
-	// write co-writes samples of channel 10 and their stamps on index 99.
+	// write gives the state samples of channel 10 and their stamps on clock 99.
 	write := func(a telem.Alignment, values []float32, stamps ...telem.TimeStamp) {
 		d := telem.NewSeriesV(values...)
 		d.Alignment = a
@@ -73,7 +73,7 @@ var _ = Describe("On source mark checks", func() {
 		fr := telem.Frame[uint32]{}
 		fr = fr.Append(99, t)
 		fr = fr.Append(10, d)
-		channelState.Ingest(clocked([]channels.Digest{{Key: 10, Index: 99}}, fr))
+		channelState.Ingest(clocked(map[uint32]uint32{10: 99}, fr))
 	}
 	fires := func(ctx SpecContext) bool {
 		f := false

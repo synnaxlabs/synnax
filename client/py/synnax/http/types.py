@@ -22,7 +22,10 @@ from synnax.telem import CrudeRate, Rate
 
 
 class ReadTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[ReadConfig], task.Protocol
+    task.StarterStopperMixin,
+    task.TareMixin,
+    task.JSONConfigMixin[ReadConfig],
+    task.Protocol,
 ):
     """A read task for polling HTTP endpoints and writing data to Synnax.
 
@@ -35,7 +38,7 @@ class ReadTask(
     :param endpoints: The endpoints to poll.
     :param nan_fill_enabled: Whether to write NaN for a float field that is
         missing or fails to convert, instead of skipping every field that shares its
-        endpoint and index channel.
+        endpoint and time.
     """
 
     TYPE = "http_read"

@@ -59,6 +59,8 @@ var (
 	clock       *timetestutil.Clock
 	provider    *testutil.Provider
 	apiSvc      *apioidc.Service
+	// pictures receives the link of each login whose picture the Core copies.
+	pictures = make(chan oidc.Link, 1024)
 	// These handlers run their routes as the API layer binds them.
 	linkOIDC          freighter.UnaryHandler[apioidc.LinkRequest, apioidc.LinkResponse]
 	retrieveOIDCLinks freighter.UnaryHandler[
@@ -77,7 +79,10 @@ var (
 	deleteInvites freighter.UnaryHandler[apioidc.DeleteInvitesRequest, struct{}]
 	createKey     func(context.Context, resource.ID) string
 	root          user.User
-	creds         = auth.Credentials{Username: "api-oidc-suite-root", Password: "p"}
+	creds         = auth.Credentials{
+		Username: "api-oidc-suite-root",
+		Password: "synnax-password",
+	}
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -106,6 +111,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 				UserCreationDisabled: true,
 			},
 		},
+		CopyPicture: func(l oidc.Link, _ oidc.Account) { pictures <- l },
 	}))
 	StartRun(oidcSvc.Run)
 	authSvc = services.OpenAuth(ctx, oidcSvc)
@@ -169,7 +175,7 @@ func authed(ctx context.Context, token string) freighter.Context {
 
 func createUser(ctx context.Context, username string) user.User {
 	GinkgoHelper()
-	return services.CreateUser(ctx, username, "p")
+	return services.CreateUser(ctx, username, "synnax-password")
 }
 
 func passwordProof(username, pwd string) auth.Proof {

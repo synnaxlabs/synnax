@@ -7,27 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type color,
-  NotFoundError,
-  type project,
-  query,
-  schematic,
-} from "@synnaxlabs/client";
-import { array, deep, map, verbs, xy } from "@synnaxlabs/x";
+import { NotFoundError, type project, schematic } from "@synnaxlabs/client";
+import { array, deep, map, verbs } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
-import { isAssembly, isHost, kindOf } from "@/schematic/assembly/actions";
-import type { CoilHosts } from "@/schematic/assembly/coilHosts";
-import { reflow } from "@/schematic/assembly/reflow";
-import { Edge } from "@/schematic/edge";
+import { Assembly } from "@/schematic/assembly";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
 import { Layers } from "@/schematic/layers";
 import { Node } from "@/schematic/node";
-import { Order } from "@/schematic/order";
+import { preprocess } from "@/schematic/preprocess";
 import { Scope } from "@/schematic/scope";
-import { tee } from "@/schematic/tee";
 import { Synnax } from "@/synnax";
 
 const RESOURCE_NAME = "schematic";
@@ -36,10 +26,13 @@ const PLURAL_RESOURCE_NAME = "schematics";
 export type RetrieveQuery = schematic.RetrieveSingleParams;
 
 // Prefers the cached copy: it may hold locally replayed edits ahead of the server.
-export const { use, useEnsure, useTombstone, createSelector } = Flux.createRetrieve<
-  RetrieveQuery,
-  schematic.Schematic
->({
+export const {
+  use,
+  useEnsure,
+  useTombstone,
+  useRead: useReadBase,
+  createSelector,
+} = Flux.createRetrieve<RetrieveQuery, schematic.Schematic>({
   name: RESOURCE_NAME,
   retrieve: async ({ client, query }) => await client.schematics.retrieve(query.key),
   onChange: ({ client, query }, handler) =>
@@ -92,44 +85,38 @@ export const useParentOf = Scope.bindHook(
   createSelector(({ nodes }) => Group.buildParentOf(nodes), map.equal),
 );
 
-const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
-  a.size === b.size && [...a].every((k) => b.has(k));
+export const useCoilHosts = createSelector<Node.Coil.Hosts>(({ nodes }) => {
+  const assemblies = new Set<string>();
+  const tanks = new Map<string, string>();
+  const coils = new Map<string, string>();
+  for (const node of nodes) {
+    if (Node.GroupBox.isAssembly(node.config)) assemblies.add(node.key);
+    if (node.parent == null) continue;
+    if (Assembly.isHost(node)) tanks.set(node.parent, node.key);
+    else if (Assembly.kindOf(node) === "coil") coils.set(node.key, node.parent);
+  }
 
-export const useCoilHosts = createSelector<CoilHosts>(
-  ({ nodes }) => {
-    const assemblies = new Set<string>();
-    const tanks = new Map<string, string>();
-    const coils = new Map<string, string>();
-    for (const node of nodes) {
-      if (isAssembly(node.config)) assemblies.add(node.key);
-      if (node.parent == null) continue;
-      if (isHost(node)) tanks.set(node.parent, node.key);
-      else if (kindOf(node) === "coil") coils.set(node.key, node.parent);
-    }
-
-    const hosts = new Set<string>();
-    const fitted = new Set<string>();
-    for (const [key, parent] of coils) {
-      const tank = tanks.get(parent);
-      if (tank == null || !assemblies.has(parent)) continue;
-      hosts.add(tank);
-      fitted.add(key);
-    }
-    return { hosts, fitted };
-  },
-  (a, b) => setsEqual(a.hosts, b.hosts) && setsEqual(a.fitted, b.fitted),
-);
+  const hosts = new Set<string>();
+  const fitted = new Set<string>();
+  for (const [key, parent] of coils) {
+    const tank = tanks.get(parent);
+    if (tank == null || !assemblies.has(parent)) continue;
+    hosts.add(tank);
+    fitted.add(key);
+  }
+  return { hosts, fitted };
+}, deep.equal);
 
 // Value equality keeps the set's reference stable across edits that lock nothing.
 export const useLocked = Scope.bindHook(
-  createSelector<ReadonlySet<string>>(({ nodes }) => Group.lockedOf(nodes), setsEqual),
+  createSelector<ReadonlySet<string>>(({ nodes }) => Group.lockedOf(nodes), deep.equal),
 );
 
 /** usePinned returns the keys of the pinned items. See {@link Group.pinnedOf}. */
 export const usePinned = Scope.bindHook(
   createSelector<ReadonlySet<string>>(
     ({ nodes, edges }) => Group.pinnedOf(nodes, edges),
-    setsEqual,
+    deep.equal,
   ),
 );
 
@@ -172,12 +159,12 @@ const useField = Scope.bindHook(
   }),
 );
 
-export interface ConfigsParams extends KeyParams {
+export interface KeysParams extends KeyParams {
   keys: string[];
 }
 
 export const useConfigs = Scope.bindHook(
-  createSelector<Map<string, ElementConfig>, ConfigsParams>((s, { keys }, client) => {
+  createSelector<Map<string, ElementConfig>, KeysParams>((s, { keys }, client) => {
     const configs = client.schematics.configsOf(s);
     const result = new Map<string, ElementConfig>();
     for (const elKey of keys) {
@@ -188,15 +175,11 @@ export const useConfigs = Scope.bindHook(
   }, map.equal),
 );
 
-export interface NodesParams extends KeyParams {
-  keys: string[];
-}
-
-export const useNodes = Scope.bindHook(
-  createSelector<schematic.Node[], NodesParams>(({ nodes }, { keys }) => {
-    if (keys.length === 0) return [];
-    const keySet = new Set(keys);
-    return nodes.filter((n) => keySet.has(n.key));
+/** useExistingKeys returns the keys that the schematic still holds, in their order. */
+export const useExistingKeys = Scope.bindHook(
+  createSelector<string[], KeysParams>((s, { keys }, client) => {
+    const configs = client.schematics.configsOf(s);
+    return keys.filter((elKey) => elKey in configs);
   }, array.equal),
 );
 
@@ -230,114 +213,10 @@ export const { useUpdate: useCreate } = Flux.createUpdate<
   verbs: verbs.CREATE,
   update: async ({ client, data, onOptimisticComplete }) =>
     await client.schematics.create(data, {
+      renameIfTaken: true,
       onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
     }),
 });
-
-// A drag ends with a frame that moves nothing. Kept, it records an undo step of its
-// own, so one undo takes back nothing.
-const dropStillMoves = (
-  current: schematic.Schematic,
-  actions: schematic.Action[],
-): schematic.Action[] => {
-  const at = new Map(current.nodes.map((n) => [n.key, n.position]));
-  return actions.filter((a) => {
-    if (a.type !== "set_node_position") return true;
-    const prev = at.get(a.setNodePosition.key);
-    return prev == null || !xy.equals(prev, a.setNodePosition.position);
-  });
-};
-
-const augmentWithEdgePaths = (
-  current: schematic.Schematic,
-  actions: schematic.Action[],
-): schematic.Action[] => {
-  const changes: Edge.Segmented.connector.NodePositionChange[] = [];
-  for (const action of actions)
-    if (action.type === "set_node_position")
-      changes.push({
-        key: action.setNodePosition.key,
-        newPos: action.setNodePosition.position,
-      });
-  if (changes.length === 0) return actions;
-  const next = new Map<string, Partial<schematic.EdgeConfig>>();
-  const patch = (key: string, p: Partial<schematic.EdgeConfig>): void => {
-    next.set(key, { ...next.get(key), ...p });
-  };
-  for (const u of Edge.Segmented.connector.updateSegmentsForPositionChanges({
-    nodes: current.nodes,
-    edges: current.edges,
-    changes,
-  }))
-    patch(u.key, { segments: u.segments });
-  const at = new Map(current.nodes.map((n) => [n.key, n.position]));
-  const deltas = new Map<string, xy.XY>();
-  for (const { key, newPos } of changes) {
-    const prev = at.get(key);
-    if (prev != null) deltas.set(key, xy.sub(newPos, prev));
-  }
-  for (const u of Edge.Pen.carry(current.edges, deltas))
-    patch(u.key, { bends: u.bends });
-  const edgeByKey = new Map(current.edges.map((e) => [e.key, e]));
-  const extra = [...next].flatMap(([key, p]) => {
-    const existing = edgeByKey.get(key)?.config;
-    if (existing == null) return [];
-    return schematic.setChanged({ key, base: existing, next: { ...existing, ...p } });
-  });
-  return [...actions, ...extra];
-};
-
-/**
- * inheritedColor returns the color of a pipe drawn out of a symbol with config, or
- * undefined when the symbol names no stroke.
- */
-export const inheritedColor = (config?: ElementConfig): color.Ref | undefined =>
-  config != null && "strokeColor" in config ? config.strokeColor : undefined;
-
-// An edge added in this batch whose config names no stroke takes its source symbol's
-// stroke, so a pipe drawn out of a colored symbol matches it. A pipe that the document
-// already holds is not new, so it keeps its own stroke when a flip or a split adds it
-// again.
-const inheritEdgeColor = (
-  current: schematic.Schematic,
-  actions: schematic.Action[],
-): schematic.Action[] => {
-  if (!actions.some((a) => a.type === "add_edge")) return actions;
-  const nodeByKey = new Map(current.nodes.map((n) => [n.key, n]));
-  const held = new Set(current.edges.map((e) => e.key));
-  return actions.map((a) => {
-    if (a.type !== "add_edge") return a;
-    const { edge } = a.addEdge;
-    if (edge.config.strokeColor != null || held.has(edge.key)) return a;
-    const strokeColor = inheritedColor(nodeByKey.get(edge.source.node)?.config);
-    if (strokeColor == null) return a;
-    return schematic.addEdge({
-      edge: { ...edge, config: { ...edge.config, strokeColor } },
-    });
-  });
-};
-
-/**
- * preprocess rewrites a batch of actions on the schematic before it applies. Group
- * moves and assembly resizes precede edge paths so every moved part gets an update.
- * Heal follows them so it sees every pipe the batch removes. Still moves drop after
- * the fan-out, so a member that the batch holds in place stays there. Box refits run
- * after heal, so they see each junction that heal removes, and a still frame refits
- * nothing. A nozzle leaves with its pipe last, once heal has settled which pipes stay.
- */
-const preprocess = (
-  current: schematic.Schematic,
-  actions: schematic.Action[],
-): schematic.Action[] => {
-  const stacked = Order.stackNew(current, actions);
-  const moved = Group.fanOutMoves(current, stacked);
-  const fitted = reflow(current, moved);
-  const paths = augmentWithEdgePaths(current, dropStillMoves(current, fitted));
-  const healed = tee.heal(current, inheritEdgeColor(current, paths));
-  const refits = Group.refitBoxes(current, healed).slice(healed.length);
-  const boxes = augmentWithEdgePaths(current, refits);
-  return Node.Tank.release(current, [...healed, ...boxes]);
-};
 
 export const {
   useDispatch,
@@ -350,6 +229,48 @@ export const {
 });
 
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);
+
+/**
+ * useRead returns a function that reads the cached schematic when it is called, or
+ * undefined while the schematic is not loaded. Its caller does not render again when
+ * the schematic changes.
+ */
+export const useRead = Scope.bindHook(useReadBase);
+
+/**
+ * useReadConfig returns a function that reads the config of a node or a line in the
+ * cached schematic when it is called. Its caller does not render again when the
+ * schematic changes.
+ */
+export const useReadConfig = (): ((elKey: string) => ElementConfig | undefined) => {
+  const client = Synnax.use();
+  const read = useRead();
+  return (elKey) => {
+    const s = read();
+    return s == null ? undefined : client?.schematics.configsOf(s)[elKey];
+  };
+};
+
+/**
+ * Edit builds the actions of an edit from the schematic as it is now, and dispatches
+ * them as one undoable step. It returns whether the edit changed the schematic: not
+ * while the schematic is not loaded, or when there are no actions.
+ */
+export type Edit = (build: (s: schematic.Schematic) => schematic.Action[]) => boolean;
+
+/** useEdit returns the {@link Edit} of the schematic in scope. */
+export const useEdit = (): Edit => {
+  const read = useRead();
+  const dispatch = useSingleDispatch();
+  return (build) => {
+    const s = read();
+    const actions = s == null ? [] : build(s);
+    if (actions.length === 0) return false;
+    dispatch(actions);
+    return true;
+  };
+};
+
 export const useUndo = Scope.bindHook(useUndoBase);
 export const useRedo = Scope.bindHook(useRedoBase);
 
@@ -394,17 +315,19 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
 /**
  * useGroup returns a callback that groups the given selection, dispatched as a
  * single undoable step. Returns the keys to select, the new group first, or null
- * when the selection cannot be grouped.
+ * when the selection cannot be grouped, as when a lock holds all of it.
  */
 export const useGroup = (): ((selected: readonly string[]) => string[] | null) => {
-  const key = Scope.use();
-  const client = Synnax.use();
+  const read = useRead();
   const dispatch = useSingleDispatch();
   return (selected) => {
-    if (client == null) return null;
-    const s = client.schematics.watch({ key }).getCached();
-    if (!query.isLive(s)) return null;
-    const result = Group.createActions({ selected, nodes: s.nodes });
+    const s = read();
+    if (s == null) return null;
+    const { nodes, edges } = s;
+    const parentOf = Group.buildParentOf(nodes);
+    const pinned = Group.pinnedOf(nodes, edges);
+    if (Group.isLocked({ keys: selected, parentOf, lines: edges, pinned })) return null;
+    const result = Group.createActions({ selected, nodes });
     if (result == null) return null;
     dispatch(result.actions);
     return result.selection;
@@ -413,18 +336,18 @@ export const useGroup = (): ((selected: readonly string[]) => string[] | null) =
 
 /**
  * useUngroup returns a callback that dissolves the groups the given selection
- * resolves to, dispatched as a single undoable step. Returns the freed member
- * keys, or null when the selection touches no group.
+ * resolves to, dispatched as a single undoable step, but for those a lock holds.
+ * Returns the freed member keys, or null when the selection touches no group.
  */
 export const useUngroup = (): ((selected: readonly string[]) => string[] | null) => {
-  const key = Scope.use();
-  const client = Synnax.use();
+  const read = useRead();
   const dispatch = useSingleDispatch();
   return (selected) => {
-    if (client == null) return null;
-    const s = client.schematics.watch({ key }).getCached();
-    if (!query.isLive(s)) return null;
-    const result = Group.ungroupActions(selected, s.nodes);
+    const s = read();
+    if (s == null) return null;
+    const pinned = Group.pinnedOf(s.nodes, s.edges);
+    const free = selected.filter((k) => !pinned.has(k));
+    const result = Group.ungroupActions(free, s.nodes);
     if (result == null) return null;
     dispatch(result.actions);
     return result.freed;
@@ -439,16 +362,6 @@ export const useUngroup = (): ((selected: readonly string[]) => string[] | null)
 export const useMoveLayers = (): ((
   params: Omit<Layers.MoveParams, "nodes">,
 ) => boolean) => {
-  const key = Scope.use();
-  const client = Synnax.use();
-  const dispatch = useSingleDispatch();
-  return (params) => {
-    if (client == null) return false;
-    const s = client.schematics.watch({ key }).getCached();
-    if (!query.isLive(s)) return false;
-    const actions = Layers.move({ ...params, nodes: s.nodes });
-    if (actions.length === 0) return false;
-    dispatch(actions);
-    return true;
-  };
+  const edit = useEdit();
+  return (params) => edit(({ nodes }) => Layers.move({ ...params, nodes }));
 };

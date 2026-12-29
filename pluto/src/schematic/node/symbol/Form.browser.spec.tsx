@@ -313,7 +313,7 @@ describe("Symbol form", () => {
     );
   });
 
-  it("should store the default picked for a valve that draws hollow", async () => {
+  it("should store the default picked for a valve that shows no state", async () => {
     const { findByRole, value } = await render("telemetry", {
       type: "builtin",
       name: "normally_open_solenoid_valve",

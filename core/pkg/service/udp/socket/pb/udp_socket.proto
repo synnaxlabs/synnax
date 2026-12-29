@@ -29,7 +29,7 @@ message StatusDetails {
 
 // Socket is a UDP socket that a rack's Driver opens.
 message Socket {
-  reserved 6, 7;
+  reserved 6, 7, 10;
   // key uniquely identifies the socket.
   string key = 1;
   // rack is the key of the rack whose Driver opens the socket.
@@ -80,6 +80,7 @@ message GroupKeyList {
 
 // Where is a filter that selects UDP sockets.
 message Where {
+  reserved 9;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

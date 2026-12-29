@@ -39,6 +39,6 @@ def create_user_client(
     """Creates a user with the role and a random name, and returns it with a client
     that logs in as it.
     """
-    username, password = str(uuid4()), "seldon"
+    username, password = str(uuid4()), "synnax-password"
     user = create_user(client, username, password, role)
     return user, log_in(username, password)

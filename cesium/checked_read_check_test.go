@@ -109,18 +109,11 @@ var _ = Describe("Checked read check", func() {
 			stamps[i] = 10*telem.SecondTS + telem.TimeStamp(i)*telem.MillisecondTS
 			values[i] = int64(i) * 7
 		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Start:    10 * telem.SecondTS,
-			Types:    types,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+		fr := telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeries(stamps),
 			telem.NewSeries(values),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		})
+		Expect(commitOn(ctx, db, idx, 10*telem.SecondTS, types, fr)).To(Succeed())
 		flipping.Store(true)
 		read := func(tr telem.TimeRange) []int64 {
 			GinkgoHelper()

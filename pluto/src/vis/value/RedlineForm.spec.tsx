@@ -42,16 +42,18 @@ describe("Value.RedlineForm", () => {
     });
   });
 
-  it.each([
-    [undefined, 1],
-    [true, 0],
-  ])("should show the fill below the bands unless a strip does", (strip, count) => {
-    renderForm(
-      <Value.RedlineForm path={path.redline} strip={strip} />,
+  it("should mark a band as normal", () => {
+    const { value } = renderForm(
+      <Value.RedlineForm path={path.redline} />,
       { redline: { bands: [], smooth: false } },
       schema,
       createSynnaxWrapper({ client: null }),
     );
-    expect(screen.queryAllByText("All values")).toHaveLength(count);
+    fireEvent.click(screen.getByRole("button", { name: "Add band" }));
+    const [added] = color.scaleZ.shape.bands.parse(value(path.redline.bands));
+    expect(added.normal).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Normal" }));
+    const [marked] = color.scaleZ.shape.bands.parse(value(path.redline.bands));
+    expect(marked).toEqual({ ...added, normal: true });
   });
 });

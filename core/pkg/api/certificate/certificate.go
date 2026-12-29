@@ -137,6 +137,9 @@ func (in Input) certificate() (Certificate, error) {
 type CreateRequest struct {
 	// Certificates are the certificates to create.
 	Certificates []Input `json:"certificates"`
+	// RenameIfTaken gives a certificate whose name is taken the first free number, such
+	// as "Overview (1)". Without it, a taken name fails the create.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 // CreateResponse holds the created certificates.
@@ -189,7 +192,7 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.NewWriter(tx)
+	w := s.internal.NewWriter(tx).WithRenameIfTaken(req.RenameIfTaken)
 	res := CreateResponse{Certificates: make([]Certificate, len(req.Certificates))}
 	for i, in := range req.Certificates {
 		c, err := in.certificate()

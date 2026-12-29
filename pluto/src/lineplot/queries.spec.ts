@@ -10,14 +10,15 @@
 import {
   color as colorClient,
   DataType,
-  lineplot as lineplotClient,
+  lineplot,
   NotFoundError,
+  query,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { color, uuid } from "@synnaxlabs/x";
+import { color, id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { assert, beforeEach, describe, expect, it } from "vitest";
 
 import { Color } from "@/color";
 import { LinePlot } from "@/lineplot";
@@ -25,6 +26,7 @@ import {
   createAsyncSynnaxWrapper,
   expectMultiple,
   expectMultipleRename,
+  expectRename,
   renderHookSuspended,
 } from "@/testutil";
 
@@ -48,14 +50,14 @@ const createChannel = async () =>
 /** Dispatches title edits, which no hook of the other state should re-render for. */
 const changeTitle = async (
   dispatch: ReturnType<typeof LinePlot.useDispatch>,
-  key: lineplotClient.Key,
+  key: lineplot.Key,
 ): Promise<void> => {
   await act(async () => {
     await dispatch.dispatchAsync({
       key,
       actions: [
-        lineplotClient.setTitleVisible({ visible: true }),
-        lineplotClient.setTitleLevel({ level: "h2" }),
+        lineplot.setTitleVisible({ visible: true }),
+        lineplot.setTitleLevel({ level: "h2" }),
       ],
     });
   });
@@ -67,12 +69,16 @@ describe("lineplot queries", () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
   });
 
+  // A client that did not create the line plots holds none of them in its cache.
+  const createColdWrapper = async () =>
+    await createAsyncSynnaxWrapper({ client: createTestClient() });
+
   describe("use", () => {
     it("should retrieve a line plot by key", async () => {
       const project = await client.projects.create({
-        name: "test_project",
+        name: `test_project ${id.create()}`,
       });
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: project.key,
         name: "retrieve_test",
       });
@@ -90,11 +96,26 @@ describe("lineplot queries", () => {
       expect(result.current?.name).toEqual("retrieve_test");
     });
 
+    it("should fetch a line plot that the cache does not hold", async () => {
+      const project = await client.projects.create({
+        name: `test_project ${id.create()}`,
+      });
+      const plot = await client.linePlots.create({
+        project: project.key,
+        name: "fetch_test",
+      });
+      const { result } = await renderHookSuspended(
+        () => LinePlot.use({ key: plot.key }),
+        { wrapper: await createColdWrapper() },
+      );
+      await waitFor(() => expect(result.current?.name).toEqual("fetch_test"));
+    });
+
     it("should cache retrieved line plots", async () => {
       const project = await client.projects.create({
-        name: "cache_project",
+        name: `cache_project ${id.create()}`,
       });
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: project.key,
         name: "cached_plot",
       });
@@ -116,8 +137,10 @@ describe("lineplot queries", () => {
 
   describe("useMultiple", () => {
     const createPlot = async () => {
-      const project = await client.projects.create({ name: "test_project" });
-      return await client.lineplots.create({
+      const project = await client.projects.create({
+        name: `test_project ${id.create()}`,
+      });
+      return await client.linePlots.create({
         project: project.key,
         name: `plot_${uuid.create()}`,
       });
@@ -128,12 +151,18 @@ describe("lineplot queries", () => {
       await expectMultiple(LinePlot.useMultiple, [a.key, b.key], wrapper);
     });
 
+    it("should fetch line plots that the cache does not hold", async () => {
+      const [a, b] = await Promise.all([createPlot(), createPlot()]);
+      const cold = await createColdWrapper();
+      await expectMultiple(LinePlot.useMultiple, [a.key, b.key], cold);
+    });
+
     it("should update when one of the line plots is renamed", async () => {
       const [a, b] = await Promise.all([createPlot(), createPlot()]);
       await expectMultipleRename(
         LinePlot.useMultiple,
         [a.key, b.key],
-        async (key, name) => await client.lineplots.rename(key, name),
+        async (key, name) => await client.linePlots.rename(key, name),
         wrapper,
       );
     });
@@ -142,7 +171,7 @@ describe("lineplot queries", () => {
   describe("useCreate", () => {
     it("should create a new line plot", async () => {
       const project = await client.projects.create({
-        name: "create_project",
+        name: `create_project ${id.create()}`,
       });
 
       const { result } = renderHook(() => LinePlot.useCreate(), { wrapper });
@@ -160,13 +189,28 @@ describe("lineplot queries", () => {
       expect(result.current.data?.name).toEqual("created_plot");
       expect(result.current.data?.project).toEqual(project.key);
 
-      const retrieved = await client.lineplots.retrieve(key);
+      const retrieved = await client.linePlots.retrieve(key);
       expect(retrieved.name).toEqual("created_plot");
+    });
+
+    it("should number a taken name and cache the stored one", async () => {
+      const { key: project } = await client.projects.create({
+        name: `taken_project ${id.create()}`,
+      });
+      await client.linePlots.create({ name: "taken", project });
+      const { result } = renderHook(() => LinePlot.useCreate(), { wrapper });
+      const key = uuid.create();
+      await act(async () => {
+        await result.current.updateAsync({ key, name: "taken", project });
+      });
+      const cached = client.linePlots.watch(key).getCached();
+      assert(query.isLive(cached));
+      expect(cached.name).toEqual("taken (1)");
     });
 
     it("should store created line plot in flux store", async () => {
       const project = await client.projects.create({
-        name: "store_project",
+        name: `store_project ${id.create()}`,
       });
 
       const { result: createResult } = renderHook(() => LinePlot.useCreate(), {
@@ -194,44 +238,23 @@ describe("lineplot queries", () => {
   describe("useRename", () => {
     it("should rename a line plot", async () => {
       const project = await client.projects.create({
-        name: "rename_project",
+        name: `rename_project ${id.create()}`,
       });
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: project.key,
         name: "original_name",
       });
 
-      const { result } = await renderHookSuspended(
-        () => {
-          const retrieve = LinePlot.use({ key: plot.key });
-          const rename = LinePlot.useRename();
-          return { retrieve, rename };
-        },
-        { wrapper },
-      );
-
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
-      expect(result.current.retrieve?.name).toEqual("original_name");
-
-      await act(async () => {
-        await result.current.rename.updateAsync({
-          key: plot.key,
-          name: "renamed_plot",
-        });
-      });
-
-      await waitFor(() =>
-        expect(result.current.retrieve?.name).toEqual("renamed_plot"),
-      );
-      const retrieved = await client.lineplots.retrieve(plot.key);
+      await expectRename(LinePlot, wrapper, plot.key, "original_name", "renamed_plot");
+      const retrieved = await client.linePlots.retrieve(plot.key);
       expect(retrieved.name).toEqual("renamed_plot");
     });
 
     it("should update cached plot after rename", async () => {
       const project = await client.projects.create({
-        name: "rename_cache_project",
+        name: `rename_cache_project ${id.create()}`,
       });
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: project.key,
         name: "cache_original",
       });
@@ -261,9 +284,9 @@ describe("lineplot queries", () => {
   describe("useDelete", () => {
     it("should delete a single line plot", async () => {
       const project = await client.projects.create({
-        name: "delete_project",
+        name: `delete_project ${id.create()}`,
       });
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: project.key,
         name: "delete_single",
       });
@@ -274,18 +297,18 @@ describe("lineplot queries", () => {
         await result.current.updateAsync(plot.key);
       });
       expect(result.current.variant).toEqual("success");
-      await expect(client.lineplots.retrieve(plot.key)).rejects.toThrow(NotFoundError);
+      await expect(client.linePlots.retrieve(plot.key)).rejects.toThrow(NotFoundError);
     });
 
     it("should delete multiple line plots", async () => {
       const project = await client.projects.create({
-        name: "delete_multi_project",
+        name: `delete_multi_project ${id.create()}`,
       });
-      const plot1 = await client.lineplots.create({
+      const plot1 = await client.linePlots.create({
         project: project.key,
         name: "delete_multi_1",
       });
-      const plot2 = await client.lineplots.create({
+      const plot2 = await client.linePlots.create({
         project: project.key,
         name: "delete_multi_2",
       });
@@ -298,8 +321,8 @@ describe("lineplot queries", () => {
 
       expect(result.current.variant).toEqual("success");
 
-      await expect(client.lineplots.retrieve(plot1.key)).rejects.toThrow(NotFoundError);
-      await expect(client.lineplots.retrieve(plot2.key)).rejects.toThrow(NotFoundError);
+      await expect(client.linePlots.retrieve(plot1.key)).rejects.toThrow(NotFoundError);
+      await expect(client.linePlots.retrieve(plot2.key)).rejects.toThrow(NotFoundError);
     });
   });
 
@@ -308,7 +331,7 @@ describe("lineplot queries", () => {
       const proj = await client.projects.create({
         name: `dispatch_ws_${uuid.create()}`,
       });
-      return await client.lineplots.create({
+      return await client.linePlots.create({
         project: proj.key,
         name: "dispatch_test",
       });
@@ -331,7 +354,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.set({ path: ["name"], value: "after_dispatch" })],
+          actions: [lineplot.set({ path: ["name"], value: "after_dispatch" })],
         });
       });
       await waitFor(() =>
@@ -352,7 +375,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setAxisBounds({
+            lineplot.setAxisBounds({
               key: original.key,
               bounds: { lower: 0, upper: 100 },
               manualBounds: { lower: true, upper: true },
@@ -385,7 +408,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setAxisBounds({
+            lineplot.setAxisBounds({
               key: original.key,
               bounds: { lower: -5, upper: 25 },
               manualBounds: { lower: true, upper: true },
@@ -424,7 +447,7 @@ describe("lineplot queries", () => {
             result.current.dispatch.dispatchAsync({
               key: created.key,
               actions: [
-                lineplotClient.setAxisBounds({
+                lineplot.setAxisBounds({
                   key: original.key,
                   bounds: { lower: 0, upper },
                   manualBounds: { lower: true, upper: true },
@@ -459,7 +482,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setAxisBounds({
+            lineplot.setAxisBounds({
               key: x1Orig.key,
               bounds: { lower: 0, upper: 50 },
               manualBounds: { lower: true, upper: true },
@@ -471,7 +494,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setAxisBounds({
+            lineplot.setAxisBounds({
               key: y1Orig.key,
               bounds: { lower: 0, upper: 70 },
               manualBounds: { lower: true, upper: true },
@@ -505,8 +528,8 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setTitleVisible({ visible: true }),
-            lineplotClient.setTitleLevel({ level: "h4" }),
+            lineplot.setTitleVisible({ visible: true }),
+            lineplot.setTitleLevel({ level: "h4" }),
           ],
         });
       });
@@ -516,7 +539,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setLine({
+            lineplot.setLine({
               line: {
                 key: "line-new",
                 yAxis: "y1",
@@ -547,7 +570,7 @@ describe("lineplot queries", () => {
       const proj = await client.projects.create({
         name: `selector_ws_${uuid.create()}`,
       });
-      return await client.lineplots.create({
+      return await client.linePlots.create({
         project: proj.key,
         name: "selector_test",
       });
@@ -588,8 +611,8 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setTitleVisible({ visible: true }),
-            lineplotClient.setTitleLevel({ level: "h3" }),
+            lineplot.setTitleVisible({ visible: true }),
+            lineplot.setTitleLevel({ level: "h3" }),
           ],
         });
       });
@@ -609,7 +632,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.setLegendHidden({ hidden: !original.hidden })],
+          actions: [lineplot.setLegendHidden({ hidden: !original.hidden })],
         });
       });
       await waitFor(() =>
@@ -628,7 +651,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.addRange({ range: ref })],
+          actions: [lineplot.addRange({ range: ref })],
         });
       });
       await waitFor(() =>
@@ -654,7 +677,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: refs.map((range) => lineplotClient.addRange({ range })),
+          actions: refs.map((range) => lineplot.addRange({ range })),
         });
       });
       const series = (await retrieveSeries()).map((c) => c.light);
@@ -674,7 +697,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.setChannels({ axisKey: "y1", channels: keys })],
+          actions: [lineplot.setChannels({ axisKey: "y1", channels: keys })],
         });
       });
       await waitFor(() => expect(result.current.channels).toEqual(keys));
@@ -691,9 +714,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [
-            lineplotClient.setXChannel({ channel: key, kind: { type: "value" } }),
-          ],
+          actions: [lineplot.setXChannel({ channel: key, kind: { type: "value" } })],
         });
       });
       await waitFor(() => expect(result.current.channel).toEqual(key));
@@ -712,7 +733,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.setRanges({ ranges: [ref] })],
+          actions: [lineplot.setRanges({ ranges: [ref] })],
         });
       });
       await waitFor(() =>
@@ -731,7 +752,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.setChannels({ axisKey: "y2", channels: [key] })],
+          actions: [lineplot.setChannels({ axisKey: "y2", channels: [key] })],
         });
       });
       await waitFor(() => expect(result.current.axisKeys).toEqual(["x1", "y1", "y2"]));
@@ -750,7 +771,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setAxisLabel({
+            lineplot.setAxisLabel({
               key: result.current.axis.key,
               label: "Pressure",
             }),
@@ -776,7 +797,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setLine({
+            lineplot.setLine({
               line: {
                 key: "ln-1",
                 yAxis: "y1",
@@ -824,8 +845,8 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setLine({ line: { ...line, key: "auto" } }),
-            lineplotClient.setLine({ line: { ...line, key: "own", label: "Feed" } }),
+            lineplot.setLine({ line: { ...line, key: "auto" } }),
+            lineplot.setLine({ line: { ...line, key: "own", label: "Feed" } }),
           ],
         });
       });
@@ -854,7 +875,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setRule({
+            lineplot.setRule({
               rule: {
                 key: "rl-1",
                 label: "max",
@@ -881,7 +902,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.removeRule({ key: "rl-1" })],
+          actions: [lineplot.removeRule({ key: "rl-1" })],
         });
       });
       await waitFor(() => expect(result.current.rules).toEqual([]));
@@ -898,7 +919,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setRule({
+            lineplot.setRule({
               rule: {
                 key: "rl-1",
                 label: "max",
@@ -924,7 +945,7 @@ describe("lineplot queries", () => {
       expect(rule.current.color).toEqual(first.light);
     });
 
-    const setLine = (line: lineplotClient.Line) => lineplotClient.setLine({ line });
+    const setLine = (line: lineplot.Line) => lineplot.setLine({ line });
     const LINE_BASE = {
       yAxis: "y1",
       yChannel: 1,
@@ -1011,7 +1032,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.addChannel({ axisKey: "y1", channel })],
+          actions: [lineplot.addChannel({ axisKey: "y1", channel })],
         });
       });
       await waitFor(() =>
@@ -1034,7 +1055,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setLine({
+            lineplot.setLine({
               line: {
                 key: "ln-count",
                 yAxis: "y1",
@@ -1064,7 +1085,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.addChannel({ axisKey: "y2", channel: y })],
+          actions: [lineplot.addChannel({ axisKey: "y2", channel: y })],
         });
       });
       await waitFor(() => {
@@ -1085,7 +1106,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.setAxisLabel({ key: "x1", label: "Time" })],
+          actions: [lineplot.setAxisLabel({ key: "x1", label: "Time" })],
         });
       });
       await waitFor(() => expect(result.current.xAxis.label).toEqual("Time"));
@@ -1093,15 +1114,9 @@ describe("lineplot queries", () => {
 
     it("useXAxis returns the value kind of a non-timestamp channel", async () => {
       const suffix = uuid.create().replace(/-/g, "");
-      const index = await client.channels.create({
-        name: `lp_idx_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const data = await client.channels.create({
         name: `lp_data_${suffix}`,
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       const created = await createPlot();
       const { result } = await loadAndUse(created.key, () => ({
@@ -1112,7 +1127,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.setXChannel(lineplotClient.xChannelPayload(data))],
+          actions: [lineplot.setXChannel(lineplot.xChannelPayload(data))],
         });
       });
       await waitFor(() => expect(result.current.xAxis.kind).toEqual({ type: "value" }));
@@ -1121,7 +1136,7 @@ describe("lineplot queries", () => {
     it("useYAxis returns axis, channels, and lineKeys", async () => {
       const key = await createChannel();
       const created = await createPlot();
-      const lineKey = lineplotClient.lineKey(created.key, {
+      const lineKey = lineplot.lineKey(created.key, {
         yAxis: "y1",
         yChannel: key,
       });
@@ -1136,8 +1151,8 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.addChannel({ axisKey: "y1", channel: key }),
-            lineplotClient.setLine({
+            lineplot.addChannel({ axisKey: "y1", channel: key }),
+            lineplot.setLine({
               line: {
                 key: lineKey,
                 yAxis: "y1",
@@ -1169,7 +1184,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setRule({
+            lineplot.setRule({
               rule: {
                 key: "rule-y1",
                 label: "max",
@@ -1194,7 +1209,7 @@ describe("lineplot queries", () => {
       const proj = await client.projects.create({
         name: `stability_ws_${uuid.create()}`,
       });
-      return await client.lineplots.create({
+      return await client.linePlots.create({
         project: proj.key,
         name: "stability_test",
       });
@@ -1228,7 +1243,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.addChannel({ axisKey: "y1", channel: key })],
+          actions: [lineplot.addChannel({ axisKey: "y1", channel: key })],
         });
       });
       expect(result.current.title).toBe(firstTitle);
@@ -1248,7 +1263,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.addChannel({ axisKey: "y1", channel: key })],
+          actions: [lineplot.addChannel({ axisKey: "y1", channel: key })],
         });
       });
       expect(result.current.yKeys).toBe(firstKeys);
@@ -1265,7 +1280,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setLine({
+            lineplot.setLine({
               line: {
                 key: "ln-stable",
                 yAxis: "y1",
@@ -1286,7 +1301,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setLineColor({
+            lineplot.setLineColor({
               key: "ln-stable",
               color: { type: "fixed", value: color.construct("#ff0000") },
             }),
@@ -1307,7 +1322,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setRule({
+            lineplot.setRule({
               rule: {
                 key: "rule-stable",
                 label: "max",
@@ -1328,9 +1343,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [
-            lineplotClient.setRulePosition({ key: "rule-stable", position: 9.9 }),
-          ],
+          actions: [lineplot.setRulePosition({ key: "rule-stable", position: 9.9 })],
         });
       });
       expect(result.current.keys).toBe(firstKeys);
@@ -1362,7 +1375,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.addChannel({ axisKey: "y1", channel: key })],
+          actions: [lineplot.addChannel({ axisKey: "y1", channel: key })],
         });
       });
       expect(result.current.legend).toBe(firstLegend);
@@ -1406,7 +1419,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.setAxisLabel({ key: "x1", label: "Time" })],
+          actions: [lineplot.setAxisLabel({ key: "x1", label: "Time" })],
         });
       });
       expect(result.current.axis).toBe(firstAxis);
@@ -1426,7 +1439,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.addChannel({ axisKey: "y1", channel: key })],
+          actions: [lineplot.addChannel({ axisKey: "y1", channel: key })],
         });
       });
       expect(result.current.xKeys).toBe(firstKeys);
@@ -1446,7 +1459,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.addChannel({ axisKey: "y1", channel: key })],
+          actions: [lineplot.addChannel({ axisKey: "y1", channel: key })],
         });
       });
       expect(result.current.xAxis).toBe(firstXAxis);
@@ -1476,7 +1489,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setLine({
+            lineplot.setLine({
               line: {
                 key: "ln-count-stable",
                 yAxis: "y1",
@@ -1496,7 +1509,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setLineColor({
+            lineplot.setLineColor({
               key: "ln-count-stable",
               color: { type: "fixed", value: color.construct("#ff0000") },
             }),
@@ -1517,7 +1530,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setLine({
+            lineplot.setLine({
               line: {
                 key: "ln-lines-stable",
                 yAxis: "y1",
@@ -1549,7 +1562,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setRule({
+            lineplot.setRule({
               rule: {
                 key: "rl-rules-stable",
                 label: "max",
@@ -1574,27 +1587,20 @@ describe("lineplot queries", () => {
 
     it("useLine keeps a stable reference when a different line changes", async () => {
       const suffix = uuid.create().replace(/-/g, "");
-      const index = await client.channels.create({
-        name: `lnstab_idx_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const chA = await client.channels.create({
         name: `lnstab_a_${suffix}`,
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       const chB = await client.channels.create({
         name: `lnstab_b_${suffix}`,
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       const created = await createPlot();
-      const lineA = lineplotClient.lineKey(created.key, {
+      const lineA = lineplot.lineKey(created.key, {
         yAxis: "y1",
         yChannel: chA.key,
       });
-      const lineB = lineplotClient.lineKey(created.key, {
+      const lineB = lineplot.lineKey(created.key, {
         yAxis: "y1",
         yChannel: chB.key,
       });
@@ -1610,7 +1616,7 @@ describe("lineplot queries", () => {
         await setup.result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setLine({
+            lineplot.setLine({
               line: {
                 key: lineA,
                 yAxis: "y1",
@@ -1621,7 +1627,7 @@ describe("lineplot queries", () => {
                 detail: "medium",
               },
             }),
-            lineplotClient.setLine({
+            lineplot.setLine({
               line: {
                 key: lineB,
                 yAxis: "y1",
@@ -1657,7 +1663,7 @@ describe("lineplot queries", () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setLineColor({
+            lineplot.setLineColor({
               key: lineB,
               color: { type: "fixed", value: color.construct("#00ff00") },
             }),
@@ -1682,7 +1688,7 @@ describe("lineplot queries", () => {
         await setup.result.current.dispatch.dispatchAsync({
           key: created.key,
           actions: [
-            lineplotClient.setRule({
+            lineplot.setRule({
               rule: {
                 key: "rl-a",
                 label: "a",
@@ -1694,7 +1700,7 @@ describe("lineplot queries", () => {
                 position: 1,
               },
             }),
-            lineplotClient.setRule({
+            lineplot.setRule({
               rule: {
                 key: "rl-b",
                 label: "b",
@@ -1726,7 +1732,7 @@ describe("lineplot queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
-          actions: [lineplotClient.setRulePosition({ key: "rl-b", position: 9 })],
+          actions: [lineplot.setRulePosition({ key: "rl-b", position: 9 })],
         });
       });
       expect(result.current.rule).toBe(firstRule);
@@ -1801,8 +1807,8 @@ describe("lineplot queries", () => {
       const stored = { type: "named" as const, key: shown.key };
       const yChannel = await createChannel();
       const proj = await client.projects.create({ name: `color_ws_${uuid.create()}` });
-      const plot = await client.lineplots.create({ project: proj.key, name: "colors" });
-      const lineKey = lineplotClient.lineKey(plot.key, {
+      const plot = await client.linePlots.create({ project: proj.key, name: "colors" });
+      const lineKey = lineplot.lineKey(plot.key, {
         yAxis: "y1",
         yChannel,
       });
@@ -1818,7 +1824,7 @@ describe("lineplot queries", () => {
         await retrieve.result.current.dispatch.dispatchAsync({
           key: plot.key,
           actions: [
-            lineplotClient.setLine({
+            lineplot.setLine({
               line: {
                 key: lineKey,
                 label: "a",
@@ -1830,7 +1836,7 @@ describe("lineplot queries", () => {
                 detail: "medium",
               },
             }),
-            lineplotClient.setRule({
+            lineplot.setRule({
               rule: {
                 key: "rl-a",
                 label: "a",
@@ -1842,7 +1848,7 @@ describe("lineplot queries", () => {
                 position: 1,
               },
             }),
-            lineplotClient.addRange({
+            lineplot.addRange({
               range: { variant: "key", key: uuid.create(), color: stored },
             }),
           ],

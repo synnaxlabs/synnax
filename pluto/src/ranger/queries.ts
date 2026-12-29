@@ -129,6 +129,15 @@ export const { use, useEnsure, useTombstone, createSelector, useResult } =
     getCached: ({ client, query: { key } }) => client.ranges.watch(key).getCached(),
   });
 
+/**
+ * @returns the text to show in place of a range that the Core deleted or that does not
+ * load, as when the user cannot read it.
+ */
+export const missingText = (result: Flux.Result<ranger.Range>): string | undefined => {
+  if (Flux.isDeleted(result)) return "Deleted range";
+  return result.variant === "error" ? "Unavailable range" : undefined;
+};
+
 export type RetrieveMultipleQuery = {
   keys: ranger.Key[];
 };
@@ -161,6 +170,7 @@ const timeRangeZ = stringTimeRangeZ.refine(
 
 export const createFormSchema = z.object({
   ...ranger.newZ.omit({ timeRange: true }).shape,
+  name: z.string().trim().min(1, "Name is required"),
   labels: z.array(label.keyZ),
   parent: z.string().optional(),
   timeRange: timeRangeZ,
@@ -184,6 +194,7 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
     const value = getValue();
     const rng = await client.ranges.create({
       ...value,
+      name: value.name.trim(),
       parent: primitive.isNonZero(value.parent) ? value.parent : undefined,
     });
     reset({

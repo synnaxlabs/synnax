@@ -115,34 +115,33 @@ var _ = Describe("Update", func() {
 
 	// open also binds the web assets, so every spec checks that the update routes win
 	// over the app shell.
-	open := func(fsys fstest.MapFS, insecure bool) http.Handler {
+	open := func(fsys fstest.MapFS) http.Handler {
 		GinkgoHelper()
-		cons := MustSucceed(console.New(console.Config{
-			FS:       testFS,
-			UpdateFS: fsys,
-			Insecure: new(insecure),
-		}))
-		return cons
+		return MustSucceed(console.New(console.Config{FS: testFS, UpdateFS: fsys}))
 	}
 
-	get := func(app http.Handler, host, path string) *http.Response {
+	get := func(app http.Handler, path string) response {
 		GinkgoHelper()
 		req := httptest.NewRequest(http.MethodGet, path, nil)
-		req.Host = host
+		req.Host = "synnax.example.com"
 		return serve(app, req)
 	}
 
 	It("Should finish a manifest request when the client is gone", func() {
 		w := &failingWriter{header: http.Header{}}
 		req := httptest.NewRequest(http.MethodGet, "/console/update/latest.json", nil)
-		open(updateFS, false).ServeHTTP(w, req)
+		open(updateFS).ServeHTTP(w, req)
 		Expect(w.status).To(Equal(http.StatusOK))
 	})
 
-	getManifestJSON := func(app http.Handler, host, forwardedProto string) []byte {
+	getManifestJSON := func(app http.Handler, origin, forwardedProto string) []byte {
 		GinkgoHelper()
-		req := httptest.NewRequest(http.MethodGet, "/console/update/latest.json", nil)
-		req.Host = host
+		// httptest gives the request a TLS state when its URL uses https.
+		req := httptest.NewRequest(
+			http.MethodGet,
+			origin+"/console/update/latest.json",
+			nil,
+		)
 		if forwardedProto != "" {
 			req.Header.Set("X-Forwarded-Proto", forwardedProto)
 		}
@@ -151,11 +150,11 @@ var _ = Describe("Update", func() {
 		return MustSucceed(io.ReadAll(res.Body))
 	}
 
-	getManifest := func(app http.Handler, host, forwardedProto string) manifest {
+	getManifest := func(app http.Handler, origin, forwardedProto string) manifest {
 		GinkgoHelper()
 		var served manifest
 		Expect(json.Unmarshal(
-			getManifestJSON(app, host, forwardedProto),
+			getManifestJSON(app, origin, forwardedProto),
 			&served,
 		)).To(Succeed())
 		return served
@@ -169,7 +168,7 @@ var _ = Describe("Update", func() {
 			Platforms map[string]map[string]json.RawMessage `json:"platforms"`
 		}
 		Expect(json.Unmarshal(
-			getManifestJSON(app, "synnax.example.com", ""),
+			getManifestJSON(app, "https://synnax.example.com", ""),
 			&served,
 		)).To(Succeed())
 		fields := make(map[string][]string, len(served.Platforms))
@@ -183,8 +182,8 @@ var _ = Describe("Update", func() {
 
 	Describe("Manifest", func() {
 		DescribeTable("Should point each platform at the Core that the request names",
-			func(insecure bool, host, forwardedProto, base string) {
-				served := getManifest(open(updateFS, insecure), host, forwardedProto)
+			func(origin, forwardedProto, base string) {
+				served := getManifest(open(updateFS), origin, forwardedProto)
 				urls := make(map[string]string, len(served.Platforms))
 				for target, p := range served.Platforms {
 					urls[target] = p.URL
@@ -199,36 +198,32 @@ var _ = Describe("Update", func() {
 			},
 			Entry(
 				"over HTTP",
-				true,
-				"192.168.1.20:9090",
+				"http://192.168.1.20:9090",
 				"",
 				"http://192.168.1.20:9090/console/update/",
 			),
 			Entry(
 				"over HTTPS",
-				false,
-				"synnax.example.com",
+				"https://synnax.example.com",
 				"",
 				"https://synnax.example.com/console/update/",
 			),
 			Entry(
 				"behind a proxy that ends TLS",
-				true,
-				"synnax.example.com",
+				"http://synnax.example.com",
 				"https",
 				"https://synnax.example.com/console/update/",
 			),
 			Entry(
 				"with an unknown forwarded scheme",
-				true,
-				"synnax.example.com",
+				"http://synnax.example.com",
 				"ftp",
 				"http://synnax.example.com/console/update/",
 			),
 		)
 
 		It("Should keep the version, notes, publish date, and signatures", func() {
-			served := getManifest(open(updateFS, false), "synnax.example.com", "")
+			served := getManifest(open(updateFS), "https://synnax.example.com", "")
 			Expect(served.Version).To(Equal(release.Version))
 			Expect(served.Notes).To(Equal(release.Notes))
 			Expect(served.PubDate).To(Equal(release.PubDate))
@@ -246,7 +241,7 @@ var _ = Describe("Update", func() {
 		})
 
 		It("Should keep the ML-DSA signatures", func() {
-			served := getManifest(open(updateFS, false), "synnax.example.com", "")
+			served := getManifest(open(updateFS), "https://synnax.example.com", "")
 			signatures := make(map[string]string, len(served.Platforms))
 			for target, p := range served.Platforms {
 				signatures[target] = p.MLDSASignature
@@ -261,7 +256,7 @@ var _ = Describe("Update", func() {
 		})
 
 		It("Should keep the Ed25519 signatures", func() {
-			served := getManifest(open(updateFS, false), "synnax.example.com", "")
+			served := getManifest(open(updateFS), "https://synnax.example.com", "")
 			signatures := make(map[string]string, len(served.Platforms))
 			for target, p := range served.Platforms {
 				signatures[target] = p.Ed25519Signature
@@ -276,7 +271,7 @@ var _ = Describe("Update", func() {
 		})
 
 		It("Should leave out the ML-DSA signature of a platform that has none", func() {
-			fields := getPlatformFields(open(updateFS, false))
+			fields := getPlatformFields(open(updateFS))
 			Expect(fields["linux-x86_64"]).
 				To(ConsistOf("signature", "url"))
 			Expect(fields["darwin-aarch64"]).
@@ -292,27 +287,26 @@ var _ = Describe("Update", func() {
 			updateFS["latest.json"] = &fstest.MapFile{
 				Data: MustSucceed(json.Marshal(withoutStatements(release))),
 			}
-			app := open(updateFS, false)
+			app := open(updateFS)
 			fields := getPlatformFields(app)
 			Expect(fields).To(HaveLen(len(release.Platforms) - 1))
 			for _, names := range fields {
 				Expect(names).To(ConsistOf("signature", "url"))
 			}
-			served := getManifest(app, "synnax.example.com", "")
+			served := getManifest(app, "https://synnax.example.com", "")
 			Expect(served.Platforms["darwin-aarch64"].Signature).
 				To(Equal("app-signature"))
 		})
 
 		It("Should drop a platform whose file the Core does not embed", func() {
-			served := getManifest(open(updateFS, false), "synnax.example.com", "")
+			served := getManifest(open(updateFS), "https://synnax.example.com", "")
 			Expect(served.Platforms).ToNot(HaveKey("darwin-x86_64"))
 			Expect(served.Platforms).To(HaveLen(len(release.Platforms) - 1))
 		})
 
 		It("Should keep the manifest out of the browser cache", func() {
 			res := get(
-				open(updateFS, false),
-				"synnax.example.com",
+				open(updateFS),
 				"/console/update/latest.json",
 			)
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
@@ -326,8 +320,7 @@ var _ = Describe("Update", func() {
 		DescribeTable("Should serve each file that the manifest names",
 			func(name string) {
 				res := get(
-					open(updateFS, false),
-					"synnax.example.com",
+					open(updateFS),
 					"/console/update/"+name,
 				)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
@@ -343,8 +336,7 @@ var _ = Describe("Update", func() {
 		DescribeTable("Should answer 404 for a file that the manifest does not name",
 			func(name string) {
 				res := get(
-					open(updateFS, false),
-					"synnax.example.com",
+					open(updateFS),
 					"/console/update/"+name,
 				)
 				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
@@ -361,10 +353,10 @@ var _ = Describe("Update", func() {
 			for _, name := range names {
 				fsys[name] = updateFS[name]
 			}
-			app := open(fsys, false)
-			manifestRes := get(app, "synnax.example.com", "/console/update/latest.json")
+			app := open(fsys)
+			manifestRes := get(app, "/console/update/latest.json")
 			Expect(manifestRes.StatusCode).To(Equal(http.StatusNotFound))
-			fileRes := get(app, "synnax.example.com", "/console/update/"+appFile)
+			fileRes := get(app, "/console/update/"+appFile)
 			Expect(fileRes.StatusCode).To(Equal(http.StatusNotFound))
 		},
 		Entry("with no files"),
@@ -376,7 +368,6 @@ var _ = Describe("Update", func() {
 		func(data, msg string) {
 			Expect(console.New(console.Config{
 				UpdateFS: fstest.MapFS{"latest.json": {Data: []byte(data)}},
-				Insecure: new(false),
 			})).Error().To(MatchError(ContainSubstring(msg)))
 		},
 		Entry(

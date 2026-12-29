@@ -25,6 +25,9 @@ export const SCANNER = {
 /** Sends the request of a read endpoint once. Its reply holds the response's shape. */
 export const SAMPLE_COMMAND_TYPE = "sample";
 
+/** Sends the health check of a server that need not be saved, once. */
+export const TEST_CONNECTION_COMMAND_TYPE = "test_connection";
+
 export const SCAN_SCHEMAS = {
   type: z.literal(SCAN_TYPE),
   config: record.nullishToEmpty(),

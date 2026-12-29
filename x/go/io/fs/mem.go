@@ -60,7 +60,7 @@ func (y *MemFS) Open(fullName string, flag int) (File, error) {
 
 			if flag&os.O_TRUNC != 0 {
 				n.mu.Lock()
-				n.mu.data, n.mu.size = n.mu.data[:0], 0
+				n.truncate(0)
 				n.touch()
 				n.mu.Unlock()
 			}
@@ -283,6 +283,8 @@ func (y *MemFS) Stat(name string) (os.FileInfo, error) {
 	return info, nil
 }
 
+const memChunkSize = 1 << 20
+
 // memNode holds a file's data or a directory's children.
 type memNode struct {
 	children map[string]*memNode
@@ -291,11 +293,12 @@ type memNode struct {
 	// a directory.
 	mu struct {
 		modTime time.Time
-		// data holds the start of the file, and the bytes from len(data) to size are
-		// zeros that the node does not hold. Zeros written at or past the end of data
+		// chunks holds the file in parts of memChunkSize bytes, so that a file grows
+		// with no copy of the bytes before its last part. The bytes of a part past the
+		// end of its chunk are zeros that the node does not hold. Zeros written there
 		// change only size, so a file that a disk preallocates costs no memory.
-		data []byte
-		size int64
+		chunks [][]byte
+		size   int64
 		sync.Mutex
 	}
 	refs  atomic.Int32
@@ -334,24 +337,61 @@ func (f *memNode) touch() {
 // number. The caller must hold f.mu.
 func (f *memNode) readAt(p []byte, off int64) int {
 	n := int(max(min(int64(len(p)), f.mu.size-off), 0))
-	held := copy(p[:n], f.mu.data[min(off, int64(len(f.mu.data))):])
-	clear(p[held:n])
+	for rest := p[:n]; len(rest) > 0; {
+		i, at := int(off/memChunkSize), int(off%memChunkSize)
+		part := rest[:min(len(rest), memChunkSize-at)]
+		held := 0
+		if i < len(f.mu.chunks) && at < len(f.mu.chunks[i]) {
+			held = copy(part, f.mu.chunks[i][at:])
+		}
+		clear(part[held:])
+		rest, off = rest[len(part):], off+int64(len(part))
+	}
 	return n
 }
 
-// writeAt puts p in f at off. Zeros at or past the held bytes of f change only its
-// size. The caller must hold f.mu.
+// writeAt puts p in f at off. Zeros past the held bytes of a chunk change only the size
+// of f. The caller must hold f.mu.
 func (f *memNode) writeAt(p []byte, off int64) {
-	end := off + int64(len(p))
-	f.mu.size = max(f.mu.size, end)
-	held := int64(len(f.mu.data))
-	if off >= held && allZero(p) {
+	f.mu.size = max(f.mu.size, off+int64(len(p)))
+	for len(p) > 0 {
+		i, at := int(off/memChunkSize), int(off%memChunkSize)
+		part := p[:min(len(p), memChunkSize-at)]
+		f.writeChunk(i, at, part)
+		p, off = p[len(part):], off+int64(len(part))
+	}
+}
+
+// writeChunk puts p in chunk i of f at the offset at. p must fit in the chunk, and the
+// caller must hold f.mu.
+func (f *memNode) writeChunk(i, at int, p []byte) {
+	held := 0
+	if i < len(f.mu.chunks) {
+		held = len(f.mu.chunks[i])
+	}
+	if at >= held && allZero(p) {
 		return
 	}
-	if end > held {
-		f.mu.data = append(f.mu.data, make([]byte, end-held)...)
+	if n := i + 1 - len(f.mu.chunks); n > 0 {
+		f.mu.chunks = append(f.mu.chunks, make([][]byte, n)...)
 	}
-	copy(f.mu.data[off:end], p)
+	if end := at + len(p); end > held {
+		f.mu.chunks[i] = append(f.mu.chunks[i], make([]byte, end-held)...)
+	}
+	copy(f.mu.chunks[i][at:], p)
+}
+
+// truncate sets the size of f and drops the held bytes past it. The caller must hold
+// f.mu.
+func (f *memNode) truncate(size int64) {
+	f.mu.size = size
+	i, at := int(size/memChunkSize), int(size%memChunkSize)
+	if i >= len(f.mu.chunks) {
+		return
+	}
+	f.mu.chunks[i] = f.mu.chunks[i][:min(at, len(f.mu.chunks[i]))]
+	clear(f.mu.chunks[i+1:])
+	f.mu.chunks = f.mu.chunks[:i+1]
 }
 
 // zeroBlock is the block of zeros that allZero compares against.
@@ -589,8 +629,7 @@ func (f *memFile) Truncate(size int64) error {
 	f.n.mu.Lock()
 	defer f.n.mu.Unlock()
 	f.n.touch()
-	f.n.mu.data = f.n.mu.data[:min(size, int64(len(f.n.mu.data)))]
-	f.n.mu.size = size
+	f.n.truncate(size)
 	return nil
 }
 

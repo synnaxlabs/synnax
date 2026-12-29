@@ -34,16 +34,20 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// oldKey returns the directory of ch in the layout of v0.62, with one domain that holds
-// data at stamps.
-func oldKey(ch channel.Channel, stamps []telem.TimeStamp, data []byte) oldlayout.Key {
+// oldKey returns the directory of ch, whose index is the channel index, in the layout
+// of v0.62, with one domain that holds data at stamps.
+func oldKey(
+	ch, index channel.Channel,
+	stamps []telem.TimeStamp,
+	data []byte,
+) oldlayout.Key {
 	return oldlayout.Key{
 		Channel: oldlayout.Channel{
 			Name:     ch.Name,
 			DataType: ch.DataType,
 			Key:      uint32(ch.Key()),
-			Index:    uint32(ch.Index()),
-			IsIndex:  ch.IsIndex,
+			Index:    uint32(index.Key()),
+			IsIndex:  ch.Key() == index.Key(),
 			Version:  3,
 		},
 		Counter: 1,
@@ -106,13 +110,13 @@ func writeOld(ctx context.Context, fast, slow []telem.TimeStamp) oldStore {
 	index := func(name string) channel.Channel {
 		GinkgoHelper()
 		return create(channel.Channel{
-			Name: name, DataType: telem.TimestampT, IsIndex: true,
+			Name: name, DataType: telem.TimestampT,
 		})
 	}
-	data := func(name string, index channel.Channel) channel.Channel {
+	data := func(name string) channel.Channel {
 		GinkgoHelper()
 		return create(channel.Channel{
-			Name: name, DataType: telem.Float32T, LocalIndex: index.LocalKey,
+			Name: name, DataType: telem.Float32T,
 		})
 	}
 	fastTime, slowTime := index("fast_time"), index("slow_time")
@@ -123,14 +127,14 @@ func writeOld(ctx context.Context, fast, slow []telem.TimeStamp) oldStore {
 		}
 		return telem.NewSeries(vs).Data
 	}
-	disk, primary := fs.NewMem(), data("fast", fastTime)
+	disk, primary := fs.NewMem(), data("fast")
 	Expect(oldlayout.Write(
 		MustSucceed(disk.Sub("cesium")),
-		oldKey(fastTime, fast, telem.NewSeries(fast).Data),
-		oldKey(primary, fast, samples(len(fast), 1000)),
-		oldKey(data("other", fastTime), fast, samples(len(fast), 100)),
-		oldKey(slowTime, slow, telem.NewSeries(slow).Data),
-		oldKey(data("slow", slowTime), slow, samples(len(slow), 10)),
+		oldKey(fastTime, fastTime, fast, telem.NewSeries(fast).Data),
+		oldKey(primary, fastTime, fast, samples(len(fast), 1000)),
+		oldKey(data("other"), fastTime, fast, samples(len(fast), 100)),
+		oldKey(slowTime, slowTime, slow, telem.NewSeries(slow).Data),
+		oldKey(data("slow"), slowTime, slow, samples(len(slow), 10)),
 	)).To(Succeed())
 	return oldStore{disk: disk, kv: kv, primary: primary, clock: fastTime}
 }
@@ -244,6 +248,32 @@ var _ = Describe("Converted stamps that repeat or fall", func() {
 		Entry(nil, int64(2), false),
 		Entry(nil, int64(3), false),
 		Entry(nil, int64(100), false),
+	)
+
+	DescribeTable("Should keep a run of equal stamps whole in a read of a count",
+		func(ctx SpecContext, newest bool, expected []telem.TimeStamp) {
+			c := openConverted(ctx, stampsAt(1, 2, 2, 3, 3, 4), stampsAt(1))
+			keys := channel.Keys{c.clock.Key()}
+			iter := MustSucceed(c.iterator.Open(ctx, iterator.Config{
+				Keys:      keys,
+				Bounds:    telem.TimeRangeMax,
+				ChunkSize: 1,
+			}))
+			read := iter.ReadOldest
+			if newest {
+				read = iter.ReadNewest
+			}
+			var stamps []telem.TimeStamp
+			for _, fr := range read(2, keys, keys) {
+				for _, s := range fr.Get(keys[0]).Series {
+					stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+				}
+			}
+			Expect(iter.Close()).To(Succeed())
+			Expect(stamps).To(Equal(expected))
+		},
+		Entry("the newest", true, stampsAt(3, 3, 4)),
+		Entry("the oldest", false, stampsAt(1, 2, 2)),
 	)
 
 	It("Should give the same outputs at the stored stamps in a read that holds the "+

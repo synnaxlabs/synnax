@@ -22,6 +22,7 @@ cc_library(
         "//client/cpp/color",
         "//client/cpp/ranger",
         "//driver/arc:reporter",
+        "//driver/arc/status",
         "//driver/outbox",
         "//x/cpp/color",
         "//x/cpp/errors",

@@ -49,6 +49,15 @@ describe("avatar", () => {
     expect(a.source).toEqual("removed");
   });
 
+  it("should delete the avatar of a user", async () => {
+    const key = await createUser();
+    const params = { users: [key] };
+    await client.avatars.remove({ user: key });
+    expect(await client.avatars.retrieve(params)).toHaveLength(1);
+    await client.avatars.reset({ user: key });
+    expect(await client.avatars.retrieve(params)).toEqual([]);
+  });
+
   it("should change and read the caller's own avatar by default", async () => {
     const u = await createTestUser(client, { role: role.key });
     const caller = createTestClientAs(u.username, u.password);
@@ -62,6 +71,8 @@ describe("avatar", () => {
     await caller.avatars.remove();
     const [removed] = await caller.avatars.retrieve();
     expect(removed.source).toEqual("removed");
+    await caller.avatars.reset();
+    expect(await caller.avatars.retrieve()).toEqual([]);
   });
 
   it("should leave out a user with no avatar", async () => {
@@ -86,6 +97,10 @@ describe("avatar", () => {
       AccessDeniedError,
     );
     await expect(caller.avatars.remove({ user: key })).rejects.toThrow(
+      AccessDeniedError,
+    );
+    await client.avatars.remove({ user: key });
+    await expect(caller.avatars.reset({ user: key })).rejects.toThrow(
       AccessDeniedError,
     );
     await expect(caller.avatars.retrieve({ users: [key] })).rejects.toThrow(

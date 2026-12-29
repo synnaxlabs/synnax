@@ -14,6 +14,9 @@
 
     /* The menu keeps its width while it filters. */
     min-width: min(32rem, 100vw);
+    max-height: 100vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     /* stylelint-disable-next-line declaration-no-important -- outranks the bordered Box
        rule */
     border: var(--pluto-border-l6) !important;

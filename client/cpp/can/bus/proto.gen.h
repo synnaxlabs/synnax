@@ -246,12 +246,24 @@ StatusDetails::from_proto(const ::service::can_bus::pb::StatusDetails &pb) {
         if (err) return {{}, err};
         cpp.state = v;
     }
-    if (pb.has_tx_errors()) cpp.tx_errors = pb.tx_errors();
-    if (pb.has_rx_errors()) cpp.rx_errors = pb.rx_errors();
+    if (pb.has_tx_errors()) {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.tx_errors());
+        if (err) return {{}, err};
+        cpp.tx_errors = v;
+    }
+    if (pb.has_rx_errors()) {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.rx_errors());
+        if (err) return {{}, err};
+        cpp.rx_errors = v;
+    }
     cpp.error_frames = pb.error_frames();
     cpp.dropped = pb.dropped();
     cpp.overruns = pb.overruns();
-    if (pb.has_bus_load()) cpp.bus_load = pb.bus_load();
+    if (pb.has_bus_load()) {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.bus_load());
+        if (err) return {{}, err};
+        cpp.bus_load = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -529,7 +541,11 @@ KvaserAdapter::from_proto(const ::service::can_bus::pb::AdapterKvaserPayload &pb
     KvaserAdapter cpp;
     cpp.ean = pb.ean();
     cpp.serial = pb.serial();
-    cpp.interface = pb.interface();
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.interface());
+        if (err) return {{}, err};
+        cpp.interface = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -545,7 +561,11 @@ inline std::pair<GsUSBAdapter, x::errors::Error>
 GsUSBAdapter::from_proto(const ::service::can_bus::pb::AdapterGsUsbPayload &pb) {
     GsUSBAdapter cpp;
     cpp.serial = pb.serial();
-    cpp.interface = pb.interface();
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.interface());
+        if (err) return {{}, err};
+        cpp.interface = v;
+    }
     return {cpp, x::errors::NIL};
 }
 

@@ -36,6 +36,7 @@ const documentZ = z.object({
   writes: writeZ.array(),
   unresolved: unresolvedZ.array(),
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>
@@ -53,7 +54,18 @@ const handlers: Handlers = {
   create: (state, { server }) => actions.replace(state, server),
   // The Core refuses a pin that does not match the stored server, so only an echo of a
   // pin it applied reaches the cache.
-  pin: (state, { certificate }) => setTrust(state, { type: "pinned", certificate }),
+  pin: (state, { certificate, unconfirmed }) => {
+    const { security } = state.connection;
+    // A late unconfirmed pin never undoes the confirmation of a person.
+    if (
+      unconfirmed &&
+      security.mode !== "none" &&
+      security.serverTrust.type === "pinned" &&
+      security.serverTrust.certificate === certificate
+    )
+      return actions.NO_OP_RESULT;
+    return setTrust(state, { type: "pinned", certificate, unconfirmed });
+  },
   disableValidation: (state) => setTrust(state, { type: "validation_disabled" }),
   resetTrust: (state) => setTrust(state, { type: "first_use" }),
   resolve: (state, { key, from, node, endpoint }) => {

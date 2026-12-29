@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -18,6 +19,7 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "absl/log/log.h"
@@ -50,7 +52,6 @@ class Streamer final : public ::driver::pipeline::Streamer {
     std::shared_ptr<::driver::pipeline::StreamerFactory> factory;
     synnax::framer::StreamerConfig config;
     std::shared_ptr<Subscription> subscription;
-    std::shared_ptr<Bus> bus;
     x::breaker::Breaker breaker;
     /// @brief ends a reopen of the Core half that waits on the Core.
     std::shared_ptr<freighter::Canceler>
@@ -96,13 +97,11 @@ public:
         std::unique_ptr<::driver::pipeline::Streamer> core,
         const x::errors::Error &open_err,
         std::shared_ptr<Subscription> subscription,
-        std::shared_ptr<Bus> bus,
         const x::breaker::Config &breaker_config
     ):
         factory(std::move(factory)),
         config(std::move(config)),
         subscription(std::move(subscription)),
-        bus(std::move(bus)),
         breaker(breaker_config),
         core(std::move(core)),
         channels(this->config.channels) {
@@ -124,12 +123,14 @@ public:
             return local;
         }
         std::lock_guard lock(this->server_mu);
-        if (this->server_frames.empty()) return std::nullopt;
-        auto core = std::move(this->server_frames.front());
-        this->server_frames.pop_front();
-        VLOG(1) << "[bus.streamer] delivering Core frame with " << core.frame.size()
-                << " channels";
-        return core;
+        if (!this->server_frames.empty()) {
+            auto core = std::move(this->server_frames.front());
+            this->server_frames.pop_front();
+            VLOG(1) << "[bus.streamer] delivering Core frame with " << core.frame.size()
+                    << " channels";
+            return core;
+        }
+        return std::nullopt;
     }
 
     std::pair<x::telem::Frame, x::errors::Error> read() override {
@@ -249,8 +250,7 @@ private:
         while (!err) {
             auto [frame, read_err] = this->core->read();
             err = read_err;
-            if (err || frame.empty()) continue;
-            this->bus->advance_alignments(frame);
+            if (err || (frame.empty() && !frame.has_times())) continue;
             {
                 std::lock_guard lock(this->server_mu);
                 this->server_frames.push_back(
@@ -274,7 +274,7 @@ private:
 class StreamerFactory final : public ::driver::pipeline::StreamerFactory {
     std::shared_ptr<::driver::pipeline::StreamerFactory> server;
     std::shared_ptr<Bus> bus;
-    x::control::Subject subject;
+    x::control::WriterSubject subject;
     x::breaker::Config breaker_config;
 
 public:
@@ -282,7 +282,7 @@ public:
     StreamerFactory(
         std::shared_ptr<::driver::pipeline::StreamerFactory> server,
         const std::shared_ptr<Bus> &bus,
-        x::control::Subject subject,
+        x::control::WriterSubject subject,
         x::breaker::Config breaker_config
     ):
         server(std::move(server)),
@@ -315,7 +315,6 @@ public:
                 std::move(core),
                 open_err,
                 std::move(subscription),
-                this->bus,
                 this->breaker_config
             ),
             x::errors::NIL,

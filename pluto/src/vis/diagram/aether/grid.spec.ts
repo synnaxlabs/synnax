@@ -48,7 +48,7 @@ interface Grid {
 }
 
 const setup = (
-  snapState: diagram.GridState["snap"],
+  snaps: boolean,
   zoom: number,
   children: Record<string, { type: string; state: unknown }> = {},
 ) => {
@@ -59,7 +59,7 @@ const setup = (
     render: recorder,
     registry: { ...diagram.REGISTRY, ...scale.REGISTRY },
     children: {
-      g: { type: diagram.Grid.TYPE, state: { snap: snapState } },
+      g: { type: diagram.Grid.TYPE, state: { snap: snaps } },
       ...children,
     },
   }).component.render();
@@ -85,12 +85,8 @@ describe("diagram grid", () => {
   beforeEach(() => vi.stubGlobal("OffscreenCanvas", Tile));
   afterEach(() => vi.unstubAllGlobals());
 
-  it("should draw one grid at the plain gap in a diagram that does not snap", () => {
-    expect(grids(setup("none", 1), 1)).toEqual([{ gap: 20, opacity: 1 }]);
-  });
-
-  it.each([2, 0.3])("should draw one grid while snapping is off at %f", (zoom) => {
-    expect(grids(setup("disabled", zoom), zoom)).toEqual([
+  it.each([2, 1, 0.3])("should draw one grid while snapping is off at %f", (zoom) => {
+    expect(grids(setup(false, zoom), zoom)).toEqual([
       { gap: expect.closeTo(20), opacity: 1 },
     ]);
   });
@@ -116,7 +112,7 @@ describe("diagram grid", () => {
   ])(
     "should fade the major dots out below 50% and the snap grid in from 100% to 200% at $zoom",
     ({ zoom, want }) => {
-      expect(grids(setup("enabled", zoom), zoom)).toEqual(
+      expect(grids(setup(true, zoom), zoom)).toEqual(
         want.map(({ gap, opacity }) => ({
           gap: expect.closeTo(gap),
           opacity: expect.closeTo(opacity),
@@ -127,7 +123,7 @@ describe("diagram grid", () => {
 
   it("should draw under a level that fills a scale", () => {
     const source = telemTest.source<number>(50);
-    const recorder = setup("none", 1, {
+    const recorder = setup(false, 1, {
       s: {
         type: scale.Scale.TYPE,
         state: scale.Scale.z.parse({

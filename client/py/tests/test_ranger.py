@@ -20,7 +20,7 @@ import freighter
 import synnax as sy
 from synnax import color as color_, label, ranger
 from synnax.state import Latest, State
-from tests.channel import RetrieveCounter, create_indexed
+from tests.channel import RetrieveCounter, create_stored
 from x.strings import random_name
 from x.testutil import assert_eventually, untyped
 
@@ -517,8 +517,8 @@ class TestRangeClient:
         assert client.ranges.retrieve(key=child.key).parent == first.key
         client.ranges.set_parent(child.key, second.key)
         assert client.ranges.retrieve(key=child.key).parent == second.key
-        assert [c.key for c in second.children] == [child.key]
-        assert first.children == []
+        assert [c.key for c in second.retrieve_children()] == [child.key]
+        assert first.retrieve_children() == []
 
     def test_clear_parent(self, client: sy.Synnax) -> None:
         """Should make a range top-level when the parent is None."""
@@ -527,7 +527,7 @@ class TestRangeClient:
         child = parent.create_child_range(name=random_name(), time_range=tr)
         client.ranges.set_parent(child.key, None)
         assert client.ranges.retrieve(key=child.key).parent is None
-        assert parent.children == []
+        assert parent.retrieve_children() == []
 
     def test_set_parent_rejects_itself(self, client: sy.Synnax) -> None:
         """Should reject a range as its own parent."""
@@ -556,6 +556,16 @@ class TestRangeClient:
         res = client.ranges.retrieve(key=rng.key)
         assert res.name == "Dispatched"
         assert res.color is None
+
+    def test_attach_configuration_without_commit(self, client: sy.Synnax) -> None:
+        """Should refuse an attach when no unit of the Core has applied a commit."""
+        rng = client.ranges.create(
+            name=random_name(),
+            time_range=sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND),
+        )
+        with pytest.raises(sy.ValidationError, match="has applied a commit"):
+            rng.attach_configuration()
+        assert client.ranges.retrieve(key=rng.key).configuration is None
 
     def test_create_rejects_empty_name(self, client: sy.Synnax) -> None:
         """Should reject creation of a range with an empty name (Pydantic
@@ -641,14 +651,14 @@ class TestRangeClient:
             self,
             client: sy.Synnax,
             rng: sy.Range,
-            indexed_pair: tuple[sy.Channel, sy.Channel],
+            stored_channel: sy.Channel,
         ) -> None:
             """Should give the time of a channel's samples in the range"""
-            idx, data = indexed_pair
+            data = stored_channel
             start = rng.time_range.start
             stamps = [start, start + sy.TimeSpan.SECOND]
-            with client.open_writer(start, [idx.key, data.key]) as w:
-                w.write({idx.key: stamps, data.key: [1.0, 2.0]})
+            with client.open_writer(start, data.key) as w:
+                w.write({"time": stamps, data.key: [1.0, 2.0]})
                 w.commit()
             assert list(rng[data.key].time) == stamps
             assert rng[data.key].to_numpy().tolist() == [1.0, 2.0]
@@ -841,7 +851,7 @@ class TestRangeClient:
                 name="parent1",
                 time_range=sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND),
             )
-            children = rng.children
+            children = rng.retrieve_children()
             assert isinstance(children, list)
             assert len(children) == 0
 
@@ -861,7 +871,7 @@ class TestRangeClient:
                 time_range=sy.Timestamp.now().span_range(3 * sy.TimeSpan.SECOND),
             )
 
-            children = parent_rng.children
+            children = parent_rng.retrieve_children()
             assert isinstance(children, list)
             assert len(children) == 2
 
@@ -870,6 +880,40 @@ class TestRangeClient:
 
             child_names = {child.name for child in children}
             assert child_names == {"child1", "child2"}
+
+        def test_retrieve_parent(self, client: sy.Synnax) -> None:
+            """Should retrieve the parent of a child range"""
+            tr = sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND)
+            parent = client.ranges.create(name=random_name(), time_range=tr)
+            child = parent.create_child_range(name=random_name(), time_range=tr)
+            retrieved = child.retrieve_parent()
+            assert retrieved is not None
+            assert retrieved.key == parent.key
+            from_client = client.ranges.retrieve_parent(child.key)
+            assert from_client is not None
+            assert from_client.key == parent.key
+
+        def test_retrieve_parent_none(self, client: sy.Synnax) -> None:
+            """Should return None for a range with no parent"""
+            tr = sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND)
+            rng = client.ranges.create(name=random_name(), time_range=tr)
+            assert rng.retrieve_parent() is None
+            assert client.ranges.retrieve_parent(rng.key) is None
+
+        def test_retrieve_parent_reads_the_core(self, client: sy.Synnax) -> None:
+            """Should read the parent that the Core stores, not the local one"""
+            tr = sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND)
+            parent = client.ranges.create(name=random_name(), time_range=tr)
+            rng = client.ranges.create(name=random_name(), time_range=tr)
+            client.ranges.set_parent(rng.key, parent.key)
+            retrieved = rng.retrieve_parent()
+            assert retrieved is not None
+            assert retrieved.key == parent.key
+
+        def test_retrieve_parent_not_found(self, client: sy.Synnax) -> None:
+            """Should raise NotFoundError when no range has the key"""
+            with pytest.raises(sy.NotFoundError):
+                client.ranges.retrieve_parent(uuid4())
 
         def test_has_children(self, client: sy.Synnax) -> None:
             """Should mark a retrieved range that has a child range"""
@@ -910,7 +954,7 @@ class TestRangeClient:
                 parent=parent_rng,
             )
             assert child.parent == parent_rng.key
-            children = parent_rng.children
+            children = parent_rng.retrieve_children()
             assert child_name in {c.name for c in children}
 
         def test_create_single_range_with_parent_attaches(
@@ -930,7 +974,7 @@ class TestRangeClient:
                 )
             )
             assert child.parent == parent_rng.key
-            children = parent_rng.children
+            children = parent_rng.retrieve_children()
             assert child_name in {c.name for c in children}
 
         def test_create_list_with_parent_attaches(self, client: sy.Synnax) -> None:
@@ -960,7 +1004,7 @@ class TestRangeClient:
             )
             for c in created:
                 assert c.parent == parent_rng.key
-            children = parent_rng.children
+            children = parent_rng.retrieve_children()
             child_names = {c.name for c in children}
             assert names[0] in child_names
             assert names[1] in child_names
@@ -1396,19 +1440,10 @@ class TestRangeConstructor:
 class TestRangeData:
     def test_basic_read(self, client: sy.Synnax) -> None:
         """It should correctly read data from a channel on a range"""
-        idx_ch, data_ch = create_indexed(client, "float32")
+        data_ch = create_stored(client, "float32")
         start = sy.Timestamp.now()
-        end = start + 3 * sy.TimeSpan.SECOND
-        idx_ch.write(
-            start,
-            [
-                start,
-                start + 1 * sy.TimeSpan.SECOND,
-                start + 2 * sy.TimeSpan.SECOND,
-                end,
-            ],
-        )
-        data_ch.write(start, [1.0, 2.0, 3.0, 4.0])
+        stamps = [start + i * sy.TimeSpan.SECOND for i in range(4)]
+        data_ch.write(start, [1.0, 2.0, 3.0, 4.0], time=stamps)
         rng = client.ranges.create(
             name=random_name(),
             time_range=start.span_range(4 * sy.TimeSpan.SECOND),
@@ -1421,10 +1456,10 @@ class TestRangeData:
 
     def test_array_operators(self, client: sy.Synnax) -> None:
         """It should apply NumPy operators to the channel's data on the range"""
-        idx_ch, data_ch = create_indexed(client, "float32")
+        data_ch = create_stored(client, "float32")
         start = sy.Timestamp.now()
-        idx_ch.write(start, [start + i * sy.TimeSpan.SECOND for i in range(3)])
-        data_ch.write(start, [1.0, 2.0, 3.0])
+        stamps = [start + i * sy.TimeSpan.SECOND for i in range(3)]
+        data_ch.write(start, [1.0, 2.0, 3.0], time=stamps)
         rng = client.ranges.create(
             name=random_name(),
             time_range=start.span_range(3 * sy.TimeSpan.SECOND),
@@ -1442,9 +1477,8 @@ class TestRangeData:
 
     def test_basic_write(self, client: sy.Synnax) -> None:
         """It should correctly write data to the range"""
-        idx_ch, data_ch = create_indexed(client, "float32")
+        data_ch = create_stored(client, "float32")
         start = sy.Timestamp.now()
-        end = start + 3 * sy.TimeSpan.SECOND
         rng = client.ranges.create(
             name=random_name(),
             time_range=start.span_range(4 * sy.TimeSpan.SECOND),
@@ -1452,18 +1486,14 @@ class TestRangeData:
         rng.write(
             {
                 data_ch.name: [1.0, 2.0, 3.0, 4.0],
-                idx_ch.name: [
-                    start,
-                    start + 1 * sy.TimeSpan.SECOND,
-                    start + 2 * sy.TimeSpan.SECOND,
-                    end,
-                ],
+                "time": [start + i * sy.TimeSpan.SECOND for i in range(4)],
             }
         )
+        assert rng[data_ch.name].to_numpy().tolist() == [1.0, 2.0, 3.0, 4.0]
 
     def test_write_time(self, client: sy.Synnax) -> None:
         """Should store one channel at its time option"""
-        idx_ch, data_ch = create_indexed(client, "float64")
+        data_ch = create_stored(client, "float64")
         start = sy.Timestamp.now()
         stamps = [start + sy.TimeSpan.SECOND, start + 2 * sy.TimeSpan.SECOND]
         rng = client.ranges.create(
@@ -1471,19 +1501,19 @@ class TestRangeData:
             time_range=start.span_range(4 * sy.TimeSpan.SECOND),
         )
         rng.write(data_ch.key, [1.0, 2.0], time=stamps)
-        times = client.read(sy.TimeRange.MAX, idx_ch.key)
+        times = client.read(sy.TimeRange.MAX, [data_ch.key]).time(data_ch.key)
         assert list(times) == [int(s) for s in stamps]
 
     def test_write_arrival_timed(self, client: sy.Synnax) -> None:
         """Should stamp one channel that is timed on arrival"""
-        idx_ch, data_ch = create_indexed(client, "float64")
+        data_ch = create_stored(client, "float64")
         start = sy.Timestamp.now()
         rng = client.ranges.create(
             name=random_name(),
             time_range=start.span_range(4 * sy.TimeSpan.SECOND),
         )
         rng.write(data_ch.key, [1.0, 2.0], arrival_timed=True)
-        times = client.read(sy.TimeRange.MAX, idx_ch.key)
+        times = client.read(sy.TimeRange.MAX, [data_ch.key]).time(data_ch.key)
         assert len(times) == 2
         assert int(times.to_numpy()[0]) >= int(start)
 

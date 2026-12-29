@@ -43,13 +43,13 @@ void drain(benchmark::State &state) {
         state.SkipWithError(c_err.message());
         return;
     }
-    auto [index, data] = create_indexed_pair(*client);
+    const auto data = create_stored_channel(*client);
     const Header header{
         .cluster = cluster,
-        .channels = {index.key, data.key},
-        .indexes = {index.key, index.key},
-        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
-        .subject = {.key = "drainer_bench", .name = "drainer_bench"},
+        .channels = {data.key},
+        .data_types = {x::telem::FLOAT32_T},
+        .subject = {.name = "drainer_bench"},
+        .time_groups = {{data.key}},
     };
     auto drainer = std::make_unique<Drainer>(DrainerConfig{
         .spool = shared,
@@ -60,8 +60,8 @@ void drain(benchmark::State &state) {
     auto t = x::telem::Timestamp::now() - x::telem::HOUR * 24;
     std::uint64_t bytes = 0;
     for (auto _: state) {
-        state.PauseTiming();
         {
+            const benchmark::ScopedPauseTiming pause(state);
             auto [writer, w_err] = shared->open_writer(header);
             if (w_err) {
                 state.SkipWithError(w_err.message());
@@ -74,7 +74,7 @@ void drain(benchmark::State &state) {
                     t = t + x::telem::MICROSECOND;
                 }
                 x::telem::Frame fr;
-                fr.emplace(index.key, x::telem::Series(times));
+                fr.emplace_time(0, x::telem::Series(times));
                 fr.emplace(
                     data.key,
                     x::telem::Series(std::vector<float>(samples, 1.5f))
@@ -87,7 +87,6 @@ void drain(benchmark::State &state) {
             }
             static_cast<void>(writer->close());
         }
-        state.ResumeTiming();
         while (!shared->segments().empty())
             std::this_thread::sleep_for(std::chrono::microseconds(100));
     }

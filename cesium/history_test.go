@@ -74,13 +74,12 @@ var _ = Describe("History", func() {
 			openWriter := func(
 				ctx context.Context,
 				key cesium.ChannelKey,
-				start telem.TimeStamp,
 			) *cesium.Writer {
 				GinkgoHelper()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{key},
 					Clock:    key,
-					Start:    start,
+					Start:    10 * telem.SecondTS,
 					Types:    testutil.Types(index(key)),
 				}))
 				DeferCleanup(func() { Expect(w.Close(ctx)).To(Succeed()) })
@@ -113,7 +112,7 @@ var _ = Describe("History", func() {
 						index(key),
 					)).To(Succeed())
 					changes := observeHistory(db)
-					w := openWriter(ctx, key, 10*telem.SecondTS)
+					w := openWriter(ctx, key)
 					writeAndCommit(ctx, w, key, 10, 11)
 					Expect(changes).ToNot(Receive())
 				},
@@ -123,7 +122,7 @@ var _ = Describe("History", func() {
 				"Should not signal a commit that extends the last domain",
 				func(ctx SpecContext) {
 					key := GenerateChannelKey()
-					w := openWriter(ctx, key, 10*telem.SecondTS)
+					w := openWriter(ctx, key)
 					writeAndCommit(ctx, w, key, 10, 11)
 					changes := observeHistory(db)
 					writeAndCommit(ctx, w, key, 12, 13)
@@ -222,7 +221,7 @@ var _ = Describe("History", func() {
 						(30 * telem.SecondTS).Range(31*telem.SecondTS+1),
 					)).To(Succeed())
 					Expect(tags).To(Receive(Equal("delete")))
-					w := openWriter(ctx, key, 10*telem.SecondTS)
+					w := openWriter(ctx, key)
 					writeAndCommit(
 						context.WithValue(ctx, historyTag{}, "commit"),
 						w, key, 10, 11,
@@ -243,7 +242,7 @@ var _ = Describe("History", func() {
 						index(key),
 					)).To(Succeed())
 					changes := observeHistory(db)
-					w := openWriter(ctx, key, 10*telem.SecondTS)
+					w := openWriter(ctx, key)
 					writeAndCommit(ctx, w, key, 10, 11)
 					Expect(changes).To(Receive(Equal(
 						historyChange(key, 10*telem.SecondTS, 11*telem.SecondTS+1),
@@ -260,7 +259,7 @@ var _ = Describe("History", func() {
 				func(ctx SpecContext) {
 					key := GenerateChannelKey()
 					changes := observeHistory(db)
-					w := openWriter(ctx, key, 10*telem.SecondTS)
+					w := openWriter(ctx, key)
 					// Five timestamps fill the 40 byte file, so this commit rolls over.
 					writeAndCommit(ctx, w, key, 10, 11, 12, 13, 14)
 					writeAndCommit(ctx, w, key, 15, 16)

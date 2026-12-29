@@ -9,7 +9,7 @@
 
 import { capture } from "@/index";
 
-import { kindButton, selectItem } from "./common/channel-dialog";
+import { selectItem } from "./common/channel-dialog";
 import { openProject } from "./common/desktop";
 import { controls, editor } from "./common/sample";
 
@@ -39,9 +39,9 @@ const type = async (session: capture.CaptureSession, text: string): Promise<void
 };
 
 /**
- * Docs `get-started/first-run`: the whole tutorial at speed. Create the index channel
- * ramp_time and the channel ramp, start the Ramp Arc automation on the Core, plot ramp
- * on a rolling 30 s plot, and create the First run range from a selection on the plot.
+ * Docs `get-started/first-run`: the whole tutorial at speed. Create the channel ramp,
+ * start the Ramp Arc automation on the Core, plot ramp on a rolling 30 s plot, and
+ * create the First run range from a selection on the plot.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
@@ -59,18 +59,6 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.waitFor(name);
   await session.zoom(modal);
   await session.click(name);
-  await type(session, "ramp_time");
-  await session.click(kindButton(modal, "Index"));
-  await session.hold(400);
-  await capture.clickButton(session, "Create");
-  session.endZoom();
-  await session.waitForHidden(name);
-  await session.hold(400);
-
-  await capture.commandPalette(session, "Create channel", { typeSpeed: TYPE_SPEED });
-  await session.waitFor(name);
-  await session.zoom(modal);
-  await session.click(name);
   await type(session, "ramp");
   await session.click(
     modal.locator(".lyra-dialog__trigger").filter({ hasText: "float32" }).first(),
@@ -79,10 +67,6 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.hold(300);
   await type(session, "float64");
   await selectItem(session, "float64");
-  await session.click(modal.getByText("No index", { exact: true }).first(), {
-    text: true,
-  });
-  await selectItem(session, "ramp_time");
   await session.hold(400);
   await capture.clickButton(session, "Create");
   session.endZoom();

@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -31,7 +32,7 @@ var _ = Describe("Retrieve", func() {
 	BeforeEach(func(ctx SpecContext) {
 		env := racktestutil.OpenServices(ctx)
 		retrieveDB = env.DB
-		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		svc = MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:     retrieveDB,
 			Status: env.Status,
 		}))

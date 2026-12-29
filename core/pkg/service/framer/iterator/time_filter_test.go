@@ -12,8 +12,6 @@ package iterator_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -30,44 +28,39 @@ var _ = Describe("Time filter", func() {
 		) {
 			node := testutil.NewNode(ctx)
 			iteratorSvc, channelSvc, _ := openServices(ctx, node)
-			idx := &channel.Channel{
-				Name:     "filter_index",
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			channeltestutil.Create(ctx, node.DB, channelSvc, idx)
 			timed := &channel.Channel{
-				Name:       "filter_timed",
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
+				Name:     "filter_timed",
+				DataType: telem.Float32T,
 			}
 			untimed := &channel.Channel{
-				Name:       "filter_untimed",
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
+				Name:     "filter_untimed",
+				DataType: telem.Float32T,
 			}
 			for _, ch := range []*channel.Channel{timed, untimed} {
 				channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 			}
 			// The timed channel holds samples at 1 to 3 seconds, and the untimed one at
-			// 10 to 12 seconds.
-			for start, data := range map[telem.TimeStamp]channel.Key{
-				telem.SecondTS:      timed.Key(),
-				10 * telem.SecondTS: untimed.Key(),
-			} {
-				keys := channel.Keys{idx.Key(), data}
-				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start:          start,
-					Keys:           keys,
-					ControlSubject: testSubject,
-				}))
-				s := start / telem.SecondTS
-				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-					telem.NewSeriesSecondsTSV(s, s+1, s+2),
-					telem.NewSeriesV[float32](1, 2, 3),
-				}))).To(BeTrue())
-				Expect(w.Close()).To(Succeed())
+			// 10 to 12 seconds. The last one is in both sessions, so they share a
+			// clock.
+			beside := &channel.Channel{
+				Name:     "filter_beside",
+				DataType: telem.Float32T,
 			}
+			channeltestutil.Create(ctx, node.DB, channelSvc, beside)
+			write := func(data channel.Key, first telem.TimeStamp) channel.Key {
+				GinkgoHelper()
+				samples := telem.NewSeriesV[float32](1, 2, 3)
+				return writeSamples(
+					ctx,
+					node,
+					channel.Keys{beside.Key(), data},
+					telem.NewSeriesSecondsTSV(first, first+1, first+2),
+					samples,
+					samples,
+				)
+			}
+			clock := write(timed.Key(), 1)
+			Expect(write(untimed.Key(), 10)).To(Equal(clock))
 			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 				Keys:        channel.Keys{timed.Key(), untimed.Key()},
 				UntimedKeys: channel.Keys{untimed.Key()},

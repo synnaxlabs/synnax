@@ -30,9 +30,9 @@ that the relay started, and then no gate posts. It reruns the failed run, or the
 when no gate run started, up to attempt MAX_ATTEMPTS. A rerun is safe: a second gate
 run posts the same status. When the last attempt fails, it prints a line that a person
 must act on, and writes the group commit to the file at RELAY_ALERT_SHAS. Relay - Queue
-marks each commit in that file with the ALERT status once Slack has the line, so no
-later sweep prints it again. ALERT is not a required check. The script never posts the
-status itself.
+marks each commit in that file with the Relay alert status once Slack has the line, so
+no later sweep prints it again. Relay alert is not a required check. The script never
+posts the status itself.
 
 It prints one line when it requeues a pull request, and the reruns to stderr. It
 retries a failed add; when the pull request may be out of the queue, it prints a line
@@ -61,7 +61,6 @@ MAX_ATTEMPTS = 3
 FAILED = ("failure", "timed_out")
 # A dispatch starts its run within seconds.
 LINK_WAIT = timedelta(minutes=5)
-ALERT = "Relay alert"
 # 15368 is the id of the GitHub Actions app. The query reads no app of a check suite:
 # the app of an organization with an IP allow list fails the whole query.
 QUERY = """query($owner: String!, $name: String!) {
@@ -133,7 +132,7 @@ def ungated(entries: list[Entry]) -> list[Entry]:
         for e in sorted(entries, key=lambda e: e["position"])
         if e["state"] == "AWAITING_CHECKS"
         and e["headCommit"] is not None
-        and ((e["headCommit"].get("status") or {}).get("context")) is None
+        and (e["headCommit"].get("status") or {}).get("context") is None
     ]
 
 
@@ -164,7 +163,7 @@ def _gate_run(read: Api, repo: str, sha: str, since: str) -> Run | None:
 
 
 def _alerted(entry: Entry) -> bool:
-    return ((entry["headCommit"].get("alert") or {}).get("context")) is not None
+    return (entry["headCommit"].get("alert") or {}).get("context") is not None
 
 
 def _ago(run: Run, now: datetime) -> timedelta:
@@ -196,7 +195,7 @@ def rerun_gates(
     """For each entry in ungated, reruns the failed relay or Check - Review queue run
     of its group, or the relay whose dispatch started no run, below attempt
     MAX_ATTEMPTS, and emits a line. At MAX_ATTEMPTS, when the group commit has no
-    ALERT status, emits a line that a person must act on, with the commit."""
+    Relay alert status, emits a line that a person must act on, with the commit."""
     for entry in ungated(entries):
         sha = entry["headCommit"]["oid"]
         found = _target(read, repo, sha, now)

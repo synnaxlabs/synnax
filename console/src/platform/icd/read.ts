@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, icd, Synnax } from "@synnaxlabs/client";
-import { ICD as PICD } from "@synnaxlabs/pluto";
-import { array, DataType, type deep, map, unique } from "@synnaxlabs/x";
+import type { icd, scale, Synnax } from "@synnaxlabs/client";
+import { ICD } from "@synnaxlabs/pluto";
+import { array, DataType, type deep, map, type record, unique } from "@synnaxlabs/x";
 
 import { converts } from "@/platform/icd/dataType";
+import type { Task } from "@/platform/task";
 
 /** A source of a read task, such as a topic or a record, that reads ICD messages. */
 export interface ReadSource {
@@ -38,7 +39,7 @@ export type Field = icd.JSONField | icd.TextField | icd.BinaryField;
 
 /** @returns the path of the fields of a message in the form of its ICD. */
 export const fieldsPath = (key: icd.MessageKey): deep.Path<Field[]> =>
-  PICD.formPath.messages[key].payload.fields;
+  ICD.formPath.messages[key].payload.fields;
 
 export const jsonFields = (message?: icd.Message | null): icd.JSONField[] =>
   message?.payload.format === "json" ? message.payload.fields : [];
@@ -86,13 +87,30 @@ export const storedKey = (field: Field): string =>
   "pointer" in field ? field.pointer : field.key;
 
 /**
- * @returns the fields that a read gives channels: the bound ones. A time field with no
- * binding gets no channel.
+ * @returns the fields that a read gives channels: the bound ones. A time field times
+ * the message, so it gets no channel, unless it has one or no other field is bound.
  */
 export const readFields = <F extends Field>(
   fields: F[],
-  { bindings }: Pick<icd.ReadMessage, "bindings">,
-): F[] => fields.filter(({ key }) => bindings.some(({ field }) => field === key));
+  { bindings, time }: Pick<icd.ReadMessage, "bindings" | "time">,
+): F[] => {
+  const bound = fields.filter(({ key }) => bindings.some(({ field }) => field === key));
+  const hasChannel = bindings.some((b) => b.field === time && b.channel !== 0);
+  return hasChannel ? bound : fieldsToBind(bound, time);
+};
+
+/**
+ * @returns the fields that a new read of a message binds: each of fields but the time
+ * field, which times the message and needs no channel. A read must bind a field, so it
+ * binds a time field that comes alone.
+ */
+export const fieldsToBind = <F extends { key: icd.FieldKey }>(
+  fields: F[],
+  time?: icd.FieldKey,
+): F[] => {
+  const data = fields.filter(({ key }) => key !== time);
+  return data.length === 0 ? fields : data;
+};
 
 /**
  * What a read tree shows of a field. It holds only JSON values, so a tree can compare
@@ -130,32 +148,44 @@ export const fillsOnRead = (field: icd.JSONField): boolean => {
 export const givesTime = (field?: Field): boolean =>
   field != null && "type" in field && field.type === "timestamp" && !fillsOnRead(field);
 
-/** @returns the data types that a channel of field cannot take. */
-export const hiddenDataTypes = (field: Field): DataType[] =>
-  DataType.ALL.filter((dt) => !converts(field, dt.toString()));
+/** @returns the data types that a channel of field, read through a scale, refuses. */
+export const hiddenDataTypes = (field: Field, through?: scale.Key): DataType[] =>
+  DataType.ALL.filter((dt) => !converts(field, dt.toString(), through));
+
+/** @returns each binding of the enabled sources, as an input of the task. */
+export const readInputs = (sources: (ReadSource & record.Keyed)[]): Task.ReadInput[] =>
+  sources
+    .filter(({ disabled }) => !disabled)
+    .flatMap(({ key, messages }) =>
+      messages.flatMap(({ message, bindings }) =>
+        bindings.map((binding) => ({
+          key: `${key}/${message}/${binding.field}`,
+          binding,
+        })),
+      ),
+    );
+
+/** @returns the scale of each binding of sources that has one. */
+export const scalesOf = (sources: Pick<ReadSource, "messages">[]): scale.Key[] =>
+  sources.flatMap(({ messages }) =>
+    messages.flatMap(({ bindings }) =>
+      bindings.flatMap((b) => (b.scale == null ? [] : [b.scale])),
+    ),
+  );
 
 /**
  * @returns read, timed by the field of next, or on arrival when next is undefined. The
- * new time field keeps its own channel, and reads into indexChannel when it has none.
- * The old time field keeps a data channel, and loses a binding to indexChannel or to
- * no channel.
- *
- * @param indexChannel - The index channel that the old time field writes, or 0.
+ * new time field and the old one each keep their channel and lose a binding to no
+ * channel. The new one keeps a binding when the read would bind nothing without it.
  */
 export const withTime = (
   read: icd.ReadMessage,
   next: icd.FieldKey | undefined,
-  indexChannel: channel.Key,
 ): icd.ReadMessage => {
-  const own = read.bindings.find(
-    ({ field, channel }) => field === next && channel !== 0,
-  );
   const bindings = read.bindings.filter(
-    ({ field, channel }) =>
-      field !== next &&
-      (field !== read.time || (channel !== 0 && channel !== indexChannel)),
+    ({ field, channel }) => channel !== 0 || (field !== next && field !== read.time),
   );
   if (next == null) return { message: read.message, bindings };
-  const binding = own ?? { field: next, channel: indexChannel };
-  return { message: read.message, time: next, bindings: [...bindings, binding] };
+  if (bindings.length === 0) bindings.push({ field: next, channel: 0 });
+  return { message: read.message, time: next, bindings };
 };

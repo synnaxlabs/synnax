@@ -8,6 +8,19 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.avatar.client import Client
-from synnax.avatar.types_gen import Avatar, Key, RemovedAvatar, UploadedAvatar
+from synnax.avatar.types_gen import (
+    Avatar,
+    Key,
+    ProviderAvatar,
+    RemovedAvatar,
+    UploadedAvatar,
+)
 
-__all__ = ["Avatar", "Client", "Key", "RemovedAvatar", "UploadedAvatar"]
+__all__ = [
+    "Avatar",
+    "Client",
+    "Key",
+    "ProviderAvatar",
+    "RemovedAvatar",
+    "UploadedAvatar",
+]
