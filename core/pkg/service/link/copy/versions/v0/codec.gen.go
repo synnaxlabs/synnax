@@ -13,6 +13,7 @@ package v0
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v4"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -28,6 +29,15 @@ func (c Config) EncodeOrc(w *orc.Writer) error {
 		w.Uint32(uint32(len(c.Sources)))
 		for i := range c.Sources {
 			if err := c.Sources[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	w.Bool(c.Projects != nil)
+	if c.Projects != nil {
+		w.Uint32(uint32(len(c.Projects)))
+		for i := range c.Projects {
+			if err := c.Projects[i].EncodeOrc(w); err != nil {
 				return err
 			}
 		}
@@ -62,6 +72,24 @@ func (c *Config) DecodeOrc(r *orc.Reader) error {
 			c.Sources = make([]Source, n)
 			for i := range c.Sources {
 				if err = c.Sources[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			c.Projects = make([]ProjectPair, n)
+			for i := range c.Projects {
+				if err = c.Projects[i].DecodeOrc(r); err != nil {
 					return err
 				}
 			}
@@ -129,6 +157,39 @@ func (iv *Item) DecodeOrc(r *orc.Reader) error {
 		iv.Variant = v
 	default:
 		return errors.Newf("Item: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (pp ProjectPair) EncodeOrc(w *orc.Writer) error {
+	if pp.Project != nil {
+		w.Bool(true)
+		w.Write((*pp.Project)[:])
+	} else {
+		w.Bool(false)
+	}
+	w.Write(pp.There[:])
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (pp *ProjectPair) DecodeOrc(r *orc.Reader) error {
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			pp.Project = &hv
+		}
+	}
+	if _, err := r.Read(pp.There[:]); err != nil {
+		return err
 	}
 	return nil
 }

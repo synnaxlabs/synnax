@@ -250,5 +250,54 @@ func configReferences() []gorp.Reference[uuid.UUID, *Config] {
 				return nil
 			},
 		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *Config, project.Key]{
+			Name:     "projects.project",
+			Table:    "project",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Config) []project.Key {
+				var targets []project.Key
+				for _, v1 := range e.Projects {
+					if v1.Project != nil {
+						if targets == nil {
+							targets = make([]project.Key, 0, len(e.Projects))
+						}
+						targets = append(targets, *v1.Project)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Config, t project.Key) []string {
+				for i4, v5 := range e.Projects {
+					if v5.Project != nil && *v5.Project == t {
+						return []string{"projects", strconv.Itoa(i4), "project"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Config, t project.Key) {
+				for i2 := range e.Projects {
+					if e.Projects[i2].Project != nil && *e.Projects[i2].Project == t {
+						e.Projects[i2].Project = nil
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Config,
+				to map[project.Key]project.Key,
+			) error {
+				for i3 := range e.Projects {
+					if e.Projects[i3].Project != nil {
+						if t, ok := to[*e.Projects[i3].Project]; ok {
+							*e.Projects[i3].Project = t
+						}
+					}
+				}
+				return nil
+			},
+		}),
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"encoding/json/v2"
 	"reflect"
 	"strconv"
+	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v4"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
@@ -182,7 +183,8 @@ type Source struct {
 	// Item is what to copy. Absent for the whole Core. The source nearest to a channel
 	// applies to it: its own, then that of its folder, of each folder above, of its
 	// project, and of the Core. One of a project, a folder, or the Core leaves out
-	// virtual and built-in channels, and the copies of other Cores.
+	// virtual and built-in channels, the copies of other Cores, and the metrics of this
+	// Core, which a source of their folder copies.
 	Item *Item `json:"item,omitzero" msgpack:"item,omitempty"`
 	// Every copies one of this many samples of the clock of each channel.
 	Every uint32 `json:"every" msgpack:"every"`
@@ -225,6 +227,23 @@ func (s Source) Validate() error {
 	return v.Error()
 }
 
+// ProjectPair is the project on another Core that gets the copies of the channels of a
+// project on this Core.
+type ProjectPair struct {
+	// Project is the project on this Core. Absent for the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// There is the key of the project on the other Core.
+	There uuid.UUID `json:"there" msgpack:"there"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p ProjectPair) Validate() error {
+	v := validate.New()
+	v.NonZero("there", p.There)
+	return v.Error()
+}
+
 // Config configures a task that copies channels to a linked Core.
 type Config struct {
 	task.StartConfig
@@ -232,6 +251,11 @@ type Config struct {
 	Link link.Key `json:"link" msgpack:"link"`
 	// Sources are the channels to copy. No two hold the same item.
 	Sources []Source `json:"sources" msgpack:"sources"`
+	// Projects are the projects that a person picked on the other Core. The channels of
+	// any other project go to the project with its name, which the task creates when it
+	// is missing, and the Global ones go to the Global tier. No two hold the same
+	// project on this Core.
+	Projects []ProjectPair `json:"projects" msgpack:"projects"`
 	// From is the time from which on samples are copied. Zero copies every stored
 	// sample.
 	From telem.TimeStamp `json:"from" msgpack:"from"`
@@ -246,6 +270,9 @@ func (c Config) Validate() error {
 	v := validate.New()
 	for i := range c.Sources {
 		v.Exec(func() error { return validate.PathedError(c.Sources[i].Validate(), "sources", strconv.Itoa(i)) })
+	}
+	for i := range c.Projects {
+		v.Exec(func() error { return validate.PathedError(c.Projects[i].Validate(), "projects", strconv.Itoa(i)) })
 	}
 	return v.Error()
 }
