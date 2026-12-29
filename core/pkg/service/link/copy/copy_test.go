@@ -723,9 +723,10 @@ var _ = Describe("Copy", func() {
 			if restarts {
 				here.reopen(ctx)
 			}
-			Eventually(here.progressTo).WithArguments(ctx, other).
-				WithTimeout(10 * time.Second).
-				Error().Should(MatchError(query.ErrNotFound))
+			Eventually(func() error {
+				_, err := here.progressTo(ctx, other)
+				return err
+			}).WithTimeout(10 * time.Second).Should(MatchError(query.ErrNotFound))
 			DeferCleanup(here.start(ctx, here.newTask(ctx, "Second", everything())))
 			here.arrive(ctx, other, keys, 1, 3, 5)
 		},
