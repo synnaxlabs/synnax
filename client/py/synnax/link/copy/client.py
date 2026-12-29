@@ -32,6 +32,8 @@ class Client:
         :param config: The config of the task, saved or not.
         :raises AccessDenied: If the caller lacks permission to create tasks or to
             retrieve the link.
+        :raises NotFoundError: If the link does not exist.
+        :raises LinkDown: If the link is down.
         :raises ValidationError: If a task cannot copy with the config.
         """
         return self._client.send("/link/copy/plan", _PlanRequest(config=config), Plan)
