@@ -560,8 +560,8 @@ var _ = Describe("Read", func() {
 				Expect(check(ctx, readAt(0, plant.Key, readOf(
 					status, bind(temp, valueKey), bind(temp, valueKey),
 				)))).To(MatchError(
-					"reads.0.messages.0.bindings.1.channel: field temp of message " +
-						"Status uses channel value twice. Give each its own channel",
+					"reads.0.messages.0.bindings.1.channel: Two entries for field temp " +
+						"of message Status use channel value. Give each its own channel",
 				))
 			})
 
@@ -855,8 +855,8 @@ var _ = Describe("Read", func() {
 				Expect(check(
 					ctx, readAt(0, plant.Key, rm), readAt(1, plant.Key, rm),
 				)).To(MatchError(
-					"reads.1.messages.0.bindings.0.channel: field temp of message " +
-						"Status uses channel value twice. Give each its own channel",
+					"reads.1.messages.0.bindings.0.channel: Two entries for field temp " +
+						"of message Status use channel value. Give each its own channel",
 				))
 			})
 		})

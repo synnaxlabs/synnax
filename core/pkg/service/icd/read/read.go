@@ -422,7 +422,7 @@ func (c Checker) claim(key channel.Key, writer string, path []string) error {
 	}
 	shared := other + " and " + writer + " both use " + target
 	if other == writer {
-		shared = writer + " uses " + target + " twice"
+		shared = "Two entries for " + writer + " use " + target
 	}
 	return validate.PathedError(
 		validate.Errorf("%s. Give each its own channel", shared), path...,
