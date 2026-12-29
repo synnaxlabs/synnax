@@ -964,7 +964,7 @@ var _ = Describe("Copy", func() {
 				return here.Link.NewWriter(tx).Apply(ctx, line, link.NewSetAction(
 					link.SetPayload{
 						Path:  []string{"route", "address"},
-						Value: l.Route.Variant.(link.DialRoute).Address,
+						Value: MustBeOK(l.Route.Variant.(link.DialRoute)).Address,
 					},
 				))
 			})).To(Succeed())
