@@ -439,6 +439,24 @@ var _ = Describe("Tombstone", func() {
 			Expect(got).To(Equal(segments(whole.EndReplay().Channels[1])))
 			Expect(pointerList(got[0].Pointers)).To(HaveLen(3))
 			Expect(open().ReplayEach(10, entry[:1])).To(HaveLen(1))
+			next := &log.Tombstone{Key: 99, Start: 15, End: 25}
+			skipped := MustSucceed(open().ReplayEach(10, append(entry, next)))
+			Expect(skipped).To(HaveLen(1))
+			Expect(skipped[0].Record).To(BeIdenticalTo(next))
+		})
+
+		It("Should return each Tombstone of a group that the state refuses", func() {
+			entry := []log.Record{
+				&log.Tombstone{Key: 99, Start: 25, End: 35},
+				&log.Tombstone{Key: 99, Start: 15, End: 25},
+			}
+			s := MustSucceed(state.Open(oldConfig(&appended{}), fallen()))
+			skipped := MustSucceed(s.ReplayEach(converted().Sequence+1, entry))
+			Expect(skipped).To(HaveLen(2))
+			for i, sk := range skipped {
+				Expect(sk.Record).To(BeIdenticalTo(entry[i]))
+				Expect(sk.Reason).To(MatchError(state.ErrRefused))
+			}
 		})
 
 		Describe("Beside a pointer of another segment in the time of a raise", func() {
