@@ -50,7 +50,8 @@ type Slot struct {
 	// type that Accepts lacks, and still sets a stored one to DataType.
 	Converts bool
 	// AnyKind is whether the task starts with a channel of any kind in the slot, also
-	// one that holds no numbers. A deploy then refuses no channel for its data type.
+	// one that holds no numbers. A deploy then keeps the data type of each channel,
+	// and refuses none for it.
 	AnyKind bool
 	// Channel is the key in the slot, or zero when it holds none yet.
 	Channel channel.Key
