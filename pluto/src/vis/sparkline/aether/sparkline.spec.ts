@@ -467,6 +467,26 @@ describe("sparkline", () => {
       expect(layoutOf({ average, state: { redline } }).bands).toHaveLength(0);
     });
 
+    it.each([
+      ["to the bottom under a normal one", true],
+      ["from its threshold up with no normal one", false],
+    ])("should tint the lowest band %s", (_, normal) => {
+      const [low] = redline.bands;
+      const good = { ...low, key: "good", threshold: 170, normal };
+      const limits = { bands: [low, good], smooth: false };
+      const average = createPoints([140, 150, 160]);
+      const { bands, plot } = layoutOf({ average, state: { redline: limits } });
+      expect(bands[0].bottom >= box.bottom(plot)).toBe(normal);
+    });
+
+    it("should not reach the threshold of a band with no low end", () => {
+      const [high] = redline.bands;
+      const low = { ...high, key: "low", threshold: -50 };
+      const limits = { bands: [low, { ...high, normal: true }], smooth: false };
+      const { line, plot } = layoutOf({ average: ramp(), state: { redline: limits } });
+      expect(line?.[0][0].mean).toBeCloseTo(box.bottom(plot));
+    });
+
     it("should blend the bands of a smooth redline from threshold to threshold", () => {
       const [high] = redline.bands;
       const low = { ...high, key: "low", threshold: 0, color: color.construct("#0f0") };

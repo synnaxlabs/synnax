@@ -145,6 +145,7 @@ var _ = Describe("Completion", func() {
 			Expect(labels(list.Items)).To(ContainElements(
 				"key", "validate", "resource", "doc", "go", "ts", "py", "cpp",
 				"pb", "filter", "response", "include", "group",
+				"sensitive",
 			))
 		})
 	})

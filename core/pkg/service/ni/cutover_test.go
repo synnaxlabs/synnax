@@ -796,8 +796,8 @@ var _ = Describe("Cutover", func() {
 			Expect(record).To(Equal(scale.Scale{
 				Key:        record.Key,
 				Name:       record.Name,
-				InputUnit:  "V",
-				OutputUnit: "psi",
+				RawUnit:    "V",
+				ScaledUnit: "psi",
 				Curve:      curve.Curve{Variant: curve.LinearCurve{Slope: 50}},
 			}))
 			got := getConfig[ni.AnalogReadConfig](ctx, node.DB, cfg.Key)
@@ -848,8 +848,8 @@ var _ = Describe("Cutover", func() {
 			found := stored(ctx)
 			Expect(found).To(HaveLen(1))
 			record := found[named(ctx, ch)]
-			Expect(record.InputUnit).To(Equal("Hz"))
-			Expect(record.OutputUnit).To(Equal("RPM"))
+			Expect(record.RawUnit).To(Equal("Hz"))
+			Expect(record.ScaledUnit).To(Equal("RPM"))
 			got := getConfig[ni.CounterReadConfig](ctx, node.DB, cfg.Key)
 			Expect(got.Inline).To(BeNil())
 			Expect(got.Channels[0].Variant).To(SatisfyAll(
@@ -892,8 +892,8 @@ var _ = Describe("Cutover", func() {
 			found := stored(ctx)
 			Expect(found).To(HaveLen(1))
 			record := found[named(ctx, ch)]
-			Expect(record.InputUnit).To(Equal("V"))
-			Expect(record.OutputUnit).To(Equal("psi"))
+			Expect(record.RawUnit).To(Equal("V"))
+			Expect(record.ScaledUnit).To(Equal("psi"))
 			Expect(record.Curve.Variant).To(Equal(curve.LinearCurve{Slope: 50}))
 			got := getConfig[ni.AnalogWriteConfig](ctx, node.DB, cfg.Key)
 			Expect(got.Inline).To(BeNil())

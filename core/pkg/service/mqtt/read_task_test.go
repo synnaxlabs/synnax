@@ -24,7 +24,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -295,12 +294,11 @@ var _ = Describe("Read task", func() {
 			t := start(ctx, readConfig(ctx, dev, plainEntry(
 				"plant/line1", field("temperature", data[0], "/temperature"),
 			)))
-			Eventually(func() ([]distcontrol.State, error) {
-				return controlSvc.Retrieve(ctx, data[0].Key())
-			}).Should(ConsistOf(HaveField("Subject", And(
-				HaveField("Name", t.Name),
-				HaveField("Source", framer.SubjectReference(t.ResourceID())),
-			))))
+			Eventually(framerSvc.ControlStates).Should(ContainElement(SatisfyAll(
+				HaveField("Resource", data[0].Key()),
+				HaveField("Subject.Name", t.Name),
+				HaveField("Subject.Source", framer.SubjectReference(t.ResourceID())),
+			)))
 		})
 
 		It("Should take the time from the time field, which can write a channel too",
