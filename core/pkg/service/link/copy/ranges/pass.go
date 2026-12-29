@@ -410,6 +410,15 @@ func (s *pass) valuesOf(r ranger.Range) ranger.Range {
 	return r
 }
 
+// parentOf returns the parent of r, or nil when the other Core refused to make it.
+func (s *pass) parentOf(r ranger.Range) *ranger.Key {
+	if r.Parent != nil && lo.HasKey(s.refused, *r.Parent) &&
+		!lo.HasKey(s.there, *r.Parent) {
+		return nil
+	}
+	return r.Parent
+}
+
 func (s *pass) createRanges(ctx context.Context) error {
 	made := lo.Map(s.creates, func(r ranger.Range, _ int) ranger.Range {
 		return s.valuesOf(r)
@@ -417,9 +426,7 @@ func (s *pass) createRanges(ctx context.Context) error {
 	return inParts(made, func(part []ranger.Range) error {
 		// The parts go in order, so a refused parent is known before its children go.
 		for i, r := range part {
-			if r.Parent != nil && lo.HasKey(s.refused, *r.Parent) {
-				part[i].Parent = nil
-			}
+			part[i].Parent = s.parentOf(r)
 		}
 		if _, err := s.to.Core.Send[ranges, ranges](
 			ctx, rangeCreatePath, ranges{Ranges: part},
@@ -497,6 +504,7 @@ func (s *pass) updatePart(
 	edits := lo.Map(part, func(r ranger.Range, _ int) edit {
 		requests := pairRequests(held[r.Key], values)
 		if there, ok := s.there[r.Key]; ok {
+			r.Parent = s.parentOf(r)
 			requests = append(rangeRequests(s.valuesOf(r), there), requests...)
 		}
 		return edit{Key: r.Key, Requests: requests}

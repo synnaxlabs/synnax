@@ -817,6 +817,32 @@ var _ = Describe("Ranges", func() {
 			Expect(b.registry.Refused(b.there.ClusterKey)).To(BeZero())
 			Expect(b.progress(ctx)).To(HaveField("Variant", status.VariantInfo))
 		})
+		It("Should send the other changes of a child whose parent is refused", func(
+			ctx SpecContext,
+		) {
+			// An older release stored it.
+			bad := ranger.Range{
+				Key: uuid.New(), Name: "No start", TimeRange: seconds(0, 20),
+			}
+			Expect(gorp.NewCreate[ranger.Key, *ranger.Range]().
+				Entry(&bad).
+				Exec(ctx, b.here.DB)).To(Succeed())
+			child := createRange(ctx, b.here, ranger.Range{
+				Name: "Moved", Parent: &bad.Key,
+			})
+			createRange(ctx, b.there, ranger.Range{
+				Key: child.Key, Name: "Child", Origin: &b.here.ClusterKey,
+			})
+			b.start(ctx, 0)
+			Eventually(find).WithArguments(ctx, b.there, child.Key).
+				WithTimeout(arrival).
+				Should(SatisfyAll(
+					HaveField("Name", "Moved"), HaveField("Parent", BeNil()),
+				))
+			Eventually(b.registry.Refused).WithArguments(b.there.ClusterKey).
+				WithTimeout(arrival).
+				Should(Equal(1))
+		})
 		It("Should send much metadata in parts, and name a range with too much", func(
 			ctx SpecContext,
 		) {
