@@ -268,11 +268,13 @@ func (r *Registry) onRange(
 	_ context.Context,
 	batch actions.Scoped[ranger.Key, ranger.Action],
 ) {
-	for _, p := range r.all() {
-		if made := batch.Actions[0].Create; made == nil {
-			p.change(batch.Key)
-		} else if made.Range.Origin == nil {
-			p.add(made.Range)
+	for _, act := range batch.Actions {
+		for _, p := range r.all() {
+			if act.Create == nil {
+				p.change(batch.Key)
+			} else if act.Create.Range.Origin == nil {
+				p.add(act.Create.Range)
+			}
 		}
 	}
 }

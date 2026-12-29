@@ -409,12 +409,13 @@ func (p *progress) save(ctx context.Context) {
 	p.saveMu.Lock()
 	defer p.saveMu.Unlock()
 	p.mu.Lock()
-	unsaved, stored, working, s := p.unsaved, p.stored, p.working, p.statusLocked()
-	p.unsaved = false
-	p.mu.Unlock()
-	if !unsaved {
+	if !p.unsaved {
+		p.mu.Unlock()
 		return
 	}
+	stored, working, s := p.stored, p.working, p.statusLocked()
+	p.unsaved = false
+	p.mu.Unlock()
 	keep := s.Details.Task != (task.Key{})
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 		if keep {

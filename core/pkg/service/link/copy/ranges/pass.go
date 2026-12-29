@@ -42,8 +42,7 @@ const (
 	pairCreate    = "/range/kv/create"
 	pairDispatch  = "/range/kv/dispatch"
 	// maxPart is the most bytes of the items in one call, unless one item is larger.
-	// The
-	// other Core reads calls of up to 4 MiB.
+	// The other Core reads calls of up to 4 MiB.
 	maxPart = 2 << 20
 	maxItem = 4<<20 - 1<<10
 )
@@ -92,9 +91,10 @@ type edit struct {
 
 // pass sends the current values of the ranges of a batch, with their parents.
 type pass struct {
-	*progress
-	to    Target
-	batch *batch
+	cfg      Config
+	progress *progress
+	to       Target
+	batch    *batch
 	// here holds the ranges of the batch and their ancestors, by key.
 	here   map[ranger.Key]ranger.Range
 	labels map[label.Key]label.Label
@@ -120,7 +120,7 @@ func send(
 	b *batch,
 ) (map[ranger.Key]refusal, error) {
 	s := &pass{
-		progress: p, to: t, batch: b,
+		cfg: p.cfg, progress: p, to: t, batch: b,
 		here:    make(map[ranger.Key]ranger.Range),
 		placed:  make(map[ranger.Key]bool),
 		refused: make(map[ranger.Key]refusal),
@@ -253,18 +253,25 @@ func (s *pass) readThere(ctx context.Context) error {
 	if cluster != s.to.ClusterKey {
 		return errMoved
 	}
-	s.there = lo.KeyBy(
-		foundRanges.Ranges, func(r ranger.Range) ranger.Key { return r.Key },
-	)
-	s.labelsThere = make(map[string]label.Key, len(foundLabels.Labels))
-	for _, l := range foundLabels.Labels {
+	s.keepThere(foundRanges.Ranges, foundLabels.Labels, foundColors.Colors)
+	return s.readColors(ctx, colorKeys)
+}
+
+// keepThere keeps what the other Core has.
+func (s *pass) keepThere(
+	ranges []ranger.Range,
+	labels []label.Label,
+	colors []color.Named,
+) {
+	s.there = lo.KeyBy(ranges, func(r ranger.Range) ranger.Key { return r.Key })
+	s.labelsThere = make(map[string]label.Key, len(labels))
+	for _, l := range labels {
 		s.labelsThere[l.Name] = l.Key
 	}
-	s.colorsThere = make(set.Set[color.Key], len(foundColors.Colors))
-	for _, c := range foundColors.Colors {
+	s.colorsThere = make(set.Set[color.Key], len(colors))
+	for _, c := range colors {
 		s.colorsThere.Add(c.Key)
 	}
-	return s.readColors(ctx, colorKeys)
 }
 
 // readColors reads the named colors with keys that the other Core does not have.
@@ -324,7 +331,7 @@ func (s *pass) place(key ranger.Key) bool {
 	_, isThere := s.there[key]
 	s.placed[key] = isThere
 	if r, ok := s.here[key]; !isThere && ok && r.Origin == nil &&
-		s.isUnsent(s.batch, r) {
+		s.progress.isUnsent(s.batch, r) {
 		s.create(r)
 	}
 	return s.placed[key]
@@ -404,6 +411,12 @@ func (s *pass) createRanges(ctx context.Context) error {
 		return s.valuesOf(r)
 	})
 	return inParts(made, func(part []ranger.Range) error {
+		// The parts go in order, so a refused parent is known before its children go.
+		for i, r := range part {
+			if r.Parent != nil && lo.HasKey(s.refused, *r.Parent) {
+				part[i].Parent = nil
+			}
+		}
 		_, err := s.to.Core.Send[ranges, ranges](
 			ctx, rangeCreatePath, ranges{Ranges: part},
 		)
@@ -411,36 +424,44 @@ func (s *pass) createRanges(ctx context.Context) error {
 	}, func(r ranger.Range, err error) { s.refuse(r.Key, err) })
 }
 
-// update sends the pairs of the new ranges, and what differs in the others.
-func (s *pass) update(ctx context.Context) error {
-	var (
-		held   = make(map[ranger.Key][]kv.Pair)
-		reader = s.cfg.Pair.NewReader(s.cfg.DB)
-		ask    []ranger.Key
-	)
+// readPairs returns the pairs here of each range that the pass sends, and the values
+// there of the pairs of those that the other Core had, by the keys of the pairs.
+func (s *pass) readPairs(
+	ctx context.Context,
+) (held map[ranger.Key][]kv.Pair, there map[string]string, err error) {
+	held, there = make(map[ranger.Key][]kv.Pair), make(map[string]string)
+	reader := s.cfg.Pair.NewReader(s.cfg.DB)
 	for _, r := range slices.Concat(s.creates, s.updates) {
-		found, err := reader.List(ctx, r.Key)
-		if err != nil {
-			return err
+		if held[r.Key], err = reader.List(ctx, r.Key); err != nil {
+			return nil, nil, err
 		}
-		held[r.Key] = found
 	}
+	var ask []ranger.Key
 	for _, r := range s.updates {
 		if len(held[r.Key]) > 0 {
 			ask = append(ask, r.Key)
 		}
 	}
-	values := make(map[string]string)
-	if len(ask) > 0 {
-		res, err := s.to.Core.Send[pairRetrieveRequest, pairs](
-			ctx, pairRetrievePath, pairRetrieveRequest{Ranges: ask},
-		)
-		if err != nil {
-			return err
-		}
-		for _, p := range res.Pairs {
-			values[p.GorpKey()] = p.Value
-		}
+	if len(ask) == 0 {
+		return held, there, nil
+	}
+	res, err := s.to.Core.Send[pairRetrieveRequest, pairs](
+		ctx, pairRetrievePath, pairRetrieveRequest{Ranges: ask},
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, p := range res.Pairs {
+		there[p.GorpKey()] = p.Value
+	}
+	return held, there, nil
+}
+
+// update sends the pairs of the new ranges, and what differs in the others.
+func (s *pass) update(ctx context.Context) error {
+	held, values, err := s.readPairs(ctx)
+	if err != nil {
+		return err
 	}
 	var edits []edit
 	for _, r := range s.creates {
