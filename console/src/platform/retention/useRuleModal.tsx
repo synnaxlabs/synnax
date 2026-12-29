@@ -45,7 +45,8 @@ import {
   timesOf,
 } from "@/platform/retention/rule";
 import { Timeline } from "@/platform/retention/Timeline";
-import { type Scope, type Target, useScope } from "@/platform/retention/useScope";
+import type { Target } from "@/platform/retention/tree";
+import { type Scope, useScope } from "@/platform/retention/useScope";
 import { SavedData } from "@/platform/saved-data";
 
 /** The rule in the editor. */

@@ -393,10 +393,12 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   const entries = Custom.useEntries(bound.spec, readings);
   const found = Array.from(entries.values()).filter((f) => f.enumeration != null);
   const stale = Bind.channelsWhere(states, (key) => readings.get(key)?.stale === true);
-  const unknown = Bind.channelsWhere(states, (key) => {
+  const missing = Bind.channelsWhere(states, (key) =>
+    Number.isNaN(readings.get(key)?.value),
+  );
+  const unmatched = Bind.channelsWhere(states, (key) => {
     const { enumeration, entry } = entries.get(key) ?? {};
-    const unmatched = enumeration != null && entry === null;
-    return unmatched || Number.isNaN(readings.get(key)?.value);
+    return enumeration != null && entry === null;
   });
   Lens.useReport(nodeKey, {
     active:
@@ -406,7 +408,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     control: commandChannels.length > 0 && !config.disabled,
     reading: bound.spec != null && isReading(bound.spec, states),
     offNominal: found.some(({ entry }) => entry?.abnormal === true),
-    lost: taken || deleted || Indicator.isShown({ stale, unknown }),
+    lost: taken || deleted || Indicator.isShown({ stale, missing, unmatched }),
   });
   const names = useNames(readout, entries);
   const fitted = Coil.useFitted().has(nodeKey);
@@ -430,7 +432,8 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
       }}
       labelLocation={inside ? "center" : "top"}
       stale={stale}
-      unknown={unknown}
+      missing={missing}
+      unmatched={unmatched}
       deleted={deleted}
     >
       {readout != null && (
