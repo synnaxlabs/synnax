@@ -83,13 +83,14 @@ overrides:
       # Imports: an optional alias and a path, on a line or in an import block. A comment
       # after the path is still read.
       - '/^import[ \t]+(?:[\w.]+[ \t]+)?"[^"\s]+"/gm'
-      - '/(?<=^import \([^)]*)(?:[\w.]+[ \t]+)?"[^"\s]+"/gm'
+      - '/(?:\b[\w.]+[ \t]+)?"[^"\s]+"(?<=^import \([^)]*)/gm'
       # Import paths in the strings of a code generator, with the alias in front of them,
       # such as "canbus" in front of "github.com/org/bus".
       - '/(?:(?<=^[ \t]*|`)\w+[ \t]+)?"github\.com\/[^"\s]+"/gm'
       # The package in front of an exported name, such as "apichannel.Service". The
-      # lookbehind keeps strings and line comments in the check.
-      - '/(?<=^(?:[^"\/\n]|"(?:\\.|[^"\\\n])*"|\/(?!\/))*)\b[a-z][a-z0-9]*(?=\.[A-Z])/gm'
+      # lookbehind keeps strings and line comments in the check. It comes last, because it
+      # is slow.
+      - '/\b[a-z][a-z0-9]*(?=\.[A-Z])(?<=^(?:[^"\/\n]|"(?:\\.|[^"\\\n])*"|\/(?!\/))*)/gm'
       # A string that holds only such a name, such as the "mqttbroker.Broker" of a table.
       - '/(?<=")[a-z][a-z0-9]*(?=\.[A-Z]\w*")/g'
       # The last letter of a function that takes a format, such as "Wrapf". It keeps

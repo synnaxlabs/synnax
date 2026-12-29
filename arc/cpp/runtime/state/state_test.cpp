@@ -995,7 +995,7 @@ TEST(RefInputTest, ReturnsTheSourceSeriesForAnEdgeFedReferenceInput) {
 
 /// @brief ref_sourced should report a reference input with no edge as having no
 /// source.
-TEST(RefInputTest, ReportsAnUnedgedReferenceInputAsUnsourced) {
+TEST(RefInputTest, ReportsAReferenceInputWithNoEdgeAsUnsourced) {
     ir::IR prog;
     prog.nodes.push_back(
         make_node("reader", "reader", {chan_param("channel", types::Kind::F32)})
