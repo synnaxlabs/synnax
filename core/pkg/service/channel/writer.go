@@ -109,7 +109,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
-	acts = normalizeNameActions(acts)
+	acts = normalizeActions(acts)
 	next, err := Reduce(prev, acts...)
 	if err != nil {
 		return nil, err
@@ -130,6 +130,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = validateDescription(next); err != nil {
 		return nil, err
 	}
+	var dropped []Action
+	if next, dropped, err = dropUnit(next); err != nil {
+		return nil, err
+	}
 	if next.Name != prev.Name {
 		if err = w.svc.checkRename(prev, next.Name, false); err != nil {
 			return nil, validate.PathedError(err, "0")
@@ -147,6 +151,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if typed && !setsDataType(acts) {
 		computed = append(computed, dataTypeAction(next.DataType))
 	}
+	computed = append(computed, dropped...)
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, computed)...)
 	if typed {
 		if err = w.dataTypeChanged(ctx, key, next.DataType); err != nil {
@@ -326,6 +331,7 @@ func (w Writer) CreateMany(
 func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {
+	var dropped []Action
 	if err := w.svc.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Channel](key)).
 		ChangeErr(func(_ gorp.Context, c *Channel) (*Channel, error) {
@@ -336,12 +342,16 @@ func (w Writer) ChangeDataType(
 			if err := c.Validate(); err != nil {
 				return nil, err
 			}
-			return c, nil
+			next, acts, err := dropUnit(*c)
+			dropped = acts
+			return &next, err
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	w.dispatcher.Attach(w.tx, key, dataTypeAction(dataType))
+	w.dispatcher.Attach(
+		w.tx, key, append([]Action{dataTypeAction(dataType)}, dropped...)...,
+	)
 	return w.dataTypeChanged(ctx, key, dataType)
 }
 

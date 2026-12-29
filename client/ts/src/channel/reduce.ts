@@ -11,8 +11,15 @@ import { control, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { type Action, rename, type Stored } from "@/channel/actions";
+import {
+  type Action,
+  labelUnit,
+  rename,
+  setUnit,
+  type Stored,
+} from "@/channel/actions";
 import { type Key, type Payload, payloadZ } from "@/channel/types.gen";
+import { findUnit, nextUnit } from "@/channel/unit";
 import { group } from "@/group";
 import type { node } from "@/node";
 import { project } from "@/project";
@@ -30,6 +37,7 @@ const fromStored = (stored: Stored, leaseholder: node.Key): Payload =>
     payloadZ,
     {
       ...stored,
+      unit: stored.units[stored.unit],
       leaseholder,
       concurrency: stored.virtual
         ? control.Concurrency.shared
@@ -83,6 +91,24 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
       if (prev === action.rename.name) return actions.NO_OP_RESULT;
       state.name = action.rename.name;
       return { inverse: [rename({ name: prev })], targets: ["name"] };
+    }
+    case "set_unit": {
+      const { unit: prev = "", units = {} } = state;
+      const { unit } = action.setUnit;
+      if (prev === unit) return actions.NO_OP_RESULT;
+      state.unit = unit;
+      if (findUnit(units, unit) == null)
+        state.units = { ...units, [nextUnit(units)]: unit };
+      return { inverse: [setUnit({ unit: prev })], targets: ["unit"] };
+    }
+    case "label_unit": {
+      const { units = {} } = state;
+      const { key, unit } = action.labelUnit;
+      const prev = units[key] ?? "";
+      if (prev === unit) return actions.NO_OP_RESULT;
+      if (findUnit(units, state.unit) === key) state.unit = unit;
+      state.units = { ...units, [key]: unit };
+      return { inverse: [labelUnit({ key, unit: prev })], targets: ["unit"] };
     }
     default:
       return actions.applyField(state, action, documentZ);
