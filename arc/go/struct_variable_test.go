@@ -324,32 +324,63 @@ trig > 0 => main(3)
 
 	DescribeTable("Should follow a channel that the value of a field reads",
 		func(ctx SpecContext, value string) {
-			h := newRuntimeHarness(ctx, program+`
+			const declare = "t := tank{pt = a_pt, out = a_out, limit = "
+			for _, body := range []string{
+				declare + value + "}\n    i64(t.pt + t.limit) -> t.out",
+				declare + value + "}\n    report(t)",
+				declare + "other.limit}\n    i64(t.pt + t.limit) -> t.out",
+			} {
+				for _, head := range []string{"stage", "sequence"} {
+					h := newRuntimeHarness(ctx, program+`
 func double() f32 {
     return b_pt * 2
 }
 
-stage hold() {
-    t := tank{pt = a_pt, out = a_out, limit = `+value+`}
-    i64(t.pt + t.limit) -> t.out
+`+head+` hold() {
+    p := b_pt * 2
+    other := tank{pt = b_pt, out = b_out, limit = `+value+`}
+    `+body+`
 }
 
 trig > 0 => hold()
 `, resolver, digests...)
-			defer h.Close(ctx)
-			h.Ingest(trig, telem.NewSeriesV[uint8](1))
-			for i, pressure := range []float32{1, 2, 3} {
-				h.Ingest(aPt, telem.NewSeriesV[float32](5))
-				h.Ingest(bPt, telem.NewSeriesV(pressure))
-				h.Tick(ctx, telem.TimeSpan(i+1)*telem.Millisecond)
-				h.channelState.ClearReads()
+					h.Ingest(trig, telem.NewSeriesV[uint8](1))
+					for i, pressure := range []float32{1, 2, 3} {
+						h.Ingest(aPt, telem.NewSeriesV[float32](5))
+						h.Ingest(bPt, telem.NewSeriesV(pressure))
+						h.Tick(ctx, telem.TimeSpan(i+1)*telem.Millisecond)
+						h.channelState.ClearReads()
+					}
+					out, _ := h.Flush()
+					h.Close(ctx)
+					written := readAll[int64](out, aOut)
+					Expect(written).NotTo(BeEmpty(), head+": "+body)
+					// A step of a sequence runs one time, with the first pressure.
+					if head == "stage" {
+						Expect(written[len(written)-1]).To(Equal(int64(11)), body)
+					}
+				}
 			}
-			out, _ := h.Flush()
-			Expect(lastI64(out, aOut)).To(Equal(int64(11)))
 		},
 		Entry("in a calculation", "b_pt * 2"),
 		Entry("in a function that it calls", "double()"),
+		Entry("in a variable", "p"),
 	)
+
+	It("Should follow a channel in a stage of the sequence that has the field", func(
+		ctx SpecContext,
+	) {
+		Expect(lastI64(run(ctx, `
+sequence main() {
+    t := tank{pt = a_pt, out = a_out, limit = b_pt * 2}
+    stage hold {
+        i64(t.pt + t.limit) -> t.out
+    }
+}
+
+trig > 0 => main()
+`), aOut)).To(Equal(int64(19)))
+	})
 
 	It("Should make a value of the struct that a module exports", func(
 		ctx SpecContext,
@@ -503,6 +534,18 @@ trig -> f()
 			"stage hold() {\n    1 -> a_out\n"+
 				"    t := tank{pt = a_pt, out = a_out, limit = 1}\n}",
 			"declare 't' at the top of the stage",
+		),
+		Entry(
+			"a struct whose field reads a channel as the argument of a sequence",
+			"stage hold() {\n    t := tank{pt = a_pt, out = a_out, limit = b_pt * 2}\n"+
+				"    fill(t)\n}\ntrig => hold()",
+			"argument for parameter 't.limit' of sequence 'fill' cannot read a channel",
+		),
+		Entry(
+			"a new value for a field that reads a channel",
+			"stage hold() {\n    t := tank{pt = a_pt, out = a_out, limit = b_pt * 2}\n"+
+				"    t.limit = b_pt * 3\n}\ntrig => hold()",
+			"cannot assign to 't.limit': a value field can only be read",
 		),
 		Entry(
 			"a new channel for a field in a stage",

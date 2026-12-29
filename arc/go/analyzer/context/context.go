@@ -221,7 +221,8 @@ func (c Context[AST]) RejectTopLevel(sym *symbol.Symbol, name string) bool {
 // RejectValueField reports a new value for sym, called name, and returns true when sym
 // is a value field of a struct.
 func (c Context[AST]) RejectValueField(sym *symbol.Symbol, name string) bool {
-	if !sym.IsField() || sym.Type.Kind == types.KindChan {
+	// A value field that reads a channel also has a channel type.
+	if !sym.IsField() || (sym.Type.Kind == types.KindChan && !sym.IsReactive()) {
 		return false
 	}
 	if !c.RejectTopLevel(sym, name) {
