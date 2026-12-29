@@ -187,7 +187,9 @@ var _ = Describe("Follow", func() {
 		It("Should name each table that a write changes", func(ctx SpecContext) {
 			Expect(follow(ctx, "main", "", store(ctx, "a"))).To(Succeed())
 			committed := tablesOf(ctx, func(w git.Writer) error {
-				_, err := w.Commit(ctx, "main", change("own"))
+				c := change("own")
+				c.Author, c.Message = ana, "Change the stand"
+				_, err := w.Commit(ctx, "main", c)
 				return err
 			})
 			forgotten := tablesOf(ctx, func(w git.Writer) error {

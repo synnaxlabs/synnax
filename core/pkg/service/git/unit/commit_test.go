@@ -851,6 +851,15 @@ var _ = Describe("The changes of the Core", func() {
 			GinkgoHelper()
 			return MustSucceed(e.Git.NewReader(e.db).Head(ctx, "main"))
 		}
+		renameLog := func(ctx context.Context, key log.Key, name string) {
+			GinkgoHelper()
+			e.write(ctx, func(tx gorp.Tx) error {
+				_, err := e.Log.NewWriter(tx).Apply(ctx, key, log.NewSetAction(
+					log.SetPayload{Path: []string{"name"}, Value: name},
+				))
+				return err
+			})
+		}
 		renamed := func(ctx context.Context, name string) {
 			GinkgoHelper()
 			e.write(ctx, func(tx gorp.Tx) error {
@@ -884,9 +893,7 @@ var _ = Describe("The changes of the Core", func() {
 			}),
 			Entry("a new name of a record", func(ctx context.Context) func() {
 				return func() {
-					e.write(ctx, func(tx gorp.Tx) error {
-						return e.Log.NewWriter(tx).Rename(ctx, record.Key, "Feed")
-					})
+					renameLog(ctx, record.Key, "Feed")
 				}
 			}),
 			Entry("a new name of a folder", func(ctx context.Context) func() {
@@ -909,7 +916,7 @@ var _ = Describe("The changes of the Core", func() {
 				})
 				return func() {
 					e.write(ctx, func(tx gorp.Tx) error {
-						return e.Channel.NewWriter(tx).Delete(ctx, gone.Key())
+						return e.Channel.NewWriter(tx).Delete(ctx, gone.Key(), false)
 					})
 				}
 			}),
@@ -1012,9 +1019,7 @@ var _ = Describe("The changes of the Core", func() {
 			theirs(ctx, func(f files) {
 				f["README.md"] = "The rig"
 			})
-			e.write(ctx, func(tx gorp.Tx) error {
-				return e.Log.NewWriter(tx).Rename(ctx, alarm.Key, "Alerts")
-			})
+			renameLog(ctx, alarm.Key, "Alerts")
 			restored := restore(ctx, impact.UnitPick{
 				Path: "logs/alarms.json", Choice: new(impact.UnitChoiceKeep),
 			})
@@ -1082,7 +1087,7 @@ var _ = Describe("The changes of the Core", func() {
 			commit(ctx)
 			before := head(ctx)
 			Expect(tryRestore(ctx, ofFirst(), except(record.ResourceID()))).Error().
-				To(MatchError(access.ErrDenied))
+				To(BeAssignableToTypeOf(resource.DeniedError{}))
 			Expect(head(ctx)).To(Equal(before))
 			Expect(plan(ctx, first).Lines).To(HaveLen(1))
 		})

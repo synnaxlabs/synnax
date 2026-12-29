@@ -310,17 +310,17 @@ var _ = Describe("Restore", func() {
 			hideTimes(ctx)
 			commitAll(ctx)
 			MustSucceed(layer.GitUnit.Push(ctx, u.Key))
-			own := head(ctx)
 			repository.Commit(map[string]string{
 				pressures: logFile("Pressures", `,"channel_names_hidden":true`),
 			})
 			MustSucceed(layer.GitRemote.Fetch(ctx))
+			before := head(ctx)
 			Expect(plan(ctx, ofStand(first))).Error().
 				To(MatchError(ContainSubstring("pull first")))
 			Expect(apply(ctx, ofStand(first), "")).Error().
 				To(MatchError(ContainSubstring("pull first")))
 			Expect(logs(ctx)).To(ConsistOf(HaveField("TimestampsHidden", BeTrue())))
-			Expect(head(ctx)).To(Equal(own))
+			Expect(head(ctx)).To(Equal(before))
 		})
 
 		It("Should read a file of an older version", func(ctx SpecContext) {
@@ -399,7 +399,7 @@ var _ = Describe("Restore", func() {
 		MustSucceed(layer.GitUnit.Push(ctx, u.Key))
 		old := lastCommit(ctx, &stand.Key)
 		write(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Delete(ctx, ch.Key())
+			return layer.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
 		})
 		MustSucceed(apply(ctx, apiimpact.RestorePlanRequest{
 			Project: &stand.Key, Commit: old,
@@ -417,9 +417,22 @@ var _ = Describe("Restore", func() {
 
 	Describe("A running task", func() {
 		var old git.Hash
+		// push commits and pushes each change of the global records.
+		push := func(ctx context.Context) {
+			GinkgoHelper()
+			followed := MustSucceed(layer.GitRemote.Followed(ctx))
+			write(ctx, func(tx gorp.Tx) error {
+				_, err := layer.GitUnit.Commit(ctx, tx, followed, unit.Commit{
+					User: u.Key, Message: "Save the global records",
+				}, func(resource.ID) bool { return true })
+				return err
+			})
+			MustSucceed(layer.GitUnit.Push(ctx, u.Key))
+		}
 		BeforeEach(func(ctx SpecContext) {
 			allow(
 				ctx,
+				resource.TypeCertificate,
 				resource.TypeChannel,
 				resource.TypeColor,
 				resource.TypeCommit,
@@ -429,26 +442,15 @@ var _ = Describe("Restore", func() {
 				resource.TypePolicy,
 				resource.TypeRack,
 				resource.TypeRole,
+				resource.TypeSecret,
 				resource.TypeStatus,
 				resource.TypeTask,
 			)
-			old = repository.Commit(map[string]string{
-				"synnax.json": `{"format": 1}`,
-			})
+			repository.Commit(map[string]string{"synnax.json": `{"format": 1}`})
 			follow(ctx)
+			push(ctx)
+			old = head(ctx)
 		})
-		// push commits and pushes each change of the global records.
-		push := func(ctx context.Context) {
-			GinkgoHelper()
-			followed := MustSucceed(layer.GitRemote.Followed(ctx))
-			write(ctx, func(tx gorp.Tx) error {
-				_, err := layer.GitUnit.Commit(ctx, tx, followed, unit.Commit{
-					User: u.Key, Message: "Add the task",
-				}, func(resource.ID) bool { return true })
-				return err
-			})
-			MustSucceed(layer.GitUnit.Push(ctx, u.Key))
-		}
 
 		It("Should stop before the restore deletes it", func(ctx SpecContext) {
 			ch := channel.Channel{
