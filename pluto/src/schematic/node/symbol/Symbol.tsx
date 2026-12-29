@@ -21,7 +21,6 @@ import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
-import { Indicator } from "@/schematic/node/common/indicator";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Shell } from "@/schematic/node/common/shell";
 import { Toggle } from "@/schematic/node/common/toggle";
@@ -40,6 +39,7 @@ import { Vessels } from "@/schematic/node/vessels";
 import { Coil } from "@/schematic/node/vessels/coil";
 import { Tooltip } from "@/schematic/tooltip";
 import { Options } from "@/vis/options";
+import { Problem } from "@/vis/problem";
 
 type Config = schematic.SymbolNodeConfig;
 
@@ -408,7 +408,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     control: commandChannels.length > 0 && !config.disabled,
     reading: bound.spec != null && isReading(bound.spec, states),
     offNominal: found.some(({ entry }) => entry?.abnormal === true),
-    lost: taken || deleted || Indicator.isShown({ stale, missing, unmatched }),
+    lost: taken || deleted || Problem.isShown({ stale, missing, unmatched }),
   });
   const names = useNames(readout, entries);
   const fitted = Coil.useFitted().has(nodeKey);

@@ -35,7 +35,6 @@ import { Node } from "@/schematic/node";
 import { PipeIndicators } from "@/schematic/PipeIndicators";
 import { Placement } from "@/schematic/placement";
 import { port } from "@/schematic/port";
-import { Problem } from "@/schematic/problem";
 import {
   useAllEdges,
   useAllNodes,
@@ -64,6 +63,7 @@ import { useDrop } from "@/schematic/useDrop";
 import { useHits } from "@/schematic/useHits";
 import { useMeasured } from "@/schematic/useMeasured";
 import { Diagram } from "@/vis/diagram";
+import { Problem } from "@/vis/problem";
 
 /** SelectionOptions tell how a selection came about. */
 export interface SelectionOptions {
@@ -325,13 +325,11 @@ const Provider = ({
       >
         <HighlightProvider>
           <DragScope>
-            <Node.Indicator.Provider visible={visible}>
-              <Problem.Provider visible={visible} editable={editable}>
-                <LinesProvider snap={snap}>
-                  <Tooltip.Provider>{children}</Tooltip.Provider>
-                </LinesProvider>
-              </Problem.Provider>
-            </Node.Indicator.Provider>
+            <Problem.Provider visible={visible} editable={editable}>
+              <LinesProvider snap={snap}>
+                <Tooltip.Provider>{children}</Tooltip.Provider>
+              </LinesProvider>
+            </Problem.Provider>
           </DragScope>
         </HighlightProvider>
       </Node.GroupBox.Locked.Context>

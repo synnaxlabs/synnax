@@ -27,9 +27,8 @@ import { act, render, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { describe, expect, it } from "vitest";
 
-import { Node } from "@/schematic/node";
-import { Problem } from "@/schematic/problem";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { Problem } from "@/vis/problem";
 
 const client = createTestClient();
 
@@ -88,13 +87,13 @@ const setStatus = async (
 const fail = async (writer: task.Task, message = "Lost connection"): Promise<void> =>
   await setStatus(writer, false, { variant: "error", message });
 
-interface SymbolProps extends Partial<Node.Indicator.Report> {
-  nodeKey: string;
+interface PartProps extends Partial<Problem.Report> {
+  partKey: string;
 }
 
-const Symbol = ({ nodeKey, ...rest }: SymbolProps): null => {
-  Node.Indicator.useReport(nodeKey, {
-    name: nodeKey,
+const Part = ({ partKey, ...rest }: PartProps): null => {
+  Problem.useReport(partKey, {
+    name: partKey,
     stale: [],
     missing: [],
     unmatched: [],
@@ -105,19 +104,19 @@ const Symbol = ({ nodeKey, ...rest }: SymbolProps): null => {
   return null;
 };
 
-const symbolsOf = (channels: channel.Channel[], count = channels.length) =>
+const partsOf = (channels: channel.Channel[], count = channels.length) =>
   Array.from({ length: count }, (_, i) => ({
-    nodeKey: `PT-${i}`,
+    partKey: `PT-${i}`,
     stale: [channels[i % channels.length].key],
   }));
 
 interface RenderParams {
-  symbols: SymbolProps[];
+  parts: PartProps[];
   visible?: boolean;
   editable?: boolean;
 }
 
-/** Renders symbols that report problems, and keeps each list of causes in order. */
+/** Renders parts that report problems, and keeps each list of causes in order. */
 const renderProblems = async (
   initial: RenderParams,
   viewer: Synnax = client,
@@ -128,16 +127,14 @@ const renderProblems = async (
     seen.push(Problem.useCauses());
     return null;
   };
-  // The reports keep their identity, as those of a drawn symbol do.
-  const View = ({ symbols, visible = true, editable = false }: RenderParams) => (
-    <Node.Indicator.Provider visible={visible}>
-      <Problem.Provider visible={visible} editable={editable}>
-        {symbols.map((symbol) => (
-          <Symbol key={symbol.nodeKey} {...symbol} />
-        ))}
-        <Reader />
-      </Problem.Provider>
-    </Node.Indicator.Provider>
+  // The reports keep their identity, as those of a drawn part do.
+  const View = ({ parts, visible = true, editable = false }: RenderParams) => (
+    <Problem.Provider visible={visible} editable={editable}>
+      {parts.map((part) => (
+        <Part key={part.partKey} {...part} />
+      ))}
+      <Reader />
+    </Problem.Provider>
   );
   const Wrapper: FC<PropsWithChildren> = await createAsyncSynnaxWrapper({
     client: viewer,
@@ -155,11 +152,11 @@ const settled = async (assert: () => void): Promise<void> =>
   await waitFor(assert, { timeout: 5000 });
 
 describe("Problem.Provider", () => {
-  it("should name the failed task once for all its symbols", async () => {
+  it("should name the failed task once for all its parts", async () => {
     const channels = await createChannels(3);
     const writer = await createWriter(channels);
     await fail(writer);
-    const { causes } = await renderProblems({ symbols: symbolsOf(channels) });
+    const { causes } = await renderProblems({ parts: partsOf(channels) });
     await settled(() => expect(causes()).toHaveLength(1));
     expect(causes()[0]).toMatchObject({
       kind: "failed",
@@ -167,18 +164,14 @@ describe("Problem.Provider", () => {
       message: "Lost connection",
       opens: task.resourceID(writer.key),
     });
-    expect(causes()[0].symbols.map(({ name }) => name)).toEqual([
-      "PT-0",
-      "PT-1",
-      "PT-2",
-    ]);
+    expect(causes()[0].parts.map(({ name }) => name)).toEqual(["PT-0", "PT-1", "PT-2"]);
   });
 
   it("should follow the task while it fails, recovers, and fails again", async () => {
     const channels = await createChannels(1);
     const writer = await createWriter(channels);
     await fail(writer);
-    const { causes } = await renderProblems({ symbols: symbolsOf(channels) });
+    const { causes } = await renderProblems({ parts: partsOf(channels) });
     await settled(() => expect(causes()[0]?.message).toEqual("Lost connection"));
     await act(async () => {
       await setStatus(writer, true, { variant: "success", message: "Task running" });
@@ -198,10 +191,10 @@ describe("Problem.Provider", () => {
       expression: `return ${source.name} * 2`,
     });
     const { causes } = await renderProblems({
-      symbols: [{ nodeKey: "PDT-1", stale: [calc.output] }],
+      parts: [{ partKey: "PDT-1", stale: [calc.output] }],
     });
     await settled(() => expect(causes()[0]?.source).toEqual(writer.name));
-    expect(causes()[0].symbols[0].via).toContain(`is calculated from ${source.name}`);
+    expect(causes()[0].parts[0].via).toContain(`is calculated from ${source.name}`);
   });
 
   it("should give the error of a failed calculation", async () => {
@@ -212,7 +205,7 @@ describe("Problem.Provider", () => {
     });
     await client.channels.delete(source.key);
     const { causes } = await renderProblems({
-      symbols: [{ nodeKey: "PDT-1", stale: [calc.output] }],
+      parts: [{ partKey: "PDT-1", stale: [calc.output] }],
     });
     await settled(() =>
       expect(causes()[0]).toMatchObject({
@@ -226,7 +219,7 @@ describe("Problem.Provider", () => {
     const channels = await createChannels(1);
     await fail(await createWriter(channels));
     const denied = await createTestClientWithPolicy(client, []);
-    const { causes } = await renderProblems({ symbols: symbolsOf(channels) }, denied);
+    const { causes } = await renderProblems({ parts: partsOf(channels) }, denied);
     await settled(() => expect(causes()).toHaveLength(1));
     expect(causes()[0]).toMatchObject({ kind: "stale", message: "No new data" });
     expect(causes()[0].source).toBeUndefined();
@@ -235,7 +228,7 @@ describe("Problem.Provider", () => {
   it("should blame the connection without asking the Core", async () => {
     const channels = await createChannels(1);
     const { causes } = await renderProblems(
-      { symbols: symbolsOf(channels) },
+      { parts: partsOf(channels) },
       client,
       connection.DEFAULT_STATUS,
     );
@@ -244,45 +237,45 @@ describe("Problem.Provider", () => {
     );
   });
 
-  it("should keep its causes while a new symbol is looked up", async () => {
+  it("should keep its causes while a new part is looked up", async () => {
     const [a, b] = await createChannels(2);
     const first = await createWriter([a]);
     const second = await createWriter([b]);
     await Promise.all([fail(first), fail(second)]);
-    const symbols = symbolsOf([a, b]);
-    const { causes, seen, show } = await renderProblems({ symbols: [symbols[0]] });
+    const parts = partsOf([a, b]);
+    const { causes, seen, show } = await renderProblems({ parts: [parts[0]] });
     await settled(() => expect(causes()).toHaveLength(1));
     const { length } = seen;
-    show({ symbols });
+    show({ parts });
     await settled(() => expect(causes()).toHaveLength(2));
     expect(seen.slice(length).every((c) => c.length > 0)).toBe(true);
-    // The new symbol never shows with a guess before its task is known.
+    // The new part never shows with a guess before its task is known.
     expect(seen.flat().every(({ source }) => source != null)).toBe(true);
   });
 
   it("should show no cause while a person edits, and find them again after", async () => {
     const channels = await createChannels(1);
     await fail(await createWriter(channels));
-    const symbols = symbolsOf(channels);
-    const { causes, show } = await renderProblems({ symbols });
+    const parts = partsOf(channels);
+    const { causes, show } = await renderProblems({ parts });
     await settled(() => expect(causes()).toHaveLength(1));
-    show({ symbols, editable: true });
+    show({ parts, editable: true });
     expect(causes()).toHaveLength(0);
-    show({ symbols });
+    show({ parts });
     await settled(() => expect(causes()).toHaveLength(1));
   });
 
-  it("should keep its causes while the schematic is hidden and shows again", async () => {
+  it("should keep its causes while the view is hidden and shows again", async () => {
     const channels = await createChannels(1);
     await fail(await createWriter(channels));
-    const symbols = symbolsOf(channels);
-    const { causes, seen, show } = await renderProblems({ symbols });
+    const parts = partsOf(channels);
+    const { causes, seen, show } = await renderProblems({ parts });
     await settled(() => expect(causes()).toHaveLength(1));
     const { length } = seen;
-    // A hidden schematic drops its symbols, and draws them again when it shows.
-    show({ symbols: [], visible: false });
+    // A hidden view can drop its parts, and draws them again when it shows.
+    show({ parts: [], visible: false });
     await act(async () => await new Promise((resolve) => setTimeout(resolve, 500)));
-    show({ symbols });
+    show({ parts });
     await act(async () => await new Promise((resolve) => setTimeout(resolve, 1500)));
     expect(seen.slice(length).every((c) => c.length === 1)).toBe(true);
   });
@@ -292,17 +285,17 @@ describe("Problem.Provider", () => {
       (name) => `/${name}/retrieve`,
     );
 
-    it.each([1, 200])("should ask once for %i symbols of one task", async (count) => {
+    it.each([1, 200])("should ask once for %i parts of one task", async (count) => {
       const channels = await createChannels(Math.min(count, 20));
       await fail(await createWriter(channels));
       const viewer = createTestClient();
       await viewer.connect();
       const requests = await countRequests(viewer);
       const { causes } = await renderProblems(
-        { symbols: symbolsOf(channels, count) },
+        { parts: partsOf(channels, count) },
         viewer,
       );
-      await settled(() => expect(causes()[0]?.symbols).toHaveLength(count));
+      await settled(() => expect(causes()[0]?.parts).toHaveLength(count));
       const counts = TARGETS.map((target) => requests.to(target).length);
       expect(Math.max(...counts)).toBeLessThanOrEqual(1);
       expect(requests.to("/task/retrieve")).toHaveLength(1);
@@ -312,32 +305,29 @@ describe("Problem.Provider", () => {
       const channels = await createChannels(2);
       await fail(await createWriter(channels));
       const viewer = createTestClient();
-      const symbols = symbolsOf(channels);
-      const { causes, show } = await renderProblems({ symbols }, viewer);
-      await settled(() => expect(causes()[0]?.symbols).toHaveLength(2));
+      const parts = partsOf(channels);
+      const { causes, show } = await renderProblems({ parts }, viewer);
+      await settled(() => expect(causes()[0]?.parts).toHaveLength(2));
       const requests = await countRequests(viewer);
-      show({ symbols: [symbols[0]] });
-      await settled(() => expect(causes()[0]?.symbols).toHaveLength(1));
-      show({ symbols });
-      await settled(() => expect(causes()[0]?.symbols).toHaveLength(2));
+      show({ parts: [parts[0]] });
+      await settled(() => expect(causes()[0]?.parts).toHaveLength(1));
+      show({ parts });
+      await settled(() => expect(causes()[0]?.parts).toHaveLength(2));
       expect(TARGETS.flatMap((target) => requests.to(target))).toEqual([]);
     });
 
-    it("should ask nothing while the schematic is hidden", async () => {
+    it("should ask nothing while the view is hidden", async () => {
       const channels = await createChannels(1);
       await fail(await createWriter(channels));
       const viewer = createTestClient();
       await viewer.connect();
       const requests = await countRequests(viewer);
-      const symbols = symbolsOf(channels);
-      const { causes, show } = await renderProblems(
-        { symbols, visible: false },
-        viewer,
-      );
+      const parts = partsOf(channels);
+      const { causes, show } = await renderProblems({ parts, visible: false }, viewer);
       await act(async () => await new Promise((resolve) => setTimeout(resolve, 1500)));
       expect(causes()).toEqual([]);
       expect(TARGETS.flatMap((target) => requests.to(target))).toEqual([]);
-      show({ symbols });
+      show({ parts });
       await settled(() => expect(causes()).toHaveLength(1));
     });
   });

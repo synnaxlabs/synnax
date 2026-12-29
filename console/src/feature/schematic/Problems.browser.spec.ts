@@ -105,7 +105,7 @@ const findLine = async (name: string): Promise<HTMLElement> =>
   await screen.findByRole("button", { name: new RegExp(name) });
 
 const queryDialog = (): HTMLElement | null =>
-  document.querySelector(".console-schematic-problems__dialog");
+  document.querySelector(".console-problems__dialog");
 
 const isFaded = (key: string): boolean =>
   getElement(key).matches(`.${FADED}, :has(.${FADED})`);

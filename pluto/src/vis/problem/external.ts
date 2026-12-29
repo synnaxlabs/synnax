@@ -7,12 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export { Provider, type ProviderProps, useCauses } from "@/schematic/problem/Provider";
-export { ICONS, Reason, type ReasonProps } from "@/schematic/problem/Reason";
+export { Provider, type ProviderProps, useCauses } from "@/vis/problem/Provider";
+export { ICONS, Reason, type ReasonProps } from "@/vis/problem/Reason";
+export {
+  isShown,
+  type Lost,
+  type Report,
+  useIsRepeated,
+  useMissing,
+  useReport,
+  useReports,
+} from "@/vis/problem/report";
 export {
   type Cause,
-  countSymbols,
+  countParts,
   type Kind,
   type Records,
   resolve,
-} from "@/schematic/problem/resolve";
+} from "@/vis/problem/resolve";
