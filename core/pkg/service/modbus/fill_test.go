@@ -203,6 +203,27 @@ var _ = Describe(
 			)).To(Equal(append([]svcchannel.Key(numbers), text)))
 		})
 
+		It("Should give an input the channel of an older key with no data type", func(
+			ctx SpecContext,
+		) {
+			dev := store(ctx, map[string]any{
+				"holding-register-input-2": numbers[0],
+				"register-input-2":         numbers[1],
+			}, nil)
+			Expect(read(
+				ctx,
+				dev,
+				v3.HoldingRegisterReadChannel{
+					BaseReadChannel: base(2, 0),
+					RegisterValue:   value,
+				},
+				v3.InputRegisterReadChannel{
+					BaseReadChannel: base(2, 0),
+					RegisterValue:   value,
+				},
+			)).To(Equal([]svcchannel.Key{numbers[0], numbers[1]}))
+		})
+
 		It(
 			"Should keep a held channel and give none that is gone, does not fit, or is in use",
 			func(ctx SpecContext) {

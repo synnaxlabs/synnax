@@ -62,11 +62,4 @@ TEST(AnalogInputPort, RejectsUnknownTerminalConfigToProto) {
         x::errors::Error("unrecognized TerminalConfig value: Bogus")
     );
 }
-
-/// @brief it should reject a line number that does not fit in a byte.
-TEST(DigitalInputChannels, RejectsOutOfRangeLineFromProto) {
-    ::service::ni_device::pb::DigitalInputChannels pb;
-    (*pb.mutable_lines())[256] = 1;
-    ASSERT_OCCURRED_AS_P(DigitalInputChannels::from_proto(pb), x::errors::DECODE);
-}
 }

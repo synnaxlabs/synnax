@@ -140,6 +140,8 @@ var _ = Describe("References", Ordered, func() {
 				map[string]any{"type": "coil"}),
 			Entry("an OPC UA read", "opc_read", "channel", map[string]any{}),
 			Entry("an OPC UA write", "opc_write", "cmd_channel", map[string]any{}),
+			Entry("a Logix read", "logix_read", "channel", map[string]any{}),
+			Entry("a Logix write", "logix_write", "cmd_channel", map[string]any{}),
 			Entry("a LabJack read", "labjack_read", "channel",
 				map[string]any{"type": "analog"}),
 			Entry("a LabJack command", "labjack_write", "cmd_channel",
@@ -162,6 +164,29 @@ var _ = Describe("References", Ordered, func() {
 			Entry("an EtherCAT state", "ethercat_write", "state_channel",
 				map[string]any{"type": "entry"}),
 		)
+
+		It("Should refuse deleting the channel that an RTSP task writes", func(
+			ctx SpecContext,
+		) {
+			video := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.VideoT,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Create(ctx, &video)
+			})).To(Succeed())
+			holder := createTask(ctx, "rtsp_read", msgpack.EncodedJSON{
+				"path": "/stream", "channel": video.Key(),
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Delete(ctx, video.Key(), false)
+			})).To(MatchError(gorp.RestrictError{
+				Target:    gorp.NewTarget("channel", video.Key()),
+				Holder:    gorp.NewTarget("rtsp_read_config", holder.Key),
+				Reference: "channel",
+			}))
+		})
 
 		It("Should keep and log a channel with no data type that a task config names",
 			func(ctx SpecContext) {
@@ -319,6 +344,29 @@ var _ = Describe("References", Ordered, func() {
 			})).To(Succeed())
 			return idx, state, cmd
 		}
+
+		DescribeTable("Should give the command channel of a write task a read use",
+			func(ctx SpecContext, typ, field string, entry map[string]any) {
+				_, _, cmd := createBindingChannels(ctx)
+				entry["key"], entry[field] = "ch", cmd.Key()
+				holder := createTask(ctx, typ, msgpack.EncodedJSON{
+					"channels": []any{entry},
+				})
+				Expect(layer.Channel.Uses(ctx, db, []channel.Key{cmd.Key()})).
+					To(HaveExactElements(HaveExactElements(channel.Use{
+						Holder:    gorp.NewTarget(typ+"_config", holder.Key),
+						Direction: channel.DirectionRead,
+					})))
+			},
+			Entry("EtherCAT", "ethercat_write", "cmd_channel",
+				map[string]any{"type": "entry"}),
+			Entry("Logix", "logix_write", "cmd_channel", map[string]any{}),
+			Entry("Modbus", "modbus_write", "channel", map[string]any{"type": "coil"}),
+			Entry("NI analog", "ni_analog_write", "cmd_channel",
+				map[string]any{"type": "ao_voltage"}),
+			Entry("NI digital", "ni_digital_write", "cmd_channel", map[string]any{}),
+			Entry("OPC UA", "opc_write", "cmd_channel", map[string]any{}),
+		)
 
 		// bindings is the index, read, and command channel of a record.
 		type bindings struct{ idx, state, cmd channel.Key }

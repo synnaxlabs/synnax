@@ -768,6 +768,32 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannel(ctx, kept.Key())).To(Equal(kept))
 		})
 
+		It(
+			"Should number only a name that its own folder holds",
+			func(ctx SpecContext) {
+				id := newIdentifier()
+				dev := createDevice(ctx, id)
+				ours, theirs := createProject(ctx), createProject(ctx)
+				ourFolder, theirFolder := createFolder(
+					ctx,
+					ours,
+				), createFolder(
+					ctx,
+					theirs,
+				)
+				nameIn := func(p *project.Key, folder *group.Key) string {
+					GinkgoHelper()
+					t := readTask(dev, analog("a", "AIN0"))
+					t.Project, t.ChannelGroup = p, folder
+					Expect(create(ctx, &t)).To(Succeed())
+					return retrieveChannel(ctx, keyAt(t, "a", "channel")).Name
+				}
+				Expect(nameIn(ours, ourFolder)).To(Equal(id + "_AIN0"))
+				Expect(nameIn(theirs, theirFolder)).To(Equal(id + "_AIN0"))
+				Expect(nameIn(ours, ourFolder)).To(Equal(id + "_AIN0_2"))
+			},
+		)
+
 		It("Should allow a Core-wide folder for a task in a project", func(
 			ctx SpecContext,
 		) {
