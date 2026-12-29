@@ -250,11 +250,9 @@ func tagsOf(cfg *ReadConfig) []read.Tag {
 // tagOf returns the tag of e, the Sparkplug B entry at i of a config.
 func tagOf(i int, e SparkplugReadEntry) read.Tag {
 	id := tagID{
-		tagScope: tagScope{
-			node:   sparkplug.NodeID{Group: e.Group, EdgeNode: e.EdgeNode},
-			device: e.Device,
-		},
-		name: e.Tag,
+		node:   sparkplug.NodeID{Group: e.Group, EdgeNode: e.EdgeNode},
+		device: e.Device,
+		name:   e.Tag,
 	}
 	return read.Tag{
 		Path:    []string{"entries", strconv.Itoa(i)},
