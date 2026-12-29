@@ -3837,6 +3837,30 @@ var _ = Describe("Go PB Plugin", func() {
 						)
 				},
 			)
+
+			It(
+				"Should call the struct's own translators when it is in the same file",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Pair struct {
+						value uint32
+					}
+
+					Wrapped Pair
+				`, "thing", loader, pbPlugin)
+					ExpectContent(resp, "translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(
+							"func WrappedToPB(\n\tr thing.Wrapped,\n) (*Pair, error) {",
+							"return PairToPB(thing.Pair(r))",
+							"result, err := PairFromPB(pb)",
+						).
+						ToNotContain("service/thing/pb\"", "_pb.")
+				},
+			)
 		})
 
 		Context("struct with @key numeric field", func() {
