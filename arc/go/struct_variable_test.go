@@ -493,6 +493,7 @@ trig > 0 => main()
 		got := written("t := tank{pt = a_pt, out = a_out, limit = 1}", "t.limit")
 		Expect(got).To(ContainElements(int64(1), int64(6)))
 		Expect(got).To(Equal(written("limit f32 := 1", "limit")))
+	})
 
 	It("Should follow the channel of a new value of a field in a stage", func(
 		ctx SpecContext,
