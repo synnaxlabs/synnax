@@ -325,6 +325,8 @@ describe("Symbol node", () => {
     await clickInPage(button);
     const open = page.getByRole("menuitem", { name: "Open" });
     await expect.element(page.getByRole("menuitem", { name: "Close" })).toBeVisible();
+    // Other menus have a minimum width, and this one fits its text.
+    expect(getComputedStyle(page.getByRole("dialog").element()).minWidth).toBe("0px");
     await clickInPage(open);
     await expect.poll(() => sinks.get(7)?.values).toEqual([1]);
     await expect.element(open).not.toBeInTheDocument();
