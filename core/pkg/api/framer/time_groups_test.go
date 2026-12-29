@@ -370,8 +370,9 @@ var _ = Describe("Writer time groups", func() {
 			ctx SpecContext,
 		) {
 			client, done := open(ctx, apiframer.WriterConfig{
-				Keys:  channel.Keys{c.Key()},
-				Start: 5 * telem.SecondTS,
+				Keys:             channel.Keys{c.Key()},
+				Start:            5 * telem.SecondTS,
+				EnableAutoCommit: true,
 			}, []channel.Channel{c})
 			write(
 				client,
