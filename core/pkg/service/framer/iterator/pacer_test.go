@@ -2683,6 +2683,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			// pair creates two channels, and returns a function that writes the samples
 			// at to both, or to the first alone.
 			pair := func(prefix string) func(alone bool, at []float64) channel.Key {
+				GinkgoHelper()
 				keys := make(channel.Keys, 2)
 				for i, name := range []string{"a", "b"} {
 					data := channel.Channel{
@@ -2714,7 +2715,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			even := pair("constant")
 			even(false, span(1, 5))
 			even(false, span(8, 12))
-			// The second channel misses the stamps of each other part.
+			// The second channel misses the stamps of every second part.
 			uneven := pair("constant_uneven")
 			var clocks []channel.Key
 			for part := range 6 {
@@ -2754,22 +2755,18 @@ var _ = Describe("Pacer", Ordered, func() {
 
 		DescribeTable("Should read a calculation of a constant as one that holds its "+
 			"number",
-			func(ctx SpecContext, name, inputs, constant, number, primary string) {
+			func(ctx SpecContext, name, inputs, constant, number string, paced bool) {
 				calcs := make([]channel.Channel, 2)
 				for i, last := range []string{constant, number} {
 					c := calctestutil.Calculation{
 						Name:       fmt.Sprintf("%s_%d", name, i),
 						Expression: "return " + inputs + " + " + last,
 					}
-					if primary != "" {
-						var ch channel.Channel
-						Expect(channelSvc.NewRetrieve().
-							Where(channel.MatchNames(primary)).
-							Entry(&ch).
-							Exec(ctx, node.DB)).To(Succeed())
-						c.Primary = new(ch.Key())
+					if paced {
+						calcs[i] = MustSucceed(createPaced(ctx, c))
+					} else {
+						calcs[i] = MustSucceed(creator.Create(ctx, c))
 					}
-					calcs[i] = MustSucceed(creator.Create(ctx, c))
 				}
 				expectSame := func(
 					way string,
@@ -2843,25 +2840,29 @@ var _ = Describe("Pacer", Ordered, func() {
 				})
 			},
 			Entry("beside one channel",
-				"constant_one", "constant_a", "constant_five", "5.0", ""),
+				"constant_one", "constant_a", "constant_five", "5.0", false),
 			Entry("beside its primary",
-				"constant_primary", "constant_a", "constant_five", "5.0", "constant_a"),
+				"constant_primary", "constant_a", "constant_five", "5.0", true),
 			Entry("beside two channels on one clock",
-				"constant_two", "constant_a + constant_b", "constant_five", "5.0", ""),
+				"constant_two",
+				"constant_a + constant_b",
+				"constant_five",
+				"5.0",
+				false),
 			Entry("beside two channels on one clock at other stamps",
 				"constant_stamps",
 				"constant_uneven_a + constant_uneven_b",
 				"constant_five",
 				"5.0",
-				""),
+				false),
 			Entry("beside two channels on two clocks",
 				"constant_clocks",
 				"constant_a + constant_other",
 				"constant_five",
 				"5.0",
-				""),
+				false),
 			Entry("of a constant",
-				"constant_chain", "constant_a", "constant_ten", "10.0", ""),
+				"constant_chain", "constant_a", "constant_ten", "10.0", false),
 		)
 
 		It("Should hold a constant with a stored reset", func(ctx SpecContext) {
@@ -2907,7 +2908,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			}
 		})
 
-		It("Should give the first stored sample its value", func(ctx SpecContext) {
+		It("Should give an output at the first stored sample", func(ctx SpecContext) {
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "constant_first",
 				Expression: "return constant_five + constant_a",

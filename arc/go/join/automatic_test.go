@@ -204,6 +204,30 @@ func readLead(
 	return want
 }
 
+// earliest returns the input whose newest sample before next is the earliest, and the
+// stamp that all inputs have reached, or -1 when each input is at its end. An input at
+// its end reaches the end of the read.
+func earliest(
+	inputs []leadInput,
+	next, end []int,
+) (input int, until telem.TimeStamp) {
+	input, until = -1, telem.TimeStampMax
+	for i, in := range inputs {
+		if next[i] == end[i] {
+			continue
+		}
+		// The next chunk can repeat the newest stamp of this one.
+		newest := telem.TimeStamp(math.MinInt64)
+		if next[i] > 0 {
+			newest = in.stamps[next[i]-1] - 1
+		}
+		if input < 0 || newest < until {
+			input, until = i, newest
+		}
+	}
+	return input, until
+}
+
 // readRuns is readLead for a join that is Whole or not. The join also has an
 // arrival-timed input of the value 70 at the position constant, or none for -1.
 func readRuns(
@@ -250,22 +274,7 @@ func readRuns(
 	}
 	var out join.Output
 	for {
-		// The input with the earliest newest stamp comes next, and an input with no
-		// samples left reaches the end of the read.
-		until, input := telem.TimeStampMax, -1
-		for i, in := range inputs {
-			if next[i] == end[i] {
-				continue
-			}
-			// The next chunk can repeat the newest stamp of this one.
-			newest := telem.TimeStamp(math.MinInt64)
-			if next[i] > 0 {
-				newest = in.stamps[next[i]-1] - 1
-			}
-			if input < 0 || newest < until {
-				until, input = newest, i
-			}
-		}
+		input, until := earliest(inputs, next, end)
 		if input < 0 {
 			j.Next(telem.TimeStampMax, &out)
 			return out

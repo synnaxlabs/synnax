@@ -43,14 +43,11 @@ var _ = Describe("Reading a lead beside other inputs", func() {
 		whole bool,
 	) []leadOutput {
 		GinkgoHelper()
-		outputs := leadOutputs(readRuns(
-			inputs,
-			-2000*telem.SecondTS,
-			0,
-			size,
-			whole,
-			place,
-		))
+		out := readRuns(inputs, -2000*telem.SecondTS, 0, size, whole, place)
+		if whole {
+			Expect(out.Runs).To(HaveLen(1))
+		}
+		outputs := leadOutputs(out)
 		for k := range outputs {
 			o := &outputs[k]
 			Expect(o.Samples[place]).To(Equal(70), "output %d", k)
