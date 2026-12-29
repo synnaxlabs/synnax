@@ -166,9 +166,11 @@ var _ = Describe("Chunks of a variable type", func() {
 		}))
 		Expect(move(ctx, iter)).To(BeTrue())
 		Expect(textsOf(iter.Value())).To(Equal(all[first : last+1]))
-		numbers := int64s(iter.Value(), number)
-		Expect(numbers).To(HaveLen(int(last - first + 1)))
-		Expect(numbers[0]).To(Equal(first))
+		numbers := make([]int64, 0, last-first+1)
+		for value := first; value <= last; value++ {
+			numbers = append(numbers, value)
+		}
+		Expect(int64s(iter.Value(), number)).To(Equal(numbers))
 	},
 		Entry("forward, all", telem.TimeRangeMax,
 			func(ctx context.Context, i *cesium.Iterator) bool {

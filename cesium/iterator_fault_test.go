@@ -139,7 +139,7 @@ var _ = Describe("Faults of an iterator", func() {
 	)
 
 	DescribeTable("Should clear the error of a failed chunked read",
-		func(ctx SpecContext, clear func(context.Context, *cesium.Iterator)) {
+		func(ctx SpecContext, reset func(context.Context, *cesium.Iterator)) {
 			i := open(ctx, "memFS", 4, index, data)
 			Expect(i.SeekFirst(ctx)).To(BeTrue())
 			Expect(i.NextChunks(ctx, ten, func(cesium.Frame) error {
@@ -148,11 +148,12 @@ var _ = Describe("Faults of an iterator", func() {
 			})).Error().To(MatchError(ErrFault))
 			heal()
 			Expect(i.Error()).To(MatchError(ErrFault))
-			clear(ctx, i)
+			reset(ctx, i)
 			Expect(i.Error()).To(Succeed())
 			Expect(i.Close()).To(Succeed())
 		},
 		Entry("on a seek", func(ctx context.Context, i *cesium.Iterator) {
+			GinkgoHelper()
 			Expect(i.SeekFirst(ctx)).To(BeTrue())
 		}),
 		Entry("on SetBounds", func(_ context.Context, i *cesium.Iterator) {
@@ -186,27 +187,29 @@ var _ = Describe("Faults of an iterator", func() {
 		Entry("in its last chunk, on disk", "osFS", int64(100), true, nil),
 	)
 
-	It("Should close cleanly after a read of a channel with no data", func(
+	DescribeTable("Should close cleanly after a read of a channel with no data", func(
 		ctx SpecContext,
+		held bool,
+		keys ...cesium.ChannelKey,
 	) {
 		db := mustOpenDBOnFS(ctx, fs.NewMem())
 		Expect(write(ctx, db, 10*telem.SecondTS, telem.UnaryFrame(
 			index, telem.NewSeriesSecondsTSV(10, 11, 12),
 		), withIndex(index, data, telem.Int64T)...)).To(Succeed())
-		for _, keys := range [][]cesium.ChannelKey{{data}, {index, data}} {
-			i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-				Bounds: telem.TimeRangeMax, Channels: keys,
-			}))
-			held := len(keys) > 1
-			Expect(i.SeekFirst(ctx)).To(Equal(held))
-			Expect(i.Next(ctx, cesium.AutoSpan)).To(Equal(held))
-			Expect(i.SeekLast(ctx)).To(Equal(held))
-			Expect(i.Prev(ctx, cesium.AutoSpan)).To(Equal(held))
-			Expect(i.SeekFirst(ctx)).To(Equal(held))
-			Expect(i.Next(ctx, telem.Second)).To(Equal(held))
-			Expect(i.Close()).To(Succeed())
-		}
-	})
+		i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds: telem.TimeRangeMax, Channels: keys,
+		}))
+		Expect(i.SeekFirst(ctx)).To(Equal(held))
+		Expect(i.Next(ctx, cesium.AutoSpan)).To(Equal(held))
+		Expect(i.SeekLast(ctx)).To(Equal(held))
+		Expect(i.Prev(ctx, cesium.AutoSpan)).To(Equal(held))
+		Expect(i.SeekFirst(ctx)).To(Equal(held))
+		Expect(i.Next(ctx, telem.Second)).To(Equal(held))
+		Expect(i.Close()).To(Succeed())
+	},
+		Entry("alone", false, data),
+		Entry("beside its index", true, index, data),
+	)
 
 	It("Should read after Run refuses a Close of the DB", func(ctx SpecContext) {
 		faulty := WrapFaultyFS(fs.NewMem())
