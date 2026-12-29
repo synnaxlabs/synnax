@@ -12,7 +12,7 @@ Pluto's telemetry client (`pluto/src/telem/client/`) is the layer between the fr
 transport and every value, valve, plot, and log on screen: it multiplexes demand onto
 one shared streamer, holds per-channel rolling buffers, and batches historical reads. It
 accreted over three years of ticket fixes with no governing design, and a field
-investigation catalogued twenty-six defects in three classes: silent terminal failures,
+investigation cataloged twenty-six defects in three classes: silent terminal failures,
 collective failure across batches and the stream loop, and three diverging copies of
 channel metadata.
 

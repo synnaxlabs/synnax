@@ -13,7 +13,7 @@ import {
   panel,
   type resource,
   status,
-  type Synnax as Client,
+  type Synnax,
   view,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
@@ -146,7 +146,7 @@ const pick = async (from: RegExp, to: string) => {
 
 describe("status explorer sort", () => {
   /** Opens a view of the three statuses of {@link createSorted}. */
-  const renderView = async (as?: Client) => {
+  const renderView = async (as?: Synnax) => {
     const { only, ...sorted } = await createSorted();
     const { key: viewKey } = await client.views.create({
       name: uniqueName("view"),
@@ -302,7 +302,7 @@ describe("status explorer permissions", () => {
       create: [view.TYPE_RESOURCE_ID, ...creatable],
     });
 
-  const renderExplorer = async (as: Client) => {
+  const renderExplorer = async (as: Synnax) => {
     const { wrapper } = await createTabWrapper({ client, as, tab: TAB });
     await renderLazy(
       <>

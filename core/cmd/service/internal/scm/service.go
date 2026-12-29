@@ -173,6 +173,9 @@ func (s Service) uninstall(
 	if err := inst.RemoveUpdate(stateDir); err != nil {
 		return err
 	}
+	if err := installation.RemoveMove(stateDir); err != nil {
+		return err
+	}
 	if err := cleanUp(ctx); err != nil {
 		return err
 	}

@@ -95,6 +95,12 @@
     "problem": "A value with a unit goes to a variable, a parameter, or a function result that has no unit.",
     "example": "func f(t i64 s) i64 {\n    return t\n}"
   },
+  "E2012": {
+    "severity": "error",
+    "message": "series length mismatch",
+    "problem": "An operation combines two series, and their literals give them different lengths.",
+    "example": "func f() {\n    x := [1, 2] + [1]\n}"
+  },
   "E3000": {
     "severity": "error",
     "message": "not callable",

@@ -107,13 +107,19 @@ func (c *core) checkSegment(key uint32, seg Segment) error {
 	case seg.Version != 0 && seg.File != 0:
 		return refuse("segment %d of version %d names old file %d", seg.ID,
 			seg.Version, seg.File)
-	case (seg.Kept || seg.Version == progressionVersion) &&
-		(!seg.Sealed || seg.Clock != key):
-		return refuse("head names segment %d, kept or of version %d but no sealed "+
-			"clock segment", seg.ID, progressionVersion)
-	case seg.Kept && seg.Version == progressionVersion:
-		return refuse("head names segment %d, kept and of version %d", seg.ID,
-			progressionVersion)
+	case seg.Kept && (!seg.Sealed || encoded(seg.Version)):
+		return refuse("head names segment %d of version %d with the Kept mark, which "+
+			"only a sealed raw segment has", seg.ID, seg.Version)
+	case seg.Version == progressionVersion && (!seg.Sealed || seg.Clock != key):
+		return refuse("head names segment %d of version %d, which is no sealed clock "+
+			"segment", seg.ID, seg.Version)
+	case seg.Version == packedVersion && (!seg.Sealed || seg.variable()):
+		return refuse(
+			"head names segment %d of version %d, which is no sealed segment "+
+				"of a fixed-density type",
+			seg.ID,
+			seg.Version,
+		)
 	}
 	for _, p := range seg.Pointers.All() {
 		a := p.Alignment
