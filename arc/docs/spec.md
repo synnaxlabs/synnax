@@ -77,6 +77,8 @@ mask := data > 2.0 // [false, false, true] (series bool)
 - `data[-1]` is the last element. Out-of-bounds access = runtime error
 - Binary ops require equal-length series
 - Comparisons return `series bool` elementwise
+- A `series str` has `+`, `==`, and `!=`, with a series or a `str` on either side. It
+  has no other operators
 - `and` and `or` apply elementwise to `series bool` operands. A `bool` operand on either
   side applies to each element. When any operand is a series, every operand runs: there
   is no short-circuit
