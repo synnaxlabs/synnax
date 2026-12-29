@@ -296,9 +296,9 @@ var _ = Describe("FormatStatus", func() {
 			})
 		}
 
-		It("Should show how much is copied while the Core works", func() {
+		It("Should show how much is copied, and the change of the folder", func() {
 			Expect(show(installation.MovePhaseCopying, true)).To(ContainSubstring(
-				"Move:    Copied 12 GB of 48 GB to /new. The Core works on.\n",
+				"Move:    Copied 12 GB of 48 GB to /new.\n",
 			))
 			Expect(show(installation.MovePhaseSwitching, true)).To(ContainSubstring(
 				"Move:    The Core changes to the data in /new.\n",
@@ -315,6 +315,15 @@ var _ = Describe("FormatStatus", func() {
 					"Move:    The move of the data to /new did not end.\n",
 				))
 			}
+		})
+
+		It("Should show that the data moved when the Core has the new folder", func() {
+			Expect(os.Mkdir(move.From, 0o700)).To(Succeed())
+			move.Phase = installation.MovePhaseSwitching
+			info := service.StatusInfo{Installed: true, Move: &move}
+			info.DataDir = move.To
+			Expect(format(info)).
+				To(ContainSubstring("Move:    The data moved to /new. Delete the old"))
 		})
 
 		It("Should show why a move failed", func() {

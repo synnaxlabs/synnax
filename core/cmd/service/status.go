@@ -46,8 +46,9 @@ type StatusInfo struct {
 	Move *installation.Move
 	// Moving is whether a process does Move now.
 	Moving bool
-	// CoreError is the error from reading Core, Update, or Move, if any. Another version of
-	// the Core can have written them.
+	// CoreError is the error from reading Core, Update, or Move, if any. Another
+	// version
+	// of the Core can have written them.
 	CoreError error
 	// Hold is the hold of an administrator, or nil when there is none.
 	Hold *installation.Hold
@@ -115,7 +116,7 @@ func FormatStatus(c *cobra.Command, info StatusInfo) {
 	if info.Installed {
 		formatHold(c, info.Hold)
 		formatUpdate(c, info.Update)
-		formatMove(c, info.Move, info.Moving)
+		formatMove(c, info)
 		if info.CoreError != nil {
 			c.Printf("Details: Not available: %v\n", info.CoreError)
 		} else if info.Core != nil {
@@ -161,13 +162,17 @@ func formatUpdate(c *cobra.Command, update *installation.Update) {
 }
 
 // formatMove prints a move of the data that goes on or that failed, and where the old
-// folder is after one that is done. live is whether the process of the move runs.
-func formatMove(c *cobra.Command, move *installation.Move, live bool) {
+// folder is after one that is done.
+func formatMove(c *cobra.Command, info StatusInfo) {
+	move := info.Move
 	if move == nil {
 		return
 	}
+	stopped := !move.Ended() && !info.Moving
 	switch {
-	case move.Phase == installation.MovePhaseDone:
+	case move.Phase == installation.MovePhaseDone,
+		// The process of the move ended after the Core got the new folder.
+		stopped && info.readableConfig().DataDir == move.To:
 		// A person who deleted the old folder does not need its path.
 		if _, err := os.Lstat(move.From); err == nil {
 			c.Printf(
@@ -182,15 +187,12 @@ func formatMove(c *cobra.Command, move *installation.Move, live bool) {
 			move.To,
 			installation.Printable(lo.FromPtr(move.Error)),
 		)
-	case !live:
+	case stopped:
 		c.Printf("Move:    The move of the data to %s did not end.\n", move.To)
 	case move.Phase == installation.MovePhaseSwitching:
 		c.Printf("Move:    The Core changes to the data in %s.\n", move.To)
 	default:
-		c.Printf(
-			"Move:    Copied %s of %s to %s. The Core works on.\n",
-			move.Copied, move.Total, move.To,
-		)
+		c.Printf("Move:    Copied %s of %s to %s.\n", move.Copied, move.Total, move.To)
 	}
 }
 
