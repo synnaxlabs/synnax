@@ -38,7 +38,7 @@ const fromPaste = (text: string): string =>
     .join(", ");
 
 /** Props for {@link Search}. */
-export interface SearchProps extends PropsWithChildren {
+interface SearchProps extends PropsWithChildren {
   term: string;
   onTermChange: (term: string) => void;
   /** The terms of a list that match nothing. */

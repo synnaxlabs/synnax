@@ -30,7 +30,7 @@ export { FOLDERS } from "@/platform/channel/folders";
 export { FolderSelect } from "@/platform/channel/FolderSelect";
 export { isLongAddress } from "@/platform/channel/isLongAddress";
 export { MoveToFolder } from "@/platform/channel/MoveToFolder";
-export { Search, type SearchProps } from "@/platform/channel/Search";
+export { Search } from "@/platform/channel/Search";
 export * from "@/platform/channel/useCalculatedModal";
 export * from "@/platform/channel/useCreateModal";
 export { useMoveToFolder } from "@/platform/channel/useMoveToFolder";
