@@ -315,6 +315,85 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 		})
 
+		It("Should return the slots of a read task", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": plc.Key,
+				"channels": []any{
+					map[string]any{
+						"key": "a", "tag": "program:Main.Speed", "data_type": "boolean",
+						"raw": map[string]any{"channel": channels[0]},
+					},
+					map[string]any{
+						"key": "b", "tag": "Level", "name": "tank_level",
+						"data_type": "int16", "channel": channels[1], "disabled": true,
+					},
+				},
+			}))
+			types := append(config.DigitalTypes(), telem.BooleanT)
+			Expect(svc.Read.Slots(ctx, db, key)).To(Equal([]config.Slot{
+				{
+					Name:      "Main_Speed",
+					Entry:     "program:Main.Speed",
+					DataType:  telem.BooleanT,
+					Accepts:   types,
+					Path:      []string{"channels", "a", "channel"},
+					Position:  []string{"channels", "0", "channel"},
+					Exclusive: true,
+				},
+				{
+					Entry:     "the raw reading of program:Main.Speed",
+					Path:      []string{"channels", "a", "raw", "channel"},
+					Position:  []string{"channels", "0", "raw", "channel"},
+					Channel:   channels[0],
+					Exclusive: true,
+					RawOf:     true,
+				},
+				{
+					Name:      "tank_level",
+					Entry:     "Level",
+					DataType:  telem.Int16T,
+					Accepts:   types,
+					Path:      []string{"channels", "b", "channel"},
+					Position:  []string{"channels", "1", "channel"},
+					Channel:   channels[1],
+					Disabled:  true,
+					Exclusive: true,
+				},
+			}))
+		})
+
+		It("Should return the slots of a write task", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"device": plc.Key,
+				"channels": []any{map[string]any{
+					"key": "a", "tag": "Valves[3].Open", "data_type": "int32",
+				}},
+			}))
+			Expect(svc.Write.Slots(ctx, db, key)).To(Equal([]config.Slot{{
+				Name:     "Valves_3__Open_cmd",
+				Entry:    "Valves[3].Open",
+				DataType: telem.Int32T,
+				Accepts:  append(config.DigitalTypes(), telem.BooleanT),
+				Path:     []string{"channels", "a", "cmd_channel"},
+				Position: []string{"channels", "0", "cmd_channel"},
+			}}))
+		})
+
+		It("Should refuse the slots of a task with no controller or no tag", func(
+			ctx SpecContext,
+		) {
+			for _, store := range []config.Store{svc.Read, svc.Write} {
+				key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{}))
+				Expect(store.Slots(ctx, db, key)).Error().
+					To(MatchError(ContainSubstring("device: choose a controller")))
+				key = MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{
+					"device": plc.Key, "channels": []any{map[string]any{"key": "a"}},
+				}))
+				Expect(store.Slots(ctx, db, key)).Error().
+					To(MatchError(ContainSubstring("channels.0.tag: choose a tag")))
+			}
+		})
+
 		DescribeTable("Should return the tag that a task reads or writes each "+
 			"channel at",
 			func(ctx SpecContext, store func() config.Store, channelField string) {
