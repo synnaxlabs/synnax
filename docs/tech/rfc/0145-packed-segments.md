@@ -250,17 +250,21 @@ longer with 1 reader, the worst case. At the client, reads took -1 % to +6 % lon
 except 1 M samples with 8 readers: +18 % in the first test, and -0.1 % at the median of
 27 more rounds.
 
-The reader of phase 1 at the Python client on the same Mac, sensor and times, packed
-against raw at the median, for a steady clock and one with jitter:
+Phase 2 at the Python client on the same Mac, sensor and times: a Core that packed its
+own files against one with raw files, at the median. The clock is steady or has jitter,
+and a clock with jitter is packed too:
 
 | Read                  | Steady, 1 reader | Steady, 8 | Jitter, 1 | Jitter, 8 |
 | --------------------- | ---------------- | --------- | --------- | --------- |
-| 1 M samples           | +4 %             | -2 %      | +8 %      | -1 %      |
-| 4 M samples           | +2 %             | -2 %      | -13 %     | -4 %      |
-| 4 M samples, streamed | +4 %             | -2 %      | +1 %      | +2 %      |
-| 10 k samples          | -1 %             | -4 %      | 0 %       | -4 %      |
-| One sample            | -1 %             | +1 %      | 0 %       | 0 %       |
-| Time lookup           | +1 %             | +1 %      | +7 %      | -3 %      |
+| 1 M samples           | +5 %             | -2 %      | -2 %      | -5 %      |
+| 4 M samples           | +8 %             | -1 %      | +8 %      | -10 %     |
+| 4 M samples, streamed | +2 %             | -2 %      | +1 %      | -2 %      |
+| 10 k samples          | -3 %             | -10 %     | +2 %      | +1 %      |
+| One sample            | 0 %              | -1 %      | -2 %      | -4 %      |
+| Time lookup           | -5 %             | 0 %       | -3 %      | -25 %     |
+
+The noise channel, whose samples stay raw, moved by -8 % to +2 % in the same test, and
+by -26 % in the time lookup by 8 readers with jitter. So the -25 % is no gain.
 
 A 2017 Intel Xeon unpacks slower. Inside Cesium, a read of 1 M samples and their times
 took 38 % longer there with 1 reader and 7 % with 8, about 1 ms. Not measured yet is a
