@@ -1,5 +1,7 @@
 absl
+acdt
 acontext
+acst
 actiongraph
 actool
 addf
@@ -7,9 +9,13 @@ addopts
 advapi
 advfirewall
 adyen
+aedt
+aest
 aexpression
 affordances
 airtd
+akdt
+akst
 alamostestutil
 algoliasearch
 alives
@@ -99,6 +105,7 @@ autoclean
 automations
 autosequence
 aveva
+awst
 azerty
 backplane
 backticked
@@ -171,6 +178,7 @@ chassispb
 checkpointer
 ches
 choco
+chst
 cigps
 CISA
 ckpt
@@ -296,6 +304,7 @@ DWMWINDOWATTRIBUTE
 ecat
 ecrt
 eeprom
+eest
 einride
 elistt
 embbadcrc
@@ -485,6 +494,9 @@ interner
 invalidf
 ioav
 iovs
+irdt
+irkt
+irst
 issubdtype
 itemless
 jdoe
@@ -512,7 +524,9 @@ kfake
 kilosecond
 kiloseconds
 kolkata
+krat
 kratos
+kuala
 kvaser
 kvfs
 labelversions
@@ -562,12 +576,14 @@ lookback
 lreal
 lsan
 luks
+lumpur
 lvclass
 lvdt
 lvlib
 lvproj
 macroend
 maintidx
+manaus
 mapbox
 markable
 marshalers
@@ -587,6 +603,7 @@ microfortnights
 milliday
 millidays
 millihertz
+minh
 minimumsamplinginterval
 minisign
 minusassign
@@ -664,6 +681,8 @@ nptype
 nrse
 nsis
 ntdll
+nzdt
+nzst
 objcopy
 oici
 oidctestutil
@@ -1117,6 +1136,7 @@ versiontest
 vhdx
 videoversions
 viewversions
+vlat
 vmihailenco
 vmsgpack
 volname
@@ -1132,6 +1152,7 @@ websocketserver
 websocketserverversions
 welcomefinishpage
 werror
+wita
 wordmark
 wrapf
 wrapverb
@@ -1163,6 +1184,7 @@ xtls
 xtypes
 xunsafe
 xyflow
+yakt
 zaptest
 zeroable
 zidx
