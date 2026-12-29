@@ -12,7 +12,7 @@
 import CdnPicture from "@synnaxlabs/site-common/CdnPicture.astro";
 import { elements } from "@synnaxlabs/site-common/testutil/hast";
 import { stubImageSize } from "@synnaxlabs/site-common/testutil/image";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { experimental_AstroContainer } from "astro/container";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
@@ -21,7 +21,7 @@ import { IMAGES } from "@/util/images";
 describe("IMAGES", () => {
   it("should let Vercel resize to every width a picture requests", async () => {
     stubImageSize(1600, 1000);
-    const container = await AstroContainer.create();
+    const container = await experimental_AstroContainer.create();
     const html = await container.renderToString(CdnPicture, {
       props: {
         src: `https://${IMAGES.domains[0]}/docs/shot.png`,
