@@ -692,13 +692,33 @@ describe("Plot", () => {
         tile: cacheBlock.rawTile(START.add(TimeSpan.minutes(10))),
       }).start;
 
-      it("should draw each sample that streams before a block edge the commit point passed", async () => {
+      // The commit point passes the edge 1 s in, and the writer 3 s in. Each event comes
+      // between the two.
+      it.each<[string, (core: SyntheticCore) => void]>([
+        ["", () => {}],
+        [
+          " after the stream missed frames",
+          (core) => core.advance(TimeSpan.milliseconds(100), false),
+        ],
+        [
+          " after the stream dropped",
+          (core) => {
+            core.disconnect();
+            core.reconnect();
+          },
+        ],
+      ])("should draw each late sample before a block edge%s", async (_, event) => {
         const core = createCore({ now: edge, lag: LAG });
         await using h = createPlot(core);
         const points = h.subscribe(core.index.key, WINDOW, RAW);
         await h.joined(core.index.key);
-        // The commit point passes the edge 1 s in, and the writer 3 s in.
-        await streamOn(core, 50, DEBOUNCE, () => points.value());
+        await streamOn(core, 15, DEBOUNCE, () => points.value());
+        event(core);
+        // The plot reads what it asks for before the late samples come.
+        points.value();
+        await sleep.sleep(QUIET);
+        await h.joined(core.index.key);
+        await streamOn(core, 35, DEBOUNCE, () => points.value());
         await loads(points);
         const times = points
           .value()
