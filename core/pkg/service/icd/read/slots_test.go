@@ -139,7 +139,8 @@ var _ = Describe("Resolver.Slots", func() {
 		ctx SpecContext,
 	) {
 		other := jsonMessage("Other", jsonField("temp", "/temp", icd.FloatJSONField{}))
-		p := other.Payload.Variant.(icd.JSONPayload)
+		p, ok := other.Payload.Variant.(icd.JSONPayload)
+		Expect(ok).To(BeTrue())
 		p.Match = &icd.JSONMatch{
 			Variant: icd.PresentJSONMatch{Pointer: "/pump_code"},
 		}

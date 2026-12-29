@@ -41,14 +41,12 @@ var _ = Describe("Resolver.Slots", func() {
 	})
 	slotWrite := func(bindings ...icd.WriteBinding) write.SlotWrite {
 		return write.SlotWrite{
-			Write: write.Write{
-				Path:    []string{"targets", "1", "message"},
-				Name:    "target rig",
-				ICD:     key,
-				Message: writeOf(command, bindings...),
-			},
-			Keys:   []string{"targets", "a", "message"},
-			Prefix: "dev",
+			Path:    []string{"targets", "1", "message"},
+			Name:    "target rig",
+			ICD:     key,
+			Message: writeOf(command, bindings...),
+			Keys:    []string{"targets", "a", "message"},
+			Prefix:  "dev",
 		}
 	}
 

@@ -483,7 +483,8 @@ var _ = Describe("LiftReadMessage", func() {
 		Expect(m.Bindings).To(Equal([]v1.ReadBinding{{Field: value, Channel: 4}}))
 	})
 
-	DescribeTable("Should keep the bindings of the disabled fields, with no binding for",
+	DescribeTable(
+		"Should keep the bindings of the disabled fields, with no binding for",
 		func(ctx SpecContext, gone v0.Channel) {
 			value, spare, index := uuid.New(), uuid.New(), uuid.New()
 			m := MustSucceed(v1.LiftReadMessage(ctx, v0.ReadMessage{

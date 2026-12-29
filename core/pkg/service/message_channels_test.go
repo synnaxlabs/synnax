@@ -277,17 +277,17 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 
 	It("Should make the channels of an MQTT topic and of a tag", func(ctx SpecContext) {
 		plain := mqtt.PlainReadEntry{
+			Key:   "plain",
 			Topic: "line/1", Qos: mqtt.QoSAtMostOnce, ICD: ic.Key,
 			Messages: []icd.ReadMessage{{
 				Message:  ic.Messages[0].Key,
 				Bindings: []icd.ReadBinding{{Field: temp}},
 			}},
 		}
-		plain.Key = "plain"
 		tag := mqtt.SparkplugReadEntry{
+			Key:   "tag",
 			Group: "plant", EdgeNode: "edge", Tag: "flow", DataType: telem.Int32T,
 		}
-		tag.Key = "tag"
 		var stored mqtt.ReadConfig
 		create(ctx, mqtt.ReadTaskType, mqtt.ReadConfig{
 			Device:  new(site.Key),
@@ -309,6 +309,7 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		ctx SpecContext,
 	) {
 		plain := mqtt.PlainWriteTarget{
+			Key:   "plain",
 			Topic: "line/2", Qos: mqtt.QoSAtMostOnce, ICD: ic.Key,
 			Message: icd.WriteMessage{
 				Message: ic.Messages[0].Key,
@@ -322,8 +323,8 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 				),
 			},
 		}
-		plain.Key = "plain"
 		tag := mqtt.SparkplugWriteTarget{
+			Key:      "tag",
 			Group:    "plant",
 			EdgeNode: "edge",
 			Tag:      "speed",
@@ -332,7 +333,6 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 				Variant: mqtt.CreateWriteCommand{Name: "pump_speed"},
 			},
 		}
-		tag.Key = "tag"
 		var stored mqtt.WriteConfig
 		create(ctx, mqtt.WriteTaskType, mqtt.WriteConfig{
 			Device:  new(site.Key),
@@ -367,6 +367,7 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		})).To(Succeed())
 		plain := func(topic string) mqtt.WriteTarget {
 			t := mqtt.PlainWriteTarget{
+				Key:   topic,
 				Topic: topic, ICD: ic.Key, Message: icd.WriteMessage{
 					Message: ic.Messages[0].Key,
 					Bindings: append(
@@ -387,11 +388,11 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 					),
 				},
 			}
-			t.Key = topic
 			return mqtt.WriteTarget{Variant: t}
 		}
 		tag := func(name string) mqtt.WriteTarget {
 			t := mqtt.SparkplugWriteTarget{
+				Key:      name,
 				Group:    "plant",
 				EdgeNode: "edge",
 				Tag:      name,
@@ -400,7 +401,6 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 					Variant: mqtt.ChannelWriteCommand{Channel: shared.Key()},
 				},
 			}
-			t.Key = name
 			return mqtt.WriteTarget{Variant: t}
 		}
 		targets := []mqtt.WriteTarget{
@@ -439,6 +439,7 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 			}}
 		}
 		target := mqtt.PlainWriteTarget{
+			Key:   "hold",
 			Topic: "line/hold", ICD: ic.Key, Message: icd.WriteMessage{
 				Message: ic.Messages[0].Key,
 				Bindings: []icd.WriteBinding{
@@ -446,7 +447,6 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 				},
 			},
 		}
-		target.Key = "hold"
 		var stored mqtt.WriteConfig
 		create(ctx, mqtt.WriteTaskType, mqtt.WriteConfig{
 			Device: new(site.Key), Targets: []mqtt.WriteTarget{{Variant: target}},
@@ -468,12 +468,12 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		})).To(Succeed())
 		tag := func(key string, command mqtt.EdgeCommand) mqtt.EdgeTag {
 			t := mqtt.EdgeTag{
+				Key:     key,
 				Channel: source.Key(),
 				Name:    "level " + key,
 				TagType: mqtt.SparkplugDataTypeFloat,
 				Command: command,
 			}
-			t.Key = key
 			return t
 		}
 		var stored mqtt.EdgeConfig
@@ -507,6 +507,7 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 			service icd.ICD
 		)
 		BeforeAll(func(ctx SpecContext) {
+			ShouldNotLeakGoroutines()
 			payload := icd.Payload{Variant: icd.TextPayload{Delimiter: ","}}
 			unit = icd.HTTPParameter{
 				Key: uuid.New(), Name: "unit", Location: icd.HTTPParameterLocationPath,

@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Types", func() {
@@ -22,9 +23,7 @@ var _ = Describe("Types", func() {
 		It("Should hold one type or more for each kind of field", func() {
 			kinds := make([]payload.Kind, 0, len(codec.ChannelTypes()))
 			for _, dt := range codec.ChannelTypes() {
-				k, ok := payload.KindOf(dt)
-				Expect(ok).To(BeTrue())
-				kinds = append(kinds, k)
+				kinds = append(kinds, MustBeOK(payload.KindOf(dt)))
 			}
 			Expect(kinds).To(ContainElements(
 				payload.KindFloat,

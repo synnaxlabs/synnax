@@ -146,7 +146,7 @@ func decodeStored[P any](ins alamos.Instrumentation, d device.Device, kind strin
 
 func pointersOf(ep v5.InlineEndpoint) []string {
 	return lo.Map(ep.Fields, func(field v5.ReadField, _ int) string {
-		return string(field.Pointer)
+		return field.Pointer
 	})
 }
 
@@ -172,7 +172,7 @@ func (f channelFiller) fillReads(dev *server.Key, eps []v5.InlineEndpoint) {
 		channels := config.Mapped(src.Channels, own[ep.Path])
 		for i := range ep.Fields {
 			field := &ep.Fields[i]
-			ch := channels(string(field.Pointer))
+			ch := channels(field.Pointer)
 			if field.Key == ep.Index || ch == src.Index {
 				continue
 			}

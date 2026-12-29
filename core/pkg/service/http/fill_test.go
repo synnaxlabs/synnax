@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	xhttp "github.com/synnaxlabs/x/http"
-	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
@@ -95,6 +94,7 @@ var _ = Describe("Channels that a v0.62.1 device stores", func() {
 	split := func(
 		_ context.Context, _ gorp.Tx, _ uuid.UUID, count int,
 	) ([]uuid.UUID, error) {
+		GinkgoHelper()
 		Expect(count).To(BeZero())
 		return nil, nil
 	}
@@ -130,7 +130,7 @@ var _ = Describe("Channels that a v0.62.1 device stores", func() {
 					Key: "other",
 					Fields: []http.ReadField{{
 						Key:      pointer,
-						Pointer:  payload.Pointer(pointer),
+						Pointer:  pointer,
 						DataType: telem.Float64T,
 					}},
 					Method: xhttp.MethodGet,
@@ -156,7 +156,7 @@ var _ = Describe("Channels that a v0.62.1 device stores", func() {
 		field := func(pointer string, ch channel.Key) http.ReadField {
 			return http.ReadField{
 				Key:      pointer,
-				Pointer:  payload.Pointer(pointer),
+				Pointer:  pointer,
 				DataType: telem.Float64T,
 				Channel:  ch,
 			}
@@ -206,8 +206,10 @@ var _ = Describe("Channels that a v0.62.1 device stores", func() {
 			rm := ep.Messages[0]
 			msg := MustBeOK(retrieve(ctx, *ep.ICD).Message(rm.Message))
 			pointers := make(map[icd.FieldKey]string)
-			for _, f := range msg.Payload.Variant.(icd.JSONPayload).Fields {
-				pointers[f.Base().Key] = string(f.Base().Pointer)
+			payload, ok := msg.Payload.Variant.(icd.JSONPayload)
+			Expect(ok).To(BeTrue())
+			for _, f := range payload.Fields {
+				pointers[f.Base().Key] = f.Base().Pointer
 			}
 			out := bound{
 				on: make(map[string]channel.Key), off: make(map[string]channel.Key),

@@ -688,8 +688,10 @@ var _ = Describe("Resolver", func() {
 			wm.DisabledBindings = []icd.WriteBinding{bind(temp)}
 			Expect(check(ctx, writeAt(0, given.Key, wm))).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError("targets.0.message.disabled_bindings.0.field: field temp is "+
-					"enabled and disabled at the same time"),
+				MatchError(
+					"targets.0.message.disabled_bindings.0.field: field temp is "+
+						"enabled and disabled at the same time",
+				),
 			))
 		})
 

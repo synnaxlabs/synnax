@@ -245,7 +245,9 @@ var _ = Describe("References", Ordered, func() {
 					"targets.message.bindings.channel", channel.DirectionRead,
 					func(ch channel.Key) map[string]any {
 						target := plain(command(ch))
-						target["message"] = target["messages"].([]any)[0]
+						messages, ok := target["messages"].([]any)
+						Expect(ok).To(BeTrue())
+						target["message"] = messages[0]
 						delete(target, "messages")
 						return target
 					},

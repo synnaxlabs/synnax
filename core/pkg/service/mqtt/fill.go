@@ -215,25 +215,13 @@ func (f channelFiller) fillRead(c *ReadConfig, icds map[icd.Key]icd.ICD) bool {
 	}
 	var (
 		stored   = f.devices[*c.Device]
-		used     = make(set.Set[channel.Key])
+		used     = usedByReads(c.Entries)
 		messages = make(map[string][]icd.ReadMessage)
 		filled   = false
 	)
 	for _, e := range c.Entries {
-		switch e := e.Variant.(type) {
-		case PlainReadEntry:
-			messages[e.Topic] = append(messages[e.Topic], e.Messages...)
-			for _, rm := range e.Messages {
-				for _, b := range rm.Bindings {
-					if !e.Disabled {
-						used.Add(b.Channel)
-					}
-				}
-			}
-		case SparkplugReadEntry:
-			if !e.Disabled {
-				used.Add(e.Channel)
-			}
+		if p, ok := e.Variant.(PlainReadEntry); ok {
+			messages[p.Topic] = append(messages[p.Topic], p.Messages...)
 		}
 	}
 	readTypes := lo.Filter(codec.ChannelTypes(), func(dt telem.DataType, _ int) bool {
@@ -242,24 +230,9 @@ func (f channelFiller) fillRead(c *ReadConfig, icds map[icd.Key]icd.ICD) bool {
 	for i, e := range c.Entries {
 		switch e := e.Variant.(type) {
 		case PlainReadEntry:
-			for j := range e.Messages {
-				rm := &e.Messages[j]
-				msg, ok := icds[e.ICD].Message(rm.Message)
-				if !ok {
-					continue
-				}
-				src := stored.of(e.Topic, *rm, messages[e.Topic])
-				held := func(pointer string) channel.Key {
-					if ch := src.Channels[pointer]; ch != src.Index {
-						return ch
-					}
-					return 0
-				}
-				if read.Fill(rm, msg, held, f.Filler, e.Disabled, used) {
-					filled = true
-				}
+			if f.fillPlain(e, icds[e.ICD], stored, messages[e.Topic], used) {
+				filled = true
 			}
-			c.Entries[i].Variant = e
 		case SparkplugReadEntry:
 			path := tagPath(e.Group, e.EdgeNode, e.Device, e.Tag)
 			// A tag is one value, which the Console stored under the empty pointer.
@@ -267,6 +240,59 @@ func (f channelFiller) fillRead(c *ReadConfig, icds map[icd.Key]icd.ICD) bool {
 			if f.Take(&e.Channel, ch, readTypes, e.Disabled, used) {
 				c.Entries[i].Variant, filled = e, true
 			}
+		}
+	}
+	return filled
+}
+
+// usedByReads returns the channels that the enabled entries of a read hold.
+func usedByReads(entries []ReadEntry) set.Set[channel.Key] {
+	used := make(set.Set[channel.Key])
+	for _, e := range entries {
+		switch e := e.Variant.(type) {
+		case PlainReadEntry:
+			if e.Disabled {
+				continue
+			}
+			for _, rm := range e.Messages {
+				for _, b := range rm.Bindings {
+					used.Add(b.Channel)
+				}
+			}
+		case SparkplugReadEntry:
+			if !e.Disabled {
+				used.Add(e.Channel)
+			}
+		}
+	}
+	return used
+}
+
+// fillPlain fills the messages of e, which reads ic, in place. topic holds the messages
+// of each entry on the topic of e.
+func (f channelFiller) fillPlain(
+	e PlainReadEntry,
+	ic icd.ICD,
+	stored storedChannels,
+	topic []icd.ReadMessage,
+	used set.Set[channel.Key],
+) bool {
+	filled := false
+	for j := range e.Messages {
+		rm := &e.Messages[j]
+		msg, ok := ic.Message(rm.Message)
+		if !ok {
+			continue
+		}
+		src := stored.of(e.Topic, *rm, topic)
+		held := func(pointer string) channel.Key {
+			if ch := src.Channels[pointer]; ch != src.Index {
+				return ch
+			}
+			return 0
+		}
+		if read.Fill(rm, msg, held, f.Filler, e.Disabled, used) {
+			filled = true
 		}
 	}
 	return filled

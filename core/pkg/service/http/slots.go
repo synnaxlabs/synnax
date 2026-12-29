@@ -119,12 +119,10 @@ func (r writeResolver) slots(
 	for i, ep := range cfg.Endpoints {
 		if ep.ICD != nil && ep.Message != nil {
 			writes = append(writes, write.SlotWrite{
-				Write: write.Write{
-					Path:    []string{"endpoints", strconv.Itoa(i), "message"},
-					ICD:     *ep.ICD,
-					Message: *ep.Message,
-					HTTP:    true,
-				},
+				Path:     []string{"endpoints", strconv.Itoa(i), "message"},
+				ICD:      *ep.ICD,
+				Message:  *ep.Message,
+				HTTP:     true,
 				Keys:     []string{"endpoints", ep.Key, "message"},
 				Prefix:   prefix(icds[*ep.ICD], ep.Message),
 				Disabled: ep.Disabled,

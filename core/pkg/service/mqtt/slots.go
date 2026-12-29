@@ -145,7 +145,7 @@ func edgeSlots(
 	_ gorp.Snapshot,
 	cfg *EdgeConfig,
 ) ([]config.Slot, error) {
-	var slots []config.Slot
+	slots := make([]config.Slot, 0, len(cfg.Tags))
 	for i, t := range cfg.Tags {
 		var (
 			key  channel.Key
