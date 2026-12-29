@@ -68,8 +68,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	// RetrieveRequest selects the pairs of the range in Range, or of those in Ranges.
-	// It
-	// must have one of the two.
+	// It must have one of the two.
 	RetrieveRequest struct {
 		// Keys are the keys of the pairs. Empty selects every pair of the range.
 		Keys []string `json:"keys"`
