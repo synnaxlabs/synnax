@@ -711,6 +711,31 @@ var _ = Describe("Copy", func() {
 		here.arrive(ctx, other, keys, 1, 3, 5)
 	})
 
+	It("Should go on after a restart beside statuses that hold no progress", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1, 5)
+		t := here.newTask(ctx, "Copy", everything())
+		stop := here.start(ctx, t)
+		here.arrive(ctx, other, keys, 1, 5)
+		stop()
+		Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return here.Status.NewWriter(tx).SetMany(ctx, &[]status.Status[any]{
+				{Key: "link_copy:x", Variant: status.VariantInfo},
+				{
+					Key:     "link_copy:" + uuid.New().String(),
+					Variant: status.VariantInfo,
+					Details: map[string]any{"positions": "none"},
+				},
+			})
+		})).To(Succeed())
+		here.reopen(ctx)
+		here.store(ctx, keys, 3)
+		DeferCleanup(here.start(ctx, t))
+		here.arrive(ctx, other, keys, 1, 3, 5)
+	})
+
 	DescribeTable("Should end the progress with its task",
 		func(ctx SpecContext, restarts bool) {
 			keys := here.channels(ctx, nil, "p_01")

@@ -64,31 +64,48 @@ type registry struct {
 	byCore map[uuid.UUID]*progress
 }
 
+// openRegistry returns a registry with each saved progress. It logs one that it cannot
+// read, as a client can write any status, and the copy then starts over.
 func openRegistry(ctx context.Context, cfg FactoryConfig) (*registry, error) {
 	r := &registry{cfg: cfg, byCore: make(map[uuid.UUID]*progress)}
-	var saved []status.Status[Details]
-	if err := cfg.Status.NewRetrieve[Details]().
+	var saved []status.Status[any]
+	if err := cfg.Status.NewRetrieve[any]().
 		WherePrefix(progressKeyPrefix).
 		Entries(&saved).
 		Exec(ctx, cfg.DB); err != nil {
 		return nil, err
 	}
 	for _, s := range saved {
-		there, err := uuid.Parse(s.Key[len(progressKeyPrefix):])
-		if err != nil {
-			return nil, errors.Wrapf(
-				err,
-				"the progress of a copy has the key %s",
-				s.Key,
+		if err := r.load(ctx, s.Key); err != nil {
+			cfg.L.Warn(
+				"failed to read the progress of a copy",
+				zap.String("key", s.Key),
+				zap.Error(err),
 			)
 		}
-		p := newProgress(cfg, there)
-		p.load(s)
-		// The first save ends the progress when its task is gone.
-		p.unsaved.Store(true)
-		r.byCore[there] = p
 	}
 	return r, nil
+}
+
+// load adds the progress that the status with key holds.
+func (r *registry) load(ctx context.Context, key status.Key) error {
+	there, err := uuid.Parse(key[len(progressKeyPrefix):])
+	if err != nil {
+		return err
+	}
+	var s status.Status[Details]
+	if err = r.cfg.Status.NewRetrieve[Details]().
+		Where(status.MatchKeys[Details](key)).
+		Entry(&s).
+		Exec(ctx, r.cfg.DB); err != nil {
+		return err
+	}
+	p := newProgress(r.cfg, there)
+	p.load(s)
+	// The first save ends the progress when its task is gone.
+	p.unsaved.Store(true)
+	r.byCore[there] = p
+	return nil
 }
 
 // at returns the progress of the copy to the Core with cluster key there.
@@ -508,14 +525,14 @@ func (p *progress) describeLocked() string {
 	var (
 		text = fmt.Sprintf(
 			"The other Core has a copy of %s.",
-			count(len(p.positions)-len(p.deleted)-len(p.left), "channel"),
+			count(lo.CountBy(lo.Keys(p.positions), p.copiesLocked), "channel"),
 		)
 		owed    = make(map[channel.Key]telem.TimeSpan)
 		longest telem.TimeSpan
 	)
 	for _, span := range p.status.Details.Fills {
 		for _, key := range span.Channels {
-			if !p.deleted.Contains(key) && !p.left.Contains(key) {
+			if p.copiesLocked(key) {
 				owed[key] += span.TimeRange.Span()
 				longest = max(longest, owed[key])
 			}
@@ -536,6 +553,12 @@ func (p *progress) describeLocked() string {
 		)
 	}
 	return text
+}
+
+// copiesLocked reports whether the other Core has a copy of the channel with key that
+// the task keeps up to date. p.mu must be held.
+func (p *progress) copiesLocked(key channel.Key) bool {
+	return !p.deleted.Contains(key) && !p.left.Contains(key)
 }
 
 // deletedThere returns how many channels a person deleted on the other Core.
