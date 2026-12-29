@@ -43,8 +43,7 @@ func InterfaceAddresses(ip netip.Addr) ([]netip.Addr, error) {
 
 // NeighborAddresses returns every address of each network interface of this computer
 // that reaches ip with no router, and none when a router is between them. The zone of
-// an
-// IPv6 address picks one interface.
+// an IPv6 address picks one interface.
 func NeighborAddresses(ip netip.Addr) ([]netip.Addr, error) {
 	return addressesWhere(ip, netip.Prefix.Contains)
 }
