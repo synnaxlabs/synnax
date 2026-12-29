@@ -10,7 +10,7 @@
 import { scheduler } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
-import { Reports } from "@/schematic/node/common/indicator/reports";
+import { Reports } from "@/vis/problem/reports";
 
 const report = (props: Partial<Reports.Report> = {}): Reports.Report => ({
   name: "PT-101",
@@ -23,7 +23,7 @@ const report = (props: Partial<Reports.Report> = {}): Reports.Report => ({
 });
 
 describe("Reports", () => {
-  it("should hold a problem of a channel until each symbol that shows it leaves", () => {
+  it("should hold a problem of a channel until each part that shows it leaves", () => {
     const store = Reports.createStore();
     const first = store.report("a", report({ stale: [1, 2] }));
     const second = store.report("b", report({ stale: [1], missing: [3] }));
@@ -38,7 +38,7 @@ describe("Reports", () => {
     expect(store.has("missing", 3)).toBe(false);
   });
 
-  it("should hold the report of a symbol with no name, but not as shown", () => {
+  it("should hold the report of a part with no name, but not as shown", () => {
     const store = Reports.createStore();
     const unnamed = report({ name: "", stale: [1] });
     const leave = store.report("a", unnamed);
@@ -48,7 +48,7 @@ describe("Reports", () => {
     expect(store.all().size).toBe(0);
   });
 
-  it("should keep a newer report when an older one of the symbol leaves", () => {
+  it("should keep a newer report when an older one of the part leaves", () => {
     const store = Reports.createStore();
     const leave = store.report("a", report({ stale: [1] }));
     const newer = report({ stale: [2] });
@@ -63,12 +63,12 @@ describe("Reports", () => {
     const store = Reports.createStore();
     const onChange = vi.fn();
     store.subscribe(onChange);
-    const symbols = Array.from({ length: 200 }, (_, i) =>
+    const parts = Array.from({ length: 200 }, (_, i) =>
       store.report(String(i), report({ stale: [i + 1] })),
     );
     await scheduler.nextFrame();
     expect(onChange).toHaveBeenCalledTimes(1);
-    symbols.forEach((leave) => leave());
+    parts.forEach((leave) => leave());
     await scheduler.nextFrame();
     expect(onChange).toHaveBeenCalledTimes(2);
     await scheduler.nextFrame();
@@ -99,5 +99,19 @@ describe("Reports", () => {
     expect(store.isWaiting()).toBe(false);
     await scheduler.nextFrame();
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("should tell a new focus at once, and to no reader of the reports", async () => {
+    const store = Reports.createStore();
+    const [onReport, onFocus] = [vi.fn(), vi.fn()];
+    store.subscribe(onReport);
+    store.subscribeFocus(onFocus);
+    const parts = new Set(["a"]);
+    store.setFocus(parts);
+    store.setFocus(parts);
+    expect(store.getFocus()).toBe(parts);
+    expect(onFocus).toHaveBeenCalledTimes(1);
+    await scheduler.nextFrame();
+    expect(onReport).not.toHaveBeenCalled();
   });
 });

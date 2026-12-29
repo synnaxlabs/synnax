@@ -19,8 +19,7 @@ import {
 } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
-import type { Node } from "@/schematic/node";
-import { Problem } from "@/schematic/problem";
+import { Problem } from "@/vis/problem";
 
 const TASK = "0b8b2b5e-6d5c-4b9a-9f0e-6c1c0a3f7a01";
 const OTHER_TASK = "0b8b2b5e-6d5c-4b9a-9f0e-6c1c0a3f7a02";
@@ -28,7 +27,7 @@ const ARC: arc.Key = "0b8b2b5e-6d5c-4b9a-9f0e-6c1c0a3f7a03";
 const CALCULATION = "0b8b2b5e-6d5c-4b9a-9f0e-6c1c0a3f7a04";
 const HASH = "deployed";
 
-const report = (props: Partial<Node.Indicator.Report> = {}): Node.Indicator.Report => ({
+const report = (props: Partial<Problem.Report> = {}): Problem.Report => ({
   name: "PT-101",
   stale: [],
   missing: [],
@@ -107,7 +106,7 @@ const CONNECTED: Problem.Records["connection"] = {
 };
 
 const resolve = (
-  reports: Record<string, Node.Indicator.Report>,
+  reports: Record<string, Problem.Report>,
   records: Partial<Problem.Records> = {},
 ): Problem.Cause[] =>
   Problem.resolve(Object.entries(reports), {
@@ -122,12 +121,12 @@ const resolve = (
 const STALE = { a: report({ stale: [1] }) };
 
 describe("Problem.resolve", () => {
-  it("should give no cause for a symbol with no problem", () => {
+  it("should give no cause for a part with no problem", () => {
     expect(resolve({ a: report() })).toEqual([]);
   });
 
   describe("connection", () => {
-    it("should give one cause for every symbol while the Core is away", () => {
+    it("should give one cause for every part while the Core is away", () => {
       const { variant, message, description } = connection.DEFAULT_STATUS;
       const causes = resolve(
         { a: report({ stale: [1] }), b: report({ deleted: true }), c: report() },
@@ -135,7 +134,7 @@ describe("Problem.resolve", () => {
       );
       expect(causes).toHaveLength(1);
       expect(causes[0]).toMatchObject({ source: "Core", message: "Disconnected" });
-      expect(causes[0].symbols.map(({ key }) => key)).toEqual(["a", "b"]);
+      expect(causes[0].parts.map(({ key }) => key)).toEqual(["a", "b"]);
     });
 
     it("should not blame a connection that works with a warning", () => {
@@ -153,11 +152,11 @@ describe("Problem.resolve", () => {
     });
     expect(causes).toHaveLength(1);
     expect(causes[0]).toMatchObject({ kind: "setup", message: "Deleted channel" });
-    expect(causes[0].symbols).toHaveLength(2);
+    expect(causes[0].parts).toHaveLength(2);
     expect(causes[0].opens).toBeUndefined();
   });
 
-  it("should not list a symbol twice when its one channel is deleted", () => {
+  it("should not list a part twice when its one channel is deleted", () => {
     const causes = resolve({ a: report({ deleted: true, stale: [1] }) });
     expect(causes.map(({ message }) => message)).toEqual(["Deleted channel"]);
   });
@@ -208,7 +207,7 @@ describe("Problem.resolve", () => {
           message: "Lost connection to Fuel side T7",
           description: "Check its power and its cable.",
           opens: task.resourceID(TASK),
-          symbols: [
+          parts: [
             { key: "a", name: "PT-101" },
             { key: "b", name: "PT-101" },
           ],
@@ -337,7 +336,7 @@ describe("Problem.resolve", () => {
         },
       );
       expect(causes).toHaveLength(1);
-      expect(causes[0].symbols).toHaveLength(2);
+      expect(causes[0].parts).toHaveLength(2);
       expect(causes[0].opens).toBeUndefined();
     });
 
@@ -381,7 +380,7 @@ describe("Problem.resolve", () => {
       );
       expect(causes).toHaveLength(1);
       expect(causes[0].source).toEqual("Fuel sensors");
-      expect(causes[0].symbols).toEqual([
+      expect(causes[0].parts).toEqual([
         {
           key: "a",
           name: "PT-101",
@@ -441,58 +440,58 @@ describe("Problem.resolve", () => {
         "No new data",
       ]);
       expect(causes[1]).toMatchObject({ kind: "stale" });
-      expect(causes[1].symbols).toHaveLength(2);
+      expect(causes[1].parts).toHaveLength(2);
     });
   });
 
-  describe("symbols", () => {
-    it("should list a symbol in each of its causes", () => {
+  describe("parts", () => {
+    it("should list a part in each of its causes", () => {
       const causes = resolve(
         { a: report({ deleted: true, stale: [2] }) },
         { channels: [newChannel(2)] },
       );
       expect(causes).toHaveLength(2);
-      expect(causes.every(({ symbols }) => symbols[0].key === "a")).toBe(true);
+      expect(causes.every(({ parts }) => parts[0].key === "a")).toBe(true);
     });
 
-    it("should count a symbol once when two of its channels share a cause", () => {
+    it("should count a part once when two of its channels share a cause", () => {
       const [cause] = resolve({ a: report({ stale: [1, 2] }) });
-      expect(cause.symbols).toHaveLength(1);
+      expect(cause.parts).toHaveLength(1);
     });
 
-    it("should name a symbol with no drawn name after its channel", () => {
+    it("should name a part with no drawn name after its channel", () => {
       const [cause] = resolve(
         { a: report({ name: "", stale: [1] }) },
         { channels: [newChannel(1)] },
       );
-      expect(cause.symbols[0].name).toEqual("channel_1");
+      expect(cause.parts[0].name).toEqual("channel_1");
     });
 
-    it("should list the symbols of a cause before its pipes", () => {
+    it("should list the parts with no group before the pipes", () => {
       const [cause] = resolve({
-        line: report({ name: "", pipe: "p", stale: [1] }),
+        line: report({ name: "", group: "p", stale: [1] }),
         a: report({ stale: [1] }),
       });
-      expect(cause.symbols.map(({ key }) => key)).toEqual(["a", "line"]);
+      expect(cause.parts.map(({ key }) => key)).toEqual(["a", "line"]);
     });
   });
 
   describe("pipes", () => {
-    const line = (pipe: string, ch: channel.Key): Node.Indicator.Report =>
-      report({ name: "", pipe, stale: [ch] });
+    const line = (group: string, ch: channel.Key): Problem.Report =>
+      report({ name: "", group, stale: [ch] });
 
-    it("should count the lines of one pipe as one symbol", () => {
+    it("should count the lines of one pipe as one part", () => {
       const [cause] = resolve({
         a: report({ stale: [1] }),
         x: line("p", 1),
         y: line("p", 1),
         z: line("q", 1),
       });
-      expect(cause.symbols).toHaveLength(4);
-      expect(Problem.countSymbols(cause)).toBe(3);
+      expect(cause.parts).toHaveLength(4);
+      expect(Problem.countParts(cause)).toBe(3);
     });
 
-    it("should put a cause of two symbols before one of a pipe with three lines", () => {
+    it("should put a cause of two parts before one of a pipe with three lines", () => {
       const causes = resolve(
         {
           x: line("p", 1),

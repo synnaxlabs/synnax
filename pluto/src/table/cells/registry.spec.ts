@@ -9,7 +9,7 @@
 
 import { type color, table } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { color as xcolor } from "@synnaxlabs/x";
+import { color as xcolor, location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Cell } from "@/table/cells";
@@ -114,22 +114,15 @@ describe("Cell.changeConfig", () => {
   });
 });
 
-describe("Cell.changeConfig alignment", () => {
-  it.each([
-    ["left", "start"],
-    ["center", "center"],
-    ["right", "end"],
-  ] as const)("should align text as a readout on the %s", (x, align) => {
-    const readout = parse({ variant: "readout", location: { x, y: "center" } });
-    expect(Cell.changeConfig(readout, "text").align).toBe(align);
+describe("Cell.defaultPlace", () => {
+  it.each(VARIANTS)("should center the content of a new %s", (variant) => {
+    expect(Cell.defaultPlace(Cell.defaultConfig(variant))).toEqual(location.CENTER);
   });
 
-  it.each([
-    ["start", "left"],
-    ["end", "right"],
-  ] as const)("should put a readout on the side of text at the %s", (align, x) => {
-    const text = parse({ variant: "text", align });
-    expect(Cell.changeConfig(text, "readout").location).toEqual({ x, y: "center" });
+  it("should put a number at the left of its sparkline while it shows", () => {
+    const sparkline = { ...READOUT.sparkline, visible: true };
+    const config = { ...READOUT, sparkline };
+    expect(Cell.defaultPlace(config)).toEqual(location.CENTER_LEFT);
   });
 });
 

@@ -193,7 +193,7 @@ describe("stringValue.StringValue", () => {
       expect(fades(recorder)).toEqual([FADE]);
     });
 
-    it.each(["center", "right"])(
+    it.each(["center", "right"] as const)(
       "should start a value too long for the box at the left edge with justify %s",
       (justify) => {
         const { recorder } = setup({

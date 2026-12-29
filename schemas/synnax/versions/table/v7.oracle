@@ -179,7 +179,7 @@ CellConfig union on variant extends v6.CellConfig {
 }
 
 Cell struct extends v6.Cell {
-    fill_color color.Ref? {
+    fill_color color.Ref?          {
         @doc value """
             is the fill behind the cell, a named color or a fixed color. Absent paints
             no fill.
@@ -205,14 +205,14 @@ Table struct extends v6.Table {
     gridlines     Gridlines = GridlinesAlways {
         @doc value "is when the table shows the thin lines between its cells."
     }
-    frozen_row    string? {
+    frozen_row    string?   {
         @doc value           """
             is the key of the last row that stays in view while the other rows scroll.
             The rows above it stay too. Absent, or the key of no row, keeps none.
         """
         @validate min_length 1
     }
-    frozen_column string? {
+    frozen_column string?   {
         @doc value           """
             is the key of the last column that stays in view while the other columns
             scroll. The columns to the left of it stay too. Absent, or the key of no

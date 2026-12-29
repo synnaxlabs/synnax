@@ -44,6 +44,28 @@ These keys work while a person edits the table.
   person, nothing is selected, as on a schematic. The next arrow key selects the cell
   now at their place, so the keys go on from there.
 
+## Why data is lost
+
+A table gives the reason, the count, and the list of a schematic. "Why data is lost" in
+`symbols.md` has the rules that they share.
+
+- A stale cell shows the clock in its top left corner, and a cell with no sample shows
+  its dashes. The hover panel of either starts with the reason. Rejected: a "?" badge in
+  a cell, because the dashes already say that there is no data.
+- The clock never covers a reading. It moves to the top right corner in a cell whose
+  reading starts at the left, unless a sparkline is there.
+- The clock is 12 px, as everywhere else, in a 14 px box. A box of 18 px touches the
+  minus sign of "-183.0 °C" in a column of 110 px.
+- The count covers the whole table, so a cell out of view streams its channel too.
+- The count always shows where it covers no cell. Where it covers one, it shows and
+  hides with the toolbar, and it stays while its list is open. Rejected: a count that
+  always covers a cell, because a person could never read that value.
+- A line of the list fades every other reading and control. The labels and the fills
+  stay, so a person still reads which value is lost.
+- While a person edits, the clocks stay, and there is no count and no reason.
+- A setpoint or a select that is too narrow for its state does not show the state, so it
+  reports no problem with it.
+
 ## Cell types and the menu
 
 Tables and schematics share these mechanics, so what a person learns on one works on the
@@ -103,12 +125,28 @@ and there is no fixed set of looks.
 - An edge with no line shows the gridline, except beside a filled cell. **None** hides
   the gridline too.
 - A line is drawn over the edge, so it never moves the content of a cell.
-- A fill and lines stay when the type of a cell changes or its content is deleted, and
-  they move with their row or column. A new row or column copies them from the one
-  beside it, but not the line between the two. At an edge of the table it takes the
-  outer line. The line after the only row or column stays, as that one is the header.
+- A fill, lines, and an alignment stay when the type of a cell changes or its content is
+  deleted, and they move with their row or column. A new row or column copies them from
+  the one beside it, but not the line between the two. At an edge of the table it takes
+  the outer line. The line after the only row or column stays, as that one is the
+  header.
 - Text set to **Auto** turns light or dark to suit the fill behind it, as on a schematic
   readout. A picked color never changes, except a number that would not be readable.
 - The format controls sit in the component toolbar, as on a schematic. With no cell
   selected, it shows the settings of the table.
 - A selection shows as one outline round the cells with a light tint over them.
+
+## Alignment
+
+- A text or a readout shows its content at one of nine places: left, center, or right,
+  and top, middle, or bottom. A control fills its cell, so it has no alignment.
+- With none set, the content is in the center. A number beside its sparkline is at the
+  left.
+- **Cells of a column line up at the right, and cells of a row are level.** Text,
+  numbers, units, and names end 9 px from the right side, and their middles are at one
+  height. So a heading stays over its numbers.
+- A number at the left leaves room for its minus sign, so its first digit stays in place
+  for any sign.
+- The panel sets both directions with one control. The **Align** menu has only **Left**,
+  **Center**, and **Right**, the ones that a column of numbers needs.
+- A change in one direction keeps the place of each cell in the other one.

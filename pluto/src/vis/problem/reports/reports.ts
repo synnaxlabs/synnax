@@ -10,8 +10,8 @@
 import type { channel } from "@synnaxlabs/client";
 import { observe, scheduler } from "@synnaxlabs/x";
 
-/** Problems holds the channels whose data a symbol or a line lost, by what it lost. */
-export interface Problems {
+/** Lost holds the channels whose data a part lost, by what it lost. */
+export interface Lost {
   /** The channels that stopped sending. */
   stale: channel.Key[];
   /** The channels that have sent nothing yet. */
@@ -25,39 +25,42 @@ export interface Problems {
   unreadable: channel.Key[];
 }
 
-/** Report is what is wrong with one symbol, or with one line. */
-export interface Report extends Problems {
-  /** The name that the schematic draws for the symbol, or empty when it draws none. */
+/** Report is what is wrong with one part, such as a symbol, a line, or a cell. */
+export interface Report extends Lost {
+  /** The name that shows for the part, or empty when none does. */
   name: string;
-  /** Whether a channel of the symbol no longer exists. */
+  /** Whether a channel of the part no longer exists. */
   deleted: boolean;
-  /** The pipe that a line is part of. The lines of one pipe share it. */
-  pipe?: string;
+  /** Parts that count as one share it, as the lines of a pipe do. */
+  group?: string;
 }
 
-/** Store holds what is wrong with the symbols and the lines of one schematic. The key
- * of a report is a node key or an edge key. */
+/** Store holds what is wrong with the parts of one view, by their keys. */
 export interface Store {
   /** subscribe calls onChange at most once per frame, however many reports change. */
   subscribe: (onChange: () => void) => () => void;
-  /** has returns whether a symbol with a name reports the problem of the channel. */
-  has: (problem: keyof Problems, ch: channel.Key) => boolean;
+  /** has returns whether a part with a name reports the problem of the channel. */
+  has: (problem: keyof Lost, ch: channel.Key) => boolean;
   /** all returns the live reports. Copy them to keep them. */
   all: () => ReadonlyMap<string, Report>;
-  /** report holds what is wrong with the symbol or the line of the key until a call of
-   * the returned function. */
+  /** report holds what is wrong with the part until a call of the returned function. */
   report: (key: string, report: Report) => () => void;
   /** wait marks the reports as not complete until a call of the returned function. */
   wait: () => () => void;
   /** isWaiting returns whether the reports are not complete yet. */
   isWaiting: () => boolean;
+  /** subscribeFocus calls onChange when the focus changes, and on no new report. */
+  subscribeFocus: (onChange: () => void) => () => void;
+  /** getFocus returns the keys of the only parts to keep bright, or null for all. */
+  getFocus: () => ReadonlySet<string> | null;
+  setFocus: (parts: ReadonlySet<string> | null) => void;
 }
 
 /** createStore creates an empty store. */
 export const createStore = (): Store => {
   const reports = new Map<string, Report>();
-  // How many symbols with a name report each problem of each channel.
-  const counts: Record<keyof Problems, Map<channel.Key, number>> = {
+  // How many parts with a name report each problem of each channel.
+  const counts: Record<keyof Lost, Map<channel.Key, number>> = {
     stale: new Map(),
     missing: new Map(),
     unmatched: new Map(),
@@ -65,8 +68,10 @@ export const createStore = (): Store => {
   };
   const waits = new Set<symbol>();
   const listeners = new observe.Observer<void>();
+  let focus: ReadonlySet<string> | null = null;
+  const focusListeners = new observe.Observer<void>();
   const notify = scheduler.throttleToFrame(() => listeners.notify());
-  const change = (problem: keyof Problems, channels: channel.Key[], by: number) => {
+  const change = (problem: keyof Lost, channels: channel.Key[], by: number) => {
     const count = counts[problem];
     for (const ch of channels) {
       const next = (count.get(ch) ?? 0) + by;
@@ -103,5 +108,12 @@ export const createStore = (): Store => {
       };
     },
     isWaiting: () => waits.size > 0,
+    subscribeFocus: (onChange) => focusListeners.onChange(onChange),
+    getFocus: () => focus,
+    setFocus: (parts) => {
+      if (focus === parts) return;
+      focus = parts;
+      focusListeners.notify();
+    },
   };
 };

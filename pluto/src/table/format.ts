@@ -10,8 +10,11 @@
 import { type color, table } from "@synnaxlabs/client";
 import { deep, type location } from "@synnaxlabs/x";
 
-/** The fill and the lines of a cell. */
-export interface CellFormat extends Pick<table.Cell, "key" | "fillColor" | "borders"> {}
+/** The fill, the lines, and the alignment of a cell. */
+export interface CellFormat extends Pick<
+  table.Cell,
+  "key" | "fillColor" | "borders" | "align"
+> {}
 
 /** A row of a table, with the format of each cell. */
 export interface RowFormat extends Pick<table.Row, "key"> {
@@ -22,7 +25,12 @@ export interface RowFormat extends Pick<table.Row, "key"> {
 export const formatOf = ({ rows }: Pick<table.Table, "rows">): RowFormat[] =>
   rows.map(({ key, cells }) => ({
     key,
-    cells: cells.map(({ key, fillColor, borders }) => ({ key, fillColor, borders })),
+    cells: cells.map(({ key, fillColor, borders, align }) => ({
+      key,
+      fillColor,
+      borders,
+      align,
+    })),
   }));
 
 const write = (path: string[], key: string, value: unknown): table.Action =>
@@ -39,6 +47,16 @@ export const setCellFillColor = (
   deep.equal(cell.fillColor, fill)
     ? []
     : [write(["rows", row, "cells", cell.key], "fillColor", fill)];
+
+/** @returns the actions that align the content of a cell. Undefined clears it. */
+export const setCellAlign = (
+  row: string,
+  cell: CellFormat,
+  align?: location.XY,
+): table.Action[] =>
+  deep.equal(cell.align, align)
+    ? []
+    : [write(["rows", row, "cells", cell.key], "align", align)];
 
 /** @returns the actions that give one side of a cell a line. Undefined clears it. */
 export const setCellLine = (

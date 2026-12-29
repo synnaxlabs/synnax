@@ -97,7 +97,7 @@ export const Row = memo(
             shift={shift}
           />
         )}
-        {cells.map(({ key, config, fillColor }, i) => (
+        {cells.map(({ key, config, fillColor, align }, i) => (
           <VariantCell
             key={key}
             row={itemKey}
@@ -105,6 +105,7 @@ export const Row = memo(
             cellKey={key}
             config={config}
             fillColor={fillColor}
+            align={align}
             width={columns[i].size}
             height={size}
             borderRadius={borderRadii[i]}
@@ -119,7 +120,7 @@ export const Row = memo(
 );
 Row.displayName = "Row";
 
-interface VariantCellProps extends Pick<table.Cell, "config" | "fillColor"> {
+interface VariantCellProps extends Pick<table.Cell, "config" | "fillColor" | "align"> {
   row: string;
   column: string;
   cellKey: string;
@@ -142,6 +143,7 @@ const VariantCell = memo(
     cellKey,
     config,
     fillColor,
+    align,
     width,
     height,
     borderRadius,
@@ -180,6 +182,7 @@ const VariantCell = memo(
             box={b}
             borderRadius={borderRadius}
             fill={fill}
+            place={align ?? Cell.defaultPlace(config)}
             bottomInset={bottomInset}
             onChange={handleChange}
             {...config}

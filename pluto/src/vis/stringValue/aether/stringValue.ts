@@ -98,6 +98,10 @@ export class StringValue
     return theme.mutedTextOn(this.internal.live.theme, this.state.fill);
   }
 
+  start(): void {
+    this.internal.live.start();
+  }
+
   layout({ viewportScale }: LayoutContext): Layout | null {
     const { fontString, live } = this.internal;
     const { renderCtx, source, theme } = live;

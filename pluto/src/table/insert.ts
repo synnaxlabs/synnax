@@ -43,12 +43,13 @@ export const clearCopy = (config: Cell.Config): Cell.Config =>
   Cell.clearChannelFacts(Cell.clearContent(config));
 
 const copyCell = (
-  { config, fillColor, borders }: table.Cell,
+  { config, fillColor, borders, align }: table.Cell,
   sides: readonly location.Outer[],
 ): table.Cell => ({
   key: id.create(),
   config,
   fillColor,
+  align,
   borders: Object.fromEntries(
     sides.flatMap((side) => (borders[side] == null ? [] : [[side, borders[side]]])),
   ),
@@ -115,9 +116,9 @@ const add = (
 
 /**
  * @returns the actions that add columns (x) or rows (y). Each takes the types, the
- * fills, and the lines at its two ends from the one it is like, so a line under a
- * header does not repeat. A new first or last one takes over the outer line there. A
- * table with no rows or no columns also gets one.
+ * fills, the alignment, and the lines at its two ends from the one it is like, so a
+ * line under a header does not repeat. A new first or last one takes over the outer
+ * line there. A table with no rows or no columns also gets one.
  */
 export const insert = (
   t: table.Table,
