@@ -2717,13 +2717,13 @@ var _ = Describe("Pacer", Ordered, func() {
 			even(false, span(8, 12))
 			// The second channel misses the stamps of every second part.
 			uneven := pair("constant_uneven")
-			var clocks []channel.Key
-			for part := range 6 {
+			clocks := make([]channel.Key, 6)
+			for part := range clocks {
 				at := make([]float64, 20)
 				for k := range at {
 					at[k] = float64(1+2*part) + float64(k)/10
 				}
-				clocks = append(clocks, uneven(part%2 == 1, at))
+				clocks[part] = uneven(part%2 == 1, at)
 			}
 			Expect(slices.Compact(clocks)).To(HaveLen(1))
 			create(ctx, "constant_other", []float64{1.5, 3, 4.5, 9, 10.5}, tens)
