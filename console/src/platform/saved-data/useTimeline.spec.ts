@@ -37,7 +37,9 @@ const renderTimeline = (
   renderHook(useTimeline, { initialProps });
 
 const finishZoom = async (): Promise<void> =>
-  await act(async () => await vi.advanceTimersByTimeAsync(1000));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
 
 const ALL_VIEW = SavedData.viewFor(STORED);
 const RANGE_VIEW = SavedData.viewFor(STORED, RANGE);
