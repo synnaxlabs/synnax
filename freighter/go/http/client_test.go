@@ -11,6 +11,8 @@ package http_test
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -134,8 +136,9 @@ var _ = Describe("Client", func() {
 			}))
 			if secure {
 				s.StartTLS()
-				transport.TLSClientConfig = s.Client().
-					Transport.(*http.Transport).TLSClientConfig
+				trusted := x509.NewCertPool()
+				trusted.AddCert(s.Certificate())
+				transport.TLSClientConfig = &tls.Config{RootCAs: trusted}
 			} else {
 				s.Start()
 			}
