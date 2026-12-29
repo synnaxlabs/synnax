@@ -1279,7 +1279,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   // Drops an entry that can never be sent, so that it does not block the others. The
-  // entries below it that share a target with it need it reversed first, so they go too.
+  // entries below it that share a target need it reversed first, so they go too.
   private dropEntry(key: Key, side: "undo" | "redo", entryKey: string): void {
     const stack = this.undos.get(key)?.[side] ?? [];
     const idx = stack.findLastIndex((e) => e.key === entryKey);
