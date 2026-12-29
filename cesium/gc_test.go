@@ -26,6 +26,7 @@ var _ = Describe("GCConfig", func() {
 		TryInterval: time.Second,
 		Threshold:   0.2,
 		Rate:        telem.Megabyte,
+		Waiting:     telem.Megabyte,
 	}
 	DescribeTable("Validate", func(change func(*rewrite.GCConfig), field string) {
 		cfg := valid
@@ -43,6 +44,8 @@ var _ = Describe("GCConfig", func() {
 			func(c *rewrite.GCConfig) { c.Rate = 0 }, "gc_rate"),
 		Entry("should refuse a negative rate",
 			func(c *rewrite.GCConfig) { c.Rate = -1 }, "gc_rate"),
+		Entry("should refuse zero memory for the segments that wait",
+			func(c *rewrite.GCConfig) { c.Waiting = 0 }, "gc_waiting"),
 	)
 
 	It("Should accept a config with each field positive", func() {
