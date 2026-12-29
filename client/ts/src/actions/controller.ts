@@ -819,12 +819,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       } catch (e) {
         const error = errors.fromUnknown(e);
         // Middleware can fail a different request after this dispatch committed.
-        const splittable =
+        const canSplit =
           sent == null &&
           !batch.confirmed &&
           error === responseError &&
           isRefusal(error);
-        this.fail(key, batch, queue, error, splittable);
+        this.fail(key, batch, queue, error, canSplit);
       }
     }
     this.queues.delete(key);
@@ -837,7 +837,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     failed: Batch<State, Action>,
     queue: Queue<State, Action>,
     error: Error,
-    splittable: boolean,
+    canSplit: boolean,
   ): void {
     const batches = [failed, ...queue.waiting];
     queue.sending = undefined;
@@ -851,7 +851,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         refusal = failed.members[0].edit.tooLarge?.(error) ?? error;
       for (const batch of batches)
         for (const member of batch.members) {
-          if (batch === failed && !splittable) member.result.reject(refusal);
+          if (batch === failed && !canSplit) member.result.reject(refusal);
           else
             this.remake(key, queue, member, batch === failed ? error : batch.refusal);
           member.after?.forEach((apply) => this.atBoundary(key, apply));
@@ -1200,9 +1200,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (entryKey != null) idx = stack.findLastIndex((e) => e.key === entryKey);
     else {
       const limit = Math.max(0, stack.length - STALE_AUTO_ADVANCE_CAP);
-      for (; idx >= limit; idx--) {
-        if (!isStale(state, stack[idx])) break;
-      }
+      while (idx >= limit && isStale(state, stack[idx])) idx--;
       if (idx < limit && stack.length > 0) {
         this.updateUndo(key, (s) => ({ ...s, [side]: s[side].slice(0, limit) }));
         return null;

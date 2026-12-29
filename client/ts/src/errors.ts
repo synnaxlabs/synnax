@@ -52,6 +52,10 @@ export class ReversalTooLargeError
     this.droppedOthers = droppedOthers;
     this.othersLeft = othersLeft;
   }
+
+  static override matchExact(e: unknown): e is ReversalTooLargeError {
+    return e instanceof Error && "type" in e && e.type === ReversalTooLargeError.TYPE;
+  }
 }
 
 type Subject = "change" | "file";

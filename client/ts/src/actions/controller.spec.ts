@@ -43,9 +43,9 @@ import {
   InternalError,
   MissingCredentialsError,
   NotCachedError,
-  ReversalTooLargeError,
   NotFoundError,
   QueryError,
+  ReversalTooLargeError,
   TooLargeError,
   ValidationError,
 } from "@/index";
@@ -430,7 +430,7 @@ describe("actions.Controller", () => {
         const undone = controller.undo("k");
         calls[0].reject(new TooLargeError("too large"));
         const error = await undone.catch((e: unknown) => e);
-        expect(ReversalTooLargeError.matches(error)).toBe(true);
+        expect(ReversalTooLargeError.matchExact(error)).toBe(true);
         expect(TooLargeError.matches(error)).toBe(true);
         expect(error).toMatchObject({ droppedOthers: false, othersLeft: true });
         expect(docs.get("k")).toEqual({ values: { a: 1, b: 1 } });
@@ -453,7 +453,7 @@ describe("actions.Controller", () => {
         calls[1].reject(new TooLargeError("too large"));
         const [{ reason }] = (await settled) as PromiseRejectedResult[];
         expect(TooLargeError.matches(reason)).toBe(true);
-        expect(ReversalTooLargeError.matches(reason)).toBe(false);
+        expect(ReversalTooLargeError.matchExact(reason)).toBe(false);
         expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
       });
 

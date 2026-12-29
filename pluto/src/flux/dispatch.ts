@@ -82,7 +82,7 @@ const reversalFailure = (
   error: unknown,
 ): ErrorResult["status"] => {
   const status = failure(`${side} change`, error, tooLargeTo(side));
-  if (!ReversalTooLargeError.matches(error)) return status;
+  if (!ReversalTooLargeError.matchExact(error)) return status;
   const sentences = [
     `The change is too large to ${side}, so the document stays as it is.`,
   ];
