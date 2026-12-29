@@ -219,10 +219,10 @@ type StatusDetails struct {
 	// State is whether the two Cores are connected, and if not, why.
 	State State `json:"state" msgpack:"state"`
 	// Version is the version that the other Core ran at the last contact. Absent until
-	// the first one.
+	// the first one with this route and secret.
 	Version *string `json:"version,omitzero" msgpack:"version,omitempty"`
 	// Cluster is the key of the cluster of the other Core at the last contact. Absent
-	// until the first one.
+	// until the first one with this route and secret.
 	Cluster *uuid.UUID `json:"cluster,omitzero" msgpack:"cluster,omitempty"`
 }
 

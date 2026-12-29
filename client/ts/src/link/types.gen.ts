@@ -106,12 +106,12 @@ const statusDetailsZSchema = z.object({
   state: stateZ.default("disconnected"),
   /**
    * version is the version that the other Core ran at the last contact. Absent until
-   * the first one.
+   * the first one with this route and secret.
    */
   version: z.string().optional(),
   /**
    * cluster is the key of the cluster of the other Core at the last contact. Absent
-   * until the first one.
+   * until the first one with this route and secret.
    */
   cluster: z.uuid().optional(),
 });

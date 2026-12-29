@@ -74,13 +74,13 @@ StatusDetails struct {
     version string? {
         @doc value """
             is the version that the other Core ran at the last contact. Absent until the
-            first one.
+            first one with this route and secret.
         """
     }
     cluster uuid?   {
         @doc value """
             is the key of the cluster of the other Core at the last contact. Absent
-            until the first one.
+            until the first one with this route and secret.
         """
     }
 

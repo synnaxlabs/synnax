@@ -84,9 +84,9 @@ class StatusDetails(BaseModel):
         link: Is the key of the link.
         state: Is whether the two Cores are connected, and if not, why.
         version: Is the version that the other Core ran at the last contact. Absent
-            until the first one.
+            until the first one with this route and secret.
         cluster: Is the key of the cluster of the other Core at the last contact. Absent
-            until the first one.
+            until the first one with this route and secret.
     """
 
     link: Key
