@@ -16,6 +16,7 @@ import {
   task as taskClient,
 } from "@synnaxlabs/client";
 import {
+  createTaredTask,
   createEmptyRole,
   createTestClient,
   createTestClientAs,
@@ -37,7 +38,6 @@ import { Channel } from "@/feature/channel";
 import {
   boxOf,
   createReadTask,
-  createTaredTask,
   createVirtualChannel,
   expectGone,
   findChoiceOf,
@@ -243,7 +243,10 @@ describe("impact dialog", () => {
       const ch = await createVirtualChannel(client);
       const task = await createReadTask(client, [ch.key]);
       const tared = await Promise.all(
-        Array.from({ length: 101 }, async () => await createTaredTask(client, [ch.key])),
+        Array.from(
+          { length: 101 },
+          async () => await createTaredTask(client, [ch.key]),
+        ),
       );
       await openDelete(client, [ch]);
       const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
@@ -260,7 +263,8 @@ describe("impact dialog", () => {
     ])("orders the records of a group by %s", async (_, created, sorted) => {
       const ch = await createVirtualChannel(client);
       const prefix = uniqueName("tared");
-      for (const n of created) await createTaredTask(client, [ch.key], `${prefix}-${n}`);
+      for (const n of created)
+        await createTaredTask(client, [ch.key], `${prefix}-${n}`);
       await openDelete(client, [ch]);
       const loses = await screen.findByRole("region", { name: "Loses the channel" });
       await within(loses).findByText(`${prefix}-${created[0]}`);

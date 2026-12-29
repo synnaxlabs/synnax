@@ -22,7 +22,6 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { expect } from "vitest";
-import * as z from "zod";
 
 import { Channel } from "@/feature/channel";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
@@ -128,35 +127,6 @@ export const createReadTask = async (
       })),
     },
   });
-};
-
-/**
- * Creates a Modbus read task that reads no channel and has a tare for each of channels.
- * The delete of one of them removes its tare from the task.
- */
-export const createTaredTask = async (
-  client: Synnax,
-  channels: channel.Key[],
-  name: string = uniqueName("tared"),
-): Promise<task.Task> => {
-  const rack = await client.racks.create({ name: uniqueName("rack") });
-  const created = await rack.createTask({
-    name,
-    type: "modbus_read",
-    config: { channels: [] },
-  });
-  // The Driver stores a tare, so no client method does.
-  await client["transport"].unary.send(
-    "/task/tare",
-    {
-      key: created.key,
-      tares: channels.map((ch) => ({ channel: ch, offset: 1 })),
-      clear: [],
-    },
-    z.object({ key: z.string(), tares: z.unknown(), clear: z.unknown() }),
-    z.object({}),
-  );
-  return created;
 };
 
 /** The spinner that the delete dialog shows while its first plan is slow. */

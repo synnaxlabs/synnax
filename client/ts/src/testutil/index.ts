@@ -28,5 +28,6 @@ export * from "@/testutil/query";
 export * from "@/testutil/recorder";
 export * from "@/testutil/serial";
 export * from "@/testutil/streamer";
+export * from "@/testutil/task";
 export * from "@/testutil/telem";
 export * from "@/testutil/user";
