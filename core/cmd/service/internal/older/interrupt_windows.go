@@ -12,7 +12,6 @@ package older
 import (
 	"os"
 	"os/exec"
-	"os/signal"
 	"slices"
 	"strconv"
 	"strings"
@@ -56,25 +55,25 @@ var (
 	kernel32           = windows.NewLazySystemDLL("kernel32.dll")
 	attachConsole      = kernel32.NewProc("AttachConsole")
 	consoleProcessList = kernel32.NewProc("GetConsoleProcessList")
+	setCtrlHandler     = kernel32.NewProc("SetConsoleCtrlHandler")
 )
 
 // InterruptWindow presses Ctrl+C in the window of the given process. This process must
 // have no window of its own.
 func InterruptWindow(id uint32) error {
-	// The key also reaches this process, which must live to report the result.
-	pressed := make(chan os.Signal, 1)
-	signal.Notify(pressed, os.Interrupt)
-	defer signal.Stop(pressed)
-	if ok, _, err := attachConsole.Call(uintptr(id)); ok == 0 {
-		// Windows returns this error for a process that is gone.
-		if errors.Is(err, windows.ERROR_GEN_FAILURE) ||
-			errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
-			return nil
+	if ok, _, _ := attachConsole.Call(uintptr(id)); ok == 0 {
+		if exists, err := process.PidExists(int32(id)); err != nil || !exists {
+			return err
 		}
 		return errors.New(
 			"the older Core has no window that this user can reach. Stop that Core " +
 				"the way it was started, and try again",
 		)
+	}
+	// The key also reaches this process, which must live to report the result. A window
+	// that a process attaches to removes its handlers, those of Go included.
+	if ok, _, err := setCtrlHandler.Call(0, 1); ok == 0 {
+		return errors.Wrap(err, "failed to stop the older Core")
 	}
 	attached, err := attachedProcesses()
 	if err != nil {

@@ -196,7 +196,7 @@ var _ = Describe("The data in one folder", func() {
 			}()
 			Expect(io.ReadFull(reader, make([]byte, 1))).To(Equal(1))
 			Expect(storage.OpenSource(data)).Error().
-				To(MatchError(ContainSubstring("lock held by current process")))
+				To(MatchError(ContainSubstring("Failed to acquire lock")))
 			Expect(reader.CloseWithError(errTest)).To(Succeed())
 			var err error
 			Eventually(sent).Should(Receive(&err))
@@ -311,8 +311,6 @@ var _ = Describe("The data in one folder", func() {
 				}
 				return source.Close()
 			}).WithContext(ctx).Should(Succeed())
-			// The process is gone.
-			Expect(older.Interrupt(id)).To(Succeed())
 		})
 	})
 })

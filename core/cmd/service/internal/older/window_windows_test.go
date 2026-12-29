@@ -43,8 +43,16 @@ func interruptWindow() {
 	os.Exit(0)
 }
 
-// openWindow gives cmd a window of its own.
+var setCtrlHandler = windows.NewLazySystemDLL("kernel32.dll").
+	NewProc("SetConsoleCtrlHandler")
+
+// openWindow gives cmd a window of its own, in which Ctrl+C stops it.
 func openWindow(cmd *exec.Cmd) {
+	GinkgoHelper()
+	// A program ignores Ctrl+C when its parent does, as each program that SSH starts.
+	if ok, _, err := setCtrlHandler.Call(0, 0); ok == 0 {
+		Fail(err.Error())
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: windows.CREATE_NEW_CONSOLE, HideWindow: true,
 	}
@@ -63,6 +71,18 @@ var _ = Describe("InterruptWindow", func() {
 		})
 		Expect(older.Interrupt(uint32(cmd.Process.Pid))).
 			To(MatchError(ContainSubstring("has no window that this user can reach")))
+	})
+
+	It("Should do nothing for a Core that is gone", func() {
+		cmd := exec.Command("cmd", "/c", "exit")
+		openWindow(cmd)
+		// The handle in cmd keeps the ID of the process from another one.
+		Expect(cmd.Start()).To(Succeed())
+		Eventually(func() (bool, error) {
+			return process.PidExists(int32(cmd.Process.Pid))
+		}).Should(BeFalse())
+		Expect(older.Interrupt(uint32(cmd.Process.Pid))).To(Succeed())
+		Expect(cmd.Wait()).To(Succeed())
 	})
 
 	It("Should not stop another program in the window of the Core", func(
