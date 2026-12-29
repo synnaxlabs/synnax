@@ -30,7 +30,7 @@ std::pair<Device, rack::Rack> create_device(const Synnax &client) {
     EXPECT_NIL(client.racks.create(r));
     auto dev = Device{
         .rack = r.key,
-        .name = "T7",
+        .name = make_unique_name("T7"),
         .serial = new_serial(),
         .connection = CONNECTION_USB,
         .model = MODEL_T_7,
@@ -52,7 +52,7 @@ TEST(Client, CreatesAndRetrievesByKey) {
     const auto [dev, r] = create_device(client);
     ASSERT_FALSE(dev.key.is_nil());
     const auto got = ASSERT_NIL_P(client.labjack.devices.retrieve(dev.key));
-    ASSERT_EQ(got.name, "T7");
+    ASSERT_EQ(got.name, dev.name);
     ASSERT_EQ(got.rack, r.key);
     ASSERT_EQ(got.serial, dev.serial);
 }
@@ -71,12 +71,13 @@ TEST(Client, RetrievesBySerial) {
 TEST(Client, DispatchesActions) {
     const auto client = new_test_client();
     const auto [dev, r] = create_device(client);
+    const auto name = make_unique_name("Renamed");
     ASSERT_NIL(client.labjack.devices.dispatch(
         dev.key,
-        {set_at({"name"}, "Renamed"), set_at({"connection"}, CONNECTION_ETHERNET)}
+        {set_at({"name"}, name), set_at({"connection"}, CONNECTION_ETHERNET)}
     ));
     const auto got = ASSERT_NIL_P(client.labjack.devices.retrieve(dev.key));
-    ASSERT_EQ(got.name, "Renamed");
+    ASSERT_EQ(got.name, name);
     ASSERT_EQ(got.connection, CONNECTION_ETHERNET);
     ASSERT_EQ(got.serial, dev.serial);
 }
@@ -109,13 +110,13 @@ TEST(Client, CreatesListInOrder) {
     ASSERT_NIL(client.racks.create(r));
     std::vector<Device> devices{
         {.rack = r.key,
-         .name = "First",
+         .name = make_unique_name("First"),
          .serial = new_serial(),
          .connection = CONNECTION_USB,
          .model = MODEL_T_4,
          .ports = T4Ports{}},
         {.rack = r.key,
-         .name = "Second",
+         .name = make_unique_name("Second"),
          .serial = new_serial(),
          .connection = CONNECTION_USB,
          .model = MODEL_T_8,
@@ -126,6 +127,21 @@ TEST(Client, CreatesListInOrder) {
         const auto got = ASSERT_NIL_P(client.labjack.devices.retrieve(dev.key));
         ASSERT_EQ(got.name, dev.name);
     }
+}
+
+/// @brief it should refuse a device whose name is taken, or number the name when the
+/// options ask for a free one.
+TEST(Client, CreatesWithATakenName) {
+    const auto client = new_test_client();
+    const auto [first, r] = create_device(client);
+    auto again = first;
+    again.key = x::uuid::UUID();
+    again.serial = new_serial();
+    ASSERT_OCCURRED_AS(client.labjack.devices.create(again), x::errors::VALIDATION);
+    ASSERT_NIL(client.labjack.devices.create(again, {.rename_if_taken = true}));
+    ASSERT_EQ(again.name, first.name + " (1)");
+    const auto got = ASSERT_NIL_P(client.labjack.devices.retrieve(again.key));
+    ASSERT_EQ(got.name, again.name);
 }
 
 /// @brief it should return NOT_FOUND for a dispatch to a missing device.
@@ -143,6 +159,7 @@ TEST(Client, RetrieveOneOfMany) {
     const auto [first, r] = create_device(client);
     auto second = first;
     second.key = x::uuid::UUID{};
+    second.name = make_unique_name("T7");
     second.serial = new_serial();
     ASSERT_NIL(client.labjack.devices.create(second));
     ASSERT_OCCURRED_AS_P(
@@ -166,12 +183,13 @@ TEST(Client, PagesByName) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "labjack_device_order_rack"};
     ASSERT_NIL(client.racks.create(r));
+    const auto suffix = make_unique_name("");
     std::vector<Device> devices;
     for (const auto *name: {"b", "c", "a"})
         devices.push_back(
             Device{
                 .rack = r.key,
-                .name = name,
+                .name = name + suffix,
                 .serial = new_serial(),
                 .connection = CONNECTION_USB,
                 .model = MODEL_T_7,
@@ -185,8 +203,8 @@ TEST(Client, PagesByName) {
         RetrieveOptions{.order = order, .limit = 2}
     ));
     ASSERT_EQ(first.size(), 2);
-    ASSERT_EQ(first[0].name, "a");
-    ASSERT_EQ(first[1].name, "b");
+    ASSERT_EQ(first[0].name, "a" + suffix);
+    ASSERT_EQ(first[1].name, "b" + suffix);
     const auto rest = ASSERT_NIL_P(client.labjack.devices.retrieve(
         Where{.rack = r.key},
         RetrieveOptions{
@@ -195,7 +213,7 @@ TEST(Client, PagesByName) {
         }
     ));
     ASSERT_EQ(rest.size(), 1);
-    ASSERT_EQ(rest[0].name, "c");
+    ASSERT_EQ(rest[0].name, "c" + suffix);
 }
 
 /// @brief it should refuse an action with text that is not valid UTF-8.

@@ -47,12 +47,17 @@ describe("GroupBox.useMembers", () => {
   });
 });
 
-describe("GroupBox.depthOf", () => {
+describe("GroupBox.ancestorsOf", () => {
+  it("should give the group boxes that hold a key, innermost first", () => {
+    expect(GroupBox.ancestorsOf("inner", PARENTS)).toEqual(["middle", "outer"]);
+    expect(GroupBox.ancestorsOf("outer", PARENTS)).toEqual([]);
+  });
+
   it("should end when two group boxes hold each other", () => {
     const parents = new Map([
       ["a", "b"],
       ["b", "a"],
     ]);
-    expect(GroupBox.depthOf("a", parents)).toBeGreaterThan(0);
+    expect(GroupBox.ancestorsOf("a", parents)).toContain("b");
   });
 });

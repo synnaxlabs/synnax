@@ -21,7 +21,6 @@ import { describe, expect, it, vi } from "vitest";
 import { Lines } from "@/schematic/edge/common/lines";
 import { Segmented } from "@/schematic/edge/common/segmented";
 import { REGISTRY } from "@/schematic/edge/registry";
-import { diagram } from "@/vis/diagram/aether";
 
 const {
   CORNER_ATTRIBUTE: CORNER,
@@ -107,8 +106,6 @@ const renderEdge = (
         <svg>
           <spec.Edge
             edgeKey="edge"
-            source={diagram.createEndpoint(40, 20, "right")}
-            target={diagram.createEndpoint(400, 60, "left")}
             sourceNode="a"
             targetNode="b"
             selected={selected}
@@ -214,7 +211,7 @@ describe("Segmented", () => {
     const pointer = { pointerId: 1, button: 0, isPrimary: true };
     fireEvent.pointerDown(corner as Element, { ...pointer, clientX: 0, clientY: 0 });
     fireEvent.pointerMove(window, { ...pointer, clientX: 0, clientY: -37 });
-    await scheduler.nextFrame();
+    await act(async () => await scheduler.nextFrame());
     fireEvent.pointerUp(window, { ...pointer, clientX: 0, clientY: -37 });
     expect(onChange).toHaveBeenCalledWith({
       bends: [at(100, 20), at(220, 140)],

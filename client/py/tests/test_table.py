@@ -18,7 +18,7 @@ from synnax import table
 
 @pytest.fixture
 def project(client: sy.Synnax) -> sy.Project:
-    return client.projects.create(name="Table Project")
+    return client.projects.create(name=f"Table Project {uuid4()}")
 
 
 class TestTable:

@@ -17,6 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -28,6 +29,7 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Named]
+	named      group.NamedTable[Key, *Named]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -38,11 +40,19 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a named color whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates a named color and gives it a key if it has none. A color in a group
 // takes the project of the group, or none when the group is Core-wide. It returns an
 // error wrapping validate.ErrValidation when the color is not valid, its group cannot
-// hold a named color, or a named color with the key exists. The commit broadcasts a
-// create action that holds the stored color.
+// hold a named color, a named color with the key exists, or another one has its name in
+// its group or project. The commit broadcasts a create action that holds the stored
+// color.
 func (w Writer) Create(ctx context.Context, n *Named) error {
 	if n.Key == uuid.Nil() {
 		n.Key = uuid.New()
@@ -57,7 +67,7 @@ func (w Writer) Create(ctx context.Context, n *Named) error {
 		}
 		n.Project = proj
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(n).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, n); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, n.Key, NewCreateAction(CreatePayload{Named: *n}))
@@ -124,7 +134,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil

@@ -136,8 +136,7 @@ const autoKeys = (
   return stored.map((ref) => {
     const own = ref?.type === "named" ? ref.key : undefined;
     if (own != null) add(own, -1);
-    let pick: color.Key | undefined;
-    for (const key of series) if (pick == null || count(key) < count(pick)) pick = key;
+    const pick = array.minBy(series, count);
     if (own != null) add(own, 1);
     else if (ref == null && pick != null) add(pick, 1);
     return pick;
@@ -407,6 +406,7 @@ export const { useUpdate: useCreate } = Flux.createUpdate<
   verbs: verbs.CREATE,
   update: async ({ client, data, onOptimisticComplete }) =>
     await client.linePlots.create(data, {
+      renameIfTaken: true,
       onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
     }),
 });

@@ -22,9 +22,7 @@ import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
 import { Iso } from "@/schematic/node/iso";
 import { Power } from "@/schematic/node/power";
-import { Process } from "@/schematic/node/process";
 import { Pumps } from "@/schematic/node/pumps";
-import { Safety } from "@/schematic/node/safety";
 import { Sensors } from "@/schematic/node/sensors";
 import { Stands } from "@/schematic/node/stands";
 import { Valves } from "@/schematic/node/valves";
@@ -43,9 +41,7 @@ export const DEFINITIONS: ReadonlyMap<string, Custom.Definition> = new Map(
     ...GroupBox.DEFINITIONS,
     ...Iso.DEFINITIONS,
     ...Power.DEFINITIONS,
-    ...Process.DEFINITIONS,
     ...Pumps.DEFINITIONS,
-    ...Safety.DEFINITIONS,
     ...Sensors.DEFINITIONS,
     ...Stands.DEFINITIONS,
     ...Valves.DEFINITIONS,

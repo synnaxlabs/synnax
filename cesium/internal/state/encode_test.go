@@ -374,7 +374,7 @@ var _ = Describe("Encode and Keep", func() {
 			"entry", func() {
 			id := MustSucceed(s.NewID())
 			done := make(chan error, 1)
-			go func() { done <- s.Encode(encodeTwo(id)) }()
+			go func() { done <- s.Encode(5, encodeTwo(id)) }()
 			Eventually(a.replaceEntries).Should(HaveLen(1))
 			records := a.replaceEntries()[0]
 			Expect(records).To(Equal([]log.Record{createV2(id, 5, 7), encodeTwo(id)}))
@@ -394,7 +394,7 @@ var _ = Describe("Encode and Keep", func() {
 				Expect(a.durable([]log.Record{sealThree, cutThree})).To(Succeed())
 				Expect(candidates(s)).To(Equal([]uint64{2, 3}))
 				id := MustSucceed(s.NewID())
-				Expect(s.Encode(replaceThree(func(r *log.Replace) { r.New = id }))).
+				Expect(s.Encode(6, replaceThree(func(r *log.Replace) { r.New = id }))).
 					To(SatisfyAll(
 						Not(MatchError(state.ErrStale)),
 						MatchError(ContainSubstring("replace of segment 3 by "+
@@ -458,7 +458,7 @@ var _ = Describe("Encode and Keep", func() {
 		It("Should refuse a Keep while an Encode is in flight", func() {
 			seg, id := tried(), MustSucceed(s.NewID())
 			done := make(chan error, 1)
-			go func() { done <- s.Encode(encodeTwo(id)) }()
+			go func() { done <- s.Encode(5, encodeTwo(id)) }()
 			Eventually(a.replaceEntries).Should(HaveLen(1))
 			Expect(s.Keep(seg)).To(SatisfyAll(
 				Not(MatchError(state.ErrStale)),

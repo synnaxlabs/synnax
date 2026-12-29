@@ -34,6 +34,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
+import { createProgram } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findLastButton } from "@/platform/modals/testutil";
 import { focusResource } from "@/platform/panel/testutil";
@@ -66,7 +67,7 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     });
   });
 
-  it("should show no expression when the user cannot retrieve the calculation", async () => {
+  it("should show no expression and no edit when the user cannot retrieve the calculation", async () => {
     await renderCalculatedPane(
       await createTestClientWithGrants(client, {
         retrieve: [channel.TYPE_RESOURCE_ID],
@@ -74,22 +75,13 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     );
     expect(await screen.findByText("Calculated")).toBeTruthy();
     expect(document.querySelector(".console-code-preview")).toBeNull();
+    expect(screen.queryByText("Edit calculation")).toBeNull();
   });
 
   it("should edit the calculation of a calculated channel in place of a rename", async () => {
     await renderCalculatedPane();
     expect(await screen.findByText("Edit calculation")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
-  });
-
-  it("should not edit the calculation without update access", async () => {
-    await renderCalculatedPane(
-      await createTestClientWithGrants(client, {
-        retrieve: [channel.TYPE_RESOURCE_ID],
-      }),
-    );
-    expect(await screen.findByText("Calculated")).toBeTruthy();
-    expect(screen.queryByText("Edit calculation")).toBeNull();
   });
 
   it("should rename in place of an edit when the user cannot retrieve the calculation", async () => {
@@ -120,12 +112,39 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     });
     const store = await renderChannelPane(ch);
     await act(async () => {
-      await focusResource(client, store, lineplot.resourceID(plot.key));
+      await focusResource(client, store, lineplot.resourceID(plot.key), plot.project);
     });
     fireEvent.click(await screen.findByText("Add to plot"));
     await waitFor(async () =>
       expect((await client.linePlots.retrieve(plot.key)).channels.y1).toContain(ch.key),
     );
+  });
+
+  it("should not offer to add a channel of another project to the focused plot", async () => {
+    const usable = await newStoredChannel(client);
+    const foreign = await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.FLOAT32,
+      project: await createPanelProject(client),
+    });
+    const plot = await client.linePlots.create({
+      project: await createPanelProject(client),
+      name: uniqueName("plot"),
+    });
+    const { store, highlight } = await renderPanes({
+      client,
+      listItem: Channel.SEARCH_LIST_ITEMS.channel,
+      items: [usable, foreign].map((ch) =>
+        createResource(channel.resourceID(ch.key), ch.name),
+      ),
+    });
+    await act(async () => {
+      await focusResource(client, store, lineplot.resourceID(plot.key), plot.project);
+    });
+    await screen.findByText("Add to plot");
+    highlight(1);
+    await screen.findByText("Plot");
+    expect(screen.queryByText("Add to plot")).toBeNull();
   });
 
   it("should show the description of the channel", async () => {
@@ -146,7 +165,7 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     });
     const store = await renderChannelPane(ch);
     await act(async () => {
-      await focusResource(client, store, log.resourceID(doc.key));
+      await focusResource(client, store, log.resourceID(doc.key), doc.project);
     });
     fireEvent.click(await screen.findByText("Add to log"));
     await waitFor(async () => {
@@ -327,24 +346,9 @@ describe("channel/search facts", () => {
 
 describe("channel/search rename", () => {
   it("should ask before a rename edits a program that names the channel", async () => {
-    const ch = await client.channels.create({
-      name: `ch_${id.create()}`,
-      dataType: DataType.FLOAT32,
-      virtual: true,
-    });
-    await client.arcs.create({
-      name: `program_${id.create()}`,
-      type: "automation",
-      source: {
-        mode: "text",
-        text: { raw: `func a() f64 {\n    return ${ch.name}\n}` },
-      },
-    });
-    await renderPane({
-      client,
-      listItem: Channel.SEARCH_LIST_ITEMS.channel,
-      item: createResource(channel.resourceID(ch.key), ch.name),
-    });
+    const ch = await newVirtualChannel(client);
+    await createProgram(client, ch.name);
+    await renderChannelPane(ch);
     fireEvent.click(await screen.findByText("Rename"));
     const name = `renamed_${id.create()}`;
     fireEvent.change(await screen.findByRole("textbox"), { target: { value: name } });

@@ -29,19 +29,23 @@ export interface Sample {
   stamp: TimeStamp;
 }
 
-export interface NeighborProps {
-  key: channel.Key;
-  /** Reads count stored samples of each channel in the time range. */
-  read: (keys: channel.Key[], count: number, tr: TimeRange) => Promise<Frame>;
-  /** True when read returns the newest samples, so the sample is the last one. */
-  newest: boolean;
+/** How a part of a plot retries its failed reads and reports their ends. */
+export interface ReadHooks {
   breaker?: breaker.Config;
   /** Receives a read that landed. */
   landed: () => void;
   /** Receives a failed read, and whether the failure is definitive. */
   failed: (e: unknown, definitive: boolean) => void;
-  /** Receives the end of a failed read's wait, after which the range reads again. */
+  /** Receives the end of a failed read's wait, after which it can start again. */
   retry: () => void;
+}
+
+export interface NeighborProps extends ReadHooks {
+  key: channel.Key;
+  /** Reads count stored samples of each channel in the time range. */
+  read: (keys: channel.Key[], count: number, tr: TimeRange) => Promise<Frame>;
+  /** True when read returns the newest samples, so the sample is the last one. */
+  newest: boolean;
 }
 
 interface Held {
@@ -79,10 +83,9 @@ export class Neighbor {
    * Reads the range unless it is held and fresh, it is being read, or reads are held
    * off.
    * @param tr - The range, or null for none.
-   * @param settling - True to read nothing.
    */
-  update(tr: TimeRange | null, settling: boolean): void {
-    if (tr == null || settling || this.failure != null) return;
+  update(tr: TimeRange | null): void {
+    if (tr == null || this.failure != null) return;
     if (this.reading?.tr.equals(tr) === true) return;
     if (this.held?.tr.equals(tr) === true && !this.held.stale) return;
     void this.read(tr);

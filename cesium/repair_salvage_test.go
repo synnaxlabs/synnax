@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
@@ -196,6 +197,17 @@ var _ = Describe("Repair of a bad part", func() {
 		return out
 	}
 
+	// remove deletes the samples of keys from 10 s to end in a new session.
+	remove := func(ctx context.Context, end telem.TimeStamp, keys []cesium.ChannelKey) {
+		GinkgoHelper()
+		db := MustSucceed(cesium.Open(ctx, "", opts()...))
+		stop := StartRun(db.Run)
+		tr := (10 * telem.SecondTS).Range(end * telem.SecondTS)
+		Expect(db.DeleteTimeRange(ctx, keys, nil, tr)).To(Succeed())
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+	}
+
 	DescribeTable("Should read each record outside the damage and set aside the rest",
 		func(ctx SpecContext, fn func(b []byte), bad ...uint64) {
 			damage(fn)
@@ -267,16 +279,7 @@ var _ = Describe("Repair of a bad part", func() {
 			repair(ctx)
 			kept, _ := expected(2)
 			Expect(kept).ToNot(BeEmpty())
-			db := MustSucceed(cesium.Open(ctx, "", opts()...))
-			stop := StartRun(db.Run)
-			Expect(db.DeleteTimeRange(
-				ctx,
-				append([]cesium.ChannelKey{idx}, keys...),
-				nil,
-				(10 * telem.SecondTS).Range(13*telem.SecondTS),
-			)).To(Succeed())
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
+			remove(ctx, 13, append([]cesium.ChannelKey{idx}, keys...))
 			Expect(stored(ctx)).To(BeEmpty())
 		},
 	)
@@ -285,20 +288,32 @@ var _ = Describe("Repair of a bad part", func() {
 		func(ctx SpecContext) {
 			_, lost := expected(2)
 			Expect(lost).ToNot(BeEmpty())
-			db := MustSucceed(cesium.Open(ctx, "", opts()...))
-			stop := StartRun(db.Run)
-			Expect(db.DeleteTimeRange(
-				ctx,
-				lost,
-				nil,
-				(10 * telem.SecondTS).Range(11*telem.SecondTS),
-			)).To(Succeed())
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
+			remove(ctx, 11, lost)
 			damage(func(b []byte) { b[bodyStart+2*chunkSize+100] ^= 0xFF })
 			rep := repair(ctx)
 			Expect(rep.Unread).To(Equal(unread(rep, 1, lost...)))
 		})
+
+	It("Should bring back no sample that a delete before the damage covers, and list "+
+		"no record of one", func(ctx SpecContext) {
+		// Every second channel goes, on both sides of the damage.
+		var deleted, live []cesium.ChannelKey
+		for i, key := range keys {
+			if i%2 == 0 {
+				deleted = append(deleted, key)
+			} else {
+				live = append(live, key)
+			}
+		}
+		remove(ctx, 13, deleted)
+		damage(func(b []byte) { b[bodyStart+2*chunkSize+100] ^= 0xFF })
+		rep := repair(ctx)
+		kept, lost := expected(2)
+		Expect(lost).To(ContainElement(BeElementOf(deleted)))
+		Expect(lost).To(ContainElement(BeElementOf(live)))
+		Expect(stored(ctx)).To(Equal(lo.Intersect(live, kept)))
+		Expect(rep.Unread).To(Equal(unread(rep, 1, lo.Intersect(live, lost)...)))
+	})
 
 	It("Should read the part that an earlier repair set aside before its commit",
 		func(ctx SpecContext) {

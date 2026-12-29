@@ -20,10 +20,10 @@ import {
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
-import { table as aetherTable } from "@/table/aether";
+import { table } from "@/table/aether";
 import { Canvas } from "@/vis/canvas";
 
-type State = z.infer<typeof aetherTable.Table.stateZ>;
+type State = z.infer<typeof table.Table.stateZ>;
 
 export interface UseSurfaceProps extends Pick<
   State,
@@ -65,13 +65,13 @@ export const useSurface = ({
   inset,
 }: UseSurfaceProps): UseSurfaceReturn => {
   const { path, setState, subscribe, getSnapshot } = Aether.useLifecycle({
-    type: aetherTable.Table.TYPE,
-    schema: aetherTable.Table.stateZ,
+    type: table.Table.TYPE,
+    schema: table.Table.stateZ,
     initialState: { region: box.ZERO, visible, rows, columns },
   });
   useEffect(() => setState((s) => ({ ...s, visible })), [visible]);
   useEffect(() => setState((s) => ({ ...s, hidden })), [hidden]);
-  // Each cell sends its box in a layout effect, so its place goes out with it.
+  // Each cell sends its row and column in a layout effect, so their sizes go with it.
   useLayoutEffect(() => setState((s) => ({ ...s, rows, columns })), [rows, columns]);
 
   // The browser reports a size right before it paints. React renders a store change

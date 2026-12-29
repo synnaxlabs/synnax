@@ -424,7 +424,9 @@ class TestArcTask:
             mode="text",
             text=sy.Text(raw="x := 1"),
         )
-        task = sy.arc.Task(name="Test Arc Task", arc_key=arc.key, auto_start=False)
+        task = sy.arc.Task(
+            name=f"Test Arc Task {uuid4()}", arc_key=arc.key, auto_start=False
+        )
         assert task.config.arc_key == arc.key
         assert task.config.auto_start is False
         assert task.TYPE == "arc"

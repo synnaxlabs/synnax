@@ -50,7 +50,8 @@ type brokerBinding struct {
 func newBroker(rk rack.Key) broker.Broker {
 	var b broker.Broker
 	b.SetDefaults()
-	b.Key, b.Rack, b.Name = uuid.New(), rk, "Plant broker"
+	b.Key, b.Rack = uuid.New(), rk
+	b.Name = "Plant broker " + b.Key.String()
 	b.Address = net.Address{Host: "localhost"}
 	return b
 }

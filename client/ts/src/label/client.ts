@@ -45,7 +45,11 @@ import { util } from "@/util";
 export const ACTION_CHANNEL_NAME = "sy_label_action_set";
 export const DELETE_CHANNEL_NAME = "sy_label_delete";
 
-const createReqZ = z.object({ labels: labelZ.array(), dispatchKey: z.string() });
+const createReqZ = z.object({
+  labels: labelZ.array(),
+  dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
+});
 const createResZ = z.object({ labels: labelZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -108,11 +112,11 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
     this.dispatcher = dispatcher;
   }
 
-  async create(label: New, opts?: query.WriteOptions<Label[]>): Promise<Label>;
-  async create(labels: New[], opts?: query.WriteOptions<Label[]>): Promise<Label[]>;
+  async create(label: New, opts?: query.CreateOptions<Label[]>): Promise<Label>;
+  async create(labels: New[], opts?: query.CreateOptions<Label[]>): Promise<Label[]>;
   async create(
     labels: New | New[],
-    opts: query.WriteOptions<Label[]> = {},
+    opts: query.CreateOptions<Label[]> = {},
   ): Promise<Label | Label[]> {
     const isMany = Array.isArray(labels);
     const optimistic = array
@@ -127,7 +131,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
           async (dispatchKey) =>
             await this.cfg.unary.send(
               "/label/create",
-              { labels: optimistic, dispatchKey },
+              { labels: optimistic, dispatchKey, renameIfTaken: opts.renameIfTaken },
               createReqZ,
               createResZ,
             ),

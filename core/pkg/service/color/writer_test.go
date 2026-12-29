@@ -63,7 +63,7 @@ var _ = Describe("Writer", func() {
 	}
 	createGroup := func(ctx SpecContext, scope resource.Type) group.Group {
 		GinkgoHelper()
-		g := group.Group{Name: "Series", Scope: scope}
+		g := group.Group{Name: "Coolants", Scope: scope}
 		Expect(groups.NewWriter(tx).Create(ctx, &g)).To(Succeed())
 		return g
 	}
@@ -255,7 +255,7 @@ var _ = Describe("Writer", func() {
 			Expect(groups.NewWriter(tx).Delete(ctx, g.Key)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					"cannot delete group Series because it is not empty",
+					"cannot delete group Coolants because it is not empty",
 				)),
 			))
 		})

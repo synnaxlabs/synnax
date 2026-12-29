@@ -90,11 +90,7 @@ var _ = Describe("Seek at the edges of the bounds", func() {
 		} else {
 			iter.Next(ctx, span)
 		}
-		series := iter.Value().Get(data)
-		out := make([]int64, 0, series.Len())
-		for _, sr := range series.Series {
-			out = append(out, sr.Unmarshal[int64]()...)
-		}
+		out := int64s(iter.Value(), data)
 		Expect(iter.Close()).To(Succeed())
 		return result{found: found, values: out}
 	}

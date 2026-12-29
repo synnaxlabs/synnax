@@ -290,6 +290,22 @@ TEST(HTTPScanTask, CheckResponseNotJSON) {
     EXPECT_TRUE(status.description.ends_with('.'));
 }
 
+/// @brief it should not quote a body that is not JSON, which can hold a secret.
+TEST(HTTPScanTask, CheckResponseNotJSONHidesTheBody) {
+    srv::StringResponse expected;
+    expected.pointer = "/status";
+    expected.expected_value = "ok";
+    for (const std::string body: {R"({"token": "hunter2)", R"({"token": 72e999})"}) {
+        const auto status = check_response(body, expected);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+        EXPECT_TRUE(
+            status.description.starts_with("The response body is not valid JSON: ")
+        );
+        EXPECT_FALSE(status.description.contains("hunter2")) << status.description;
+        EXPECT_FALSE(status.description.contains("72e999")) << status.description;
+    }
+}
+
 /// @brief it should fail the health check when the body has no value at the pointer.
 TEST(HTTPScanTask, CheckResponseMissingPointer) {
     srv::StringResponse expected;
@@ -1177,7 +1193,10 @@ TEST(HTTPScanTask, TestConnectionSpendsGrant) {
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("http_scan_test_rack"))
     );
-    synnax::task::Task task{.name = "HTTP Scanner", .type = SCAN_TASK_TYPE};
+    synnax::task::Task task{
+        .name = make_unique_channel_name("HTTP Scanner"),
+        .type = SCAN_TASK_TYPE,
+    };
     ASSERT_NIL(rack.tasks.create(task));
     testutil::Server mock(testutil::ServerConfig{.routes = {{.path = "/health"}}});
     ASSERT_NIL(mock.start());

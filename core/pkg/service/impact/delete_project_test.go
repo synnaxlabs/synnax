@@ -10,26 +10,42 @@
 package impact_test
 
 import (
+	"context"
 	"strings"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// tombstoneKeys returns the key of each deleted channel that db keeps a tombstone of.
+func tombstoneKeys(ctx context.Context, db *gorp.DB) []channel.Key {
+	GinkgoHelper()
+	var dead []channel.Tombstone
+	Expect(gorp.BindValues(
+		gorp.NewRetrieve[channel.Key, *channel.Tombstone](), &dead,
+	).Exec(ctx, db)).To(Succeed())
+	return lo.Map(dead, func(t channel.Tombstone, _ int) channel.Key { return t.Key })
+}
 
 var _ = Describe("Delete of a project", Ordered, func() {
 	var (
@@ -38,14 +54,12 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 	})
 
-	createProject := func(ctx SpecContext, name string) *project.Key {
+	createProject := func(ctx SpecContext) *project.Key {
 		GinkgoHelper()
-		p := project.Project{Name: name}
+		p := project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &p)
 		})).To(Succeed())
@@ -149,7 +163,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	It("Should list every record that the project takes with it", func(
 		ctx SpecContext,
 	) {
-		stand3, stand4 := createProject(ctx, "stand_3"), createProject(ctx, "stand_4")
+		stand3, stand4 := createProject(ctx), createProject(ctx)
 		program := createProgram(ctx, stand3, "pressure_interlock")
 		tsk := deploy(ctx, program)
 		dir := createDirectory(ctx, rootDirectory(ctx), stand3, "interlocks")
@@ -174,7 +188,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	})
 
 	It("Should take the commit of the project with it", func(ctx SpecContext) {
-		stand3, stand4 := createProject(ctx, "stand_3"), createProject(ctx, "stand_4")
+		stand3, stand4 := createProject(ctx), createProject(ctx)
 		applied := commit.Commit{
 			Project: stand3,
 			Hash:    strings.Repeat("a", 40),
@@ -202,7 +216,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	It("Should delete the programs and tasks of the project and no other", func(
 		ctx SpecContext,
 	) {
-		stand3, stand4 := createProject(ctx, "stand_3"), createProject(ctx, "stand_4")
+		stand3, stand4 := createProject(ctx), createProject(ctx)
 		program := createProgram(ctx, stand3, "pressure_interlock")
 		tsk := deploy(ctx, program)
 		other := createProgram(ctx, stand4, "pressure_interlock")
@@ -220,7 +234,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	It("Should delete the directories of the project with what they hold", func(
 		ctx SpecContext,
 	) {
-		stand3 := createProject(ctx, "stand_3")
+		stand3 := createProject(ctx)
 		root := rootDirectory(ctx)
 		outer := createDirectory(ctx, root, stand3, "interlocks")
 		inner := createDirectory(ctx, outer, stand3, "valves")
@@ -253,7 +267,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	It("Should report the text of each program it deletes as changed", func(
 		ctx SpecContext,
 	) {
-		stand3 := createProject(ctx, "stand_3")
+		stand3 := createProject(ctx)
 		program := createProgram(ctx, stand3, "pressure_interlock")
 		_, before := MustSucceed2(layer.Arc.TextWritten(ctx, db, 0))
 		Expect(apply(ctx, project.ResourceID(*stand3), impact.ApplyOptions{})).
@@ -263,7 +277,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	})
 
 	It("Should apply the plan that its token names", func(ctx SpecContext) {
-		stand3 := createProject(ctx, "stand_3")
+		stand3 := createProject(ctx)
 		tsk := deploy(ctx, createProgram(ctx, stand3, "pressure_interlock"))
 		id := project.ResourceID(*stand3)
 		plan := MustSucceed(layer.Impact.Plan(
@@ -276,7 +290,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	It("Should refuse a token from before a program joined the project", func(
 		ctx SpecContext,
 	) {
-		stand3 := createProject(ctx, "stand_3")
+		stand3 := createProject(ctx)
 		id := project.ResourceID(*stand3)
 		plan := MustSucceed(layer.Impact.Plan(
 			ctx, db, []resource.ID{id}, impact.PlanOptions{},
@@ -290,7 +304,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	It("Should list the tasks of the project among the records to stop", func(
 		ctx SpecContext,
 	) {
-		stand3 := createProject(ctx, "stand_3")
+		stand3 := createProject(ctx)
 		tsk := deploy(ctx, createProgram(ctx, stand3, "pressure_interlock"))
 		Expect(layer.Impact.Stopping(
 			ctx,
@@ -303,12 +317,147 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	It("Should plan nothing more for a project that holds nothing", func(
 		ctx SpecContext,
 	) {
-		id := project.ResourceID(*createProject(ctx, "stand_3"))
+		id := project.ResourceID(*createProject(ctx))
 		plan := MustSucceed(layer.Impact.Plan(
 			ctx, db, []resource.ID{id}, impact.PlanOptions{},
 		))
 		Expect(plan.Entries).To(BeEmpty())
 		Expect(apply(ctx, id, impact.ApplyOptions{})).To(Succeed())
+	})
+
+	Describe("Channels", func() {
+		createFolder := func(ctx SpecContext, name string, parent resource.ID) group.Group {
+			GinkgoHelper()
+			g := group.Group{Name: name, Scope: resource.TypeChannel, Parent: &parent}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Group.NewWriter(tx).Create(ctx, &g)
+			})).To(Succeed())
+			return g
+		}
+		create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
+			GinkgoHelper()
+			ch.DataType = telem.Float32T
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			return ch
+		}
+		// show creates a log in the project p that shows ch.
+		show := func(ctx SpecContext, p *project.Key, ch channel.Channel) {
+			GinkgoHelper()
+			l := defaults.Fill(log.Log{
+				Name:     channeltestutil.UniqueChannelName(),
+				Project:  p,
+				Channels: []log.ChannelEntry{{Channel: ch.Key()}},
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Log.NewWriter(tx).Create(ctx, &l)
+			})).To(Succeed())
+		}
+		// deleteShown creates ch, shows it in a log of the project p, and deletes it,
+		// which leaves a tombstone of its path.
+		deleteShown := func(
+			ctx SpecContext,
+			p *project.Key,
+			ch channel.Channel,
+		) channel.Channel {
+			GinkgoHelper()
+			ch = create(ctx, ch)
+			show(ctx, p, ch)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
+			})).To(Succeed())
+			Expect(tombstoneKeys(ctx, db)).To(ContainElement(ch.Key()))
+			return ch
+		}
+		channelExists := func(ctx SpecContext, k channel.Key) bool {
+			GinkgoHelper()
+			return MustSucceed(layer.Channel.NewRetrieve().
+				Where(channel.MatchKeys(k)).
+				Exists(ctx, db))
+		}
+
+		It("Should delete a task of the project before the channel that it holds", func(
+			ctx SpecContext,
+		) {
+			stand3 := createProject(ctx)
+			held := create(ctx, channel.Channel{Name: "pt_01", Project: stand3})
+			dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
+			tsk := modbustestutil.NewReadTask(dev.Key, held.Key())
+			tsk.Project = stand3
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := layer.Modbus.Servers.NewWriter(tx).
+					Create(ctx, &dev); err != nil {
+					return err
+				}
+				return layer.Task.NewWriter(tx).Create(ctx, &tsk)
+			})).To(Succeed())
+			Expect(apply(ctx, project.ResourceID(*stand3), impact.ApplyOptions{})).
+				To(Succeed())
+			Expect(taskExists(ctx, tsk.Key)).To(BeFalse())
+			Expect(channelExists(ctx, held.Key())).To(BeFalse())
+		})
+
+		DescribeTable(
+			"Should delete the channels, folders, and tombstones of the project",
+			func(ctx SpecContext, planned bool) {
+				stand3 := createProject(ctx)
+				stand4 := createProject(ctx)
+				id := project.ResourceID(*stand3)
+				outer := createFolder(ctx, "pressure", id)
+				inner := createFolder(ctx, "tank", outer.ResourceID())
+				held := create(ctx, channel.Channel{Name: "pt_01", Group: &inner.Key})
+				show(ctx, stand3, held)
+				top := create(ctx, channel.Channel{Name: "pt_02", Project: stand3})
+				deadIn := deleteShown(
+					ctx, stand3, channel.Channel{Name: "pt_03", Group: &inner.Key},
+				)
+				deadTop := deleteShown(
+					ctx, stand3, channel.Channel{Name: "pt_04", Project: stand3},
+				)
+				other := create(ctx, channel.Channel{Name: "pt_02", Project: stand4})
+				var opts impact.ApplyOptions
+				if planned {
+					plan := MustSucceed(layer.Impact.Plan(
+						ctx, db, []resource.ID{id}, impact.PlanOptions{},
+					))
+					Expect(effects(plan)).To(SatisfyAll(
+						HaveKeyWithValue(held.ResourceID(), impact.EffectCascade),
+						HaveKeyWithValue(top.ResourceID(), impact.EffectCascade),
+						HaveKeyWithValue(outer.ResourceID(), impact.EffectCascade),
+						HaveKeyWithValue(inner.ResourceID(), impact.EffectCascade),
+						Not(ContainElement(impact.EffectRestrict)),
+						Not(HaveKey(other.ResourceID())),
+					))
+					Expect(plan.Entries).To(ContainElements(
+						impact.Entry{
+							Record: deadIn.ResourceID(),
+							Effect: impact.EffectDelete,
+							Path:   new("pressure.tank.pt_03"),
+						},
+						impact.Entry{
+							Record: deadTop.ResourceID(),
+							Effect: impact.EffectDelete,
+							Path:   new("pt_04"),
+						},
+					))
+					opts.Token = plan.Token
+				}
+				Expect(apply(ctx, id, opts)).To(Succeed())
+				Expect(projectExists(ctx, *stand3)).To(BeFalse())
+				Expect(channelExists(ctx, held.Key())).To(BeFalse())
+				Expect(channelExists(ctx, top.Key())).To(BeFalse())
+				Expect(channelExists(ctx, other.Key())).To(BeTrue())
+				Expect(MustSucceed(layer.Group.NewRetrieve().
+					Where(group.MatchKeys(outer.Key, inner.Key)).
+					Count(ctx, db))).To(BeZero())
+				Expect(tombstoneKeys(ctx, db)).ToNot(ContainElement(
+					BeElementOf(held.Key(), deadIn.Key(), deadTop.Key()),
+				))
+			},
+			Entry("with the token of a plan", true),
+			Entry("with no plan", false),
+		)
 	})
 
 	Describe("A program", func() {

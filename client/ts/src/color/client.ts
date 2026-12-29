@@ -51,7 +51,11 @@ export const DELETE_CHANNEL_NAME = "sy_color_delete";
 
 const LINES: Lines = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
 
-const createReqZ = z.object({ colors: namedZ.array(), dispatchKey: z.string() });
+const createReqZ = z.object({
+  colors: namedZ.array(),
+  dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
+});
 const createResZ = z.object({ colors: namedZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const retrieveBuiltinsResZ = z.object({ colors: namedZ.array() });
@@ -124,11 +128,11 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
     this.setGroup = group.createSetGroup(unary, this.setGroupRequest);
   }
 
-  async create(named: New, opts?: query.WriteOptions<Named[]>): Promise<Named>;
-  async create(named: New[], opts?: query.WriteOptions<Named[]>): Promise<Named[]>;
+  async create(named: New, opts?: query.CreateOptions<Named[]>): Promise<Named>;
+  async create(named: New[], opts?: query.CreateOptions<Named[]>): Promise<Named[]>;
   async create(
     named: New | New[],
-    opts: query.WriteOptions<Named[]> = {},
+    opts: query.CreateOptions<Named[]> = {},
   ): Promise<Named | Named[]> {
     const isMany = Array.isArray(named);
     const optimistic = array
@@ -143,7 +147,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
           async (dispatchKey) =>
             await this.unary.send(
               "/color/create",
-              { colors: optimistic, dispatchKey },
+              { colors: optimistic, dispatchKey, renameIfTaken: opts.renameIfTaken },
               createReqZ,
               createResZ,
             ),

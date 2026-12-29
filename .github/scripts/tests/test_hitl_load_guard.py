@@ -269,8 +269,9 @@ class TestFreeze:
         build = harness.start("10.0.0.2")
         harness.run("pause", "42-1")
         harness.env["HITL_GUARD_EXPIRY"] = "1"
-        harness.run("freeze", "42-1")
-        harness.wait_for(build, stopped=True)
+        # The pause can expire before a look at the process, but the output tells.
+        result = harness.run("freeze", "42-1")
+        assert "Stopped 1 processes" in result.stdout
         harness.wait_for(build, stopped=False)
 
     def test_continues_no_later_process_with_the_same_id(

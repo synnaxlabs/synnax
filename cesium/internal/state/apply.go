@@ -35,6 +35,8 @@ type core struct {
 	threshold float32
 	block     int64
 	pointers  int
+	// takesOld is true when a rewrite takes a version 0 segment that has its checks.
+	takesOld bool
 	// candidates holds the segments that pass the candidate test, with what a rewrite
 	// of each does.
 	candidates map[uint64]candidacy
@@ -87,6 +89,7 @@ func newCore(cfg Config) *core {
 		versions:   cfg.Versions,
 		version:    cfg.Version,
 		threshold:  cfg.Threshold,
+		takesOld:   cfg.Version0Rewritable,
 		block:      int64(cfg.Block),
 		pointers:   log.ReplacePointers(cfg.EntryLimit),
 		candidates: map[uint64]candidacy{},
@@ -183,7 +186,8 @@ func (c *core) record(r log.Record) error {
 	case *log.Intent:
 		return c.intent(r)
 	case *log.Tombstone:
-		// ReplayEach applies each Tombstone alone, where apply takes a run of them.
+		// ReplayEach comes here with a Tombstone that has no other of its key next to
+		// it, or that breaks a rule with them.
 		return c.tombstones([]*log.Tombstone{r})
 	case *log.Check:
 		return c.check(r)
@@ -248,14 +252,15 @@ func (c *core) reserve(r *log.Reserve) error {
 
 func (c *core) create(r *log.Create) error {
 	switch s := c.segments[r.Segment]; {
+	// A repair skips a refused create, and must never skip one of a newer Core.
+	case !c.versions.Contains(r.Version):
+		return errors.Wrapf(log.ErrUnknown, "segment %d has format version %d",
+			r.Segment, r.Version)
 	case r.Segment == 0 || r.Segment >= c.limits.Segments:
 		return refuse("create of segment %d, not from 1 to below the limit %d",
 			r.Segment, c.limits.Segments)
 	case s != nil && s.dur.created:
 		return refuse("create of segment %d, which exists", r.Segment)
-	case !c.versions.Contains(r.Version):
-		return errors.Wrapf(log.ErrUnknown, "segment %d has format version %d",
-			r.Segment, r.Version)
 	case r.Version == 0:
 		return refuse("create of segment %d of version 0, which only a conversion "+
 			"makes", r.Segment)

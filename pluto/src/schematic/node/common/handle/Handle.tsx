@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { stopPropagation } from "@synnaxlabs/lyra/util";
 import type { location } from "@synnaxlabs/x";
 import { Handle as RFHandle, type HandleProps as RFHandleProps } from "@xyflow/react";
 import type { ReactElement } from "react";
@@ -15,6 +14,7 @@ import type { ReactElement } from "react";
 import { CSS } from "@/css";
 import { useOccupiedContext } from "@/schematic/node/common/handle/occupied";
 import { adjust, smart, swap } from "@/schematic/node/common/handle/position";
+import { Diagram } from "@/vis/diagram";
 
 export interface HandleProps extends Omit<RFHandleProps, "type" | "position"> {
   orientation: location.Outer;
@@ -44,10 +44,10 @@ export const Handle = ({
       position={swap(smart(location, orientation), !swapPos)}
       {...rest}
       type="source"
-      onClick={stopPropagation}
       className={CSS.cls(
         CSS.B("handle"),
         CSS.BE("handle", rest.id),
+        Diagram.ZOOM_CLASS,
         occupied && CSS.BM("handle", "occupied"),
       )}
       style={mergedStyle}

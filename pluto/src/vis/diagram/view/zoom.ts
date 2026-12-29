@@ -10,7 +10,6 @@
 import { useReactFlow } from "@xyflow/react";
 import { useRef } from "react";
 
-import { diagram } from "@/vis/diagram/aether";
 import { useFit } from "@/vis/diagram/view/fit";
 
 // The zoom levels that zooming in and out steps through, as a browser does.
@@ -37,13 +36,10 @@ export type ZoomCommand = "in" | "out" | "fit" | "selection" | "actual";
 
 /**
  * @returns a function that zooms the diagram. In and out step through the zoom stops,
- * from the stop a running step goes to. Fit fits with fitViewOptions, selection fits
- * the selection up to 200% or does a fit when nothing is selected, and actual goes to
- * 100%.
+ * from the stop a running step goes to. Selection fits the selection up to 200%, or
+ * does a fit when nothing is selected, and actual goes to 100%.
  */
-export const useZoom = (
-  fitViewOptions: diagram.FitViewOptions = diagram.FIT_VIEW_OPTIONS,
-): ((command: ZoomCommand) => void) => {
+export const useZoom = (): ((command: ZoomCommand) => void) => {
   const fit = useFit();
   const { getZoom, zoomTo } = useReactFlow();
   // The stop a running step goes to. The step ends when it gets there or when another
@@ -59,17 +55,16 @@ export const useZoom = (
     });
   };
   return (command) => {
-    const options = { ...fitViewOptions, duration: DURATION };
     switch (command) {
       case "in":
         return step(1);
       case "out":
         return step(-1);
       case "fit":
-        return void fit(options);
+        return void fit({ duration: DURATION });
       case "selection":
-        if (!fit({ ...options, maxZoom: SELECTION_MAX_ZOOM, selected: true }))
-          fit(options);
+        if (!fit({ duration: DURATION, maxZoom: SELECTION_MAX_ZOOM, selected: true }))
+          fit({ duration: DURATION });
         return;
       case "actual":
         return void zoomTo(1, { duration: DURATION });

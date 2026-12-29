@@ -35,7 +35,9 @@ import (
 
 // ServiceConfig is the configuration for opening a log service.
 type ServiceConfig struct {
-	// Instrumentation for logging, tracing, and metrics.
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// DB is the database that the log service will store logs in.
 	//
@@ -155,8 +157,18 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// NumberDuplicateNames gives a free name to each stored log whose name another one
+// holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
 // Idempotency returns the idempotency index of logs.

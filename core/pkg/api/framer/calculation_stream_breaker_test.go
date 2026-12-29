@@ -51,7 +51,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 		fence, done := serveStream(rootCtx(ctx), apiframer.StreamerRequest{
 			Keys: channel.Keys{ch},
 		})
-		l := label.Label{Key: uuid.New(), Name: "settle", Color: labelColor}
+		l := label.Label{Name: uuid.New().String(), Color: labelColor}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Label.NewWriter(tx).Create(ctx, &l)
 		})).To(Succeed())
@@ -301,7 +301,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 		ch := find(ctx, "sy_label_set")
 		openMissed(ctx, ch, resource.ID{Type: resource.TypeLabel})
 		for range creates {
-			l := label.Label{Key: uuid.New(), Name: "lag", Color: labelColor}
+			l := label.Label{Name: uuid.New().String(), Color: labelColor}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Label.NewWriter(tx).Create(ctx, &l)
 			})).To(Succeed())

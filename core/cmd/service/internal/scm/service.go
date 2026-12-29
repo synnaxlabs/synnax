@@ -197,6 +197,28 @@ func (s Service) Start() error {
 	})
 }
 
+// RequestRestart asks the Core for a restart, which each user who is logged in may do.
+// It returns before the Core stops, and does not learn when the Core refuses. A service
+// that does not run starts instead.
+func (s Service) RequestRestart() error {
+	const access = windows.SERVICE_USER_DEFINED_CONTROL
+	err := s.open(access, func(service *mgr.Service) error {
+		_, err := service.Control(restartCode)
+		return err
+	})
+	switch {
+	case errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE):
+		return s.Start()
+	case errors.Is(err, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL):
+		return errors.Wrap(
+			err,
+			"the Core starts or stops now. Only an administrator can restart it",
+		)
+	default:
+		return errors.Wrapf(err, "failed to ask %s for a restart", s.Name)
+	}
+}
+
 // Stop stops the service and waits until the Core exits. It does nothing when the
 // service does not run.
 func (s Service) Stop() error {

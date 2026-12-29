@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -32,7 +33,7 @@ await preloadForms(LabJack.Task.FORMS);
 const createReadDraft = async (device: string, channels: LabJack.Task.ReadChannel[]) =>
   await client.tasks.create(
     {
-      name: "LabJack read task",
+      name: `LabJack read task ${id.create()}`,
       type: LabJack.Task.READ_TYPE,
       config: { ...LabJack.Task.READ_SCHEMAS.config.parse({}), device, channels },
     },
@@ -45,7 +46,7 @@ const createWriteDraft = async (
 ) =>
   await client.tasks.create(
     {
-      name: "LabJack write task",
+      name: `LabJack write task ${id.create()}`,
       type: LabJack.Task.WRITE_TYPE,
       config: { ...LabJack.Task.WRITE_SCHEMAS.config.parse({}), device, channels },
     },

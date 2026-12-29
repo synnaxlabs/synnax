@@ -73,7 +73,6 @@ func newBenchEnv(b *testing.B) *benchEnv {
 		calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: channelSvc,
-			Framer:  node.Framer,
 		},
 	))
 	return &benchEnv{

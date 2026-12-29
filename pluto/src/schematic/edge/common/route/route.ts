@@ -651,15 +651,18 @@ const routeOne = (
       });
     }
   }
+  // The search keeps to the region and the ends, since it skips what lies outside.
+  const bounds =
+    region == null ? null : rect.join(region, rect.bounds([s0, s1, t0, t1]));
   const rects = all.filter(
     (r) =>
       !strictlyInside(r, s1) &&
       !strictlyInside(r, t1) &&
-      (region == null ||
-        (r.right > region.left &&
-          r.left < region.right &&
-          r.bottom > region.top &&
-          r.top < region.bottom)),
+      (bounds == null ||
+        (r.right > bounds.left &&
+          r.left < bounds.right &&
+          r.bottom > bounds.top &&
+          r.top < bounds.bottom)),
   );
   const xEnds = [s1.x, t1.x, s0.x, t0.x];
   const yEnds = [s1.y, t1.y, s0.y, t0.y];
@@ -669,9 +672,9 @@ const routeOne = (
     xsRaw.push(r.left, r.right);
     ysRaw.push(r.top, r.bottom);
   }
-  if (region != null) {
-    xsRaw.push(region.left, region.right);
-    ysRaw.push(region.top, region.bottom);
+  if (bounds != null) {
+    xsRaw.push(bounds.left, bounds.right);
+    ysRaw.push(bounds.top, bounds.bottom);
   }
   // Midlines between neighboring obstacle edges give routes a channel center to use.
   const xs = uniqSorted([...xEnds, ...xsRaw]);
@@ -685,13 +688,20 @@ const routeOne = (
     opts.gap,
     [own, other],
   );
-  const horizontal = bands.horizontal.filter((b) => inRegion(b, true, region));
-  const vertical = bands.vertical.filter((b) => inRegion(b, false, region));
+  const horizontal = bands.horizontal.filter((b) => inRegion(b, true, bounds));
+  const vertical = bands.vertical.filter((b) => inRegion(b, false, bounds));
   // A line may run just clear of a placed run.
   for (const b of horizontal) ysRaw.push(b.at - b.clear, b.at + b.clear);
   for (const b of vertical) xsRaw.push(b.at - b.clear, b.at + b.clear);
-  const X = gridOf(xEnds, xsRaw);
-  const Y = gridOf(yEnds, ysRaw);
+  const within = (lo: number, hi: number) => (v: number) => v >= lo && v <= hi;
+  const X = gridOf(
+    xEnds,
+    bounds == null ? xsRaw : xsRaw.filter(within(bounds.left, bounds.right)),
+  );
+  const Y = gridOf(
+    yEnds,
+    bounds == null ? ysRaw : ysRaw.filter(within(bounds.top, bounds.bottom)),
+  );
   const nx = X.length;
   const ny = Y.length;
   // The search visits few rows and columns of a large grid, so each builds on demand.

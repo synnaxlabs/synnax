@@ -28,7 +28,6 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Enumeration } from "@/enumeration";
 import { Notation } from "@/notation";
-import { useFittedCoils } from "@/schematic/assembly/coilHosts";
 import { Flow } from "@/schematic/flow";
 import { ownsEnds, scalable, scaleBounds } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
@@ -45,6 +44,7 @@ import {
 } from "@/schematic/node/symbol/readoutState";
 import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
 import { Valves } from "@/schematic/node/valves";
+import { Coil } from "@/schematic/node/vessels/coil";
 import { Synnax } from "@/synnax";
 import { Command } from "@/vis/command";
 import { Properties } from "@/vis/properties";
@@ -523,7 +523,7 @@ const StyleForm = ({
   const ctx = Base.useContext<typeof schematic.symbolNodeConfigZ>();
   const config = useSyncExternalStore(ctx.bind, ctx.value, ctx.value);
   const ref = config.spec;
-  const fitted = useFittedCoils().has(nodeKey);
+  const fitted = Coil.useFitted().has(nodeKey);
   const fixed = ownsEnds(ref);
   const pair = ref.type === "builtin" ? Valves.pairOf(ref.name) : undefined;
   return (

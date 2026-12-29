@@ -28,8 +28,8 @@ type Arrival struct {
 }
 
 // ArrivalsOf returns the arrival of each of groups at its name and parent, which hold
-// their values after the change. It leaves out a group whose parent is neither a group
-// nor a project, as it has no place among siblings.
+// their values after the change. It leaves out a group whose parent is no group,
+// project, or rack, as it has no place among siblings.
 func ArrivalsOf(groups ...Group) []Arrival {
 	arrivals := make([]Arrival, 0, len(groups))
 	for _, g := range groups {
@@ -49,7 +49,7 @@ func ArrivalsOf(groups ...Group) []Arrival {
 // that two of them clash over. SiblingError makes it a validation error. It passes over
 // the holders in gone, which the change deletes, and those that allowed refuses, so
 // that its answer names no record that the caller cannot see. A nil allowed accepts
-// each record. A scope that is not namespaced holds no places.
+// each record. A scope that holds no record type holds no places.
 func (s *Service) CheckArrivals(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -75,7 +75,7 @@ func (s *Service) CheckArrivals(
 		for _, other := range arrived[at] {
 			if other.Place == a.Place || other.Place == unowned || a.Place == unowned {
 				clashes = append(clashes, gorp.UniqueError{
-					Space:  SiblingSpace(a.Scope),
+					Space:  siblingSpace(a.Scope),
 					Holder: other.Record,
 					Value:  a.Place,
 					Held:   other.Place,

@@ -8,6 +8,8 @@
 #  included in the file licenses/APL.txt.
 
 
+from uuid import uuid4
+
 import pytest
 from pydantic import JsonValue
 
@@ -22,17 +24,18 @@ class TestServerClient:
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply the actions and keep the other fields."""
         created = client.tcp.servers.create(new_server(rack))
+        name = f"Renamed {uuid4()}"
         client.tcp.servers.dispatch(
             created.key,
             [
-                tcp.server.set(tcp.server.SetPayload(path=["name"], value="R")),
+                tcp.server.set(tcp.server.SetPayload(path=["name"], value=name)),
                 tcp.server.set(
                     tcp.server.SetPayload(path=["address", "port"], value=503)
                 ),
             ],
         )
         stored = client.tcp.servers.retrieve(created.key)
-        assert stored.name == "R"
+        assert stored.name == name
         assert stored.address == net.Endpoint(host="10.0.0.2", port=503)
 
     def test_dispatch_reads_and_writes(self, client: sy.Synnax, rack: sy.Rack) -> None:

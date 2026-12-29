@@ -35,6 +35,7 @@ type Writer struct {
 	status     status.Writer
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Device]
+	named      group.NamedTable[Key, *Device]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -42,6 +43,13 @@ type Writer struct {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a device whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -83,9 +91,10 @@ func validateDevice(d Device) error {
 // Create stores d and writes a pending status when it has none. An existing status
 // takes the name and rack of d. A device with a nil key gets a new one, and a device in
 // a chassis takes the project of the chassis, if any. It returns a validation error
-// when d is invalid, two of its ports write into one channel, its key exists, its rack
-// does not exist, or it is in another project than its chassis. After the transaction
-// commits, Create broadcasts a create action that carries the stored device.
+// when d is invalid, two of its ports write into one channel, its key exists, its name
+// is taken, its rack does not exist, or it is in another project than its chassis.
+// After the transaction commits, Create broadcasts a create action that carries the
+// stored device.
 func (w Writer) Create(ctx context.Context, d *Device) error {
 	if d.Key == uuid.Nil() {
 		d.Key = uuid.New()
@@ -100,7 +109,7 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 	if d.Project, err = w.follow(ctx, *d, nil); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(d).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, d); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *d); err != nil {
@@ -134,9 +143,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // updates the status, or writes a pending one when it is missing. A device that joins a
 // chassis takes the project of the chassis, if any. Update returns an error wrapping
 // query.ErrNotFound when no device is stored under key. It returns a validation error
-// when the result is invalid, two of its ports write into one channel, or change moves
-// the device out of the project of its chassis. Gorp runs one transaction at a time, so
-// no other write lands between the read and the write.
+// when the result is invalid or has a taken name, two of its ports write into one
+// channel, or change moves the device out of the project of its chassis. Gorp runs one
+// transaction at a time, so no other write lands between the read and the write.
 func (w Writer) Update(
 	ctx context.Context,
 	key Key,
@@ -189,7 +198,7 @@ func (w Writer) update(
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	if err := w.checkGroup(ctx, next); err != nil {
 		return nil, err

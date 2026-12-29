@@ -48,6 +48,7 @@ type Writer struct {
 	root        directory.Key
 	directories *directory.Table
 	reserved    set.Set[string]
+	channels    *channel.Service
 	tasks       *task.Service
 	matchTasks  func(arcs ...Key) task.Filter
 	status      *status.Service
@@ -469,6 +470,40 @@ func (w Writer) storeKeys(
 	w.dispatcher.WithDispatchKey("").
 		Attach(w.tx, key, NewCreateAction(CreatePayload{Arc: synced}))
 	return nil
+}
+
+// dropUnseen removes from the channel lists of the Arc with base each channel that its
+// project does not see. The lists only cache the last compile, but Gorp refuses a move
+// that leaves a channel of the old project in them. The next compile fills them from
+// the new project.
+func (w Writer) dropUnseen(ctx context.Context, base Base) error {
+	listed := slices.Concat(base.Reads, base.Writes)
+	if len(listed) == 0 {
+		return nil
+	}
+	var channels []channel.Channel
+	if err := w.channels.NewRetrieve().
+		Where(channel.MatchKeys(listed...)).
+		SkipMissingKeys().
+		Entries(&channels).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	unseen := set.New[channel.Key]()
+	for _, ch := range channels {
+		if !sees(base.Project, ch.Project) {
+			unseen.Add(ch.Key())
+		}
+	}
+	if len(unseen) == 0 {
+		return nil
+	}
+	return w.storeKeys(
+		ctx,
+		base.Key,
+		slices.DeleteFunc(slices.Clone(base.Reads), unseen.Contains),
+		slices.DeleteFunc(slices.Clone(base.Writes), unseen.Contains),
+	)
 }
 
 // syncStatus stores the result of b, the module's analysis, as its status.

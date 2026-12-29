@@ -465,17 +465,20 @@ func (s *source) Next(ctx node.Context) {
 		}
 		if err != nil {
 			ctx.ReportError(s.state.readError(s.currKey, err))
-			s.take(number, ser, ab)
-			continue
+		} else {
+			given.add(out, timeSeries)
 		}
-		given.add(out, timeSeries)
 		s.take(number, ser, ab)
 	}
-	if given.series == 0 {
-		return
+	if given.series > 0 {
+		s.emit(ctx, &given)
 	}
-	*s.Output(0) = given.data
-	*s.OutputTime(0) = given.time
+}
+
+// emit outputs the samples of g with their time.
+func (s *source) emit(ctx node.Context, g *gathered) {
+	*s.Output(0) = g.data
+	*s.OutputTime(0) = g.time
 	s.Emit(ctx, 0)
 }
 
@@ -613,7 +616,7 @@ func bindNumber[T telem.NumericSample, W uint32 | uint64 | float32 | float64](
 		}).Export("read_" + suffix)
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, chID uint32, val W) {
-			appendFixedWriteSample(ps, chID, T(val))
+			ps.writeFixed(chID, T(val))
 		}).Export("write_" + suffix)
 	return builder
 }
@@ -639,7 +642,7 @@ func bindBool(
 		}).Export("read_bool")
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, chID, val uint32) {
-			appendFixedWriteSample(ps, chID, val != 0)
+			ps.writeFixed(chID, val != 0)
 		}).Export("write_bool")
 	return builder
 }

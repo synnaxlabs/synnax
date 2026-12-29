@@ -254,6 +254,20 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 			}}))
 		})
 
+		It("Should put a group whose parent is a rack at the top of it", func() {
+			g := group.Group{
+				Key:    uuid.New(),
+				Name:   unique(),
+				Scope:  resource.TypeDevice,
+				Parent: &resource.ID{Type: resource.TypeRack, Key: "1"},
+			}
+			Expect(group.ArrivalsOf(g)).To(Equal([]group.Arrival{{
+				Record: gorp.NewTarget("group", g.Key),
+				Scope:  resource.TypeDevice,
+				Place:  group.Sibling{Rack: "1", Name: g.Name},
+			}}))
+		})
+
 		DescribeTable("Should leave out a group with no place among siblings",
 			func(parent resource.ID) {
 				Expect(group.ArrivalsOf(group.Group{
@@ -263,7 +277,7 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 					Parent: &parent,
 				})).To(BeEmpty())
 			},
-			Entry("under a rack", resource.ID{Type: resource.TypeRack, Key: "1"}),
+			Entry("under a task", resource.ID{Type: resource.TypeTask, Key: "1"}),
 			Entry(
 				"under a group with a malformed key",
 				resource.ID{Type: resource.TypeGroup, Key: "not-a-uuid"},

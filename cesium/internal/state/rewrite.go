@@ -118,7 +118,9 @@ type replacing struct {
 func (r *replacing) touches(key uint32) bool { return key == r.key || key == r.clock }
 
 type replaceRequest struct {
-	r *log.Replace
+	key uint32
+	r   *log.Replace
+	pre preloads
 	// encoded is true for a copy of version 2.
 	encoded bool
 	done    chan error
@@ -127,6 +129,10 @@ type replaceRequest struct {
 func (r *replaceRequest) fail(err error) { r.done <- err }
 
 func (r *replaceRequest) run(s *State) {
+	if s.core.putBackReplaced(r.key, r.r, &r.pre); r.pre.missing {
+		r.done <- errMissing
+		return
+	}
 	old := s.core.segments[r.r.Old]
 	if err := s.checkReplace(old, r.r, r.encoded); err != nil {
 		r.done <- err
@@ -140,8 +146,11 @@ func (r *replaceRequest) run(s *State) {
 		released: make(chan struct{}),
 	}
 	version := old.vis.Version
-	if r.encoded {
+	switch {
+	case r.encoded:
 		version = progressionVersion
+	case version == 0:
+		version = s.core.version(old.vis.DataType)
 	}
 	var e log.Entry
 	e.Add(&log.Create{
@@ -160,6 +169,10 @@ func (r *replaceRequest) run(s *State) {
 // or when the key of old has a delete intent, whose Drop may come first in the log. A
 // copy of version 2 needs old to be a candidate of encoding.
 func (s *State) checkReplace(old *segEntry, r *log.Replace, encoded bool) error {
+	cand := s.core.candidates[r.Old]
+	if old != nil && cand == (candidacy{}) {
+		cand = s.core.oldCandidacy(old.key, &old.vis)
+	}
 	switch {
 	case s.rep != nil:
 		return errors.Newf(
@@ -169,12 +182,12 @@ func (s *State) checkReplace(old *segEntry, r *log.Replace, encoded bool) error 
 		)
 	case old == nil || !copied(old.dur.pointers, r.Pointers):
 		return errors.Wrapf(ErrStale, "segment %d changed after its copy", r.Old)
-	case s.core.candidates[r.Old] == (candidacy{}):
+	case cand == (candidacy{}):
 		return errors.Newf(
 			"replace of segment %d, which is no candidate of a rewrite",
 			r.Old,
 		)
-	case encoded && !s.core.candidates[r.Old].encodable:
+	case encoded && !cand.encodable:
 		return errors.Newf(
 			"replace of segment %d by progressions, which is no candidate of "+
 				"encoding",
@@ -253,29 +266,38 @@ func (s *State) checkReaders(old *segEntry) error {
 	return nil
 }
 
-// Replace checks r, the Replace of a sealed segment by the copy of its durable pointers
-// in a new segment from NewID, then logs a Create of the new segment and r in one
-// entry. It returns once the state applies the entry, or with the error of the log that
-// refused it, marked with ErrNotLogged unless the log can hold the entry. It returns an
-// error that wraps ErrStale, and logs nothing, when the durable pointers of the old
-// segment differ from those of r, when a delete of its key or its clock is in flight,
-// or when its key has a delete intent. Until the entry applies or fails, BeginDelete of
-// the key or the clock waits. The caller runs one Replace, Encode, or Keep at a time.
-func (s *State) Replace(r *log.Replace) error {
-	return s.replace(&replaceRequest{r: r, done: make(chan error, 1)})
+// Replace checks r, the Replace of a sealed segment of key by the copy of its durable
+// pointers in a new segment from NewID, then logs a Create of the new segment and r in
+// one entry. The old segment is one of Candidates or an OldCandidate, whose record
+// Replace puts back when only a part holds it. It returns once the state applies the
+// entry, or with the error of the log that refused it, marked with ErrNotLogged unless
+// the log can hold the entry. It returns an error that wraps ErrStale, and logs
+// nothing, when the durable pointers of the old segment differ from those of r, when a
+// delete of its key or its clock is in flight, or when its key has a delete intent.
+// Until the entry applies or fails, BeginDelete of the key or the clock waits. The
+// caller runs one Replace, Encode, or Keep at a time.
+func (s *State) Replace(key uint32, r *log.Replace) error {
+	return s.replace(&replaceRequest{key: key, r: r, done: make(chan error, 1)})
 }
 
 // Encode is Replace for a new segment of version 2 that holds the stamps of a candidate
 // of encoding as progressions. Its pointers keep the offsets of raw stamps.
-func (s *State) Encode(r *log.Replace) error {
-	return s.replace(&replaceRequest{r: r, encoded: true, done: make(chan error, 1)})
+func (s *State) Encode(key uint32, r *log.Replace) error {
+	return s.replace(&replaceRequest{
+		key:     key,
+		r:       r,
+		encoded: true,
+		done:    make(chan error, 1),
+	})
 }
 
 func (s *State) replace(req *replaceRequest) error {
-	if err := s.enqueue(req); err != nil {
-		return err
-	}
-	return wait(s, req.done)
+	return s.preloaded(&req.pre, func() error {
+		if err := s.enqueue(req); err != nil {
+			return err
+		}
+		return wait(s, req.done)
+	})
 }
 
 // Keep checks that segment, the durable record of a Candidate, is a candidate of

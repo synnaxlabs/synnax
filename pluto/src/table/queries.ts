@@ -7,12 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type project, query, table } from "@synnaxlabs/client";
+import { type project, table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { deep, id, map, verbs, type xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
-import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
 import { formatOf } from "@/table/format";
 import { findCellPosition, layoutOf } from "@/table/layout";
@@ -23,10 +22,13 @@ const PLURAL_RESOURCE_NAME = "tables";
 
 export type RetrieveQuery = table.RetrieveSingleParams;
 
-export const { use, useEnsure, useTombstone, createSelector } = Flux.createRetrieve<
-  RetrieveQuery,
-  table.Table
->({
+export const {
+  use,
+  useEnsure,
+  useTombstone,
+  useRead: useReadBase,
+  createSelector,
+} = Flux.createRetrieve<RetrieveQuery, table.Table>({
   name: RESOURCE_NAME,
   retrieve: async ({ client, query }) => await client.tables.retrieve(query.key),
   onChange: ({ client, query }, handler) =>
@@ -147,16 +149,8 @@ export const useCells = Scope.bindHook(
   }, map.equal),
 );
 
-const useGetCurrentBase = ({ key }: KeyParams): (() => table.Table | undefined) => {
-  const client = Synnax.use();
-  return () => {
-    const cached = client?.tables.watch(key).getCached();
-    return query.isLive(cached) ? cached : undefined;
-  };
-};
-
 /** @returns a function that reads the table as it is now, for an edit to act on. */
-export const useGetCurrent = Scope.bindHook(useGetCurrentBase);
+export const useRead = Scope.bindHook(useReadBase);
 
 // useSetChanged returns a function that lists the actions writing only the fields of
 // each cell config that differ between base and next. A cell that no row holds yields
@@ -166,7 +160,7 @@ const useSetChangedBase = ({
 }: KeyParams): ((
   changes: Array<Omit<table.SetChangedArgs, "row">>,
 ) => table.Action[]) => {
-  const getCurrent = useGetCurrent({ key });
+  const getCurrent = useRead({ key });
   return (changes) => {
     const rows = new Map(
       getCurrent()?.rows.flatMap(({ key, cells }) => cells.map((c) => [c.key, key])),
@@ -211,6 +205,7 @@ const { useUpdate: useCreateBase } = Flux.createUpdate<CreateParams, table.Table
   verbs: verbs.CREATE,
   update: async ({ client, data, onOptimisticComplete }) =>
     await client.tables.create(data, {
+      renameIfTaken: true,
       onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
     }),
 });

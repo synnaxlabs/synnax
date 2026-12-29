@@ -39,6 +39,7 @@ from synnax import (
     ethercat as ethercat_,
     exceptions,
     framer,
+    git as git_,
     group,
     http as http_,
     icd,
@@ -60,7 +61,9 @@ from synnax import (
     rack,
     ranger,
     resource,
+    retention,
     rtsp as rtsp_,
+    scale,
     schematic,
     secret,
     serial as serial_,
@@ -471,6 +474,11 @@ class Synnax(framer.Client):
         return ethercat_.Client(client=self._transport.unary)
 
     @_Lazy
+    def git(self) -> git_.Client:
+        """The clients of the Git resources in the Core."""
+        return git_.Client(client=self._transport.unary)
+
+    @_Lazy
     def http(self) -> http_.Client:
         """The clients of the HTTP resources in the Core."""
         return http_.Client(client=self._transport.unary)
@@ -532,12 +540,20 @@ class Synnax(framer.Client):
         return label.Client(self._transport.unary)
 
     @_Lazy
+    def retention_rules(self) -> retention.Client:
+        return retention.Client(self._transport.unary)
+
+    @_Lazy
     def colors(self) -> color.Client:
         return color.Client(self._transport.unary)
 
     @_Lazy
     def enumerations(self) -> enumeration.Client:
         return enumeration.Client(self._transport.unary)
+
+    @_Lazy
+    def scales(self) -> scale.Client:
+        return scale.Client(self._transport.unary)
 
     @_Lazy
     def calculations(self) -> calculation.Client:

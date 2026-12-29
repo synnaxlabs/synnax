@@ -49,14 +49,25 @@ import (
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
-// typedDevice makes the calls of one device type that the specs of its project need.
+// newDevice is what the specs choose for a device that they create.
+type newDevice struct {
+	name string
+	// project is nil for a global device.
+	project *project.Key
+	// renameIfTaken gives the device a free name when another one holds its name.
+	renameIfTaken bool
+}
+
+// typedDevice makes the calls of one device type that the specs of its project and its
+// name need.
 type typedDevice interface {
-	// create stores a device in the project, or Core-wide when p is nil.
-	create(ctx context.Context, tx gorp.Tx, p *project.Key) (resource.ID, error)
-	// move puts the device last created into the project.
-	move(ctx context.Context, tx gorp.Tx, p project.Key) error
+	// create stores a device.
+	create(ctx context.Context, tx gorp.Tx, d newDevice) (resource.ID, error)
+	// set sets a field of the device last created.
+	set(ctx context.Context, tx gorp.Tx, field string, value any) error
 	// inProject returns the devices that the projects filter matches.
 	inProject(ctx context.Context, snap gorp.Snapshot, p project.Key) (
 		[]resource.ID, error,
@@ -75,43 +86,50 @@ type deviceRetrieve[D, Q any] interface {
 	Exec(ctx context.Context, snap gorp.Snapshot) error
 }
 
+// deviceWriter is a writer of the devices D.
+type deviceWriter[D, W any] interface {
+	WithRenameIfTaken(rename bool) W
+	Create(ctx context.Context, device *D) error
+}
+
 // deviceCalls implements typedDevice for the devices D with the key K, the writer W,
 // and the query Q.
 type deviceCalls[
 	K gorp.Key,
 	D deviceRecord[K],
-	W interface {
-		Create(ctx context.Context, device *D) error
-	},
+	W deviceWriter[D, W],
 	Q deviceRetrieve[D, Q],
 ] struct {
 	key    K
-	record func(*project.Key) D
+	record func(name string, p *project.Key) D
 	writer func(gorp.Tx) W
-	set    func(context.Context, W, K, patch.Set) error
+	apply  func(context.Context, W, K, patch.Set) error
 	query  func(project.Key) Q
 }
 
 func (d *deviceCalls[K, D, W, Q]) create(
 	ctx context.Context,
 	tx gorp.Tx,
-	p *project.Key,
+	n newDevice,
 ) (resource.ID, error) {
-	r := d.record(p)
-	if err := d.writer(tx).Create(ctx, &r); err != nil {
+	r := d.record(n.name, n.project)
+	if err := d.writer(tx).
+		WithRenameIfTaken(n.renameIfTaken).
+		Create(ctx, &r); err != nil {
 		return resource.ID{}, err
 	}
 	d.key = r.GorpKey()
 	return r.ResourceID(), nil
 }
 
-func (d *deviceCalls[K, D, W, Q]) move(
+func (d *deviceCalls[K, D, W, Q]) set(
 	ctx context.Context,
 	tx gorp.Tx,
-	p project.Key,
+	field string,
+	value any,
 ) error {
-	return d.set(
-		ctx, d.writer(tx), d.key, patch.Set{Path: []string{"project"}, Value: p},
+	return d.apply(
+		ctx, d.writer(tx), d.key, patch.Set{Path: []string{field}, Value: value},
 	)
 }
 
@@ -163,15 +181,15 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		})).To(Succeed())
 	})
 	BeforeEach(func(ctx SpecContext) {
-		create := func(name string) project.Key {
+		create := func() project.Key {
 			GinkgoHelper()
-			p := project.Project{Name: name}
+			p := project.Project{Name: uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Project.NewWriter(tx).Create(ctx, &p)
 			})).To(Succeed())
 			return p.Key
 		}
-		stand3, stand4 = create("stand_3"), create("stand_4")
+		stand3, stand4 = create(), create()
 	})
 
 	var (
@@ -184,10 +202,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("CAN bus", &deviceCalls[
 			canbus.Key, canbus.Bus, canbus.Writer, canbus.Retrieve,
 		]{
-			record: func(p *project.Key) canbus.Bus {
+			record: func(name string, p *project.Key) canbus.Bus {
 				return defaults.Fill(canbus.Bus{
 					Rack:    rk,
-					Name:    "Fridge",
+					Name:    name,
 					Project: p,
 					Adapter: canbus.Adapter{
 						Variant: canbus.SocketcanAdapter{Interface: "can0"},
@@ -197,7 +215,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) canbus.Writer {
 				return layer.CAN.Buses.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w canbus.Writer, key canbus.Key, s patch.Set,
 			) error {
 				return w.Apply(ctx, key, canbus.NewSetAction(canbus.SetPayload(s)))
@@ -209,10 +227,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("EtherCAT master", &deviceCalls[
 			master.Key, master.Master, master.Writer, master.Retrieve,
 		]{
-			record: func(p *project.Key) master.Master {
+			record: func(name string, p *project.Key) master.Master {
 				return defaults.Fill(master.Master{
 					Rack:      rk,
-					Name:      "Fridge",
+					Name:      name,
 					Project:   p,
 					Interface: "eth" + uuid.New().String()[:8],
 				})
@@ -220,7 +238,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) master.Writer {
 				return layer.EtherCAT.Masters.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w master.Writer, key master.Key, s patch.Set,
 			) error {
 				return w.Apply(ctx, key, master.NewSetAction(master.SetPayload(s)))
@@ -233,10 +251,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("EtherCAT slave", &deviceCalls[
 			slave.Key, slave.Slave, slave.Writer, slave.Retrieve,
 		]{
-			record: func(p *project.Key) slave.Slave {
+			record: func(name string, p *project.Key) slave.Slave {
 				return defaults.Fill(slave.Slave{
 					Rack:        rk,
-					Name:        "Fridge",
+					Name:        name,
 					Project:     p,
 					Serial:      uint64(rand.Uint32()),
 					VendorID:    2,
@@ -247,7 +265,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) slave.Writer {
 				return layer.EtherCAT.Slaves.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w slave.Writer, key slave.Key, s patch.Set,
 			) error {
 				return w.Apply(ctx, key, slave.NewSetAction(slave.SetPayload(s)))
@@ -259,10 +277,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("HTTP server", &deviceCalls[
 			httpserver.Key, httpserver.Server, httpserver.Writer, httpserver.Retrieve,
 		]{
-			record: func(p *project.Key) httpserver.Server {
+			record: func(name string, p *project.Key) httpserver.Server {
 				return defaults.Fill(httpserver.Server{
 					Rack:      rk,
-					Name:      "Fridge",
+					Name:      name,
 					Project:   p,
 					Address:   address,
 					Transport: tlsTransport,
@@ -272,7 +290,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) httpserver.Writer {
 				return layer.HTTP.Servers.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w httpserver.Writer, key httpserver.Key, s patch.Set,
 			) error {
 				_, err := w.Apply(
@@ -290,10 +308,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("Kafka cluster", &deviceCalls[
 			cluster.Key, cluster.Cluster, cluster.Writer, cluster.Retrieve,
 		]{
-			record: func(p *project.Key) cluster.Cluster {
+			record: func(name string, p *project.Key) cluster.Cluster {
 				return defaults.Fill(cluster.Cluster{
 					Rack:      rk,
-					Name:      "Fridge",
+					Name:      name,
 					Project:   p,
 					Brokers:   []net.Address{address},
 					Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
@@ -303,7 +321,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) cluster.Writer {
 				return layer.Kafka.Clusters.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w cluster.Writer, key cluster.Key, s patch.Set,
 			) error {
 				return w.Apply(ctx, key, cluster.NewSetAction(cluster.SetPayload(s)))
@@ -316,10 +334,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("LabJack device", &deviceCalls[
 			labjack.Key, labjack.Device, labjack.Writer, labjack.Retrieve,
 		]{
-			record: func(p *project.Key) labjack.Device {
+			record: func(name string, p *project.Key) labjack.Device {
 				return defaults.Fill(labjack.Device{
 					Rack:       rk,
-					Name:       "Fridge",
+					Name:       name,
 					Project:    p,
 					Serial:     rand.Uint32(),
 					Connection: labjack.ConnectionUSB,
@@ -330,7 +348,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) labjack.Writer {
 				return layer.LabJack.Devices.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w labjack.Writer, key labjack.Key, s patch.Set,
 			) error {
 				return w.Apply(ctx, key, labjack.NewSetAction(labjack.SetPayload(s)))
@@ -343,10 +361,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("Logix controller", &deviceCalls[
 			logix.Key, logix.Controller, logix.Writer, logix.Retrieve,
 		]{
-			record: func(p *project.Key) logix.Controller {
+			record: func(name string, p *project.Key) logix.Controller {
 				return defaults.Fill(logix.Controller{
 					Rack:    rk,
-					Name:    "Fridge",
+					Name:    name,
 					Project: p,
 					Address: address,
 				})
@@ -354,7 +372,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) logix.Writer {
 				return layer.Logix.Controllers.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w logix.Writer, key logix.Key, s patch.Set,
 			) error {
 				return w.Apply(ctx, key, logix.NewSetAction(logix.SetPayload(s)))
@@ -367,15 +385,15 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("Modbus server", &deviceCalls[
 			modbus.Key, modbus.Server, modbus.Writer, modbus.Retrieve,
 		]{
-			record: func(p *project.Key) modbus.Server {
+			record: func(name string, p *project.Key) modbus.Server {
 				s := modbustestutil.NewServer(rk)
-				s.Project = p
+				s.Name, s.Project = name, p
 				return s
 			},
 			writer: func(tx gorp.Tx) modbus.Writer {
 				return layer.Modbus.Servers.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w modbus.Writer, key modbus.Key, s patch.Set,
 			) error {
 				return w.Apply(ctx, key, modbus.NewSetAction(modbus.SetPayload(s)))
@@ -387,10 +405,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("MQTT broker", &deviceCalls[
 			broker.Key, broker.Broker, broker.Writer, broker.Retrieve,
 		]{
-			record: func(p *project.Key) broker.Broker {
+			record: func(name string, p *project.Key) broker.Broker {
 				return defaults.Fill(broker.Broker{
 					Rack:      rk,
-					Name:      "Fridge",
+					Name:      name,
 					Project:   p,
 					Address:   address,
 					Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
@@ -400,7 +418,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) broker.Writer {
 				return layer.MQTT.Brokers.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w broker.Writer, key broker.Key, s patch.Set,
 			) error {
 				return w.Apply(ctx, key, broker.NewSetAction(broker.SetPayload(s)))
@@ -412,10 +430,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("NI chassis", &deviceCalls[
 			chassis.Key, chassis.Chassis, chassis.Writer, chassis.Retrieve,
 		]{
-			record: func(p *project.Key) chassis.Chassis {
+			record: func(name string, p *project.Key) chassis.Chassis {
 				return defaults.Fill(chassis.Chassis{
 					Rack:         rk,
-					Name:         "Fridge",
+					Name:         name,
 					Project:      p,
 					Serial:       uuid.New().String(),
 					ResourceName: uuid.New().String(),
@@ -425,7 +443,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) chassis.Writer {
 				return layer.NI.Chassis.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w chassis.Writer, key chassis.Key, s patch.Set,
 			) error {
 				return w.Apply(ctx, key, chassis.NewSetAction(chassis.SetPayload(s)))
@@ -437,10 +455,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("NI device", &deviceCalls[
 			ni.Key, ni.Device, ni.Writer, ni.Retrieve,
 		]{
-			record: func(p *project.Key) ni.Device {
+			record: func(name string, p *project.Key) ni.Device {
 				return defaults.Fill(ni.Device{
 					Rack:         rk,
-					Name:         "Fridge",
+					Name:         name,
 					Project:      p,
 					Serial:       new(uuid.New().String()),
 					ResourceName: uuid.New().String(),
@@ -450,7 +468,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) ni.Writer {
 				return layer.NI.Devices.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w ni.Writer, key ni.Key, s patch.Set,
 			) error {
 				return w.Apply(ctx, key, ni.NewSetAction(ni.SetPayload(s)))
@@ -462,10 +480,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("OPC UA server", &deviceCalls[
 			opcua.Key, opcua.Server, opcua.Writer, opcua.Retrieve,
 		]{
-			record: func(p *project.Key) opcua.Server {
+			record: func(name string, p *project.Key) opcua.Server {
 				return defaults.Fill(opcua.Server{
 					Rack:       rk,
-					Name:       "Fridge",
+					Name:       name,
 					Project:    p,
 					Connection: opcua.Connection{Endpoint: "opc.tcp://fridge:4840"},
 				})
@@ -473,7 +491,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) opcua.Writer {
 				return layer.OPCUA.Servers.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w opcua.Writer, key opcua.Key, s patch.Set,
 			) error {
 				_, err := w.Apply(ctx, key, opcua.NewSetAction(opcua.SetPayload(s)))
@@ -486,10 +504,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("RTSP camera", &deviceCalls[
 			camera.Key, camera.Camera, camera.Writer, camera.Retrieve,
 		]{
-			record: func(p *project.Key) camera.Camera {
+			record: func(name string, p *project.Key) camera.Camera {
 				return defaults.Fill(camera.Camera{
 					Rack:    rk,
-					Name:    "Fridge",
+					Name:    name,
 					Project: p,
 					Address: address,
 				})
@@ -497,7 +515,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) camera.Writer {
 				return layer.RTSP.Cameras.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w camera.Writer, key camera.Key, s patch.Set,
 			) error {
 				return w.Apply(ctx, key, camera.NewSetAction(camera.SetPayload(s)))
@@ -509,10 +527,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("serial port", &deviceCalls[
 			port.Key, port.Port, port.Writer, port.Retrieve,
 		]{
-			record: func(p *project.Key) port.Port {
+			record: func(name string, p *project.Key) port.Port {
 				return defaults.Fill(port.Port{
 					Rack:    rk,
-					Name:    "Fridge",
+					Name:    name,
 					Project: p,
 					Path:    "/dev/ttyUSB0",
 				})
@@ -520,7 +538,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) port.Writer {
 				return layer.Serial.Ports.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w port.Writer, key port.Key, s patch.Set,
 			) error {
 				return w.Apply(ctx, key, port.NewSetAction(port.SetPayload(s)))
@@ -532,10 +550,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("Sift environment", &deviceCalls[
 			environment.Key, environment.Environment, environment.Writer, environment.Retrieve,
 		]{
-			record: func(p *project.Key) environment.Environment {
+			record: func(name string, p *project.Key) environment.Environment {
 				return defaults.Fill(environment.Environment{
 					Rack:    rk,
-					Name:    "Fridge",
+					Name:    name,
 					Project: p,
 					Address: address,
 					Transport: environment.Transport{
@@ -546,7 +564,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) environment.Writer {
 				return layer.Sift.Environments.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w environment.Writer, key environment.Key, s patch.Set,
 			) error {
 				return w.Apply(
@@ -563,10 +581,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("TCP server", &deviceCalls[
 			tcpserver.Key, tcpserver.Server, tcpserver.Writer, tcpserver.Retrieve,
 		]{
-			record: func(p *project.Key) tcpserver.Server {
+			record: func(name string, p *project.Key) tcpserver.Server {
 				return defaults.Fill(tcpserver.Server{
 					Rack:    rk,
-					Name:    "Fridge",
+					Name:    name,
 					Project: p,
 					Address: net.Endpoint{Host: "10.0.0.5", Port: 502},
 				})
@@ -574,7 +592,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) tcpserver.Writer {
 				return layer.TCP.Servers.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w tcpserver.Writer, key tcpserver.Key, s patch.Set,
 			) error {
 				return w.Apply(
@@ -590,10 +608,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("UDP socket", &deviceCalls[
 			udpsocket.Key, udpsocket.Socket, udpsocket.Writer, udpsocket.Retrieve,
 		]{
-			record: func(p *project.Key) udpsocket.Socket {
+			record: func(name string, p *project.Key) udpsocket.Socket {
 				return defaults.Fill(udpsocket.Socket{
 					Rack:    rk,
-					Name:    "Fridge",
+					Name:    name,
 					Project: p,
 					Local:   net.BindAddress{Port: new(uint16(5020))},
 				})
@@ -601,7 +619,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) udpsocket.Writer {
 				return layer.UDP.Sockets.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w udpsocket.Writer, key udpsocket.Key, s patch.Set,
 			) error {
 				return w.Apply(
@@ -617,10 +635,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("WebSocket server", &deviceCalls[
 			websocketserver.Key, websocketserver.Server, websocketserver.Writer, websocketserver.Retrieve,
 		]{
-			record: func(p *project.Key) websocketserver.Server {
+			record: func(name string, p *project.Key) websocketserver.Server {
 				return defaults.Fill(websocketserver.Server{
 					Rack:      rk,
-					Name:      "Fridge",
+					Name:      name,
 					Project:   p,
 					Address:   address,
 					Transport: tlsTransport,
@@ -630,7 +648,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) websocketserver.Writer {
 				return layer.WebSocket.Servers.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w websocketserver.Writer, key websocketserver.Key, s patch.Set,
 			) error {
 				return w.Apply(
@@ -646,11 +664,14 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		}),
 	}
 
+	// create stores a device with a name that no other one holds.
 	create := func(ctx SpecContext, d typedDevice, p *project.Key) resource.ID {
 		GinkgoHelper()
 		var id resource.ID
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			id, err = d.create(ctx, tx, p)
+			id, err = d.create(ctx, tx, newDevice{
+				name: "Fridge " + uuid.New().String(), project: p,
+			})
 			return err
 		})).To(Succeed())
 		return id
@@ -672,7 +693,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			Expect(inProject(ctx, d, stand3)).To(BeEmpty())
 			for _, p := range []project.Key{stand3, stand4} {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return d.move(ctx, tx, p)
+					return d.set(ctx, tx, "project", p)
 				})).To(Succeed())
 				Expect(inProject(ctx, d, p)).To(Equal([]resource.ID{id}))
 			}
@@ -696,7 +717,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Expect(layer.NI.Chassis.NewWriter(tx).Create(ctx, &c)).To(Succeed())
 		d := ni.Device{
 			Rack:         rk,
-			Name:         "Fridge",
+			Name:         "Fridge module",
 			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
@@ -713,7 +734,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			Exec(ctx, tx)).To(Succeed())
 		Expect(devices).To(HaveExactElements(HaveField("Key", d.Key)))
 
-		By("leaving them there when the chassis becomes Core-wide")
+		By("leaving them there when the chassis becomes global")
 		Expect(layer.NI.Chassis.NewWriter(tx).Apply(
 			ctx,
 			c.Key,
@@ -750,6 +771,176 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			Entries(&slaves).
 			Exec(ctx, tx)).To(Succeed())
 		Expect(slaves).To(ContainElement(HaveField("Key", s.Key)))
+	})
+
+	Describe("Unique names", func() {
+		var (
+			tx   gorp.Tx
+			name string
+		)
+		BeforeEach(func() {
+			tx = DeferClose(db.OpenTx())
+			name = "Fridge " + uuid.New().String()
+		})
+		nameOf := func(ctx SpecContext, id resource.ID) string {
+			GinkgoHelper()
+			return MustSucceed(layer.Resource.Names(ctx, tx, []resource.ID{id}))[0]
+		}
+		// taken matches the refusal of name, which a device holds at the place where.
+		taken := func(name, where string) OmegaMatcher {
+			return SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(MatchRegexp(
+					`name: an? .+ named %s already exists%s$`, name, where,
+				)),
+			)
+		}
+
+		DescribeTable("Should refuse a create with a taken name",
+			func(ctx SpecContext, d typedDevice) {
+				MustSucceed(d.create(ctx, tx, newDevice{name: name, project: &stand3}))
+				Expect(d.create(ctx, tx, newDevice{name: name, project: &stand3})).
+					Error().To(taken(name, ""))
+				Expect(d.create(ctx, tx, newDevice{name: name})).
+					Error().To(taken(name, " in a project"))
+				MustSucceed(d.create(ctx, tx, newDevice{name: name, project: &stand4}))
+				MustSucceed(d.create(ctx, tx, newDevice{name: name + " B"}))
+				Expect(d.create(ctx, tx, newDevice{
+					name: name + " B", project: &stand3,
+				})).Error().To(taken(name+" B", " in Global"))
+			},
+			everyType,
+		)
+
+		DescribeTable("Should number a taken name for a writer that can rename",
+			func(ctx SpecContext, d typedDevice) {
+				MustSucceed(d.create(ctx, tx, newDevice{name: name, project: &stand3}))
+				for _, n := range []struct {
+					device newDevice
+					stored string
+				}{
+					{newDevice{name: name, project: &stand3}, name + " (1)"},
+					{newDevice{name: name}, name + " (2)"},
+					{newDevice{name: name, project: &stand4}, name},
+				} {
+					n.device.renameIfTaken = true
+					id := MustSucceed(d.create(ctx, tx, n.device))
+					Expect(nameOf(ctx, id)).To(Equal(n.stored))
+				}
+			},
+			everyType,
+		)
+
+		DescribeTable("Should refuse a rename and a move onto a taken name",
+			func(ctx SpecContext, d typedDevice) {
+				MustSucceed(d.create(ctx, tx, newDevice{name: name, project: &stand3}))
+				MustSucceed(d.create(ctx, tx, newDevice{name: name, project: &stand4}))
+				Expect(d.set(ctx, tx, "project", stand3)).To(taken(name, ""))
+				Expect(d.set(ctx, tx, "name", name+" B")).To(Succeed())
+				Expect(d.set(ctx, tx, "project", stand3)).To(Succeed())
+				Expect(d.set(ctx, tx, "name", name)).To(taken(name, ""))
+			},
+			everyType,
+		)
+
+		It("Should refuse the name of a device of another type", func(
+			ctx SpecContext,
+		) {
+			held := modbustestutil.NewServer(rk)
+			held.Name = name
+			Expect(layer.Modbus.Servers.NewWriter(tx).Create(ctx, &held)).To(Succeed())
+			s := defaults.Fill(opcua.Server{
+				Rack:       rk,
+				Name:       name,
+				Connection: opcua.Connection{Endpoint: "opc.tcp://fridge:4840"},
+			})
+			Expect(
+				layer.OPCUA.Servers.NewWriter(tx).Create(ctx, &s),
+			).To(MatchError(ContainSubstring(
+				"name: a Modbus server named %s already exists", name,
+			)))
+		})
+
+		newChassis := func(ctx SpecContext, tx gorp.Tx, p *project.Key) chassis.Key {
+			GinkgoHelper()
+			c := chassis.Chassis{
+				Rack:         rk,
+				Name:         name + " chassis",
+				Serial:       uuid.New().String(),
+				ResourceName: uuid.New().String(),
+				Model:        "PXIe-1071",
+				Project:      p,
+			}
+			Expect(layer.NI.Chassis.NewWriter(tx).Create(ctx, &c)).To(Succeed())
+			return c.Key
+		}
+		newModule := func(c *chassis.Key, p *project.Key) ni.Device {
+			return ni.Device{
+				Rack:         rk,
+				Name:         name,
+				Serial:       new(uuid.New().String()),
+				ResourceName: uuid.New().String(),
+				Model:        "NI 9205",
+				Chassis:      c,
+				Project:      p,
+			}
+		}
+
+		It("Should move no part of a chassis when a module has a taken name", func(
+			ctx SpecContext,
+		) {
+			held, first := newModule(nil, &stand3), newModule(nil, &stand4)
+			second := newModule(nil, &stand4)
+			second.Name = name + " B"
+			c := newChassis(ctx, tx, nil)
+			first.Chassis, second.Chassis = &c, &c
+			w := layer.NI.Devices.NewWriter(tx)
+			for _, d := range []*ni.Device{&held, &first, &second} {
+				Expect(w.Create(ctx, d)).To(Succeed())
+			}
+			Expect(tx.Commit(ctx)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.NI.Chassis.NewWriter(tx).Apply(
+					ctx, c, chassis.NewSetAction(chassis.SetPayload{
+						Path: []string{"project"}, Value: stand3,
+					}),
+				)
+			})).To(taken(name, ""))
+			var stored chassis.Chassis
+			Expect(layer.NI.Chassis.NewRetrieve().
+				Where(chassis.MatchKeys(c)).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			Expect(stored.Project).To(BeNil())
+			var modules []ni.Device
+			Expect(layer.NI.Devices.NewRetrieve().
+				Where(ni.MatchKeys(first.Key, second.Key)).
+				Entries(&modules).
+				Exec(ctx, db)).To(Succeed())
+			Expect(modules).To(HaveLen(2))
+			Expect(modules).To(HaveEach(HaveField("Project", &stand4)))
+		})
+
+		It(
+			"Should number a new module by the names of the project of its chassis",
+			func(
+				ctx SpecContext,
+			) {
+				held, other := newModule(nil, &stand3), newModule(nil, &stand4)
+				other.Name = name + " B"
+				w := layer.NI.Devices.NewWriter(tx)
+				Expect(w.Create(ctx, &held)).To(Succeed())
+				Expect(w.Create(ctx, &other)).To(Succeed())
+				c := newChassis(ctx, tx, &stand3)
+				first, second := newModule(&c, nil), newModule(&c, nil)
+				second.Name = other.Name
+				w = w.WithRenameIfTaken(true)
+				Expect(w.Create(ctx, &first)).To(Succeed())
+				Expect(w.Create(ctx, &second)).To(Succeed())
+				Expect(first.Name).To(Equal(name + " (1)"))
+				Expect(second.Name).To(Equal(other.Name))
+			},
+		)
 	})
 
 	DescribeTable("Should plan and delete a device with its project",

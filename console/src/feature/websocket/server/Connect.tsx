@@ -63,7 +63,6 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
               <Address.Field
                 path={formPath.address}
                 defaultPort={transportType === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-                autoFocus
               />
               <Form.TextField
                 path={formPath.path}
@@ -132,6 +131,7 @@ const HEADER = ["Device", "Connect", NETWORK_TITLE];
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
+  autoFocus: true,
   placeholder: "Server name",
   "aria-label": "Name",
 } as const;

@@ -62,7 +62,7 @@ var _ = Describe("DeviceMigration", func() {
 			Location:   "broker.local",
 			Make:       mk,
 			Model:      "MQTT broker",
-			Name:       "Plant",
+			Name:       "Plant " + uuid.New().String(),
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -115,8 +115,10 @@ var _ = Describe("DeviceMigration", func() {
 	}
 
 	It("Should move a plain text device with its defaults", func(ctx SpecContext) {
-		b := move(ctx, map[string]any{})
-		Expect(b.Name).To(Equal("Plant"))
+		dev := create(ctx, "mqtt", map[string]any{})
+		run(ctx)
+		b := MustSucceed(retrieve(ctx, dev))
+		Expect(b.Name).To(Equal(dev.Name))
 		Expect(b.Rack).To(Equal(rackKey))
 		Expect(b.Address).To(Equal(net.Address{Host: "broker.local"}))
 		Expect(b.Transport.Variant).To(Equal(tls.PlaintextTransport{}))

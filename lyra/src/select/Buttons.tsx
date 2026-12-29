@@ -32,6 +32,11 @@ export interface ButtonsProps<K extends record.Key = record.Key>
       | "itemHeight"
       | "overscan"
       | "onFetchMore"
+      | "selectedFirst"
+      | "pinned"
+      | "cursor"
+      | "onReselect"
+      | "replaceOnSingle"
     > {
   /** Whether the buttons ignore clicks and keys. */
   disabled?: boolean;
@@ -61,6 +66,10 @@ export const Buttons = <K extends record.Key = record.Key>({
   allowNone,
   multiple,
   keysActive,
+  closeDialogOnSelect = false,
+  autoSelectOnNone,
+  initialHover,
+  moveX,
   disabled,
   preview = false,
   variant = "text",
@@ -76,6 +85,10 @@ export const Buttons = <K extends record.Key = record.Key>({
     value,
     onChange,
     keysActive: disabled === true ? false : keysActive,
+    closeDialogOnSelect,
+    autoSelectOnNone,
+    initialHover,
+    moveX,
   } as FrameProps<K, record.Keyed<K>>;
   const isEmpty = value == null || (Array.isArray(value) && value.length === 0);
   const itemStatus = Input.useItemStatus({});
@@ -105,7 +118,7 @@ export const Buttons = <K extends record.Key = record.Key>({
     </Flex.Box>
   );
   return (
-    <Frame<K, record.Keyed<K>> closeDialogOnSelect={false} {...selectionProps}>
+    <Frame<K, record.Keyed<K>> {...selectionProps}>
       <ButtonsContext value={ctx}>
         {itemStatus.tooltip == null ? (
           group

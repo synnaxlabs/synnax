@@ -84,7 +84,7 @@ var _ = Describe("Service", func() {
 	newDevice := func() device.Device {
 		return device.Device{
 			Rack:         rackKey,
-			Name:         "PXI-6255",
+			Name:         "PXI-6255 " + uuid.New().String(),
 			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
@@ -113,7 +113,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		c := chassis.Chassis{
 			Rack:         rackKey,
-			Name:         "PXIe-1071",
+			Name:         "PXIe-1071 " + uuid.New().String(),
 			ResourceName: uuid.New().String(),
 			Model:        "PXIe-1071",
 		}

@@ -9,6 +9,7 @@
 
 import {
   type channel,
+  type connection,
   DataType,
   type group,
   project,
@@ -18,8 +19,12 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { Panel as PlutoPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
-import { aether } from "@synnaxlabs/pluto/ether";
+import {
+  Panel as PlutoPanel,
+  Schematic as PSchematic,
+  Synnax,
+} from "@synnaxlabs/pluto";
+import { aether, latestSample } from "@synnaxlabs/pluto/ether";
 import { color, id, type runtime } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -117,6 +122,7 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   [StringValueStub.TYPE]: StringValueStub,
   [BackdropStub.TYPE]: BackdropStub,
   [GridStub.TYPE]: GridStub,
+  ...latestSample.REGISTRY,
 };
 
 /**
@@ -130,11 +136,11 @@ export const SchematicBench = ({ children }: PropsWithChildren): ReactElement =>
       <PSchematic.Schematic
         editable
         visible
-        viewport={{ position: { x: 0, y: 0 }, zoom: 1 }}
-        onViewportChange={() => {}}
         onEditableChange={() => {}}
         viewportMode="select"
         onViewportModeChange={() => {}}
+        snap={{ disabled: true, mode: "partner" }}
+        onSnapChange={() => {}}
       >
         {children}
       </PSchematic.Schematic>
@@ -203,11 +209,13 @@ export interface RenderSchematicOptions {
   bindings?: Record<string, string[]>;
   /** The platform the keys show for. Defaults to the Console wrapper's. */
   os?: runtime.OS;
+  /** The connection status the component sees. Defaults to disconnected. */
+  connectionStatus?: connection.Status;
 }
 
 const BINDINGS = Command.createBindings([
   ...Schematic.COMMANDS,
-  ...Vis.DIAGRAM_COMMANDS,
+  ...Schematic.CANVAS_COMMANDS,
 ]);
 
 /**
@@ -226,6 +234,7 @@ export const renderSchematic = async (
     visible = false,
     bindings,
     os,
+    connectionStatus,
   }: RenderSchematicOptions = {},
 ) => {
   const created = await createSchematic(overrides);
@@ -233,6 +242,8 @@ export const renderSchematic = async (
     client: as,
     preloadedState: createPreloadedState(created.key, sessionState),
     additionalRegistry: { ...POINTER_REGISTRY, ...additionalRegistry },
+    // The tooltip of a symbol reads the newest sample of its channel.
+    telemetry: visible,
     bindings: { ...BINDINGS, ...bindings },
     os,
   });
@@ -240,6 +251,7 @@ export const renderSchematic = async (
   const { panelKey, tabKey } = await createResourceTab(
     client,
     schematic.resourceID(created.key),
+    created.project,
   );
   await primePanel(Wrapper, panelKey);
   if (visible) {
@@ -248,7 +260,15 @@ export const renderSchematic = async (
       Session.Panel.internalSelectTab({ key: panelKey, tabKey, otherTabKeys: [] }),
     );
   }
-  const Content = visible ? inPointer(Component) : Component;
+  const Placed = visible ? inPointer(Component) : Component;
+  const Content = (): ReactElement =>
+    connectionStatus == null ? (
+      <Placed />
+    ) : (
+      <Synnax.TestProvider client={as} status={connectionStatus}>
+        <Placed />
+      </Synnax.TestProvider>
+    );
   // React counts a `use` read as a suspend even when it is cached. A sync act leaves
   // the work it queues unflushed.
   let result!: ReturnType<typeof render>;

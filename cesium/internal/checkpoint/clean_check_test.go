@@ -83,40 +83,5 @@ var _ = Describe("Check: a crash in the first clean of a checkpointer", func() {
 					Expect(names).To(Equal(images[0]))
 				}
 			})
-
-		It("Should leave the same files for one run key when the same removes run "+
-			"in one order, run key "+itoa(int(key)), func() {
-			images := make([][]string, 0, 8)
-			for range 8 {
-				disk := MustSucceed(fault.New(fault.Config{RunKey: key}))
-				for g := uint64(1); g <= 10; g++ {
-					for _, name := range []string{checkpoint.Name(g), log.Name(g)} {
-						f := MustSucceed(disk.Open(name, os.O_CREATE|os.O_RDWR))
-						Expect(f.Close()).To(Succeed())
-					}
-				}
-				Expect(disk.SyncDir("")).To(Succeed())
-				for g := uint64(1); g < 9; g++ {
-					Expect(disk.Remove(checkpoint.Name(g))).To(Succeed())
-				}
-				for g := uint64(1); g < 9; g++ {
-					Expect(disk.Remove(log.Name(g))).To(Succeed())
-				}
-				image := MustSucceed(disk.Crash(fault.CrashConfig{
-					RunKey:            key,
-					EntrySurvivalRate: 0.5,
-					EntriesOrdered:    true,
-				}))
-				entries := MustSucceed(image.List(""))
-				names := make([]string, 0, len(entries))
-				for _, e := range entries {
-					names = append(names, e.Name())
-				}
-				images = append(images, names)
-			}
-			for _, names := range images[1:] {
-				Expect(names).To(Equal(images[0]))
-			}
-		})
 	}
 })

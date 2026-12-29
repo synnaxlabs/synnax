@@ -27,7 +27,7 @@ describe("LinePlot", () => {
   describe("create", () => {
     test("create one", async () => {
       const proj = await client.projects.create({
-        name: "Line Plot",
+        name: `Line Plot ${id.create()}`,
       });
       const linePlot = await client.linePlots.create({
         project: proj.key,
@@ -40,7 +40,7 @@ describe("LinePlot", () => {
   describe("rename", () => {
     test("rename one", async () => {
       const proj = await client.projects.create({
-        name: "Line Plot",
+        name: `Line Plot ${id.create()}`,
       });
       const linePlot = await client.linePlots.create({
         project: proj.key,
@@ -53,7 +53,7 @@ describe("LinePlot", () => {
   });
   describe("send", () => {
     test("apply actions without an undo entry", async () => {
-      const proj = await client.projects.create({ name: "Line Plot" });
+      const proj = await client.projects.create({ name: `Line Plot ${id.create()}` });
       const linePlot = await client.linePlots.create({
         project: proj.key,
         name: "Line Plot",
@@ -69,8 +69,8 @@ describe("LinePlot", () => {
   });
   describe("project", () => {
     test("retrieve the lineplots of a project", async () => {
-      const proj = await client.projects.create({ name: "Line Plot" });
-      const other = await client.projects.create({ name: "Line Plot" });
+      const proj = await client.projects.create({ name: `Line Plot ${id.create()}` });
+      const other = await client.projects.create({ name: `Line Plot ${id.create()}` });
       const v = await client.linePlots.create({ project: proj.key, name: "Line Plot" });
       expect(v.project).toEqual(proj.key);
       const owned = await client.linePlots.retrieve({ projects: [proj.key] });
@@ -80,8 +80,8 @@ describe("LinePlot", () => {
     });
 
     test("move to another project", async () => {
-      const proj = await client.projects.create({ name: "Line Plot" });
-      const dest = await client.projects.create({ name: "Line Plot" });
+      const proj = await client.projects.create({ name: `Line Plot ${id.create()}` });
+      const dest = await client.projects.create({ name: `Line Plot ${id.create()}` });
       const v = await client.linePlots.create({ project: proj.key, name: "Line Plot" });
       await client.batch.send(client.linePlots.setProjectRequest(v.key, dest.key));
       const res = await client.linePlots.retrieve([v.key]);
@@ -89,8 +89,8 @@ describe("LinePlot", () => {
     });
 
     test("move out of its group into another project", async () => {
-      const proj = await client.projects.create({ name: "Line Plot" });
-      const dest = await client.projects.create({ name: "Line Plot" });
+      const proj = await client.projects.create({ name: `Line Plot ${id.create()}` });
+      const dest = await client.projects.create({ name: `Line Plot ${id.create()}` });
       const g = await client.groups.create({
         parent: project.resourceID(proj.key),
         name: "Line Plot",
@@ -104,7 +104,7 @@ describe("LinePlot", () => {
     });
 
     test("move out of its group into the top of its project", async () => {
-      const proj = await client.projects.create({ name: "Line Plot" });
+      const proj = await client.projects.create({ name: `Line Plot ${id.create()}` });
       const g = await client.groups.create({
         parent: project.resourceID(proj.key),
         name: "Line Plot",
@@ -118,8 +118,8 @@ describe("LinePlot", () => {
     });
 
     test("move into the project of its group", async () => {
-      const proj = await client.projects.create({ name: "Line Plot" });
-      const dest = await client.projects.create({ name: "Line Plot" });
+      const proj = await client.projects.create({ name: `Line Plot ${id.create()}` });
+      const dest = await client.projects.create({ name: `Line Plot ${id.create()}` });
       const g = await client.groups.create({
         parent: project.resourceID(dest.key),
         name: "Line Plot",
@@ -132,7 +132,7 @@ describe("LinePlot", () => {
     });
 
     test("delete with its project", async () => {
-      const proj = await client.projects.create({ name: "Line Plot" });
+      const proj = await client.projects.create({ name: `Line Plot ${id.create()}` });
       const v = await client.linePlots.create({ project: proj.key, name: "Line Plot" });
       await client.projects.delete(proj.key);
       await expect
@@ -146,7 +146,7 @@ describe("LinePlot", () => {
   describe("delete", () => {
     test("delete one", async () => {
       const proj = await client.projects.create({
-        name: "Line Plot",
+        name: `Line Plot ${id.create()}`,
       });
       const linePlot = await client.linePlots.create({
         project: proj.key,
@@ -176,7 +176,7 @@ const cachedName = (key: lineplot.LinePlot["key"]): string | undefined => {
 describe("store", () => {
   it("reduces a group move from the Core into the cached document", async () => {
     await client.connect();
-    const proj = await client.projects.create({ name: "Line Plot" });
+    const proj = await client.projects.create({ name: `Line Plot ${id.create()}` });
     const plot = await client.linePlots.create({
       project: proj.key,
       name: "Line Plot",
@@ -195,8 +195,8 @@ describe("store", () => {
   it("caches the project of a group move as soon as the batch resolves", async () => {
     // A client with no change stream gets no echo of the move.
     const unstreamed = createTestClient({ cache: false });
-    const proj = await unstreamed.projects.create({ name: "Line Plot" });
-    const dest = await unstreamed.projects.create({ name: "Line Plot" });
+    const proj = await unstreamed.projects.create({ name: `Line Plot ${id.create()}` });
+    const dest = await unstreamed.projects.create({ name: `Line Plot ${id.create()}` });
     const g = await unstreamed.groups.create({
       parent: project.resourceID(dest.key),
       name: "Line Plot",
@@ -280,7 +280,8 @@ describe("store", () => {
   describe("cache", () => {
     it("should report a line plot that another client deletes", async () => {
       const created = await client.linePlots.create({
-        project: (await client.projects.create({ name: "Line Plot" })).key,
+        project: (await client.projects.create({ name: `Line Plot ${id.create()}` }))
+          .key,
         name: "Line Plot",
       });
       const other = createTestClient();

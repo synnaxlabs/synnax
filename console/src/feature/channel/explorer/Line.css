@@ -1,0 +1,49 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* 1rem is 6 px. */
+.console-channel-explorer__line {
+    padding-right: 1.5rem;
+    gap: 1rem;
+}
+
+.console-channel-explorer__icon {
+    display: flex;
+    flex-shrink: 0;
+    margin-right: 0.5rem;
+    font-size: 2.5rem;
+}
+
+.console-channel-explorer__title {
+    display: flex;
+    flex: 1 1 24ch;
+    align-items: baseline;
+    gap: 1.25rem;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.console-channel-explorer__name {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+/* The folders give up all their room before the name gives up any. */
+.console-channel-explorer__folder {
+    flex: 0 10000 auto;
+    min-width: 0;
+}
+
+@container view-frame (width < 40rem) {
+    .console-channel-explorer__value {
+        display: none;
+    }
+}

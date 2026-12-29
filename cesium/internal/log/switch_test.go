@@ -12,6 +12,7 @@ package log_test
 import (
 	"context"
 	"encoding/binary"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -90,7 +91,7 @@ var _ = Describe("Switch", func() {
 				GinkgoHelper()
 				var answers sync.WaitGroup
 				faulty = fstestutil.WrapFaultyFS(makeFS())
-				fs = opfs.New(faulty, "write", "sync", "syncdir")
+				fs = opfs.New(faulty, "open", "close")
 				hook, calls, closed = &durables{}, &switches{}, Succeed()
 				clock = timetestutil.NewClock(time.Unix(0, 0))
 				Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
@@ -261,6 +262,35 @@ var _ = Describe("Switch", func() {
 				l.Switch()
 				Eventually(switchedTo).Should(Equal([]uint64{generation + 1}))
 			})
+
+			It(
+				"Should close the file of each log, at a switch and as Run ends",
+				func() {
+					openReady()
+					MustSucceed(l.Append(commitEntry(64)).Wait())
+					l.Switch()
+					Eventually(switchedTo).Should(Equal([]uint64{generation + 1}))
+					stop()
+					Eventually(ran).Should(HaveLen(1))
+					Expect(fs.Ops()).To(ContainElements(
+						"open "+log.Name(generation),
+						"open "+log.Name(generation+1),
+					))
+					// The Prepare of the log after them can still hold its file.
+					Eventually(func() map[string]int {
+						left := map[string]int{}
+						for _, op := range fs.Ops() {
+							kind, name, _ := strings.Cut(op, " ")
+							if kind == "open" {
+								left[name]++
+							} else if left[name]--; left[name] == 0 {
+								delete(left, name)
+							}
+						}
+						return left
+					}, zeroFill).Should(BeEmpty())
+				},
+			)
 
 			It("Should keep an empty log at a Switch, and switch after its next entry",
 				func() {
@@ -614,6 +644,38 @@ var _ = Describe("Switch", func() {
 				Expect(h.PrevCRC).To(Equal(old[len(old)-1].CRC))
 			})
 
+			It("Should go on in the live log while the next file does not open, keep "+
+				"the file, and switch once it opens", func() {
+				done := make(chan uint64, 4)
+				open(func(next uint64) {
+					ready(next)
+					done <- next
+				})
+				Eventually(done, zeroFill).
+					Should(Receive(Equal(uint64(generation + 1))))
+				half()
+				// Another program holds the file, so it does not go away either.
+				next := log.Name(generation + 1)
+				faulty.SetOptions(
+					fstestutil.WithFailOpen(next),
+					fstestutil.WithFailRemove(next),
+				)
+				Expect(l.Append(deleteEntry(logSize / 4)).Wait()).To(Equal(uint64(7)))
+				clock.Advance(retry)
+				Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).To(Equal(uint64(8)))
+				Eventually(done).Should(Receive(Equal(uint64(generation + 1))))
+				Expect(l.Append(of(&log.Drop{Key: 2})).Wait()).To(Equal(uint64(9)))
+				Expect(fs.Exists(next)).To(BeTrue())
+				Expect(switchedTo()).To(BeEmpty())
+				faulty.SetOptions()
+				clock.Advance(retry)
+				Expect(l.Append(of(&log.Drop{Key: 3})).Wait()).To(Equal(uint64(10)))
+				Eventually(done, zeroFill).
+					Should(Receive(Equal(uint64(generation + 1))))
+				Expect(l.Append(of(&log.Drop{Key: 4})).Wait()).To(Equal(uint64(11)))
+				Expect(switchedTo()).To(Equal([]uint64{4}))
+			})
+
 			It(
 				"Should write every entry ahead of a failed next header once, and those "+
 					"after it in the live log",
@@ -625,7 +687,9 @@ var _ = Describe("Switch", func() {
 					Eventually(fs.Held()).Should(Receive())
 					ahead := l.Append(of(&log.Drop{Key: 2}))
 					after := l.Append(deleteEntry(logSize / 4))
-					Expect(fs.Remove(log.Name(generation + 1))).To(Succeed())
+					faulty.SetOptions(
+						fstestutil.WithFailWriteAt(log.Name(generation + 1)),
+					)
 					fs.Free()
 					Expect(first.Wait()).To(Equal(uint64(7)))
 					Expect(ahead.Wait()).To(Equal(uint64(8)))

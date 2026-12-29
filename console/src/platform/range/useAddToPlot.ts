@@ -19,7 +19,7 @@ export const useAddToPlot = (): ((
   ranges: ranger.Key[],
 ) => void) => {
   const client = Synnax.use();
-  const openTab = Panel.useOpenTab();
+  const open = Panel.useOpenResourceAsync();
   const handleError = Status.useErrorHandler();
   return (plot, ranges) =>
     handleError(async () => {
@@ -28,6 +28,6 @@ export const useAddToPlot = (): ((
         plot,
         ranges.map((key) => lineplot.addRange({ range: { variant: "key", key } })),
       );
-      openTab({ variant: "resource", resource: lineplot.resourceID(plot) });
+      await open(lineplot.resourceID(plot));
     }, "Failed to add ranges to plot");
 };

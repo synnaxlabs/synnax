@@ -257,7 +257,8 @@ describe("Feed.subscribe", () => {
           description: `You do not have permission to do that. access to channel ${denied} denied`,
         });
       await sleep.sleep(TimeSpan.milliseconds(200));
-      expect(reads).toBe(before);
+      // The refusal ends the stream, so the open block is read once more.
+      expect(reads).toBeLessThanOrEqual(before + 1);
       await settledData(core, a, allowed, span);
       b.close();
     });
@@ -879,6 +880,46 @@ describe("Feed.subscribe", () => {
   });
 
   describe("static window that ends after now", () => {
+    /**
+     * Opens a plot of the last 10 s that ends 5 s from now. While the gate is held,
+     * each remote read waits for its release.
+     */
+    const openEndedPlot = () => {
+      const core = createCore();
+      let held = false;
+      const waiting: Array<() => void> = [];
+      const gate = {
+        hold: (): void => {
+          held = true;
+        },
+        release: (): void => {
+          held = false;
+          waiting.forEach((resolve) => resolve());
+        },
+      };
+      const feed = core.openFeed({
+        ...OPTIONS,
+        readRemote: async (tr, keys, reduction) => {
+          if (held) await new Promise<void>((resolve) => waiting.push(resolve));
+          return await core.readTimed(tr, keys, reduction);
+        },
+      });
+      const index = core.index.key;
+      const data = core.data[0].key;
+      const end = core.now().add(TimeSpan.seconds(5));
+      const sub = feed.subscribe({
+        keys: [index, data],
+        window: staticWindow(new TimeRange(core.now().sub(TimeSpan.seconds(10)), end)),
+        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
+      });
+      const last = end.valueOf() - PERIOD;
+      const lastValue = Math.sin(
+        Number((last - START.valueOf()) / PERIOD) / 1000 + data,
+      );
+      const drawnTo = (key: channel.Key): bigint => sub.value(key).end?.valueOf() ?? 0n;
+      return { core, feed, sub, index, data, end, last, lastValue, drawnTo, gate };
+    };
+
     it("should stream the window's edge without reads until its end commits", async () => {
       const core = createCore();
       await using feed = core.openFeed(OPTIONS);
@@ -913,29 +954,8 @@ describe("Feed.subscribe", () => {
     });
 
     it("should hold no sample past its end until the end's tiles land", async () => {
-      const core = createCore();
-      let held = false;
-      const waiting: Array<() => void> = [];
-      const feed = core.openFeed({
-        ...OPTIONS,
-        readRemote: async (tr, keys, reduction) => {
-          if (held) await new Promise<void>((resolve) => waiting.push(resolve));
-          return await core.readTimed(tr, keys, reduction);
-        },
-      });
-      const index = core.index.key;
-      const data = core.data[0].key;
-      const end = core.now().add(TimeSpan.seconds(5));
-      const sub = feed.subscribe({
-        keys: [index, data],
-        window: staticWindow(new TimeRange(core.now().sub(TimeSpan.seconds(10)), end)),
-        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
-      });
-      const last = end.valueOf() - PERIOD;
-      const lastValue = Math.sin(
-        Number((last - START.valueOf()) / PERIOD) / 1000 + data,
-      );
-      const drawnTo = (key: channel.Key): bigint => sub.value(key).end?.valueOf() ?? 0n;
+      const { core, feed, sub, index, data, end, last, lastValue, drawnTo, gate } =
+        openEndedPlot();
       const expectCut = (): void => {
         expect(timesOf(sub.value(index)).at(-1)).toBe(last);
         const values = Array.from(sub.value(data).series, Number);
@@ -945,7 +965,7 @@ describe("Feed.subscribe", () => {
       try {
         await expect.poll(() => sub.value(index).status.variant, POLL).toBe("success");
         await expect.poll(() => sub.value(data).status.variant, POLL).toBe("success");
-        held = true;
+        gate.hold();
         // The stream grows the buffer in place from a value that holds no sample past
         // the end.
         core.advance(TimeSpan.milliseconds(4900));
@@ -961,44 +981,22 @@ describe("Feed.subscribe", () => {
           .toBe(false);
         expectCut();
       } finally {
-        held = false;
-        waiting.forEach((resolve) => resolve());
+        gate.release();
         sub.close();
         await feed.close();
       }
     });
 
     it("should hold no sample past its end in a join's held samples", async () => {
-      const core = createCore();
-      let held = false;
-      const waiting: Array<() => void> = [];
-      const feed = core.openFeed({
-        ...OPTIONS,
-        readRemote: async (tr, keys, reduction) => {
-          if (held) await new Promise<void>((resolve) => waiting.push(resolve));
-          return await core.readTimed(tr, keys, reduction);
-        },
-      });
-      const index = core.index.key;
-      const data = core.data[0].key;
-      const end = core.now().add(TimeSpan.seconds(5));
-      const sub = feed.subscribe({
-        keys: [index, data],
-        window: staticWindow(new TimeRange(core.now().sub(TimeSpan.seconds(10)), end)),
-        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
-      });
-      const last = end.valueOf() - PERIOD;
-      const lastValue = Math.sin(
-        Number((last - START.valueOf()) / PERIOD) / 1000 + data,
-      );
-      const drawnTo = (key: channel.Key): bigint => sub.value(key).end?.valueOf() ?? 0n;
+      const { core, feed, sub, index, data, end, last, lastValue, drawnTo, gate } =
+        openEndedPlot();
       try {
         await expect.poll(() => sub.value(index).status.variant, POLL).toBe("success");
         await expect.poll(() => sub.value(data).status.variant, POLL).toBe("success");
         core.advance(TimeSpan.milliseconds(100));
         await expect.poll(() => drawnTo(index), POLL).toBe(newestOf(core) + 1n);
         await expect.poll(() => drawnTo(data), POLL).toBe(newestOf(core) + 1n);
-        held = true;
+        gate.hold();
         // The missed marker of a dropped span sends the join back to wait for a
         // catch-up read, which hangs, so the join holds the samples streamed after it.
         core.advance(TimeSpan.seconds(1), false);
@@ -1012,8 +1010,7 @@ describe("Feed.subscribe", () => {
         expect(values.length).toBe(timesOf(sub.value(index)).length);
         expect(values.at(-1)).toBeCloseTo(lastValue, 5);
       } finally {
-        held = false;
-        waiting.forEach((resolve) => resolve());
+        gate.release();
         sub.close();
         await feed.close();
       }

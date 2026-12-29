@@ -144,10 +144,10 @@ func (s *State) checkStampWaits() {
 
 // WaitStamps waits until the durable pointers of clock hold the stamps of the samples
 // of each of commits. Each is a commit against the stored stamps of clock, which w made
-// before TakeClock or with no TakeClock, or has not made yet. It returns an error that
-// wraps ctx.Err() when ctx ends first, and the commits then stay visible. It returns an
-// error when clock took back a stamp that commits need, after the owner took back in
-// the same step the visible data of w that needed it.
+// or has not made yet. It returns an error that wraps ctx.Err() when ctx ends first,
+// and the commits then stay visible. It returns an error when clock took back a stamp
+// that commits need, after the owner took back in the same step the visible data of w
+// that needed it.
 func (w *Writer) WaitStamps(
 	ctx context.Context,
 	clock uint32,

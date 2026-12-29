@@ -15,8 +15,17 @@ import { TankForm } from "@/schematic/node/vessels/tank/Form";
 import { Preview, Symbol } from "@/schematic/node/vessels/tank/Symbol";
 
 export {
+  isJacket,
+  JACKET_GAP,
+  type JacketConfig,
+  jacketOf,
+} from "@/schematic/node/vessels/tank/jacket";
+export {
   add,
   clearance,
+  outlineOf,
+  placed,
+  pointOf,
   release,
   type Spot,
   spot,

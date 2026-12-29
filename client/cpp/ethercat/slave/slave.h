@@ -65,6 +65,13 @@ using DispatchClient = freighter::
 using DeleteClient = freighter::
     UnaryClient<grpc::ethercat_slave::DeleteRequest, google::protobuf::Empty>;
 
+/// @brief the options of Client::create.
+struct CreateOptions {
+    /// @brief whether an EtherCAT slave whose name is taken gets the first free number,
+    /// such as "EL3102 (1)". Without it, a taken name is a VALIDATION error.
+    bool rename_if_taken = false;
+};
+
 /// @brief creates, retrieves, dispatches actions to, and deletes EtherCAT slaves in a
 /// Core.
 class Client {
@@ -76,15 +83,19 @@ public:
         std::unique_ptr<DeleteClient> delete_client
     );
 
-    /// @brief creates the slaves, and sets the key the Core assigns to each one.
+    /// @brief creates the slaves, and sets the key and the stored name of each one.
     /// @param slaves the slaves to create.
+    /// @param options the options of the create.
     /// @returns an error if the create failed.
-    [[nodiscard]] x::errors::Error create(std::vector<Slave> &slaves) const;
+    [[nodiscard]] x::errors::Error
+    create(std::vector<Slave> &slaves, const CreateOptions &options = {}) const;
 
-    /// @brief creates the slave, and sets the key the Core assigns to it.
+    /// @brief creates the slave, and sets its key and its stored name.
     /// @param slave the slave to create.
+    /// @param options the options of the create.
     /// @returns an error if the create failed.
-    [[nodiscard]] x::errors::Error create(Slave &slave) const;
+    [[nodiscard]] x::errors::Error
+    create(Slave &slave, const CreateOptions &options = {}) const;
 
     /// @brief retrieves the slave with the given key.
     /// @param key the key of the slave.

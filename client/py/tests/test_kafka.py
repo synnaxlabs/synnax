@@ -51,13 +51,14 @@ class TestKafkaClusterClient:
         self, client: sy.Synnax, kafka_cluster: sy.kafka.cluster.Cluster
     ) -> None:
         """Should rename a cluster with a set action."""
+        name = random_name()
         client.kafka.clusters.dispatch(
             kafka_cluster.key,
             sy.kafka.cluster.set(
-                sy.kafka.cluster.SetPayload(path=["name"], value="Renamed")
+                sy.kafka.cluster.SetPayload(path=["name"], value=name)
             ),
         )
-        assert client.kafka.clusters.retrieve(kafka_cluster.key).name == "Renamed"
+        assert client.kafka.clusters.retrieve(kafka_cluster.key).name == name
 
     def test_delete(
         self, client: sy.Synnax, kafka_cluster: sy.kafka.cluster.Cluster

@@ -403,13 +403,7 @@ func putLE64(b []byte, vs ...uint64) {
 // checkRoundTrip panics when the file b of the head of generation file, or of the part
 // of identity file, does not decode, or decodes to a body that encodes to other bytes.
 func (f *format) checkRoundTrip(b []byte, file uint64) {
-	h, err := f.decodeSector(b, file)
-	if err == nil {
-		err = f.checkChunkTable(b, h)
-	}
-	for i := uint64(0); err == nil && i < chunkCount(h); i++ {
-		err = f.checkChunk(b, h, i)
-	}
+	h, err := f.check(bytes.NewReader(b), b, file)
 	var bd body
 	if err == nil {
 		bd, err = f.parse(b, h)

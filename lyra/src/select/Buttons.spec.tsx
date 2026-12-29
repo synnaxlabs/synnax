@@ -140,6 +140,64 @@ describe("Select.Item", () => {
     });
   });
 
+  describe("selection props", () => {
+    it("should select the first option when autoSelectOnNone is set", () => {
+      const onChange = vi.fn();
+      renderButtons({ value: undefined, onChange, autoSelectOnNone: true });
+      expect(onChange).toHaveBeenCalledWith(1, { clicked: 1 });
+    });
+
+    it("should start the hover at initialHover", () => {
+      const onChange = vi.fn();
+      render(
+        <Dialog.Frame visible>
+          <Select.Buttons value={undefined} onChange={onChange} initialHover={1}>
+            <Select.Item itemKey={1}>Option 1</Select.Item>
+            <Select.Item itemKey={2}>Option 2</Select.Item>
+          </Select.Buttons>
+        </Dialog.Frame>,
+      );
+      act(() => {
+        fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
+      });
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(2, { clicked: 2 });
+    });
+
+    it("should call moveX with the hovered option on the right arrow key", () => {
+      const moveX = vi.fn();
+      renderButtons({ moveX, initialHover: 0, keysActive: true });
+      act(() => {
+        fireEvent.keyDown(window, { key: "ArrowRight", code: "ArrowRight" });
+      });
+      expect(moveX).toHaveBeenCalledExactlyOnceWith(1, "right");
+    });
+
+    it.each([
+      { does: "keep the dialog open by default", closes: false },
+      {
+        does: "close the dialog with closeDialogOnSelect",
+        closeDialogOnSelect: true,
+        closes: true,
+      },
+    ])("should $does on a selection", ({ closeDialogOnSelect, closes }) => {
+      const onVisibleChange = vi.fn();
+      const c = render(
+        <Dialog.Frame visible onVisibleChange={onVisibleChange}>
+          <Select.Buttons
+            value={1}
+            onChange={vi.fn()}
+            closeDialogOnSelect={closeDialogOnSelect}
+          >
+            <Select.Item itemKey={1}>Option 1</Select.Item>
+            <Select.Item itemKey={2}>Option 2</Select.Item>
+          </Select.Buttons>
+        </Dialog.Frame>,
+      );
+      fireEvent.click(c.getByText("Option 2"));
+      expect(onVisibleChange.mock.calls).toEqual(closes ? [[false]] : []);
+    });
+  });
+
   describe("disabled", () => {
     it("should ignore a click on a button", () => {
       const onChange = vi.fn();

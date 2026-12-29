@@ -40,7 +40,7 @@ var _ = Describe("The clock that storage picks", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fsys = WrapFaultyFS(fs.NewMem())
-		db = openTestDB(ctx, fsys)
+		db = mustOpenDBOnFS(ctx, fsys)
 	})
 	data := func(ctx SpecContext) channel.Key {
 		GinkgoHelper()

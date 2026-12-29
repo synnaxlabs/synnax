@@ -32,6 +32,7 @@ export const newZ = z.strictObject(
     concurrency: true,
     group: true,
     description: true,
+    project: true,
   }).shape,
 );
 

@@ -38,7 +38,7 @@ var _ = Describe("Project of an ICD", func() {
 		)
 		projSvc, _ = openService(ctx, projDB, imex.NewService())
 		projTx = DeferClose(projDB.OpenTx())
-		proj = project.Project{Name: "stand_3"}
+		proj = project.Project{Name: uuid.New().String()}
 		Expect(projects.NewWriter(projTx).Create(ctx, &proj)).To(Succeed())
 		w = projSvc.NewWriter(projTx)
 		bus = icd.ICD{Name: "Bus", Project: &proj.Key}

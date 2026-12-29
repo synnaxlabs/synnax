@@ -19,7 +19,7 @@ from x.strings import random_name
 
 @pytest.fixture
 def project(client: sy.Synnax) -> sy.Project:
-    return client.projects.create(name="Video Project")
+    return client.projects.create(name=f"Video Project {uuid4()}")
 
 
 @pytest.fixture

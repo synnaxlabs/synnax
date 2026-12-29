@@ -11,12 +11,11 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
-import type { deep } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ni/device";
 import { createTypeFields } from "@/feature/ni/task/createTypeFields";
-import { CustomScaleSection } from "@/feature/ni/task/CustomScaleForm";
 import { MinMaxValueFields } from "@/feature/ni/task/MinMaxValueFields";
 import { PortField } from "@/feature/ni/task/PortField";
 import { ANALOG_OUTPUT } from "@/feature/ni/task/ports";
@@ -32,9 +31,11 @@ import {
   AO_VOLTAGE_CHAN_TYPE,
   type AOChannel,
   type AOChannelType,
+  isGenerated,
   type WaveType,
 } from "@/feature/ni/task/types";
 import { allowedTypes, useChannelDevice } from "@/feature/ni/task/usePort";
+import { Scale } from "@/platform/scale";
 
 interface SelectWaveTypeProps extends Select.ButtonsProps<WaveType> {}
 
@@ -133,6 +134,27 @@ const TypeFields = createTypeFields<AOChannel>(CHANNEL_FORMS);
 
 const deviceOf = (c: AOChannel) => c.device;
 
+/** The scale of the output at path. A generated waveform follows no command. */
+const Scaling = ({ path, channelsPath }: Omit<AOChannelFormProps, "type">) => {
+  const output = Form.useFieldValue(path);
+  const scales = Scale.keysOf(Form.useFieldValue(channelsPath));
+  const device = useChannelDevice(path);
+  if (isGenerated(output)) return null;
+  return (
+    <Scale.Section
+      path={deep.variant(path, "type", output.type).scale}
+      channel={output.cmdChannel}
+      stateChannel={output.stateChannel}
+      defaultName={
+        device == null ? output.cmdChannelName : ANALOG_OUTPUT.name(output, device)
+      }
+      unit={aoRangeUnits(output).units}
+      range={output.range}
+      scales={scales}
+    />
+  );
+};
+
 export const AOChannelForm = ({ type, path, channelsPath }: AOChannelFormProps) => {
   const device = useChannelDevice(path);
   const port = Form.useFieldValue(path.port);
@@ -158,7 +180,7 @@ export const AOChannelForm = ({ type, path, channelsPath }: AOChannelFormProps) 
         />
         <TypeFields type={type} path={path} />
       </Form.Section>
-      <CustomScaleSection path={path} />
+      <Scaling path={path} channelsPath={channelsPath} />
     </Form.Sections>
   );
 };

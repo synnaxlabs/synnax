@@ -22,7 +22,7 @@ import {
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { NotFoundError, UnsupportedError, ValidationError } from "@/errors";
+import { UnsupportedError, ValidationError } from "@/errors";
 import type { ChannelRetriever } from "@/framer/adapter";
 import type { reader } from "@/framer/cache/reader";
 import { spans as cacheSpans } from "@/framer/cache/spans";
@@ -380,7 +380,6 @@ export class Points {
     if (this.found) return;
     const [payload] = await this.props.retrieveChannels([this.key]);
     if (signal.aborted) return;
-    if (payload == null) throw new NotFoundError(`channel ${this.key} not found`);
     if (!payload.dataType.isNumeric)
       throw new ValidationError(
         `cannot draw a ${payload.dataType.toString()} channel: its samples are not numbers`,

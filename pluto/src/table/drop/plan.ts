@@ -90,7 +90,7 @@ export const planOf = (
   const { actions: added, grown } = growTo(
     t,
     right ? y + 1 : y + entries.length,
-    right ? startX + entries.length : 0,
+    right ? startX + entries.length : startX + 1,
   );
   const { rows, columns } = grown;
 

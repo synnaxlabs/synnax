@@ -33,6 +33,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     colors: list[Named]
+    rename_if_taken: bool = False
 
 
 _CreateResponse = _CreateRequest
@@ -59,13 +60,24 @@ class Client:
         light: color_.Crude,
         dark: color_.Crude | None = None,
         project: project_.Key | None = None,
+        rename_if_taken: bool = ...,
     ) -> Named: ...
 
     @overload
-    def create(self, colors: Named) -> Named: ...
+    def create(
+        self,
+        colors: Named,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Named: ...
 
     @overload
-    def create(self, colors: list[Named]) -> list[Named]: ...
+    def create(
+        self,
+        colors: list[Named],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Named]: ...
 
     def create(
         self,
@@ -75,6 +87,7 @@ class Client:
         light: color_.Crude | None = None,
         dark: color_.Crude | None = None,
         project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> Named | list[Named]:
         """Creates one or more named colors.
 
@@ -87,6 +100,9 @@ class Client:
             None, the theme derives it.
         :param project: The key of the project that holds the color when ``colors`` is
             omitted. When None, the color is global.
+        :param rename_if_taken: Whether a color whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created named color, or a list of them when ``colors`` is a
             list.
         :raises ValidationError: If ``colors`` is omitted and ``name`` or ``light`` is
@@ -102,7 +118,7 @@ class Client:
                 dark=None if dark is None else color_.Color(dark),
                 project=project,
             )
-        req = _CreateRequest(colors=normalize(colors))
+        req = _CreateRequest(colors=normalize(colors), rename_if_taken=rename_if_taken)
         res = self._client.send("/color/create", req, _CreateResponse)
         return res.colors[0] if is_single else res.colors
 

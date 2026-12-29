@@ -19,7 +19,7 @@ import { Cell } from "@/table/cells";
 import { growTo } from "@/table/insert";
 import { blockOf, findCellPosition, layoutOf } from "@/table/layout";
 import { type Copy, place } from "@/table/place";
-import { useGetCurrent, useSingleDispatch } from "@/table/queries";
+import { useRead, useSingleDispatch } from "@/table/queries";
 import { Scope } from "@/table/scope";
 
 // The "web " prefix is required: Chrome silently drops custom MIME types from
@@ -102,7 +102,7 @@ const useClipboardBase = ({
 }: UseClipboardParams): UseClipboardReturn => {
   const dispatch = useSingleDispatch({ key });
   const selectedRef = useSyncedRef(selected);
-  const getTable = useGetCurrent({ key });
+  const getTable = useRead({ key });
   const { copy, cut, paste, remember, isCutting } = clipboard.useTriggers({
     mime: MIME,
     container,

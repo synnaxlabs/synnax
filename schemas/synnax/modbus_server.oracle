@@ -425,7 +425,9 @@ Server struct {
     name           string        {
         @doc value         "is a human-readable name for the server."
         @filter
+        @index sibling     project
         @index sorted
+        @index space       "device"
         @patch
         @search
         @validate required
@@ -469,6 +471,7 @@ Server struct {
         @pb omit
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {

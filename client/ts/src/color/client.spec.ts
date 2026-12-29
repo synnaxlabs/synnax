@@ -36,7 +36,7 @@ describe("color.Client", () => {
   describe("create", () => {
     it("should create a named color", async () => {
       const named = await client.colors.create({
-        name: "Nominal",
+        name: `Nominal ${id.create()}`,
         light: "#00ff00",
         dark: "#008800",
       });
@@ -345,17 +345,18 @@ describe("color.Client", () => {
 
     it("should store the actions and keep them in the cached named color", async () => {
       const named = await createNamed();
+      const renamed = `Anomaly ${id.create()}`;
       expect(
         await client.colors.dispatch(named.key, [
-          rename("Anomaly"),
+          rename(renamed),
           color.set({ path: ["dark"], value: "#ff0000" }),
         ]),
       ).toBe(true);
       const stored = await createTestClient().colors.retrieve(named.key);
-      expect(stored.name).toBe("Anomaly");
+      expect(stored.name).toBe(renamed);
       expect(stored.dark).toEqual(xcolor.construct("#ff0000"));
       const cached = expectLive(client.colors.watch(named.key).getCached());
-      expect(cached.name).toBe("Anomaly");
+      expect(cached.name).toBe(renamed);
       expect(cached.dark).toEqual(xcolor.construct("#ff0000"));
     });
 
@@ -394,12 +395,13 @@ describe("color.Client", () => {
       const named = await createNamed();
       const send = spyOnSend(client);
       const tx = client.colors.beginTransaction(named.key);
-      tx.add(rename("Anomaly"));
+      const renamed = `Anomaly ${id.create()}`;
+      tx.add(rename(renamed));
       tx.add(color.set({ path: ["light"], value: "#ff0000" }));
       expect(await tx.commit()).toBe(true);
       expect(dispatchesTo(send, "/color/dispatch", named.key)).toHaveLength(1);
       const stored = await createTestClient().colors.retrieve(named.key);
-      expect(stored.name).toBe("Anomaly");
+      expect(stored.name).toBe(renamed);
       expect(stored.light).toEqual(xcolor.construct("#ff0000"));
     });
 
@@ -407,13 +409,14 @@ describe("color.Client", () => {
       const named = await createNamed();
       await remote.colors.retrieve(named.key);
       await waitForStreamLive(remote.connection);
-      await client.colors.dispatch(named.key, rename("Anomaly"));
+      const renamed = `Anomaly ${id.create()}`;
+      await client.colors.dispatch(named.key, rename(renamed));
       await expect
         .poll(() => {
           const cached = remote.colors.watch(named.key).getCached();
           return query.isLive(cached) ? cached.name : undefined;
         })
-        .toBe("Anomaly");
+        .toBe(renamed);
     });
   });
 });

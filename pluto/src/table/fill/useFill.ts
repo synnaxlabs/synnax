@@ -13,7 +13,7 @@ import { strings } from "@synnaxlabs/x";
 
 import { Synnax } from "@/synnax";
 import { type Extent, planOf, sourcesOf } from "@/table/fill/plan";
-import { useGetCurrent, useSingleDispatch } from "@/table/queries";
+import { useRead, useSingleDispatch } from "@/table/queries";
 
 // More names than this do not fit in a toast.
 const MAX_LISTED = 4;
@@ -50,7 +50,7 @@ export interface FillOptions extends Extent {
  */
 export const useFill = (): ((options: FillOptions) => Promise<string[] | null>) => {
   const client = Synnax.use();
-  const getCurrent = useGetCurrent();
+  const getCurrent = useRead();
   const dispatch = useSingleDispatch();
   const handleError = Status.useAsyncErrorHandler();
   const addStatus = Status.useAdder();

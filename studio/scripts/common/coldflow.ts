@@ -278,6 +278,33 @@ export const fitOperator = async (session: capture.CaptureSession): Promise<void
 };
 
 /**
+ * stageOperator opens and fits the Operator schematic, starts the coldflow, aligns the
+ * Thermocouples table to its top left, and releases control of the schematic.
+ */
+export const stageOperator = async (
+  session: capture.CaptureSession,
+  world: fixtures.World,
+  client: ReturnType<typeof fixtures.connect>,
+): Promise<void> => {
+  const { page } = session;
+  const diagram = page.locator(".pluto-diagram:visible").first();
+  await openOperator(session);
+  await capture.control(diagram, "edit-off").click();
+  await fitOperator(session);
+  await startColdflow(session, world, client);
+  const table = page
+    .locator(".pluto-mosaic__leaf:visible")
+    .filter({ hasText: "Thermocouples" })
+    .first()
+    .locator(".console-table")
+    .first();
+  await capture.contextMenu(session, table, "Align table to top left");
+  session.endZoom();
+  // Released, the schematic's controls fade out instead of staying pinned.
+  await capture.control(diagram, "circle").click();
+};
+
+/**
  * zoomPressures pauses the OX Pressures plot and zooms its time axis to the span from
  * `from`, a fraction of the axis, to now.
  */

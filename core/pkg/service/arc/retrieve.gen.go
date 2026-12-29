@@ -55,6 +55,7 @@ func newIndexes() indexes {
 			Table:    "project",
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
+			Owner:    true,
 			Targets: func(e *Arc) []project.Key {
 				var targets []project.Key
 				switch v1 := e.Variant.(type) {

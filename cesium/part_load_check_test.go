@@ -459,9 +459,8 @@ func partLoadCommit(start, n, cut int, value float64, stored bool) partLoadPlan 
 }
 
 // partLoadTakeover writes n samples from start, moves partDelData to a writer from
-// next,
-// and writes n samples from next with that writer. The commit after the takeover is the
-// load step: a takeover reads no part.
+// next, and writes n samples from next with that writer. The commit after the takeover
+// is the load step: a takeover reads no part.
 func partLoadTakeover(start, next, n int, value float64) partLoadPlan {
 	return partLoadPlan{
 		kind: "commit after a takeover",
@@ -548,81 +547,8 @@ func (r *partLoadRun) whole(ctx context.Context, plan partLoadPlan) string {
 	return partLoadOutcome(s.load()) + ", " + partLoadOutcome(s.rest())
 }
 
-// partLoadTake writes n samples of partLoadOther against stored stamps from start,
-// then writes its clock from next. A clock write at beside and two switches make the
-// writer load a part it has not read yet when it takes the clock.
-func partLoadTake(start, next, beside, n int, value float64) partLoadPlan {
-	return partLoadPlan{
-		kind: "take of the clock",
-		at:   next,
-		ready: func(ctx context.Context, r *partLoadRun) partLoadSteps {
-			p := &partLoadWriter{r: r, start: start, n: n, value: value, stored: true}
-			err := p.open(ctx)
-			if err == nil {
-				if err = p.write(ctx, start); err == nil {
-					err = p.commit(ctx)
-				}
-			}
-			err = errors.Join(
-				err,
-				partLoadBeside(ctx, r, beside, value+200),
-			)
-			return partLoadSteps{
-				load: func() error {
-					if err != nil {
-						return err
-					}
-					stamps, values := make([]telem.TimeStamp, n), make([]float64, n)
-					for i := range stamps {
-						stamps[i] = telem.TimeStamp(next+i) * telem.SecondTS
-						values[i] = value + 100 + float64(i)
-					}
-					_, _, err := p.w.Write(ctx, telem.MultiFrame(
-						[]cesium.ChannelKey{partDelIndex, partLoadOther},
-						[]telem.Series{
-							telem.NewSeries(stamps),
-							telem.NewSeries(values),
-						},
-					), nil)
-					return err
-				},
-				rest: func() error {
-					if err != nil {
-						return p.close(ctx)
-					}
-					return errors.Join(p.commit(ctx), p.close(ctx))
-				},
-				drop: func() error { return p.close(ctx) },
-			}
-		},
-	}
-}
-
-// partLoadBeside writes three samples from start, unless start is in stored data, and
-// moves two switches past them.
-func partLoadBeside(
-	ctx context.Context,
-	r *partLoadRun,
-	start int,
-	value float64,
-) error {
-	GinkgoHelper()
-	p := &partLoadWriter{r: r, start: start, n: 3, value: value}
-	err := p.open(ctx)
-	if err == nil {
-		err = p.finish(ctx, start)
-	}
-	r.switchHead(ctx)
-	r.switchHead(ctx)
-	r.barrier(ctx)
-	if errors.Is(err, state.ErrWriteConflict) {
-		return nil
-	}
-	return err
-}
-
 // partLoadKinds is the number of kinds of changes that partLoadRandom returns.
-const partLoadKinds = 8
+const partLoadKinds = 7
 
 // partLoadRandom returns a random change of kind. Each value names the change by its
 // number. Most changes that write first start where fill leaves room for them.
@@ -637,7 +563,7 @@ func partLoadRandom(rng *rand.Rand, kind, number int) partLoadPlan {
 		switch kind {
 		case 2, 4:
 			start = 120 + 50*rng.IntN(16) + rng.IntN(18)
-		case 3, 5:
+		case 3:
 			start = 150 + 100*rng.IntN(8) + rng.IntN(8)
 		}
 	}
@@ -654,8 +580,6 @@ func partLoadRandom(rng *rand.Rand, kind, number int) partLoadPlan {
 	case 4:
 		return partLoadTakeover(start, next, n, value)
 	case 5:
-		return partLoadTake(start, next, rng.IntN(90), n, value)
-	case 6:
 		return partLoadDelete(start, 1+rng.IntN(120), partLoadOther, partDelData)
 	default:
 		return partLoadDelete(
@@ -762,21 +686,20 @@ func (p partLoadPair) fault(ctx context.Context, plan partLoadPlan) string {
 	t := plan.ready(ctx, p.twin)
 	did := ""
 	switch {
-	case len(origins) > 0 && err != nil:
+	case len(origins) > 0 && errors.Is(err, errPartLoad):
 		did = "fault"
 	case len(origins) > 0:
 		did = "went on"
-		// The checks of a writer open, and isClock, also go on: they give the fault to
-		// the error handler, and isClock keeps the files of the key.
+		// The checks of a writer open also go on: they give the fault to the error
+		// handler. The open can then fail for a reason that the twin has too.
 		Expect(origins).To(
 			HaveEach(SatisfyAny(
 				SatisfyAll(
-					ContainSubstring("(*engine).partAfter"),
-					ContainSubstring("(*logWriter).commitRanges"),
+					ContainSubstring("(*Engine).PartAfter"),
+					ContainSubstring("(*groupWriter).commitRanges"),
 				),
-				ContainSubstring("(*DB).readLogChannels"),
-				ContainSubstring("(*engine).isClock"),
-			)), "%s goes on", plan.kind,
+				ContainSubstring("write.readChannels"),
+			)), "%s goes on, and gives %v", plan.kind, err,
 		)
 	}
 	if did != "fault" {
@@ -787,7 +710,6 @@ func (p partLoadPair) fault(ctx context.Context, plan partLoadPlan) string {
 		p.compare(ctx)
 		return did
 	}
-	Expect(err).To(MatchError(errPartLoad), "%s, %v", plan.kind, origins)
 	Expect(partLoadOutcome(s.drop())).To(BeElementOf("ok", "disk"), plan.kind)
 	Expect(partLoadOutcome(t.drop())).To(Equal("ok"), plan.kind)
 	p.compare(ctx)
@@ -907,7 +829,7 @@ var _ = Describe("Check: a step that loads the records of parts", func() {
 			AddReportEntry("landed", fmt.Sprint(landed))
 			for _, kind := range []string{
 				"open", "stored open", "commit", "stored commit",
-				"commit after a takeover", "take of the clock", "delete",
+				"commit after a takeover", "delete",
 			} {
 				Expect(landed[kind]+landed["fault, "+kind]).
 					To(BeNumerically(">", 2), "%s: %v", kind, landed)

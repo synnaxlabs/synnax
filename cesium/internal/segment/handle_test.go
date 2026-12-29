@@ -12,6 +12,8 @@ package segment_test
 import (
 	"fmt"
 	"os"
+	"sync"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -56,6 +58,15 @@ var _ = Describe("Handle", func() {
 			write := func(h *segment.Handle, name string) {
 				GinkgoHelper()
 				Expect(h.WriteAt([]byte(name), 0)).To(Equal(len(name)))
+			}
+
+			// refuse expects a write of h to return failed, the error of its first
+			// sync.
+			refuse := func(h *segment.Handle, failed error) {
+				GinkgoHelper()
+				n, err := h.WriteAt([]byte("x"), 0)
+				Expect(n).To(BeZero())
+				Expect(err).To(BeIdenticalTo(failed))
 			}
 
 			read := func(h *segment.Handle, n int) string {
@@ -112,6 +123,19 @@ var _ = Describe("Handle", func() {
 				Expect(first.Close()).To(Succeed())
 			})
 
+			It("Should open a file in the place of a closed handle", func() {
+				first := MustSucceed(newBudget(1).Create(fs, "1.seg"))
+				Expect(first.Close()).To(Succeed())
+				created := make(chan *segment.Handle, 1)
+				go func() {
+					defer GinkgoRecover()
+					created <- MustSucceed(b.Create(fs, "2.seg"))
+				}()
+				var second *segment.Handle
+				Eventually(created).WithTimeout(syncTimeout).Should(Receive(&second))
+				Expect(second.Close()).To(Succeed())
+			})
+
 			It("Should close a synced handle with no second sync", func() {
 				newBudget(1)
 				first := MustSucceed(b.Create(fs, "1.seg"))
@@ -157,13 +181,17 @@ var _ = Describe("Handle", func() {
 					h := MustSucceed(newBudget(1).Create(fs, "1.seg"))
 					write(h, "1.seg")
 					fs.FailSync("1.seg", errInjected)
-					Expect(syncOf(h)).To(MatchError(errInjected))
+					failed := syncOf(h)
+					Expect(failed).To(SatisfyAll(
+						MatchError(errInjected),
+						MatchError(ContainSubstring("segment file 1.seg failed, and "+
+							"it is never synced or written again")),
+					))
 					fs.FailSync("1.seg", nil)
-					Expect(syncOf(h)).To(MatchError(errInjected))
-					Expect(
-						h.WriteAt([]byte("x"), 0),
-					).Error().
-						To(MatchError(errInjected))
+					for range 3 {
+						Expect(syncOf(h)).To(BeIdenticalTo(failed))
+						refuse(h, failed)
+					}
 					Expect(fs.Ops()).To(Equal([]string{"open 1.seg"}))
 					Expect(h.Close()).To(Succeed())
 				},
@@ -233,7 +261,7 @@ var _ = Describe("Handle", func() {
 			})
 
 			It("Should keep the sync of a handle that the budget closed during a "+
-				"directory sync of the handle", func() {
+				"directory sync of the handle, and sync the handle again", func() {
 				h := MustSucceed(newBudget(1).Create(fs, "1.seg"))
 				release := fs.Hold()
 				synced := make(chan error, 1)
@@ -251,8 +279,11 @@ var _ = Describe("Handle", func() {
 				Expect(fs.Ops()).To(Equal([]string{
 					"open 1.seg", "sync 1.seg", "close 1.seg", "open 2.seg", "syncdir ",
 				}))
-				Expect(second.Close()).To(Succeed())
 				Expect(read(h, 5)).To(Equal("1.seg"))
+				write(h, "2.seg")
+				Expect(b.Sync([]*segment.Handle{h, second})).To(Succeed())
+				Expect(second.Close()).To(Succeed())
+				Expect(read(h, 5)).To(Equal("2.seg"))
 				Expect(h.Close()).To(Succeed())
 			})
 
@@ -275,20 +306,59 @@ var _ = Describe("Handle", func() {
 					fs.FailSync("1.seg", nil)
 					fs.Unhold()
 					close(release)
-					Eventually(
-						first,
-					).WithTimeout(syncTimeout).
-						Should(Receive(MatchError(errInjected)))
-					Eventually(
-						second,
-					).WithTimeout(syncTimeout).
-						Should(Receive(MatchError(errInjected)))
-					Expect(
-						h.WriteAt([]byte("x"), 0),
-					).Error().
-						To(MatchError(errInjected))
+					var failed error
+					Eventually(first).WithTimeout(syncTimeout).Should(Receive(&failed))
+					Expect(failed).To(MatchError(errInjected))
+					Eventually(second).WithTimeout(syncTimeout).
+						Should(Receive(BeIdenticalTo(failed)))
+					refuse(h, failed)
 					Expect(fs.Ops()).ToNot(ContainElement("sync 1.seg"))
 					Expect(h.Close()).To(Succeed())
+				},
+			)
+
+			// Only a race with the waiting syncs shows a mark that comes too late, so
+			// the spec tries often, and the reads keep the lock of the budget busy.
+			It("Should not sync a handle again when many syncs wait for a failed one",
+				func() {
+					busy := MustSucceed(newBudget(2).Create(fs, "busy.seg"))
+					write(busy, "busy.seg")
+					var stop atomic.Bool
+					var reads, syncs sync.WaitGroup
+					DeferCleanup(func() {
+						stop.Store(true)
+						reads.Wait()
+						Expect(busy.Close()).To(Succeed())
+					})
+					for range 4 {
+						reads.Go(func() {
+							defer GinkgoRecover()
+							for !stop.Load() {
+								Expect(read(busy, 8)).To(Equal("busy.seg"))
+							}
+						})
+					}
+					for i := range 64 {
+						name := fmt.Sprintf("%d.seg", i)
+						h := MustSucceed(b.Create(fs, name))
+						write(h, name)
+						fs.FailSync(name, errInjected)
+						release := fs.Hold()
+						errs := make([]error, 4)
+						for j := range errs {
+							syncs.Go(func() { errs[j] = syncOf(h) })
+						}
+						Eventually(fs.Held()).WithTimeout(syncTimeout).
+							Should(Receive(Equal(name)))
+						fs.FailSync(name, nil)
+						fs.Unhold()
+						close(release)
+						syncs.Wait()
+						Expect(errs[0]).To(MatchError(errInjected))
+						Expect(errs).To(HaveEach(BeIdenticalTo(errs[0])))
+						Expect(fs.Ops()).ToNot(ContainElement("sync " + name))
+						Expect(h.Close()).To(Succeed())
+					}
 				},
 			)
 

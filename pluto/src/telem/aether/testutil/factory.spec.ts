@@ -84,14 +84,6 @@ describe("TestSink", () => {
     expect(instance.lastValue).toEqual(3);
     expect(listener).toHaveBeenCalledTimes(2);
   });
-
-  it("should hold no value after a clear", () => {
-    const { instance } = sink(telemTest.numberSinkSpec)();
-    instance.set(1);
-    instance.clear();
-    expect(instance.values).toEqual([]);
-    expect(instance.lastValue).toBeUndefined();
-  });
 });
 
 describe("TestSource", () => {

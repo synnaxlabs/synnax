@@ -54,18 +54,35 @@ type NameRule func(name string) (string, error)
 type DeleteMembers func(ctx context.Context, tx gorp.Tx, groups []Key) error
 
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
+	// DB is the database that stores the groups.
+	//
+	// [REQUIRED]
 	DB *gorp.DB
 	// MoveMembers runs in each write that moves groups under a new top parent. Nil
 	// means no record belongs to the top parent of its group.
+	//
+	// [OPTIONAL]
 	MoveMembers MoveMembers
 	// NameRules holds the rule of the names of the groups of each scope that has one,
 	// and each namespaced scope needs one. Each create of a group of the scope runs it,
 	// and each change of its name.
+	//
+	// [REQUIRED] - For each namespaced scope.
 	NameRules map[resource.Type]NameRule
 	// DeleteMembers maps a scope to the hook that each delete of its groups runs first.
 	// A delete of a group whose scope has no hook removes only an empty group.
+	//
+	// [OPTIONAL]
 	DeleteMembers map[resource.Type]DeleteMembers
+	// Builtins holds the groups that the Core ships. Each one keeps its name in
+	// Service.NumberDuplicateNames.
+	//
+	// [OPTIONAL]
+	Builtins []Key
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -77,6 +94,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.MoveMembers = override.Nil(c.MoveMembers, other.MoveMembers)
 	c.NameRules = override.Nil(c.NameRules, other.NameRules)
 	c.DeleteMembers = override.Nil(c.DeleteMembers, other.DeleteMembers)
+	c.Builtins = override.Slice(c.Builtins, other.Builtins)
 	return c
 }
 
@@ -97,7 +115,7 @@ type Service struct {
 	signals io.Closer
 	table   *gorp.Table[Key, *Group]
 	indexes indexes
-	// siblings holds the index of the names of the groups of each namespaced scope.
+	// siblings holds the index of the names of the groups of each scope.
 	siblings map[resource.Type]siblingIndex
 	state    *actions.State[Key, Action]
 }
@@ -253,6 +271,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		table:      s.table,
+		named:      s.named,
 		onMove:     s.cfg.MoveMembers,
 		rules:      s.cfg.NameRules,
 		onDelete:   s.cfg.DeleteMembers,
@@ -291,12 +310,15 @@ func (s *Service) Close() error {
 }
 
 type Writer struct {
-	tx         gorp.Tx
-	table      *gorp.Table[Key, *Group]
-	onMove     MoveMembers
-	rules      map[resource.Type]NameRule
-	onDelete   map[resource.Type]DeleteMembers
-	dispatcher actions.Dispatcher[Key, Action]
+	tx    gorp.Tx
+	table *gorp.Table[Key, *Group]
+	// named returns the table of a scope, which numbers a taken name.
+	named         func(resource.Type) NamedTable[Key, *Group]
+	renameIfTaken bool
+	onMove        MoveMembers
+	rules         map[resource.Type]NameRule
+	onDelete      map[resource.Type]DeleteMembers
+	dispatcher    actions.Dispatcher[Key, Action]
 }
 
 // WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
@@ -306,13 +328,21 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a group whose name is taken. A scope with a
+// name rule still refuses the name.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.renameIfTaken = rename
+	return w
+}
+
 // Create creates g, assigning a new key when g.Key is zero. A group with a parent takes
 // the parent's scope, and a scope that differs from the parent's is a validation error.
 // A group of Tiered members that gives its scope can also sit directly under a project.
 // A project group with no parent is a validation error, as a project group sits only
 // under a project. The commit carries a create action that holds the stored group.
 // Create returns an error wrapping validate.ErrValidation when a group with g.Key
-// exists.
+// exists, or another one has its name in its parent.
 func (w Writer) Create(ctx context.Context, g *Group) error {
 	if g.Key == uuid.Nil() {
 		g.Key = uuid.New()
@@ -343,8 +373,11 @@ func (w Writer) insert(ctx context.Context, g *Group) error {
 	if err := checkProjectParent(*g); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(g).Exec(ctx, w.tx); err != nil {
-		return SiblingError(err)
+	named := w.named(g.Scope)
+	_, ruled := w.rules[g.Scope]
+	named.RenameIfTaken = w.renameIfTaken && !ruled
+	if err := named.Create(ctx, w.tx, g); err != nil {
+		return err
 	}
 	w.dispatcher.Attach(w.tx, g.Key, NewCreateAction(CreatePayload{Group: *g}))
 	return nil
@@ -512,8 +545,10 @@ func (w Writer) parentScope(
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
-		resource.TypeCommit, resource.TypeSiftEnvironment,
+		resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
+		resource.TypeRetentionRule,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeScale,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,

@@ -22,7 +22,7 @@ import { type bounds, text, unique } from "@synnaxlabs/x";
 import { CSS } from "@/css";
 import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
-import { useGetCurrent, useSingleDispatch } from "@/table/queries";
+import { useRead, useSingleDispatch } from "@/table/queries";
 import { Options } from "@/vis/options";
 import { value } from "@/vis/value/aether";
 
@@ -183,7 +183,7 @@ const cellsIn = ({ columns, rows }: table.Table, keys: string[]): table.CellConf
  * empty column keeps its size.
  */
 export const useFit = (): ((columns: string[]) => void) => {
-  const getCurrent = useGetCurrent();
+  const getCurrent = useRead();
   const dispatch = useSingleDispatch();
   const client = Synnax.use();
   const t = Theming.use();

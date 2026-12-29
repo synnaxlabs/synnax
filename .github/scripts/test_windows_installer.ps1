@@ -50,7 +50,7 @@ $listed = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall
 $listedBefore = "$(Split-Path $listed)\Synnax"
 $tool = "$program\Manager\synnax-manager.exe"
 $logins = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
-$link = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Synnax Core.lnk"
+$link = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Synnax Core Manager.lnk"
 $webview2 = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\" +
     "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
@@ -141,7 +141,7 @@ function Wait-State {
 
 # Returns the program that Windows starts at each login for the management tool.
 function Get-ToolLogin {
-    return (Get-ItemProperty $logins).PSObject.Properties["Synnax Core"].Value
+    return (Get-ItemProperty $logins).PSObject.Properties["Synnax Core Manager"].Value
 }
 
 # Waits until the management tool of a Core is in place. After an update, the new Core
@@ -389,12 +389,12 @@ Test-Check "A new Core encrypts connections, and serves only this computer" {
 
 Test-Check "A Core lets in other computers when an administrator says so" {
     $kept = Get-Hash $config
-    $on = Invoke-Core "service", "set", "other-computers", "on"
+    $on = Invoke-Core "service", "set", "networks", "all"
     Assert ($on.Code -eq 0) "the setting exited with $($on.Code)"
     $null = Wait-Core $oldVersion
     $rules = @(Get-NetFirewallRule -DisplayName "Synnax Core*")
     Assert ($rules.Count -eq 2) "the firewall has $($rules.Count) rules, not 2"
-    $off = Invoke-Core "service", "set", "other-computers", "off"
+    $off = Invoke-Core "service", "set", "networks", "none"
     Assert ($off.Code -eq 0) "the setting exited with $($off.Code)"
     $null = Wait-Core $oldVersion
     $rules = Get-NetFirewallRule -DisplayName "Synnax Core*" `
@@ -740,7 +740,7 @@ Test-Check "The uninstaller removes a Core that Windows cannot start" {
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     $null = Wait-Core $newVersion
     Wait-Tool $newVersion
-    $on = Invoke-Core "service", "set", "other-computers", "on"
+    $on = Invoke-Core "service", "set", "networks", "all"
     Assert ($on.Code -eq 0) "the setting exited with $($on.Code)"
     $null = Invoke-Core "service", "stop"
     Edit-Core { Set-Content $synnax "no program" }

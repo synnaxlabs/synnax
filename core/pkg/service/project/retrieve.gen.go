@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 )
@@ -35,8 +36,9 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, *Project, string]
-	search *gorp.SearchIndex[Key, *Project]
+	name    *gorp.SortedIndex[Key, *Project, string]
+	search  *gorp.SearchIndex[Key, *Project]
+	sibling *gorp.UniqueIndex[Key, *Project, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -54,6 +56,26 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Project records.
+func siblingOf(e *Project) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Project],
+) group.NamedTable[Key, *Project] {
+	return group.NamedTable[Key, *Project]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Project, name string) { e.Name = name },
 	}
 }
 
@@ -63,6 +85,7 @@ func (i indexes) all() []gorp.Index[Key, *Project] {
 	return []gorp.Index[Key, *Project]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 

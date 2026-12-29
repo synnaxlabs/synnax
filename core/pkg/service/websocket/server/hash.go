@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/content"
 )
 
@@ -43,4 +44,13 @@ func (s *Service) Hash(
 		return err
 	}
 	return s.cfg.Certificate.Hash(ctx, snap, h, certificatesOf(srv)...)
+}
+
+// certificatesOf returns the keys of the certificates that s connects with.
+func certificatesOf(s *Server) []certificate.Key {
+	t, ok := s.Transport.Variant.(tls.TLSTransport)
+	if !ok {
+		return nil
+	}
+	return tls.Certificates(t.TLS)
 }

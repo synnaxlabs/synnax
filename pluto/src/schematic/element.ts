@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { schematic } from "@synnaxlabs/client";
+import { type color as clientColor, schematic } from "@synnaxlabs/client";
 import type { theme } from "@synnaxlabs/lyra/theme";
 import type { color } from "@synnaxlabs/x";
 
@@ -56,8 +56,7 @@ const builtinKindOf = (ref: schematic.symbol.BuiltinRef): string => {
 const kindNameOf = (config: schematic.NodeConfig): string => {
   if (config.variant === "symbol")
     return config.spec.type === "builtin" ? builtinKindOf(config.spec) : CUSTOM_NAME;
-  if (config.variant === Node.GroupBox.VARIANT && config.wall != null)
-    return CONTAINER_NAME;
+  if (Node.GroupBox.isContainer(config)) return CONTAINER_NAME;
   return Node.resolveSpec(config.variant).name;
 };
 
@@ -132,6 +131,13 @@ export interface TabFields {
   own: readonly ConfigField[];
 }
 
+/**
+ * inheritedColor returns the color of a pipe drawn out of a symbol with config, or
+ * undefined when the symbol names no stroke.
+ */
+export const inheritedColor = (config?: ElementConfig): clientColor.Ref | undefined =>
+  config != null && "strokeColor" in config ? config.strokeColor : undefined;
+
 /** The schema is shared across symbols. Paste only fields the drawing uses. */
 export const takesStyle = (
   config: ElementConfig,
@@ -139,9 +145,8 @@ export const takesStyle = (
   fitted = false,
 ): boolean => {
   if (field === "scale" && config.variant === "symbol") return scalable(config, fitted);
-  if (field === "jacketCoverage")
-    return config.variant === "tank" && config.jacketCoverage != null;
-  if (config.variant === "tank" && config.jacketCoverage != null)
+  if (field === "jacketCoverage") return Node.Tank.isJacket(config);
+  if (Node.Tank.isJacket(config))
     return (
       field !== "shape" &&
       field !== "heads" &&

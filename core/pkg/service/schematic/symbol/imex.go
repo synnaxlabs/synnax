@@ -57,7 +57,8 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, err
 		}
 		sym.Group = opts.Group
-		if err := s.NewWriter(tx).Create(ctx, &sym); err != nil {
+		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
+		if err := w.Create(ctx, &sym); err != nil {
 			return resource.ID{}, err
 		}
 		return sym.ResourceID(), nil

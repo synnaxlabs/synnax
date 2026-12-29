@@ -18,13 +18,14 @@ import { LinePlot } from "@/feature/lineplot";
 const client = createTestClient();
 
 describe("LinePlot.TABS restore", () => {
-  it("should restore a deleted line plot into the given project", async () => {
+  it("should restore a deleted line plot into its own project", async () => {
     const { restore } = LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type];
     assert(restore != null);
-    const from = await client.projects.create({ name: uniqueName("from") });
-    const to = await client.projects.create({ name: uniqueName("to") });
+    const { key: project } = await client.projects.create({
+      name: uniqueName("project"),
+    });
     const created = await client.linePlots.create({
-      project: from.key,
+      project,
       name: uniqueName("line plot"),
     });
     await client.linePlots.retrieve(created.key);
@@ -34,12 +35,44 @@ describe("LinePlot.TABS restore", () => {
         query.Deleted.matches(client.linePlots.watch(created.key).getCached()),
       ).toBe(true),
     );
-    await restore({
-      client,
-      project: to.key,
-      resource: lineplot.resourceID(created.key),
-    });
+    await restore({ client, resource: lineplot.resourceID(created.key) });
     const restored = await createTestClient().linePlots.retrieve(created.key);
-    expect(restored.project).toEqual(to.key);
+    expect(restored.project).toEqual(project);
+  });
+
+  it("should refuse to restore a line plot whose project is gone", async () => {
+    const { restore } = LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const { key: project } = await client.projects.create({
+      name: uniqueName("project"),
+    });
+    const { key } = await client.linePlots.create({
+      project,
+      name: uniqueName("line plot"),
+    });
+    await client.linePlots.retrieve(key);
+    await client.projects.delete(project);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.linePlots.watch(key).getCached())).toBe(true),
+    );
+    await expect(
+      restore({ client, resource: lineplot.resourceID(key) }),
+    ).rejects.toThrow("does not exist");
+  });
+
+  it("should number a restored line plot whose name another one took", async () => {
+    const { restore } = LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const { key: project } = await client.projects.create({ name: uniqueName("to") });
+    const { key } = await client.linePlots.create({ project, name: "taken" });
+    await client.linePlots.retrieve(key);
+    await client.linePlots.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.linePlots.watch(key).getCached())).toBe(true),
+    );
+    await client.linePlots.create({ project, name: "taken" });
+    await restore({ client, resource: lineplot.resourceID(key) });
+    const restored = await createTestClient().linePlots.retrieve(key);
+    expect(restored.name).toEqual("taken (1)");
   });
 });

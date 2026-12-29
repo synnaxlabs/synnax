@@ -14,6 +14,8 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/content"
 )
 
@@ -47,4 +49,22 @@ func (s *Service) Hash(
 		return err
 	}
 	return s.cfg.Certificate.Hash(ctx, snap, h, certificatesOf(c)...)
+}
+
+// secretsOf returns the password of c, if it has one.
+func secretsOf(c *Camera) []secret.Key {
+	auth, ok := c.Auth.Variant.(UsernameAuth)
+	if !ok || auth.Password == nil {
+		return nil
+	}
+	return []secret.Key{*auth.Password}
+}
+
+// certificatesOf returns the certificates of the TLS settings of c, if it uses TLS.
+func certificatesOf(c *Camera) []certificate.Key {
+	t, ok := c.Transport.Variant.(tls.TLSTransport)
+	if !ok {
+		return nil
+	}
+	return tls.Certificates(t.TLS)
 }

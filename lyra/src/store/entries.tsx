@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { destructor, type record } from "@synnaxlabs/x";
+import { destructor, type primitive, type record } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -47,6 +47,11 @@ export interface Entries<K extends record.Key, V> {
   useEntry: (key: K) => V | undefined;
   /** useEntries returns the whole map, re-rendering when any entry changes. */
   useEntries: () => ReadonlyMap<K, V>;
+  /** useSelect returns the primitive that select takes from the whole map, re-rendering
+   * only when it changes. */
+  useSelect: <T extends primitive.Value>(
+    select: (entries: ReadonlyMap<K, V>) => T,
+  ) => T;
 }
 
 /**
@@ -104,5 +109,13 @@ export const createEntries = <V, K extends record.Key = string>(
     return useSyncExternalStore(subscribe, getEntries, getEntries);
   };
 
-  return { Context, useEntry, useEntries };
+  const useSelect = <T extends primitive.Value>(
+    select: (entries: ReadonlyMap<K, V>) => T,
+  ): T => {
+    const { getEntries, subscribe } = useCtx();
+    const getSelected = (): T => select(getEntries());
+    return useSyncExternalStore(subscribe, getSelected, getSelected);
+  };
+
+  return { Context, useEntry, useEntries, useSelect };
 };

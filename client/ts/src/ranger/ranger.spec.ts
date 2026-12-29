@@ -12,6 +12,7 @@ import {
   DataType,
   id,
   math,
+  MultiSeries,
   TimeRange,
   TimeSpan,
   TimeStamp,
@@ -152,7 +153,7 @@ describe("range", () => {
     });
     it("should create a range with labels", async () => {
       const lbl = await client.labels.create({
-        name: "Created",
+        name: `Created ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       const rng = await client.ranges.create({
@@ -164,8 +165,8 @@ describe("range", () => {
     });
     it("should refuse a range whose key exists and keep its labels", async () => {
       const [held, carried] = await client.labels.create([
-        { name: "Held", color: { type: "fixed", value: "#E774D0" } },
-        { name: "Carried", color: { type: "fixed", value: "#E774D0" } },
+        { name: `Held ${id.create()}`, color: { type: "fixed", value: "#E774D0" } },
+        { name: `Carried ${id.create()}`, color: { type: "fixed", value: "#E774D0" } },
       ]);
       const rng = await client.ranges.create({
         name: "Labeled",
@@ -180,7 +181,7 @@ describe("range", () => {
     });
     it("should keep a label change that arrives before the create reply", async () => {
       const lbl = await client.labels.create({
-        name: "Late",
+        name: `Late ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       const key = uuid.create();
@@ -392,6 +393,19 @@ describe("range", () => {
       const time = [start, start.add(TimeSpan.seconds(1))];
       await r.write(data, new Float32Array([1, 2]), { time });
       const series = await r.read(data.key);
+      expect(Array.from(series)).toEqual([1, 2]);
+    });
+    it("should read one channel object as a MultiSeries", async () => {
+      const data = await newStoredChannel(client, DataType.FLOAT32);
+      const start = TimeStamp.now();
+      const r = await client.ranges.create({
+        name: "read-one-object",
+        timeRange: start.spanRange(TimeSpan.seconds(10)),
+      });
+      const time = [start, start.add(TimeSpan.seconds(1))];
+      await r.write(data, new Float32Array([1, 2]), { time });
+      const series = await r.read(data);
+      expect(series).toBeInstanceOf(MultiSeries);
       expect(Array.from(series)).toEqual([1, 2]);
     });
     it("should write a list of the time and channel objects", async () => {
@@ -624,7 +638,7 @@ describe("range", () => {
         timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
       });
       const label = await client.labels.create({
-        name: "My New Label",
+        name: `My New Label ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       await rng.addLabel(label.key);
@@ -639,7 +653,7 @@ describe("range", () => {
         timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
       });
       const label = await client.labels.create({
-        name: "Later",
+        name: `Later ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       await rng.addLabel(label.key);
@@ -649,7 +663,7 @@ describe("range", () => {
     it("should keep labels in the order they were added", async () => {
       const [first, second, third] = await client.labels.create(
         ["First", "Second", "Third"].map((name) => ({
-          name,
+          name: `${name} ${id.create()}`,
           color: { type: "fixed" as const, value: "#E774D0" },
         })),
       );
@@ -668,7 +682,7 @@ describe("range", () => {
 
     it("should remove a label from the range", async () => {
       const label = await client.labels.create({
-        name: "Removed",
+        name: `Removed ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       const rng = await client.ranges.create({

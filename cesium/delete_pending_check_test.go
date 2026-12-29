@@ -79,10 +79,7 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 		values := func(ctx context.Context) []int64 {
 			GinkgoHelper()
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data, str))
-			vs := make([]int64, 0, fr.Get(data).Len())
-			for _, s := range fr.Get(data).Series {
-				vs = append(vs, s.Unmarshal[int64]()...)
-			}
+			vs := int64s(fr, data)
 			want := make([]string, len(vs))
 			for i, v := range vs {
 				want[i] = text(v)

@@ -10,7 +10,7 @@
 import { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
-import { deep, uuid } from "@synnaxlabs/x";
+import { deep, id, uuid } from "@synnaxlabs/x";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -98,7 +98,7 @@ describe("OffPageReferenceForm", () => {
   }: PageFormFixtureArgs = {}) => {
     const client = createTestClient();
     const SynnaxWrapper = await createAsyncSynnaxWrapper({ client });
-    const proj = await client.projects.create({ name: "off_page_form" });
+    const proj = await client.projects.create({ name: `off_page_form ${id.create()}` });
     const source = await client.schematics.create({
       project: proj.key,
       name: "source",

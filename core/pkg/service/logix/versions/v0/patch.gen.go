@@ -33,6 +33,18 @@ func (rc *ReadChannel) Patch(c patch.Cursor) error {
 		})
 	case "channel":
 		return patch.Value(&rc.Channel, c.Next())
+	case "scale":
+		return patch.OptionalValue(&rc.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || rc.Raw == nil {
+			return patch.OptionalValue(&rc.Raw, c)
+		}
+		next := *rc.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		rc.Raw = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -48,6 +60,18 @@ func (rc *ReadChannel) HashContent(h *content.Hash) {
 	h.String(rc.BaseChannel.Tag)
 	h.String(string(rc.BaseChannel.DataType))
 	h.Uint(uint64(rc.Channel))
+	if rc.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*rc.Scale)[:])
+	}
+	if rc.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		rc.Raw.HashContent(h)
+	}
 }
 
 // Patch applies the path action at c, which is not done, to the value.

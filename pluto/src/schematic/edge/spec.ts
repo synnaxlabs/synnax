@@ -12,9 +12,13 @@ import type { FC } from "react";
 import type { z } from "zod";
 
 import type { Node } from "@/schematic/node";
-import type { Diagram } from "@/vis/diagram";
 
-export interface EdgeProps extends Diagram.EdgeProps {
+export interface EdgeProps {
+  edgeKey: string;
+  /** sourceNode and targetNode are the keys of the nodes that the line joins. */
+  sourceNode: string;
+  targetNode: string;
+  selected: boolean;
   onChange: (p: Partial<schematic.EdgeConfig>) => void;
   /** name is the name of the line, which its label draws unless it has its own text. */
   name: string;

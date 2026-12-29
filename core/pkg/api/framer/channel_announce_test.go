@@ -56,6 +56,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 			Channel:     svc.Channel,
 			Calculation: svc.Calculation,
 			Holders:     svc.TaskHolders,
+			TaskPoints:  svc.TaskPoints,
 			Impact:      svc.Impact,
 			Tree:        svc.Tree,
 		}))

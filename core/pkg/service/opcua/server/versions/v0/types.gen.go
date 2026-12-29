@@ -270,6 +270,9 @@ func (FirstUseTrust) isTrustVariant() {}
 type PinnedTrust struct {
 	// Certificate is the only server certificate that the Driver trusts.
 	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
+	// Unconfirmed is true when the Driver pinned the certificate itself and no person
+	// has confirmed it yet.
+	Unconfirmed bool `json:"unconfirmed" msgpack:"unconfirmed"`
 }
 
 func (PinnedTrust) isTrustVariant() {}

@@ -181,9 +181,7 @@ var _ = Describe("Read config", func() {
 		ic := icd.ICD{Name: "Plant", Messages: []icd.Message{
 			httpMessage(xhttp.MethodGet, path, m), m, other,
 		}}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return icdSvc.NewWriter(tx).Create(ctx, &ic)
-		})).To(Succeed())
+		createICD(ctx, &ic)
 		idx := createChannel(ctx, telem.TimestampT)
 		return format{
 			ic:    ic,
@@ -299,7 +297,8 @@ var _ = Describe("Read config", func() {
 				readMessage(f.m, binding(f.m, 1, f.value)),
 			}
 		}, "endpoints.1.messages.0.bindings.0.channel",
-			"is also written by endpoints.0.messages.0.bindings.0.channel"),
+			"Two entries for field temp of message Status (endpoint GET /values) use "+
+				"channel "),
 	)
 
 	DescribeTable("Should reject an endpoint with a request or replies but no ICD",
@@ -518,9 +517,7 @@ var _ = Describe("Read config", func() {
 			request := httpMessage(xhttp.MethodGet, "/units/{unit}/readings", m)
 			request.HTTP.Parameters = []icd.HTTPParameter{unit}
 			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{request, m}}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icdSvc.NewWriter(tx).Create(ctx, &ic)
-			})).To(Succeed())
+			createICD(ctx, &ic)
 			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
 			endpoints := make([]any, 2)
 			for i, value := range []string{"3", "7"} {

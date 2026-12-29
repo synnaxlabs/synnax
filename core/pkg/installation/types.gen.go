@@ -615,6 +615,45 @@ type Setup struct {
 	Username string `json:"username" msgpack:"username"`
 }
 
+// ListenerSettings is how clients reach the Core.
+type ListenerSettings struct {
+	// Port is the port of the Core.
+	Port uint16 `json:"port" msgpack:"port"`
+	// Networks is what `synnax service set networks` takes: `none` for programs on this
+	// computer only, `all`, or one network such as `192.168.1.0/24`.
+	Networks string `json:"networks" msgpack:"networks"`
+	// Encrypted is whether clients on other computers must use TLS.
+	Encrypted bool `json:"encrypted" msgpack:"encrypted"`
+}
+
+// Settings are the settings in the config file of a Core that `synnax service set`
+// changes, except for the updates from the Console.
+type Settings struct {
+	// Listener is how clients reach the Core. It is absent when the config file has
+	// several listeners, or several networks for one, because a person then has to
+	// change them in the file.
+	Listener *ListenerSettings `json:"listener,omitzero" msgpack:"listener,omitempty"`
+	// DiskReserve is the free space at which the Core stops saving. It is absent when
+	// the Core picks it from the size of the disk.
+	DiskReserve *telem.Size `json:"disk_reserve,omitzero" msgpack:"disk_reserve,omitempty"`
+	// Driver is whether the Core starts its built-in Driver.
+	Driver bool `json:"driver" msgpack:"driver"`
+	// Verbose is whether the log holds the details that help to find a problem.
+	Verbose bool `json:"verbose" msgpack:"verbose"`
+}
+
+// Disk is how the disk that holds the data of a Core is used.
+type Disk struct {
+	// Telemetry is the size of the stored telemetry.
+	Telemetry telem.Size `json:"telemetry" msgpack:"telemetry"`
+	// Free is the free space.
+	Free telem.Size `json:"free" msgpack:"free"`
+	// Total is the size of the disk.
+	Total telem.Size `json:"total" msgpack:"total"`
+	// Reserve is the free space at which the Core stops saving.
+	Reserve telem.Size `json:"reserve" msgpack:"reserve"`
+}
+
 // State is what an installed Core tells the users of its own computer.
 type State struct {
 	// Version is the version of the Core.
@@ -654,6 +693,12 @@ type State struct {
 	// ConsoleUpdates is whether the Core lets an administrator update it from the
 	// Console. The setting in the config file decides, and this only shows it.
 	ConsoleUpdates bool `json:"console_updates" msgpack:"console_updates"`
+	// Settings are the settings that the Core read from its config file at its start.
+	// It is absent when the Core could not read them.
+	Settings *Settings `json:"settings,omitzero" msgpack:"settings,omitempty"`
+	// Disk is the disk that holds the data. It is absent before the first measure, and
+	// for a Core that keeps its data in memory.
+	Disk *Disk `json:"disk,omitzero" msgpack:"disk,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

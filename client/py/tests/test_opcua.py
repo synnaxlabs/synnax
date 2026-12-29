@@ -25,7 +25,7 @@ def opc_server(client: sy.Synnax, task_targets: TaskTargets) -> sy.opcua.server.
     return client.opcua.servers.create(
         sy.opcua.server.Server(
             rack=task_targets.rack,
-            name="PLC",
+            name=random_name(),
             connection=sy.opcua.server.Connection(endpoint="opc.tcp://localhost:4840"),
         )
     ).key
@@ -187,6 +187,7 @@ class TestOPCReadTask:
 
     def test_create_and_retrieve_task(
         self,
+        client: sy.Synnax,
         task_targets: TaskTargets,
         opc_server: sy.opcua.server.Key,
     ) -> None:
@@ -206,7 +207,10 @@ class TestOPCReadTask:
             ],
         )
         createdTask = task_targets.create(task, "test-task")
-        sy.opcua.ReadTask(createdTask)
+        retrieved = sy.opcua.ReadTask(client.tasks.retrieve(createdTask.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
     def test_nan_fill_enabled_round_trip(
         self,
@@ -247,7 +251,7 @@ class TestOPCReadTask:
         """Should bind only the read channels, not the time node."""
         ch = create_stored(client, sy.DataType.FLOAT32)
         task = sy.opcua.ReadTask(
-            name="test-task",
+            name=f"test-task {uuid4()}",
             device=opc_server,
             time=sy.opcua.TimeNode(node_id="i=2258", node_name="CurrentTime"),
             channels=[sy.opcua.ReadChannel(node_id="i=2256", channel=ch.key)],
@@ -270,7 +274,7 @@ class TestOPCReadTask:
             ]
         )
         task = sy.opcua.ReadTask(
-            name="test-task",
+            name=f"test-task {uuid4()}",
             device=opc_server,
             channels=[
                 sy.opcua.ReadChannel(
@@ -315,7 +319,7 @@ class TestOPCReadTask:
 
         def read_task(node: str) -> sy.opcua.ReadTask:
             return sy.opcua.ReadTask(
-                name="test-task",
+                name=f"test-task {uuid4()}",
                 device=opc_server,
                 channels=[sy.opcua.ReadChannel(node_id=node, channel=ch.key)],
             )
@@ -338,7 +342,7 @@ class TestOPCReadTask:
         """Should rebind a channel whose field changes on the same node."""
         ch = create_stored(client, sy.DataType.FLOAT32)
         task = sy.opcua.ReadTask(
-            name="test-task",
+            name=f"test-task {uuid4()}",
             device=opc_server,
             channels=[
                 sy.opcua.ReadChannel(
@@ -365,7 +369,7 @@ class TestOPCReadTask:
             ]
         )
         task = sy.opcua.ReadTask(
-            name="test-task",
+            name=f"test-task {uuid4()}",
             device=opc_server,
             channels=[
                 sy.opcua.ReadChannel(node_id="nsu=urn:test;s=A", channel=first.key),
@@ -433,6 +437,7 @@ class TestOPCWriteTask:
 
     def test_create_and_retrieve_write_task(
         self,
+        client: sy.Synnax,
         task_targets: TaskTargets,
         opc_server: sy.opcua.server.Key,
     ) -> None:
@@ -450,12 +455,15 @@ class TestOPCWriteTask:
             ],
         )
         createdTask = task_targets.create(task, "test-write-task")
-        sy.opcua.WriteTask(createdTask)
+        retrieved = sy.opcua.WriteTask(client.tasks.retrieve(createdTask.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
     def test_write_task_disabled_channels(self, client: sy.Synnax) -> None:
         """Test that disabled channels are handled correctly."""
         task = sy.opcua.WriteTask(
-            name="test-disabled-channels",
+            name=f"test-disabled-channels {uuid4()}",
             device=uuid4(),
             auto_start=False,
             channels=[
@@ -550,7 +558,7 @@ class TestOPCWriteTask:
             name=random_name(), data_type=sy.DataType.FLOAT32, virtual=True
         )
         task = sy.opcua.WriteTask(
-            name="test-task",
+            name=f"test-task {uuid4()}",
             device=opc_server,
             channels=[sy.opcua.WriteChannel(node_id="i=2258", cmd_channel=cmd.key)],
         )

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -40,7 +41,7 @@ const (
 
 // atRate returns the option of a background read rate, the default one for zero.
 func atRate(rate telem.Size) cesium.Option {
-	return cesium.WithGCConfig(cesium.GCConfig{Rate: rate})
+	return cesium.WithGCConfig(rewrite.GCConfig{Rate: rate})
 }
 
 // sealAfter writes one sample past the span bound of the segments of keys that end at
@@ -252,7 +253,7 @@ func BenchmarkWriteLatency(b *testing.B) {
 			{
 				// No dead share is above 1, so no segment is due for a rewrite.
 				"delete",
-				cesium.WithGCConfig(cesium.GCConfig{Threshold: 1}),
+				cesium.WithGCConfig(rewrite.GCConfig{Threshold: 1}),
 				deleteWindow,
 			},
 			{"rewrite-16MiB", atRate(16 << 20), rewriteWindow},

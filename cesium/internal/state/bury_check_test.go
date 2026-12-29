@@ -12,14 +12,11 @@ package state_test
 import (
 	"context"
 	"math/rand/v2"
-	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -44,77 +41,10 @@ func emptySealed(chs ...*state.Channel) []uint64 {
 var _ = Describe("Check: a sealed segment with no pointer", func() {
 	It("Should leave none in the state after each event and after the replay of a "+
 		"crash at each point", func() {
-		const size = 8 * log.DeleteReserve
-		keys := []state.WriterKey{{Key: 5, DataType: 4}}
 		for runKey := range uint64(8) {
 			rnd := rand.New(rand.NewPCG(runKey, 1))
-			disk := MustSucceed(fault.New(fault.Config{}))
-			Expect(log.Prepare(disk, 1, size)).To(Succeed())
-			var (
-				mu     sync.Mutex
-				images []*fault.FS
-				l      *log.Log
-				goExe  = func(f func()) { go f() }
-				// failed holds the errors of the callbacks and of the runs.
-				failed error
-			)
-			fail := func(err error) {
-				mu.Lock()
-				defer mu.Unlock()
-				failed = errors.Join(failed, err)
-			}
-			take := func() {
-				GinkgoHelper()
-				mu.Lock()
-				defer mu.Unlock()
-				images = append(images, MustSucceed(disk.Crash(fault.CrashConfig{
-					RunKey:            runKey + uint64(len(images)),
-					EntrySurvivalRate: 0.5,
-					DataSurvivalRate:  0.5,
-				})))
-			}
-			// The state stops after the log, so the entries that the log writes as it
-			// stops reach the state.
-			logDone := make(chan struct{})
-			cfg := config(&appended{})
-			cfg.After = logDone
-			cfg.Append = func(e *log.Entry) { l.Append(e) }
-			cfg.Executor, cfg.OnHead = goExe, func(uint64, *state.Snapshot) {}
-			st := MustSucceed(state.Open(cfg, head(1, 1)))
-			l = MustSucceed(log.Start(log.Config{
-				FS:       imageFS{FS: disk, take: take},
-				Executor: goExe,
-				OnDurable: func(seq uint64, records []log.Record) {
-					fail(st.Durable(seq, records))
-				},
-				OnRefused: func(records []log.Record, err error) {
-					fail(st.Refused(records, err))
-				},
-				// No next file, so every entry stays in log 1.
-				Prepare: func(next uint64) {
-					go l.Prepared(next, errors.New("no next log"))
-				},
-				OnSwitched: func(uint64) {},
-				DB:         7,
-				Generation: 1,
-				Sequence:   1,
-			}))
-			ctx, cancel := context.WithCancel(context.Background())
-			var wg sync.WaitGroup
-			wg.Go(func() { fail(st.Run(ctx)) })
-			wg.Go(func() {
-				fail(l.Run(ctx))
-				close(logDone)
-			})
-			DeferCleanup(func() {
-				cancel()
-				wg.Wait()
-			})
-			add := func(r log.Record) log.Ack {
-				var e log.Entry
-				e.Add(r)
-				return l.Append(&e)
-			}
+			fs, images := crashImages(runKey)
+			st, l, stop := runLogged(fs, noNextLog)
 			// pending holds the appends that no step waited on yet.
 			var pending []log.Ack
 			settle := func() {
@@ -161,16 +91,19 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 			generation := uint64(1)
 			for i := range 6 {
 				start := telem.TimeStamp(1000 * (i + 1))
-				w := MustSucceed(st.OpenWriter(context.Background(), state.WriterConfig{
-					Keys: keys, Clock: 5, Start: start, Bounded: true,
-				}))
+				w := MustSucceed(
+					st.OpenWriter(
+						context.Background(),
+						clockWriter(int64(start), true, 5),
+					),
+				)
 				// A writer takes over the open segment that a closed writer left.
 				if _, held := MustSucceed2(w.Held(5)); held {
 					seal := MustSucceed(w.Seal(5))
-					pending = append(pending, add(&seal))
+					pending = append(pending, appendTo(l, &seal))
 				}
 				id := MustSucceed(w.NewSegment(5))
-				MustSucceed(add(create(id, 5, 5)).Wait())
+				MustSucceed(appendTo(l, create(id, 5, 5)).Wait())
 				n := MustSucceed(w.NewAlignment())
 				for c := range rnd.IntN(3) {
 					first := int64(start) + int64(c)
@@ -183,14 +116,14 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 						slot(id, uint32(8*(c+1))),
 					)
 					Expect(w.Commit(nil, cm)).Error().To(Succeed())
-					pending = append(pending, add(cm))
+					pending = append(pending, appendTo(l, cm))
 				}
 				expectNone("the commits")
 				mode := rnd.IntN(3)
 				switch mode {
 				case 0:
 					seal := MustSucceed(w.Seal(5))
-					pending = append(pending, add(&seal))
+					pending = append(pending, appendTo(l, &seal))
 					settle()
 					Expect(w.Close()).To(Succeed())
 					expectNone("a Seal")
@@ -212,31 +145,25 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 			}
 			settle()
 			expectNone("the last event")
-			cancel()
-			wg.Wait()
-			mu.Lock()
-			Expect(failed).ToNot(HaveOccurred())
-			Expect(len(images)).To(BeNumerically(">", 6))
-			for i, image := range append(images, disk) {
+			stop()
+			taken := images()
+			Expect(len(taken)).To(BeNumerically(">", 6))
+			for i, image := range append(taken, fs) {
 				s := MustSucceed(state.Open(config(&appended{}), head(1, 1)))
 				next := MustSucceed(replayInto(s, image, 1))
 				Expect(s.Replay(next, []log.Record{&log.Restart{}})).To(Succeed())
-				ran := make(chan error, 1)
-				runCtx, stop := context.WithCancel(context.Background())
-				go func() { ran <- s.Run(runCtx) }()
+				stop := run(s)
 				snapshot := MustSucceed(s.Snapshot())
 				stop()
-				Eventually(ran).Should(Receive(Not(HaveOccurred())))
 				Expect(emptySealed(snapshot.Channels...)).To(
 					BeEmpty(),
 					"run key %d, crash image %d of %d",
 					runKey,
 					i,
-					len(images),
+					len(taken),
 				)
 				MustSucceed(state.Open(config(&appended{}), snapshot))
 			}
-			mu.Unlock()
 		}
 	})
 })

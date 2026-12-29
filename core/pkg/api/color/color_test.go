@@ -207,15 +207,19 @@ var _ = Describe("Retrieve by name", func() {
 	var (
 		u     user.User
 		amber color.Named
+		mine  *color.Where
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
 			Type: resource.TypeColor,
 		})
-		createColor(ctx, "Valve")
+		valve := createColor(ctx, "Valve")
 		amber = createColor(ctx, "amber")
-		createColor(ctx, "Breaker")
+		breaker := createColor(ctx, "Breaker")
+		mine = &color.Where{Key: &filter.Set[color.Key]{
+			In: []color.Key{valve.Key, amber.Key, breaker.Key},
+		}}
 	})
 	names := func(ctx SpecContext, req apicolor.RetrieveRequest) []string {
 		GinkgoHelper()
@@ -223,8 +227,6 @@ var _ = Describe("Retrieve by name", func() {
 		return lo.Map(res.Colors, func(n color.Named, _ int) string { return n.Name })
 	}
 	byName := &apicolor.Order{Field: apicolor.OrderFieldName}
-	// loose drops the built-in named colors, which sit in a palette.
-	loose := &color.Where{Grouped: new(false)}
 
 	It("Should keep the named colors whose name the filter matches", func(
 		ctx SpecContext,
@@ -235,7 +237,7 @@ var _ = Describe("Retrieve by name", func() {
 	})
 
 	It("Should sort the named colors by name, ignoring case", func(ctx SpecContext) {
-		Expect(names(ctx, apicolor.RetrieveRequest{Where: loose, Order: byName})).
+		Expect(names(ctx, apicolor.RetrieveRequest{Where: mine, Order: byName})).
 			To(Equal([]string{"amber", "Breaker", "Valve"}))
 	})
 
@@ -243,13 +245,14 @@ var _ = Describe("Retrieve by name", func() {
 		ctx SpecContext,
 	) {
 		Expect(names(ctx, apicolor.RetrieveRequest{
-			Where: loose,
+			Where: mine,
 			Order: &apicolor.Order{Field: apicolor.OrderFieldName, Descending: true},
 		})).To(Equal([]string{"Valve", "Breaker", "amber"}))
 	})
 
 	It("Should return a page that starts past the cursor", func(ctx SpecContext) {
 		Expect(names(ctx, apicolor.RetrieveRequest{
+			Where: mine,
 			Order: byName,
 			After: &apicolor.Cursor{Key: amber.Key, Name: new("amber")},
 			Limit: new(uint32(1)),
@@ -327,13 +330,13 @@ var _ = Describe("Dispatch", func() {
 		BeforeEach(func(ctx SpecContext) {
 			u = CreateUser(ctx, db, svc)
 			n = createColor(ctx, "Helium")
-			proj = project.Project{Name: "stand_3"}
+			proj = project.Project{Name: uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
 					return err
 				}
 				palette = group.Group{
-					Name:   "Coolants",
+					Name:   uuid.New().String(),
 					Scope:  resource.TypeColor,
 					Parent: new(proj.ResourceID()),
 				}

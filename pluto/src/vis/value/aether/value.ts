@@ -369,8 +369,9 @@ export class Value
     const wholeWidth = this.textWidth(whole);
     const most = recentWhole.push(wholeWidth, now);
     const tail = recentExponent.push(this.textWidth(exponent), now);
-    this.scheduleRelease(most.expiresIn);
-    this.scheduleRelease(tail.expiresIn);
+    const { expiresIn: a } = most;
+    const { expiresIn: b } = tail;
+    this.scheduleRelease(a == null || (b != null && b.lessThan(a)) ? b : a);
     return {
       lead: most.width - wholeWidth,
       width: most.width + this.textWidth(decimals) + tail.width,

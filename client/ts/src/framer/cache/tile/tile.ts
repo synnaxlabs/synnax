@@ -9,6 +9,7 @@
 
 import {
   type Aggregation,
+  map,
   MultiSeries,
   type Series,
   type TimeRange,
@@ -138,13 +139,9 @@ export class Reader {
         // Samples written into the tile since it was cached can change its group size.
         if (!this.pending.has(tile)) return cached.result;
       }
-    let reads = this.pending.get(tile);
-    const pending = reads?.get(spec.key);
+    const reads = map.getOrInsert(this.pending, tile, () => new Map());
+    const pending = reads.get(spec.key);
     if (pending != null) return await pending;
-    if (reads == null) {
-      reads = new Map();
-      this.pending.set(tile, reads);
-    }
     const fetched = this.readFresh(spec);
     reads.set(spec.key, fetched);
     try {

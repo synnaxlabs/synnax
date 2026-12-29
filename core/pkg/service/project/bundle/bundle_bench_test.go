@@ -418,6 +418,7 @@ func BenchmarkImport(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		decoded := w.decodeBundle(ctx, files)
+		decoded.RenameIfTaken = true
 		tx := w.db.OpenTx()
 		MustSucceed(w.layer.Bundle.Import(ctx, tx, decoded))
 		gomega.Expect(tx.Close()).To(gomega.Succeed())

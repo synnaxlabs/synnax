@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel as clientChannel } from "@synnaxlabs/client";
+import type { channel } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { deep } from "@synnaxlabs/x";
@@ -27,7 +27,7 @@ const path = deep.path<{ config: { channels: Task.Channel[] } }>();
 
 const client = createTestClient();
 
-const createChannel = async (dataType: string): Promise<clientChannel.Channel> =>
+const createChannel = async (dataType: string): Promise<channel.Channel> =>
   await client.channels.create({ name: uniqueName("tare"), dataType, virtual: true });
 
 const [FLOAT, INTEGER] = await Promise.all([
@@ -42,7 +42,7 @@ interface RenderTareableOptions {
 // Renders the item for an existing channel in a running task. The channel's name shows
 // once the item has retrieved it.
 const renderTareable = async (
-  ch: clientChannel.Channel,
+  ch: channel.Channel,
   { tareable = true }: RenderTareableOptions = {},
 ) => {
   const result = await renderInTaskFormWithClient(

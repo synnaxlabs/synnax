@@ -23,7 +23,11 @@ rack::Rack new_rack() {
 }
 
 Controller new_controller(const rack::Key rack) {
-    return Controller{.rack = rack, .name = "PLC", .address = {.host = "plc.local"}};
+    return Controller{
+        .rack = rack,
+        .name = make_unique_name("PLC"),
+        .address = {.host = "plc.local"}
+    };
 }
 }
 
@@ -49,7 +53,7 @@ TEST(Client, CreatesController) {
     );
     ASSERT_EQ(controllers.size(), 1);
     ASSERT_EQ(controllers[0].key, c.key);
-    ASSERT_EQ(controllers[0].name, "PLC");
+    ASSERT_EQ(controllers[0].name, c.name);
     ASSERT_EQ(controllers[0].address.host, "plc.local");
     ASSERT_EQ(controllers[0].path, "1,0");
 }

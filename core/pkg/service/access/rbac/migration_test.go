@@ -232,8 +232,14 @@ var _ = Describe("Built-in role keys", func() {
 		).To(Succeed())
 		owner := user.User{Key: uuid.New(), Name: "owner", Role: stored["Owner"].Key}
 		other := user.User{Key: uuid.New(), Name: "other", Role: custom.Key}
-		Expect(gorp.WrapWriter[user.Key, *user.User](db).Set(ctx, &owner, &other)).
-			To(Succeed())
+		engineer := user.User{
+			Key: uuid.New(), Name: "engineer", Role: stored["Engineer"].Key,
+		}
+		operator := user.User{
+			Key: uuid.New(), Name: "operator", Role: stored["Operator"].Key,
+		}
+		Expect(gorp.WrapWriter[user.Key, *user.User](db).
+			Set(ctx, &owner, &other, &engineer, &operator)).To(Succeed())
 		rck := rack.Rack{Key: rack.NewKey(1, 10), Name: "r", Role: stored["Host"].Key}
 		Expect(gorp.WrapWriter[rack.Key, *rack.Rack](db).Set(ctx, &rck)).To(Succeed())
 		markApplied(ctx, db, types.Name[role.Role](), roleversions.Migrations)
@@ -324,5 +330,16 @@ var _ = Describe("Built-in role keys", func() {
 			shipped.Policies,
 			func(p policy.Policy, _ int) any { return Equal(p) },
 		)...))
+
+		By("giving each role its access to the types that are new since v0.62")
+		create := access.Request{
+			Subject: engineer.ResourceID(),
+			Action:  access.ActionCreate,
+			Objects: []resource.ID{{Type: resource.TypeRetentionRule}},
+		}
+		Expect(svc.NewEnforcer(db).Enforce(ctx, create)).To(Succeed())
+		create.Subject = operator.ResourceID()
+		Expect(svc.NewEnforcer(db).Enforce(ctx, create)).
+			To(MatchError(access.ErrDenied))
 	})
 })

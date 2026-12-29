@@ -88,7 +88,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		d := device.Device{
 			Rack:       rackKey,
-			Name:       "T7-0001",
+			Name:       "T7 " + uuid.New().String(),
 			Serial:     nextSerial(),
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,

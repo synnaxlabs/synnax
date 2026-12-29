@@ -14,7 +14,7 @@ import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, color, id, notation, text, type xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
-import { type ReactElement, Suspense } from "react";
+import { type ReactElement, Suspense, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { cleanup } from "vitest-browser-react";
@@ -244,13 +244,18 @@ describe("Table layout", () => {
     const renderSelected = async (editable = true) => {
       const Layout = await setup();
       const onSelectionChange = vi.fn();
-      await renderThemed(
-        <Layout
-          editable={editable}
-          selected={["top-left"]}
-          onSelectionChange={onSelectionChange}
-        />,
-      );
+      const Stateful = (): ReactElement => {
+        const [selected, setSelected] = useState(["top-left"]);
+        onSelectionChange.mockImplementation(setSelected);
+        return (
+          <Layout
+            editable={editable}
+            selected={selected}
+            onSelectionChange={onSelectionChange}
+          />
+        );
+      };
+      await renderThemed(<Stateful />);
       await expect.poll(() => box.center(cellsBox())).toEqual(CENTER);
       return { onSelectionChange, blank: get(".pluto-table-surface__scroll") };
     };
@@ -297,6 +302,22 @@ describe("Table layout", () => {
         "bottom-left",
         "bottom-right",
       ]);
+    });
+
+    it("should keep the selection when a drag in text under edit ends there", async () => {
+      const { onSelectionChange, blank } = await renderSelected();
+      await userEvent.dblClick(page.getByText("top left"));
+      await expect.poll(() => document.activeElement?.textContent).toBe("top left");
+      // The browser drags selected text itself, and sends no click at the end.
+      window.getSelection()?.collapseToEnd();
+      onSelectionChange.mockClear();
+      const clicked = vi.fn();
+      window.addEventListener("click", clicked, { once: true });
+      await userEvent.dragAndDrop(page.getByText("top left"), blank, {
+        targetPosition: { x: 10, y: 10 },
+      });
+      await expect.poll(() => clicked).toHaveBeenCalled();
+      expect(onSelectionChange).not.toHaveBeenCalled();
     });
   });
 
