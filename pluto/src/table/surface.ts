@@ -20,10 +20,10 @@ import {
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
-import { table as aetherTable } from "@/table/aether";
+import { table } from "@/table/aether";
 import { Canvas } from "@/vis/canvas";
 
-type State = z.infer<typeof aetherTable.Table.stateZ>;
+type State = z.infer<typeof table.Table.stateZ>;
 
 export interface UseSurfaceProps extends Pick<
   State,
@@ -65,8 +65,8 @@ export const useSurface = ({
   inset,
 }: UseSurfaceProps): UseSurfaceReturn => {
   const { path, setState, subscribe, getSnapshot } = Aether.useLifecycle({
-    type: aetherTable.Table.TYPE,
-    schema: aetherTable.Table.stateZ,
+    type: table.Table.TYPE,
+    schema: table.Table.stateZ,
     initialState: { region: box.ZERO, visible, rows, columns },
   });
   useEffect(() => setState((s) => ({ ...s, visible })), [visible]);

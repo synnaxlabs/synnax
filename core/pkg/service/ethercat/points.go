@@ -14,6 +14,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
 
@@ -24,23 +25,23 @@ func entryAddress(index uint16, subIndex uint8) string {
 
 // readPoints returns the process data entry that c reads each channel from.
 func readPoints(c *ReadConfig) []config.Point {
-	return lo.FilterMap(c.Channels, func(ch ReadChannel, _ int) (config.Point, bool) {
+	return lo.FlatMap(c.Channels, func(ch ReadChannel, _ int) []config.Point {
 		if ch.Variant == nil {
-			return config.Point{}, false
+			return nil
 		}
 		base := ch.Base()
 		p := config.Point{
-			Channel:  base.Channel,
 			Device:   config.DeviceID(base.Device, slave.ResourceID),
 			Disabled: base.Disabled,
 		}
+		var raw *scale.RawReadings
 		switch v := ch.Variant.(type) {
 		case EntryReadChannel:
-			p.Address = entryAddress(v.Index, v.SubIndex)
+			p.Address, raw = entryAddress(v.Index, v.SubIndex), v.Raw
 		case UnresolvedReadChannel:
 			p.Address = v.PDO
 		}
-		return p, true
+		return config.InputPoints(base.Channel, raw, p)
 	})
 }
 

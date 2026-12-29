@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -52,10 +53,10 @@ var _ = DescribeTable("Check: the move keeps an NI device with one port out of r
 				bad = map[string]any{"command": chs[1].Key(), "state": 0}
 			}
 			ports := map[string]map[string]any{
-				"analogInput": {},
-				kind:          {},
+				"analog_input": {},
+				kind:           {},
 			}
-			ports["analogInput"]["0"] = chs[0].Key()
+			ports["analog_input"]["0"] = chs[0].Key()
 			ports[kind][key] = bad
 			props := map[string]any{"resource_name": "Dev1"}
 			for k, v := range ports {
@@ -74,9 +75,13 @@ var _ = DescribeTable("Check: the move keeps an NI device with one port out of r
 			})
 		})).To(Succeed())
 		svc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
-			DB:     node.DB,
-			Status: env.Status,
-			Legacy: devices,
+			DB:      node.DB,
+			Status:  env.Status,
+			Legacy:  devices,
+			Channel: channels,
+			Scale: MustOpen(
+				scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB}),
+			),
 		}))
 		var moved []device.Device
 		Expect(
@@ -87,9 +92,9 @@ var _ = DescribeTable("Check: the move keeps an NI device with one port out of r
 			map[uint16]channel.Key{0: chs[0].Key()},
 		))
 	},
-	Entry("an analog input", "analogInput", "70000", false),
-	Entry("an analog output", "analogOutput", "70000", true),
-	Entry("a counter input", "counterInput", "70000", false),
-	Entry("a digital input", "digitalInput", "70000l0", false),
-	Entry("a digital output", "digitalOutput", "70000l0", true),
+	Entry("an analog input", "analog_input", "70000", false),
+	Entry("an analog output", "analog_output", "70000", true),
+	Entry("a counter input", "counter_input", "70000", false),
+	Entry("a digital input", "digital_input", "70000l0", false),
+	Entry("a digital output", "digital_output", "70000l0", true),
 )

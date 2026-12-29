@@ -25,18 +25,20 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/validate"
@@ -177,12 +179,11 @@ var _ = Describe("Read task", func() {
 			Topics: oneTopic(newTopic(), stampedRecords(ctx, data)),
 		})
 		start(ctx, dt, t)
-		Eventually(func() ([]distcontrol.State, error) {
-			return controlSvc.Retrieve(ctx, data.Key())
-		}).Should(ConsistOf(HaveField("Subject", And(
-			HaveField("Name", t.Name),
-			HaveField("Source", framer.SubjectReference(t.ResourceID())),
-		))))
+		Eventually(framerSvc.ControlStates).Should(ContainElement(SatisfyAll(
+			HaveField("Resource", data.Key()),
+			HaveField("Subject.Name", t.Name),
+			HaveField("Subject.Source", framer.SubjectReference(t.ResourceID())),
+		)))
 	})
 
 	It("Should write the fields of a text record", func(ctx SpecContext) {
@@ -237,6 +238,72 @@ var _ = Describe("Read task", func() {
 		produceValue(ctx, topic, []byte{0x10, 0x01})
 		Expect(expectStored(ctx, data.Key(), 1).ValueAt[uint16](0)).
 			To(Equal(uint16(272)))
+	})
+
+	// scaledRecords returns stampedRecords that scale /v with a slope of 125.
+	scaledRecords := func(
+		ctx context.Context,
+		data channel.Channel,
+	) []kafka.ReadRecord {
+		GinkgoHelper()
+		records := stampedRecords(ctx, data)
+		records[0].Messages[0].Bindings[0].Scale = new(
+			MustSucceed(scaletestutil.Create(ctx, db, icdSvc.Scales(), "")),
+		)
+		return records
+	}
+
+	It("Should save the raw readings of a field with a scale", func(ctx SpecContext) {
+		data, raw := createChannel(
+			ctx,
+			telem.Float64T,
+		), createChannel(
+			ctx,
+			telem.Float64T,
+		)
+		records := scaledRecords(ctx, data)
+		records[0].Messages[0].Bindings[0].Raw = &scale.RawReadings{Channel: raw.Key()}
+		dev := createCluster(ctx, clusterProperties())
+		topic := newTopic()
+		dt, t := configure(ctx, kafka.ReadConfig{
+			Device: new(dev.Key), Topics: oneTopic(topic, records),
+		})
+		start(ctx, dt, t)
+		produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 0.5})
+		produceJSON(ctx, producer, topic, "", map[string]any{"ts": 11e9, "v": 2})
+		Expect(expectStored(ctx, data.Key(), 2)).
+			To(MatchSeriesData(telem.NewSeriesV(62.5, 250.0)))
+		Expect(expectStored(ctx, raw.Key(), 2)).
+			To(MatchSeriesData(telem.NewSeriesV(0.5, 2.0)))
+	})
+
+	It("Should scale a field, and warn of what its channel does not hold", func(
+		ctx SpecContext,
+	) {
+		data := createChannel(ctx, telem.Int8T)
+		dev := createCluster(ctx, clusterProperties())
+		topic := newTopic()
+		dt, t := configure(ctx, kafka.ReadConfig{
+			Device: new(dev.Key), Topics: oneTopic(topic, scaledRecords(ctx, data)),
+		})
+		expectWarning := func(message string) {
+			GinkgoHelper()
+			Eventually(func() task.Status { return taskStatus(ctx, t) }).
+				WithTimeout(15 * time.Second).Should(And(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", Equal(message)),
+				HaveField("Description", ContainSubstring(
+					"channel %s (int8)", data.Name,
+				)),
+			))
+		}
+		start(ctx, dt, t)
+		expectWarning("Scaled values lose their fraction")
+		produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 0.5})
+		produceJSON(ctx, producer, topic, "", map[string]any{"ts": 11e9, "v": 2})
+		Expect(expectStored(ctx, data.Key(), 2)).
+			To(MatchSeriesData(telem.NewSeriesV[int8](62, 127)))
+		expectWarning("Scaled values do not fit")
 	})
 
 	// unstampedRecords returns the records of a topic that read /v into data and no
@@ -609,6 +676,25 @@ var _ = Describe("Read task", func() {
 			Expect(taskStatus(ctx, r.task).Message).To(Equal("Started task"))
 			Expect(taskStatus(ctx, r.task).Details.Running).To(BeTrue())
 		})
+
+		It("Should scale the records that it streams and the ones it stores later",
+			func(ctx SpecContext) {
+				r := openWith(ctx, 1, scaledRecords)
+				start(ctx, r.Task, r.task)
+				sendScaled := func(second int) {
+					GinkgoHelper()
+					produce(ctx, record(r.topic, 0, "", second))
+					expectStreamed(r.streamed, r.data.Key(), 125*second)
+				}
+				sendScaled(10)
+				setFull(true)
+				sendScaled(11)
+				sendScaled(12)
+				setFull(false)
+				sendScaled(13)
+				expectValues(ctx, r, 1250, 1375, 1500, 1625)
+			},
+		)
 
 		It("Should store the records after a restart on the full disk", func(
 			ctx SpecContext,
@@ -2771,9 +2857,10 @@ var _ = Describe("Read task", func() {
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(fmt.Sprintf(
 						"topics.0.records.1.messages.0.bindings.0.channel: "+
-							"channel %d is also written by "+
-							"topics.0.records.0.messages.0.bindings.0.channel",
-						data.Key(),
+							`field v of message Reading (topic "t": record key "a") `+
+							`and field v of message Reading (topic "t": record key `+
+							`"b") both use channel %s. Give each its own channel`,
+						data.Name,
 					))),
 				))
 		})

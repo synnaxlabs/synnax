@@ -29,16 +29,20 @@ class Size(int):
 
     @override
     def __str__(self) -> str:
+        tot_tb = self.trunc(Size.TB)
         tot_gb = self.trunc(Size.GB)
         tot_mb = self.trunc(Size.MB)
         tot_kb = self.trunc(Size.KB)
         tot_b = self.trunc(Size.BYTE)
-        gb = tot_gb
+        tb = tot_tb
+        gb = tot_gb - tot_tb
         mb = tot_mb - tot_gb
         kb = tot_kb - tot_mb
         b = tot_b - tot_kb
 
         v = ""
+        if tb != 0:
+            v += f"{tb.tb_int}{Size.TB_UNITS} "
         if gb != 0:
             v += f"{gb.gb_int}{Size.GB_UNITS} "
         if mb != 0:
@@ -48,6 +52,18 @@ class Size(int):
         if b != 0 or len(v) == 0:
             v += f"{b.bytes}{Size.BYTE_UNITS} "
         return v.strip()
+
+    @property
+    def tb(self) -> float:
+        """:returns: The decimal number of terabytes in the Size, including
+        fractional terabytes"""
+        return float(self / Size.TB)
+
+    @property
+    def tb_int(self) -> int:
+        """:returns: The integer number of terabytes in the Size, NOT including
+        fractional terabytes"""
+        return int(self / Size.TB)
 
     @property
     def gb(self) -> float:
@@ -114,16 +130,20 @@ class Size(int):
     MB_UNITS: str
     GB: Size
     GB_UNITS: str
+    TB: Size
+    TB_UNITS: str
 
 
 Size.BYTE = Size(1)
-Size.BYTE_UNITS = "b"
-Size.KB = Size(1024) * Size.BYTE
-Size.KB_UNITS = "kb"
-Size.MB = Size(1024) * Size.KB
-Size.MB_UNITS = "mb"
-Size.GB = Size(1024) * Size.MB
-Size.GB_UNITS = "gb"
+Size.BYTE_UNITS = "B"
+Size.KB = Size(1000) * Size.BYTE
+Size.KB_UNITS = "KB"
+Size.MB = Size(1000) * Size.KB
+Size.MB_UNITS = "MB"
+Size.GB = Size(1000) * Size.MB
+Size.GB_UNITS = "GB"
+Size.TB = Size(1000) * Size.GB
+Size.TB_UNITS = "TB"
 
 
 CrudeSize: TypeAlias = int | float | Size

@@ -10,54 +10,17 @@
 import { NotFoundError, query } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Panel as PPanel, Task as Base } from "@synnaxlabs/pluto";
+import { Access, Panel as PPanel, Task } from "@synnaxlabs/pluto";
 import { errors, unique } from "@synnaxlabs/x";
 import { cloneElement } from "react";
 
-import { CAN } from "@/feature/can";
-import { EtherCAT } from "@/feature/ethercat";
-import { HTTP } from "@/feature/http";
-import { Kafka } from "@/feature/kafka";
-import { LabJack } from "@/feature/labjack";
-import { Logix } from "@/feature/logix";
-import { Modbus } from "@/feature/modbus";
-import { MQTT } from "@/feature/mqtt";
-import { NI } from "@/feature/ni";
-import { OPCUA } from "@/feature/opcua";
-import { PagerDuty } from "@/feature/pagerduty";
-import { RTSP } from "@/feature/rtsp";
-import { Serial } from "@/feature/serial";
-import { Sift } from "@/feature/sift";
+import { FORMS } from "@/feature/task/forms";
 import { getIcon, ownedChannelsOf, slavesOf } from "@/feature/task/types";
-import { TCP } from "@/feature/tcp";
-import { UDP } from "@/feature/udp";
-import { WebSocket } from "@/feature/websocket";
 import { Panel } from "@/platform/panel";
-import type { Task } from "@/platform/task";
-
-const FORMS: Task.Forms = {
-  ...EtherCAT.Task.FORMS,
-  ...HTTP.Task.FORMS,
-  ...Kafka.Task.FORMS,
-  ...LabJack.Task.FORMS,
-  ...Logix.Task.FORMS,
-  ...Modbus.Task.FORMS,
-  ...MQTT.Task.FORMS,
-  ...NI.Task.FORMS,
-  ...OPCUA.Task.FORMS,
-  ...PagerDuty.Task.FORMS,
-  ...RTSP.Task.FORMS,
-  ...Sift.Task.FORMS,
-  ...Serial.Task.FORMS,
-  ...TCP.Task.FORMS,
-  ...UDP.Task.FORMS,
-  ...WebSocket.Task.FORMS,
-  ...CAN.Task.FORMS,
-};
 
 const Content: Panel.Content = () => {
   const { key } = PPanel.useTabResource();
-  const { type } = Base.use({ key });
+  const { type } = Task.use({ key });
   const Form = FORMS[type];
   if (Form == null)
     return (
@@ -74,10 +37,10 @@ const Name: Panel.TabName = ({ allowRename = true, ...rest }) => {
   const tabKey = PPanel.useTabKey();
   const resource = PPanel.useTabResource();
   const { key } = resource;
-  Base.useEnsure({ key });
-  const name = Base.useName({ key });
-  const { data } = Base.useResult({ key });
-  const { update: rename } = Base.useRename();
+  Task.useEnsure({ key });
+  const name = Task.useName({ key });
+  const { data } = Task.useResult({ key });
+  const { update: rename } = Task.useRename();
   const canRename = Access.useUpdateGranted(resource);
   return (
     <>
@@ -96,7 +59,7 @@ const Name: Panel.TabName = ({ allowRename = true, ...rest }) => {
 
 const Icon: Panel.TabIcon = (props) => {
   const { key } = PPanel.useTabResource();
-  const { data } = Base.useResult({ key });
+  const { data } = Task.useResult({ key });
   return cloneElement(getIcon(data?.type ?? ""), props);
 };
 
@@ -136,5 +99,5 @@ export const TAB: Panel.Tab = {
   retrieveProject: async ({ client, key }) =>
     (await client.tasks.retrieve({ key })).project,
   // Only these hooks, so the bundler can drop the rest of the namespace.
-  Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
+  Guard: Panel.createGuard({ useTombstone: Task.useTombstone }),
 };

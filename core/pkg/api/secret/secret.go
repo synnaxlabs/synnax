@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -365,10 +366,11 @@ type GrantCreateResponse struct {
 
 // CreateGrant creates a grant that lets the subject run the command once with the
 // secrets and certificates, within a minute. Only a user with create access on devices
-// and retrieve access on the task and on each secret and certificate may call it. It
+// and retrieve access on the task and on each secret and certificate may call it. A
+// command that framer.ActsOn covers needs update access on its record here too. It
 // returns query.ErrNotFound when the task of the command or a certificate does not
-// exist, and a validation error when the task is not on the subject rack or a
-// certificate is not a file of the subject rack.
+// exist, and a validation error when the task is not on the subject rack, a certificate
+// is not a file of the subject rack, or the command does not name its record.
 func (s *Service) CreateGrant(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -386,6 +388,19 @@ func (s *Service) CreateGrant(
 		Entry(&t).
 		Exec(ctx, tx); err != nil {
 		return GrantCreateResponse{}, err
+	}
+	record, acts, err := framer.ActsOn(t, req.Command)
+	if err != nil {
+		return GrantCreateResponse{}, err
+	}
+	if acts {
+		if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionUpdate,
+			Objects: []resource.ID{record},
+		}); err != nil {
+			return GrantCreateResponse{}, err
+		}
 	}
 	v := validate.New()
 	if v.Ternaryf(

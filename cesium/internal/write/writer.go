@@ -15,9 +15,11 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/files"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"golang.org/x/sync/errgroup"
 )
 
 // Writer writes frames to one clock and the channels it times, or to several such
@@ -125,6 +127,10 @@ func (w *Writer) failUnlessLate(err error) error {
 	return w.fail(err)
 }
 
+// syncWidth is the most groups of a writer that one Sync syncs at once. Most groups
+// sync the files of a clock and of a data channel.
+const syncWidth = files.SyncWidth / 2
+
 // Sync makes the commits of the writer durable. It first waits until the stamps of its
 // commits against the stored stamps of its clock are durable, and ends with an error
 // that wraps ctx.Err() when ctx ends first: its commits then stay visible, and a later
@@ -140,19 +146,46 @@ func (w *Writer) Sync(ctx context.Context) error {
 	if err := w.check(); err != nil {
 		return err
 	}
-	// A group that fails does not keep the groups after it from turning durable.
-	var ended, failed error
-	for _, g := range w.groups {
-		if w.closed {
-			break
+	var ended, failed, err error
+	syncAll := func(groups []*groupWriter) error {
+		// A group that fails does not keep another from turning durable.
+		for _, g := range groups {
+			if w.closed {
+				break
+			}
+			if err := g.sync(ctx); waitEnded(err) {
+				ended = errors.Join(ended, err)
+			} else {
+				failed = errors.Join(failed, err)
+			}
 		}
-		if err := g.sync(ctx); waitEnded(err) {
-			ended = errors.Join(ended, err)
-		} else {
-			failed = errors.Join(failed, err)
-		}
+		return failed
 	}
-	if failed != nil {
+	if groups := w.groups; len(groups) == 1 {
+		err = syncAll(groups)
+	} else {
+		w.lock.release(func() {
+			var beside errgroup.Group
+			beside.SetLimit(syncWidth)
+			for len(groups) > 0 {
+				// A group that a move made is behind the group that its keys left, and
+				// syncs after it, since the log must hold their older samples first.
+				end := 1
+				for end < len(groups) && groups[end].moved() {
+					end++
+				}
+				chain := groups[:end]
+				groups = groups[end:]
+				beside.Go(func() error {
+					w.lock.Lock()
+					defer w.lock.Unlock()
+					return syncAll(chain)
+				})
+			}
+			err = beside.Wait()
+		})
+	}
+	if err != nil {
 		return w.fail(errors.Join(failed, ended))
 	}
 	return ended
@@ -240,18 +273,11 @@ func (w *Writer) Close(ctx context.Context) error {
 // claim's HeldError, writes nothing, and leaves the writer open. DB.Takeover moves the
 // channel to the writer. Write claims such a channel itself once its holder closed, and
 // goes on with the open segment that the holder left. Write asks skip once for a
-// channel that another writer claims. A writer of channels without their clock takes
-// its clock at the first write that holds a series of it, unless skip returns true for
-// the clock. The take commits the samples that the writer wrote before, of every
-// channel and with no skip, then claims the clock. It fails where that commit fails, or
-// where an open of the clock at the write's first stamp fails. The writer took its
-// clock when Write returns no error and a frame that holds a series of the clock,
-// except for a Streamed writer that has not taken it: its frame holds the stored stamps
-// of its samples as series of the clock. Skip refused the take when Write returns true
-// and a frame that holds no series of the channels of the writer. A call to skip with
-// no lock held that returns true skips at once. Otherwise, Write calls skip again under
-// the lock of the channel's claim. A nil skip skips nothing. A frame that one group
-// refuses stores no sample in any group.
+// channel that another writer claims. A writer of channels without their clock fails at
+// a frame that holds a series of the clock, also when skip returns true for the clock.
+// A call to skip with no lock held that returns true skips at once. Otherwise, Write
+// calls skip again under the lock of the channel's claim. A nil skip skips nothing. A
+// frame that one group refuses stores no sample in any group.
 //
 // A group with TimeOf finds the stored sample of its source at each time of the frame.
 // When the source holds none at one of them, or when the times do not go forward, Write
@@ -334,7 +360,7 @@ func (w *Writer) writeGroups(
 	return fr, partial || skipped, nil
 }
 
-// prepareGroups claims the free keys of fr, checks fr, settles each group, and plans
+// prepareGroups claims the free keys of fr, checks fr, places its samples, and plans
 // the moves of each group with a source.
 func (w *Writer) prepareGroups(ctx context.Context, fr channel.Frame) error {
 	for _, g := range w.groups {
@@ -348,11 +374,6 @@ func (w *Writer) prepareGroups(ctx context.Context, fr channel.Frame) error {
 	for _, g := range w.groups {
 		if err := g.check(fr); err != nil {
 			return w.failUnlessLate(err)
-		}
-	}
-	for _, g := range w.groups {
-		if err := g.settle(ctx); err != nil {
-			return w.fail(err)
 		}
 	}
 	for _, g := range w.groups {

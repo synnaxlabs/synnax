@@ -134,7 +134,7 @@ interface ResourceItemProps extends Base.ItemProps<string> {
 
 const ResourceItem = ({ onDrop: _, targetKey, drop, ...rest }: ResourceItemProps) => {
   const { itemKey } = rest;
-  const id = resource.parseID(itemKey);
+  const id = Store.parseKey(itemKey);
   const treeResource = List.useItem<string, Resource>(itemKey);
   const Item = useItems()[id.type] ?? DefaultItem;
   const { store, canDrop, onDrop, onDragStart, onDragEnd } =
@@ -257,21 +257,21 @@ const RenameKeys = ({ treeRef, onRename }: RenameKeysProps): ReactElement => (
 );
 
 interface SelectedRenameKeysProps extends Pick<RenameKeysProps, "treeRef"> {
-  id: resource.ID;
+  itemKey: string;
   store: Store.Store;
   onRename: (resource: Resource) => void;
 }
 
 // Renames the one selected item when the user may rename it.
 const SelectedRenameKeys = ({
-  id,
+  itemKey,
   store,
   treeRef,
   onRename,
 }: SelectedRenameKeysProps): ReactElement => {
-  const canRename = Access.useUpdateGranted(id);
+  const canRename = Access.useUpdateGranted(Store.parseKey(itemKey));
   const handleRename = () => {
-    const renamed = store.get(resource.idToString(id));
+    const renamed = store.get(itemKey);
     if (renamed != null) onRename(renamed);
   };
   return (
@@ -421,14 +421,10 @@ const Internal = ({
   const { shape, expand, contract } = treeProps;
 
   const getResource = ((id: resource.ID | resource.ID[] | string | string[]) => {
-    const ids = array.toArray(id);
-    const resources = resource
-      .idToString(ids)
-      .map(store.get)
-      .filter((r) => r != null);
+    const keys = array.toArray(id).map(Store.toKey);
+    const resources = keys.map(store.get).filter((r) => r != null);
     if (Array.isArray(id)) return resources;
-    if (resources[0] == null)
-      throw new NotFoundError(`Resource ${resource.idToString(id)} not found`);
+    if (resources[0] == null) throw new NotFoundError(`Resource ${keys[0]} not found`);
     return resources[0];
   }) as GetResource;
 
@@ -475,7 +471,7 @@ const Internal = ({
   const menuProps = Menu.useContextMenu();
   const { content } = useCopy();
   const copyProps = Clipboard.useItemCopy(() => {
-    const resources = getItem(selectedRef.current);
+    const resources = getResource(Store.parseKeys(selectedRef.current));
     return resources.length === 0 ? null : content(resources);
   });
   const treeRef = useRef<HTMLDivElement>(null);
@@ -483,31 +479,25 @@ const Internal = ({
   const shown =
     Selection != null && selected.length > 0 ? new Set(shape.keys) : undefined;
   const visible = (keys: string[]) =>
-    keys
-      .filter(
-        (key) =>
-          shown?.has(key) &&
-          !store.isDraft(key) &&
-          !Store.isMoreKey(key) &&
-          store.getParent(key) != null,
-      )
-      .map((key) => resource.parseID(key));
-  const renameID =
-    selected.length === 1 && !Store.isMoreKey(selected[0])
-      ? resource.parseID(selected[0])
-      : null;
-  const RenameItem = renameID == null ? null : resolveItem(renameID.type);
+    Store.parseKeys(
+      keys.filter(
+        (key) => shown?.has(key) && !store.isDraft(key) && store.getParent(key) != null,
+      ),
+    );
+  const renameKey =
+    selected.length === 1 && !Store.isMoreKey(selected[0]) ? selected[0] : null;
+  const RenameItem =
+    renameKey == null ? null : resolveItem(Store.parseKey(renameKey).type);
 
   // A drop on a node whose item takes none goes to the node's parent. A search match
   // shows under the root, so its parent is the nearest of its ancestors.
   const targetOf = (key: string): DropTarget | null => {
-    const Item = resolveItem(resource.parseID(key).type);
+    const Item = resolveItem(Store.parseKey(key).type);
     if (Item.droppable) return { key, Item };
     const [parentID] = store.getAncestors(key);
     if (parentID == null) return null;
     const parent = resource.idToString(parentID);
-    const ParentItem =
-      parent === rootKey ? rootItem : resolveItem(resource.parseID(parent).type);
+    const ParentItem = parent === rootKey ? rootItem : resolveItem(parentID.type);
     return ParentItem?.droppable === true ? { key: parent, Item: ParentItem } : null;
   };
 
@@ -516,11 +506,11 @@ const Internal = ({
       <MenuCommandsContext value={MENU_COMMANDS}>
         <Menu.ContextMenu menu={renderMenu} {...menuProps} />
       </MenuCommandsContext>
-      {renameID != null && RenameItem?.renamable === true ? (
+      {renameKey != null && RenameItem?.renamable === true ? (
         <RenameItem.OnRename>
           {(onRename) => (
             <SelectedRenameKeys
-              id={renameID}
+              itemKey={renameKey}
               store={store}
               treeRef={treeRef}
               onRename={onRename}

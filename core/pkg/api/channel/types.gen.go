@@ -209,6 +209,9 @@ type RetrieveRequest struct {
 // schema constraints.
 func (r RetrieveRequest) Validate() error {
 	v := validate.New()
+	if r.Where != nil {
+		v.Exec(func() error { return validate.PathedError(r.Where.Validate(), "where") })
+	}
 	if r.Order != nil {
 		v.Exec(func() error { return validate.PathedError(r.Order.Validate(), "order") })
 	}

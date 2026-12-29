@@ -209,9 +209,12 @@ describe("queries", () => {
         expect(result.current.data?.map((c) => c.key)).toEqual([inside.key]),
       );
       const before = renders;
-      await act(async () => await renameRemotely(outside.key, "Outside"));
-      await act(async () => await renameRemotely(inside.key, "Inside"));
-      await waitFor(() => expect(result.current.data?.[0]?.name).toBe("Inside"));
+      const renamed = `Inside ${id.create()}`;
+      await act(
+        async () => await renameRemotely(outside.key, `Outside ${id.create()}`),
+      );
+      await act(async () => await renameRemotely(inside.key, renamed));
+      await waitFor(() => expect(result.current.data?.[0]?.name).toBe(renamed));
       expect(renders).toBe(before + 1);
     });
   });
@@ -380,7 +383,9 @@ describe("queries", () => {
         await result.current.updateAsync(named.key);
       });
       expect(result.current.variant).toEqual("success");
-      await expect(createTestClient().colors.retrieve(named.key)).rejects.toThrow();
+      await expect(createTestClient().colors.retrieve(named.key)).rejects.toThrow(
+        NotFoundError,
+      );
     });
   });
 

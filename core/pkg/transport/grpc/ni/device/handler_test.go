@@ -194,6 +194,15 @@ var _ = Describe("Handler", func() {
 				Keys: []string{uuid.New().String(), "not-a-uuid"},
 			},
 		),
-		).Error().To(MatchError(ContainSubstring("invalid uuid")))
+		).Error().To(MatchError(ContainSubstring(`"path":["keys"]`)))
+	})
+
+	It("Should reject a created device with an invalid key", func(ctx SpecContext) {
+		Expect(grpcdevice.NewNIDeviceCreateServiceClient(conn).Exec(
+			ctx,
+			&grpcdevice.CreateRequest{
+				Devices: []*devicepb.Device{{Key: "not-a-uuid"}},
+			},
+		)).Error().To(MatchError(ContainSubstring(`"path":["devices"`)))
 	})
 })

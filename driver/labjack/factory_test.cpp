@@ -77,7 +77,6 @@ protected:
                      {"channel", ch.key},
                      {"type", "analog"},
                      {"range", 5},
-                     {"scale", {{"type", "none"}}},
                  }})},
             },
         };

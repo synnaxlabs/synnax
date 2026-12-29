@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/curve/v0"
@@ -25,14 +26,14 @@ Scale struct {
         @doc value           "is the name of the scale."
         @validate min_length 1
     }
-    input_unit    string = "" {
-        @doc value "is the unit of the readings that the scale takes, such as V."
+    raw_unit      string = "" {
+        @doc value "is the unit of the raw readings that the scale takes, such as V."
     }
-    output_unit   string = "" {
-        @doc value "is the unit of the values that the scale gives, such as psi."
+    scaled_unit   string = "" {
+        @doc value "is the unit of the scaled values that the scale gives, such as psi."
     }
     curve         curve.Curve      {
-        @doc value "turns a reading into a value."
+        @doc value "turns a raw reading into a scaled value."
     }
     serial_number string = "" {
         @doc value "is the serial number of the sensor. Empty when it has none."
@@ -56,13 +57,58 @@ Scale struct {
     }
 
     @doc value     """
-        turns the reading of a sensor into a value in its engineering unit. An input
-        holds its key, so one scale serves each input that reads the sensor. It also
-        records the calibration of the sensor.
+        turns the raw reading of a sensor into a scaled value in its engineering unit.
+        An input holds its key, so one scale serves each input that reads the sensor. It
+        also records the calibration of the sensor.
     """
     @go entry
     @go imex       body
     @go marshal
     @go migrate
     @resource type "scale"
+}
+
+Inline struct {
+    channel     string       {
+        @doc value "is the key, within the config, of the channel that has the scale."
+    }
+    curve       curve.Curve? {
+        @doc value "is the curve of the scale. Absent when the scale was not finished."
+    }
+    raw_unit    string = "" {
+        @doc value """
+            is the unit of the raw readings that the scale takes, in the words of the
+            config. Empty when the scale did not name one.
+        """
+    }
+    scaled_unit string = "" {
+        @doc value """
+            is the unit of the scaled values that the scale gives, in the words of the
+            config. Empty when the scale did not name one.
+        """
+    }
+
+    @doc value "is the scale of a channel from before scales were records."
+}
+
+InlineList struct {
+    scales Inline[] = [] {
+        @doc value "are the scales, at most one for each channel."
+    }
+
+    @doc value "holds the scales of a task config from before scales were records."
+}
+
+RawReadings struct {
+    channel channel.Key = 0 {
+        @doc value """
+            is the channel that the raw readings are written to. Zero until it exists.
+        """
+    }
+
+    @doc value  """
+        says where a task saves the raw readings of an input, before the scale and the
+        tare.
+    """
+    @go marshal
 }

@@ -11,7 +11,7 @@ import {
   channel,
   DataType,
   ranger,
-  type Synnax as Client,
+  type Synnax,
   TimeRange,
   TimeSpan,
   TimeStamp,
@@ -68,7 +68,7 @@ interface RenderListOptions extends Pick<RenderOptions, "onCaughtError"> {
   /** The tree items that open each type of use. */
   items?: Tree.Items;
   /** The client that reads the uses. */
-  as?: Client;
+  as?: Synnax;
 }
 
 /** Renders the list, and returns a function that renders it again with other props. */

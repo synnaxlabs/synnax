@@ -1472,8 +1472,9 @@ func checkDeclaration[T identifierAST](
 	return ok
 }
 
-// loopIR returns i with the draft of each stage or sequence that has no copy in i.
-func (s *shellBuilder) loopIR(i *ir.IR) *ir.IR {
+// loopIR returns i with the draft of each stage or sequence that has no copy in i, and
+// with the program of each unit of deps.
+func (s *shellBuilder) loopIR(i *ir.IR, deps []*unit) *ir.IR {
 	var (
 		check = ir.IR{
 			Symbols: i.Symbols,
@@ -1502,11 +1503,16 @@ func (s *shellBuilder) loopIR(i *ir.IR) *ir.IR {
 		maps.Copy(s.sources, d.shell.sources)
 		maps.Copy(s.uses, d.shell.uses)
 	}
+	starts = append(starts, len(check.Nodes))
+	for _, u := range deps {
+		check.Nodes = append(check.Nodes, u.ir.Nodes...)
+		check.Edges = append(check.Edges, u.ir.Edges...)
+		members = append(members, slices.Concat(u.ir.Root.Strata...)...)
+	}
 	for _, n := range check.Nodes {
 		taken.Add(slices.Collect(maps.Keys(n.Channels.Read))...)
 		taken.Add(slices.Collect(maps.Keys(n.Channels.Write))...)
 	}
-	starts = append(starts, len(check.Nodes))
 	for n, d := range drafts {
 		moveSlots(check.Nodes[starts[n]:starts[n+1]], d.body, taken, &free)
 	}
@@ -2988,7 +2994,17 @@ func analyzeUnit(
 	if d := resolveAndStratify(aCtx, &i, deps, module); d != nil {
 		return unit{ir: i}, d
 	}
-	checkChannelLoops(shell.loopIR(&i), shell.sources, shell.uses, aCtx.Diagnostics)
+	// A module links no unit, but its flows can loop through the units it reads.
+	var unlinked []*unit
+	if module {
+		unlinked = deps
+	}
+	checkChannelLoops(
+		shell.loopIR(&i, unlinked),
+		shell.sources,
+		shell.uses,
+		aCtx.Diagnostics,
+	)
 	for _, u := range units {
 		shell.indirect.Add(u.indirect.Slice()...)
 	}

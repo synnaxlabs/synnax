@@ -367,22 +367,10 @@ var _ = Describe("Writers timed by a source", func() {
 	})
 
 	It("Should refuse a frame that moves to another clock when the Sync of the group "+
-		"that it waits for fails, while the Sync goes on to the next group",
+		"that it waits for fails, while the Sync of the next group still runs",
 		func(ctx SpecContext) {
-			var faults syncFaults
-			openDB(ctx, syncFaultFS{FS: xfs.NewMem(), faults: &faults})
-			// hold holds each segment sync from now until its release.
-			hold := func() (*syncHold, func()) {
-				h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
-				release := sync.OnceFunc(func() { close(h.release) })
-				DeferCleanup(func() {
-					release()
-					faults.segmentHold.Store(nil)
-				})
-				h.armed.Store(true)
-				faults.segmentHold.Store(h)
-				return h, release
-			}
+			fs := fstestutil.Intercept(xfs.NewMem())
+			openDB(ctx, fs)
 			d := GenerateChannelKey()
 			chs = append(chs, testutil.Channel{Key: d, DataType: telem.Int64T})
 			writeSource(ctx, 10, 11)
@@ -409,10 +397,15 @@ var _ = Describe("Writers timed by a source", func() {
 			}
 			MustSucceed2(w.Write(ctx, frame([]int64{1, 2}, 10, 11), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			first, releaseFirst := hold()
+			fault := fs.Add(syncsIn(a), func(*fstestutil.Call, func() error) error {
+				return errSyncFault
+			})
+			// The Sync of the second group holds with the writer free, so the frame
+			// goes on before the Sync can break the writer.
+			first, second := fs.Hold(syncsIn(a)), fs.Hold(syncsIn(d))
 			synced := make(chan error, 1)
 			go func() { synced <- w.Sync(ctx) }()
-			Eventually(first.held).Should(BeClosed())
+			Eventually(first.Held).Should(BeClosed())
 			written := make(chan error, 1)
 			go func() {
 				_, _, err := w.Write(ctx, frame([]int64{3, 4}, 12, 13), nil)
@@ -420,15 +413,11 @@ var _ = Describe("Writers timed by a source", func() {
 			}()
 			Consistently(written).WithTimeout(100 * time.Millisecond).
 				ShouldNot(Receive())
-			// The Sync of the second group holds with the writer free, so the frame
-			// goes on before the Sync can break the writer.
-			second, releaseSecond := hold()
-			faults.segmentSyncs.Store(true)
-			releaseFirst()
-			Eventually(second.held).Should(BeClosed())
-			faults.segmentSyncs.Store(false)
+			first.Release()
+			Eventually(second.Held).Should(BeClosed())
 			Eventually(written).Should(Receive(MatchError(errSyncFault)))
-			releaseSecond()
+			fault.Stop()
+			second.Release()
 			Eventually(synced).Should(Receive(MatchError(errSyncFault)))
 			Expect(w.Close(ctx)).To(MatchError(errSyncFault))
 			Expect(read(ctx, a)).To(BeEmpty())

@@ -14,8 +14,11 @@ package task
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/validate"
+	"strconv"
 	"uuid"
 )
 
@@ -28,6 +31,10 @@ type StatusDetails = versions.StatusDetails
 // Status is task-specific status information including execution state and
 // task-specific data.
 type Status = versions.Status
+
+// Tare is an offset that a task subtracts from each value of a channel, so that the
+// value at one time reads zero.
+type Tare = versions.Tare
 
 // Task is an executable unit of work in the Driver system. Tasks represent specific
 // hardware operations such as reading sensor data, writing control signals, or scanning
@@ -51,48 +58,6 @@ type ReadConfig = versions.ReadConfig
 
 // ScanConfig carries the fields shared by every scan task configuration.
 type ScanConfig = versions.ScanConfig
-
-// Scale determines how the raw values of a hardware read channel are transformed to
-// engineering units.
-type Scale = versions.Scale
-
-// ScaleVariant is implemented by every Scale variant.
-type ScaleVariant = versions.ScaleVariant
-
-// ScaleType is the "type" value that selects a variant of Scale.
-type ScaleType = versions.ScaleType
-
-const (
-	// LinearScaleType maps raw values to engineering units with a slope and offset.
-	LinearScaleType ScaleType = versions.LinearScaleType
-	// MapScaleType maps a raw range linearly onto a scaled range.
-	MapScaleType ScaleType = versions.MapScaleType
-	// PolynomialScaleType maps raw values to engineering units with a polynomial.
-	PolynomialScaleType ScaleType = versions.PolynomialScaleType
-	// TableScaleType maps raw values to engineering units by linear interpolation
-	// between the breakpoints, and clips raw values outside the table to its first or
-	// last scaled value.
-	TableScaleType ScaleType = versions.TableScaleType
-	// NoneScaleType applies no scaling; the raw value is used directly.
-	NoneScaleType ScaleType = versions.NoneScaleType
-)
-
-// LinearScale maps raw values to engineering units with a slope and offset.
-type LinearScale = versions.LinearScale
-
-// MapScale maps a raw range linearly onto a scaled range.
-type MapScale = versions.MapScale
-
-// PolynomialScale maps raw values to engineering units with a polynomial.
-type PolynomialScale = versions.PolynomialScale
-
-// TableScale maps raw values to engineering units by linear interpolation between the
-// breakpoints, and clips raw values outside the table to its first or last scaled
-// value.
-type TableScale = versions.TableScale
-
-// NoneScale applies no scaling; the raw value is used directly.
-type NoneScale = versions.NoneScale
 
 // Where is a filter that selects tasks.
 type Where struct {
@@ -118,6 +83,27 @@ type Where struct {
 	Arcs []uuid.UUID `json:"arcs,omitzero" msgpack:"arcs,omitempty"`
 	// ICDs matches the tasks that use any of the ICDs with the given keys.
 	ICDs []uuid.UUID `json:"icds,omitzero" msgpack:"icds,omitempty"`
+	// Devices matches the tasks that use any of the given devices.
+	Devices []resource.ID `json:"devices,omitzero" msgpack:"devices,omitempty"`
 	// Projects matches the tasks in any of the given projects.
 	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (w Where) Validate() error {
+	v := validate.New()
+	for i := range w.And {
+		v.Exec(func() error { return validate.PathedError(w.And[i].Validate(), "and", strconv.Itoa(i)) })
+	}
+	for i := range w.Or {
+		v.Exec(func() error { return validate.PathedError(w.Or[i].Validate(), "or", strconv.Itoa(i)) })
+	}
+	if w.Not != nil {
+		v.Exec(func() error { return validate.PathedError(w.Not.Validate(), "not") })
+	}
+	for i := range w.Devices {
+		v.Exec(func() error { return validate.PathedError(w.Devices[i].Validate(), "devices", strconv.Itoa(i)) })
+	}
+	return v.Error()
 }

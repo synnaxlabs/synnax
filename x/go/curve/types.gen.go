@@ -26,16 +26,16 @@ const (
 	TypePolynomial Type = versions.TypePolynomial
 )
 
-// Coefficient is a finite factor of one power of the reading.
+// Coefficient is a finite factor of one power of the raw reading.
 type Coefficient = versions.Coefficient
 
-// Curve turns the reading of an input into a value, such as volts into psi.
+// Curve turns a raw reading into a scaled value, such as volts into psi.
 type Curve = versions.Curve
 
 // CurveVariant is implemented by every Curve variant.
 type CurveVariant = versions.CurveVariant
 
-// LinearCurve turns a reading into a value with a slope and an offset.
+// LinearCurve turns a raw reading into a scaled value with a slope and an offset.
 type LinearCurve = versions.LinearCurve
 
 // MapCurve is the straight line through two points. The line goes on past both points.
@@ -45,5 +45,5 @@ type MapCurve = versions.MapCurve
 // table gives the first or the last value.
 type TableCurve = versions.TableCurve
 
-// PolynomialCurve turns a reading into a value with a polynomial.
+// PolynomialCurve turns a raw reading into a scaled value with a polynomial.
 type PolynomialCurve = versions.PolynomialCurve
