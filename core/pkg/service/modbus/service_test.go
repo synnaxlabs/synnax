@@ -799,12 +799,13 @@ var _ = Describe("Service", func() {
 			found[0].Name, found[0].Accepts, found[2].Accepts = "", nil, nil
 			Expect(found).To(Equal([]config.Slot{
 				{
-					Entry:     entry,
-					DataType:  telem.Uint16T,
-					Converts:  true,
-					Path:      []string{"channels", "a", "channel"},
-					Position:  []string{"channels", "0", "channel"},
-					Exclusive: true,
+					Entry:        entry,
+					DataType:     telem.Uint16T,
+					Converts:     true,
+					Path:         []string{"channels", "a", "channel"},
+					Position:     []string{"channels", "0", "channel"},
+					NamePosition: []string{"channels", "0", "name"},
+					Exclusive:    true,
 				},
 				{
 					Entry:     "the raw reading of " + entry,
@@ -814,18 +815,39 @@ var _ = Describe("Service", func() {
 					RawOf:     true,
 				},
 				{
-					Name:      "pump_on",
-					Entry:     "Coil 4 of " + s.Name,
-					DataType:  telem.Uint8T,
-					Converts:  true,
-					Path:      []string{"channels", "b", "channel"},
-					Position:  []string{"channels", "1", "channel"},
-					Channel:   channels[0],
-					Disabled:  true,
-					Exclusive: true,
+					Name:         "pump_on",
+					Entry:        "Coil 4 of " + s.Name,
+					DataType:     telem.Uint8T,
+					Converts:     true,
+					Path:         []string{"channels", "b", "channel"},
+					Position:     []string{"channels", "1", "channel"},
+					NamePosition: []string{"channels", "1", "name"},
+					Channel:      channels[0],
+					Disabled:     true,
+					Exclusive:    true,
 				},
 			}))
 		})
+
+		DescribeTable("Should take only a float for a register with a scale",
+			func(ctx SpecContext, variant string) {
+				slope := MustSucceed(scaletestutil.Create(ctx, db, scales, ""))
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": srv,
+					"channels": []any{map[string]any{
+						"type": variant, "key": "a", "address": 3,
+						"data_type": "int16", "scale": slope,
+					}},
+				}))
+				found := MustSucceed(svc.Read.Slots(ctx, db, key))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(telem.Float64T))
+				Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
+				Expect(found[0].Converts).To(BeFalse())
+			},
+			Entry("holding", "holding_register"),
+			Entry("input", "input_register"),
+		)
 
 		DescribeTable("Should accept a boolean channel only for an output of one bit",
 			func(
@@ -853,6 +875,27 @@ var _ = Describe("Service", func() {
 				map[string]any{"type": "coil"}, false),
 		)
 
+		DescribeTable("Should take only a float for a register that is a float",
+			func(ctx SpecContext, dataType string, decimals bool) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": srv,
+					"channels": []any{map[string]any{
+						"type": "input_register", "key": "a", "address": 3,
+						"data_type": dataType,
+					}},
+				}))
+				found := MustSucceed(svc.Read.Slots(ctx, db, key))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(telem.DataType(dataType)))
+				Expect(slices.Contains(found[0].Accepts, telem.Int16T)).
+					To(Equal(!decimals))
+				Expect(found[0].Converts).To(Equal(!decimals))
+			},
+			Entry("float32", "float32", true),
+			Entry("float64", "float64", true),
+			Entry("int16", "int16", false),
+		)
+
 		DescribeTable("Should name the channel of a new entry",
 			func(
 				ctx SpecContext,
@@ -870,7 +913,9 @@ var _ = Describe("Service", func() {
 				Expect(found[0].Name).To(HaveSuffix("_" + name))
 				Expect(found[0].DataType).To(Equal(dataType))
 				Expect(found[0].Accepts).To(ContainElement(dataType))
-				Expect(found[0].Converts).To(Equal(dataType != telem.StringT))
+				Expect(found[0].Converts).To(Equal(
+					dataType != telem.StringT && dataType != telem.Float32T,
+				))
 				Expect(found[0].AnyKind).To(Equal(strings.HasSuffix(name, "_cmd")))
 			},
 			Entry("discrete input", func() config.Store { return svc.Read },

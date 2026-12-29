@@ -46,9 +46,12 @@ export interface ChannelGetter<C extends Channel> {
   ): { path: deep.Target<channel.Key>; label: string; id: string };
 }
 
-/** @returns the name that deploying gives a new channel of an entry. */
+/**
+ * @returns the name that deploying gives a new channel of an entry, or undefined when
+ * the entry and its node have no name.
+ */
 export interface ChannelNamer {
-  (entry: Pick<Channel, "name" | "nodeName">): string;
+  (entry: Pick<Channel, "name" | "nodeName">): string | undefined;
 }
 
 /** @returns where a channel keeps its scale and saves its raw readings. */
@@ -159,7 +162,7 @@ const ChannelListItem = <C extends Channel>({
           {...paths}
           channels={channels}
           channel={channelKey}
-          defaultName={defaultName}
+          defaultName={defaultName ?? ""}
           tareable={tareable}
           skipped={item.disabled}
         />

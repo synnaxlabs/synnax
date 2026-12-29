@@ -113,6 +113,7 @@ export const ChannelSelect = ({
                 calculated: false,
               },
               includeUses: true,
+              order: { field: "name", descending: false },
             }
       }
       filter={isOpen}

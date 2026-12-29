@@ -14,8 +14,10 @@ import { payload } from "@synnaxlabs/x";
 const holdsScaled = (dataType: string): boolean =>
   payload.isNumber(payload.kindOf(dataType));
 
-interface TypedInput {
-  dataType: string;
+/** The fields of a task input that decide its scaling. */
+export interface TypedInput {
+  /** Absent takes the type of the channel, or a float for a new one. */
+  dataType?: string;
   scale?: scale.Key;
   raw?: scale.RawReadings;
 }
@@ -26,4 +28,4 @@ interface TypedInput {
  * them.
  */
 export const shows = ({ dataType, scale, raw }: TypedInput): boolean =>
-  scale != null || raw != null || holdsScaled(dataType);
+  scale != null || raw != null || dataType == null || holdsScaled(dataType);

@@ -122,7 +122,7 @@
     color: var(--pluto-error-z);
 }
 
-.manager-page__update-icon {
+.manager-page__notice-icon {
     color: var(--pluto-secondary-z);
 }
 
@@ -141,6 +141,13 @@
 
 .manager-page__data {
     padding: 1.5rem 0 1rem;
+}
+
+.manager-page__move {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.5rem 0;
 }
 
 .manager-page__sizes {

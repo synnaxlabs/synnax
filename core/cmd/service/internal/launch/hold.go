@@ -143,12 +143,16 @@ func CheckStart(dir string, g Gate) error {
 }
 
 // CheckRestart returns why the service must not stop and start now: the error of
-// CheckStart, or that an update or an undo changes the version of the Core.
+// CheckStart, that an update or an undo changes the version of the Core, or that a move
+// copies its data.
 func CheckRestart(dir string, g Gate) error {
 	if err := CheckStart(dir, g); err != nil {
 		return err
 	}
-	return installation.CheckUpdate(dir)
+	if err := installation.CheckUpdate(dir); err != nil {
+		return err
+	}
+	return installation.CheckMove(dir)
 }
 
 func holdError(held installation.Hold) error {

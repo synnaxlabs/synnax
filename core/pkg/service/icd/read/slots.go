@@ -158,7 +158,7 @@ func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
 		accepts = b.accepts()
 	}
 	if b.binding.Scale != nil {
-		dataType = telem.Float64T
+		accepts, dataType = config.FloatTypes(), telem.Float64T
 	}
 	if dt := b.binding.DataType; dt != nil && slices.Contains(accepts, *dt) {
 		dataType = *dt
@@ -167,7 +167,7 @@ func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
 	if rd.Name != "" {
 		entry += " (" + rd.Name + ")"
 	}
-	s := config.Slot{
+	return config.Slot{
 		Path:     channelIn(rd.Keys, i, b.at),
 		Position: channelIn(rd.Path, i, b.at),
 		Channel:  b.binding.Channel,
@@ -176,25 +176,6 @@ func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
 		Entry:    entry,
 		Disabled: rd.Disabled,
 	}
-	if b.binding.Scale != nil {
-		return scaledSlot(s)
-	}
-	return s
-}
-
-// scaledSlot returns s, the slot of a number read through a scale. It takes only a
-// float, since any other type loses the fraction. A slot of text keeps its type.
-func scaledSlot(s config.Slot) config.Slot {
-	isFloat := func(dt telem.DataType) bool {
-		return dt == telem.Float32T || dt == telem.Float64T
-	}
-	s.Accepts = lo.Filter(s.Accepts, func(dt telem.DataType, _ int) bool {
-		return isFloat(dt)
-	})
-	if config.IsNumber(s.DataType) && !isFloat(s.DataType) {
-		s.DataType = telem.Float64T
-	}
-	return s
 }
 
 // Slots returns the slot of t, and after it the slot of its raw readings when it saves
@@ -215,7 +196,7 @@ func (t Tag) Slots(
 		return takes(dt)
 	})
 	if t.Scale != nil {
-		s = scaledSlot(s)
+		s = s.Scaled()
 	}
 	if t.Raw == nil {
 		return []config.Slot{s}

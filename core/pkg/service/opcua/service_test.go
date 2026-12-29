@@ -282,9 +282,10 @@ var _ = Describe("Service", func() {
 				"channels": []any{map[string]any{"key": "chan-1"}},
 			}))
 			data := MustSucceed(svc.Write.Read(ctx, db, key))
-			Expect(data["channels"]).To(HaveExactElements(
-				HaveKeyWithValue("data_type", "float32"),
-			))
+			Expect(data["channels"]).To(HaveExactElements(SatisfyAll(
+				HaveKeyWithValue("node_name", ""),
+				Not(HaveKey("data_type")),
+			)))
 		})
 
 		It("Should apply scan config schema defaults to absent fields", func(
@@ -447,20 +448,18 @@ var _ = Describe("Service", func() {
 				},
 			}))
 			Expect(found).To(HaveLen(3))
-			Expect(found[0].Accepts).To(ContainElement(telem.Int16T))
-			Expect(found[0].Accepts).ToNot(ContainElement(telem.Uint8T))
-			Expect(found[0].Accepts).ToNot(ContainElement(telem.BooleanT))
+			Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
 			Expect(found[2].Accepts).To(Equal(config.SwitchTypes()))
 			found[0].Accepts, found[2].Accepts = nil, nil
 			Expect(found).To(Equal([]config.Slot{
 				{
-					Name:      "Pump_temp",
-					Entry:     "Pump temp (NS=2;S=T)",
-					DataType:  telem.Float64T,
-					Converts:  true,
-					Path:      []string{"channels", "a", "channel"},
-					Position:  []string{"channels", "0", "channel"},
-					Exclusive: true,
+					Name:         "Pump_temp",
+					Entry:        "Pump temp (NS=2;S=T)",
+					DataType:     telem.Float64T,
+					Path:         []string{"channels", "a", "channel"},
+					Position:     []string{"channels", "0", "channel"},
+					NamePosition: []string{"channels", "0", "name"},
+					Exclusive:    true,
 				},
 				{
 					Entry:     "the raw reading of Pump temp (NS=2;S=T)",
@@ -470,15 +469,16 @@ var _ = Describe("Service", func() {
 					RawOf:     true,
 				},
 				{
-					Name:      "pump_on",
-					Entry:     "On of NS=2;S=T",
-					DataType:  telem.Uint8T,
-					Converts:  true,
-					Path:      []string{"channels", "b", "channel"},
-					Position:  []string{"channels", "1", "channel"},
-					Channel:   channels[0],
-					Disabled:  true,
-					Exclusive: true,
+					Name:         "pump_on",
+					Entry:        "On of NS=2;S=T",
+					DataType:     telem.Uint8T,
+					Converts:     true,
+					Path:         []string{"channels", "b", "channel"},
+					Position:     []string{"channels", "1", "channel"},
+					NamePosition: []string{"channels", "1", "name"},
+					Channel:      channels[0],
+					Disabled:     true,
+					Exclusive:    true,
 				},
 			}))
 		})
@@ -492,15 +492,76 @@ var _ = Describe("Service", func() {
 				}},
 			}))
 			Expect(found).To(Equal([]config.Slot{{
-				Name:     "_2nd_valve_cmd",
-				Entry:    "2nd valve (NS=2;S=V)",
-				DataType: telem.StringT,
-				Accepts:  []telem.DataType{telem.StringT},
-				AnyKind:  true,
-				Path:     []string{"channels", "a", "cmd_channel"},
-				Position: []string{"channels", "0", "cmd_channel"},
+				Name:         "_2nd_valve_cmd",
+				Entry:        "2nd valve (NS=2;S=V)",
+				DataType:     telem.StringT,
+				Accepts:      []telem.DataType{telem.StringT},
+				AnyKind:      true,
+				Exclusive:    true,
+				Path:         []string{"channels", "a", "cmd_channel"},
+				Position:     []string{"channels", "0", "cmd_channel"},
+				NamePosition: []string{"channels", "0", "name"},
 			}}))
 		})
+
+		read := func() config.Store { return svc.Read }
+		write := func() config.Store { return svc.Write }
+		const noType telem.DataType = ""
+
+		// Each case is an entry of type stored with a channel of type held, or with no
+		// channel when held is empty.
+		DescribeTable("Should give an entry with no type the type of its channel",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				stored, held, expected telem.DataType,
+				accepts []telem.DataType,
+			) {
+				ch := map[string]any{"key": "a", "node_id": "NS=2;S=V", "name": "valve"}
+				if stored != "" {
+					ch["data_type"] = stored
+				}
+				if held != "" {
+					c := channel.Channel{
+						Name:     channeltestutil.UniqueChannelName(),
+						DataType: held,
+						Virtual:  true,
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).Create(ctx, &c)
+					})).To(Succeed())
+					ch["channel"], ch["cmd_channel"] = c.Key(), c.Key()
+				}
+				found := MustSucceed(slots(ctx, store(), msgpack.EncodedJSON{
+					"device": srv.Key, "channels": []any{ch},
+				}))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(expected))
+				Expect(found[0].Accepts).To(Equal(accepts))
+			},
+			Entry("a read of a boolean", read, noType, telem.BooleanT, telem.BooleanT,
+				config.SwitchTypes()),
+			Entry("a read of an integer", read, noType, telem.Int16T, telem.Int16T,
+				config.AnalogTypes()),
+			Entry("a read of a float", read, noType, telem.Float64T, telem.Float64T,
+				config.FloatTypes()),
+			Entry("a read of a string", read, noType, telem.StringT, telem.StringT,
+				[]telem.DataType{telem.StringT}),
+			Entry("a read of JSON", read, noType, telem.JSONT, telem.JSONT,
+				[]telem.DataType{telem.JSONT}),
+			Entry("a read with no channel", read, noType, noType, telem.Float32T,
+				config.FloatTypes()),
+			Entry("a write of a boolean", write, noType, telem.BooleanT, telem.BooleanT,
+				config.SwitchTypes()),
+			Entry("a write with no channel", write, noType, noType, telem.Float32T,
+				config.AnalogTypes()),
+			Entry("a float node on an integer channel", read, telem.Float32T,
+				telem.Int16T, telem.Float32T, config.FloatTypes()),
+			Entry("an integer node on a float channel", read, telem.Int16T,
+				telem.Float64T, telem.Int16T, config.AnalogTypes()),
+			Entry("a float command on an integer channel", write, telem.Float32T,
+				telem.Int16T, telem.Float32T, config.AnalogTypes()),
+		)
 
 		It("Should ask for a name when an entry and its node have none", func(
 			ctx SpecContext,

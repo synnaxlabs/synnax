@@ -87,25 +87,31 @@ func (s *Service) readSlots(
 		}
 		var (
 			raw     *scale.RawReadings
+			scaled  *scale.Key
 			digital bool
 		)
 		switch v := ch.Variant.(type) {
 		case AnalogReadChannel:
-			raw = v.Raw
+			scaled, raw = v.Scale, v.Raw
 		case ThermocoupleReadChannel:
-			raw = v.Raw
+			scaled, raw = v.Scale, v.Raw
 		case DigitalReadChannel:
 			digital = true
 		}
 		base := ch.Base()
 		slot := named(typed(config.Slot{
-			Path:      []string{"channels", base.Key, "channel"},
-			Position:  []string{"channels", strconv.Itoa(i), "channel"},
-			Channel:   base.Channel,
-			Entry:     base.Port,
-			Disabled:  base.Disabled,
-			Exclusive: true,
+			Path:         []string{"channels", base.Key, "channel"},
+			Position:     []string{"channels", strconv.Itoa(i), "channel"},
+			Channel:      base.Channel,
+			Entry:        base.Port,
+			Disabled:     base.Disabled,
+			Exclusive:    true,
+			NamePosition: []string{"channels", strconv.Itoa(i), "name"},
 		}, digital), base.Name, dev, "")
+		if scaled != nil {
+			slot = slot.Scaled()
+		}
+		slot = slot.Decimals()
 		slots = append(slots, slot)
 		if raw != nil {
 			slots = append(slots, slot.Raw(raw.Channel))
@@ -130,11 +136,17 @@ func (s *Service) writeSlots(
 			continue
 		}
 		_, digital := ch.Variant.(DigitalWriteChannel)
+		analog, _ := ch.Variant.(AnalogWriteChannel)
 		base := ch.Base()
 		slot := func(field, name, suffix string) config.Slot {
 			s := named(typed(config.Slot{
 				Path:     []string{"channels", base.Key, field},
 				Position: []string{"channels", strconv.Itoa(i), field},
+				NamePosition: []string{
+					"channels",
+					strconv.Itoa(i),
+					config.NameField(field),
+				},
 				Entry:    base.Port,
 				Disabled: base.Disabled,
 			}, digital), name, dev, suffix)
@@ -143,10 +155,13 @@ func (s *Service) writeSlots(
 			if digital {
 				s.Accepts = config.SwitchTypes()
 			}
+			if analog.Scale != nil {
+				s = s.Scaled()
+			}
 			return s
 		}
 		command := slot("cmd_channel", base.CmdChannelName, "_cmd")
-		command.Channel = base.CmdChannel
+		command.Channel, command.Exclusive = base.CmdChannel, true
 		state := slot("state_channel", base.StateChannelName, "_state")
 		state.Channel, state.Exclusive = base.StateChannel, true
 		slots = append(slots, command, state)

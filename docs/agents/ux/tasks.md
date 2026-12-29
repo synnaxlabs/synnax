@@ -76,8 +76,9 @@
   scale picker, then the fields of the picked scale, which edit the Library item. Its
   header holds the newest value of the channel, or of the state channel of an output.
   Under the picker it says how many other channels and tasks share the scale and when
-  its calibration is due. A date past due warns and never blocks a deploy. Rejected: a
-  scale editor in a dialog, and a preview of the port before a task is deployed.
+  its calibration is due. A date past due warns and never blocks a deploy. When the
+  input states no unit, the fields ask for the raw unit beside the scaled one. Rejected:
+  a scale editor in a dialog, and a preview of the port before a task is deployed.
 - The last item of the Scaling section of an input is **Save raw reading**, a checkbox
   with the name of the raw channel beside it. With it on, the header shows the raw
   reading, an arrow, and the value. After an edit, it also shows the value after a

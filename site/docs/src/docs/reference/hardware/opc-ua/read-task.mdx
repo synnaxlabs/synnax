@@ -306,17 +306,17 @@ server accepts in one request, the Driver splits each read into smaller requests
 
 ## Channel reference
 
-| Field       | Default     | Notes                                                                                                 |
-| ----------- | ----------- | ----------------------------------------------------------------------------------------------------- |
-| `name`      | `""`        | The name of the channel that the Core creates.                                                        |
-| `channel`   |             | The key of the channel that records the values.                                                       |
-| `node_id`   |             | See [node IDs](#node-ids).                                                                            |
-| `field`     | `""`        | The field of a structure node. See [structure fields](#read-structure-fields).                        |
-| `node_name` | `""`        | The browse name, or the folder path. Names the channel when the name is empty.                        |
-| `data_type` | `"float32"` | The data type of the channel that the Core creates.                                                   |
-| `scale`     |             | The key of a [scale](/reference/hardware/scales) for a number node. Absent writes the value as it is. |
-| `raw`       |             | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.           |
-| `disabled`  | `false`     | **Enabled** in the Console. A disabled channel is not read.                                           |
+| Field       | Default | Notes                                                                                                 |
+| ----------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| `name`      | `""`    | The name of the channel that the Core creates.                                                        |
+| `channel`   |         | The key of the channel that records the values.                                                       |
+| `node_id`   |         | See [node IDs](#node-ids).                                                                            |
+| `field`     | `""`    | The field of a structure node. See [structure fields](#read-structure-fields).                        |
+| `node_name` | `""`    | The browse name, or the folder path. Names the channel when the name is empty.                        |
+| `data_type` |         | The [data type](#data-types) of the node.                                                             |
+| `scale`     |         | The key of a [scale](/reference/hardware/scales) for a number node. Absent writes the value as it is. |
+| `raw`       |         | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.           |
+| `disabled`  | `false` | **Enabled** in the Console. A disabled channel is not read.                                           |
 
 ### Data types
 
@@ -343,7 +343,12 @@ The Core creates each channel with the data type of its node:
 
 A channel can have a different data type than its node. The Driver converts each value
 to the data type of the channel, and a value that does not fit is a
-[bad value](#bad-values).
+[bad value](#bad-values). A `Float` or `Double` node needs a `float32` or `float64`
+channel. When you deploy the task, the Core changes an integer channel of such a node to
+the data type of the entry.
+
+A script can leave out `data_type`. The entry then takes the type of the channel that it
+holds, or `float32` for a new channel. With a scale, a new channel is a `float64`.
 
 <Divider.Divider x />
 

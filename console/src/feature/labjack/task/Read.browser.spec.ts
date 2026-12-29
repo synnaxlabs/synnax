@@ -1084,6 +1084,25 @@ describe("Read channel field", () => {
     );
   });
 
+  it("should list the channels by name", async () => {
+    // The prefix keeps the three ahead of the channels of other specs.
+    const tag = `AA_${uniqueName("lj_order")}`;
+    for (const suffix of ["c", "a", "b"])
+      await client.channels.create({ name: `${tag}_${suffix}`, dataType: "float32" });
+    await openField([createAnalogReadChannel("AIN0")]);
+    fireEvent.click(await findDialogTriggerByText("New channel"));
+    await screen.findByPlaceholderText("Search channels...");
+    const list = within(screen.getByRole("dialog"));
+    await waitFor(() =>
+      expect(
+        list
+          .getAllByRole("option")
+          .map((o) => o.textContent)
+          .filter((name) => name?.startsWith(tag)),
+      ).toEqual([`${tag}_a`, `${tag}_b`, `${tag}_c`]),
+    );
+  });
+
   it("should give the raw readings a new channel with another channel", async () => {
     const [value, raw, picked] = [
       await createFloat(),

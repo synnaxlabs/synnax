@@ -107,14 +107,14 @@ smaller requests.
 
 ## Channel reference
 
-| Field         | Default     | Notes                                                          |
-| ------------- | ----------- | -------------------------------------------------------------- |
-| `name`        | `""`        | The name of the command channel that the Core creates.         |
-| `cmd_channel` |             | The key of the command channel.                                |
-| `node_id`     |             | See [node IDs](/reference/hardware/opc-ua/read-task#node-ids). |
-| `node_name`   | `""`        | The browse name. Names the channel when `name` is empty.       |
-| `data_type`   | `"float32"` | The data type of the channel that the Core creates.            |
-| `disabled`    | `false`     | **Enabled** in the Console. A disabled channel is not written. |
+| Field         | Default | Notes                                                                                                            |
+| ------------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
+| `name`        | `""`    | The name of the command channel that the Core creates.                                                           |
+| `cmd_channel` |         | The key of the command channel.                                                                                  |
+| `node_id`     |         | See [node IDs](/reference/hardware/opc-ua/read-task#node-ids).                                                   |
+| `node_name`   | `""`    | The browse name. Names the channel when `name` is empty.                                                         |
+| `data_type`   |         | The data type of the node. Absent uses the type of the channel in `cmd_channel`, or `float32` for a new channel. |
+| `disabled`    | `false` | **Enabled** in the Console. A disabled channel is not written.                                                   |
 
 ### Data types
 

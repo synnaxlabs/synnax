@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
+	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -41,6 +42,7 @@ var (
 	channels   *channel.Service
 	racks      *rack.Service
 	labjackSvc *labjack.Service
+	modbusSvc  *modbus.Service
 	tasks      *task.Service
 	configs    config.Registry
 	svc        *provision.Service
@@ -61,12 +63,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	groups = channeltestutil.OpenGroups(ctx, db)
 	projects = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 	channels = channeltestutil.OpenService(ctx, node, statuses, groups)
+	scales := MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 	labjackSvc = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
-		DB:     db,
-		Status: statuses,
-		Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+		DB: db, Status: statuses, Scale: scales,
 	}))
-	configs = MustSucceed(config.NewRegistry(labjackSvc.Stores()...))
+	modbusSvc = MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
+		DB: db, Status: statuses, Scale: scales,
+	}))
+	configs = MustSucceed(config.NewRegistry(
+		append(labjackSvc.Stores(), modbusSvc.Stores()...)...,
+	))
 	tasks = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      db,
 		Rack:    racks,

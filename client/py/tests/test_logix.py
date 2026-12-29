@@ -38,13 +38,13 @@ class TestLogixTasks:
     """Tests for the configs of Logix read and write tasks."""
 
     def test_read_defaults(self) -> None:
-        """Should read a tag into a float32 channel with a new key by default."""
+        """Should give a channel a new key and no data type by default."""
         task = sy.logix.ReadTask(
             device=KEY, channels=[sy.logix.ReadChannel(tag="Speed", channel=1)]
         )
         ch = task.config.channels[0]
         assert ch.key != ""
-        assert ch.data_type == "float32"
+        assert ch.data_type is None
         assert task.config.nan_fill_enabled is False
 
     def test_accepts_a_data_type(self) -> None:
@@ -120,6 +120,28 @@ class TestLogixTasks:
         stored = sy.logix.WriteTask(task_targets.create(task, "logix-write"))
         assert stored.config.device == logix_controller
         assert stored.config.channels == task.config.channels
+
+    @pytest.mark.parametrize("data_type", [sy.DataType.BOOLEAN, sy.DataType.INT32])
+    def test_configure_a_read_with_no_data_type(
+        self,
+        client: sy.Synnax,
+        logix_controller: sy.logix.controller.Key,
+        data_type: sy.DataType,
+    ) -> None:
+        """Should keep the channel and its data type."""
+        ch = create_stored(client, data_type)
+        client.tasks.configure(
+            sy.logix.ReadTask(
+                name=random_name(),
+                device=logix_controller,
+                channels=[
+                    sy.logix.ReadChannel(
+                        tag="Program:Main.Pump.Status.0", channel=ch.key
+                    )
+                ],
+            )
+        )
+        assert client.channels.retrieve(ch.key).data_type == data_type
 
     def test_configure_a_text_command(
         self, client: sy.Synnax, logix_controller: sy.logix.controller.Key

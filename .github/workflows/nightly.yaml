@@ -238,8 +238,9 @@ jobs:
           APPLE_INSTALLER_CERTIFICATE: ${{ secrets.APPLE_INSTALLER_CERTIFICATE }}
           APPLE_INSTALLER_CERTIFICATE_PASSWORD:
             ${{ secrets.APPLE_INSTALLER_CERTIFICATE_PASSWORD }}
-          # Only Azure knows when the secret ends. Change this date with each renewal.
+          # Only Azure knows when these end. Change the date with each renewal.
           AZURE_CLIENT_SECRET_EXPIRES: "2027-12-28"
+          AZURE_IDENTITY_VALIDATION_EXPIRES: "2028-05-01"
         run: python3 .github/scripts/certificate_expiry.py
 
   # Outside CI, so a new Deno, Bun, or Electron release fails neither PRs nor a Release

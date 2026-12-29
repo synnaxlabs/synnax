@@ -67,9 +67,24 @@ def _ai_channel(
     return sy.ni.AIVoltageChannel(port=port, channel=ch.key, device=device)
 
 
-def _commanding_client(client: sy.Synnax) -> sy.Synnax:
-    """Returns the client of a new user that can send task commands and stream
-    statuses, but cannot retrieve any task."""
+def _set_starting(client: sy.Synnax, rack: sy.rack.Key) -> None:
+    """Writes the status of a rack whose Driver is starting."""
+    client.statuses.set(
+        sy.rack.Status(
+            variant=sy.status.VARIANT_LOADING,
+            message="Driver is starting",
+            details=sy.rack.StatusDetails(),
+            owner=sy.rack.resource_id(rack),
+        )
+    )
+
+
+def _commanding_client(
+    client: sy.Synnax,
+    readable: sy.resource.ID = sy.status.TYPE_RESOURCE_ID,
+) -> sy.Synnax:
+    """Returns the client of a new user that can send task commands and open a stream of
+    statuses, and can retrieve only the resources that readable covers."""
     channels = client.channels.retrieve(["sy_task_cmd", "sy_status_set"])
     role = client.access.roles.create(sy.Role(name=f"command_{random_name()}"))
     client.access.policies.create(
@@ -86,8 +101,8 @@ def _commanding_client(client: sy.Synnax) -> sy.Synnax:
     # A streamer drops each status that its subject cannot retrieve.
     client.access.policies.create(
         sy.Policy(
-            name=f"statuses {uuid4()}",
-            objects=[sy.status.TYPE_RESOURCE_ID],
+            name=f"readable {uuid4()}",
+            objects=[readable],
             actions=["retrieve"],
             role=role.key,
         )
@@ -618,6 +633,57 @@ class TestTaskClient:
         )
         assert timer.elapsed() < 10 * sy.TimeSpan.SECOND
         t.join()
+
+    @pytest.mark.parametrize("call", ["task", "start", "stop", "batch"])
+    def test_execute_command_sync_sends_nothing_while_the_driver_starts(
+        self, client: sy.Synnax, call: str
+    ) -> None:
+        """A Driver that starts loses a command, so its status raises at once."""
+        rack = client.racks.create(name=random_name())
+        tsk = client.tasks.create(
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+        )
+        alert = sy.pagerduty.AlertTask(tsk)
+        calls: dict[str, Callable[[], object]] = {
+            "task": lambda: tsk.execute_command_sync("test", timeout=1),
+            "start": lambda: alert.start(timeout=1),
+            "stop": lambda: alert.stop(timeout=1),
+            "batch": lambda: client.tasks.execute_commands_sync(
+                [sy.task.NewCommand(task=tsk.key, type="test")], timeout=1
+            ),
+        }
+        _set_starting(client, rack.key)
+        with client.open_streamer("sy_task_cmd") as s:
+            with pytest.raises(RuntimeError, match="Driver is starting"):
+                calls[call]()
+            # Any command of the call would come before this one.
+            last = tsk.execute_command("last")
+            keys: list[str] = []
+            while last not in keys:
+                f = s.read(timeout=5)
+                assert f is not None
+                cmds = [sy.task.Command.model_validate(c) for c in f["sy_task_cmd"]]
+                keys.extend(c.key for c in cmds if c.task == tsk.key)
+        assert keys == [last]
+
+    def test_execute_command_sync_sends_without_read_access_to_statuses(
+        self, client: sy.Synnax, silent_rack: sy.Rack
+    ) -> None:
+        """A command needs no read access to statuses. The Core withholds the reply from
+        such a caller, so the wait ends in its timeout."""
+        tsk = client.tasks.create(
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
+        )
+        restricted = _commanding_client(client, sy.task.TYPE_RESOURCE_ID)
+        owner = sy.rack.resource_id(silent_rack.key)
+        assert restricted.statuses.retrieve(owners=[owner]) == []
+        sent = restricted.tasks.retrieve(key=tsk.key)
+        with client.open_streamer("sy_task_cmd") as s:
+            with pytest.raises(TimeoutError):
+                sent.execute_command_sync("test", timeout=1)
+            f = s.read(timeout=5)
+        assert f is not None
+        assert sy.task.Command.model_validate(f["sy_task_cmd"][0]).task == tsk.key
 
     def test_execute_command_sync_waits_through_a_live_rack(
         self, client: sy.Synnax
@@ -1177,6 +1243,115 @@ class TestTaskClient:
         assert res.name == tsk.name
         assert res.config["routing_key"] == routing_key
         assert tsk.config_hash == res.config_hash
+
+    @pytest.mark.parametrize("typed", [False, True])
+    @pytest.mark.parametrize("deleted", [False, True])
+    def test_configure_keeps_a_folder_set_elsewhere(
+        self,
+        client: sy.Synnax,
+        create_routing_key: Callable[[], UUID],
+        typed: bool,
+        deleted: bool,
+    ) -> None:
+        """Should leave the channel folder as another user moved or deleted it, when the
+        script did not change it."""
+        first, second = (
+            client.groups.create(f"Folder {uuid4()}", scope="channel") for _ in range(2)
+        )
+        tsk = sy.Task(
+            name=f"test {uuid4()}",
+            type="pagerduty_alert",
+            channel_group=first.key,
+            config={"routing_key": str(create_routing_key())},
+        )
+        client.tasks.configure(tsk)
+        held = sy.pagerduty.AlertTask(internal=tsk) if typed else tsk
+        if deleted:
+            client.groups.delete(first.key)
+        else:
+            other = client.tasks.retrieve(key=tsk.key)
+            other.channel_group = second.key
+            client.tasks.configure(other)
+        client.tasks.configure(held)
+        stored = client.tasks.retrieve(key=tsk.key)
+        assert stored.channel_group == (None if deleted else second.key)
+
+    @pytest.mark.parametrize("typed", [False, True])
+    def test_configure_changes_the_folder(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID], typed: bool
+    ) -> None:
+        """Should set the channel folder that the script changed, and clear it when the
+        script sets none."""
+        first, second = (
+            client.groups.create(f"Folder {uuid4()}", scope="channel") for _ in range(2)
+        )
+        tsk = sy.Task(
+            name=f"test {uuid4()}",
+            type="pagerduty_alert",
+            config={"routing_key": str(create_routing_key())},
+        )
+        client.tasks.configure(tsk)
+        for want in (first.key, second.key, None):
+            tsk.channel_group = want
+            client.tasks.configure(
+                sy.pagerduty.AlertTask(internal=tsk) if typed else tsk
+            )
+            tsk = client.tasks.retrieve(key=tsk.key)
+            assert tsk.channel_group == want
+
+    def test_configure_sends_the_folder_again_after_a_failure(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
+    ) -> None:
+        """Should set the channel folder at the retry of a configure that failed."""
+        folder = client.groups.create(f"Folder {uuid4()}", scope="channel")
+        config: dict[str, object] = {"routing_key": str(create_routing_key())}
+        tsk = sy.Task(name=f"test {uuid4()}", type="pagerduty_alert", config=config)
+        client.tasks.configure(tsk)
+        tsk.channel_group = folder.key
+        tsk.config = {**config, "not_a_field": 1}
+        with pytest.raises(sy.ValidationError, match="not_a_field"):
+            client.tasks.configure(tsk)
+        assert client.tasks.retrieve(key=tsk.key).channel_group is None
+        tsk.config = config
+        client.tasks.configure(tsk)
+        assert client.tasks.retrieve(key=tsk.key).channel_group == folder.key
+
+    def test_configure_with_no_folder_keeps_the_stored_one(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
+    ) -> None:
+        """Should leave the channel folder of a stored task when a new task object with
+        its key names none."""
+        folder = client.groups.create(f"Folder {uuid4()}", scope="channel")
+        stored = sy.Task(
+            name=f"test {uuid4()}",
+            type="pagerduty_alert",
+            channel_group=folder.key,
+            config={"routing_key": str(create_routing_key())},
+        )
+        client.tasks.configure(stored)
+        tsk = sy.Task(
+            key=stored.key, name=stored.name, type=stored.type, config=stored.config
+        )
+        client.tasks.configure(tsk)
+        assert tsk.channel_group == folder.key
+        assert client.tasks.retrieve(key=tsk.key).channel_group == folder.key
+
+    def test_configure_restores_a_deleted_task_in_its_folder(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
+    ) -> None:
+        """Should create a task that was deleted since the read, with the folder that
+        the script holds."""
+        folder = client.groups.create(f"Folder {uuid4()}", scope="channel")
+        tsk = sy.Task(
+            name=f"test {uuid4()}",
+            type="pagerduty_alert",
+            channel_group=folder.key,
+            config={"routing_key": str(create_routing_key())},
+        )
+        client.tasks.configure(tsk)
+        client.tasks.delete(tsk.key)
+        client.tasks.configure(tsk)
+        assert client.tasks.retrieve(key=tsk.key).channel_group == folder.key
 
     @pytest.mark.labjack
     def test_configure_makes_missing_channels(

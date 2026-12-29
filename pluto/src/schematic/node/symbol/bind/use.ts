@@ -32,8 +32,8 @@ export interface UseProps extends Pick<
 
 export interface UseReturn extends Pick<SymbolNode.UseReturn, "set"> {
   readings: Custom.Readings;
-  /** commanded holds the newest value on the command channel of each state. */
-  commanded: ReadonlyMap<string, number>;
+  /** commanded holds the newest value on each command channel, by its key. */
+  commanded: Record<string, number>;
   /** deleted is whether the Core deleted a channel that the symbol reads or writes. */
   deleted: boolean;
 }

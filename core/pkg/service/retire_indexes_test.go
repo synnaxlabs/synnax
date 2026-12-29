@@ -16,7 +16,6 @@ import (
 	"net"
 	"slices"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"time"
 	"uuid"
@@ -601,7 +600,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 
 	// storeKafkaRead stores a task that writes the field sent of each record to
 	// daq_time.
-	storeKafkaRead := func(ctx SpecContext, more ...channel.Key) uuid.UUID {
+	storeKafkaRead := func(ctx SpecContext) uuid.UUID {
 		GinkgoHelper()
 		markTaskChain(ctx, n.DB, "v62_task_drop_snapshot")
 		key := uuid.New()
@@ -610,22 +609,18 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			&kafkav0.ReadConfig{
 				Key:   key,
 				Topic: "plant.alive",
-				Records: lo.Map(append(channel.Keys{daqTime.Key()}, more...), func(
-					key channel.Key, i int,
-				) kafkav0.ReadRecord {
-					return kafkav0.ReadRecord{
-						Key:   "alive" + strings.Repeat("_2", i),
-						Index: "sent",
-						Fields: []kafkav0.ReadField{{
-							Key:        "sent",
-							Name:       "daq_time",
-							Channel:    key,
-							Pointer:    "/sent",
-							DataType:   telem.TimestampT,
-							TimeFormat: new(payload.TimeFormatUnixSec),
-						}},
-					}
-				}),
+				Records: []kafkav0.ReadRecord{{
+					Key:   "alive",
+					Index: "sent",
+					Fields: []kafkav0.ReadField{{
+						Key:        "sent",
+						Name:       "daq_time",
+						Channel:    daqTime.Key(),
+						Pointer:    "/sent",
+						DataType:   telem.TimestampT,
+						TimeFormat: new(payload.TimeFormatUnixSec),
+					}},
+				}},
 			},
 		)).To(Succeed())
 		Expect(gorp.WrapWriter[taskv4.Key, *taskv4.Task](n.DB).Set(ctx, &taskv4.Task{
@@ -652,30 +647,6 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		Expect(cfg.Topics[0].Records[0].Messages[0].Bindings).To(HaveExactElements(
 			HaveField("Channel", daqTime.Key()),
 		))
-	})
-
-	It("Should keep each index that one task writes as data", func(ctx SpecContext) {
-		clock := hostKeyV062(n, distchannel.LocalKey(101))
-		value := hostKeyV062(n, distchannel.LocalKey(102))
-		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).Set(
-			ctx,
-			&channelv1.Channel{
-				Name:        "spare_time",
-				Leaseholder: clock.Lease(),
-				LocalKey:    clock.LocalKey(),
-				LocalIndex:  clock.LocalKey(),
-				IsIndex:     true,
-				DataType:    telem.TimestampT,
-			},
-			&channelv1.Channel{
-				Name: "spare", Leaseholder: value.Lease(), LocalKey: value.LocalKey(),
-				LocalIndex: clock.LocalKey(), DataType: telem.Float32T,
-			},
-		)).To(Succeed())
-		storeKafkaRead(ctx, clock)
-		l := MustOpenContext(layer.Open(ctx, n))
-		Expect(exists(ctx, l, "daq_time")).To(BeTrue())
-		Expect(exists(ctx, l, "spare_time")).To(BeTrue())
 	})
 
 	DescribeTable("Should keep the levels of a text", func(

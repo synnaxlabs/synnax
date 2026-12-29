@@ -338,6 +338,19 @@ describe("Logix read task form", () => {
     expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
   });
 
+  it("should show the type and the scaling of an entry that names no type", async () => {
+    const s = await createScale(client);
+    const controller = await createController(client);
+    const draft = await createDraft(client, controller.key, [
+      createChannel(uniqueName("Untyped"), { dataType: undefined }),
+      createChannel(uniqueName("Scaled"), { dataType: undefined, scale: s.key }),
+    ]);
+    await renderRead(draft.key);
+    expect(await screen.findByText("float32")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Scaling: No scale" })).toBeTruthy();
+    expect(screen.getByText("float64")).toBeTruthy();
+  });
+
   it("should pick a data type that keeps the fraction for a new scaled tag", async () => {
     const s = await createScale(client);
     const controller = await createController(client);
@@ -571,7 +584,7 @@ describe("Logix read task form", () => {
       fireEvent.click(screen.getByRole("button", { name: "Add" }));
       await waitFor(async () =>
         expect(await retrieveTags(draft.key)).toEqual([
-          { tag: "tank.level", dataType: "float32" },
+          { tag: "tank.level", dataType: undefined },
           { tag: "Tank.Full", dataType: "boolean" },
         ]),
       );

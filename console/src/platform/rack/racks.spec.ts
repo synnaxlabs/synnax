@@ -45,6 +45,20 @@ const createRackWithStatus = (variant: status.Variant, running: boolean) =>
     }),
   });
 
+const createStartingRack = (key: rack.Key, integrations: rack.Integration[]) =>
+  rack.payloadZ.parse({
+    key,
+    name: `Rack ${key}`,
+    role: uuid.create(),
+    integrations,
+    status: status.create<typeof rack.statusDetailsZ>({
+      variant: "loading",
+      message: "Driver is starting",
+      description: "The Driver does not take commands yet.",
+      details: { running: false },
+    }),
+  });
+
 describe("isReady", () => {
   it("should return true for a warning from a running Driver", () => {
     expect(Rack.isReady(createRackWithStatus("warning", true))).toBe(true);
@@ -56,6 +70,15 @@ describe("isReady", () => {
 
   it("should return false for an error from a running Driver", () => {
     expect(Rack.isReady(createRackWithStatus("error", true))).toBe(false);
+  });
+});
+
+describe("isStarting", () => {
+  it("should return true only while the status says that the Driver starts", () => {
+    expect(Rack.isStarting(createRackWithStatus("loading", false))).toBe(true);
+    expect(Rack.isStarting(createRackWithStatus("success", true))).toBe(false);
+    expect(Rack.isStarting(createRackWithStatus("warning", false))).toBe(false);
+    expect(Rack.isStarting(createRack(1, ["opc"], false))).toBe(false);
   });
 });
 
@@ -93,6 +116,21 @@ describe("getBlockedReason", () => {
         description: "Start a Driver with OPC UA enabled.",
       });
     });
+
+    it("should say that the only Driver with the integration is starting", () => {
+      const racks = [createStartingRack(1, ["opc"]), createRack(2, [], true)];
+      expect(Rack.getBlockedReason(racks, OPC)).toEqual({
+        message: "Driver is starting",
+        description: "The Driver does not take commands yet.",
+      });
+    });
+
+    it("should ask for a Driver when the one that starts lacks the integration", () => {
+      expect(Rack.getBlockedReason([createStartingRack(1, [])], OPC)).toEqual({
+        message: "No running Driver has OPC UA enabled",
+        description: "Start a Driver with OPC UA enabled.",
+      });
+    });
   });
 
   describe("while the Core is out of reach", () => {
@@ -105,6 +143,14 @@ describe("getBlockedReason", () => {
           message: "Driver status unknown",
           description: "The Console cannot reach the Core.",
         });
+    });
+
+    it("should not say that a Driver is starting", () => {
+      const racks = [createStartingRack(1, ["opc"])];
+      for (const args of [UNREACHABLE, { ...UNREACHABLE, rack: 1 }])
+        expect(Rack.getBlockedReason(racks, args)?.message).toBe(
+          "Driver status unknown",
+        );
     });
 
     it("should still say that no rack has the integration", () => {
@@ -200,6 +246,14 @@ describe("getBlockedReason", () => {
       });
     });
 
+    it("should say that the Driver of a rack is starting", () => {
+      const racks = [createStartingRack(1, ["opc"])];
+      expect(Rack.getBlockedReason(racks, { ...OPC, rack: 1 })).toEqual({
+        message: "Driver is starting",
+        description: "The Driver does not take commands yet.",
+      });
+    });
+
     it("should give the status of a rack on a Core without its Driver", () => {
       const description =
         "The Core runs without its embedded Driver, because it started with " +
@@ -253,6 +307,21 @@ describe("getOffReason", () => {
   it("should say whether a Driver runs while the Core answers", () => {
     expect(messageOf(true)).toBe("Your Driver is running, but OPC UA is off");
     expect(messageOf(false)).toBe("No Driver is running");
+  });
+
+  it("should say that a Driver is starting only when no Driver runs", () => {
+    const starting = createStartingRack(1, []);
+    const args = { name: "OPC UA" };
+    expect(Rack.getOffReason([starting], args)).toEqual({
+      message: "Driver is starting",
+      description: "The Driver does not take commands yet.",
+    });
+    expect(Rack.getOffReason([starting, createRack(2, [], true)], args).message).toBe(
+      "Your Driver is running, but OPC UA is off",
+    );
+    expect(Rack.getOffReason([starting], { ...args, unreachable: true }).message).toBe(
+      "No Driver has OPC UA enabled",
+    );
   });
 
   it("should not say whether a Driver runs while the Core is out of reach", () => {

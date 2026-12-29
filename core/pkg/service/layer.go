@@ -228,6 +228,13 @@ type LayerConfig struct {
 	//
 	// [REQUIRED]
 	SecretsKey secret.EncryptionKey
+	// SecretsKeyResetAllowed lets the layer start with a SecretsKey that cannot decrypt
+	// the data that an earlier start encrypted. The layer then clears the value of each
+	// stored secret and the hash of each password, and keeps their records. When
+	// SecretsKey decrypts that data, the layer logs a warning and resets nothing.
+	//
+	// [OPTIONAL] - Defaults to false.
+	SecretsKeyResetAllowed bool
 	// SecretsDir is the folder that holds the file secrets of the Core's rack. Empty
 	// when the Core has none.
 	//
@@ -282,6 +289,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		other.SecretsKey != secret.EncryptionKey{},
 	)
 	c.SecretsDir = override.String(c.SecretsDir, other.SecretsDir)
+	c.SecretsKeyResetAllowed = c.SecretsKeyResetAllowed || other.SecretsKeyResetAllowed
 	return c
 }
 
@@ -306,6 +314,10 @@ func (c LayerConfig) Validate() error {
 	}
 	return v.Error()
 }
+
+// passwordDataKeyKey is where the DB stores the data key that encrypts each password
+// hash.
+const passwordDataKeyKey = "sy_password_data_key"
 
 // Layer contains all relevant services within the Synnax service layer.
 // The service layer wraps the distribution layer to provide the core services of
@@ -596,6 +608,27 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		if secretsFolder, err = openSecretsFolder(cfg.SecretsDir); err != nil {
 			return nil, err
 		}
+	}
+	if cfg.SecretsKeyResetAllowed {
+		if err = secret.ResetEncryptionKey(
+			ctx,
+			cfg.Distribution.DB,
+			cfg.SecretsKey,
+			passwordDataKeyKey,
+		); err != nil {
+			return nil, err
+		}
+	}
+	resetPending, err := secret.ResetPending(cfg.Distribution.DB)
+	if err != nil {
+		return nil, err
+	}
+	if resetPending {
+		cfg.L.Warn("the secrets key was reset, so the Core clears the value of each " +
+			"stored secret and the password of each user")
+	} else if cfg.SecretsKeyResetAllowed {
+		cfg.L.Warn("the secrets key opens the stored secrets and passwords, so the " +
+			"Core resets nothing. Remove --reset-secrets-key")
 	}
 	// A wrong secrets key must fail before any service stores data under it, such as
 	// the data key of the password hashes.
@@ -1081,7 +1114,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		ctx,
 		cfg.Distribution.DB,
 		cfg.SecretsKey,
-		"sy_password_data_key",
+		passwordDataKeyKey,
 	)
 	if !ok(err, nil) {
 		return nil, err
@@ -1101,6 +1134,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 	}); !ok(err, l.User) {
 		return nil, err
+	}
+	// A write to a password checks its reference to the user table, so the clear runs
+	// after the user table opens. The root user is provisioned after the clear, so it
+	// logs in with its password from the start settings or a generated one.
+	if resetPending {
+		if err = cfg.Distribution.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Password.NewWriter(tx).ClearHashes(ctx)
+		}); !ok(err, nil) {
+			return nil, err
+		}
 	}
 	if err = l.Signals.PublishActions(
 		ctx,
@@ -1204,7 +1247,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		); !ok(err, nil) {
 			return nil, err
 		}
-		if rootPasswordChanged {
+		if rootPasswordChanged && cfg.RootCredentials.Password != "" {
 			cfg.L.Info(
 				"rotated root user password to match the start settings",
 				zap.String("username", cfg.RootCredentials.Username),
@@ -1490,6 +1533,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Secret) {
 		return nil, err
 	}
+	if resetPending {
+		if err = cfg.Distribution.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := l.Secret.NewWriter(tx).ClearValues(ctx); err != nil {
+				return err
+			}
+			return secret.FinishReset(ctx, tx)
+		}); !ok(err, nil) {
+			return nil, err
+		}
+	}
 	if l.Certificate, err = certificate.OpenService(ctx, certificate.ServiceConfig{
 		Instrumentation: cfg.Child("certificate"),
 		DB:              cfg.Distribution.DB,
@@ -1593,6 +1646,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:          l.Status,
 		Rack:            l.Rack,
 		Signals:         l.Signals,
+		Channel:         l.Channel,
 		Scale:           l.Scale,
 	}); !ok(err, l.Logix) {
 		return nil, err
@@ -2573,7 +2627,9 @@ func planProjectDelete(
 
 // projectDeleter returns the impact.Deleter of projects. The delete of a project takes
 // every record that the project holds, and the tombstones of its deleted channels,
-// which t lists.
+// which t lists. impact.Service first deletes the channels, tasks, and Arcs of the
+// project through their own deleters, so the data of the channels goes too. Delete
+// cascades only the records that are left.
 func projectDeleter(svc *project.Service, t *tree.Service) impact.Deleter {
 	keysOf := func(ids []resource.ID) ([]project.Key, error) {
 		keys := make([]project.Key, len(ids))
@@ -2642,17 +2698,21 @@ func openSecretsFolder(dir string) (fs.FS, error) {
 	return os.DirFS(dir), nil
 }
 
-// generateRootPassword returns a random password when no password holds username in
-// any letter case, and an empty password when one does.
+// generateRootPassword returns a random password when no password holds username in any
+// letter case, or when a reset of the secrets key cleared the hash of the one that
+// does. Otherwise it returns an empty password.
 func generateRootPassword(
 	ctx context.Context,
 	db *gorp.DB,
 	passwords *password.Service,
 	username string,
 ) (string, error) {
-	_, err := passwords.Find(ctx, db, username)
-	if !errors.Is(err, query.ErrNotFound) {
+	p, err := passwords.Find(ctx, db, username)
+	if err != nil && !errors.Is(err, query.ErrNotFound) {
 		return "", err
+	}
+	if len(p.Hash) > 0 {
+		return "", nil
 	}
 	// 26 base32 characters (A-Z, 2-7) hold 130 random bits.
 	return rand.Text(), nil

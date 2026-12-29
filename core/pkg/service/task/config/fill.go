@@ -35,10 +35,22 @@ func NewFiller(
 	channels *channel.Service,
 	keys set.Set[channel.Key],
 ) (Filler, error) {
-	f := Filler{types: make(map[channel.Key]telem.DataType, len(keys))}
+	types, err := ChannelTypes(ctx, snap, channels, keys)
+	return Filler{types: types}, err
+}
+
+// ChannelTypes returns the data type of each channel with one of keys. It leaves out
+// the zero key and each channel that does not exist.
+func ChannelTypes(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	channels *channel.Service,
+	keys set.Set[channel.Key],
+) (map[channel.Key]telem.DataType, error) {
+	types := make(map[channel.Key]telem.DataType, len(keys))
 	keys.Remove(0)
 	if len(keys) == 0 {
-		return f, nil
+		return types, nil
 	}
 	var found []channel.Channel
 	if err := channels.NewRetrieve().
@@ -46,12 +58,12 @@ func NewFiller(
 		SkipMissingKeys().
 		Entries(&found).
 		Exec(ctx, snap); err != nil {
-		return Filler{}, err
+		return nil, err
 	}
 	for _, ch := range found {
-		f.types[ch.Key()] = ch.DataType
+		types[ch.Key()] = ch.DataType
 	}
-	return f, nil
+	return types, nil
 }
 
 // Take sets held to key when held is zero, key exists with one of the data types of

@@ -1481,7 +1481,7 @@ struct Output {
     }
 
     /// @returns the physical channel of the output on its device, such as "ao0".
-    [[nodiscard]] std::string location() const {
+    [[nodiscard]] std::string port_name() const {
         return visit_leaf(
             [](const auto &cfg) { return channel::location(cfg); },
             this->channel

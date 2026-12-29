@@ -418,12 +418,12 @@ private:
     x::errors::Error claim_outputs() {
         std::vector<std::unique_ptr<common::Holders::Claim>> taken;
         for (const auto *out: this->cfg.outputs()) {
-            const auto location = out->location();
+            const auto port = out->port_name();
             auto [claims, err] = this->outputs.claim(
                 this->task,
                 out->dev_key.value().to_string(),
                 out->dev_loc,
-                {{.key = location, .name = location}}
+                {{.key = port, .name = port}}
             );
             if (err) return err;
             std::ranges::move(claims, std::back_inserter(taken));
