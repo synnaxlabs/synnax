@@ -264,6 +264,8 @@ dewesoft
 dframes
 diffable
 differencer
+diskpart
+diskutil
 disps
 distchannel
 distframer
@@ -876,6 +878,7 @@ soem
 soheilhy
 sparkline
 sparklines
+sparseimage
 spatialv
 spctl
 splitn
@@ -1098,8 +1101,10 @@ uuidt
 valtype
 valuerank
 vcan
+vdisk
 versionless
 versiontest
+vhdx
 videoversions
 viewversions
 vmihailenco
