@@ -514,6 +514,9 @@ var _ = Describe("Cutover", func() {
 		) {
 			Expect(write(ctx, out("DIO7", 0, 0), out("DAC1", 0, 0))).
 				To(Equal([][2]channel.Key{{boolean[0], boolean[1]}, {0, 0}}))
+		})
+
+		It("Should give no boolean channel to an input", func(ctx SpecContext) {
 			Expect(read(ctx, serial, in("DIO11", 0, false))).
 				To(Equal([]channel.Key{0}))
 		})
