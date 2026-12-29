@@ -24,11 +24,12 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/fs/file.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/kv/kv.h"
 
+namespace x::kv {
 using nlohmann::json;
 
-namespace x::kv {
 namespace {
 errors::Error
 check_minimum_permissions(const std::filesystem::path &path, const char *context) {
@@ -132,7 +133,9 @@ JSONFile::open_file(const JSONFileConfig &config) {
         } catch (const json::exception &e) {
             return {
                 empty(),
-                errors::Error("failed to parse JSON: " + std::string(e.what()))
+                errors::Error(
+                    "failed to parse JSON: " + x::json::describe_parse_error(e)
+                )
             };
         }
         if (!data.is_object())

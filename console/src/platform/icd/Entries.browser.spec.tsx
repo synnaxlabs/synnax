@@ -495,7 +495,7 @@ describe("ICD.Entries", () => {
         }),
       ],
     });
-    const s = await createScale(client, { inputUnit: "bar" });
+    const s = await createScale(client, { rawUnit: "bar" });
     const { key } = await renderEntries({
       entries: [await createEntry(client, payload)],
     });
@@ -518,7 +518,7 @@ describe("ICD.Entries", () => {
         }),
       ],
     });
-    const s = await createScale(client, { inputUnit: "V" });
+    const s = await createScale(client, { rawUnit: "V" });
     const entry = await createEntry(client, payload);
     entry.messages[0].bindings[0].scale = s.key;
     await renderEntries({ entries: [entry] });

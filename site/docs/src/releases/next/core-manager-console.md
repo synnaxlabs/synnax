@@ -10,10 +10,10 @@ section: feature
   to the computer of the Core.
 - You can restart the Core from the same page. First, the Console lists the recordings
   that the restart interrupts, and the tasks that you must start again yourself.
-- When the disk of the Core is full, that page and the Synnax Core tool say "Data is not
+- When the disk of the Core is full, that page and Synnax Core Manager say "Data is not
   being saved", and name the folder on that disk. The list of recordings says "Not
   saved" for each one.
-- When you need help, save a support file from the Console, the Synnax Core tool, or a
+- When you need help, save a support file from the Console, Synnax Core Manager, or a
   terminal. It is one file with the log, the versions, and the settings of the Core. The
   secrets in the settings are removed. See
   [Get help with a problem](/reference/enterprise/service#get-help-with-a-problem).

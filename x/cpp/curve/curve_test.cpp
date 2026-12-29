@@ -59,7 +59,7 @@ TEST(Curve, RoundTripsLinear) {
 TEST(Curve, RoundTripsMap) {
     expect_round_trip<MapCurve>({
         {"type", "map"},
-        {"pre_scaled", {{"lower", 0.5}, {"upper", 4.5}}},
+        {"raw", {{"lower", 0.5}, {"upper", 4.5}}},
         {"scaled", {{"lower", 500.0}, {"upper", 0.0}}},
     });
 }
@@ -69,8 +69,7 @@ TEST(Curve, RoundTripsTable) {
     expect_round_trip<TableCurve>({
         {"type", "table"},
         {"breakpoints",
-         {{{"pre_scaled", 0.0}, {"scaled", 0.0}},
-          {{"pre_scaled", 1.0}, {"scaled", 20.0}}}},
+         {{{"raw", 0.0}, {"scaled", 0.0}}, {{"raw", 1.0}, {"scaled", 20.0}}}},
     });
 }
 

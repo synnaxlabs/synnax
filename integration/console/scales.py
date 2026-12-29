@@ -48,7 +48,7 @@ class ScaleClient(ResourceClient):
         """Type a value into a field of a listed scale and commit it.
 
         :param name: The name of the scale.
-        :param label: The label of the field, such as "Value at point 2".
+        :param label: The label of the field, such as "Scaled at point 2".
         :param value: The text to type.
         """
         field = self.fields(name).get_by_label(label, exact=True)

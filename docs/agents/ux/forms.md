@@ -30,8 +30,8 @@
 
 ## Dialogs of cards
 
-A large dialog whose parts work on each other, such as Delete data, Download data, and
-Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
+A large dialog whose parts work on each other, such as Delete data, Retention rule,
+Download data, and Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
 
 - One card for each question or answer: the channels, the time, what the delete takes.
   The control of a value and the picture of it share a card, such as the time fields and
@@ -39,8 +39,8 @@ Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
 - A card has a 1 px gray step 5 border, the large radius, and the l1 fill. The gaps
   between the cards are equal, 12 px (2 rem), and the outer cards line up with the
   header and the footer.
-- The channels stand at the side, over the full height. The rest stacks beside them, and
-  the result comes last, above the button.
+- The channels, or the form, stand at the side, over the full height. The rest stacks
+  beside them, and the result comes last, above the button.
 - Below 900 px, the cards stack, and the body scrolls. The footer stays.
 
 ## Choosing many channels

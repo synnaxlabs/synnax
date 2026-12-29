@@ -1,0 +1,158 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { channel, framer, Synnax } from "@synnaxlabs/client";
+import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
+import { errors, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { useState } from "react";
+
+import {
+  binsOf,
+  type Step,
+  stepOf,
+  toTimeRange,
+  type View,
+} from "@/platform/saved-data/time";
+
+/**
+ * @returns the time from the first saved sample of the channels to the last, or
+ * undefined when they hold no data.
+ */
+export const storedIn = ({ channels }: framer.DiskUsage): TimeRange | undefined => {
+  let all: TimeRange | undefined;
+  channels.forEach(({ stored }) => {
+    if (stored == null) return;
+    if (all == null) all = stored;
+    else
+      all = new TimeRange(
+        TimeStamp.min(all.start, stored.start),
+        TimeStamp.max(all.end, stored.end),
+      );
+  });
+  return all;
+};
+
+/** A stretch of time whose data the bars measure apart from the rest. */
+export interface Piece extends View {
+  kind: string;
+}
+
+/** The size of the data in one step of time. */
+export interface Bar extends View {
+  size: number;
+  /** The part of size that is in the pieces of each kind. */
+  parts: ReadonlyMap<string, number>;
+}
+
+export interface Bars {
+  step: Step;
+  bars: Bar[];
+}
+
+/** Loads the bars of a view that is width pixels wide. */
+export const loadBars = async (
+  client: Synnax,
+  channels: channel.Key[],
+  view: View,
+  width: number,
+  pieces: Piece[],
+): Promise<Bars> => {
+  const step = stepOf(view, width);
+  const bins = binsOf(view, step);
+  // The bars at the ends can pass the view.
+  const [from, to] = [bins[0].start, bins.at(-1)!.end];
+  // A piece is often shorter than a bar, so each bar also asks for its parts.
+  const parts = pieces.flatMap(({ start, end, kind }) =>
+    end <= from || start >= to
+      ? []
+      : bins.flatMap((bin, i) => {
+          const part = {
+            start: Math.max(bin.start, start),
+            end: Math.min(bin.end, end),
+          };
+          return part.end > part.start ? [{ bin: i, kind, part }] : [];
+        }),
+  );
+  const { timeRanges } = await client.diskUsage(channels, [
+    ...bins.map(toTimeRange),
+    ...parts.map(({ part }) => toTimeRange(part)),
+  ]);
+  const sizes = bins.map(() => new Map<string, number>());
+  parts.forEach(({ bin, kind }, i) => {
+    const size = timeRanges[bins.length + i].valueOf();
+    if (size > 0) sizes[bin].set(kind, (sizes[bin].get(kind) ?? 0) + size);
+  });
+  return {
+    step,
+    bars: bins.map((bin, i) => ({
+      ...bin,
+      size: timeRanges[i].valueOf(),
+      parts: sizes[i],
+    })),
+  };
+};
+
+// A zoom, a pan, or a drag changes the key many times a second.
+const SETTLE = TimeSpan.milliseconds(60);
+
+export interface Loaded<T> {
+  /** The newest answer. While a load is under way, that of an earlier key. */
+  value?: T;
+  /** Whether value is the answer for the key now. */
+  current: boolean;
+  /** Why the load for the key now failed. */
+  error?: Error;
+  retry: () => void;
+}
+
+interface Answer<T> {
+  key: string;
+  value?: T;
+  error?: Error;
+}
+
+const answer = async <T>(key: string, load: () => Promise<T>): Promise<Answer<T>> => {
+  try {
+    return { key, value: await load() };
+  } catch (e) {
+    return { key, error: errors.fromUnknown(e) };
+  }
+};
+
+/**
+ * Loads a value for each key that settles, and keeps the last one while the next one
+ * loads. Nothing outlives the component, because the size of saved data changes with
+ * every write. A null key loads nothing.
+ */
+export const useLoaded = <T>(key: string | null, load: () => Promise<T>): Loaded<T> => {
+  const [state, setState] = useState<Answer<T>>();
+  const [attempt, setAttempt] = useState(0);
+  useAsyncEffect(
+    async (signal) => {
+      if (key == null) {
+        setState(undefined);
+        return;
+      }
+      await sleep.sleep(SETTLE);
+      if (signal.aborted) return;
+      const next = await answer(key, load);
+      if (!signal.aborted) setState(next);
+    },
+    [key, attempt],
+  );
+  const retry = () => setAttempt((n) => n + 1);
+  if (key == null || state == null) return { current: false, retry };
+  const mine = state.key === key;
+  return {
+    value: state.value,
+    current: mine && state.error == null,
+    error: mine ? state.error : undefined,
+    retry,
+  };
+};

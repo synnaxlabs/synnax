@@ -17,6 +17,7 @@ import { Access } from "@synnaxlabs/pluto";
 import { search } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
+import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Palette } from "@/platform/palette";
@@ -144,9 +145,13 @@ export interface TaskSummaryProps {
  * that is stopped or not deployed shows nothing.
  */
 export const TaskSummary = ({ status: s }: TaskSummaryProps): ReactElement | null => {
-  const summary = summaryOf(s);
+  const known = Connection.useKnownStatus(s ?? undefined);
+  const last = summaryOf(s);
+  const summary = last == null || known == null || known === s ? last : known;
   if (summary == null) return null;
-  return <Status.Summary level="small" {...summary} />;
+  return (
+    <Status.Summary level="small" variant={summary.variant} message={summary.message} />
+  );
 };
 
 export interface ContentProps extends ListItemProps {

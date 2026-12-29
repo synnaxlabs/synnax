@@ -25,7 +25,7 @@ import (
 // HashedTables returns the tables of the records that Service.Hash reads.
 func HashedTables() []string { return []string{tableName} }
 
-// Hash writes to h the curve and the input unit of each scale with keys, read through
+// Hash writes to h the curve and the raw unit of each scale with keys, read through
 // snap, so an edit to either changes the hash. The rest of a scale does not change what
 // a task writes, so an edit to it does not. For a key that no scale has, it writes only
 // that the scale is absent.
@@ -50,7 +50,7 @@ func (s *Service) Hash(
 			return err
 		}
 		h.Bytes(b)
-		h.String(sc.InputUnit)
+		h.String(sc.RawUnit)
 	}
 	return nil
 }
@@ -82,10 +82,10 @@ func (s *Service) CheckUnits(
 		return err
 	}
 	for _, u := range uses {
-		if sc := scales[u.Scale]; differ(u.Unit, sc.InputUnit) {
+		if sc := scales[u.Scale]; differ(u.Unit, sc.RawUnit) {
 			return validate.Errorf(
 				"%s is in %s, but its scale %q takes %s",
-				u.Name, u.Unit, sc.Name, sc.InputUnit,
+				u.Name, u.Unit, sc.Name, sc.RawUnit,
 			)
 		}
 	}

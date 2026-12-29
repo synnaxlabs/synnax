@@ -13,9 +13,9 @@
         "upper": 18.5
       },
       "scale": {
-        "input_unit": "V",
+        "raw_unit": "V",
         "offset": 1.25,
-        "output_unit": "v0-custom",
+        "scaled_unit": "v0-custom",
         "slope": 0.5,
         "type": "linear"
       },
