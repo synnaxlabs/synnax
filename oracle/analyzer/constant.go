@@ -125,69 +125,69 @@ func validateConstantOutputs(c *analysisCtx, constant resolution.Constant) {
 // validateConstantType reports whether a generator can write each value that the type
 // of constant holds, and reports the first type that it cannot.
 func validateConstantType(c *analysisCtx, constant resolution.Constant) bool {
-	reject := func(problem string) bool {
-		c.report(diagnostics.Errorf(nil, "constant %q %s", constant.Name, problem))
-		return false
+	problem := "must be a list, such as Unit[]"
+	if elem, ok := resolution.ArrayElement(constant.Type, c.table); ok {
+		problem = constantTypes{c: c, visited: set.New[string]()}.problem(elem)
 	}
-	elem, ok := resolution.ArrayElement(constant.Type, c.table)
+	if problem == "" {
+		return true
+	}
+	c.report(diagnostics.Errorf(nil, "constant %q %s", constant.Name, problem))
+	return false
+}
+
+// constantTypes finds the types that a constant cannot hold.
+type constantTypes struct {
+	c       *analysisCtx
+	visited set.Set[string]
+}
+
+// problem says why a constant cannot hold ref, or returns "" when it can.
+func (t constantTypes) problem(ref resolution.TypeRef) string {
+	if elem, ok := resolution.ArrayElement(ref, t.c.table); ok {
+		return t.problem(elem)
+	}
+	typ, _, ok := resolution.Dealias(ref, t.c.table)
 	if !ok {
-		return reject("must be a list, such as Unit[]")
+		return "has a type that does not resolve"
 	}
-	visited := set.New[string]()
-	var holds func(ref resolution.TypeRef) bool
-	holds = func(ref resolution.TypeRef) bool {
-		if inner, ok := resolution.ArrayElement(ref, c.table); ok {
-			return holds(inner)
-		}
-		typ, _, ok := resolution.Dealias(ref, c.table)
-		if !ok {
-			return reject("has a type that does not resolve")
-		}
-		if visited.Contains(typ.QualifiedName) {
-			return true
-		}
-		visited.Add(typ.QualifiedName)
-		_, primitive := typ.Form.(resolution.PrimitiveForm)
-		if !primitive && !c.owns(typ) {
-			return reject(fmt.Sprintf(
-				"cannot hold %s, which another file declares", typ.QualifiedName,
-			))
-		}
-		switch form := typ.Form.(type) {
-		case resolution.EnumForm:
-			if form.IsIntEnum {
-				return reject(fmt.Sprintf(
-					"cannot hold %s, an integer enum", typ.QualifiedName,
-				))
-			}
-			return true
-		case resolution.StructForm:
-			if len(form.Extends) > 0 || form.IsGeneric() {
-				return reject(fmt.Sprintf(
-					"cannot hold %s, a struct with extends or type parameters",
-					typ.QualifiedName,
-				))
-			}
-			for _, field := range form.Fields {
-				if field.Optional {
-					return reject(fmt.Sprintf(
-						"cannot hold %s, whose field %q is optional",
-						typ.QualifiedName,
-						field.Name,
-					))
-				}
-				if !holds(field.Type) {
-					return false
-				}
-			}
-			return true
-		}
-		if constantPrimitives.Contains(resolution.PrimitiveBase(ref, c.table)) {
-			return true
-		}
-		return reject(fmt.Sprintf("cannot hold %s", typ.QualifiedName))
+	if t.visited.Contains(typ.QualifiedName) {
+		return ""
 	}
-	return holds(elem)
+	t.visited.Add(typ.QualifiedName)
+	prefix := "cannot hold " + typ.QualifiedName
+	_, primitive := typ.Form.(resolution.PrimitiveForm)
+	if !primitive && !t.c.owns(typ) {
+		return prefix + ", which another file declares"
+	}
+	switch form := typ.Form.(type) {
+	case resolution.EnumForm:
+		if form.IsIntEnum {
+			return prefix + ", an integer enum"
+		}
+		return ""
+	case resolution.StructForm:
+		if len(form.Extends) > 0 || form.IsGeneric() {
+			return prefix + ", a struct with extends or type parameters"
+		}
+		return t.fieldProblem(prefix, form.Fields)
+	}
+	if constantPrimitives.Contains(resolution.PrimitiveBase(ref, t.c.table)) {
+		return ""
+	}
+	return prefix
+}
+
+func (t constantTypes) fieldProblem(prefix string, fields []resolution.Field) string {
+	for _, field := range fields {
+		if field.Optional {
+			return fmt.Sprintf("%s, whose field %q is optional", prefix, field.Name)
+		}
+		if problem := t.problem(field.Type); problem != "" {
+			return problem
+		}
+	}
+	return ""
 }
 
 // fillDefaults returns val, a literal of type ref that fits it, with each struct field
@@ -198,47 +198,37 @@ func fillDefaults(
 	val resolution.ExpressionValue,
 	table *resolution.Table,
 ) resolution.ExpressionValue {
-	switch val.Kind {
-	case resolution.ValueKindArray:
-		elem, ok := resolution.ArrayElement(ref, table)
-		if !ok {
-			return val
-		}
+	if elem, ok := resolution.ArrayElement(ref, table); ok {
 		val.Elements = lo.Map(
 			val.Elements,
 			func(el resolution.ExpressionValue, _ int) resolution.ExpressionValue {
 				return fillDefaults(elem, el, table)
 			},
 		)
-	case resolution.ValueKindStruct:
-		fields, ok := literalFields(ref, val, table)
-		if !ok {
-			return val
-		}
-		set := lo.SliceToMap(
-			val.Fields,
-			func(fv resolution.StructFieldValue) (string, resolution.ExpressionValue) {
-				return fv.Name, fv.Value
-			},
-		)
-		val.Fields = lo.FilterMap(
-			fields,
-			func(field resolution.Field, _ int) (resolution.StructFieldValue, bool) {
-				value, ok := set[field.Name]
-				if !ok && field.Default != nil {
-					value, ok = *field.Default, true
-				}
-				return resolution.StructFieldValue{
-					Name:  field.Name,
-					Value: fillDefaults(field.Type, value, table),
-				}, ok
-			},
-		)
-	case resolution.ValueKindString,
-		resolution.ValueKindInt,
-		resolution.ValueKindFloat,
-		resolution.ValueKindBool,
-		resolution.ValueKindIdent:
+		return val
 	}
+	fields, ok := literalFields(ref, val, table)
+	if val.Kind != resolution.ValueKindStruct || !ok {
+		return val
+	}
+	written := lo.SliceToMap(
+		val.Fields,
+		func(fv resolution.StructFieldValue) (string, resolution.ExpressionValue) {
+			return fv.Name, fv.Value
+		},
+	)
+	val.Fields = lo.FilterMap(
+		fields,
+		func(field resolution.Field, _ int) (resolution.StructFieldValue, bool) {
+			value, ok := written[field.Name]
+			if !ok && field.Default != nil {
+				value, ok = *field.Default, true
+			}
+			return resolution.StructFieldValue{
+				Name:  field.Name,
+				Value: fillDefaults(field.Type, value, table),
+			}, ok
+		},
+	)
 	return val
 }

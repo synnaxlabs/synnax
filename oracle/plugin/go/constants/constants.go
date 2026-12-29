@@ -205,8 +205,10 @@ func zero(v resolution.ExpressionValue) bool {
 		return !v.BoolValue
 	case resolution.ValueKindArray:
 		return len(v.Elements) == 0
-	default:
+	case resolution.ValueKindIdent, resolution.ValueKindStruct:
 		return false
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", v.Kind))
 	}
 }
 
