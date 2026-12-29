@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:words bara barg klbf krpm mbarg
+
 package unit_test
 
 import (
@@ -26,29 +28,26 @@ import (
 // are from the agreement of 1959, and the mercury and the water of a pressure gauge
 // have their conventional densities.
 const (
-	inch           = 0.0254
-	foot           = 12 * inch
-	mile           = 5280 * foot
-	nauticalMile   = 1852
-	pound          = 0.45359237
-	gravity        = 9.80665
-	poundForce     = pound * gravity
-	psi            = poundForce / (inch * inch)
-	atmosphere     = 101325
-	mercury        = 13595.1 * gravity
-	water          = 1000 * gravity
-	gallon         = 231 * inch * inch * inch
-	minute         = 60
-	hour           = 60 * minute
-	degree         = math.Pi / 180
-	turn           = 2 * math.Pi
-	celsiusZero    = 273.15
-	fahrenheitZero = 459.67 * 5 / 9
+	inch         = 0.0254
+	foot         = 12 * inch
+	mile         = 5280 * foot
+	nauticalMile = 1852
+	pound        = 0.45359237
+	gravity      = 9.80665
+	poundForce   = pound * gravity
+	psi          = poundForce / (inch * inch)
+	atmosphere   = 101325
+	mercury      = 13595.1 * gravity
+	water        = 1000 * gravity
+	gallon       = 231 * inch * inch * inch
+	minute       = 60
+	hour         = 60 * minute
+	degree       = math.Pi / 180
+	turn         = 2 * math.Pi
 )
 
-// sizes holds each unit in the base unit of its kind, worked out from its definition.
-// Go
-// computes constants exactly, and rounds only the result.
+// sizes holds the size of each unit in the base unit of its kind, worked out from its
+// definition. Go computes constants exactly, and rounds only the result.
 var sizes = map[unit.Kind]map[string]float64{
 	unit.KindPressure: {
 		"Pa": 1, "pPa": 1e-12, "nPa": 1e-9, "µPa": 1e-6, "mPa": 1e-3, "hPa": 1e2,
@@ -191,7 +190,8 @@ func convert(value float64, from, to string) float64 {
 	GinkgoHelper()
 	f, t := find(from), find(to)
 	Expect(f.Kind).To(Equal(t.Kind))
-	return (f.Factor*value + f.Offset - t.Offset) / t.Factor
+	up, down := f.Factor*t.Divisor, f.Divisor*t.Factor
+	return value*up/down + (t.Zero - f.Zero*up/down)
 }
 
 var _ = Describe("Unit", func() {
@@ -199,7 +199,13 @@ var _ = Describe("Unit", func() {
 		It("Should give each unit the size of its definition", func() {
 			known := 0
 			for _, u := range unit.Units() {
-				Expect(sizes[u.Kind]).To(HaveKeyWithValue(u.Symbol, u.Factor), u.Name)
+				Expect(u.Factor).To(BeNumerically(">", 0), u.Name)
+				Expect(u.Divisor).To(BeNumerically(">", 0), u.Name)
+				Expect(sizes[u.Kind]).To(HaveKey(u.Symbol))
+				size := sizes[u.Kind][u.Symbol]
+				Expect(u.Factor/u.Divisor).To(
+					BeNumerically("~", size, 3e-16*size), u.Name,
+				)
 			}
 			for _, units := range sizes {
 				known += len(units)
@@ -207,15 +213,26 @@ var _ = Describe("Unit", func() {
 			Expect(unit.Units()).To(HaveLen(known))
 		})
 
-		It("Should give an offset only to the temperatures that need one", func() {
-			offsets := make(map[string]float64)
+		It("Should give each unit without π two whole numbers", func() {
 			for _, u := range unit.Units() {
-				if u.Offset != 0 {
-					offsets[u.Symbol] = u.Offset
+				if u.Kind == unit.KindAngle || u.Kind == unit.KindRotationalSpeed {
+					continue
+				}
+				Expect(u.Factor).To(Equal(math.Trunc(u.Factor)), u.Name)
+				Expect(u.Divisor).To(Equal(math.Trunc(u.Divisor)), u.Name)
+			}
+		})
+
+		It("Should give a zero only to the temperatures that need one", func() {
+			zeros := make(map[string]float64)
+			for _, u := range unit.Units() {
+				if u.Zero != 0 {
+					zeros[u.Symbol] = u.Zero
 				}
 			}
-			Expect(offsets).To(Equal(map[string]float64{
-				"°C": celsiusZero, "°F": fahrenheitZero,
+			Expect(zeros).To(Equal(map[string]float64{
+				"°F": 32, "°R": 491.67, "kK": 0.27315, "K": 273.15, "mK": 273.15e3,
+				"µK": 273.15e6, "nK": 273.15e9, "pK": 273.15e12, "fK": 273.15e15,
 			}))
 		})
 
@@ -262,6 +279,25 @@ var _ = Describe("Unit", func() {
 	})
 
 	Describe("Conversion", func() {
+		// These have a round answer that a person expects to see with no stray digits.
+		DescribeTable("Should give the exact answer",
+			func(value float64, from, to string, expected float64) {
+				Expect(convert(value, from, to)).To(Equal(expected))
+			},
+			Entry("the boiling point of water", 100.0, "°C", "°F", 212.0),
+			Entry("the freezing point of water", 0.0, "°C", "°F", 32.0),
+			Entry("the boiling point of water in °F", 212.0, "°F", "°C", 100.0),
+			Entry("the freezing point of water in °F", 32.0, "°F", "°C", 0.0),
+			Entry("the point where °C and °F meet", -40.0, "°F", "°C", -40.0),
+			Entry("0 °C in kelvins", 0.0, "°C", "K", 273.15),
+			Entry("millivolts to volts", 4700.0, "mV", "V", 4.7),
+			Entry("volts to millivolts", 4.7, "V", "mV", 4700.0),
+			Entry("atmospheres to torr", 1.0, "atm", "torr", 760.0),
+			Entry("psi to psia", 45.0, "psi", "psia", 45.0),
+			Entry("feet to inches", 3.0, "ft", "in", 36.0),
+			Entry("a difference of 10 °C to °F", 10.0, "Δ°C", "Δ°F", 18.0),
+		)
+
 		DescribeTable("Should turn a value into another unit of its kind",
 			func(value float64, from, to string, expected float64) {
 				Expect(convert(value, from, to)).
@@ -269,9 +305,6 @@ var _ = Describe("Unit", func() {
 			},
 			Entry("psi to bar", 100.0, "psi", "bar", 6.894757293168361),
 			Entry("bar to psi", 50.0, "bar", "psi", 725.1886886510489),
-			Entry("atmospheres to torr", 1.0, "atm", "torr", 760.0),
-			Entry("the boiling point of water", 100.0, "°C", "°F", 212.0),
-			Entry("the point where °C and °F meet", -40.0, "°F", "°C", -40.0),
 			Entry("absolute zero in °F", 0.0, "K", "°F", -459.67),
 			Entry("absolute zero in °R", 0.0, "K", "°R", 0.0),
 			Entry("gallons to liters", 1.0, "gal", "L", 3.785411784),
@@ -279,7 +312,6 @@ var _ = Describe("Unit", func() {
 			Entry("rpm to degrees per second", 1.0, "rpm", "°/s", 6.0),
 			Entry("horsepower to watts", 1.0, "hp", "W", 745.6998715822702),
 			Entry("miles per hour to km/h", 60.0, "mph", "km/h", 96.56064),
-			Entry("a difference of 10 °C to °F", 10.0, "Δ°C", "Δ°F", 18.0),
 		)
 
 		DescribeTable("Should keep apart quantities that do not convert",

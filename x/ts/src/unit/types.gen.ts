@@ -55,15 +55,18 @@ const unitZSchema = z.object({
   /** kind is the quantity that the unit measures. */
   kind: kindZ,
   /**
-   * factor and offset turn a value into the base unit of the kind, which is factor *
-   * value + offset. It is above zero.
+   * factor and divisor give the size of the unit in the base unit of its kind, which is
+   * factor / divisor. The two keep the exact definition of the unit, such as 5 and 9
+   * for °F. Both are above zero.
    */
-  factor: z.number(),
+  factor: z.number().default(1.0),
+  /** divisor divides the factor. */
+  divisor: z.number().default(1.0),
   /**
-   * offset is the value of the base unit where this unit is zero, such as 273.15 for
-   * °C.
+   * zero is the value in this unit at the zero of the base unit, such as 32 for °F. A
+   * value x is (x - zero) * factor / divisor in the base unit.
    */
-  offset: z.number().default(0.0),
+  zero: z.number().default(0.0),
   /** aliases are other texts that name only this unit, such as degC for °C. */
   aliases: z
     .string()

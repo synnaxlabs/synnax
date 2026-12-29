@@ -397,6 +397,7 @@ glpat
 goacme
 goback
 gocognit
+goconstants
 gocoverdir
 gofips
 gofmt
@@ -1052,6 +1053,7 @@ trixie
 trustme
 truststore
 tsan
+tsconstants
 tsfs
 tstill
 tstypes

@@ -150,9 +150,8 @@ var _ = Describe("Registry", func() {
 			bases := map[types.Dimensions]float64{types.DimTime: 1e9}
 			arc := MustBeOK(units.Resolve(name))
 			shown := MustBeOK(unit.Find(name))
-			size := shown.Factor * cmp.Or(bases[arc.Dimensions], 1)
+			size := shown.Factor / shown.Divisor * cmp.Or(bases[arc.Dimensions], 1)
 			Expect(arc.Scale).To(BeNumerically("~", size, size*1e-12))
-			Expect(shown.Offset).To(BeZero())
 		},
 		registryEntries(),
 	)

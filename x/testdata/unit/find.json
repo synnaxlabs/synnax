@@ -18,7 +18,11 @@
   { "name": "megapascals", "text": "MPa", "symbol": "MPa" },
   { "name": "a millivolt", "text": "mV", "symbol": "mV" },
   { "name": "a megavolt", "text": "MV", "symbol": "MV" },
-  { "name": "megahertz with one letter in the wrong case", "text": "Mhz", "symbol": "MHz" },
+  {
+    "name": "megahertz with one letter in the wrong case",
+    "text": "Mhz",
+    "symbol": "MHz"
+  },
   { "name": "a milliohm in small letters", "text": "mohm", "symbol": "mΩ" },
   { "name": "a megohm", "text": "MOhm", "symbol": "MΩ" },
   { "name": "millibar in capitals", "text": "MBAR", "symbol": "mbar" },

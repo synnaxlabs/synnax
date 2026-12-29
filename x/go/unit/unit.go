@@ -72,7 +72,8 @@ func Differ(a, b string) bool {
 func meanings(u Unit) []Unit { return append([]Unit{u}, index.loose[u.Symbol]...) }
 
 func (u Unit) equivalent(other Unit) bool {
-	return u.Kind == other.Kind && u.Factor == other.Factor && u.Offset == other.Offset
+	return u.Kind == other.Kind && u.Zero == other.Zero &&
+		u.Factor*other.Divisor == other.Factor*u.Divisor
 }
 
 type lookup struct {

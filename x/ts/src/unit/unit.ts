@@ -68,7 +68,9 @@ export const find = (text: string): Unit | undefined => {
 const meanings = (unit: Unit): Unit[] => [unit, ...(LOOSE.get(unit.symbol) ?? [])];
 
 const equivalent = (a: Unit, b: Unit): boolean =>
-  a.kind === b.kind && a.factor === b.factor && a.offset === b.offset;
+  a.kind === b.kind &&
+  a.zero === b.zero &&
+  a.factor * b.divisor === b.factor * a.divisor;
 
 /**
  * @returns whether a and b name two units in which one number means two things. It is

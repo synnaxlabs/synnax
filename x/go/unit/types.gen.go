@@ -11,7 +11,14 @@
 
 package unit
 
-import "github.com/synnaxlabs/x/validate"
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"reflect"
+
+	"github.com/synnaxlabs/x/validate"
+	vmsgpack "github.com/vmihailenco/msgpack/v5"
+)
 
 // Kind is a quantity, such as pressure. Only units of one kind convert into each other.
 type Kind string
@@ -67,17 +74,45 @@ type Unit struct {
 	Name string `json:"name" msgpack:"name"`
 	// Kind is the quantity that the unit measures.
 	Kind Kind `json:"kind" msgpack:"kind"`
-	// Factor and offset turn a value into the base unit of the kind, which is factor *
-	// value + offset. It is above zero.
+	// Factor and divisor give the size of the unit in the base unit of its kind, which
+	// is factor / divisor. The two keep the exact definition of the unit, such as 5 and
+	// 9 for °F. Both are above zero.
 	Factor float64 `json:"factor" msgpack:"factor"`
-	// Offset is the value of the base unit where this unit is zero, such as 273.15 for
-	// °C.
-	Offset float64 `json:"offset" msgpack:"offset"`
+	// Divisor divides the factor.
+	Divisor float64 `json:"divisor" msgpack:"divisor"`
+	// Zero is the value in this unit at the zero of the base unit, such as 32 for °F.
+	// A value x is (x - zero) * factor / divisor in the base unit.
+	Zero float64 `json:"zero" msgpack:"zero"`
 	// Aliases are other texts that name only this unit, such as degC for °C.
 	Aliases []string `json:"aliases" msgpack:"aliases"`
 	// Loose are symbols of other units that people also write for this one, such as lb
 	// for a pound of force.
 	Loose []string `json:"loose" msgpack:"loose"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (u *Unit) SetDefaults() {
+	u.Factor = 1
+	u.Divisor = 1
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (u *Unit) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain Unit
+	if reflect.ValueOf(*u).IsZero() {
+		u.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(u))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (u *Unit) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain Unit
+	if reflect.ValueOf(*u).IsZero() {
+		u.SetDefaults()
+	}
+	return dec.Decode((*plain)(u))
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
