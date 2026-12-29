@@ -250,6 +250,16 @@ describe("phrases", () => {
     });
   });
 
+  it.each(["0 minutes ago", "0s ago", "in 0 seconds"])(
+    "should read %s as now",
+    (text) => {
+      const now = utc("2026-08-19T18:05:00Z");
+      expect(Input.suggestTimeRange(`2h ago to ${text}`, now)).toEqual(
+        new TimeRange(now.sub(TimeSpan.hours(2)), now),
+      );
+    },
+  );
+
   describe("across a clock change", () => {
     beforeEach(() => {
       vi.stubEnv("TZ", "America/New_York");
@@ -296,6 +306,28 @@ describe("phrases", () => {
       ["yesterday utc", "2026-08-18T00:00:00Z"],
     ])("should read %s", (text, expected) => {
       expect(read(text)).toEqual(utc(expected));
+    });
+
+    it.each([
+      ["America/New_York", "2026-08-20T03:00:00Z", "11am jst", "2026-08-20T02:00:00Z"],
+      [
+        "America/New_York",
+        "2026-08-20T03:00:00Z",
+        "11am-1pm jst",
+        "2026-08-20T02:00:00Z",
+      ],
+      ["America/New_York", "2026-08-20T03:00:00Z", "2am utc", "2026-08-20T02:00:00Z"],
+      ["Asia/Tokyo", "2026-08-19T17:00:00Z", "1pm pacific", "2026-08-18T20:00:00Z"],
+      ["Asia/Tokyo", "2026-08-19T17:00:00Z", "1pm-2pm pacific", "2026-08-18T20:00:00Z"],
+      [
+        "Asia/Tokyo",
+        "2026-08-19T17:00:00Z",
+        "since 9am pacific",
+        "2026-08-19T16:00:00Z",
+      ],
+    ])("should read, in %s at %s, the last %s", (zone, time, text, expected) => {
+      vi.stubEnv("TZ", zone);
+      expect(Input.suggestTimeRange(text, utc(time))?.start).toEqual(utc(expected));
     });
 
     it("should give the zone to both ends", () => {

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { readOffset, shift } from "@/input/time/amounts";
+import { isElapsed, readOffset, shift } from "@/input/time/amounts";
 import {
   type CalendarUnit,
   DAY_MS,
@@ -374,7 +374,8 @@ const readWide: DateReader = (cursor, today) => {
 /** Reads `3 days ago`, which names a day. */
 const readOffsetDay: DateReader = (cursor, today) => {
   const offset = readOffset(cursor);
-  if (offset == null || !offset.amount.elapsed.isZero) return null;
+  if (offset == null || isElapsed(offset.amount)) return null;
+  if (!offset.amount.elapsed.isZero) return null;
   return dateSide(spanAt(shift(today, offset.amount, offset.sign), "day"));
 };
 
