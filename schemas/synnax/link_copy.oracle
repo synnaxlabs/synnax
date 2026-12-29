@@ -60,7 +60,8 @@ Source struct {
             is what to copy. Absent for the whole Core. The source nearest to a channel
             applies to it: its own, then that of its folder, of each folder above, of
             its project, and of the Core. One of a project, a folder, or the Core leaves
-            out virtual and built-in channels, and the copies of other Cores.
+            out virtual and built-in channels, the copies of other Cores, and the
+            metrics of this Core, which no source can name.
         """
     }
     every    uint32 = 1 {
@@ -74,6 +75,24 @@ Source struct {
     @go marshal
 }
 
+ProjectPair struct {
+    project project.Key? {
+        @doc value     "is the project on this Core. Absent for the Global tier."
+        @ref direction read
+        @ref kind      use
+        @ref on_delete weak
+    }
+    there   uuid         {
+        @doc value "is the key of the project on the other Core."
+    }
+
+    @doc value  """
+        is the project on another Core that gets the copies of the channels of a project
+        on this Core.
+    """
+    @go marshal
+}
+
 Config struct extends task.StartConfig {
     link          link.Key        {
         @doc value     "is the key of the link to the Core that gets the copy."
@@ -82,6 +101,14 @@ Config struct extends task.StartConfig {
     }
     sources       Source[]        {
         @doc value "are the channels to copy. No two hold the same item."
+    }
+    projects      ProjectPair[]   {
+        @doc value """
+            are the projects that a person picked on the other Core. The channels of any
+            other project go to the project with its name, which the task creates when
+            it is missing, and the Global ones go to the Global tier. No two hold the
+            same project on this Core.
+        """
     }
     from          telem.TimeStamp = 0 {
         @doc value """
@@ -147,6 +174,12 @@ Details struct {
             copies stays until it is deleted.
         """
     }
+    projects  ProjectPair[]   {
+        @doc value """
+            are the projects on the other Core that the task found by name or created. A
+            pair stays when a project gets another name.
+        """
+    }
     fills     Span[]          {
         @doc value """
             holds the stored samples that the other Core has not got yet: those from
@@ -167,4 +200,53 @@ Details struct {
         is the progress of all copies to one other Core, held in the details of a
         status.
     """
+}
+
+PlannedProject struct {
+    project project.Key? {
+        @doc value "is the project on this Core. Absent for the Global tier."
+    }
+    there   uuid?        {
+        @doc value """
+            is the key of the project on the other Core. Absent when the start of the
+            task creates the project, and for the Global tier when no person picked a
+            project for it.
+        """
+    }
+    name    string       {
+        @doc value "is the name of the project on the other Core, or Global."
+    }
+
+    @doc value "is where the copies of the channels of a project go."
+}
+
+TakenPath struct {
+    path     string        {
+        @doc value """
+            is the path on the other Core, with the name of its project first. It is
+            that of a folder when the folder cannot be there.
+        """
+    }
+    channels channel.Key[] {
+        @doc value "are the channels on this Core that cannot use the path."
+    }
+    reason   string        {
+        @doc value "says what has the path, and what a person can do."
+    }
+
+    @doc value "is a path on the other Core that a copy needs and cannot have."
+}
+
+Plan struct {
+    projects PlannedProject[] {
+        @doc value "are the projects that get copies, in the order of their names."
+    }
+    taken    TakenPath[]      {
+        @doc value """
+            are the paths that stop channels from being copied or renamed. The task
+            starts all the same, and copies the others.
+        """
+    }
+
+    @doc value "is what the start of a copy task does on the other Core."
 }

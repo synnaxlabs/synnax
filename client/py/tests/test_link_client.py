@@ -8,8 +8,10 @@
 #  included in the file licenses/APL.txt.
 
 import pickle
+import tarfile
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -17,6 +19,7 @@ import pytest
 import freighter
 import synnax as sy
 from synnax import link, secret, tls
+from synnax.exceptions import create_registry
 from x import net
 
 
@@ -49,10 +52,14 @@ class TestLinkClient:
         got = client.links.retrieve(created.key, include_status=True)
         assert isinstance(got.route, link.DialRoute)
         assert got.route.transport.type == "tls"
-        assert not got.route.two_way
+        assert got.route.user is None
         assert got.status is not None
-        assert got.status.message == "Not connected"
-        assert got.status.details == link.StatusDetails(link=created.key)
+        # The Core tries the link at once, so its first try can end before the retrieve.
+        assert got.status.message in ("Connecting", "Not connected")
+        details = got.status.details
+        assert details is not None
+        assert details.state in ("connecting", "disconnected")
+        assert details == link.StatusDetails(link=created.key, state=details.state)
 
     def test_create_list(self, client: sy.Synnax, api_key: secret.Secret) -> None:
         """Should create a list of links and return them as a list."""
@@ -207,6 +214,37 @@ class TestOpenLink:
         with pytest.raises(sy.NotFoundError):
             client.links.open(uuid4())
 
+    def test_open_down(self, client: sy.Synnax, api_key: secret.Secret) -> None:
+        """Should name the linked Core when it is off."""
+        off = client.links.create(
+            link.Link(
+                name=f"Core A {uuid4()}",
+                route=link.DialRoute(address=net.Address(host="127.0.0.1", port=1)),
+                secret=api_key.key,
+            )
+        )
+        try:
+            with pytest.raises(sy.LinkDown, match=off.name):
+                client.links.open(off.key)
+        finally:
+            client.links.delete(off.key)
+
+    @pytest.mark.parametrize(
+        ("type_", "exc"),
+        [
+            ("sy.link.down", sy.LinkDown),
+            ("sy.link.release", sy.LinkReleaseMismatch),
+            ("sy.link.unknown", sy.LinkError),
+        ],
+    )
+    def test_decode(self, type_: str, exc: type[sy.LinkError]) -> None:
+        """Should decode each link error type the Core sends."""
+        err = create_registry().decode(
+            freighter.ExceptionPayload(type=type_, data="refused")
+        )
+        assert type(err) is exc
+        assert str(err) == "refused"
+
     def test_write_and_stream(
         self, client: sy.Synnax, linked: sy.Synnax, virtual_channel: sy.Channel
     ) -> None:
@@ -284,3 +322,65 @@ class TestOpenLink:
             copied.close()
             assert not parent.auth.authenticated
             assert fresh_client.auth.authenticated
+
+    def test_copy_plan(self, client: sy.Synnax, key: link.Key) -> None:
+        """Should refuse the plan of a copy to the same Core."""
+        config = link.copy.Config(link=key, sources=[link.copy.Source()])
+        with pytest.raises(sy.ValidationError, match="leads back to this Core"):
+            client.links.copies.plan(config)
+
+    def test_copy_task(self, client: sy.Synnax, key: link.Key) -> None:
+        """Should store a task that copies the whole Core unless told otherwise."""
+        pair = link.copy.ProjectPair(there=uuid4())
+        task = client.tasks.configure(
+            link.copy.Task(name=f"Copy {uuid4()}", link=key, projects=[pair], start=5)
+        )
+        try:
+            stored = link.copy.Task(client.tasks.retrieve(key=task.key))
+            assert stored.config == task.config
+            assert stored.config.sources == [link.copy.Source()]
+            assert stored.config.projects == [pair]
+            assert stored.config.from_ == 5
+        finally:
+            client.tasks.delete(task.key)
+        with pytest.raises(ValueError, match="needs a link"):
+            link.copy.Task(name="Copy")
+
+    def test_backups(
+        self, client: sy.Synnax, linked: sy.Synnax, key: link.Key, tmp_path: Path
+    ) -> None:
+        """Should list, download, and delete the backups that a task makes."""
+
+        def of_link(caller: sy.Synnax) -> list[link.backup.Backup]:
+            return [b for b in caller.links.backups.retrieve() if b.link == key]
+
+        task = client.tasks.configure(
+            link.backup.Task(
+                name=f"Backups {uuid4()}", link=key, keep=1, auto_start=True
+            )
+        )
+        dest = tmp_path / "backup.tar"
+        try:
+            task.start()
+            until = time.monotonic() + 20
+            while len(of_link(client)) == 0:
+                assert time.monotonic() < until, "the task made no backup"
+                time.sleep(0.05)
+            [stored] = of_link(client)
+            assert stored.name == client.links.retrieve(key).name
+            assert of_link(linked) == [stored]
+            with pytest.raises(sy.AccessDenied):
+                linked.links.backups.download(stored, dest)
+            with pytest.raises(ValueError, match=r"must end in \.tar"):
+                client.links.backups.download(stored, tmp_path / "backup.zip")
+            client.links.backups.download(stored, dest)
+            assert dest.stat().st_size == stored.size
+            with tarfile.open(dest) as archive:
+                names = archive.getnames()
+            assert any(name.startswith("kv/MANIFEST-") for name in names)
+        finally:
+            client.tasks.delete(task.key)
+            client.links.backups.delete(of_link(client))
+        assert of_link(client) == []
+        with pytest.raises(sy.NotFoundError):
+            client.links.backups.download(stored, dest)

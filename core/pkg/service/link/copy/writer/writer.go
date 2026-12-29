@@ -18,19 +18,15 @@ import (
 	"slices"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
-	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/http"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // maxOpen is the most requests of a Writer that wait for an answer, and the room for
@@ -94,6 +90,21 @@ type Config struct {
 	//
 	// [REQUIRED]
 	OnRefuse func(Response, []late.Fill)
+	// OnHold gets channels here and the time for which the Writer keeps other writers
+	// off their copies, once it opens and after each change.
+	//
+	// [REQUIRED]
+	OnHold func(channel.Keys, Hold)
+}
+
+// Hold is the time for which a Writer keeps other writers off a copy. The end of a
+// domain frees no time until the next domain begins.
+type Hold struct {
+	// From is the time from which on the Writer keeps other writers off, or
+	// telem.TimeStampMax before its first write.
+	From telem.TimeStamp
+	// Next is what From becomes once the other Core answered each commit.
+	Next telem.TimeStamp
 }
 
 // Writer writes samples of this Core to their copies on another Core. A domain there
@@ -117,10 +128,18 @@ type Writer struct {
 	failed  error
 	// written holds the span of each channel that no commit covers.
 	written map[channel.Key]telem.TimeRange
-	// commits holds the spans of each commit, and endings the clocks of each end of a
-	// domain, that the other Core has not answered, oldest first.
-	commits []map[channel.Key]telem.TimeRange
+	// commits holds each commit, and endings the clocks of each end of a domain, that
+	// the other Core has not answered, oldest first.
+	commits []commit
 	endings []channel.Keys
+}
+
+// commit is a commit on the other Core.
+type commit struct {
+	// spans holds the span of each channel here that it stores.
+	spans map[channel.Key]telem.TimeRange
+	// begins holds, by clock, the start of each domain that begins in it.
+	begins map[channel.Key]telem.TimeStamp
 }
 
 // group is a set of channels here whose copies share a clock, so they also share Every.
@@ -130,6 +149,10 @@ type group struct {
 	clock channel.Key
 	// ends is true when the domain of the copies ends before the next write.
 	ends bool
+	// hold is what OnHold got last.
+	hold Hold
+	// begins is the start of a domain that no commit holds yet, or zero.
+	begins telem.TimeStamp
 }
 
 // Open opens a Writer that has handled every sample before the time of its channel in
@@ -141,7 +164,7 @@ func Open(
 ) (*Writer, error) {
 	w := &Writer{
 		cfg:     cfg,
-		errors:  newErrorCodec(),
+		errors:  link.NewErrorCodec(),
 		from:    maps.Clone(from),
 		next:    make(map[uint32]telem.Alignment),
 		types:   make(map[channel.Key]telem.DataType, len(cfg.Copies)),
@@ -154,19 +177,6 @@ func Open(
 		return nil, err
 	}
 	return w, nil
-}
-
-// newErrorCodec returns the codec of the errors of the write route.
-func newErrorCodec() *errors.Codec {
-	return errors.NewCodec(
-		freighter.ErrorProvider(),
-		query.ErrorProvider(),
-		// An overlap is also a validation error, and must decode as an overlap.
-		cesium.ErrorProvider(),
-		storage.ErrorProvider(),
-		validate.ErrorProvider(),
-		auth.ErrorProvider(),
-	)
 }
 
 // splitByEvery splits each of groups into those whose copies keep the same samples.
@@ -220,7 +230,11 @@ func (w *Writer) reopen(ctx context.Context, groups []channel.Keys) error {
 	// A writer with no start begins a domain with its first write.
 	w.groups = make([]group, len(groups))
 	for i, keys := range groups {
-		w.groups[i] = group{keys: keys, clock: opened.Clocks[i]}
+		w.groups[i] = group{
+			keys: keys, clock: opened.Clocks[i],
+			hold: Hold{From: telem.TimeStampMax, Next: telem.TimeStampMax},
+		}
+		w.cfg.OnHold(keys, w.groups[i].hold)
 	}
 	w.stream, w.answers, w.failed = stream, make(chan Response, maxOpen), nil
 	go w.listen(stream, w.answers)
@@ -337,6 +351,10 @@ func (w *Writer) Write(ctx context.Context, fr framer.Frame) error {
 			w.cfg.OnSkip(skipped)
 			continue
 		}
+		// The positions must not pass p when this fails.
+		if err = w.fit(ctx, p); err != nil {
+			return err
+		}
 		breaks := w.next[p.clock] != p.bounds.Lower
 		w.next[p.clock] = p.bounds.Upper
 		for key := range p.series {
@@ -348,18 +366,16 @@ func (w *Writer) Write(ctx context.Context, fr framer.Frame) error {
 		if len(skipped) > 0 {
 			w.cfg.OnSkip(skipped)
 		}
-		if err = w.writePiece(ctx, p, breaks); err != nil {
+		if err = w.writePiece(p, breaks); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// writePiece writes p. When breaks is true, it ends the domains of the copies first.
-func (w *Writer) writePiece(ctx context.Context, p *piece, breaks bool) error {
-	if err := w.fit(ctx, p); err != nil {
-		return err
-	}
+// writePiece writes p, which fits. When breaks is true, it ends the domains of the
+// copies first.
+func (w *Writer) writePiece(p *piece, breaks bool) error {
 	var (
 		tr   = p.timeRange()
 		ends channel.Keys
@@ -376,10 +392,16 @@ func (w *Writer) writePiece(ctx context.Context, p *piece, breaks bool) error {
 		if stamps.Len() == 0 {
 			continue
 		}
+		start, hold := stamps.ValueAt[telem.TimeStamp](0), g.hold
+		if g.ends || hold.From == telem.TimeStampMax {
+			hold.Next = start
+		}
 		if g.ends {
 			ends = append(ends, g.clock)
-			g.ends = false
+			g.ends, g.begins = false, start
 		}
+		hold.From = min(hold.From, start)
+		w.hold(g, hold)
 		// The clock of the samples here means nothing on the other Core.
 		stamps.Clock = uint32(g.clock)
 		fr = fr.Append(g.clock, stamps)
@@ -467,6 +489,14 @@ func (w *Writer) Positions() map[channel.Key]telem.TimeStamp {
 	return maps.Clone(w.from)
 }
 
+// hold tells OnHold when g now holds another time of its copies.
+func (w *Writer) hold(g *group, h Hold) {
+	if g.hold != h {
+		g.hold = h
+		w.cfg.OnHold(g.keys, h)
+	}
+}
+
 // makeRoom takes answers until there is room for the one to another request. It returns
 // io.EOF when the writer on the other Core ended.
 func (w *Writer) makeRoom() error {
@@ -500,7 +530,13 @@ func (w *Writer) Commit() error {
 	if err := w.makeRoom(); err != nil {
 		return err
 	}
-	w.commits = append(w.commits, w.written)
+	c := commit{spans: w.written, begins: make(map[channel.Key]telem.TimeStamp)}
+	for i, g := range w.groups {
+		if g.begins != 0 {
+			c.begins[g.clock], w.groups[i].begins = g.begins, 0
+		}
+	}
+	w.commits = append(w.commits, c)
 	w.written = make(map[channel.Key]telem.TimeRange)
 	return w.stream.Send(Request{Command: framer.WriterCommandCommit})
 }
@@ -538,22 +574,39 @@ func (w *Writer) answerEnd(res Response) {
 	if !res.Authorized {
 		// The copies kept their domains, so the next write tries again.
 		w.end(func(g group) bool { return slices.Contains(clocks, g.clock) })
+		for i := range w.groups {
+			g := &w.groups[i]
+			if !slices.Contains(clocks, g.clock) {
+				continue
+			}
+			g.begins = 0
+			for _, c := range w.commits {
+				delete(c.begins, g.clock)
+			}
+			w.hold(g, Hold{From: g.hold.From, Next: g.hold.From})
+		}
 		w.cfg.OnRefuse(res, nil)
 	}
 }
 
 func (w *Writer) answerCommit(res Response) {
-	spans := w.commits[0]
+	c := w.commits[0]
 	w.commits = w.commits[1:]
 	if res.Authorized && !res.Unsaved {
-		w.cfg.OnStore(fillsOf(spans))
+		for i := range w.groups {
+			g := &w.groups[i]
+			w.hold(g, Hold{
+				From: max(g.hold.From, c.begins[g.clock]), Next: g.hold.Next,
+			})
+		}
+		w.cfg.OnStore(fillsOf(c.spans))
 		return
 	}
 	w.end(func(g group) bool {
-		_, refused := spans[g.keys[0]]
+		_, refused := c.spans[g.keys[0]]
 		return refused
 	})
-	w.cfg.OnRefuse(res, fillsOf(spans))
+	w.cfg.OnRefuse(res, fillsOf(c.spans))
 }
 
 // end makes the next write end the domains of the groups for which ends returns true.
@@ -583,8 +636,8 @@ func (w *Writer) Close() error {
 // stores.
 func (w *Writer) Unanswered() []late.Fill {
 	fills := fillsOf(w.written)
-	for _, spans := range w.commits {
-		fills = append(fills, fillsOf(spans)...)
+	for _, c := range w.commits {
+		fills = append(fills, fillsOf(c.spans)...)
 	}
 	return fills
 }

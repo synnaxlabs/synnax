@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -49,7 +50,6 @@ import (
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestAPIFramer(t *testing.T) {
@@ -82,7 +82,6 @@ var (
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	faultyFS = WrapFaultyFS(xfs.NewMem())
-	kv := DeferClose(memkv.New())
 	clocks := MustSucceed(distchannel.NewClockLease(distchannel.ClockLeaseConfig{
 		ErrorHandler: func(err error) { panic(err) },
 	}))
@@ -90,14 +89,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		keys, err := clocks.Take(ctx, n)
 		return keys.Uint32(), err
 	}
-	store := &storage.Layer{
-		KV:   kv,
-		Gorp: gorp.Wrap(kv),
-		TS: DeferCloseContext(MustSucceed(cesium.Open(
-			ctx, "", cesium.WithFS(faultyFS), cesium.WithClockKeys(clockKeys),
-		))),
-	}
-	StartRun(store.Run)
+	store := DeferClose(storagetestutil.OpenLayer(
+		GinkgoT().Context(),
+		storage.LayerConfig{TSFS: faultyFS, ClockKeys: clockKeys},
+	)).Layer
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 	clocks.Bind(node.Channel)
 	dist = node.Layer

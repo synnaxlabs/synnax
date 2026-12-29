@@ -16,7 +16,6 @@ import (
 	"maps"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
@@ -105,9 +104,11 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 2 s.
 	MaxLag telem.TimeSpan
-	// CommitInterval is the time between two commits on the other Core.
+	// CommitInterval is the time between two commits on the other Core. That Core syncs
+	// a file for each channel in a commit, and the live samples wait meanwhile. After a
+	// cut, the samples since the last commit go again.
 	//
-	// [OPTIONAL] - Defaults to 1 s.
+	// [OPTIONAL] - Defaults to 5 s.
 	CommitInterval telem.TimeSpan
 	// ScanInterval is the time between two searches for samples that this Core stored
 	// but did not stream. It must be above MaxLag.
@@ -121,7 +122,7 @@ var (
 	// DefaultConfig is the default configuration of an Engine.
 	DefaultConfig = Config{
 		MaxLag:         2 * telem.Second,
-		CommitInterval: telem.Second,
+		CommitInterval: 5 * telem.Second,
 		ScanInterval:   5 * telem.Second,
 		Retry: breaker.Config{
 			BaseInterval: 500 * time.Millisecond,
@@ -176,8 +177,8 @@ type State struct {
 	Refused telem.TimeStamp
 	// Unsaved is the last time at which the disk of the other Core was full.
 	Unsaved telem.TimeStamp
-	// Err is why the last attempt failed. It is nil once an attempt stored samples, or
-	// found that the other Core has every one.
+	// Err is why the last attempt failed, or why a late span waits. It is nil once an
+	// attempt stored samples, or found that the other Core has every one.
 	Err error
 }
 
@@ -188,13 +189,19 @@ type Engine struct {
 	copies map[channel.Key]writer.Copy
 	keys   channel.Keys
 	mu     sync.Mutex
-	// state is what State returns. mu guards it.
+	// state is what State returns. mu guards it, holds, and waiting.
 	state State
+	// holds is, for each channel, the time for which the live writer keeps the late
+	// spans off the copy. That writer holds none of a channel that is not in holds.
+	holds map[channel.Key]writer.Hold
+	// waiting is, for each channel, the end of the late spans that holds kept back.
+	waiting map[channel.Key]telem.TimeStamp
 	// parts keeps a delete out of the time in which a part of a late span goes out,
 	// which could bring back what the delete removes.
 	parts sync.Mutex
-	// deleting is set while a delete waits for parts, which ends the part early.
-	deleting atomic.Bool
+	// deleting closes when a delete waits for parts, which ends the part early. parts
+	// guards it.
+	deleting chan struct{}
 }
 
 // New returns an Engine that copies nothing until Run.
@@ -204,8 +211,9 @@ func New(cfgs ...Config) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{
-		cfg:   cfg,
-		state: State{Positions: maps.Clone(cfg.Positions)},
+		cfg:      cfg,
+		state:    State{Positions: maps.Clone(cfg.Positions)},
+		deleting: make(chan struct{}),
 	}, nil
 }
 
@@ -223,6 +231,28 @@ func (e *Engine) update(fn func(s *State)) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	fn(&e.state)
+}
+
+// hold notes that the live writer keeps the late spans of keys off the time of h.
+func (e *Engine) hold(keys channel.Keys, h writer.Hold) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, key := range keys {
+		e.holds[key] = h
+	}
+}
+
+// held returns whether late spans wait for a time that no answer to the live writer
+// frees.
+func (e *Engine) held() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for key, end := range e.waiting {
+		if h, ok := e.holds[key]; ok && h.Next < end {
+			return true
+		}
+	}
+	return false
 }
 
 // Run copies samples until ctx ends, and starts again after each failure. It returns
@@ -263,6 +293,8 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 		return ctx.Err()
 	}
 	e.cfg.Fills.Restart()
+	e.holds = make(map[channel.Key]writer.Hold, len(e.keys))
+	e.waiting = nil
 	sCtx, cancel := signal.WithCancel(
 		ctx, signal.WithInstrumentation(e.cfg.Instrumentation),
 	)

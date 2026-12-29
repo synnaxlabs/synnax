@@ -23,6 +23,8 @@ apiapikey
 apiarc
 apiarcdirectory
 apiauth
+apibackup
+apicopy
 apibus
 apicalculation
 apicertificate
@@ -540,6 +542,8 @@ lineplot
 lineplots
 lineplotv
 lineplotversions
+linkbackup
+linkcopy
 linkobj
 linkopt
 linkopts
@@ -935,6 +939,7 @@ svccontroller
 svcdevice
 svcframer
 svclayer
+svclinkcopy
 svcnode
 svcretention
 svcs

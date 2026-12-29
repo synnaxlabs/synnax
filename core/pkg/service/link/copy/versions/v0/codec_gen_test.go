@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
@@ -48,14 +49,21 @@ var _ = Describe("Codec", func() {
 						Excluded: false,
 					},
 				},
-				From:         telem.TimeStamp(10),
-				KeepsDeleted: false,
+				Projects: []v0.ProjectPair{
+					{
+						Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+						There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+					},
+				},
+				From:         telem.TimeStamp(13),
+				KeepsDeleted: true,
 			}),
 			Entry("zero values", v0.Config{
 				Key:          uuid.Nil(),
 				AutoStart:    false,
 				Link:         uuid.Nil(),
 				Sources:      []v0.Source{},
+				Projects:     []v0.ProjectPair{},
 				From:         telem.TimeStamp(0),
 				KeepsDeleted: false,
 			}),
@@ -64,8 +72,9 @@ var _ = Describe("Codec", func() {
 				AutoStart:    false,
 				Link:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 				Sources:      []v0.Source{},
-				From:         telem.TimeStamp(6),
-				KeepsDeleted: false,
+				Projects:     []v0.ProjectPair{},
+				From:         telem.TimeStamp(7),
+				KeepsDeleted: true,
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -87,6 +96,24 @@ var _ = Describe("Codec", func() {
 			Entry("project variant", v0.Item{Variant: v0.ProjectItem{Project: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801")}}),
 			Entry("group variant", v0.Item{Variant: v0.GroupItem{Group: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801")}}),
 			Entry("channel variant", v0.Item{Variant: v0.ChannelItem{Channel: channel.Key(2)}}),
+		)
+	})
+	Describe("ProjectPair", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.ProjectPair) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.ProjectPair
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.ProjectPair{
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+				There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+			}),
+			Entry("zero values", v0.ProjectPair{Project: nil, There: uuid.Nil()}),
 		)
 	})
 	Describe("Source", func() {
@@ -126,8 +153,14 @@ func BenchmarkEncodeDecodeConfig(b *testing.B) {
 				Excluded: false,
 			},
 		},
-		From:         telem.TimeStamp(10),
-		KeepsDeleted: false,
+		Projects: []v0.ProjectPair{
+			{
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+				There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+			},
+		},
+		From:         telem.TimeStamp(13),
+		KeepsDeleted: true,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -154,6 +187,26 @@ func BenchmarkEncodeDecodeItem(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v0.Item
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeProjectPair(b *testing.B) {
+	seed := v0.ProjectPair{
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+		There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.ProjectPair
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -195,8 +248,14 @@ func FuzzDecodeConfig(f *testing.F) {
 					Excluded: false,
 				},
 			},
-			From:         telem.TimeStamp(10),
-			KeepsDeleted: false,
+			Projects: []v0.ProjectPair{
+				{
+					Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+					There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+				},
+			},
+			From:         telem.TimeStamp(13),
+			KeepsDeleted: true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -210,6 +269,7 @@ func FuzzDecodeConfig(f *testing.F) {
 			AutoStart:    false,
 			Link:         uuid.Nil(),
 			Sources:      []v0.Source{},
+			Projects:     []v0.ProjectPair{},
 			From:         telem.TimeStamp(0),
 			KeepsDeleted: false,
 		}
@@ -225,8 +285,9 @@ func FuzzDecodeConfig(f *testing.F) {
 			AutoStart:    false,
 			Link:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 			Sources:      []v0.Source{},
-			From:         telem.TimeStamp(6),
-			KeepsDeleted: false,
+			Projects:     []v0.ProjectPair{},
+			From:         telem.TimeStamp(7),
+			KeepsDeleted: true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -293,6 +354,48 @@ func FuzzDecodeItem(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.Item
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeProjectPair(f *testing.F) {
+	{
+		seed := v0.ProjectPair{
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.ProjectPair{Project: nil, There: uuid.Nil()}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.ProjectPair
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.ProjectPair
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

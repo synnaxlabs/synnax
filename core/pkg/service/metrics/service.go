@@ -317,6 +317,9 @@ func (s *Service) findOrCreate(
 	return nil
 }
 
+// Folder returns the key of the folder that holds the metrics channels.
+func (s *Service) Folder() group.Key { return s.group.Key }
+
 // Run writes the host metrics on each CollectionInterval until Close or until ctx ends.
 // On Close, Run flushes the metrics it collected and returns nil. When ctx ends first,
 // Run drops them. A second Run, or a Run after Close, returns an error.

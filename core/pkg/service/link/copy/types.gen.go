@@ -15,8 +15,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+	"strconv"
+	"uuid"
 )
 
 // Item is a part of the channels of a Core.
@@ -48,6 +52,10 @@ type ChannelItem = versions.ChannelItem
 
 // Source says which channels a task copies, and how many of their samples.
 type Source = versions.Source
+
+// ProjectPair is the project on another Core that gets the copies of the channels of a
+// project on this Core.
+type ProjectPair = versions.ProjectPair
 
 // Config configures a task that copies channels to a linked Core.
 type Config = versions.Config
@@ -81,6 +89,9 @@ type Details struct {
 	// Positions holds how far each channel is copied. A channel that the task no longer
 	// copies stays until it is deleted.
 	Positions []Position `json:"positions" msgpack:"positions"`
+	// Projects are the projects on the other Core that the task found by name or
+	// created. A pair stays when a project gets another name.
+	Projects []ProjectPair `json:"projects" msgpack:"projects"`
 	// Fills holds the stored samples that the other Core has not got yet: those from
 	// before the copy, from a cut, from a slow line, and those written late.
 	Fills []Span `json:"fills" msgpack:"fills"`
@@ -89,4 +100,46 @@ type Details struct {
 	Deleted []channel.Key `json:"deleted" msgpack:"deleted"`
 	// Deletes holds the deletes that the other Core has not made, oldest first.
 	Deletes []Span `json:"deletes" msgpack:"deletes"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (d Details) Validate() error {
+	v := validate.New()
+	for i := range d.Projects {
+		v.Exec(func() error { return validate.PathedError(d.Projects[i].Validate(), "projects", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// PlannedProject is where the copies of the channels of a project go.
+type PlannedProject struct {
+	// Project is the project on this Core. Absent for the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// There is the key of the project on the other Core. Absent when the start of the
+	// task creates the project, and for the Global tier when no person picked a project
+	// for it.
+	There *uuid.UUID `json:"there,omitzero" msgpack:"there,omitempty"`
+	// Name is the name of the project on the other Core, or Global.
+	Name string `json:"name" msgpack:"name"`
+}
+
+// TakenPath is a path on the other Core that a copy needs and cannot have.
+type TakenPath struct {
+	// Path is the path on the other Core, with the name of its project first. It is
+	// that of a folder when the folder cannot be there.
+	Path string `json:"path" msgpack:"path"`
+	// Channels are the channels on this Core that cannot use the path.
+	Channels []channel.Key `json:"channels" msgpack:"channels"`
+	// Reason says what has the path, and what a person can do.
+	Reason string `json:"reason" msgpack:"reason"`
+}
+
+// Plan is what the start of a copy task does on the other Core.
+type Plan struct {
+	// Projects are the projects that get copies, in the order of their names.
+	Projects []PlannedProject `json:"projects" msgpack:"projects"`
+	// Taken are the paths that stop channels from being copied or renamed. The task
+	// starts all the same, and copies the others.
+	Taken []TakenPath `json:"taken" msgpack:"taken"`
 }

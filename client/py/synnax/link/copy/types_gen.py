@@ -12,8 +12,9 @@
 from __future__ import annotations
 
 from typing import Annotated, Literal, override as _override
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synnax import (
     channel as channel_,
@@ -22,7 +23,20 @@ from synnax import (
     task as task_,
 )
 from synnax.link import types_gen
-from x import telem
+from x import telem, validate
+
+
+class ProjectPair(BaseModel):
+    """Is the project on another Core that gets the copies of the channels of a project
+    on this Core.
+
+    Attributes:
+        project: Is the project on this Core. Absent for the Global tier.
+        there: Is the key of the project on the other Core.
+    """
+
+    project: project_.Key | None = None
+    there: Annotated[UUID, AfterValidator(validate.non_nil_uuid)]
 
 
 class Position(BaseModel):
@@ -52,6 +66,39 @@ class Span(BaseModel):
         default_factory=list
     )
     time_range: telem.TimeRange
+
+
+class PlannedProject(BaseModel):
+    """Is where the copies of the channels of a project go.
+
+    Attributes:
+        project: Is the project on this Core. Absent for the Global tier.
+        there: Is the key of the project on the other Core. Absent when the start of the
+            task creates the project, and for the Global tier when no person picked a
+            project for it.
+        name: Is the name of the project on the other Core, or Global.
+    """
+
+    project: project_.Key | None = None
+    there: UUID | None = None
+    name: str
+
+
+class TakenPath(BaseModel):
+    """Is a path on the other Core that a copy needs and cannot have.
+
+    Attributes:
+        path: Is the path on the other Core, with the name of its project first. It is
+            that of a folder when the folder cannot be there.
+        channels: Are the channels on this Core that cannot use the path.
+        reason: Says what has the path, and what a person can do.
+    """
+
+    path: str
+    channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    reason: str
 
 
 class ProjectItem(BaseModel):
@@ -91,6 +138,8 @@ class Details(BaseModel):
         start: Is the time from which on every sample to copy is sent or in the fills.
         positions: Holds how far each channel is copied. A channel that the task no
             longer copies stays until it is deleted.
+        projects: Are the projects on the other Core that the task found by name or
+            created. A pair stays when a project gets another name.
         fills: Holds the stored samples that the other Core has not got yet: those from
             before the copy, from a cut, from a slow line, and those written late.
         deleted: Are the channels on this Core whose copy was deleted on the other Core.
@@ -102,11 +151,25 @@ class Details(BaseModel):
     link: types_gen.Key
     start: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     positions: list[Position] = Field(default_factory=list)
+    projects: list[ProjectPair] = Field(default_factory=list)
     fills: list[Span] = Field(default_factory=list)
     deleted: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
     deletes: list[Span] = Field(default_factory=list)
+
+
+class Plan(BaseModel):
+    """Is what the start of a copy task does on the other Core.
+
+    Attributes:
+        projects: Are the projects that get copies, in the order of their names.
+        taken: Are the paths that stop channels from being copied or renamed. The task
+            starts all the same, and copies the others.
+    """
+
+    projects: list[PlannedProject] = Field(default_factory=list)
+    taken: list[TakenPath] = Field(default_factory=list)
 
 
 class Source(BaseModel):
@@ -116,8 +179,8 @@ class Source(BaseModel):
         item: Is what to copy. Absent for the whole Core. The source nearest to a
             channel applies to it: its own, then that of its folder, of each folder
             above, of its project, and of the Core. One of a project, a folder, or the
-            Core leaves out virtual and built-in channels, and the copies of other
-            Cores.
+            Core leaves out virtual and built-in channels, the copies of other Cores,
+            and the metrics of this Core, which no source can name.
         every: Copies one of this many samples of the clock of each channel.
         excluded: Is true for channels that the task does not copy.
     """
@@ -133,6 +196,10 @@ class Config(task_.StartConfig):
     Attributes:
         link: Is the key of the link to the Core that gets the copy.
         sources: Are the channels to copy. No two hold the same item.
+        projects: Are the projects that a person picked on the other Core. The channels
+            of any other project go to the project with its name, which the task creates
+            when it is missing, and the Global ones go to the Global tier. No two hold
+            the same project on this Core.
         from_: Is the time from which on samples are copied. Zero copies every stored
             sample.
         keeps_deleted: Is true when the copy keeps the samples that a person deletes on
@@ -143,6 +210,7 @@ class Config(task_.StartConfig):
 
     link: types_gen.Key
     sources: list[Source] = Field(default_factory=list)
+    projects: list[ProjectPair] = Field(default_factory=list)
     from_: telem.Timestamp = Field(
         default=telem.Timestamp(0),
         ge=-9223372036854775808,

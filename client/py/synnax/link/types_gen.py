@@ -21,6 +21,17 @@ from synnax.resource import ID
 from x import filter, net, validate
 from x.filter import shorthand
 
+STATE_DISCONNECTED: Literal["disconnected"] = "disconnected"
+
+STATE_CONNECTED: Literal["connected"] = "connected"
+
+STATE_SHUT_DOWN: Literal["shut_down"] = "shut_down"
+
+STATE_CONNECTING: Literal["connecting"] = "connecting"
+
+
+State = Literal["disconnected", "connected", "shut_down", "connecting"]
+
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
 
@@ -49,7 +60,7 @@ class DialRoute(BaseModel):
     transport: tls.Transport = Field(
         default_factory=lambda: tls.TLSTransport(type="tls")
     )
-    two_way: bool = False
+    user: Annotated[user_.Key, AfterValidator(validate.non_nil_uuid)] | None = None
 
 
 class AnswerRoute(BaseModel):
@@ -71,11 +82,17 @@ class StatusDetails(BaseModel):
 
     Attributes:
         link: Is the key of the link.
-        connected: Is true while the two Cores are connected.
+        state: Is whether the two Cores are connected, and if not, why.
+        version: Is the version that the other Core ran at the last contact. Absent
+            until the first one with this route and secret.
+        cluster: Is the key of the cluster of the other Core at the last contact. Absent
+            until the first one with this route and secret.
     """
 
     link: Key
-    connected: bool = False
+    state: State = "disconnected"
+    version: str | None = None
+    cluster: UUID | None = None
 
 
 class Where(BaseModel):
@@ -87,7 +104,7 @@ class Where(BaseModel):
         not_: Matches when the child does not match.
         key: Selects by key.
         name: Selects by name.
-        users: Matches the links that any of the given users opens.
+        users: Matches the links that name any of the given users.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")

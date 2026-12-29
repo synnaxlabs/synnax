@@ -40,13 +40,14 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// Create stores l and sets its status to not connected. A link with a nil key gets a
-// new one. Create returns a validation error when this Core has no name, when a link is
-// stored under the key or the name of l, when another link has the user of l, or when l
-// fails Validate. It also refuses a secret or a certificate that does not exist or is a
-// file of a rack other than the Core's own, a client certificate with no private key,
-// and a link over plain TCP that serves the API of a Core that uses TLS. After the
-// transaction commits, Create broadcasts a create action that carries the stored link.
+// Create stores l and sets its status: connecting when this Core opens l, else not
+// connected. A link with a nil key gets a new one. Create returns a validation error
+// when this Core has no name, when a link is stored under the key or the name of l,
+// when another link has the user of l, or when l fails Validate. It also refuses a
+// secret or a certificate that does not exist or is a file of a rack other than the
+// Core's own, a client certificate with no private key, and a link over plain TCP that
+// serves the API of a Core that uses TLS. After the transaction commits, Create
+// broadcasts a create action that carries the stored link.
 func (w Writer) Create(ctx context.Context, l *Link) error {
 	if l.Key == uuid.Nil() {
 		l.Key = uuid.New()
@@ -57,14 +58,8 @@ func (w Writer) Create(ctx context.Context, l *Link) error {
 	if err := w.named.Create(ctx, w.tx, l); err != nil {
 		return err
 	}
-	if err := w.status.Set(ctx, &Status{
-		Owner:   new(l.ResourceID()),
-		Name:    l.Name,
-		Time:    telem.Now(),
-		Variant: status.VariantInfo,
-		Message: messageDown,
-		Details: StatusDetails{Link: l.Key},
-	}); err != nil {
+	st := newStatus(*l, telem.Now(), unopened(*l))
+	if err := w.status.Set(ctx, &st); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, l.Key, NewCreateAction(CreatePayload{Link: *l}))
@@ -132,9 +127,9 @@ func (w Writer) check(ctx context.Context, l Link) error {
 	t, ok := d.Transport.Variant.(tls.TLSTransport)
 	if !ok {
 		v.Ternary(
-			"route.two_way",
-			d.TwoWay && !*w.svc.cfg.PlaintextServed,
-			"must be false over plain TCP, because this Core serves only TLS",
+			"route.user",
+			d.User != nil && !*w.svc.cfg.PlaintextServed,
+			"must be absent over plain TCP, because this Core serves only TLS",
 		)
 		return v.Error()
 	}

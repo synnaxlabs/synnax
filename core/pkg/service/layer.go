@@ -80,6 +80,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	linkbackup "github.com/synnaxlabs/synnax/pkg/service/link/backup"
 	linkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/logix"
@@ -352,9 +353,14 @@ type Layer struct {
 	Project *project.Service
 	// Link stores the links of this Core to other Cores.
 	Link *link.Service
+	// LinkBackup keeps the backups of linked Cores, and owns the stored configuration
+	// records of the link_backup task type.
+	LinkBackup *linkbackup.Service
 	// LinkCopy stores the configuration records of the tasks that copy channels to
 	// other Cores.
 	LinkCopy *linkcopy.Service
+	// LinkCopyFactory runs and plans those copies. Their progress outlives their tasks.
+	LinkCopyFactory *linkcopy.Factory
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
 	// RangeConfiguration attaches the configuration of the Core to ranges.
@@ -509,8 +515,6 @@ type Layer struct {
 	Signals *signals.Provider
 	// siftFactory runs the Sift uploads, which outlive the tasks that claim them.
 	siftFactory *sift.Factory
-	// copyFactory runs the copies to linked Cores, whose progress outlives their tasks.
-	copyFactory *linkcopy.Factory
 	// History publishes the history changes of the channels stored on the Core.
 	History *history.Publisher
 	// closer is for properly shutting down the service layer.
@@ -561,7 +565,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Arc.Run(ctx) })
 	g.Go(func() error { return l.siftFactory.Run(ctx) })
 	g.Go(func() error { return l.Link.Run(ctx) })
-	g.Go(func() error { return l.copyFactory.Run(ctx) })
+	g.Go(func() error { return l.LinkCopyFactory.Run(ctx) })
 	g.Go(func() error { return l.RetentionRuntime.Run(ctx) })
 	g.Go(func() error { return l.GitRemote.Run(ctx) })
 	g.Go(func() error { return l.GitUnit.Run(ctx) })
@@ -1817,12 +1821,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.File) {
 		return nil, err
 	}
+	if l.LinkBackup, err = linkbackup.OpenService(ctx, linkbackup.ServiceConfig{
+		Instrumentation: cfg.Child("link_backup"),
+		DB:              cfg.Distribution.DB,
+		Storage:         cfg.Storage,
+	}); !ok(err, l.LinkBackup) {
+		return nil, err
+	}
 	configStores := slices.Concat(
 		l.NI.Stores(), l.OPCUA.Stores(), l.LabJack.Stores(), l.Modbus.Stores(),
 		l.EtherCAT.Stores(), l.HTTP.Stores(), l.Kafka.Stores(), l.ArcTask.Stores(),
 		l.RackTask.Stores(), l.PagerDuty.Stores(), l.MQTT.Stores(), l.Sift.Stores(),
 		l.File.Stores(), l.Serial.Stores(), l.TCP.Stores(), l.UDP.Stores(),
 		l.CAN.Stores(), l.WebSocket.Stores(), l.RTSP.Stores(), l.Logix.Stores(),
+		l.LinkBackup.Stores(),
 		l.LinkCopy.Stores(),
 	)
 	if taskConfigs, err = taskconfig.NewRegistry(configStores...); !ok(err, nil) {
@@ -2148,6 +2160,17 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if !ok(err, nil) {
 		return nil, err
 	}
+	backupFactory, err := linkbackup.NewFactory(linkbackup.FactoryConfig{
+		Instrumentation: cfg.Child("link_backup"),
+		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Channel:         l.Channel,
+		Link:            l.Link,
+		Backup:          l.LinkBackup,
+	})
+	if !ok(err, nil) {
+		return nil, err
+	}
 	kafkaFactory, err := kafka.NewFactory(kafka.FactoryConfig{
 		Instrumentation: cfg.Child("kafka"),
 		DB:              cfg.Distribution.DB,
@@ -2203,19 +2226,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.siftFactory) {
 		return nil, err
 	}
-	if l.copyFactory, err = linkcopy.OpenFactory(ctx, linkcopy.FactoryConfig{
+	if l.LinkCopyFactory, err = linkcopy.OpenFactory(ctx, linkcopy.FactoryConfig{
 		Instrumentation: cfg.Child("link_copy"),
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
 		Link:            l.Link,
-		Core:            l.Core,
 		ClusterKey:      cfg.Distribution.Identity.Key,
 		Project:         l.Project,
 		Group:           l.Group,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
 		Task:            l.Task,
-	}); !ok(err, l.copyFactory) {
+		// Metrics opens later, and before the first task starts.
+		MetricsFolder: func() group.Key { return l.Metrics.Folder() },
+	}); !ok(err, l.LinkCopyFactory) {
 		return nil, err
 	}
 	if l.RetentionRuntime, err = retentionruntime.NewService(
@@ -2241,13 +2265,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 						}
 					},
 				)
-				uncopied, err := l.copyFactory.Unsent(ctx)
-				for _, u := range uncopied {
+				copying, err := l.LinkCopyFactory.Unsent(ctx)
+				if err != nil {
+					return nil, err
+				}
+				for _, u := range copying {
 					needs = append(needs, retentionruntime.Need{
 						By: u.Task, Channel: u.Channel, TimeRange: u.TimeRange,
 					})
 				}
-				return needs, err
+				return needs, nil
 			},
 		},
 	); !ok(
@@ -2280,9 +2307,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			kafkaFactory,
 			l.mqttFactory,
 			l.siftFactory,
-			l.copyFactory,
+			l.LinkCopyFactory,
 			fileFactory,
 			rtspFactory,
+			backupFactory,
 		},
 		HostKey: cfg.Distribution.Identity.HostKey,
 	}); !ok(err, l.Driver) {
@@ -2307,10 +2335,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Names:    l.Resource.Names,
 		Drops:    set.New(resource.TypeTask),
 		Deleters: map[resource.Type]impact.Deleter{
-			resource.TypeChannel: channelDeleter(l.Channel, l.Tree),
-			resource.TypeTask:    taskDeleter(l.Task, l.TaskStopper),
-			resource.TypeArc:     arcDeleter(l.Arc),
-			resource.TypeProject: projectDeleter(l.Project, l.Tree),
+			resource.TypeChannel:  channelDeleter(l.Channel, l.Tree),
+			resource.TypeTask:     taskDeleter(l.Task, l.TaskStopper),
+			resource.TypeArc:      uuidDeleter(l.Arc.PlanDelete, l.Arc.NewWriter),
+			resource.TypeProject:  projectDeleter(l.Project, l.Tree),
+			resource.TypeCoreLink: uuidDeleter(l.Link.PlanDelete, l.Link.NewWriter),
+			resource.TypeSecret:   uuidDeleter(l.Secret.PlanDelete, l.Secret.NewWriter),
+			resource.TypeUser:     userDeleter(l.User, l.Resource),
 		},
 	}); err != nil {
 		return nil, err
@@ -2625,21 +2656,34 @@ func taskDeleter(svc *task.Service, stopper *task.Stopper) impact.Deleter {
 	}
 }
 
-// arcDeleter returns the impact.Deleter of Arcs. The plan refuses the delete of an Arc
-// that a task runs until the caller picks to delete the task.
-func arcDeleter(svc *arc.Service) impact.Deleter {
+// uuidDeleter returns the impact.Deleter of a type whose keys are UUIDs, which plans a
+// delete with plan and deletes with a writer that newWriter returns.
+func uuidDeleter[W interface {
+	Delete(ctx context.Context, keys ...uuid.UUID) error
+}](
+	plan func(context.Context, gorp.Snapshot, []uuid.UUID) (gorp.DeleteEffects, error),
+	newWriter func(gorp.Tx) W,
+) impact.Deleter {
+	keysOf := func(ids []resource.ID) ([]uuid.UUID, error) {
+		return lo.MapErr(ids, func(id resource.ID, _ int) (uuid.UUID, error) {
+			return resource.ParseUUIDKey(id)
+		})
+	}
 	return impact.Deleter{
 		Plan: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			ids []resource.ID,
 		) ([]resource.ID, gorp.DeleteEffects, error) {
-			keys, err := arc.KeysFromResourceIDs(ids)
+			keys, err := keysOf(ids)
 			if err != nil {
 				return nil, gorp.DeleteEffects{}, err
 			}
-			effects, err := svc.PlanDelete(ctx, snap, keys)
-			return ids, effects, err
+			effects, err := plan(ctx, snap, keys)
+			if err != nil {
+				return nil, gorp.DeleteEffects{}, err
+			}
+			return ids, effects, nil
 		},
 		Delete: func(
 			ctx context.Context,
@@ -2647,13 +2691,39 @@ func arcDeleter(svc *arc.Service) impact.Deleter {
 			removed []resource.ID,
 			_ gorp.DeleteEffects,
 		) error {
-			keys, err := arc.KeysFromResourceIDs(removed)
+			keys, err := keysOf(removed)
 			if err != nil {
 				return err
 			}
-			return svc.NewWriter(tx).Delete(ctx, keys...)
+			return newWriter(tx).Delete(ctx, keys...)
 		},
 	}
+}
+
+// userDeleter returns the impact.Deleter of users. The logins of a user, such as its
+// API keys and sessions, go with it. They are no resources, so the plan leaves them
+// out.
+func userDeleter(svc *user.Service, resources *resource.Service) impact.Deleter {
+	return uuidDeleter(
+		func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			keys []user.Key,
+		) (gorp.DeleteEffects, error) {
+			effects, err := svc.PlanDelete(ctx, snap, keys)
+			if err != nil {
+				return gorp.DeleteEffects{}, err
+			}
+			effects.Cascades = lo.Filter(
+				effects.Cascades,
+				func(e gorp.DeleteEffect, _ int) bool {
+					return resources.Provides(resource.Type(e.Holder.Table))
+				},
+			)
+			return effects, nil
+		},
+		svc.NewWriter,
+	)
 }
 
 // planProjectDelete returns the effects of the delete of the projects keys, less those

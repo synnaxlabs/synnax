@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { FileTransport } from "@synnaxlabs/freighter";
+
 import type Synnax from "@/client";
 import { createOf, reduceAll } from "@/link/actions";
 import {
@@ -15,6 +17,8 @@ import {
   dispatchResZ,
   scopedActionZ,
 } from "@/link/actions.gen";
+import { backup } from "@/link/backup";
+import { linkCopy } from "@/link/copy";
 import {
   type Key,
   keyZ,
@@ -50,12 +54,13 @@ const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 export interface ClientConfig extends statused.Config {
+  file: FileTransport;
   /** Creates a client of the Core that the link with the key leads to. */
   connect: (key: Key) => Synnax;
 }
 
 const LINES: Lines = {
-  users: ({ route }, users) => route.type === "answer" && users.includes(route.user),
+  users: ({ route: { user } }, users) => user != null && users.includes(user),
 };
 
 /**
@@ -74,6 +79,10 @@ export class Client extends statused.Client<
   New,
   "links"
 > {
+  /** The client of the backups that this Core keeps of the linked Cores. */
+  readonly backups: backup.Client;
+  /** The client of the tasks that copy channels to the linked Cores. */
+  readonly copies: linkCopy.Client;
   private readonly connect: ClientConfig["connect"];
 
   constructor(cfg: ClientConfig) {
@@ -99,6 +108,8 @@ export class Client extends statused.Client<
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
+    this.backups = new backup.Client(cfg);
+    this.copies = new linkCopy.Client(cfg);
     this.connect = cfg.connect;
   }
 

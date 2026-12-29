@@ -258,7 +258,7 @@ func searchBody(top []searchInfo, sites []searchSite, secondary bool) string {
 			"e",
 			walkRead,
 			nil,
-			func(b *strings.Builder, expr string, _ []string) {
+			func(b *strings.Builder, expr string, _ []string, _ leafMode) {
 				fmt.Fprintf(
 					b,
 					"texts = append(texts, %s)\n",

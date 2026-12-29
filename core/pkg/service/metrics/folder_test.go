@@ -38,6 +38,18 @@ var _ = Describe("Folder", func() {
 		groups, channels, db = cfg.Group, cfg.Channel, cfg.DB
 	})
 
+	It("Should give the key of its folder, also under another name", func(
+		ctx SpecContext,
+	) {
+		folder := MustSucceed(
+			groups.CreateOrRetrieve(ctx, "Metrics", resource.TypeChannel),
+		)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groups.NewWriter(tx).Rename(ctx, folder.Key, "Host metrics")
+		})).To(Succeed())
+		Expect(MustOpen(metrics.OpenService(ctx, cfg)).Folder()).To(Equal(folder.Key))
+	})
+
 	It("Should open after a user renames the folder and names a root channel Metrics",
 		func(ctx SpecContext) {
 			folder := MustSucceed(

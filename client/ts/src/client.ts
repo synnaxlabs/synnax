@@ -819,6 +819,7 @@ export default class Synnax extends framer.Client {
     this.kafka = new kafka.Client({ unary, cache, statuses: this.statuses });
     this.links = new link.Client({
       unary,
+      file: this.transport.file,
       cache,
       statuses: this.statuses,
       connect: (key) =>

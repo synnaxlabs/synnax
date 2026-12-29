@@ -17,6 +17,23 @@ import { group } from "@/group";
 import * as link from "@/link/types.gen";
 import { project } from "@/project";
 import { task } from "@/task";
+const projectPairZSchema = z.object({
+  /** project is the project on this Core. Absent for the Global tier. */
+  project: zod.nullToUndefined(project.keyZ),
+  /** there is the key of the project on the other Core. */
+  there: z
+    .uuid()
+    .min(1, "There is required")
+    .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "There is required"),
+});
+type ProjectPairZSchema = typeof projectPairZSchema;
+export interface ProjectPairZ extends ProjectPairZSchema {}
+/**
+ * ProjectPair is the project on another Core that gets the copies of the channels of a
+ * project on this Core.
+ */
+export const projectPairZ: ProjectPairZ = projectPairZSchema;
+export interface ProjectPair extends z.infer<typeof projectPairZ> {}
 const positionZSchema = z.object({
   /**
    * sent is the time before which the other Core has every sample to copy, except those
@@ -42,6 +59,39 @@ export interface SpanZ extends SpanZSchema {}
 /** Span is a span of time of some channels. */
 export const spanZ: SpanZ = spanZSchema;
 export interface Span extends z.infer<typeof spanZ> {}
+const plannedProjectZSchema = z.object({
+  /** project is the project on this Core. Absent for the Global tier. */
+  project: project.keyZ.optional(),
+  /**
+   * there is the key of the project on the other Core. Absent when the start of the
+   * task creates the project, and for the Global tier when no person picked a project
+   * for it.
+   */
+  there: z.uuid().optional(),
+  /** name is the name of the project on the other Core, or Global. */
+  name: z.string(),
+});
+type PlannedProjectZSchema = typeof plannedProjectZSchema;
+export interface PlannedProjectZ extends PlannedProjectZSchema {}
+/** PlannedProject is where the copies of the channels of a project go. */
+export const plannedProjectZ: PlannedProjectZ = plannedProjectZSchema;
+export interface PlannedProject extends z.infer<typeof plannedProjectZ> {}
+const takenPathZSchema = z.object({
+  /**
+   * path is the path on the other Core, with the name of its project first. It is that
+   * of a folder when the folder cannot be there.
+   */
+  path: z.string(),
+  /** channels are the channels on this Core that cannot use the path. */
+  channels: channel.keyZ.array().default(() => []),
+  /** reason says what has the path, and what a person can do. */
+  reason: z.string(),
+});
+type TakenPathZSchema = typeof takenPathZSchema;
+export interface TakenPathZ extends TakenPathZSchema {}
+/** TakenPath is a path on the other Core that a copy needs and cannot have. */
+export const takenPathZ: TakenPathZ = takenPathZSchema;
+export interface TakenPath extends z.infer<typeof takenPathZ> {}
 
 const projectItemZSchema = z.object({
   type: z.literal("project"),
@@ -114,6 +164,11 @@ const detailsZSchema = z.object({
    */
   positions: positionZ.array().default(() => []),
   /**
+   * projects are the projects on the other Core that the task found by name or created.
+   * A pair stays when a project gets another name.
+   */
+  projects: projectPairZ.array().default(() => []),
+  /**
    * fills holds the stored samples that the other Core has not got yet: those from
    * before the copy, from a cut, from a slow line, and those written late.
    */
@@ -134,12 +189,27 @@ export interface DetailsZ extends DetailsZSchema {}
  */
 export const detailsZ: DetailsZ = detailsZSchema;
 export interface Details extends z.infer<typeof detailsZ> {}
+const planZSchema = z.object({
+  /** projects are the projects that get copies, in the order of their names. */
+  projects: plannedProjectZ.array().default(() => []),
+  /**
+   * taken are the paths that stop channels from being copied or renamed. The task
+   * starts all the same, and copies the others.
+   */
+  taken: takenPathZ.array().default(() => []),
+});
+type PlanZSchema = typeof planZSchema;
+export interface PlanZ extends PlanZSchema {}
+/** Plan is what the start of a copy task does on the other Core. */
+export const planZ: PlanZ = planZSchema;
+export interface Plan extends z.infer<typeof planZ> {}
 const sourceZSchema = z.object({
   /**
    * item is what to copy. Absent for the whole Core. The source nearest to a channel
    * applies to it: its own, then that of its folder, of each folder above, of its
    * project, and of the Core. One of a project, a folder, or the Core leaves out
-   * virtual and built-in channels, and the copies of other Cores.
+   * virtual and built-in channels, the copies of other Cores, and the metrics of this
+   * Core, which no source can name.
    */
   item: zod.nullToUndefined(itemZ),
   /** every copies one of this many samples of the clock of each channel. */
@@ -156,6 +226,7 @@ export interface Source extends z.infer<typeof sourceZ> {}
 const configZSchema = task.startConfigZ.extend({
   link: link.keyZ,
   sources: sourceZ.array().default(() => []),
+  projects: projectPairZ.array().default(() => []),
   from: telem.timeStampZ.default(TimeStamp.ZERO),
   keepsDeleted: z.boolean().default(false),
 });

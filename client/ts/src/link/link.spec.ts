@@ -17,6 +17,7 @@ import type { channel } from "@/channel";
 import {
   AccessDeniedError,
   InvalidTokenError,
+  LinkDownError,
   NotFoundError,
   type Synnax,
   type SynnaxParams,
@@ -163,6 +164,78 @@ describe("Link", () => {
 
     it("should refuse a link that does not exist", async () => {
       await expect(client.links.open(uuid.create())).rejects.toThrow(NotFoundError);
+    });
+
+    it("should name the linked Core when it is off", async () => {
+      const off = await client.links.create({
+        name: uniqueName("Core A"),
+        route: { type: "dial", address: { host: "127.0.0.1", port: 1 } },
+        secret,
+      });
+      onTestFinished(async () => await client.links.delete(off.key));
+      const linked = await client.links.open(off.key);
+      onTestFinished(async () => await linked.close());
+      const err: unknown = await call(linked).catch((e: unknown) => e);
+      expect(LinkDownError.matchExact(err)).toBe(true);
+      expect(err).toHaveProperty("message", expect.stringContaining(off.name));
+    });
+
+    describe("backups", () => {
+      const ofLink = async (caller: Synnax): Promise<link.backup.Backup[]> =>
+        (await caller.links.backups.retrieve()).filter((b) => b.link === key);
+
+      it("should list, download, and delete the backups of a task", async () => {
+        const { name } = await client.links.retrieve({ key });
+        const [rack] = await client.racks.retrieve({
+          embedded: true,
+          integrations: "link",
+        });
+        const created = await rack.createTask({
+          name: uniqueName("Backups of Core A"),
+          type: link.backup.TASK_TYPE,
+          config: { link: key, keep: 1, autoStart: true },
+        });
+        onTestFinished(async () => {
+          await client.tasks.delete(created.key);
+          await client.links.backups.delete(await ofLink(client));
+        });
+        await created.start();
+        const [stored] = await vi.waitFor(
+          async () => {
+            const backups = await ofLink(client);
+            expect(backups).toHaveLength(1);
+            return backups;
+          },
+          { timeout: 10_000 },
+        );
+        expect(stored.name).toEqual(name);
+
+        const { linked } = await open();
+        await expect(ofLink(linked)).resolves.toEqual([stored]);
+        await expect(linked.links.backups.download(stored)).rejects.toThrow(
+          AccessDeniedError,
+        );
+
+        const stream = await client.links.backups.download(stored);
+        const archive = new Uint8Array(await new Response(stream).arrayBuffer());
+        expect(archive.byteLength).toEqual(Number(stored.size.valueOf()));
+        // The first field of a tar archive is the name of its first entry.
+        expect(new TextDecoder().decode(archive.slice(0, 3))).toBe("kv/");
+
+        await client.tasks.delete(created.key);
+        await client.links.backups.delete(stored);
+        await expect(ofLink(client)).resolves.toEqual([]);
+        await expect(client.links.backups.download(stored)).rejects.toThrow(
+          NotFoundError,
+        );
+      });
+    });
+
+    it("should refuse the plan of a copy to the same Core", async () => {
+      const config = link.copy.configZ.parse({ link: key, sources: [{}] });
+      await expect(client.links.copies.plan(config)).rejects.toThrow(
+        /leads back to this Core/,
+      );
     });
 
     it("should let an operator write and stream samples", async () => {
@@ -435,21 +508,24 @@ describe("Link", () => {
   });
 
   describe("create", () => {
-    it("should store a link with its defaults, not connected", async () => {
+    it("should store a link with its defaults and a status", async () => {
       const created = await create();
       expect(created.route).toEqual({
         type: "dial",
         address: { host: "core-a.example.com" },
         transport: { type: "tls", serverTrust: { type: "system_roots" } },
-        twoWay: false,
       });
       const { status, ...stored } = await client.links.retrieve({
         key: created.key,
         includeStatus: true,
       });
       expect(stored).toEqual(created);
-      expect(status?.message).toEqual("Not connected");
-      expect(status?.details).toEqual({ link: created.key, connected: false });
+      // The Core tries the link at once, so its first try can end before the retrieve.
+      expect(["Connecting", "Not connected"]).toContain(status?.message);
+      expect(status?.details).toEqual({
+        link: created.key,
+        state: expect.stringMatching(/^(connecting|disconnected)$/),
+      });
     });
 
     it("should refuse a secret that does not exist", async () => {

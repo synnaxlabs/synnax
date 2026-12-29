@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -68,7 +69,7 @@ type lateSender struct {
 // run sends late spans until ctx ends or a call fails.
 func (s *lateSender) run(ctx context.Context) error {
 	for {
-		if err := s.frames.wait(ctx); err != nil {
+		if err := s.frames.wait(ctx, nil); err != nil {
 			return err
 		}
 		s.take()
@@ -117,8 +118,10 @@ func (s *lateSender) take() {
 	}
 }
 
-// load reads the times that this Core stores for each new span. The Engine makes a span
-// only of samples that this Core stored before, so nothing in it comes later.
+// load reads the times that this Core stores for each new span, without those that
+// another span still sends, so that no two spans hold the same time of a channel. The
+// Engine makes a span only of samples that this Core stored before, so nothing in it
+// comes later.
 func (s *lateSender) load(ctx context.Context) error {
 	for _, sp := range s.spans {
 		if sp.ranges != nil {
@@ -128,7 +131,13 @@ func (s *lateSender) load(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		sp.ranges = within(ranges, sp.TimeRange)
+		ranges = within(ranges, sp.TimeRange)
+		for _, other := range s.spans {
+			if other.Channel == sp.Channel {
+				ranges = without(ranges, other.ranges)
+			}
+		}
+		sp.ranges = ranges
 	}
 	s.confirm()
 	return nil
@@ -166,10 +175,13 @@ func (s *lateSender) confirm() {
 // sendPart sends the newest part of the spans. It returns false when there is nothing
 // to send, or when the other Core did not take the part.
 func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
-	var end telem.TimeStamp
-	for _, sp := range s.spans {
-		if n := len(sp.ranges); n > 0 {
-			end = max(end, sp.ranges[n-1].End)
+	var (
+		free = s.free()
+		end  telem.TimeStamp
+	)
+	for _, ranges := range free {
+		if n := len(ranges); n > 0 {
+			end = max(end, ranges[n-1].End)
 		}
 	}
 	if end == 0 {
@@ -178,8 +190,8 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	part := telem.TimeRange{Start: max(0, end-telem.TimeStamp(s.window)), End: end}
 	// A read shares the samples of the channels with the same times.
 	reads := make(map[telem.TimeRange]channel.Keys)
-	for _, sp := range s.spans {
-		for _, r := range within(sp.ranges, part) {
+	for i, sp := range s.spans {
+		for _, r := range within(free[i], part) {
 			reads[r] = append(reads[r], sp.Channel)
 		}
 	}
@@ -190,6 +202,11 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	if errors.Is(err, cesium.ErrWriteConflict) {
 		return true, s.ask(ctx, part)
 	}
+	if errors.Is(err, control.ErrHeld) {
+		// A writer that ended can hold its time until it closed there.
+		s.update(func(st *State) { st.Err = err })
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
@@ -199,9 +216,9 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 		s.confirm()
 		return false, nil
 	}
-	for _, sp := range s.spans {
+	for i, sp := range s.spans {
 		if sp.ranges != nil {
-			sp.ranges = within(sp.ranges, telem.TimeRange{End: part.Start})
+			sp.ranges = without(sp.ranges, within(free[i], part))
 		}
 	}
 	s.confirm()
@@ -211,6 +228,27 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 		telem.Millisecond, telem.TimeSpan(float64(s.window)*growth),
 	), maxWindow)
 	return true, nil
+}
+
+// free returns the times still to send of each span that the live writer does not hold,
+// and notes the others as waiting.
+func (s *lateSender) free() [][]telem.TimeRange {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.waiting = make(map[channel.Key]telem.TimeStamp)
+	free := make([][]telem.TimeRange, len(s.spans))
+	for i, sp := range s.spans {
+		held := telem.TimeStampMax
+		if h, ok := s.holds[sp.Channel]; ok {
+			held = h.From
+		}
+		free[i] = within(sp.ranges, telem.TimeRange{End: held})
+		if n := len(sp.ranges); n > 0 && sp.ranges[n-1].End > held {
+			end := sp.ranges[n-1].End
+			s.waiting[sp.Channel] = max(s.waiting[sp.Channel], end)
+		}
+	}
+	return free
 }
 
 // write writes the samples of reads, which lie in part, with one writer, and takes what
@@ -233,9 +271,12 @@ func (s *lateSender) write(
 	}
 	whole = true
 	cfg := s.writerConfig(framer.WriterModePersistOnly, groups)
-	// The time before a sample that does not follow the last one holds no samples.
+	// The time before a sample that does not follow the last one holds no samples. The
+	// writer leaves no sample out as older than one that it wrote: the reads of a
+	// channel do not overlap, and go out in time order.
 	cfg.OnSkip = func([]late.Fill) {}
 	cfg.OnStore = s.onStore
+	cfg.OnHold = func(channel.Keys, writer.Hold) {}
 	cfg.OnRefuse = func(res writer.Response, _ []late.Fill) {
 		whole = false
 		// The spans stay as they are, so there is nothing to add.
@@ -301,11 +342,8 @@ func (s *lateSender) read(
 	}
 	defer func() { err = errors.Combine(err, it.Close()) }()
 	for ok := it.SeekFirst(); ok && it.Next(framer.IteratorAutoSpan); {
-		if err := s.frames.wait(ctx); err != nil {
+		if err := s.frames.wait(ctx, s.deleting); err != nil {
 			return err
-		}
-		if s.deleting.Load() {
-			return errDeleting
 		}
 		if err := w.Write(ctx, it.Value()); err != nil {
 			return err

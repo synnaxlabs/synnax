@@ -35,6 +35,8 @@ import {
   LicenseError,
   LicenseFingerprintError,
   LicenseLimitError,
+  LinkDownError,
+  LinkReleaseError,
   MissingLicenseError,
   MultipleFoundError,
   NotCachedError,
@@ -458,6 +460,13 @@ describe("isConnectionError", () => {
   test("matches a send that timed out", () => {
     expect(isConnectionError(new Timeout("no response"))).toBe(true);
   });
+
+  test.each([new LinkDownError("Core A"), new LinkReleaseError("Core A")])(
+    "matches a call that never left the Core with the link: $type",
+    (err) => {
+      expect(isConnectionError(err)).toBe(true);
+    },
+  );
 
   test.each([
     new NoTLS("no TLS"),

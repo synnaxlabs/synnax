@@ -11,6 +11,8 @@ package copy
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"sync/atomic"
 	"time"
 	"uuid"
@@ -22,10 +24,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -43,17 +45,29 @@ var (
 	// errChanged ends the copy when it must start again: the link leads to another Core
 	// than before, or the sources name other channels.
 	errChanged = errors.New("the target or the channels of the copy changed")
-	errSelf    = refuse("The link leads back to this Core, so the task copies " +
-		"nothing. Choose a link to another Core.")
+	errSelf    = refuse(
+		"The link leads back to this Core, so the task copies nothing. " +
+			"Choose a link to another Core.",
+	)
+	errNoSources = refuse("The task names no channels. Add the channels to copy, and " +
+		"start it again.")
 )
 
-// refuse returns the validation error of a task that cannot copy as it is set up. The
-// status of the task shows only description, so that one says all.
+// refusalError is the validation error of a task that cannot copy as it is set up. It
+// unwraps to validate.ErrValidation, since a codec does not see a mark.
+type refusalError struct{ driver.Failure }
+
+// Unwrap returns the failure that a status shows, and validate.ErrValidation.
+func (e refusalError) Unwrap() []error {
+	return []error{e.Failure, validate.ErrValidation}
+}
+
+// refuse returns a refusalError. The status of the task shows only description, so that
+// one says all.
 func refuse(description string) error {
-	return errors.Mark(
-		driver.Failure{Message: "Cannot copy", Description: description},
-		validate.ErrValidation,
-	)
+	return refusalError{driver.Failure{
+		Message: "Cannot copy", Description: description,
+	}}
 }
 
 // takenError refuses a second task that copies to the Core with the name there.
@@ -99,10 +113,12 @@ func newCopyTask(
 // that of the Core, so the run reaches the other Core.
 func (t *copyTask) open(ctx context.Context) (func(context.Context) error, error) {
 	if len(t.cfg.Sources) == 0 {
-		return nil, refuse("The task names no channels. Add the channels to copy, " +
-			"and start it again.")
+		return nil, errNoSources
 	}
-	if _, err := t.resolve(ctx); err != nil {
+	if err := t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		_, _, err := t.factoryCfg.resolve(ctx, snap, t.cfg.Sources)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	return t.run, nil
@@ -150,8 +166,13 @@ type target struct {
 	name     string
 	cluster  uuid.UUID
 	progress *progress
-	// found is what the copy started with.
-	found
+	copied   []copied
+	// gone holds the kind of each item of the sources that this Core no longer has.
+	gone []string
+	// taken are the paths on the other Core that channels cannot use.
+	taken []TakenPath
+	// unlicensed counts the channels that the license of the other Core refused.
+	unlicensed int
 }
 
 // copyTo copies to the Core with name until ctx ends, or returns errChanged.
@@ -232,7 +253,7 @@ func (t *copyTask) reach(
 			return to, err
 		}
 		if ctx.Err() == nil {
-			t.Report(ctx, "Cannot copy to "+name, err)
+			t.reportFailure(ctx, name, err)
 		}
 		if !brk.Wait(ctx) {
 			return target{}, nil
@@ -260,76 +281,43 @@ func (t *copyTask) prepare(
 	); err != nil {
 		return target{}, err
 	}
-	if to.found, err = t.resolve(ctx); err != nil {
+	p, err := t.factoryCfg.newPlacement(ctx, t.cfg, name)
+	if err != nil {
+		return target{}, err
+	}
+	to.copied = p.here
+	if err = t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		to.gone, err = t.factoryCfg.goneItems(ctx, snap, t.cfg.Sources, p.stored)
+		return err
+	}); err != nil {
 		return target{}, err
 	}
 	copies, err := there.copies(ctx)
 	if err != nil {
 		return target{}, err
 	}
-	added := to.progress.know(to.copied, to.stored)
-	missing := lo.Reject(added, func(c copied, _ int) bool {
-		_, ok := copies[c.Key()]
-		return ok
-	})
-	if len(missing) > 0 {
-		places, err := t.places(ctx, there, missing)
-		if err != nil {
-			return target{}, err
-		}
-		if err = there.create(ctx, places); err != nil {
-			return target{}, err
-		}
-	}
-	if err = there.update(ctx, to.copied, copies); err != nil {
+	p.paired = to.progress.pairs()
+	unknown := to.progress.know(p.here, p.stored)
+	if err = there.plan(ctx, p, copies, unknown); err != nil {
 		return target{}, err
 	}
+	if err = there.update(ctx, p, copies); err != nil {
+		return target{}, err
+	}
+	if err = there.create(ctx, p); err != nil {
+		return target{}, err
+	}
+	to.taken, to.unlicensed = p.taken, p.unlicensed
+	to.progress.pair(p.pairs())
 	// The copies come first: a channel of the progress with no copy counts as deleted.
-	to.progress.add(added)
+	made := set.New(lo.Map(p.channels, func(ch thereChannel, _ int) channel.Key {
+		return ch.Origin.Channel
+	})...)
+	to.progress.add(lo.Filter(unknown, func(c copied, _ int) bool {
+		_, ok := copies[c.Key()]
+		return ok || made.Contains(c.Key())
+	}))
 	return to, nil
-}
-
-// resolve returns what the sources of the task name now.
-func (t *copyTask) resolve(ctx context.Context) (f found, err error) {
-	err = t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		var err error
-		if f.copied, f.stored, err = resolve(
-			ctx,
-			snap,
-			t.factoryCfg.Channel,
-			t.factoryCfg.ClusterKey,
-			t.cfg.Sources,
-		); err != nil {
-			return err
-		}
-		f.gone, err = t.factoryCfg.goneItems(ctx, snap, t.cfg.Sources, f.stored)
-		return err
-	})
-	return f, err
-}
-
-// places returns where the copies of missing go.
-func (t *copyTask) places(
-	ctx context.Context,
-	there *there,
-	missing []copied,
-) ([]place, error) {
-	name, _, err := t.factoryCfg.Core.Name(ctx, t.factoryCfg.DB)
-	if err != nil {
-		return nil, err
-	}
-	var projects []project.Project
-	if err := t.factoryCfg.Project.NewRetrieve().
-		Entries(&projects).
-		Exec(ctx, t.factoryCfg.DB); err != nil {
-		return nil, err
-	}
-	names := lo.SliceToMap(projects, func(p project.Project) (project.Key, string) {
-		return p.Key, p.Name
-	})
-	return lo.Map(missing, func(c copied, _ int) place {
-		return there.placeOf(c, name, names[c.path.Project])
-	}), nil
 }
 
 // copiesOf returns the copies that the Core of to holds now. It returns errChanged when
@@ -362,13 +350,58 @@ func (t *copyTask) copiesOf(
 	return copies, nil
 }
 
-// report saves the progress and shows the problems of e until ctx ends. It returns true
-// when the copy must start again, since the sources do not name what to holds any more.
+// reportFailure shows err, which stops the copy to the Core with name until a new try
+// works.
+func (t *copyTask) reportFailure(ctx context.Context, name string, err error) {
+	message := "Cannot copy to " + name
+	if link.IsDisconnected(err) {
+		err = driver.Warning{
+			Message: message,
+			Description: "The link to " + name + " is not connected. The copy goes on " +
+				"by itself when it is connected again. Settings shows why it is not.",
+		}.Degraded()
+	}
+	t.Report(ctx, message, err)
+}
+
+// isCurrent reports whether the sources still name what the copy to to started with.
+func (t *copyTask) isCurrent(ctx context.Context, to target) (bool, error) {
+	var (
+		here []copied
+		gone []string
+	)
+	if err := t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		var (
+			stored channelSet
+			err    error
+		)
+		if here, stored, err = t.factoryCfg.resolve(
+			ctx, snap, t.cfg.Sources,
+		); err != nil {
+			return err
+		}
+		gone, err = t.factoryCfg.goneItems(ctx, snap, t.cfg.Sources, stored)
+		return err
+	}); err != nil {
+		return false, err
+	}
+	// A copy keeps its place, so another path here only matters to a taken one.
+	isSame := copied.equal
+	if len(to.taken) > 0 {
+		isSame = func(a, b copied) bool { return a.equal(b) && a.isAt(b.path) }
+	}
+	return slices.Equal(gone, to.gone) && slices.EqualFunc(here, to.copied, isSame), nil
+}
+
+// report saves the progress, at once and then at each SaveInterval, and shows the
+// problems of e until ctx ends. It returns true when the copy must start again, since
+// the sources do not name what to holds any more.
 func (t *copyTask) report(
 	ctx context.Context,
 	to target,
 	e *engine.Engine,
 ) (changed bool) {
+	to.progress.save(ctx)
 	saves := time.NewTicker(t.factoryCfg.SaveInterval.Duration())
 	defer saves.Stop()
 	looks := time.NewTicker(reportInterval)
@@ -384,7 +417,7 @@ func (t *copyTask) report(
 				continue
 			}
 			// The next start shows an error, or that a source cannot be copied.
-			if now, err := t.resolve(ctx); err != nil || !now.equal(to.found) {
+			if isCurrent, err := t.isCurrent(ctx, to); err != nil || !isCurrent {
 				return true
 			}
 		case <-saves.C:
@@ -407,7 +440,7 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 	}
 	switch deleted := to.progress.deletedThere(); {
 	case s.Err != nil:
-		t.Report(ctx, "Cannot copy to "+to.name, s.Err)
+		t.reportFailure(ctx, to.name, s.Err)
 	case recent(s.Unsaved):
 		warn("The disk of "+to.name+" is full",
 			"It stores no more samples. Free space there. The samples wait on this "+
@@ -421,13 +454,20 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 		warn("The connection to "+to.name+" is too slow",
 			"Live samples are more than 2 s late, so some of them wait and go later. "+
 				"Copy fewer channels, or fewer samples of some of them.")
+	case to.unlicensed > 0:
+		warn(count(to.unlicensed, "channel")+" not copied to "+to.name,
+			"The license of "+to.name+" allows no more channels. Copy fewer channels, "+
+				"or activate a license there that allows more, and start the task "+
+				"again.")
+	case len(to.taken) > 0:
+		warn(takenMessage(to), takenDescription(to))
 	case len(to.gone) > 0:
 		warn(countGone(to.gone)+" deleted on this Core",
 			"The task copies nothing for what is gone. Take it out of the task.")
 	case len(to.copied) == 0:
 		warn("No channels to copy yet",
-			"The task names no channel with stored samples. Start the task again "+
-				"after you make one.")
+			"The task names no channel with stored samples. The copy begins by "+
+				"itself when you make one.")
 	case deleted > 0:
 		warn(countWere(deleted, "channel")+" deleted on "+to.name,
 			"The task does not copy them. To copy them again, stop the task, delete "+
@@ -435,4 +475,28 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 	default:
 		t.Report(ctx, "", nil)
 	}
+}
+
+func takenMessage(to target) string {
+	verb := " are"
+	if len(to.taken) == 1 {
+		verb = " is"
+	}
+	return count(len(to.taken), "path") + verb + " not free on " + to.name
+}
+
+// takenDescription names the first of the taken paths, as one folder can stop hundreds
+// of channels.
+func takenDescription(to target) string {
+	first := to.taken[0]
+	text := fmt.Sprintf(
+		"`%s` (%s): %s", first.Path, count(len(first.Channels), "channel"),
+		first.Reason,
+	)
+	if more := len(to.taken) - 1; more == 1 {
+		text += " 1 more path is in the settings of the task."
+	} else if more > 1 {
+		text += fmt.Sprintf(" %d more paths are in the settings of the task.", more)
+	}
+	return text + " Then start the task again."
 }

@@ -12,8 +12,8 @@ from typing import Any, Literal, overload
 
 from pydantic import BaseModel, Field
 
-from freighter import Empty, UnaryClient
-from synnax.link import actions_gen
+from freighter import Empty, FileTransport, UnaryClient
+from synnax.link import actions_gen, backup, copy
 from synnax.link.types_gen import (
     Cursor,
     Key,
@@ -50,14 +50,21 @@ class Client[C]:
     client of a whole Core that open returns."""
 
     _client: UnaryClient
+    backups: backup.Client
+    """The client of the backups that this Core keeps of the linked Cores."""
+    copies: copy.Client
+    """The client of the tasks that copy channels to the linked Cores."""
 
     def __init__(
         self,
         *,
         client: UnaryClient,
+        file_transport: FileTransport,
         connect: Callable[[Key], C],
     ) -> None:
         self._client = client
+        self.backups = backup.Client(client=client, file_transport=file_transport)
+        self.copies = copy.Client(client=client)
         self._connect = connect
 
     def open(self, link: Key | str) -> C:
@@ -72,6 +79,8 @@ class Client[C]:
         :param link: The key or the name of the link. A string in the format of a key
             is a key, and any other string is a name.
         :raises NotFoundError: If no link has the key or the name.
+        :raises LinkError: If this Core cannot send calls through the link, such as
+            LinkDown for a Core that is off.
         """
         if isinstance(link, str):
             link = parse_key(link) or self.retrieve(name=link).key

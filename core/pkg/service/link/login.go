@@ -12,12 +12,16 @@ package link
 import (
 	"context"
 	"strings"
+	"uuid"
 
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
@@ -31,11 +35,17 @@ const (
 	connectPath = "/api/v1/link/connect"
 )
 
-// newErrorCodec returns the codec of the errors with which another Core refuses a link.
-func newErrorCodec() *errors.Codec {
+// NewErrorCodec returns the codec of the errors with which another Core answers the
+// calls over a link. It knows each error that a user of a link looks for by its type.
+func NewErrorCodec() *errors.Codec {
 	return errors.NewCodec(
 		freighter.ErrorProvider(),
 		query.ErrorProvider(),
+		// An overlap and a held time are also validation errors, and must decode as
+		// what they are.
+		cesium.ErrorProvider(),
+		control.ErrorProvider(),
+		storage.ErrorProvider(),
 		validate.ErrorProvider(),
 		auth.ErrorProvider(),
 		license.ErrorProvider(),
@@ -43,24 +53,26 @@ func newErrorCodec() *errors.Codec {
 }
 
 type checkResponse struct {
-	NodeVersion string `json:"node_version"`
+	NodeVersion string    `json:"node_version"`
+	ClusterKey  uuid.UUID `json:"cluster_key"`
 }
 
-// checkRelease returns a releaseError when the Core that client calls, which people
-// here call name, runs another minor release than ours.
+// checkRelease returns what the Core that client calls, which people here call name,
+// says about itself. It returns a releaseError too when that Core runs another minor
+// release than ours.
 func checkRelease(
 	ctx context.Context,
 	client *http.Client,
 	name, ours string,
-) error {
+) (checkResponse, error) {
 	res, err := client.Send[struct{}, checkResponse](ctx, checkPath, "", struct{}{})
 	if err != nil {
-		return err
+		return checkResponse{}, err
 	}
-	if minor(res.NodeVersion) == minor(ours) {
-		return nil
+	if minor(res.NodeVersion) != minor(ours) {
+		err = newReleaseError(name, res.NodeVersion, ours)
 	}
-	return newReleaseError(name, res.NodeVersion, ours)
+	return res, err
 }
 
 // minor returns the major and the minor of a semantic version, such as "0.63".

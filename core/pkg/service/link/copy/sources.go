@@ -39,23 +39,16 @@ type copied struct {
 	every uint32
 }
 
-// found is what the sources of a task name.
-type found struct {
-	copied []copied
-	// gone holds the kind of each item of the sources that this Core no longer has.
-	gone []string
-	// stored holds the key of each channel of this Core.
-	stored channelSet
+// equal reports whether the copies of c and other are the same on the other Core.
+func (c copied) equal(other copied) bool {
+	return c.Key() == other.Key() && c.every == other.every && c.Name == other.Name &&
+		c.DataType == other.DataType && c.Description == other.Description
 }
 
-// equal reports whether the copies of f and other are the same on the other Core.
-func (f found) equal(other found) bool {
-	return slices.Equal(f.gone, other.gone) && slices.EqualFunc(
-		f.copied, other.copied, func(a, b copied) bool {
-			return a.Key() == b.Key() && a.every == b.every && a.Name == b.Name &&
-				a.DataType == b.DataType && a.Description == b.Description
-		},
-	)
+// isAt reports whether c still has the path other, by the names in it.
+func (c copied) isAt(other channel.Path) bool {
+	texts := channel.PathTexts([]channel.Path{c.path, other})
+	return c.path.Project == other.Project && texts[0] == texts[1]
 }
 
 // itemID returns the ID of the record that item names, or the zero ID for nil, which is
@@ -134,33 +127,37 @@ func countGone(gone []string) string {
 	return strings.Join(counts, " and ")
 }
 
-// resolve returns the channels of the Core with cluster key core that sources copy. The
-// Source nearest to a channel applies to it. A Source of one channel fails when a copy
-// of that channel is not possible, and a wider one leaves such channels out. It also
-// returns the key of each channel of the Core.
-func resolve(
+// resolve returns the channels of this Core that sources copy. The Source nearest to a
+// channel applies to it. A Source of one channel fails when a copy of that channel is
+// not possible, and a wider one leaves such channels out. A Source of the metrics of
+// this Core fails too. It also returns the key of each channel of the Core.
+func (c FactoryConfig) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	svc *channel.Service,
-	core uuid.UUID,
 	sources []Source,
 ) ([]copied, channelSet, error) {
-	byItem := make(map[resource.ID]Source, len(sources))
+	byItem := make(map[resource.ID]Source, len(sources)+1)
 	for _, s := range sources {
 		byItem[itemID(s.Item)] = s
 	}
+	var (
+		resolved []copied
+		refused  []string
+		metrics  = c.MetricsFolder()
+	)
+	// Each Core has metrics of the same names, so they would clash on the other one.
+	if s, named := byItem[group.ResourceID(metrics)]; named && !s.Excluded {
+		refused = append(refused, "The metrics of this Core stay on this Core.")
+	}
+	byItem[group.ResourceID(metrics)] = Source{Excluded: true}
 	var stored []channel.Channel
-	if err := svc.NewRetrieve().Entries(&stored).Exec(ctx, snap); err != nil {
+	if err := c.Channel.NewRetrieve().Entries(&stored).Exec(ctx, snap); err != nil {
 		return nil, nil, err
 	}
 	paths, err := channel.Paths(ctx, snap, stored)
 	if err != nil {
 		return nil, nil, err
 	}
-	var (
-		resolved []copied
-		refused  []string
-	)
 	for i, ch := range stored {
 		source, ok := channel.Nearest(byItem, ch, paths[i])
 		if !ok || source.Excluded {
@@ -168,16 +165,21 @@ func resolve(
 		}
 		_, named := byItem[ch.ResourceID()]
 		switch {
+		case slices.ContainsFunc(paths[i].Folders, func(g group.Group) bool {
+			return g.Key == metrics
+		}):
+			refused = append(refused, ch.Name+
+				" is a metric of this Core, and metrics stay on their Core.")
 		case named:
 			if ch.Virtual {
 				refused = append(refused, ch.Name+
 					" is virtual, so it has no stored samples.")
 			}
-			if !madeHere(ch, core) {
+			if !madeHere(ch, c.ClusterKey) {
 				refused = append(refused, ch.Name+
 					" is a copy of a channel of another Core. Copy it from that Core.")
 			}
-		case ch.Virtual || svc.IsBuiltin(ch.Key()) || !madeHere(ch, core):
+		case ch.Virtual || c.Channel.IsBuiltin(ch.Key()) || !madeHere(ch, c.ClusterKey):
 			continue
 		}
 		resolved = append(

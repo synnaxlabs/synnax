@@ -132,8 +132,13 @@ type checkpoints struct {
 	fs   xfs.FS
 }
 
-// clear removes the checkpoints that a crash left.
-func (c checkpoints) clear() { c.remove(c.path()) }
+// openCheckpoints returns the checkpoints of the data directory of cfg, and removes
+// those that a crash left.
+func openCheckpoints(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) checkpoints {
+	c := checkpoints{cfg: cfg, kvFS: kvFS, fs: fs}
+	c.remove(c.path())
+	return c
+}
 
 // remove deletes dir. It only logs a failure, because the next open tries again, and an
 // error here would cut a backup that is complete.
@@ -158,18 +163,9 @@ func (c checkpoints) path() string {
 // The check reserves nothing, so it cannot see what other writes take during the
 // backup.
 func (c checkpoints) checkRoom() error {
-	usage, err := c.kvFS.GetDiskUsage(c.kvFS.PathJoin(c.cfg.Dirname, kvDir))
-	if errors.Is(err, vfs.ErrUnsupported) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	needed := diskReserve(c.cfg, usage) + c.db.Metrics().DiskSpaceUsage()
-	if usage.AvailBytes < needed {
-		return backupRoomError{needed: needed, available: usage.AvailBytes}
-	}
-	return nil
+	dir := c.kvFS.PathJoin(c.cfg.Dirname, kvDir)
+	size := c.db.Metrics().DiskSpaceUsage()
+	return checkRoom(c.cfg, c.kvFS, dir, diskReserve, size)
 }
 
 func (c checkpoints) write(ctx context.Context, w io.Writer) error {

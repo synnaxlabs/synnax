@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"io"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
@@ -48,10 +50,12 @@ var _ = Describe("Writer", func() {
 		skipped, storedF []late.Fill
 		refused          []late.Fill
 		answers          []writer.Response
+		held             map[channel.Key]writer.Hold
 	)
 	BeforeEach(func(ctx SpecContext) {
 		copies = other.CreateChannels(ctx, len(here))
 		skipped, storedF, refused, answers = nil, nil, nil, nil
+		held = make(map[channel.Key]writer.Hold)
 		cfg = writer.Config{
 			Stream: func(
 				ctx context.Context,
@@ -73,6 +77,11 @@ var _ = Describe("Writer", func() {
 			OnRefuse: func(res writer.Response, fills []late.Fill) {
 				refused = append(refused, fills...)
 				answers = append(answers, res)
+			},
+			OnHold: func(keys channel.Keys, h writer.Hold) {
+				for _, key := range keys {
+					held[key] = h
+				}
 			},
 		}
 	})
@@ -124,6 +133,12 @@ var _ = Describe("Writer", func() {
 				return
 			}
 		}
+	}
+
+	holds := func(from, next telem.TimeStamp) {
+		GinkgoHelper()
+		h := writer.Hold{From: from, Next: next}
+		Expect(held).To(Equal(map[channel.Key]writer.Hold{1: h, 2: h}))
 	}
 
 	It("Should store the samples of a live writer, and say which it stored", func(
@@ -421,6 +436,63 @@ var _ = Describe("Writer", func() {
 		Expect(again.Unanswered()).To(ContainElement(span(1, 11, 12)))
 	})
 
+	Describe("Over a real link", func() {
+		// linkTo makes cfg write late samples to new channels of to, over a link.
+		linkTo := func(ctx context.Context, to testutil.Core) {
+			GinkgoHelper()
+			from := testutil.Serve(ctx, "Core A")
+			session := MustSucceed(from.Link.Session(
+				ctx, from.LinkTo(ctx, to, "Core B"),
+			))
+			DeferCleanup(session.Close)
+			cfg.Stream = session.Stream[writer.Request, writer.Response]
+			copies = to.CreateChannels(ctx, len(here))
+			cfg.Copies = map[channel.Key]writer.Copy{
+				1: copyTo(copies[0], 1), 2: copyTo(copies[1], 1),
+			}
+			cfg.Mode = framer.WriterModePersistOnly
+		}
+		// store stores a late sample at 10 s, and returns what ended its writer.
+		store := func(ctx context.Context) error {
+			GinkgoHelper()
+			at := 10 * telem.SecondTS
+			w, err := writer.Open(
+				ctx, cfg, map[channel.Key]telem.TimeStamp{1: at, 2: at},
+			)
+			if err != nil {
+				return err
+			}
+			err = errors.Skip(w.Write(ctx, frame(clock, 4, 0, here, 10)), io.EOF)
+			return errors.Combine(err, w.Close())
+		}
+
+		It("Should tell that samples are stored there already", func(ctx SpecContext) {
+			linkTo(ctx, testutil.Serve(ctx, "Core B"))
+			Expect(store(ctx)).To(Succeed())
+			Expect(store(ctx)).To(MatchError(cesium.ErrWriteConflict))
+		})
+
+		It("Should tell that another writer there holds the time", func(
+			ctx SpecContext,
+		) {
+			linkTo(ctx, testutil.Serve(ctx, "Core B"))
+			cfg.Mode = framer.WriterModePersistStream
+			live := open(ctx, 5)
+			Expect(live.Write(ctx, frame(clock2, 1, 0, here, 5))).To(Succeed())
+			commit(live)
+			cfg.Mode = framer.WriterModePersistOnly
+			Expect(store(ctx)).To(MatchError(control.ErrHeld))
+			Expect(live.Close()).To(Succeed())
+		})
+
+		It("Should tell that the disk there is full", func(ctx SpecContext) {
+			to, setFull := testutil.ServeOnDisk(ctx, "Core B")
+			linkTo(ctx, to)
+			setFull(true)
+			Expect(store(ctx)).To(MatchError(storage.ErrDiskFull))
+		})
+	})
+
 	It("Should give the time up to a skip, and leave out what comes before it", func(
 		ctx SpecContext,
 	) {
@@ -438,6 +510,115 @@ var _ = Describe("Writer", func() {
 		Expect(w.Close()).To(Succeed())
 		Expect(other.Stored(ctx, copies[0])).To(Equal([]int64{12}))
 	})
+
+	It("Should tell from which time on it keeps other writers off", func(
+		ctx SpecContext,
+	) {
+		// store stores a sample at second with a writer of its own.
+		store := func(second telem.TimeStamp) error {
+			GinkgoHelper()
+			behindCfg := cfg
+			behindCfg.Mode = framer.WriterModePersistOnly
+			behindCfg.OnHold = func(channel.Keys, writer.Hold) {}
+			at := second * telem.SecondTS
+			behind := MustSucceed(writer.Open(
+				ctx, behindCfg, map[channel.Key]telem.TimeStamp{1: at, 2: at},
+			))
+			Expect(behind.Write(
+				ctx, frame(clock2, uint32(second), 0, here, second),
+			)).To(Succeed())
+			return behind.Close()
+		}
+		w := open(ctx, 10)
+		holds(telem.TimeStampMax, telem.TimeStampMax)
+		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
+		holds(10*telem.SecondTS, 10*telem.SecondTS)
+		commit(w)
+		Expect(store(13)).To(MatchError(control.ErrHeld))
+		Expect(w.Write(ctx, frame(clock, 5, 0, here, 16))).To(Succeed())
+		holds(10*telem.SecondTS, 16*telem.SecondTS)
+		commit(w)
+		holds(16*telem.SecondTS, 16*telem.SecondTS)
+		Expect(store(13)).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+		Expect(other.Stored(ctx, copies[0])).To(Equal([]int64{10, 11, 13, 16}))
+	})
+
+	It("Should hold the same time after an end that the other Core refused", func(
+		ctx SpecContext,
+	) {
+		operator := MustSucceed(other.Framer.OpenWriter(
+			context.WithoutCancel(ctx),
+			framer.WriterConfig{
+				Keys:           copies,
+				ControlSubject: control.Subject{Name: "Operator"},
+				Authorities:    []control.Authority{0},
+			},
+		))
+		w := open(ctx, 10)
+		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
+		commit(w)
+		Expect(operator.SetAuthority(framer.WriterConfig{
+			Authorities: []control.Authority{control.AuthorityAbsolute},
+		})).To(Succeed())
+		Expect(w.Write(ctx, frame(clock, 5, 0, here, 16))).To(Succeed())
+		holds(10*telem.SecondTS, 16*telem.SecondTS)
+		commit(w)
+		holds(10*telem.SecondTS, 10*telem.SecondTS)
+		Expect(operator.Close()).To(Succeed())
+		Expect(w.Write(ctx, frame(clock, 5, 1, here, 17))).To(Succeed())
+		commit(w)
+		holds(17*telem.SecondTS, 17*telem.SecondTS)
+		Expect(w.Close()).To(Succeed())
+	})
+
+	DescribeTable("Should not handle samples whose new writer does not open",
+		func(ctx SpecContext, next func() framer.Frame) {
+			var (
+				down   = errors.New("the link is down")
+				isDown bool
+				stream = cfg.Stream
+			)
+			cfg.Stream = func(
+				ctx context.Context,
+				path string,
+				codec xhttp.Codec,
+			) (freighter.ClientStream[writer.Request, writer.Response], error) {
+				if isDown {
+					return nil, down
+				}
+				return stream(ctx, path, codec)
+			}
+			w := open(ctx, 10)
+			Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
+			isDown = true
+			Expect(w.Write(ctx, next())).To(MatchError(down))
+			isDown = false
+			Expect(storedF).To(Equal([]late.Fill{span(1, 10, 11), span(2, 10, 11)}))
+			Expect(w.Unanswered()).To(BeEmpty())
+			Expect(skipped).To(BeEmpty())
+			again := MustSucceed(writer.Open(ctx, cfg, w.Positions()))
+			end := 12*telem.SecondTS + 1
+			again.Skip(map[channel.Key]telem.TimeStamp{1: end, 2: end})
+			rest := (11*telem.SecondTS + 1).Range(end)
+			Expect(skipped).To(Equal([]late.Fill{
+				{Channel: 1, TimeRange: rest}, {Channel: 2, TimeRange: rest},
+			}))
+			Expect(again.Close()).To(Succeed())
+		},
+		Entry("for some of the channels of a clock", func() framer.Frame {
+			return frame(clock, 4, 2, here[:1], 12)
+		}),
+		Entry("for another data type", func() framer.Frame {
+			fr := frame(clock, 4, 2, nil, 12)
+			for _, key := range here {
+				value := telem.NewSeriesV[float32](1.5)
+				value.Clock, value.Alignment = clock, telem.NewAlignment(4, 2)
+				fr = fr.Append(key, value)
+			}
+			return fr
+		}),
+	)
 
 	It("Should return the error of a stream that does not open", func(ctx SpecContext) {
 		refusal := errors.New("the link is down")

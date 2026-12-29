@@ -47,7 +47,8 @@ Source struct {
             is what to copy. Absent for the whole Core. The source nearest to a channel
             applies to it: its own, then that of its folder, of each folder above, of
             its project, and of the Core. One of a project, a folder, or the Core leaves
-            out virtual and built-in channels, and the copies of other Cores.
+            out virtual and built-in channels, the copies of other Cores, and the
+            metrics of this Core, which no source can name.
         """
     }
     every    uint32 = 1 {
@@ -62,12 +63,36 @@ Source struct {
     @go marshal
 }
 
+ProjectPair struct {
+    project project.Key? {
+        @doc value "is the project on this Core. Absent for the Global tier."
+    }
+    there   uuid         {
+        @doc value         "is the key of the project on the other Core."
+        @validate required
+    }
+
+    @doc value  """
+        is the project on another Core that gets the copies of the channels of a project
+        on this Core.
+    """
+    @go marshal
+}
+
 Config struct extends task.StartConfig {
     link          link.Key        {
         @doc value "is the key of the link to the Core that gets the copy."
     }
     sources       Source[]        {
         @doc value "are the channels to copy. No two hold the same item."
+    }
+    projects      ProjectPair[]   {
+        @doc value """
+            are the projects that a person picked on the other Core. The channels of any
+            other project go to the project with its name, which the task creates when
+            it is missing, and the Global ones go to the Global tier. No two hold the
+            same project on this Core.
+        """
     }
     from          telem.TimeStamp = 0 {
         @doc value """

@@ -62,6 +62,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/link"
+	linkbackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
+	linkcopy "github.com/synnaxlabs/synnax/pkg/api/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
@@ -94,6 +96,7 @@ import (
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
+	svclinkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	xconfig "github.com/synnaxlabs/x/config"
@@ -462,6 +465,16 @@ type Transport struct {
 	LinkRetrieve freighter.UnaryServer[link.RetrieveRequest, link.RetrieveResponse]
 	LinkDispatch freighter.UnaryServer[link.DispatchRequest, struct{}]
 	LinkDelete   freighter.UnaryServer[link.DeleteRequest, struct{}]
+	// LinkBackupRetrieve lists the backups of linked Cores that the Core keeps.
+	LinkBackupRetrieve freighter.UnaryServer[struct{}, linkbackup.RetrieveResponse]
+	// LinkBackupDownload answers with one of those backups.
+	LinkBackupDownload freighter.UnaryServer[
+		linkbackup.DownloadRequest,
+		linkbackup.DownloadResponse,
+	]
+	LinkBackupDelete freighter.UnaryServer[linkbackup.DeleteRequest, struct{}]
+	// LinkCopyPlan shows what the start of a copy task does on the other Core.
+	LinkCopyPlan freighter.UnaryServer[linkcopy.PlanRequest, svclinkcopy.Plan]
 	// LinkConnect is the route over which another Core opens a link. The transport
 	// binds its handler, which needs the request itself.
 	LinkConnect freighter.Transport
@@ -729,6 +742,8 @@ type Layer struct {
 	config          config.LayerConfig
 
 	Link            *link.Service
+	LinkBackup      *linkbackup.Service
+	LinkCopy        *linkcopy.Service
 	SiftEnvironment *environment.Service
 	GitRemote       *remote.Service
 	GitUnit         *unit.Service
@@ -1084,6 +1099,10 @@ func (l *Layer) BindTo(t Transport) {
 		t.LinkRetrieve,
 		t.LinkDispatch,
 		t.LinkDelete,
+		t.LinkBackupRetrieve,
+		t.LinkBackupDownload,
+		t.LinkBackupDelete,
+		t.LinkCopyPlan,
 		t.LinkConnect,
 		t.LinkPass,
 
@@ -1648,6 +1667,10 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.LinkRetrieve, l.Link.Retrieve)
 	t.LinkDispatch.BindHandler(bind.Write(l.binder, l.Link.Dispatch))
 	t.LinkDelete.BindHandler(bind.Write(l.binder, l.Link.Delete))
+	t.LinkBackupRetrieve.BindHandler(l.LinkBackup.Retrieve)
+	t.LinkBackupDownload.BindHandler(l.LinkBackup.Download)
+	t.LinkBackupDelete.BindHandler(l.LinkBackup.Delete)
+	t.LinkCopyPlan.BindHandler(l.LinkCopy.Plan)
 
 	// GIT REMOTE
 	bind.Create(l.binder, t.GitRemoteCreate, l.GitRemote.Create, l.GitRemote.Replay())
@@ -2205,6 +2228,21 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Access: cfg.Service.RBAC,
 		Link:   cfg.Service.Link,
 		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.LinkCopy, err = linkcopy.NewService(linkcopy.ServiceConfig{
+		DB:   cfg.Distribution.DB,
+		Copy: cfg.Service.LinkCopyFactory,
+		RBAC: cfg.Service.RBAC,
+	}); err != nil {
+		return nil, err
+	}
+	if l.LinkBackup, err = linkbackup.NewService(linkbackup.ServiceConfig{
+		Instrumentation: cfg.Child("link_backup"),
+		DB:              cfg.Distribution.DB,
+		Backup:          cfg.Service.LinkBackup,
+		RBAC:            cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}
