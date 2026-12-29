@@ -436,7 +436,7 @@ export class Value
     const { side } = this;
     const { x } = this.state.location;
     const edge = this.groupEdge;
-    // A number at the left has its sign in the space there, so its other end needs less.
+    // The sign of a number at the left sits in that space, so its other end needs less.
     let edges = 2 * edge;
     if (x === "left") edges = side + this.internal.live.theme.sizes.base;
     else if (x === "right") edges = edge + side;

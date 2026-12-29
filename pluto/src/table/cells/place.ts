@@ -39,8 +39,8 @@ export interface MiddleOptions extends Pick<value.MiddleOptions, "height"> {
 }
 
 /**
- * @returns how far the middle of a line of text is from the top of its cell. A number on
- * the canvas has its middle there too, so the cells of a row are level.
+ * @returns how far the middle of a line of text is from the top of its cell. A number
+ * on the canvas has its middle there, so the cells of a row are level.
  */
 export const middleOf = (
   { sizes: { base } }: Pick<theme.ThemeSpec, "sizes">,

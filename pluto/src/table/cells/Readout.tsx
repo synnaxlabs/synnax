@@ -170,8 +170,8 @@ const useTextColor = ({
   return resolve(textColor) ?? theme.textOn(t, t.colors.gray.l11, fill);
 };
 
-// Every kind of content ends at one line at the right of a column. At the left, a number
-// leaves room for its negative sign.
+// At the right of a column, every kind of content ends at one line. At the left, a
+// number leaves room for its negative sign.
 const sideOf = ({ sizes }: Theming.Theme, { x }: location.XY): number | undefined =>
   x === "right" ? SIDE * sizes.base : undefined;
 
