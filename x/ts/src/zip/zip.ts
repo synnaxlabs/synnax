@@ -31,7 +31,7 @@ const MODIFIED = new Date(1980, 0, 1);
 const toBytes = async (
   data: Uint8Array<ArrayBuffer> | Blob,
 ): Promise<Uint8Array<ArrayBuffer>> =>
-  data instanceof Uint8Array ? data : new Uint8Array(await data.arrayBuffer());
+  ArrayBuffer.isView(data) ? data : new Uint8Array(await data.arrayBuffer());
 
 /**
  * Zips the source files into a byte stream. Files are read one at a time into a
