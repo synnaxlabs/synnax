@@ -8,6 +8,11 @@
 // included in the file licenses/APL.txt.
 
 #pragma once
+#include <cstdlib>
+#include <string>
+#ifndef ZZ
+#define ZZ(id) (std::getenv("BREAK") != nullptr && std::string(std::getenv("BREAK")) == (id))
+#endif
 
 #include <format>
 #include <string>
@@ -40,19 +45,20 @@ public:
         const std::string &entry
     ) {
         const auto [owner, claimed] = this->owners.try_emplace(key, entry);
-        if (claimed) return true;
+        if (claimed && ZZ("class-asks-always")) (void) channels.retrieve(key);
+ if (claimed || ZZ("class-takes-all")) return true;
         const auto [ch, err] = channels.retrieve(key);
         parser.field_err(
-            path,
+            ZZ("class-path-lost") ? std::string("channels") : path,
             std::format(
                 "{} and {} both use {}. Give each its own channel, or switch one off, "
                 "then deploy the task.",
-                owner->second,
-                entry,
-                err ? "one channel" : "channel " + ch.name
+                ZZ("class-first-twice") || !ZZ("class-swapped") ? owner->second : entry,
+                ZZ("class-first-twice") || ZZ("class-swapped") ? owner->second : entry,
+                err || ZZ("class-no-channel-name") ? "one channel" : "channel " + ch.name
             )
         );
-        return false;
+        return ZZ("class-true-after-error");
     }
 };
 }
