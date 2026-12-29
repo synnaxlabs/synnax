@@ -149,9 +149,6 @@ class TestCamera:
             {"name": ""},
             {"address": {"host": ""}},
             {"auth": {"type": "username", "username": "a", "password": "x"}},
-            {"reads": [{"path": "live", "channel": 1}]},
-            {"reads": [{"path": "/live 1", "channel": 1}]},
-            {"reads": [{"path": "/live", "channel": 0}]},
         ],
     )
     def test_invalid(self, change: dict[str, object]) -> None:
@@ -201,18 +198,20 @@ class TestReadTask:
         got = sy.rtsp.ReadTask(client.tasks.retrieve(name=task.name))
         assert got.config.channel == channel
 
-    def test_configure_a_channel_with_no_camera(self, client: sy.Synnax) -> None:
-        """Should refuse a channel when the task names no camera."""
-        task = sy.rtsp.ReadTask(name=f"Video {uuid4()}", path="/live", channel=1)
-        with pytest.raises(sy.ValidationError, match="Select a camera for the task"):
-            client.tasks.configure(task)
-
-    def test_configure_a_channel_with_a_missing_camera(self, client: sy.Synnax) -> None:
-        """Should refuse a channel when the camera does not exist."""
+    def test_configure_a_channel_with_no_video(
+        self, client: sy.Synnax, rtsp_camera: sy.rtsp.camera.Camera
+    ) -> None:
+        """Should refuse a channel that holds no video."""
+        channel = client.channels.create(
+            name=f"value_{uuid4().hex}", data_type="float32", virtual=True
+        ).key
         task = sy.rtsp.ReadTask(
-            name=f"Video {uuid4()}", device=uuid4(), path="/live", channel=1
+            name=f"Video {uuid4()}",
+            device=rtsp_camera.key,
+            path="/live",
+            channel=channel,
         )
-        with pytest.raises(sy.NotFoundError):
+        with pytest.raises(sy.ValidationError, match="a camera needs a video channel"):
             client.tasks.configure(task)
 
     def test_rejects_a_device_that_is_not_a_key(self) -> None:
