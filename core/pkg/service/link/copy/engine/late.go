@@ -69,7 +69,7 @@ type lateSender struct {
 // run sends late spans until ctx ends or a call fails.
 func (s *lateSender) run(ctx context.Context) error {
 	for {
-		if err := s.frames.wait(ctx, nil); err != nil {
+		if err := s.frames.wait(ctx); err != nil {
 			return err
 		}
 		s.take()
@@ -342,8 +342,11 @@ func (s *lateSender) read(
 	}
 	defer func() { err = errors.Combine(err, it.Close()) }()
 	for ok := it.SeekFirst(); ok && it.Next(framer.IteratorAutoSpan); {
-		if err := s.frames.wait(ctx, s.deleting); err != nil {
+		if err := s.frames.wait(ctx); err != nil {
 			return err
+		}
+		if s.deleting.Load() {
+			return errDeleting
 		}
 		if err := w.Write(ctx, it.Value()); err != nil {
 			return err

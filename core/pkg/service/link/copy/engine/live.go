@@ -202,10 +202,10 @@ func (s *liveSender) makeDeletes(
 	positions map[channel.Key]telem.TimeStamp,
 ) error {
 	s.stored, s.known = nil, nil
-	close(s.deleting)
+	s.deleting.Store(true)
 	s.parts.Lock()
 	defer s.parts.Unlock()
-	s.deleting = make(chan struct{})
+	s.deleting.Store(false)
 	for {
 		d, ok := s.cfg.Deletes.first()
 		if !ok {

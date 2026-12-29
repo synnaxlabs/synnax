@@ -14,14 +14,11 @@ import (
 	"strings"
 	"uuid"
 
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/synnax/pkg/storage"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
@@ -43,9 +40,6 @@ func NewErrorCodec() *errors.Codec {
 		query.ErrorProvider(),
 		// An overlap and a held time are also validation errors, and must decode as
 		// what they are.
-		cesium.ErrorProvider(),
-		control.ErrorProvider(),
-		storage.ErrorProvider(),
 		validate.ErrorProvider(),
 		auth.ErrorProvider(),
 		license.ErrorProvider(),
