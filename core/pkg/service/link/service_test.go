@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
@@ -65,18 +66,25 @@ var _ = Describe("Service", func() {
 		return tls.Transport{Variant: tls.TLSTransport{TLS: t}}
 	}
 	plaintext := tls.Transport{Variant: tls.PlaintextTransport{}}
-	dial := func(t tls.Transport, twoWay bool) link.Route {
+	dial := func(t tls.Transport, u *user.Key) link.Route {
 		return link.Route{Variant: link.DialRoute{
 			Address:   net.Address{Host: "core-a.example.com"},
 			Transport: t,
-			TwoWay:    twoWay,
+			User:      u,
 		}}
+	}
+	// caller stores a user that the other Core may log in as.
+	caller := func(ctx context.Context) *user.Key {
+		GinkgoHelper()
+		key := uuid.New()
+		createUser(ctx, tx, key)
+		return &key
 	}
 	newLink := func(ctx context.Context) link.Link {
 		GinkgoHelper()
 		return link.Link{
 			Name:   "Core A " + uuid.New().String(),
-			Route:  dial(overTLS(nil, nil), true),
+			Route:  dial(overTLS(nil, nil), caller(ctx)),
 			Secret: services.createSecret(ctx, tx),
 		}
 	}
@@ -171,17 +179,19 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should store the link with a new key, not connected", func(
+		It("Should store the link with a new key, connecting", func(
 			ctx SpecContext,
 		) {
 			l := create(ctx)
 			Expect(l.Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieve(ctx, l.Key)).To(Equal(l))
 			st := MustSucceed(retrieveStatus(ctx, l.Key))
-			Expect(st.Variant).To(Equal(status.VariantInfo))
-			Expect(st.Message).To(Equal("Not connected"))
+			Expect(st.Variant).To(Equal(status.VariantLoading))
+			Expect(st.Message).To(Equal("Connecting"))
 			Expect(st.Name).To(Equal(l.Name))
-			Expect(st.Details).To(Equal(link.StatusDetails{Link: l.Key}))
+			Expect(st.Details).To(Equal(link.StatusDetails{
+				Link: l.Key, State: link.StateConnecting,
+			}))
 		})
 
 		It("Should keep a key that the caller set", func(ctx SpecContext) {
@@ -222,21 +232,21 @@ var _ = Describe("Service", func() {
 				func(_ context.Context, l *link.Link) { l.Name = "" }),
 			Entry("a missing secret", "secret", "does not exist",
 				func(_ context.Context, l *link.Link) { l.Secret = uuid.New() }),
-			Entry("to serve this API over plain TCP", "route.two_way",
+			Entry("to serve this API over plain TCP", "route.user",
 				"this Core serves only TLS",
-				func(_ context.Context, l *link.Link) {
-					l.Route = dial(plaintext, true)
+				func(ctx context.Context, l *link.Link) {
+					l.Route = dial(plaintext, caller(ctx))
 				}),
 			Entry("a missing certificate", "route.transport.server_trust.certificate",
 				"does not exist",
 				func(_ context.Context, l *link.Link) {
-					l.Route = dial(overTLS(new(uuid.New()), nil), false)
+					l.Route = dial(overTLS(new(uuid.New()), nil), nil)
 				}),
 			Entry("a client certificate with no private key",
 				"route.transport.client_certificate", "has no private key",
 				func(ctx context.Context, l *link.Link) {
 					client := createCertificate(ctx, false)
-					l.Route = dial(overTLS(nil, &client), false)
+					l.Route = dial(overTLS(nil, &client), nil)
 				}),
 		)
 
@@ -270,7 +280,7 @@ var _ = Describe("Service", func() {
 				func(ctx context.Context, l *link.Link, r rack.Key) {
 					l.Route = dial(
 						overTLS(new(createFileCertificate(ctx, r)), nil),
-						false,
+						nil,
 					)
 				},
 			),
@@ -286,7 +296,7 @@ var _ = Describe("Service", func() {
 					new(createFileCertificate(ctx, rackSvc.EmbeddedKey)),
 					nil,
 				),
-				false,
+				nil,
 			)
 			Expect(svc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
 			stored := retrieve(ctx, l.Key)
@@ -297,7 +307,7 @@ var _ = Describe("Service", func() {
 		It("Should store the certificates of a link", func(ctx SpecContext) {
 			ca, client := createCertificate(ctx, false), createCertificate(ctx, true)
 			l := newLink(ctx)
-			l.Route = dial(overTLS(&ca, &client), true)
+			l.Route = dial(overTLS(&ca, &client), caller(ctx))
 			Expect(svc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
 			Expect(retrieve(ctx, l.Key).Route).To(Equal(l.Route))
 			Expect(services.certs.NewWriter(tx).Delete(ctx, ca)).To(MatchError(
@@ -309,7 +319,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			l := newLink(ctx)
-			l.Route = dial(plaintext, false)
+			l.Route = dial(plaintext, nil)
 			Expect(svc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
 			Expect(retrieve(ctx, l.Key).Route).To(Equal(l.Route))
 		})
@@ -323,9 +333,11 @@ var _ = Describe("Service", func() {
 				link.ServiceConfig{PlaintextServed: new(true)},
 			)
 			insecureTx := DeferClose(env.DB.OpenTx())
+			key := uuid.New()
+			createUser(ctx, insecureTx, key)
 			l := link.Link{
 				Name:   "Core A",
-				Route:  dial(plaintext, true),
+				Route:  dial(plaintext, &key),
 				Secret: insecure.createSecret(ctx, insecureTx),
 			}
 			Expect(insecure.link.NewWriter(insecureTx).Create(ctx, &l)).To(Succeed())
@@ -342,16 +354,24 @@ var _ = Describe("Service", func() {
 			return l, key
 		}
 
-		It("Should refuse a second link of the same user", func(ctx SpecContext) {
-			l, key := answer(ctx)
-			Expect(svc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
-			again := newLink(ctx)
-			again.Route = l.Route
-			Expect(svc.NewWriter(tx).Create(ctx, &again)).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(key.String())),
-			))
-		})
+		DescribeTable("Should refuse a second link of the same user",
+			func(ctx SpecContext, route func(user.Key) link.Route) {
+				l, key := answer(ctx)
+				Expect(svc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
+				again := newLink(ctx)
+				again.Route = route(key)
+				Expect(svc.NewWriter(tx).Create(ctx, &again)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(key.String())),
+				))
+			},
+			Entry("that the other Core opens", func(key user.Key) link.Route {
+				return link.Route{Variant: link.AnswerRoute{User: key}}
+			}),
+			Entry("that this Core opens", func(key user.Key) link.Route {
+				return dial(overTLS(nil, nil), &key)
+			}),
+		)
 
 		It("Should refuse a user that does not exist", func(ctx SpecContext) {
 			l := newLink(ctx)
@@ -412,6 +432,19 @@ var _ = Describe("Service", func() {
 		It("Should return not found for a missing link", func(ctx SpecContext) {
 			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), set("Core C", "name"))).
 				To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("PlanDelete", func() {
+		It("Should plan the delete of the status of a link, and write nothing", func(
+			ctx SpecContext,
+		) {
+			l := create(ctx)
+			effects := MustSucceed(svc.PlanDelete(ctx, tx, []link.Key{l.Key}))
+			Expect(effects.Restricts).To(BeEmpty())
+			Expect(effects.Cascades).To(HaveLen(1))
+			Expect(effects.Cascades[0].Holder.Table).To(Equal("status"))
+			Expect(retrieve(ctx, l.Key).Name).To(Equal(l.Name))
 		})
 	})
 

@@ -31,11 +31,14 @@ Route union on type {
                 trusts.
             """
         }
-        two_way   bool = false {
-            @doc value """
-                is true when the other Core may also call this one. Each call logs in
-                here, so it can do what its user can do.
+        user      user.Key?     {
+            @doc value        """
+                is the user that the other Core logs in as when it calls this one. A
+                user belongs to at most one link. Absent when the other Core may not
+                call this one. This Core does not check that the other one logs in as
+                this user.
             """
+            @validate non_nil
         }
 
         @doc value "is a link that this Core opens."
@@ -55,12 +58,46 @@ Route union on type {
     @go marshal
 }
 
+State enum {
+    disconnected = "disconnected" {
+        @doc value "is a link that cannot reach the other Core or was refused by it."
+    }
+    connected    = "connected" {
+        @doc value "is a link that is up."
+    }
+    shut_down    = "shut_down" {
+        @doc value """
+            is a link whose other Core said that it shuts down, and has not come back.
+        """
+    }
+    connecting   = "connecting" {
+        @doc value """
+            is a link that this Core opens and has not tried yet since it started, or
+            since the route or the secret of the link is new.
+        """
+    }
+
+    @doc value "is whether the two Cores of a link are connected."
+}
+
 StatusDetails struct {
-    link      Key  {
+    link    Key     {
         @doc value "is the key of the link."
     }
-    connected bool = false {
-        @doc value "is true while the two Cores are connected."
+    state   State = disconnected {
+        @doc value "is whether the two Cores are connected, and if not, why."
+    }
+    version string? {
+        @doc value """
+            is the version that the other Core ran at the last contact. Absent until the
+            first one with this route and secret.
+        """
+    }
+    cluster uuid?   {
+        @doc value """
+            is the key of the cluster of the other Core at the last contact. Absent
+            until the first one with this route and secret.
+        """
     }
 
     @doc value "identifies the link that a status pertains to."

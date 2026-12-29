@@ -11,10 +11,12 @@ package conn_test
 
 import (
 	"context"
+	"encoding/binary"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -223,6 +225,27 @@ func hold(acted chan<- struct{}) http.HandlerFunc {
 	}
 }
 
+// returnBeats returns each beat that comes over c, and does nothing with other frames.
+func returnBeats(c net.Conn) {
+	head := make([]byte, 5)
+	for {
+		if _, err := io.ReadFull(c, head); err != nil {
+			return
+		}
+		content := make([]byte, binary.BigEndian.Uint32(head[1:]))
+		if _, err := io.ReadFull(c, content); err != nil {
+			return
+		}
+		if head[0] != 1 {
+			continue
+		}
+		head[0] = 2
+		if _, err := c.Write(slices.Concat(head, content)); err != nil {
+			return
+		}
+	}
+}
+
 var _ = Describe("Caller and Listener", func() {
 	DescribeTable("Should carry requests, whoever dialed",
 		func(ctx SpecContext, isDialerCalling bool) {
@@ -275,6 +298,88 @@ var _ = Describe("Caller and Listener", func() {
 			To(MatchError(refused))
 		Eventually(c.served).Should(Receive())
 		Expect(c.post(ctx, "/ping")).Error().To(MatchError(conn.ErrDown))
+	})
+
+	It("Should say why the connection ended when that made up fail", func(
+		ctx SpecContext,
+	) {
+		c := startCore(http.HandlerFunc(echo))
+		dialed, accepted, l := open(ctx, conn.DialConfig{})
+		go func() { c.served <- c.lis.Serve(accepted) }()
+		unanswered := errors.New("no answer")
+		Expect(c.caller.Use(dialed, func() error {
+			l.isHeld.Store(true)
+			if _, err := c.post(ctx, "/ping"); err != nil {
+				return unanswered
+			}
+			return nil
+		})).To(MatchError(conn.ErrStale))
+		Eventually(c.served).Should(Receive())
+	})
+
+	DescribeTable("Should say that it shuts down, whoever dialed",
+		func(ctx SpecContext, isDialerCalling bool) {
+			c := startCore(http.HandlerFunc(echo))
+			calling, serving, _ := open(ctx, conn.DialConfig{})
+			if !isDialerCalling {
+				calling, serving = serving, calling
+			}
+			c.connect(calling, serving)
+			c.lis.Leave()
+			Eventually(c.used).Should(Receive(MatchError(conn.ErrShutDown)))
+			Eventually(c.served).Should(Receive(MatchError(net.ErrClosed)))
+
+			By("saying it again to a Core that connects later")
+			calling, serving, _ = open(ctx, conn.DialConfig{})
+			go func() { c.served <- c.lis.Serve(serving) }()
+			Expect(c.caller.Use(calling, func() error {
+				_, err := c.post(ctx, "/ping")
+				return err
+			})).To(MatchError(conn.ErrShutDown))
+			Eventually(c.served).Should(Receive(MatchError(net.ErrClosed)))
+		},
+		Entry("the Core that dialed calls", true),
+		Entry("the Core that answered calls", false),
+	)
+
+	It("Should not wait long to shut down when the line is dead", func(
+		ctx SpecContext,
+	) {
+		c := startCore(http.HandlerFunc(echo))
+		dialed, accepted, l := open(ctx, conn.DialConfig{})
+		c.connect(dialed, accepted)
+		l.isHeld.Store(true)
+		left := make(chan struct{})
+		go func() {
+			c.lis.Leave()
+			close(left)
+		}()
+		Eventually(left).WithTimeout(5 * maxAge).Should(BeClosed())
+		Eventually(c.served).Should(Receive())
+		Eventually(c.used).Should(Receive(Not(MatchError(conn.ErrShutDown))))
+	})
+
+	It("Should not wait long to shut down when the other Core does not close", func(
+		ctx SpecContext,
+	) {
+		c := startCore(http.HandlerFunc(echo))
+		serving := DeferClose(MustSucceed(
+			conn.Dial(ctx, dialConfig(serveUpgrade(returnBeats))),
+		))
+		go func() { c.served <- c.lis.Serve(serving) }()
+		go c.lis.Leave()
+		Eventually(c.served).WithTimeout(5 * maxAge).
+			Should(Receive(MatchError(net.ErrClosed)))
+	})
+
+	It("Should shut down at once when no Core is connected", func(ctx SpecContext) {
+		c := startCore(http.HandlerFunc(echo))
+		c.lis.Leave()
+		dialed, accepted, _ := open(ctx, conn.DialConfig{})
+		Expect(accepted.Close()).To(Succeed())
+		Expect(c.lis.Serve(accepted)).To(MatchError(net.ErrClosed))
+		Expect(dialed.Close()).To(Succeed())
+		c.lis.Leave()
 	})
 
 	It("Should say that a request never left when no connection is up", func(

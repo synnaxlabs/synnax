@@ -14,6 +14,7 @@ package v0
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"reflect"
 	"uuid"
 
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/validate"
+	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
 // Key uniquely identifies a link.
@@ -51,9 +53,10 @@ type DialRoute struct {
 	// Transport is how this Core connects to the other one, and which certificates it
 	// trusts.
 	Transport tls.Transport `json:"transport" msgpack:"transport"`
-	// TwoWay is true when the other Core may also call this one. Each call logs in
-	// here, so it can do what its user can do.
-	TwoWay bool `json:"two_way" msgpack:"two_way"`
+	// User is the user that the other Core logs in as when it calls this one. A user
+	// belongs to at most one link. Absent when the other Core may not call this one.
+	// This Core does not check that the other one logs in as this user.
+	User *user.Key `json:"user,omitzero" msgpack:"user,omitempty"`
 }
 
 func (DialRoute) isRouteVariant() {}
@@ -71,6 +74,9 @@ func (d *DialRoute) SetDefaults() {
 // schema constraints.
 func (d DialRoute) Validate() error {
 	v := validate.New()
+	if d.User != nil {
+		v.NonZero("user", *d.User)
+	}
 	v.Exec(func() error { return validate.PathedError(d.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(d.Transport.Validate(), "transport") })
 	return v.Error()
@@ -182,12 +188,78 @@ func (u Route) Validate() error {
 	return v.Error()
 }
 
+// State is whether the two Cores of a link are connected.
+type State string
+
+const (
+	// StateDisconnected is a link that cannot reach the other Core or was refused by
+	// it.
+	StateDisconnected State = "disconnected"
+	// StateConnected is a link that is up.
+	StateConnected State = "connected"
+	// StateShutDown is a link whose other Core said that it shuts down, and has not
+	// come back.
+	StateShutDown State = "shut_down"
+	// StateConnecting is a link that this Core opens and has not tried yet since it
+	// started, or since the route or the secret of the link is new.
+	StateConnecting State = "connecting"
+)
+
+// IsValid reports whether s is one of the defined State
+// values.
+func (s State) IsValid() bool {
+	switch s {
+	case StateDisconnected, StateConnected, StateShutDown, StateConnecting:
+		return true
+	default:
+		return false
+	}
+}
+
 // StatusDetails identifies the link that a status pertains to.
 type StatusDetails struct {
 	// Link is the key of the link.
 	Link Key `json:"link" msgpack:"link"`
-	// Connected is true while the two Cores are connected.
-	Connected bool `json:"connected" msgpack:"connected"`
+	// State is whether the two Cores are connected, and if not, why.
+	State State `json:"state" msgpack:"state"`
+	// Version is the version that the other Core ran at the last contact. Absent until
+	// the first one with this route and secret.
+	Version *string `json:"version,omitzero" msgpack:"version,omitempty"`
+	// Cluster is the key of the cluster of the other Core at the last contact. Absent
+	// until the first one with this route and secret.
+	Cluster *uuid.UUID `json:"cluster,omitzero" msgpack:"cluster,omitempty"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (s *StatusDetails) SetDefaults() {
+	s.State = StateDisconnected
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (s *StatusDetails) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain StatusDetails
+	if reflect.ValueOf(*s).IsZero() {
+		s.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(s))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (s *StatusDetails) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain StatusDetails
+	if reflect.ValueOf(*s).IsZero() {
+		s.SetDefaults()
+	}
+	return dec.Decode((*plain)(s))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s StatusDetails) Validate() error {
+	v := validate.New()
+	v.Ternaryf("state", !s.State.IsValid(), "invalid state: %v", s.State)
+	return v.Error()
 }
 
 // Status is the connection status of a link.

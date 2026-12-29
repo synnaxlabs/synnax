@@ -49,7 +49,7 @@ const inputsShape = {
   key: filter.setInputZ(keyZ).exactOptional(),
   /** name selects by name. */
   name: filter.stringInputZ.exactOptional(),
-  /** users matches the links that any of the given users opens. */
+  /** users matches the links that name any of the given users. */
   users: filter.listInputZ(user.keyZ).exactOptional(),
 };
 type InputsShape = typeof inputsShape;

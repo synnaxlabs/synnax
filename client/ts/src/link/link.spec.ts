@@ -435,21 +435,24 @@ describe("Link", () => {
   });
 
   describe("create", () => {
-    it("should store a link with its defaults, not connected", async () => {
+    it("should store a link with its defaults and a status", async () => {
       const created = await create();
       expect(created.route).toEqual({
         type: "dial",
         address: { host: "core-a.example.com" },
         transport: { type: "tls", serverTrust: { type: "system_roots" } },
-        twoWay: false,
       });
       const { status, ...stored } = await client.links.retrieve({
         key: created.key,
         includeStatus: true,
       });
       expect(stored).toEqual(created);
-      expect(status?.message).toEqual("Not connected");
-      expect(status?.details).toEqual({ link: created.key, connected: false });
+      // The Core tries the link at once, so its first try can end before the retrieve.
+      expect(["Connecting", "Not connected"]).toContain(status?.message);
+      expect(status?.details).toEqual({
+        link: created.key,
+        state: expect.stringMatching(/^(connecting|disconnected)$/),
+      });
     });
 
     it("should refuse a secret that does not exist", async () => {

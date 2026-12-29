@@ -26,7 +26,7 @@ from framework import cores
 from framework.proxy import SeverableProxy
 from framework.test_case import TestCase
 from framework.utils import hold
-from synnax import link, tls
+from synnax import impact, link, tls
 from synnax.link import copy
 from x import net
 
@@ -143,6 +143,8 @@ class _LinkedCores(TestCase):
         self._clients: list[sy.Synnax] = []
         # Each Core that a link leads to, and the user of that link there.
         self._guests: list[tuple[sy.Synnax, sy.User]] = []
+        # The API key of each of these users.
+        self._tokens: list[str] = []
         if self.options.core_binary is None:
             self.skip("needs --core-binary")
         for name in ("a", "b", "c"):
@@ -171,7 +173,8 @@ class _LinkedCores(TestCase):
         self._proxies.append(proxy)
         guest = far.users.create(name="linked", role=self._owner(far))
         self._guests.append((far, guest))
-        secret = self._key(far, guest, near)
+        secret, token = self._key(far, guest, near)
+        self._tokens.append(token)
         address = net.Address(host="127.0.0.1", port=proxy.port)
         plaintext = tls.PlaintextTransport()
         if self.near_dials:
@@ -183,9 +186,9 @@ class _LinkedCores(TestCase):
                 link.Link(
                     name="Toward the person",
                     route=link.DialRoute(
-                        address=address, transport=plaintext, two_way=True
+                        address=address, transport=plaintext, user=guest.key
                     ),
-                    secret=self._key(near, host, far),
+                    secret=self._key(near, host, far)[0],
                 )
             )
         near.links.create(link.Link(name=name, route=route, secret=secret))
@@ -197,12 +200,15 @@ class _LinkedCores(TestCase):
         return client.access.roles.retrieve(name="Owner").key
 
     @staticmethod
-    def _key(owner: sy.Synnax, user: sy.User, holder: sy.Synnax) -> sy.secret.Key:
-        """Makes an API key of user at owner, and stores it at holder."""
+    def _key(
+        owner: sy.Synnax, user: sy.User, holder: sy.Synnax
+    ) -> tuple[sy.secret.Key, str]:
+        """Makes an API key of user at owner, and stores it at holder. Returns the key
+        of the secret and the API key."""
         token, _ = owner.auth.api_keys.create(
             "link", subject=sy.user.resource_id(user.key)
         )
-        return holder.secrets.create(name=f"key {uuid4()}", value=token).key
+        return holder.secrets.create(name=f"key {uuid4()}", value=token).key, token
 
     def _wait_connected(self, client: sy.Synnax, name: str) -> None:
         def connected() -> bool | None:
@@ -312,6 +318,8 @@ class _Faults(_LinkedCores):
         with self._open() as client:
             middle = self._cores[1]
             self._break("kill_middle", client, middle.kill, middle.start)
+        self._check_ends()
+        self._check_delete()
 
     def _break(
         self,
@@ -331,6 +339,50 @@ class _Faults(_LinkedCores):
         self._check(what, operator, valve)
         if len(operator.errors()) == 0:
             self.fail(f"{what}: the person was not told that the link ended")
+
+    def _check_ends(self) -> None:
+        """Fails unless Core B tells a Core A that was killed from one that was shut
+        down, and shows no warning while Core A restarts."""
+        core = self._cores[0]
+        version = self._shown_version()
+        core.kill()
+        self._wait_status("Not connected")
+        core.start()
+        self._wait_status("Connected")
+        core.stop()
+        self._wait_status("Shut down")
+        status = self._link_status()
+        if status.variant != "disabled" or self._shown_version() != version:
+            self.fail(f"The status of Core A, which ran {version}, is {status}")
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            started = pool.submit(core.start)
+            self._wait_status("Connected", passing="Shut down")
+            started.result()
+
+    def _link_status(self) -> link.Status:
+        """Returns the status that Core B shows for its link to Core A."""
+        status = self.b.links.retrieve(name="Core A", include_status=True).status
+        assert status is not None
+        return status
+
+    def _shown_version(self) -> str | None:
+        """Returns the version that Core B shows for Core A."""
+        details = self._link_status().details
+        assert details is not None
+        return details.version
+
+    def _wait_status(self, message: str, passing: str | None = None) -> None:
+        """Waits until Core B shows message for its link to Core A. With passing, it
+        fails when another message than passing comes before."""
+
+        def shown() -> bool | None:
+            now = self._link_status().message
+            if passing is not None and now not in (message, passing):
+                self.fail(f"Core B shows {now!r} for Core A, not {passing!r}")
+            return now == message or None
+
+        if not sy.poll(shown, timeout=CONNECT_TIMEOUT, interval=0.05):
+            self.fail(f"Core B did not show {message!r} for Core A")
 
     def _check_streamers(self, client: sy.Synnax) -> None:
         """Cuts a link while the person watches a stored and a calculated channel of
@@ -405,6 +457,48 @@ class _Faults(_LinkedCores):
         except ConnectionClosedError:
             return
         self.fail("The writer of the person went on after their logout")
+
+    def _check_delete(self) -> None:
+        """Deletes at Core A what lets Core B in: its user, and the link and its secret
+        when Core A opens the link. Fails unless that ends the streamer of the person
+        and Core B can log in no more."""
+        core, guest = self._guests[0]
+        records = [sy.user.resource_id(guest.key)]
+        if not self.near_dials:
+            opened = core.links.retrieve(name="Toward the person")
+            records += [
+                link.resource_id(opened.key),
+                sy.secret.resource_id(opened.secret),
+            ]
+        with self._open() as client:
+            # Not in a with statement: the close of a streamer that was cut raises.
+            streamer = client.open_streamer(VALVE)
+            with self.a.open_writer(sy.Timestamp.now(), VALVE) as writer:
+                writer.write({VALVE: 1.0})
+                if streamer.read(timeout=CONNECT_TIMEOUT) is None:
+                    self.fail("The streamer of the person gave no command")
+            change = impact.DeleteChange(records=records)
+            core.impact.apply(change, token=core.impact.plan(change).token)
+            try:
+                frame = streamer.read(timeout=CONNECT_TIMEOUT)
+            except Exception as e:
+                if not (_is_link_error(e) or isinstance(e, sy.AuthError)):
+                    raise
+                self.log(f"The streamer ended: {type(e).__name__}: {e}")
+            else:
+                self.fail(f"The streamer gave {frame} after the delete")
+        at = self._cores[0].core.connection
+        try:
+            sy.Synnax(
+                host=at.server_address,
+                port=at.port,
+                api_key=self._tokens[0],
+                insecure=True,
+            ).close()
+        except sy.AuthError as e:
+            self.log(f"The login with the old API key failed: {e}")
+        else:
+            self.fail("Core B can still log in to Core A")
 
     def _is_valve_free(self) -> bool:
         """Returns True when no person controls the valve at Core A."""
