@@ -202,6 +202,7 @@ func (s *Service) readSlots(
 		if scaled {
 			slot = slot.Scaled()
 		}
+		slot = slot.Decimals()
 		slots = append(slots, slot)
 		if v.Raw != nil {
 			slots = append(slots, slot.Raw(v.Raw.Channel))

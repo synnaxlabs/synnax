@@ -18,6 +18,7 @@ import (
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	server "github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // MigrateReadConfig lifts a v2 read config to v3. It keys the server by the key that
@@ -55,6 +56,18 @@ func MigrateReadConfig(ctx context.Context, old v2.ReadConfig) (ReadConfig, erro
 		cfg.Channels = append(cfg.Channels, next)
 	}
 	return cfg, nil
+}
+
+// MigrateBaseChannel lifts the shared fields of a v2 channel to v3. The clients stored
+// float32 when a script named no data type, and the Driver then used the type of the
+// channel. An entry with no node name comes from a script, as the Console always stores
+// the name, so its float32 becomes no type.
+func MigrateBaseChannel(ctx context.Context, old v2.BaseChannel) (BaseChannel, error) {
+	next, err := autoMigrateBaseChannel(ctx, old)
+	if next.NodeName == "" && next.DataType == telem.Float32T {
+		next.DataType = ""
+	}
+	return next, err
 }
 
 // MigrateReadChannel lifts a v2 read channel to v3. It drops the index flag, which

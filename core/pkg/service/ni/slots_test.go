@@ -99,18 +99,20 @@ var _ = Describe("Slots", func() {
 			ch map[string]any,
 			name, entry string,
 			dataType telem.DataType,
-			saveRaw bool,
+			decimals, saveRaw bool,
 		) {
 			ch["key"] = "a"
 			if saveRaw {
 				ch["raw"] = raw
 			}
 			found := MustSucceed(slots(ctx, store(), ch))
-			Expect(found[0].Accepts).To(ContainElements(dataType, telem.Int16T))
-			if dataType == telem.Uint8T {
-				Expect(found[0].Accepts).To(ContainElement(telem.Float32T))
-			} else {
-				Expect(found[0].Accepts).ToNot(ContainElement(telem.Uint8T))
+			switch {
+			case decimals:
+				Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
+			case dataType == telem.Uint8T:
+				Expect(found[0].Accepts).To(Equal(config.DigitalTypes()))
+			default:
+				Expect(found[0].Accepts).To(Equal(config.AnalogTypes()))
 			}
 			found[0].Accepts = nil
 			entry += " of " + stand.Name
@@ -118,7 +120,7 @@ var _ = Describe("Slots", func() {
 				Name:      name,
 				Entry:     entry,
 				DataType:  dataType,
-				Converts:  true,
+				Converts:  !decimals,
 				Path:      []string{"channels", "a", "channel"},
 				Position:  []string{"channels", "0", "channel"},
 				Exclusive: true,
@@ -136,16 +138,20 @@ var _ = Describe("Slots", func() {
 		},
 		Entry("analog", func() config.Store { return svc.AnalogRead },
 			map[string]any{"type": "ai_voltage", "port": 3},
-			"stand_ai_3", "ai3", telem.Float32T, true),
+			"stand_ai_3", "ai3", telem.Float32T, true, true),
 		Entry("built-in temperature", func() config.Store { return svc.AnalogRead },
 			map[string]any{"type": "ai_temp_builtin"},
-			"stand_ai_temp", "the built-in temperature", telem.Float32T, false),
+			"stand_ai_temp", "the built-in temperature", telem.Float32T, true,
+			false),
 		Entry("counter", func() config.Store { return svc.CounterRead },
 			map[string]any{"type": "ci_frequency", "port": 1},
-			"stand_ctr_1", "ctr1", telem.Float64T, true),
+			"stand_ctr_1", "ctr1", telem.Float64T, true, true),
+		Entry("edge count", func() config.Store { return svc.CounterRead },
+			map[string]any{"type": "ci_edge_count", "port": 1},
+			"stand_ctr_1", "ctr1", telem.Float64T, false, false),
 		Entry("digital", func() config.Store { return svc.DigitalRead },
 			map[string]any{"port": 1, "line": 2},
-			"stand_di_1_2", "port1/line2", telem.Uint8T, false),
+			"stand_di_1_2", "port1/line2", telem.Uint8T, false, false),
 	)
 
 	DescribeTable("Should take only a float for a port with a scale",
@@ -168,7 +174,7 @@ var _ = Describe("Slots", func() {
 		Entry("analog input", func() config.Store { return svc.AnalogRead },
 			map[string]any{"type": "ai_voltage", "port": 3}, 1),
 		Entry("counter", func() config.Store { return svc.CounterRead },
-			map[string]any{"type": "ci_frequency", "port": 1}, 1),
+			map[string]any{"type": "ci_edge_count", "port": 1}, 1),
 		Entry("analog output", func() config.Store { return svc.AnalogWrite },
 			map[string]any{"type": "ao_voltage", "port": 0}, 2),
 	)

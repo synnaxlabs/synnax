@@ -337,10 +337,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(found).To(HaveLen(3))
-			Expect(found[0].Accepts).To(SatisfyAll(
-				ContainElements(telem.Float32T, telem.Int16T),
-				Not(ContainElement(telem.Uint8T)),
-			))
+			Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
 			Expect(found[2].Accepts).
 				To(ContainElements(telem.Uint8T, telem.Float32T, telem.Int16T))
 			found[0].Accepts, found[2].Accepts = nil, nil
@@ -349,7 +346,6 @@ var _ = Describe("Service", func() {
 					Name:      "stand_AIN0",
 					Entry:     "AIN0",
 					DataType:  telem.Float32T,
-					Converts:  true,
 					Path:      []string{"channels", "a", "channel"},
 					Position:  []string{"channels", "0", "channel"},
 					Exclusive: true,

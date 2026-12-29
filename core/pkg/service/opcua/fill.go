@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // nodeFiller gives the entries of the stored tasks the channels that the node maps of
@@ -30,6 +31,8 @@ import (
 type nodeFiller struct {
 	config.Filler
 	devices map[device.Key]legacyProperties
+	// held holds the data type of each channel that an entry holds.
+	held map[channel.Key]telem.DataType
 	// reads and writes hold the node IDs that the tasks of each device name.
 	reads, writes map[device.Key]set.Set[string]
 }
@@ -77,7 +80,10 @@ func fillFromNodes(
 	if f.Filler, err = config.NewFiller(ctx, tx, channels, keys); err != nil {
 		return err
 	}
-	if err = f.readNodes(ctx, tx); err != nil {
+	if keys, err = f.readNodes(ctx, tx); err != nil {
+		return err
+	}
+	if f.held, err = config.ChannelTypes(ctx, tx, channels, keys); err != nil {
 		return err
 	}
 	if err = config.RewriteStored(ctx, tx, f.fillRead); err != nil {
@@ -107,20 +113,25 @@ func disableReplaced(
 	)
 }
 
-// readNodes collects the node IDs that the stored tasks name.
-func (f nodeFiller) readNodes(ctx context.Context, tx gorp.Tx) error {
+// readNodes collects the node IDs that the stored tasks name, and returns the channels
+// that their entries hold.
+func (f nodeFiller) readNodes(
+	ctx context.Context,
+	tx gorp.Tx,
+) (set.Set[channel.Key], error) {
 	var reads []v2.ReadConfig
 	if err := gorp.BindValues(
 		gorp.NewRetrieve[uuid.UUID, *v2.ReadConfig](), &reads,
 	).Exec(ctx, tx); err != nil {
-		return err
+		return nil, err
 	}
 	var writes []v2.WriteConfig
 	if err := gorp.BindValues(
 		gorp.NewRetrieve[uuid.UUID, *v2.WriteConfig](), &writes,
 	).Exec(ctx, tx); err != nil {
-		return err
+		return nil, err
 	}
+	held := make(set.Set[channel.Key])
 	add := func(nodes map[device.Key]set.Set[string], dev device.Key, node string) {
 		if nodes[dev] == nil {
 			nodes[dev] = make(set.Set[string])
@@ -130,14 +141,29 @@ func (f nodeFiller) readNodes(ctx context.Context, tx gorp.Tx) error {
 	for _, c := range reads {
 		for _, ch := range c.Channels {
 			add(f.reads, c.Device, ch.NodeID)
+			held.Add(ch.Channel)
 		}
 	}
 	for _, c := range writes {
 		for _, ch := range c.Channels {
 			add(f.writes, c.Device, ch.NodeID)
+			held.Add(ch.CmdChannel)
 		}
 	}
-	return nil
+	return held, nil
+}
+
+// clearType takes the data type off an entry that holds the channel key when a deploy
+// would refuse the channel for it, and returns whether it did. The entry then has the
+// type of its channel, as the Driver of 0.62 used it.
+func (f nodeFiller) clearType(dt *telem.DataType, key channel.Key) bool {
+	held, ok := f.held[key]
+	if !ok || *dt == "" || slices.Contains(nodeTypes(*dt), held) ||
+		config.IsNumber(*dt) && config.IsNumber(held) {
+		return false
+	}
+	*dt = ""
+	return true
 }
 
 func (f nodeFiller) fillRead(c *v2.ReadConfig) bool {
@@ -162,7 +188,8 @@ func (f nodeFiller) fillRead(c *v2.ReadConfig) bool {
 				}
 			}
 		}
-		if f.Take(&ch.Channel, key, nodeTypes(ch.DataType), ch.Disabled, used) {
+		if f.clearType(&ch.DataType, ch.Channel) ||
+			f.Take(&ch.Channel, key, nodeTypes(ch.DataType), ch.Disabled, used) {
 			filled = true
 		}
 	}
@@ -180,7 +207,7 @@ func (f nodeFiller) fillWrite(c *v2.WriteConfig) bool {
 	filled := false
 	for i := range c.Channels {
 		ch := &c.Channels[i]
-		if f.Take(
+		if f.clearType(&ch.DataType, ch.CmdChannel) || f.Take(
 			&ch.CmdChannel,
 			mapped(ch.NodeID),
 			nodeTypes(ch.DataType),

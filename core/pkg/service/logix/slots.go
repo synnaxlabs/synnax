@@ -86,8 +86,8 @@ func readSlots(
 		s.Exclusive = true
 		if ch.Scale != nil {
 			s.DataType = telem.Float64T
-			s = s.Scaled()
 		}
+		s = s.Decimals()
 		slots = append(slots, s)
 		if ch.Raw != nil {
 			slots = append(slots, s.Raw(ch.Raw.Channel))

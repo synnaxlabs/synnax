@@ -12,6 +12,7 @@ package logix_test
 import (
 	"context"
 	"encoding/json/v2"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -363,6 +364,26 @@ var _ = Describe("Service", func() {
 				},
 			}))
 		})
+
+		DescribeTable("Should take only a float for a tag that is a float",
+			func(ctx SpecContext, dataType string, decimals bool) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": plc.Key,
+					"channels": []any{map[string]any{
+						"key": "a", "tag": "Level", "data_type": dataType,
+					}},
+				}))
+				found := MustSucceed(svc.Read.Slots(ctx, db, key))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(telem.DataType(dataType)))
+				Expect(slices.Contains(found[0].Accepts, telem.Int16T)).
+					To(Equal(!decimals))
+				Expect(found[0].Converts).To(Equal(!decimals))
+			},
+			Entry("float32", "float32", true),
+			Entry("float64", "float64", true),
+			Entry("int16", "int16", false),
+		)
 
 		It("Should take only a float for a tag with a scale", func(ctx SpecContext) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{

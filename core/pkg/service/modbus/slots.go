@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -106,9 +105,9 @@ func (s *Service) readSlots(
 			scaled, raw = v.Scale, v.Raw
 		}
 		if scaled != nil {
-			in.DataType = telem.Float64T
 			in = in.Scaled()
 		}
+		in = in.Decimals()
 		slots = append(slots, in)
 		if raw != nil {
 			slots = append(slots, in.Raw(raw.Channel))

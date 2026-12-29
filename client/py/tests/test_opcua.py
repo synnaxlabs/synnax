@@ -207,7 +207,9 @@ class TestOPCReadTask:
         assert got.config.channels[0].channel != 0
         assert got.config.channels[1].channel == 0
 
-    @pytest.mark.parametrize("data_type", ["boolean", "uint8", "string", "timestamp"])
+    @pytest.mark.parametrize(
+        "data_type", ["boolean", "uint8", "int16", "string", "timestamp"]
+    )
     def test_configure_a_channel_of_an_entry_with_no_data_type(
         self,
         client: sy.Synnax,
@@ -239,6 +241,29 @@ class TestOPCReadTask:
         )
         for key in (read.key, command.key):
             assert client.channels.retrieve(key).data_type == data_type
+
+    def test_configure_a_float_entry_on_an_integer_channel(
+        self, client: sy.Synnax, opc_server: sy.opcua.server.Key
+    ) -> None:
+        """Should make the channel a float, so the values keep their decimals."""
+        ch = client.channels.create(
+            name=random_name(), data_type=sy.DataType.INT16, virtual=True
+        )
+        client.tasks.configure(
+            sy.opcua.ReadTask(
+                name=random_name(),
+                device=opc_server,
+                channels=[
+                    sy.opcua.ReadChannel(
+                        node_id="NS=2;I=8",
+                        channel=ch.key,
+                        data_type=sy.DataType.FLOAT32,
+                    )
+                ],
+            )
+        )
+        got = client.channels.retrieve(ch.key)
+        assert got.data_type == sy.DataType.FLOAT32
 
     def test_configure_a_scale_on_an_integer_channel(
         self, client: sy.Synnax, opc_server: sy.opcua.server.Key

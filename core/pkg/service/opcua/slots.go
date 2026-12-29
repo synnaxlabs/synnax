@@ -13,7 +13,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
@@ -46,15 +45,9 @@ func nodeTypes(dt telem.DataType) []telem.DataType {
 
 // entryType returns the data type of an entry that stores dt and holds a channel of
 // type
-// held, which is empty when it holds none. The Driver reads and writes in the type of
-// the channel, and a client stores float32 for a script that names no type, so a
-// channel
-// that dt does not accept gives the type.
+// held, which is empty when it holds none. A script may name no type for an entry.
 func entryType(dt, held telem.DataType) telem.DataType {
-	if held == "" || slices.Contains(nodeTypes(dt), held) {
-		return dt
-	}
-	return held
+	return cmp.Or(dt, held, telem.Float32T)
 }
 
 func checkServer(key *server.Key) error {
@@ -125,20 +118,15 @@ func readSlots(channels *channel.Service) config.SlotsFunc[*ReadConfig] {
 		}
 		slots := make([]config.Slot, 0, len(c.Channels))
 		for i, ch := range c.Channels {
-			dataType := ch.DataType
-			scaled := ch.Scale != nil && config.IsNumber(dataType)
-			if scaled {
-				dataType = telem.Float64T
-			} else {
-				dataType = entryType(dataType, held[ch.Channel])
-			}
 			s := slot(
-				ch.BaseChannel, i, "channel", ch.Channel, dataType,
+				ch.BaseChannel, i, "channel", ch.Channel,
+				entryType(ch.DataType, held[ch.Channel]),
 				channel.EscapeName(ch.NodeName),
 			)
-			if scaled {
+			if ch.Scale != nil {
 				s = s.Scaled()
 			}
+			s = s.Decimals()
 			if ch.Field != "" {
 				s.Entry = ch.Field + " of " + s.Entry
 			}

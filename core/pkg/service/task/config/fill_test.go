@@ -12,7 +12,6 @@ package config_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -199,40 +198,48 @@ var _ = Describe("Slot", func() {
 		Expect(s.Path).To(Equal([]string{"channels", "a", "channel"}))
 	})
 
-	It("Should take only a float for the numbers of a scale", func() {
-		s := config.Slot{
+	// input returns the slot of an input that makes a channel of type dt.
+	input := func(dt telem.DataType) config.Slot {
+		return config.Slot{
 			Name:     "pressure",
-			DataType: telem.Float64T,
-			Accepts:  config.AnalogTypes(),
+			DataType: dt,
+			Accepts:  config.SwitchTypes(),
 			Converts: true,
 		}
-		Expect(s.Scaled()).To(Equal(config.Slot{
+	}
+
+	DescribeTable("Should accept only a float for decimals", func(dt telem.DataType) {
+		Expect(input(dt).Decimals()).To(Equal(config.Slot{
 			Name:     "pressure",
-			DataType: telem.Float64T,
+			DataType: dt,
 			Accepts:  []telem.DataType{telem.Float32T, telem.Float64T},
 		}))
-		Expect(s.Scaled().Accepts).To(Equal(config.FloatTypes()))
-	})
-
-	DescribeTable(
-		"Should make a scaled channel a float64 only when it holds numbers",
-		func(dt telem.DataType, accepts []telem.DataType, expected telem.DataType) {
-			s := config.Slot{DataType: dt, Accepts: accepts}.Scaled()
-			Expect(s.DataType).To(Equal(expected))
-			Expect(
-				s.Accepts,
-			).To(HaveLen(len(lo.Intersect(accepts, config.FloatTypes()))))
-		},
-		Entry("an integer", telem.Int16T, config.AnalogTypes(), telem.Float64T),
-		Entry("a float", telem.Float32T, config.AnalogTypes(), telem.Float64T),
-		Entry("a text", telem.StringT, []telem.DataType{telem.StringT}, telem.StringT),
-		Entry(
-			"an entry that takes no channel",
-			telem.TimestampT,
-			nil,
-			telem.TimestampT,
-		),
+	},
+		Entry("a float32", telem.Float32T),
+		Entry("a float64", telem.Float64T),
 	)
+
+	DescribeTable("Should keep an input that sends no decimals",
+		func(dt telem.DataType) {
+			Expect(input(dt).Decimals()).To(Equal(input(dt)))
+		},
+		Entry("an integer", telem.Int16T),
+		Entry("a boolean", telem.BooleanT),
+		Entry("a text", telem.StringT),
+	)
+
+	DescribeTable("Should make the numbers of a scale a float64",
+		func(dt telem.DataType) {
+			Expect(input(dt).Scaled()).To(Equal(input(telem.Float64T).Decimals()))
+		},
+		Entry("an integer", telem.Int16T),
+		Entry("a uint8", telem.Uint8T),
+		Entry("a float32", telem.Float32T),
+	)
+
+	It("Should keep the values of a scaled entry that are no numbers", func() {
+		Expect(input(telem.StringT).Scaled()).To(Equal(input(telem.StringT)))
+	})
 
 	It("Should accept uint8 only for a digital entry or a uint8 value", func() {
 		Expect(config.AnalogTypes()).ToNot(ContainElement(telem.Uint8T))

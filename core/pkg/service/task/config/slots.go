@@ -14,7 +14,6 @@ import (
 	"slices"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/telem"
@@ -104,16 +103,22 @@ func NumberTypes(dt telem.DataType) []telem.DataType {
 	return AnalogTypes()
 }
 
-// Scaled returns s for an entry with a scale, whose numbers keep their fraction only in
-// a float. It takes each other type out of Accepts, and sets the DataType of a slot of
-// numbers to float64.
+// Decimals returns s for an input. When its DataType is a float, the Driver sends
+// decimals, which only a float keeps, so s then accepts no other type.
+func (s Slot) Decimals() Slot {
+	if slices.Contains(FloatTypes(), s.DataType) {
+		s.Accepts, s.Converts = FloatTypes(), false
+	}
+	return s
+}
+
+// Scaled returns s for an entry with a scale, which makes its numbers decimals of type
+// float64.
 func (s Slot) Scaled() Slot {
-	s.Accepts = lo.Intersect(FloatTypes(), s.Accepts)
-	s.Converts = false
 	if IsNumber(s.DataType) {
 		s.DataType = telem.Float64T
 	}
-	return s
+	return s.Decimals()
 }
 
 // Raw returns the slot of the channel key held, which saves the readings of the input

@@ -20,6 +20,7 @@ import (
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -206,4 +207,29 @@ var _ = Describe("Time node", func() {
 		Expect(cfg.Time).To(BeNil())
 		Expect(nodes(cfg)).To(Equal([]string{"ns=2;s=Temp"}))
 	})
+})
+
+var _ = Describe("Data type of an entry", func() {
+	DescribeTable("Should take float32 off an entry of a script only",
+		func(ctx SpecContext, nodeName string, stored, expected telem.DataType) {
+			base := v2.BaseChannel{
+				Key: "a", NodeID: "ns=2;i=8", NodeName: nodeName, DataType: stored,
+			}
+			read := MustSucceed(v3.MigrateReadConfig(ctx, v2.ReadConfig{
+				Channels: []v2.ReadChannel{{BaseChannel: base, Channel: 7}},
+			}))
+			Expect(read.Channels).To(HaveLen(1))
+			Expect(read.Channels[0].DataType).To(Equal(expected))
+			Expect(read.Channels[0].NodeID).To(Equal("ns=2;i=8"))
+			write := MustSucceed(v3.MigrateWriteConfig(ctx, v2.WriteConfig{
+				Channels: []v2.WriteChannel{{BaseChannel: base, CmdChannel: 7}},
+			}))
+			Expect(write.Channels).To(HaveLen(1))
+			Expect(write.Channels[0].DataType).To(Equal(expected))
+			Expect(write.Channels[0].CmdChannel).To(Equal(channel.Key(7)))
+		},
+		Entry("a script that names no type", "", telem.Float32T, telem.DataType("")),
+		Entry("a script that names a type", "", telem.Int16T, telem.Int16T),
+		Entry("the Console", "Speed", telem.Float32T, telem.Float32T),
+	)
 })

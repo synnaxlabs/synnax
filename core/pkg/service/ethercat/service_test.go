@@ -11,6 +11,7 @@ package ethercat_test
 
 import (
 	"encoding/json/v2"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -826,6 +827,26 @@ var _ = Describe("Service", func() {
 				"index": index, "sub_index": 1, "data_type": "int16",
 			}
 		}
+
+		DescribeTable("Should take only a float for a PDO entry that is a float",
+			func(ctx SpecContext, dataType string, decimals bool) {
+				identify(ctx, "slave", "s1")
+				entry := entryAt("a", "slave", 0x6000)
+				entry["data_type"] = dataType
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"channels": []any{entry},
+				}))
+				found := MustSucceed(svc.Read.Slots(ctx, db, key))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(telem.DataType(dataType)))
+				Expect(slices.Contains(found[0].Accepts, telem.Int16T)).
+					To(Equal(!decimals))
+				Expect(found[0].Converts).To(Equal(!decimals))
+			},
+			Entry("float32", "float32", true),
+			Entry("float64", "float64", true),
+			Entry("int16", "int16", false),
+		)
 
 		It("Should return the slots of a read task", func(ctx SpecContext) {
 			identify(ctx, "slave", "s1")

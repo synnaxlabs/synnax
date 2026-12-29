@@ -39,8 +39,7 @@ func NewFiller(
 	return Filler{types: types}, err
 }
 
-// ChannelTypes returns the data type of each channel with one of keys. It leaves out
-// the
+// ChannelTypes returns the data type of each channel with one of keys. It leaves out the
 // zero key and each channel that does not exist.
 func ChannelTypes(
 	ctx context.Context,

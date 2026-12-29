@@ -75,6 +75,8 @@ type entry struct {
 	dataType  telem.DataType
 	dataTypes []telem.DataType
 	scaled    bool
+	// counts is whether an input sends whole numbers, although dataType is a float.
+	counts bool
 }
 
 // slot returns the slot of the channel key ch in field of e. A deploy calls its channel
@@ -137,6 +139,9 @@ func (d slotDevices) input(
 		return nil, err
 	}
 	s.Exclusive = true
+	if !e.counts {
+		s = s.Decimals()
+	}
 	if raw == nil {
 		return []config.Slot{s}, nil
 	}
@@ -218,6 +223,7 @@ func (s *Service) counterReadSlots(
 			continue
 		}
 		base := ch.Base()
+		_, counts := ch.Variant.(CIEdgeCountChannel)
 		in, err := devices.input(ctx, entry{
 			key:       base.Key,
 			index:     i,
@@ -228,6 +234,7 @@ func (s *Service) counterReadSlots(
 			dataType:  telem.Float64T,
 			dataTypes: config.AnalogTypes(),
 			scaled:    base.Scale != nil,
+			counts:    counts,
 		}, base.Channel, base.Name, base.Raw)
 		if err != nil {
 			return nil, err

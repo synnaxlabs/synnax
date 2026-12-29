@@ -499,45 +499,63 @@ var _ = Describe("Service", func() {
 			}}))
 		})
 
-		// Each case is a channel of type held in an entry of type stored. A client
-		// stores float32 for a script that names no type.
-		DescribeTable("Should take a held channel of any type",
-			func(ctx SpecContext, stored, held, expected telem.DataType) {
-				ch := channel.Channel{
-					Name:     channeltestutil.UniqueChannelName(),
-					DataType: held,
-					Virtual:  true,
+		read := func() config.Store { return svc.Read }
+		write := func() config.Store { return svc.Write }
+		const noType telem.DataType = ""
+
+		// Each case is an entry of type stored with a channel of type held, or with no
+		// channel when held is empty.
+		DescribeTable("Should give an entry with no type the type of its channel",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				stored, held, expected telem.DataType,
+				accepts []telem.DataType,
+			) {
+				ch := map[string]any{"key": "a", "node_id": "NS=2;S=V", "name": "valve"}
+				if stored != "" {
+					ch["data_type"] = stored
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
-				for field, store := range map[string]config.Store{
-					"channel": svc.Read, "cmd_channel": svc.Write,
-				} {
-					found := MustSucceed(slots(ctx, store, msgpack.EncodedJSON{
-						"device": srv.Key,
-						"channels": []any{map[string]any{
-							"key": "a", "node_id": "NS=2;S=V", "name": "valve",
-							"data_type": stored, field: ch.Key(),
-						}},
-					}))
-					Expect(found).To(HaveLen(1))
-					Expect(found[0].DataType).To(Equal(expected))
-					Expect(found[0].Accepts).To(ContainElement(held))
+				if held != "" {
+					c := channel.Channel{
+						Name:     channeltestutil.UniqueChannelName(),
+						DataType: held,
+						Virtual:  true,
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).Create(ctx, &c)
+					})).To(Succeed())
+					ch["channel"], ch["cmd_channel"] = c.Key(), c.Key()
 				}
+				found := MustSucceed(slots(ctx, store(), msgpack.EncodedJSON{
+					"device": srv.Key, "channels": []any{ch},
+				}))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(expected))
+				Expect(found[0].Accepts).To(Equal(accepts))
 			},
-			Entry("boolean", telem.Float32T, telem.BooleanT, telem.BooleanT),
-			Entry("uint8", telem.Float32T, telem.Uint8T, telem.Uint8T),
-			Entry("string", telem.Float32T, telem.StringT, telem.StringT),
-			Entry("timestamp", telem.Float32T, telem.TimestampT, telem.TimestampT),
-			Entry("UUID", telem.Float32T, telem.UUIDT, telem.UUIDT),
-			Entry("JSON", telem.Float32T, telem.JSONT, telem.JSONT),
-			Entry("a number that the type accepts",
-				telem.Float32T, telem.Int64T, telem.Float32T),
-			Entry("a float for an integer node",
-				telem.Int16T, telem.Float64T, telem.Int16T),
-			Entry("a string for a UUID node",
-				telem.UUIDT, telem.StringT, telem.UUIDT),
+			Entry("a read of a boolean", read, noType, telem.BooleanT, telem.BooleanT,
+				config.SwitchTypes()),
+			Entry("a read of an integer", read, noType, telem.Int16T, telem.Int16T,
+				config.AnalogTypes()),
+			Entry("a read of a float", read, noType, telem.Float64T, telem.Float64T,
+				config.FloatTypes()),
+			Entry("a read of a string", read, noType, telem.StringT, telem.StringT,
+				[]telem.DataType{telem.StringT}),
+			Entry("a read of JSON", read, noType, telem.JSONT, telem.JSONT,
+				[]telem.DataType{telem.JSONT}),
+			Entry("a read with no channel", read, noType, noType, telem.Float32T,
+				config.FloatTypes()),
+			Entry("a write of a boolean", write, noType, telem.BooleanT, telem.BooleanT,
+				config.SwitchTypes()),
+			Entry("a write with no channel", write, noType, noType, telem.Float32T,
+				config.AnalogTypes()),
+			Entry("a float node on an integer channel", read, telem.Float32T,
+				telem.Int16T, telem.Float32T, config.FloatTypes()),
+			Entry("an integer node on a float channel", read, telem.Int16T,
+				telem.Float64T, telem.Int16T, config.AnalogTypes()),
+			Entry("a float command on an integer channel", write, telem.Float32T,
+				telem.Int16T, telem.Float32T, config.AnalogTypes()),
 		)
 
 		It("Should ask for a name when an entry and its node have none", func(
