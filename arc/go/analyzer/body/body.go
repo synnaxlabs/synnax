@@ -87,18 +87,9 @@ func takesOperator(t types.Type, op string) bool {
 		return false
 	case t.Kind == types.KindString:
 		return op == "+"
-	case t.IsFloat() || untypedFloat(t):
-		// The compiler has no modulo for a float that is not in a series.
-		return op != "%"
 	default:
 		return t.IsNumeric()
 	}
-}
-
-// untypedFloat reports whether t is the type of a literal that defaults to a float.
-func untypedFloat(t types.Type) bool {
-	return t.Kind == types.KindVariable && t.Constraint != nil &&
-		t.Constraint.Kind != types.KindIntegerConstant
 }
 
 // isOperand reports whether node is one operand with no operator outside it.
