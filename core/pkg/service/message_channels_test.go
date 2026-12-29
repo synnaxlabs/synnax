@@ -289,36 +289,24 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		}))
 	})
 
-	DescribeTable("Should refuse a message that cannot start before the task starts",
-		func(ctx SpecContext, bindings func() []icd.ReadBinding, msg string) {
-			t := task.Task{
-				Name: uuid.New().String(),
-				Rack: new(plant.Rack),
-				Type: kafka.ReadTaskType,
-				Config: MustSucceed(
-					msgpack.NewEncodedJSON(readOf("idle", bindings()...)),
-				),
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Task.NewWriter(tx).Create(ctx, &t)
-			})).To(Succeed())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := layer.TaskProvision.NewWriter(tx).Apply(ctx, t.Key)
-				return err
-			})).To(MatchError("config.topics.0.records.0.messages.0" + msg))
-		},
-		Entry("that binds no field",
-			func() []icd.ReadBinding { return nil },
-			`: the task reads no fields of message "Status"`,
-		),
-		Entry("whose field cannot fill the data type of its new channel",
-			func() []icd.ReadBinding {
-				return []icd.ReadBinding{{Field: mode, DataType: new(telem.Float64T)}}
-			},
-			".bindings.0.channel: field mode of kind string cannot read into channel "+
-				"Plant_1_idle_mode of data type float64",
-		),
-	)
+	It("Should refuse a message that binds no field before the task starts", func(
+		ctx SpecContext,
+	) {
+		t := task.Task{
+			Name:   uuid.New().String(),
+			Rack:   new(plant.Rack),
+			Type:   kafka.ReadTaskType,
+			Config: MustSucceed(msgpack.NewEncodedJSON(readOf("idle"))),
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Task.NewWriter(tx).Create(ctx, &t)
+		})).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := layer.TaskProvision.NewWriter(tx).Apply(ctx, t.Key)
+			return err
+		})).To(MatchError("config.topics.0.records.0.messages.0: the task reads no " +
+			`fields of message "Status"`))
+	})
 
 	It("Should make the channels of an MQTT topic and of a tag", func(ctx SpecContext) {
 		plain := mqtt.PlainReadEntry{

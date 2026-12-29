@@ -126,7 +126,8 @@ var _ = Describe(
 				}
 				temp := field("temp", icd.FloatJSONField{})
 				mode := field("mode", icd.FloatJSONField{})
-				ic := icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{{
+				key := uuid.New()
+				ic := icd.ICD{Key: key, Name: key.String(), Messages: []icd.Message{{
 					Key:  uuid.New(),
 					Name: "Status",
 					Payload: icd.Payload{Variant: icd.JSONPayload{
