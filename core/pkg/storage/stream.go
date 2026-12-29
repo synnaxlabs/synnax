@@ -88,7 +88,8 @@ func OpenSource(dir string) (_ *Source, err error) {
 	// Each Core locks its key-value store. Only later ones also lock the directory, and
 	// the data of the others must not get a new file.
 	dirs := []string{filepath.Join(dir, kvDir)}
-	if _, err = s.root.Lstat(lockFile); err == nil {
+	// On Windows, os.Root opens a file to describe it, which fails for a locked one.
+	if _, err = os.Lstat(filepath.Join(dir, lockFile)); err == nil {
 		dirs = append(dirs, dir)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
