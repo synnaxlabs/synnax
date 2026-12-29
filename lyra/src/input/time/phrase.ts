@@ -20,7 +20,6 @@ import {
 import {
   DAY_MS,
   instantOf,
-  localWall,
   spanAt,
   startOf,
   startOfClockUnit,
@@ -325,13 +324,13 @@ const join = (from: Side, to: Side, ctx: Context): Phrase | null => {
   }
   if (from.kind === "date" && from.repeat != null)
     if (to.kind === "fixed" || to.repeat == null) {
-      const end = to.kind === "fixed" ? localWall(to.start) : to.span.start;
+      const end = to.kind === "fixed" ? wallOf(to.start) : to.span.start;
       const span = from.repeat.last(end - (from.time ?? 0));
       if (span == null) return null;
       from = { ...from, span };
     }
   if (to.kind === "date" && to.repeat != null) {
-    const start = from.kind === "fixed" ? localWall(from.start) : from.span.start;
+    const start = from.kind === "fixed" ? wallOf(from.start) : from.span.start;
     const span = to.repeat.next(startOf(start, "day"));
     if (span == null) return null;
     to = { ...to, span };
@@ -366,7 +365,7 @@ const readFor: PhraseReader = (tokens, ctx) => {
     const { wall, zone } =
       placed.kind === "date"
         ? { wall: placed.span.start + (placed.time ?? 0), zone: placed.zone }
-        : { wall: localWall(start), zone: undefined };
+        : { wall: wallOf(start), zone: undefined };
     end = instantOf(shift(wall, amount, 1), zone);
   }
   const calendar = isCalendar(placed) && amount.elapsed.isZero;
@@ -445,7 +444,7 @@ export const parsePhrase = (
 ): Phrase | null => {
   const tokens = tokenize(text);
   if (tokens.length === 0) return null;
-  const nowWall = localWall(now);
+  const nowWall = wallOf(now);
   const ctx: Context = {
     ...options,
     text,
