@@ -114,8 +114,6 @@ describe("Cell.changeConfig", () => {
   });
 });
 
-describe("Cell.changeConfig alignment", () => {});
-
 describe("Cell.defaultPlace", () => {
   it.each(VARIANTS)("should center the content of a new %s", (variant) => {
     expect(Cell.defaultPlace(Cell.defaultConfig(variant))).toEqual(location.CENTER);

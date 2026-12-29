@@ -14,7 +14,17 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, id, scale, type text, TimeSpan, xy } from "@synnaxlabs/x";
+import {
+  box,
+  color,
+  id,
+  location,
+  scale,
+  type text,
+  TimeSpan,
+  xy,
+} from "@synnaxlabs/x";
+import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
@@ -147,15 +157,18 @@ describe("Cell.Readout kinds", () => {
     config: Partial<table.ReadoutCellConfig>,
     {
       cell = CELL,
-      fill,
-      borderRadius,
-    }: { cell?: box.Box; fill?: color.Color; borderRadius?: number } = {},
+      ...rest
+    }: { cell?: box.Box } & Pick<
+      ComponentProps<typeof TestCell>,
+      "fill" | "borderRadius" | "place"
+    > = {},
   ) => {
     let number = (): string | undefined => undefined;
     let numberColor = (): color.Color | undefined => undefined;
     let drawn = (): box.Box | undefined => undefined;
     let text = (): string | undefined => undefined;
     let textColor = (): color.Crude | undefined => undefined;
+    let textDrawn = (): box.Box | undefined => undefined;
     class NumberProbe extends value.Value {
       override afterUpdate(ctx: aether.Context): void {
         super.afterUpdate(ctx);
@@ -173,6 +186,7 @@ describe("Cell.Readout kinds", () => {
         super.afterUpdate(ctx);
         text = () => this.layout(LAYOUT)?.text.text;
         textColor = () => this.layout(LAYOUT)?.text.color;
+        textDrawn = () => this.layout(LAYOUT)?.box;
       }
     }
     const { factory, sources, textSources } = TelemTest.createChannels();
@@ -197,8 +211,7 @@ describe("Cell.Readout kinds", () => {
                 <TestCell
                   config={{ variant: "readout", ...config }}
                   box={cell}
-                  fill={fill}
-                  borderRadius={borderRadius}
+                  {...rest}
                 />
               </Counted>
             </tr>
@@ -226,6 +239,7 @@ describe("Cell.Readout kinds", () => {
       number: () => number(),
       numberColor: () => numberColor(),
       drawn: () => box.translate(drawn() ?? box.ZERO, box.topLeft(find("td"))),
+      textDrawn: () => box.translate(textDrawn() ?? box.ZERO, box.topLeft(find("td"))),
       text: () => text(),
       textColor: () => textColor(),
       page: () => find("td").textContent,
@@ -583,5 +597,154 @@ describe("Cell.Readout kinds", () => {
         expect(y + digits / 2).toBeLessThan(box.top(bar));
       });
     });
+  });
+
+  describe("alignment", () => {
+    const TALL = box.construct(xy.ZERO, 240, 72);
+    // The space between the content of a cell and its side.
+    const SIDE = 1.5 * THEME.sizes.base;
+
+    // What a reader sees of an element: its text, without its padding.
+    const inkOf = (el: Element): box.Box => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return box.construct(range.getBoundingClientRect());
+    };
+
+    // Each kind returns its cell, and the box of the content in it.
+    const showNumber = async (place: location.XY) => {
+      const s = await setup({ channel: await createChannel() }, { cell: TALL, place });
+      await s.send(12.34);
+      await expectShown(s, { number: "12.34" });
+      return { cell: box.construct(s.find("td")), content: s.drawn() };
+    };
+    const showUnits = async (place: location.XY) => {
+      const channel = await createChannel();
+      const s = await setup({ channel, units: "psi" }, { cell: TALL, place });
+      await s.send(12.34);
+      await expectShown(s, { number: "12.34", page: "psi" });
+      const units = s.find(".pluto-table__units");
+      await expect.poll(() => units.style.left).not.toBe("");
+      const ink = inkOf(units);
+      // The recording canvas measures the units wider than the page shows them.
+      const right = box.left(ink) + 3 * canvasTest.GLYPH_WIDTH;
+      const content = box.construct(
+        { x: box.left(s.drawn()), y: box.top(ink) },
+        { x: right, y: box.bottom(ink) },
+      );
+      return { cell: box.construct(s.find("td")), content };
+    };
+    const showName = async (place: location.XY) => {
+      const channel = await createChannel(DataType.UINT8);
+      const enumeration = await createNames(createEntry("Open", 1));
+      const s = await setup({ channel, enumeration }, { cell: TALL, place });
+      await s.send(1);
+      await expectShown(s, { page: "Open" });
+      const content = inkOf(s.find("td .lyra-text"));
+      return { cell: box.construct(s.find("td")), content };
+    };
+    const showChannelText = async (place: location.XY) => {
+      const channel = await createChannel(DataType.STRING);
+      const s = await setup({ channel }, { cell: TALL, place });
+      await s.sendText("Ready");
+      await expectShown(s, { text: "Ready" });
+      return { cell: box.construct(s.find("td")), content: s.textDrawn() };
+    };
+    const showText = async (place: location.XY) => {
+      const { container } = await renderThemed(
+        <table className="pluto-table">
+          <tbody>
+            <tr className="pluto-table__row">
+              <TestCell
+                config={{ variant: "text", value: "Heading" }}
+                box={TALL}
+                place={place}
+              />
+            </tr>
+          </tbody>
+        </table>,
+      );
+      const [cell, el] = [
+        container.querySelector("td"),
+        container.querySelector(".lyra-text"),
+      ];
+      if (cell == null || el == null) throw new Error("expected a text cell");
+      return { cell: box.construct(cell), content: inkOf(el) };
+    };
+    const KINDS = [
+      ["a number", showNumber],
+      ["a number with units", showUnits],
+      ["a name", showName],
+      ["the text of a channel", showChannelText],
+      ["text", showText],
+    ] as const;
+
+    // How far the content is above the place it has at the center.
+    const climbOf = async (show: (typeof KINDS)[number][1], y: location.Y) => {
+      const { content: centered } = await show({ x: "right", y: "center" });
+      const { content } = await show({ x: "right", y });
+      return box.center(centered).y - box.center(content).y;
+    };
+
+    describe.each(KINDS)("%s", (_, show) => {
+      it("should end at the side of its cell at the right", async () => {
+        const { cell, content } = await show(location.CENTER_RIGHT);
+        const gap = box.right(cell) - box.right(content);
+        expect(Math.abs(gap - SIDE)).toBeLessThan(1.5);
+      });
+
+      it("should start at the left", async () => {
+        const { cell, content } = await show(location.CENTER_LEFT);
+        const gap = box.left(content) - box.left(cell);
+        expect(gap).toBeGreaterThan(SIDE - 1);
+        expect(gap).toBeLessThan(2 * SIDE);
+      });
+
+      it.each(["top", "bottom"] as const)(
+        "should be level with a text at the %s",
+        async (y) => {
+          expect(await climbOf(show, y)).toBeCloseTo(await climbOf(showText, y), 1);
+        },
+      );
+
+      it("should sit in the middle at the center", async () => {
+        const { cell, content } = await show(location.CENTER);
+        expect(box.center(content).x).toBeCloseTo(box.center(cell).x, -1);
+      });
+    });
+
+    it("should keep the units and the digits of a column in line at the right", async () => {
+      const place = location.CENTER_RIGHT;
+      const lefts = async (sample: number, shown: string) => {
+        const channel = await createChannel();
+        const s = await setup({ channel, units: "psi" }, { cell: TALL, place });
+        await s.send(sample);
+        await expectShown(s, { number: shown, page: "psi" });
+        const units = s.find(".pluto-table__units");
+        await expect.poll(() => units.style.left).not.toBe("");
+        return { units: units.style.left, digits: box.right(s.drawn()) };
+      };
+      expect(await lefts(8.5, "8.50")).toEqual(await lefts(-1234.5, "1234.50"));
+    });
+
+    it.each([
+      ["right", location.CENTER_LEFT],
+      ["right", { x: "left", y: "top" }],
+      ["left", location.CENTER_RIGHT],
+      ["left", location.CENTER],
+    ] as const)(
+      "should show the clock at the %s of a cell at %o",
+      async (side, place) => {
+        const stalenessTimeout = TimeSpan.seconds(1).nanoseconds;
+        const channel = await createChannel();
+        const s = await setup({ channel, stalenessTimeout }, { cell: TALL, place });
+        await s.send(1);
+        await expect
+          .poll(() => s.has(".pluto-stale-badge"), { timeout: 5000 })
+          .toBe(true);
+        const badge = box.construct(s.find(".pluto-stale-badge"));
+        expect(box[side](badge)).toBe(box[side](box.construct(s.find("td"))));
+      },
+    );
   });
 });

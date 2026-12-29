@@ -18,12 +18,12 @@
     overflow: hidden;
     pointer-events: none;
 
-    &.pluto--location-left {
+    &.lyra--location-left {
         left: 0;
         border-top-left-radius: inherit;
     }
 
-    &.pluto--location-right {
+    &.lyra--location-right {
         right: 0;
         border-top-right-radius: inherit;
     }
@@ -39,11 +39,11 @@
             )
             var(--pluto-gray-l0);
 
-        .pluto--location-left > & {
+        .lyra--location-left > & {
             border-radius: 0 0 0.5rem;
         }
 
-        .pluto--location-right > & {
+        .lyra--location-right > & {
             border-radius: 0 0 0 0.5rem;
         }
 
