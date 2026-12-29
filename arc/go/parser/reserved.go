@@ -43,28 +43,31 @@ func (f failure) neighbor(t antlr.Token, step int) antlr.Token {
 	return nil
 }
 
-// inOpenList reports whether word is an item of a list in brackets that has no end
-// before the failure. Such a list takes in the lines after it.
+// inOpenList reports whether word is in a list in brackets that has no end before the
+// failure. Such a list takes in the lines after it.
 func (f failure) inOpenList(word antlr.Token) bool {
-	before := f.neighbor(word, -1)
-	if before == nil {
-		return false
-	}
-	switch before.GetTokenType() {
-	case ArcLexerLPAREN, ArcParserCALL_LPAREN, ArcLexerLBRACKET, ArcLexerCOMMA:
-	default:
-		return false
-	}
-	depth := 1
-	for _, t := range f.tokens[word.GetTokenIndex():f.token.GetTokenIndex()] {
-		switch t.GetTokenType() {
-		case ArcLexerLPAREN, ArcParserCALL_LPAREN, ArcLexerLBRACKET, ArcLexerLBRACE,
-			ArcParserSTRUCT_LBRACE:
-			depth++
-		case ArcLexerRPAREN, ArcLexerRBRACKET, ArcLexerRBRACE:
-			depth--
+	// open holds the type of each bracket that has no end yet.
+	var open []int
+	scan := func(tokens []antlr.Token) {
+		for _, t := range tokens {
+			switch t.GetTokenType() {
+			case ArcLexerLPAREN, ArcParserCALL_LPAREN, ArcLexerLBRACKET, ArcLexerLBRACE,
+				ArcParserSTRUCT_LBRACE:
+				open = append(open, t.GetTokenType())
+			case ArcLexerRPAREN, ArcLexerRBRACKET, ArcLexerRBRACE:
+				open = open[:max(0, len(open)-1)]
+			}
 		}
-		if depth == 0 {
+	}
+	scan(f.tokens[:word.GetTokenIndex()])
+	list := len(open)
+	// A block is not a list.
+	if list == 0 || open[list-1] == ArcLexerLBRACE {
+		return false
+	}
+	for i := word.GetTokenIndex(); i < f.token.GetTokenIndex(); i++ {
+		scan(f.tokens[i : i+1])
+		if len(open) < list {
 			return false
 		}
 	}

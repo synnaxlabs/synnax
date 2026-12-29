@@ -129,10 +129,17 @@ var _ = Describe("Reserved words as names", func() {
 		Expect(messages).To(Equal([]string{reserved("struct")}))
 	})
 
-	It("Should report a parameter when a later line is not complete", func() {
-		messages, _ := parse("func f(struct f64) {\n    x := 1 +\n}")
-		Expect(messages).To(Equal([]string{reserved("struct")}))
-	})
+	DescribeTable("Should report a reserved word when a later line is not complete",
+		func(source string) {
+			messages, _ := parse(source)
+			Expect(messages).To(Equal([]string{reserved("struct")}))
+		},
+		Entry("a variable", "func f() {\n    struct := 1\n    x := 1 +\n}"),
+		Entry("a top-level variable", "struct := 1\nx := 1 +\n"),
+		Entry("a parameter", "func f(struct f64) {\n    x := 1 +\n}"),
+		Entry("a loop variable",
+			"func f() {\n    for i, struct := [1, 2] {\n    }\n    x := 1 +\n}"),
+	)
 
 	DescribeTable("Should report a type word that starts a line of a list",
 		func(source, word string) {
