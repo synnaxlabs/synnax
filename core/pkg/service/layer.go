@@ -2326,15 +2326,7 @@ var typedDevices = []resource.Type{
 	resource.TypeNIDevice,
 	resource.TypeOPCUAServer,
 	resource.TypeModbusServer,
-	resource.TypeLabjackDevice,
-	resource.TypeHTTPServer,
 	resource.TypeEtherCATSlave,
-	resource.TypeMqttBroker,
-	resource.TypeTCPServer,
-	resource.TypeSerialPort,
-	resource.TypeUDPSocket,
-	resource.TypeCANBus,
-	resource.TypeWebsocketServer,
 	resource.TypeLogixController,
 	resource.TypeRTSPCamera,
 }
@@ -2344,11 +2336,11 @@ var typedDevices = []resource.Type{
 // and tables, the lists and read inputs of Arcs, and the reads, primary, and reset of
 // calculations move onto the channel that takes the path, while the command fields of
 // schematics and tables, the Arc inputs that can write, the records that holders names,
-// typed devices, Kafka clusters, the index, statuses, tares, and calculation outputs
-// keep the deleted key. A command field and an Arc input that can write keep it because
-// a heal with no dialog, such as a create, must never send commands or Arc output to a
-// channel that no person picked. The lists of an Arc only cache the channels that its
-// text or functions name at each compile.
+// typed devices, the index, statuses, tares, and calculation outputs keep the deleted
+// key. A command field and an Arc input that can write keep it because a heal with no
+// dialog, such as a create, must never send commands or Arc output to a channel that no
+// person picked. The lists of an Arc only cache the channels that its text or functions
+// name at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -2368,7 +2360,6 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "lineplot", Name: "channels"}:                            retarget,
 			{Table: "log", Name: "channels.channel"}:                         retarget,
 			{Table: "video", Name: "channel"}:                                retarget,
-			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
 			{Table: "arc", Name: "reads"}:                                    retarget,
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
