@@ -53,21 +53,20 @@ import (
 // linkedCore is a whole Core behind its own server.
 type linkedCore struct {
 	*service.Layer
-	server  *httptest.Server
-	creds   auth.Credentials
-	storage storagetestutil.Layer
+	server *httptest.Server
+	creds  auth.Credentials
+	db     *gorp.DB
 }
 
 // openLinkedCore opens a Core with the given name, and runs its services, its tasks,
 // and its server until the spec ends.
 func openLinkedCore(ctx SpecContext, name string) linkedCore {
 	GinkgoHelper()
+	node := testutil.NewNode(ctx)
 	c := linkedCore{
-		creds:   auth.Credentials{Username: "root", Password: "root"},
-		storage: DeferClose(storagetestutil.OpenLayer(GinkgoT().Context())),
+		creds: auth.Credentials{Username: "root", Password: "root"}, db: node.DB,
 	}
-	dist := distribution.LayerConfig{Storage: c.storage.Layer}
-	api, svc := openLicensed(ctx, c.creds, dist)
+	api, svc := openLicensedOn(ctx, node, c.creds)
 	c.Layer = svc
 	router := bindRouter(api)
 	c.server = httptest.NewServer(router)
@@ -85,10 +84,14 @@ func openLinkedCore(ctx SpecContext, name string) linkedCore {
 	})
 	lifetimes := lifetime.NewStack()
 	svc.Start(GinkgoT().Context(), lifetimes)
+	if !svc.AwaitReady(ctx, lifetimes) {
+		// Stop returns the error of the lifetime that ended first.
+		Expect(lifetimes.Stop(ctx)).To(Succeed())
+		Fail(name + " was not ready in time")
+	}
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(lifetimes.Stop(ctx)).To(Succeed())
 	})
-	Expect(svc.AwaitReady(ctx, lifetimes)).To(BeTrue())
 	c.write(ctx, func(tx gorp.Tx) error {
 		return svc.Core.NewWriter(tx).Rename(ctx, name)
 	})
@@ -97,7 +100,7 @@ func openLinkedCore(ctx SpecContext, name string) linkedCore {
 
 func (c linkedCore) write(ctx SpecContext, f func(gorp.Tx) error) {
 	GinkgoHelper()
-	Expect(c.storage.Gorp.WithTx(ctx, f)).To(Succeed())
+	Expect(c.db.WithTx(ctx, f)).To(Succeed())
 }
 
 // post sends body to path as the administrator of c.
@@ -126,7 +129,7 @@ func (c linkedCore) linkTo(ctx SpecContext, other linkedCore) link.Key {
 	Expect(other.User.NewRetrieve().
 		Where(user.MatchRootUser(true)).
 		Entry(&root).
-		Exec(ctx, other.storage.Gorp)).To(Succeed())
+		Exec(ctx, other.db)).To(Succeed())
 	var apiKey string
 	other.write(ctx, func(tx gorp.Tx) (err error) {
 		_, apiKey, err = other.APIKey.NewWriter(tx).Create(
