@@ -76,7 +76,10 @@ describe("UsedBy.Popover", () => {
       [{ id: channel.resourceID(reader.key) }],
       (count) => `Read by ${count} channel`,
     );
-    fireEvent.click(await screen.findByText("Read by 1 channel"));
+    const count = await screen.findByText("Read by 1 channel");
+    await act(async () => {
+      fireEvent.click(count);
+    });
     expect(await screen.findByRole("dialog", { name: "Used by" })).toBeTruthy();
   });
 
