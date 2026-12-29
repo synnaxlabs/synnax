@@ -446,6 +446,40 @@ var _ = Describe("ReadPull", func() {
 			}
 		})
 
+		DescribeTable("Should not go back past a last commit that the Core lacks",
+			func(ctx SpecContext, noBase bool) {
+				p := create(ctx, "Rig")
+				repository := testutil.NewRepository()
+				first := repository.Commit(tree(files{
+					rig + "/project.json": named("Rig"),
+				}))
+				e.connect(ctx, repository, "")
+				MustSucceed(pull(ctx, unit.Pull{Project: p}))
+				e.apply(ctx, p, repository.Commit(files{channels: "1"}), rig)
+				Expect(pull(ctx, unit.Pull{
+					Project: p, Commit: first, NoBase: noBase,
+				})).Error().To(MatchError(impact.PlanChangedError{}))
+			},
+			Entry("with a base", false),
+			Entry("with no base", true),
+		)
+
+		It("Should ignore a last commit that no branch holds", func(
+			ctx SpecContext,
+		) {
+			p := create(ctx, "Rig")
+			repository := testutil.NewRepository()
+			repository.GiveAnyCommit()
+			head := repository.Commit(tree(files{rig + "/project.json": named("Rig")}))
+			e.connect(ctx, repository, "")
+			MustSucceed(pull(ctx, unit.Pull{Project: p}))
+			lost := repository.CommitLost(files{rig + "/a.json": "1"})
+			e.apply(ctx, p, lost, rig)
+			Expect(pull(ctx, unit.Pull{Project: p, Commit: head})).To(SatisfyAll(
+				HaveField("Commit", head), HaveField("Base", new(lost)),
+			))
+		})
+
 		It("Should ignore a last commit that it does not hold", func(ctx SpecContext) {
 			p := create(ctx, "Rig")
 			e.follow(ctx, "")
