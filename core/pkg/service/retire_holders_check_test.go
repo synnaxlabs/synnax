@@ -36,6 +36,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
@@ -50,6 +51,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -580,9 +582,11 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 	storeDevice := func(ctx SpecContext) func(*service.Layer) []httpserver.Read {
 		GinkgoHelper()
 		dev := httpserver.Server{
-			Key:  uuid.New(),
-			Rack: rack.NewKey(1, 1),
-			Name: "daq",
+			Key:       uuid.New(),
+			Rack:      rack.NewKey(1, 1),
+			Name:      "daq",
+			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+			Auth:      auth.Auth{Variant: auth.NoneAuth{}},
 			Reads: []httpserver.Read{{
 				Key:     "time",
 				Request: httpserver.ReadRequest{Path: "/time"},
