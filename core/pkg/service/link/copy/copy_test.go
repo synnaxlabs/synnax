@@ -722,10 +722,11 @@ var _ = Describe("Copy", func() {
 		stop()
 		Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return here.Status.NewWriter(tx).SetMany(ctx, &[]status.Status[any]{
-				{Key: "link_copy:x", Variant: status.VariantInfo},
+				{Key: "link_copy:x", Variant: status.VariantInfo, Time: telem.Now()},
 				{
 					Key:     "link_copy:" + uuid.New().String(),
 					Variant: status.VariantInfo,
+					Time:    telem.Now(),
 					Details: map[string]any{"positions": "none"},
 				},
 			})
