@@ -13,6 +13,7 @@ package scm
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/synnaxlabs/synnax/cmd/exit"
@@ -31,6 +32,9 @@ const (
 	// neither their name nor a way to answer.
 	restartCode svc.Cmd = 128
 )
+
+// stopCommands are the commands of Windows that stop the Core.
+var stopCommands = []svc.Cmd{svc.Stop, svc.Shutdown}
 
 // Handler runs the Core in this process, which Windows started as the service. Pass it
 // to svc.Run.
@@ -85,17 +89,15 @@ func (h Handler) Execute(
 		case request := <-requests:
 			// Windows sends only the commands in Accepts, svc.Interrogate, and the
 			// control codes that a program makes up.
-			switch request.Cmd {
-			case svc.Stop, svc.Shutdown:
-				served, checkpoint = nil, nil
-				status = svc.Status{State: svc.StopPending}
-				stop()
-			case restartCode:
+			if request.Cmd == restartCode {
 				select {
 				case restarts <- struct{}{}:
 				default:
 				}
-			default:
+			} else if slices.Contains(stopCommands, request.Cmd) {
+				served, checkpoint = nil, nil
+				status = svc.Status{State: svc.StopPending}
+				stop()
 			}
 			changes <- status
 		case err := <-result:
