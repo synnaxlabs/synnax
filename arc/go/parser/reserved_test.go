@@ -82,7 +82,7 @@ var _ = Describe("Reserved words as names", func() {
 		Entry("the target of a flow", "trig -> struct\n"),
 		Entry("a value", "x := struct\n"),
 		Entry("an operand", "x := struct + 1\n"),
-		Entry("an entry of an authority block", "authority (\n    struct 5\n)"),
+		Entry("an entry of an authority block", "authority (struct 5)"),
 	)
 
 	DescribeTable("Should report each other reserved word that is a name",
@@ -133,6 +133,29 @@ var _ = Describe("Reserved words as names", func() {
 		Expect(messages).To(HaveLen(10))
 	})
 
+	It("Should stop after 10 reserved words on one line", func() {
+		messages, _ := parse(
+			"func f(" + strings.Repeat("struct f64, ", 11) + "x f64) {\n}",
+		)
+		Expect(messages).To(HaveLen(10))
+	})
+
+	DescribeTable(
+		"Should find a reserved word that starts a line of a list",
+		func(source string) {
+			messages, _ := parse(source)
+			Expect(messages).To(Equal([]string{reserved("struct")}))
+		},
+		Entry("a parameter", "func f(\n    a f64,\n    struct f64,\n) {\n}"),
+		Entry(
+			"a field of a struct",
+			"struct tank {\n    a f64,\n    struct chan f64,\n}",
+		),
+		Entry("a field of a value", "tank_a := tank{\n    a = 1,\n    struct = 1,\n}"),
+		Entry("a key of a routing table",
+			"a -> select() -> {\n    true: b,\n    struct: c,\n}"),
+	)
+
 	It("Should place the error of an expression in its enclosing source", func() {
 		_, diags := parser.ParseExpressionAt("a + struct", func(i int) (int, int) {
 			Expect(i).To(BeNumerically("<=", 10))
@@ -155,9 +178,21 @@ var _ = Describe("Reserved words as names", func() {
 		Entry(
 			"a stage with no body at the end of a block",
 			"sequence main {\n    stage a {\n        x -> stage\n    }\n}",
-			"input '}'",
+			"no viable alternative",
 		),
 		Entry("a stage with no body before a flow", "stage\na -> b\n", "input"),
+		Entry("a return after a line with no operand",
+			"func f(x f64) f64 {\n    y := x *\n    return y\n}", "input 'return'"),
+		Entry("a return of a cast after a line with no operand",
+			"func f(x i64) f64 {\n    y := x *\n    return f64(x)\n}",
+			"input 'return'"),
+		Entry("a break after a line with no operand",
+			"func f(x f64) {\n    for {\n        y := x +\n        break\n    }\n}",
+			"input 'break'"),
+		Entry("a return of a negative number after a call with no end",
+			"func f(x f64) f64 {\n    y := g(\n    return -1\n}", "input"),
+		Entry("an export after a line with no operand",
+			"x := 1 +\nexport y := 2\n", "input 'export'"),
 		Entry("an if at the top level", "if x > 1 {\n}", "input 'if'"),
 		Entry("an if with parentheses at the top level",
 			"if(x > 1) {\n}", "input 'if'"),

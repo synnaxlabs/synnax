@@ -28,23 +28,66 @@ type failure struct {
 	// token is the token that the parser does not accept, nil when the parse has no
 	// syntax error at a token.
 	token antlr.Token
-	// before is the token before it, nil at the start of the source.
-	before antlr.Token
+	// tokens is every token of the source.
+	tokens []antlr.Token
 }
 
-// failureAt returns the failure at token, which is in tokens.
-func failureAt(token antlr.Token, tokens []antlr.Token) failure {
-	f := failure{token: token}
-	if token == nil {
-		return f
-	}
-	for i := token.GetTokenIndex() - 1; i >= 0; i-- {
-		if tokens[i].GetChannel() == antlr.TokenDefaultChannel {
-			f.before = tokens[i]
-			break
+// neighbor returns the first token before t, or after it when step is 1, that the
+// parser
+// reads. It returns nil when there is none.
+func (f failure) neighbor(t antlr.Token, step int) antlr.Token {
+	for i := t.GetTokenIndex() + step; i >= 0 && i < len(f.tokens); i += step {
+		if f.tokens[i].GetChannel() == antlr.TokenDefaultChannel {
+			return f.tokens[i]
 		}
 	}
-	return f
+	return nil
+}
+
+// canBeName reports whether word can be a name that its writer chose. A keyword after
+// a line that is not complete, such as `return` after `x := 1 +`, is not one, although
+// an identifier in its place completes that line.
+func (f failure) canBeName(word antlr.Token) bool {
+	if word.GetTokenType() == ArcLexerIDENTIFIER || !isWord(word.GetText()) {
+		return false
+	}
+	before := f.neighbor(word, -1)
+	if before == nil || before.GetLine() == word.GetLine() || endsLine(before) {
+		return true
+	}
+	after := f.neighbor(word, 1)
+	switch after.GetTokenType() {
+	case ArcLexerDECLARE, ArcLexerSTATE_DECLARE, ArcLexerASSIGN, ArcLexerARROW,
+		ArcLexerTRANSITION, ArcLexerCOLON:
+		return true
+	}
+	// A type and a '(' is a cast, which can follow `return`.
+	next := f.neighbor(after, 1)
+	return startsType(after) && next.GetTokenType() != ArcLexerLPAREN &&
+		next.GetTokenType() != ArcParserCALL_LPAREN
+}
+
+// endsLine reports whether a complete line can end with t.
+func endsLine(t antlr.Token) bool {
+	switch t.GetTokenType() {
+	case ArcLexerIDENTIFIER, ArcLexerCHANNEL_PATH, ArcLexerINTEGER_LITERAL,
+		ArcLexerFLOAT_LITERAL, ArcLexerSTR_LITERAL, ArcLexerSTR_LITERAL_MULTI,
+		ArcLexerTRUE, ArcLexerFALSE, ArcLexerNEXT, ArcLexerBREAK, ArcLexerCONTINUE,
+		ArcLexerRPAREN, ArcLexerRBRACKET, ArcLexerRBRACE, ArcLexerLBRACE:
+		return true
+	}
+	return false
+}
+
+// startsType reports whether t is the first word of a type.
+func startsType(t antlr.Token) bool {
+	switch t.GetTokenType() {
+	case ArcLexerI8, ArcLexerI16, ArcLexerI32, ArcLexerI64, ArcLexerU8, ArcLexerU16,
+		ArcLexerU32, ArcLexerU64, ArcLexerF32, ArcLexerF64, ArcLexerSTR, ArcLexerBOOL,
+		ArcLexerSERIES, ArcLexerCHAN:
+		return true
+	}
+	return false
 }
 
 // reservedNames returns an error for each reserved word that source uses as a name, for
@@ -68,14 +111,13 @@ func findReserved(
 	if f.token == nil || limit == 0 {
 		return nil
 	}
-	words := []antlr.Token{f.token, f.before}
+	words := []antlr.Token{f.token, f.neighbor(f.token, -1)}
 	// Source that stops after a keyword is not complete, so the keyword is not a name.
 	if t := f.token.GetTokenType(); t == antlr.TokenEOF || t == ArcLexerRBRACE {
 		words = nil
 	}
 	for _, word := range words {
-		if word == nil || word.GetTokenType() == ArcLexerIDENTIFIER ||
-			!isWord(word.GetText()) {
+		if word == nil || !f.canBeName(word) {
 			continue
 		}
 		// An identifier of the same length keeps the position of each other token.
@@ -83,14 +125,13 @@ func findReserved(
 		ok, next := parse(string(renamed))
 		var rest diagnostics.Diagnostics
 		if !ok {
-			if next.token == nil || next.before == nil ||
-				next.token.GetTokenIndex() <= word.GetTokenIndex() ||
-				next.before.GetTokenIndex() == word.GetTokenIndex() {
+			if next.token == nil || next.token.GetTokenIndex() <=
+				next.neighbor(word, 1).GetTokenIndex() {
 				continue
 			}
 			rest = findReserved(renamed, next, parse, limit-1)
 			line := renamed[word.GetStop()+1 : next.token.GetStart()]
-			if len(rest) == 0 && !slices.Contains(line, '\n') {
+			if len(rest) == 0 && limit > 1 && !slices.Contains(line, '\n') {
 				continue
 			}
 		}

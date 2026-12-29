@@ -354,7 +354,7 @@ func parseOnce[T any](
 		)
 	}
 	if !diag.Ok() {
-		return zeroT, failureAt(errLis.first, stream.GetAllTokens()), diag
+		return zeroT, failure{token: errLis.first, tokens: stream.GetAllTokens()}, diag
 	}
 	return result, failure{}, nil
 }
