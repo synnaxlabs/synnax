@@ -570,6 +570,27 @@ describe("ICD.Entries", () => {
     await screen.findByText(`${s.name} takes V, but this signal is in bar`);
   });
 
+  it("should remove the scale and the raw readings of a field that turned to text", async () => {
+    const payload = icd.jsonPayloadZ.parse({
+      format: "json",
+      fields: [
+        icd.jsonFieldZ.parse({ name: "note", pointer: "/note", type: "string" }),
+      ],
+    });
+    const s = await createScale(client, { rawUnit: "V" });
+    const entry = await createEntry(client, payload);
+    const [binding] = entry.messages[0].bindings;
+    entry.messages[0].bindings = [{ ...binding, scale: s.key, raw: { channel: 0 } }];
+    const { key } = await renderEntries({ entries: [entry] });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^note/ }));
+    await screen.findByText(/no longer holds numbers/);
+    fireEvent.click(screen.getByRole("button", { name: "Remove scale" }));
+    await waitFor(async () =>
+      expect((await retrieveEntries(key))[0].messages[0].bindings).toEqual([binding]),
+    );
+    expect(screen.queryByText(/no longer holds numbers/)).toBeNull();
+  });
+
   it("should offer no scale for a text field", async () => {
     const payload = icd.jsonPayloadZ.parse({
       format: "json",
