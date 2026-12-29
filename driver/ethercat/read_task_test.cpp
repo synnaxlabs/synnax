@@ -369,7 +369,25 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsTwoEntriesOnOneChannel) {
     const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.1.channel");
-    EXPECT_EQ(errors[0]["message"], "another channel in the task reads into it");
+    const std::string module = " on module " + this->saved_slave.name;
+    EXPECT_EQ(
+        errors[0]["message"],
+        "0x6000:01" + module + " and 0x6000:02" + module + " both use channel " +
+            data_ch.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
+    );
+}
+
+/// @brief it should accept the channel of another entry that is disabled.
+TEST_F(EtherCATReadTest, ParseConfigAcceptsADisabledEntryOnASharedChannel) {
+    const auto data_ch = create_data_channel("shared", x::telem::INT32_T);
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(create_input_channel_config(data_ch, 0x6000, 1, "int16"));
+    cfg["channels"].push_back(create_input_channel_config(data_ch, 0x6000, 2, "int32"));
+    cfg["channels"][1]["disabled"] = true;
+    auto p = x::json::Parser(cfg);
+    const ReadTaskConfig task_cfg(this->client, p);
+    ASSERT_NIL(p.error());
 }
 
 /// @brief it should reject a read channel with no Synnax channel set.

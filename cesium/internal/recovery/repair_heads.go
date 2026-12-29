@@ -387,7 +387,7 @@ type start struct {
 // firstLog returns the start of the walk: the log of the head, or what passLost returns
 // when that log is lost. It returns false when no log holds an entry after the head.
 func (r *Recovery) firstLog() (start, bool, error) {
-	v, _, prev, ok, err := r.openHead()
+	v, prev, ok, err := r.openHead()
 	if err == nil {
 		return start{v, log.FramesStart, r.First, prev}, ok, nil
 	}
@@ -463,7 +463,7 @@ func (r *Recovery) startIn(
 	if err != nil {
 		return start{}, false, false, err
 	}
-	h, crc, passes, err := r.verifiedHeader(b, r.DB, v.gen)
+	h, passes, err := r.verifiedHeader(b, r.DB, v.gen)
 	if err != nil {
 		return start{}, false, false, err
 	}
@@ -471,7 +471,7 @@ func (r *Recovery) startIn(
 		return start{}, false, true, nil
 	}
 	if passes {
-		s, ok = start{v, log.FramesStart, h.Sequence, crc}, true
+		s, ok = start{v, log.FramesStart, h.Sequence, h.CRC()}, true
 		err = checkLength(h, v.size)
 	} else {
 		s, ok, ends, err = r.lostStart(v, sequence, spare)

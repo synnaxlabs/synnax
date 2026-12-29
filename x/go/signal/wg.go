@@ -9,12 +9,6 @@
 
 package signal
 
-import (
-	"context"
-
-	"github.com/synnaxlabs/x/errors"
-)
-
 // WaitGroup provides methods for detecting and waiting for the exit of goroutines
 // managed by a signal.Context.
 type WaitGroup interface {
@@ -41,12 +35,11 @@ func (c *core) Wait() error {
 	// as that first error, masking the real failure. Recover the genuine failure from
 	// the routine states, which record non-context errors explicitly, so callers (and
 	// NewHardShutdown's context.Canceled filtering) observe the true cause.
-	if errors.IsAny(err, context.Canceled, context.DeadlineExceeded) {
+	if isContextError(err) {
 		c.mu.RLock()
 		defer c.mu.RUnlock()
 		for _, r := range c.mu.routines {
-			if r.state.err != nil &&
-				!errors.IsAny(r.state.err, context.Canceled, context.DeadlineExceeded) {
+			if r.state.err != nil && !isContextError(r.state.err) {
 				return r.state.err
 			}
 		}
