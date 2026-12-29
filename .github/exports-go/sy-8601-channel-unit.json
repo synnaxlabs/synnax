@@ -2,31 +2,7 @@
   {
     "module": "x/go",
     "package": "github.com/synnaxlabs/x/unit",
-    "name": "All",
-    "caller": "sy-8601-channel-unit"
-  },
-  {
-    "module": "x/go",
-    "package": "github.com/synnaxlabs/x/unit",
-    "name": "Entry",
-    "caller": "sy-8601-channel-unit"
-  },
-  {
-    "module": "x/go",
-    "package": "github.com/synnaxlabs/x/unit",
     "name": "Find",
-    "caller": "sy-8601-channel-unit"
-  },
-  {
-    "module": "x/go",
-    "package": "github.com/synnaxlabs/x/unit",
-    "name": "Kind",
-    "caller": "sy-8601-channel-unit"
-  },
-  {
-    "module": "x/go",
-    "package": "github.com/synnaxlabs/x/unit",
-    "name": "Unit",
     "caller": "sy-8601-channel-unit"
   }
 ]

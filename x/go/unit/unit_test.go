@@ -173,9 +173,12 @@ func differEntries() []TableEntry {
 		B      string `json:"b"`
 		Differ bool   `json:"differ"`
 	}
-	return lo.Map(readCases[differCase]("differ.json"), func(c differCase, _ int) TableEntry {
-		return Entry(c.Name, c.A, c.B, c.Differ)
-	})
+	return lo.Map(
+		readCases[differCase]("differ.json"),
+		func(c differCase, _ int) TableEntry {
+			return Entry(c.Name, c.A, c.B, c.Differ)
+		},
+	)
 }
 
 func find(text string) unit.Unit {

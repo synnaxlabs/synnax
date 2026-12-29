@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { UNITS } from "@/unit/constants.gen";
-import { type Unit } from "@/unit/types.gen";
+import type { Unit } from "@/unit/types.gen";
 
 // The fewest characters of a text that find reads without regard to case. A shorter one
 // is too often something else, such as NA.
