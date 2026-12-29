@@ -260,14 +260,16 @@ export const isTLSError = (err: unknown): boolean =>
 
 /**
  * Whether the error means the Core could not be reached: a request that failed on the
- * wire, failed on the TLS setting or certificate of the Core, or got no response in
- * time, or one short-circuited while the connection is known unreachable.
+ * wire, failed on the TLS setting or certificate of the Core, got no response in time,
+ * or never left the Core that has the link to it, or one short-circuited while the
+ * connection is known unreachable.
  */
 export const isConnectionError = (err: unknown): boolean =>
   Unreachable.matches(err) ||
   isTLSError(err) ||
   Timeout.matches(err) ||
-  DisconnectedError.matches(err);
+  DisconnectedError.matches(err) ||
+  LinkError.matches(err);
 
 // The status text of each kind of InternalError: what failed, then what the user loses
 // and what to do now.
