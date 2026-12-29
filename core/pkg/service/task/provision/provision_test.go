@@ -14,6 +14,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strconv"
 	"uuid"
 
@@ -795,23 +796,42 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannel(ctx, raw.Key())).To(Equal(raw))
 		})
 
-		DescribeTable("Should keep the boolean channels of an output", func(
+		DescribeTable("Should keep the channels of an output, of any kind", func(
 			ctx SpecContext,
-			output func(key, port string, more ...entry) entry,
-			port string,
+			dataType telem.DataType,
 		) {
-			command := createChannel(ctx, channel.Channel{DataType: telem.BooleanT})
-			state := createChannel(ctx, channel.Channel{DataType: telem.BooleanT})
-			t := writeTask(dev, output("a", port, entry{
-				"cmd_channel": command.Key(), "state_channel": state.Key(),
-			}))
-			Expect(create(ctx, &t)).To(Succeed())
-			Expect(retrieveChannel(ctx, command.Key())).To(Equal(command))
-			Expect(retrieveChannel(ctx, state.Key())).To(Equal(state))
+			for _, output := range []entry{digital("a", "DIO4"), analog("a", "DAC0")} {
+				command := createChannel(ctx, channel.Channel{DataType: dataType})
+				state := createChannel(ctx, channel.Channel{DataType: dataType})
+				t := writeTask(dev, merge(output, entry{
+					"cmd_channel": command.Key(), "state_channel": state.Key(),
+				}))
+				Expect(create(ctx, &t)).To(Succeed())
+				Expect(retrieveChannel(ctx, command.Key())).To(Equal(command))
+				Expect(retrieveChannel(ctx, state.Key())).To(Equal(state))
+			}
 		},
-			Entry("digital", digital, "DIO4"),
-			Entry("analog", analog, "DAC0"),
+			Entry("boolean", telem.BooleanT),
+			Entry("string", telem.StringT),
+			Entry("JSON", telem.JSONT),
+			Entry("bytes", telem.BytesT),
+			Entry("UUID", telem.UUIDT),
+			Entry("time", telem.TimestampT),
+			Entry("video", telem.VideoT),
 		)
+
+		It("Should offer boolean channels for a digital output only", func(
+			ctx SpecContext,
+		) {
+			slots := MustSucceed(plan(ctx, writeTask(
+				dev, digital("a", "DIO4"), analog("b", "DAC0"),
+			)))
+			Expect(slots).To(HaveLen(4))
+			for i, slot := range slots {
+				Expect(slices.Contains(slot.DataTypes, telem.BooleanT)).To(Equal(i < 2))
+				Expect(slot.DataTypes).ToNot(ContainElement(telem.StringT))
+			}
+		})
 
 		Describe("A channel that an entry cannot use", func() {
 			input := func(held channel.Key) task.Task {
@@ -875,24 +895,6 @@ var _ = Describe("Service", func() {
 						))
 					},
 					"channel", "DIO4 needs uint8",
-				),
-				Entry(
-					"string of a command", channel.Channel{DataType: telem.StringT},
-					func(held channel.Key) task.Task {
-						return writeTask(dev, digital(
-							"a", "DIO4", entry{"cmd_channel": held},
-						))
-					},
-					"cmd_channel", "DIO4 needs uint8",
-				),
-				Entry(
-					"time of a state", channel.Channel{DataType: telem.TimestampT},
-					func(held channel.Key) task.Task {
-						return writeTask(dev, analog(
-							"a", "DAC0", entry{"state_channel": held},
-						))
-					},
-					"state_channel", "DAC0 needs float32",
 				),
 				Entry(
 					"video of raw readings", channel.Channel{DataType: telem.VideoT},

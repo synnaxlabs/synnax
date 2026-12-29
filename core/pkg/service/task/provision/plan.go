@@ -242,7 +242,7 @@ func isNumber(dt telem.DataType) bool {
 func checkTypes(steps []step) error {
 	var errs []error
 	for _, st := range steps {
-		if st.slot.Disabled || fits(st) {
+		if st.slot.Disabled || st.slot.AnyKind || fits(st) {
 			continue
 		}
 		errs = append(errs, slotError(errors.Wrapf(

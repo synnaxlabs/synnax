@@ -43,6 +43,9 @@ type Slot struct {
 	// Driver converts its samples. A deploy then keeps a virtual channel of a number
 	// type that Accepts lacks, and still sets a stored one to DataType.
 	Converts bool
+	// AnyKind is whether the task starts with a channel of any kind in the slot, also
+	// one that holds no numbers. A deploy then refuses no channel for its data type.
+	AnyKind bool
 	// Channel is the key in the slot, or zero when it holds none yet.
 	Channel channel.Key
 	// Virtual is whether a channel made for the slot streams its samples and stores
