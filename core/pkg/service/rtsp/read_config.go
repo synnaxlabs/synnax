@@ -58,7 +58,7 @@ func (s *Service) readSlots(
 			errors.Wrap(validate.ErrValidation, "enter the path of a stream"), "path",
 		)
 	}
-	// A deploy does not refuse a virtual channel, which cannot store the video.
+	// Accepts cannot say that the slot needs a channel that stores its samples.
 	if err := s.checkReferences(ctx, snap, c); err != nil {
 		return nil, err
 	}

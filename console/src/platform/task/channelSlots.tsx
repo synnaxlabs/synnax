@@ -63,10 +63,7 @@ const heldIn = (config: unknown, slots: Slots): ReadonlySet<channel.Key> => {
     if (!Array.isArray(value)) return deep.get(value, name);
     let entries = lists.get(value);
     if (entries == null) {
-      // An entry with no key of its own is at its position, as its path has it.
-      entries = new Map(
-        value.map((entry: { key?: string }, i) => [entry.key ?? String(i), entry]),
-      );
+      entries = new Map(value.map((entry: { key: string }) => [entry.key, entry]));
       lists.set(value, entries);
     }
     return entries.get(name);

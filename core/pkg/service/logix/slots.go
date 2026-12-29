@@ -60,7 +60,8 @@ func slot(
 		Entry:    ch.Tag,
 		Name:     cmp.Or(ch.Name, channel.EscapeName(tag)+suffix),
 		DataType: telem.DataType(ch.DataType),
-		Accepts:  append(config.DigitalTypes(), telem.BooleanT),
+		// DataType is the type of a new channel, not of the tag, which can be a BOOL.
+		Accepts:  config.SwitchTypes(),
 		Converts: true,
 		Disabled: ch.Disabled,
 	}, nil

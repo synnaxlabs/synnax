@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
+	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
@@ -147,10 +148,12 @@ var _ = Describe("Service", func() {
 		tasks      *tasktestutil.Tasks
 		db         *gorp.DB
 		statuses   *status.Service
+		scales     *scale.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		db = node.DB
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		var tasksCfg tasktestutil.TasksConfig
 		devices, tasksCfg = openDeps(ctx, node.DB)
 		createLegacySlaves(ctx, tasksCfg)
@@ -173,7 +176,7 @@ var _ = Describe("Service", func() {
 			Legacy:  devices,
 			Channel: channelSvc,
 			Status:  tasksCfg.Status,
-			Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB})),
+			Scale:   scales,
 		}))
 		tasksCfg.Stores = svc.Stores()
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasksCfg))
@@ -866,6 +869,29 @@ var _ = Describe("Service", func() {
 			Expect(found[4].Name).To(Equal("s1_6050_01"))
 			Expect(found[5].Disabled).To(BeTrue())
 			Expect(found[5].Channel).To(Equal(channels[1]))
+		})
+
+		It("Should convert the readings of a calibrated input that has a scale", func(
+			ctx SpecContext,
+		) {
+			identify(ctx, "slave", "s1")
+			stored := []scale.Scale{{
+				Name:  "line",
+				Curve: curve.Curve{Variant: curve.LinearCurve{Slope: 2}},
+			}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return scales.NewWriter(tx).CreateMany(ctx, stored)
+			})).To(Succeed())
+			ch := entryAt("a", "slave", 0x6000)
+			ch["calibrated"], ch["scale"] = true, stored[0].Key
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"channels": []any{ch},
+			}))
+			found := MustSucceed(svc.Read.Slots(ctx, db, key))
+			Expect(found).To(HaveLen(1))
+			Expect(found[0].Name).To(Equal("s1_Value_scaled"))
+			Expect(found[0].Accepts).To(Equal(config.AnalogTypes()))
+			Expect(found[0].Converts).To(BeTrue())
 		})
 
 		It("Should return the slots of a write task", func(ctx SpecContext) {
