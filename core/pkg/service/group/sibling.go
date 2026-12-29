@@ -155,11 +155,13 @@ var vowelTypes = set.New(
 	resource.TypeRTSPCamera,
 )
 
-// holderKind returns the words for the holder of the clashing name, with their article.
-// A group of named colors is a palette.
+// holderKind returns the words for the holder of the clashing name or handle, with
+// their article. A group of named colors is a palette.
 func holderKind(clash gorp.UniqueError) string {
 	t := resource.Type(clash.Holder.Table)
-	if t == resource.TypeGroup && clash.Space == siblingSpace(resource.TypeColor) {
+	isPalette := clash.Space == siblingSpace(resource.TypeColor) ||
+		clash.Space == handleSpacePrefix+handleSpace(resource.TypeColor)
+	if t == resource.TypeGroup && isPalette {
 		return "a palette"
 	}
 	return kindOf(t)

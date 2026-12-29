@@ -85,6 +85,17 @@ var _ = Describe("Folder handles", func() {
 		Expect(symbols.Handle).To(Equal(handle.Handle("stand_3")))
 	})
 
+	It("Should call the holder of a palette's handle a palette", func(ctx SpecContext) {
+		svc, tx := openFolders(ctx)
+		w := svc.NewWriter(tx)
+		held := group.Group{Name: "Fluids", Handle: "fluids", Scope: resource.TypeColor}
+		Expect(w.Create(ctx, &held)).To(Succeed())
+		g := group.Group{Name: "Gases", Handle: "fluids", Scope: resource.TypeColor}
+		Expect(w.Create(ctx, &g)).To(MatchError(
+			"handle: a palette with the handle fluids already exists",
+		))
+	})
+
 	It("Should leave the handle of a channel folder empty", func(ctx SpecContext) {
 		svc, tx := openFolders(ctx)
 		g := group.Group{Name: "Stand 3", Scope: resource.TypeChannel}
