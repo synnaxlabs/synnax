@@ -389,8 +389,12 @@ func (rd *Reader) unpackBlock(
 	if err == nil {
 		err = rd.packed.dec.Decode(dst, b, from)
 	}
-	return errors.Wrapf(err, "block %d of version 5 segment %d of key %d", k, s.ID,
-		s.Key)
+	if err != nil {
+		// Wrapf allocates its arguments also for a nil error.
+		return errors.Wrapf(err, "block %d of version 5 segment %d of key %d", k, s.ID,
+			s.Key)
+	}
+	return nil
 }
 
 // positionPacked is position for the version 5 clock segment s, among its n stamps from
