@@ -41,7 +41,10 @@ bazel_dep(name = "rules_cc", version = "0.2.26")
 WASMTIME_VERSION = "50.0.3"
 """
 
-BUILD_FIPS = "OPENSSL_FIPS_VERSION=3.5.9\nOPENSSL_FIPS_SHA256=aaaa\n"
+FIPS_BZL = """load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+VERSION = "3.5.9"
+"""
 
 GITLINKS = """100644 aaaa 0\tMODULE.bazel
 160000 b1e4008bc4611a422a86704a60c29d390fa486a5 0\tvendor/open62541/open62541
@@ -99,7 +102,7 @@ class TestQueries:
 
     def test_should_check_known_modules_and_submodules(self) -> None:
         """Should skip Bazel modules OSV has no Git data for, and plain files."""
-        found = queries(MODULE, BUILD_FIPS, GITLINKS)
+        found = queries(MODULE, FIPS_BZL, GITLINKS)
         assert [dependency for _, dependency, _ in found] == [
             "cpp-httplib 0.46.0",
             "curl 8.22.0",
@@ -122,22 +125,30 @@ class TestQueries:
     def test_should_reject_a_module_it_cannot_find(self) -> None:
         """Should fail when a checked Bazel module has no readable version."""
         with pytest.raises(ValueError, match="no version for grpc"):
-            queries(MODULE.replace('"grpc"', '"grpc_old"'), BUILD_FIPS, GITLINKS)
+            queries(MODULE.replace('"grpc"', '"grpc_old"'), FIPS_BZL, GITLINKS)
 
     def test_should_reject_a_module_without_openssl(self) -> None:
         """Should fail when MODULE.bazel does not name the OpenSSL version."""
         with pytest.raises(ValueError, match="no version for openssl"):
-            queries(MODULE.replace('"openssl"', '"openssl_old"'), BUILD_FIPS, GITLINKS)
+            queries(MODULE.replace('"openssl"', '"openssl_old"'), FIPS_BZL, GITLINKS)
 
     def test_should_reject_a_module_without_a_wasmtime_version(self) -> None:
         """Should fail when MODULE.bazel does not pin the prebuilt wasmtime."""
         with pytest.raises(ValueError, match="no WASMTIME_VERSION"):
-            queries(MODULE.replace("WASMTIME_VERSION", "VERSION"), BUILD_FIPS, GITLINKS)
+            queries(MODULE.replace("WASMTIME_VERSION", "VERSION"), FIPS_BZL, GITLINKS)
 
-    def test_should_reject_a_build_script_without_a_fips_version(self) -> None:
-        """Should fail when the build script does not pin the FIPS module."""
-        with pytest.raises(ValueError, match="no OPENSSL_FIPS_VERSION"):
-            queries(MODULE, "OPENSSL_VERSION=3.5.9", GITLINKS)
+    def test_should_reject_a_pin_without_a_fips_version(self) -> None:
+        """Should fail when the pin of the FIPS module names no version."""
+        with pytest.raises(ValueError, match="no VERSION"):
+            queries(MODULE, 'OPENSSL_VERSION = "3.5.9"', GITLINKS)
+
+    def test_should_read_the_pinned_fips_version_of_the_repository(self) -> None:
+        """Should check the version that the Synnax programs hold."""
+        pin = (Path(__file__).parents[3] / FIPS).read_text()
+        found = queries(MODULE, pin, GITLINKS)[5]
+        version = found[1].removeprefix("openssl-fips ")
+        assert found[2]["version"] == f"openssl-{version}"
+        assert f'VERSION = "{version}"' in pin
 
 
 class TestAffecting:
@@ -155,7 +166,7 @@ class TestAffecting:
 
     def test_should_leave_out_the_listed_ones_of_a_submodule(self) -> None:
         """Should match the path that the submodule query reports."""
-        path = queries(MODULE, BUILD_FIPS, GITLINKS)[-1][0]
+        path = queries(MODULE, FIPS_BZL, GITLINKS)[-1][0]
         assert path == OPEN62541
         kept = [{"id": "X-1"}]
         assert affecting(path, [{"id": "CVE-2026-155822"}, *kept]) == kept
@@ -212,7 +223,7 @@ class TestMain:
         """Should check each Bazel module in MODULE.bazel."""
         (tmp_path / "MODULE.bazel").write_text(MODULE)
         (tmp_path / FIPS).parent.mkdir(parents=True)
-        (tmp_path / FIPS).write_text(BUILD_FIPS)
+        (tmp_path / FIPS).write_text(FIPS_BZL)
         subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
         subprocess.run(["git", "add", "MODULE.bazel"], cwd=tmp_path, check=True)
         monkeypatch.chdir(tmp_path)

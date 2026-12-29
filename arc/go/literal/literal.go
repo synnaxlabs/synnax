@@ -487,7 +487,7 @@ func parseIntegerLiteral(intValue int64, targetType types.Type) (ParsedValue, er
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + targetType.Kind.String())
 	}
@@ -554,7 +554,7 @@ func parseFloatLiteral(value float64, targetType types.Type) (ParsedValue, error
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + targetType.Kind.String())
 	}
@@ -606,7 +606,7 @@ func convertToTargetKind(
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + targetType.Kind.String())
 	}
@@ -646,7 +646,7 @@ func toIntegerKind(value float64, t types.Type) (ParsedValue, bool) {
 		types.KindChan, types.KindSeries, types.KindVariable, types.KindNumericConstant,
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef, types.KindBool:
+		types.KindStage, types.KindVarRef, types.KindBool, types.KindStruct:
 		fallthrough
 	default:
 		panic(t.String() + " is not an integer type")
