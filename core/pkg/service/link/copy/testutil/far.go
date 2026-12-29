@@ -11,104 +11,84 @@ package testutil
 
 import (
 	"context"
-	"io"
 	stdnet "net"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/net"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 // ServeFar opens a Core as Serve does, on a line where a round trip takes trip.
 func ServeFar(ctx context.Context, name string, trip time.Duration) Core {
 	GinkgoHelper()
-	return serve(ctx, testutil.NewNode(ctx), name, &line{trip: trip})
+	c := Serve(ctx, name)
+	near := MustSucceed(stdnet.Listen("tcp", "127.0.0.1:0"))
+	core := string(c.address)
+	c.address = MustSucceed(net.Parse(near.Addr().String()))
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		conns []stdnet.Conn
+	)
+	wg.Go(func() {
+		for {
+			from, err := near.Accept()
+			if err != nil {
+				return
+			}
+			to, err := stdnet.Dial("tcp", core)
+			if err != nil {
+				from.Close()
+				continue
+			}
+			mu.Lock()
+			conns = append(conns, from, to)
+			mu.Unlock()
+			wg.Go(func() { cross(to, from, trip/2) })
+			wg.Go(func() { cross(from, to, trip/2) })
+		}
+	})
+	DeferCleanup(func() {
+		Expect(near.Close()).To(Succeed())
+		mu.Lock()
+		for _, conn := range conns {
+			conn.Close()
+		}
+		mu.Unlock()
+		wg.Wait()
+	})
+	return c
 }
 
-type crossing struct {
-	data []byte
-	at   time.Time
-	err  error
-}
-
-// farConn gives each byte half a round trip in each direction.
-type farConn struct {
-	stdnet.Conn
-	half    time.Duration
-	in, out chan crossing
-	rest    []byte
-	err     error
-	done    chan struct{}
-}
-
-func newFarConn(c stdnet.Conn, trip time.Duration) *farConn {
-	f := &farConn{
-		Conn: c, half: trip / 2, done: make(chan struct{}),
-		in: make(chan crossing, 1<<14), out: make(chan crossing, 1<<14),
+// cross moves the bytes of from to to, each after late, and closes both at the end.
+func cross(to, from stdnet.Conn, late time.Duration) {
+	type chunk struct {
+		data []byte
+		at   time.Time
 	}
+	line := make(chan chunk, 1<<14)
 	go func() {
+		defer close(line)
 		for {
 			b := make([]byte, 32<<10)
-			n, err := c.Read(b)
-			select {
-			case f.in <- crossing{data: b[:n], at: time.Now().Add(f.half), err: err}:
-			case <-f.done:
-				return
+			n, err := from.Read(b)
+			if n > 0 {
+				line <- chunk{data: b[:n], at: time.Now().Add(late)}
 			}
 			if err != nil {
 				return
 			}
 		}
 	}()
-	go func() {
-		for {
-			select {
-			case w := <-f.out:
-				time.Sleep(time.Until(w.at))
-				if _, err := c.Write(w.data); err != nil {
-					return
-				}
-			case <-f.done:
-				return
-			}
-		}
-	}()
-	return f
-}
-
-func (f *farConn) Read(b []byte) (int, error) {
-	for len(f.rest) == 0 {
-		if f.err != nil {
-			return 0, f.err
-		}
-		select {
-		case r := <-f.in:
-			time.Sleep(time.Until(r.at))
-			f.rest, f.err = r.data, r.err
-		case <-f.done:
-			return 0, io.ErrClosedPipe
+	for c := range line {
+		time.Sleep(time.Until(c.at))
+		if _, err := to.Write(c.data); err != nil {
+			from.Close()
 		}
 	}
-	n := copy(b, f.rest)
-	f.rest = f.rest[n:]
-	return n, nil
-}
-
-func (f *farConn) Write(b []byte) (int, error) {
-	data := append([]byte(nil), b...)
-	select {
-	case f.out <- crossing{data: data, at: time.Now().Add(f.half)}:
-		return len(b), nil
-	case <-f.done:
-		return 0, io.ErrClosedPipe
-	}
-}
-
-func (f *farConn) Close() error {
-	select {
-	case <-f.done:
-	default:
-		close(f.done)
-	}
-	return f.Conn.Close()
+	to.Close()
+	from.Close()
 }

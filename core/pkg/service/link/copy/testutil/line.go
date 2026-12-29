@@ -26,16 +26,12 @@ type line struct {
 	net.Listener
 	// rate is in bytes a second. Zero sets no limit.
 	rate atomic.Int64
-	trip time.Duration
 }
 
 func (l *line) Accept() (net.Conn, error) {
 	conn, err := l.Listener.Accept()
 	if err != nil {
 		return nil, err
-	}
-	if l.trip > 0 {
-		return newFarConn(conn, l.trip), nil
 	}
 	return &lineConn{Conn: conn, line: l}, nil
 }
