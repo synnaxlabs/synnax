@@ -10,7 +10,7 @@
 import { framer, retention } from "@synnaxlabs/client";
 import { Access } from "@synnaxlabs/pluto";
 
-import type { Target } from "@/platform/retention/useScope";
+import type { Target } from "@/platform/retention/tree";
 
 /** What the user may do with the rule of a target. */
 export interface Rights {

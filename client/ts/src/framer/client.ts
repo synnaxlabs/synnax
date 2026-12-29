@@ -445,7 +445,7 @@ export class Client {
    * Deletes every sample in the time range from the given channels. Deletion is
    * permanent. In a video channel, a delete keeps the frames that the first frame after
    * the time range needs, back to its keyframe.
-   * @param opts - see {@link channel.ProjectOptions}.
+   * @param opts - see {@link DeleteOptions}.
    */
   async delete(
     channels: channel.Params,
@@ -475,7 +475,7 @@ export class Client {
    * @returns the disk space that the samples of the given channels use, and their size
    * in each of the time ranges.
    * @param channels - The channels to measure. Defaults to every channel that the user
-   * can read.
+   * can read. An empty list asks the Core nothing, so the answer holds no disk.
    * @param timeRanges - The time ranges to measure. Defaults to all time.
    * @param opts - see {@link channel.ProjectOptions}.
    */

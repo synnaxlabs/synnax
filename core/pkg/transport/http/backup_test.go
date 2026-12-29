@@ -35,7 +35,7 @@ import (
 
 var _ = Describe("Core backup", func() {
 	const path = "/api/v1/core/backup"
-	creds := auth.Credentials{Username: "root", Password: "root"}
+	creds := auth.Credentials{Username: "root", Password: "synnax-password"}
 	var app *fhttp.Router
 	BeforeEach(func(ctx SpecContext) {
 		layer, _ := openLicensed(ctx, creds)

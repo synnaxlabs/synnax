@@ -110,6 +110,18 @@ describe("Scene.create", () => {
     });
   });
 
+  it("should tell which symbols a pipe runs on through", () => {
+    const check = valve({ spec: { type: "builtin", name: "check_valve" } });
+    const { bodies } = create({
+      configs: new Map([
+        ["a", valve()],
+        ["b", check],
+      ]),
+    });
+    expect(bodies.get("a")?.inline).toBe(false);
+    expect(bodies.get("b")?.inline).toBe(true);
+  });
+
   it("should join a line to the ports of its symbols", () => {
     const [pipe] = create().pipes;
     expect(pipe.source.handle).toEqual({

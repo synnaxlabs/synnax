@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strconv"
 	"sync"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -1019,6 +1021,63 @@ var _ = Describe("Writer stretches", func() {
 		Entry("at its close, though the session before that closed clean",
 			stampLists{seconds(8, 9, 10)}, seconds(50, 51, 52), false),
 		Entry("at a Sync before its close", nil, seconds(8, 9, 10), true),
+	)
+
+	DescribeTable(
+		"Should take no step from the only stamp of a session that stored none",
+		func(
+			ctx SpecContext,
+			end func(context.Context, *cesium.Writer, *atomic.Bool),
+		) {
+			failing := &atomic.Bool{}
+			fs = failWhile(fs, func(c *fstestutil.Call) bool {
+				return segmentSync(c) ||
+					(c.Op == fstestutil.OpWriteAt && path.Ext(c.Path) == ".seg")
+			}, failing, syscall.EIO)
+			reopen(ctx)
+			w := writer(ctx, cesium.WriterConfig{Start: second(10)})
+			MustSucceed2(w.Write(ctx, frame(second(10)), nil))
+			end(ctx, w, failing)
+			failing.Store(false)
+			session(ctx, second(20))
+			// Less than 1.5 steps after, if the lost stamp gave a step.
+			session(ctx, second(34))
+			expectStretches(ctx, seconds(20), seconds(34))
+		},
+		Entry("with no commit", func(
+			ctx context.Context, w *cesium.Writer, _ *atomic.Bool,
+		) {
+			GinkgoHelper()
+			Expect(w.Close(ctx)).To(Succeed())
+		}),
+		Entry("with a failed sync at its close", func(
+			ctx context.Context, w *cesium.Writer, failing *atomic.Bool,
+		) {
+			GinkgoHelper()
+			MustSucceed2(w.Commit(ctx, nil))
+			failing.Store(true)
+			Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
+		}),
+		Entry("with a failed Sync", func(
+			ctx context.Context, w *cesium.Writer, failing *atomic.Bool,
+		) {
+			GinkgoHelper()
+			MustSucceed2(w.Commit(ctx, nil))
+			failing.Store(true)
+			Expect(w.Sync(ctx)).To(MatchError(syscall.EIO))
+			failing.Store(false)
+			Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
+		}),
+		Entry("with a failed write after it", func(
+			ctx context.Context, w *cesium.Writer, failing *atomic.Bool,
+		) {
+			GinkgoHelper()
+			failing.Store(true)
+			Expect(w.Write(ctx, frame(second(11)), nil)).Error().
+				To(MatchError(syscall.EIO))
+			failing.Store(false)
+			Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
+		}),
 	)
 
 	It("Should take a stored number in the session after an unstored one", func(

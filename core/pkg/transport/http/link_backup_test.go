@@ -74,7 +74,11 @@ func openLinkedCore(ctx SpecContext, name string) linkedCore {
 	GinkgoHelper()
 	node := testutil.NewNode(ctx)
 	c := linkedCore{
-		creds: auth.Credentials{Username: "root", Password: "root"}, db: node.DB,
+		creds: auth.Credentials{
+			Username: "root",
+			Password: "synnax-password",
+		},
+		db: node.DB,
 	}
 	api, svc := openLicensedOn(ctx, node, c.creds)
 	c.Layer = svc

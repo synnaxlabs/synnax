@@ -18,10 +18,13 @@ repo=${GITHUB_REPOSITORY:?}
 
 if [[ $core =~ /actions/runs/([0-9]+) ]]; then
     run=${BASH_REMATCH[1]}
-    ids=$("$(dirname "$0")/gh_api.sh" --paginate \
+    cores=$("$(dirname "$0")/gh_api.sh" --paginate \
         "repos/$repo/actions/runs/$run/artifacts" --jq \
         '.artifacts[] | select(.expired | not)
-        | select(.name | test("^synnax-core-(v.+-)?windows$")) | .id')
+        | select(.name | test("^synnax-core-((tag-)?v.+-)?windows$")) | "\(.name) \(.id)"')
+    # A release run also has the Core of its tests, so the released one wins.
+    ids=$(awk '/^synnax-core-tag-/ { print $2 }' <<< "$cores")
+    ids=${ids:-$(awk '{ print $2 }' <<< "$cores")}
     count=$(wc -w <<< "$ids" | tr -d ' ')
     if [[ $count != 1 ]]; then
         echo "::error::Run $run has $count Windows Core artifacts, not 1." >&2

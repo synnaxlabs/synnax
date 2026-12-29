@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/observe"
@@ -34,6 +35,8 @@ type (
 	DiskUsage = cesium.DiskUsage
 	// Usage is the disk space of samples.
 	Usage = cesium.Usage
+	// DiskSpace is the space of the disk that holds the samples.
+	DiskSpace = storage.DiskSpace
 )
 
 // Service is the distribution layer interface for reading, writing, and streaming
@@ -68,6 +71,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to a disk that is never full.
 	DiskFull func() bool
+	// DiskSpace returns the space of the disk that holds the samples, or false when it
+	// is not known. It must not block.
+	//
+	// [OPTIONAL] - Defaults to a disk that is not known.
+	DiskSpace func() (DiskSpace, bool)
 	// Instrumentation is used for logging, tracing, etc.
 	//
 	// [OPTIONAL]
@@ -88,6 +96,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.TS = override.Nil(c.TS, other.TS)
 	c.DiskFull = override.Nil(c.DiskFull, other.DiskFull)
+	c.DiskSpace = override.Nil(c.DiskSpace, other.DiskSpace)
 	return c
 }
 
@@ -100,7 +109,9 @@ const writePipelineBuffer = 4000
 // Returns the Service and a nil error if opened successfully, and a nil Service and
 // non-nil error if the configuration is invalid or another error occurs.
 func OpenService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{}, cfgs...)
+	cfg, err := config.New(ServiceConfig{
+		DiskSpace: func() (DiskSpace, bool) { return DiskSpace{}, false },
+	}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -260,6 +271,10 @@ func (s *Service) DiskUsage(
 ) (DiskUsage, error) {
 	return s.cfg.TS.DiskUsage(ctx, keys.Uint32(), timeRanges...)
 }
+
+// DiskSpace returns the space of the disk that holds the samples, or false when it is
+// not known, as for samples in memory.
+func (s *Service) DiskSpace() (DiskSpace, bool) { return s.cfg.DiskSpace() }
 
 // StreamerBufferSize returns the most frames that the relay holds for each streamer
 // before it drops them.

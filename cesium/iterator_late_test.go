@@ -102,12 +102,7 @@ var _ = Describe("Late keys of a read", func() {
 	// valuesOf returns the samples of the int64 key in the frame of iter.
 	valuesOf := func(iter *cesium.Iterator, key cesium.ChannelKey) []int64 {
 		GinkgoHelper()
-		got := iter.Value().Get(key)
-		values := make([]int64, 0, got.Len())
-		for _, s := range got.Series {
-			values = append(values, s.Unmarshal[int64]()...)
-		}
-		return values
+		return int64s(iter.Value(), key)
 	}
 
 	// The writer commits between the reads of the two keys in one step, so a step that

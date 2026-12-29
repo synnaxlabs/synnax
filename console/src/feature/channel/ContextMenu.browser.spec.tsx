@@ -493,6 +493,24 @@ describe("Channel.ContextMenu", () => {
     });
   });
 
+  describe("Download data", () => {
+    it("should open the dialog on the channels that a file can hold", async () => {
+      const [a, b, video, live] = await Promise.all([
+        newStoredChannel(client),
+        newStoredChannel(client),
+        newStoredChannel(client, DataType.VIDEO),
+        createVirtualChannel(client),
+      ]);
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={[a.key, video.key, live.key, b.key]} />,
+        { client },
+      );
+      fireEvent.click(await screen.findByText("Download data"));
+      expect(await screen.findByText("Download data for 2 channels")).toBeTruthy();
+      expect(await screen.findByText("2 selected")).toBeTruthy();
+    });
+  });
+
   describe("Retention rule", () => {
     it("should open the rule of the channel", async () => {
       const ch = await newStoredChannel(client);

@@ -23,7 +23,10 @@ export interface SingleProps<
   E extends record.Keyed<K> | undefined,
 >
   extends
-    Omit<SingleFrameProps<K, E>, "multiple" | "children" | "selectedFirst">,
+    Omit<
+      SingleFrameProps<K, E>,
+      "multiple" | "children" | "selectedFirst" | "searchText"
+    >,
     Pick<
       BodyProps<K>,
       "emptyContent" | "status" | "onSearch" | "actions" | "footer" | "fixedItems"
@@ -80,6 +83,7 @@ export const Single = <K extends record.Key, E extends record.Keyed<K> | undefin
   onReselect,
   autoSelectOnNone,
   initialHover,
+  searchVariant,
   keysActive,
   cursor,
   moveX,
@@ -105,6 +109,7 @@ export const Single = <K extends record.Key, E extends record.Keyed<K> | undefin
         onReselect={onReselect}
         autoSelectOnNone={autoSelectOnNone}
         initialHover={initialHover}
+        searchVariant={searchVariant}
         keysActive={keysActive}
         cursor={cursor}
         moveX={moveX}

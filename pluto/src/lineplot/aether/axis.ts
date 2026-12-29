@@ -11,6 +11,7 @@ import { theme as baseTheme } from "@synnaxlabs/lyra/theme";
 import {
   bounds,
   type box,
+  deep,
   direction,
   type scale,
   text,
@@ -22,6 +23,7 @@ import * as z from "zod";
 import { aether } from "@/aether/aether";
 import { collapse } from "@/lineplot/aether/coordinates";
 import { type Axis, labelSize, type Tracks } from "@/lineplot/aether/frame";
+import type { View } from "@/lineplot/aether/view";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
 import { grid } from "@/vis/grid";
@@ -66,6 +68,8 @@ export interface AxisProps {
   tracks: Tracks;
   plot: box.Box;
   viewport: box.Box;
+  /** Counts the resets of the viewport to a box across the current home view. */
+  resets: number;
   container: box.Box;
   hold: boolean;
   /** Set when a time axis shows its gaps at their true width, with no breaks. */
@@ -136,6 +140,8 @@ interface InternalState {
   // A hold keeps the segments of the last frame, so the plot draws in the same place
   // while the data changes.
   segmentSnapshot?: SegmentSnapshot;
+  // The view of an x axis with live data in the last frame.
+  view?: View;
   // The size of the label across the axis, kept with the label, theme, font, and
   // direction that it was measured for. A font load sets a new theme with the same font
   // string, so the theme keys the size too.
@@ -160,7 +166,17 @@ export abstract class BaseAxis<
     const { location } = this.state;
     i.render = render.Context.use(ctx);
     // A held view in one tick type means nothing in another.
-    if (this.state.type !== this.prevState.type) i.segmentSnapshot = undefined;
+    if (this.state.type !== this.prevState.type) {
+      i.segmentSnapshot = undefined;
+      i.view = undefined;
+    } else if (
+      i.view != null &&
+      !(
+        deep.equal(this.state.bounds, this.prevState.bounds) &&
+        deep.equal(this.state.manualBounds, this.prevState.manualBounds)
+      )
+    )
+      i.view = { ...i.view, stale: true };
     const theme = theming.use(ctx);
     i.theme = theme;
     i.base = axis.newCanvas(location, i.render, {
@@ -329,7 +345,7 @@ export abstract class BaseAxis<
 // clip drops the segments wholly outside lower and upper, and moves the outer edges to
 // them. A bound in a gap moves to the nearest segment it keeps, as the gap collapses. A
 // window of two bounds that holds no segment stays as set. With one bound and no
-// segment inside, the nearest segment takes that bound.
+// segment inside, the axis runs from that bound for the span of the nearest segment.
 const clip = (
   segments: bounds.Bounds[],
   lower?: number,
@@ -344,7 +360,8 @@ const clip = (
   let s = segments;
   if (lower != null) {
     const inside = s.filter((b) => b.upper > lower);
-    if (inside.length === 0) s = [{ ...s[s.length - 1], lower }];
+    if (inside.length === 0)
+      s = [{ lower, upper: lower + bounds.span(s[s.length - 1]) }];
     else {
       const edge = inside.length < s.length ? Math.max(lower, inside[0].lower) : lower;
       s = [{ ...inside[0], lower: edge }, ...inside.slice(1)];
@@ -352,7 +369,7 @@ const clip = (
   }
   if (upper != null) {
     const inside = s.filter((b) => b.lower < upper);
-    if (inside.length === 0) s = [{ ...s[0], upper }];
+    if (inside.length === 0) s = [{ lower: upper - bounds.span(s[0]), upper }];
     else {
       const last = inside[inside.length - 1];
       const edge = inside.length < s.length ? Math.min(upper, last.upper) : upper;

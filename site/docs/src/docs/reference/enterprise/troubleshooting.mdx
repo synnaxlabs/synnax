@@ -88,8 +88,8 @@ Another program uses the port of the Core. The message names that program, or sa
 
 Stop that program, or give the Core another port:
 
-- **Service on Windows or macOS** -> click **Use another port** in Synnax Core Manager,
-  or run `synnax service set port 9091` as an administrator.
+- **Service on Windows or macOS** -> click **Change port** in Synnax Core Manager, or
+  run `synnax service set port 9091` as an administrator.
 - **Service on Linux** -> change `listen` in `/etc/synnax/config.yaml`, and restart the
   service.
 - **Core in a terminal** -> start it with another port in `--listen`.
@@ -220,13 +220,49 @@ space left on device".
 <Problem.Fix>
 
 1. Free space on the disk: [delete data](/reference/client/delete-data) in Synnax, or
-   remove other files.
+   remove other files. On Windows and macOS, you can also
+   [move the data to a larger disk](/reference/enterprise/service#move-the-data).
 2. If the Core stopped, start it.
 
 Saving starts again on its own. A status then gives the time that was not saved. A
 [Kafka read task](/reference/hardware/kafka/read-task) reads the records of that time
 again and saves them. To change the limit, set
 [`--disk-reserve`](/reference/enterprise/cli-reference#start).
+
+</Problem.Fix>
+</Problem.Body>
+
+### The data folder ... is not there
+
+<Problem.Body>
+<Problem.Cause>
+
+The disk that holds the data of the Core is not connected, or has another name or drive
+letter now. The Core of a service does not make a new folder then, because your data
+would seem to be gone.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Connect the disk. On Windows, give it its old drive letter in Disk Management. The Core
+then starts by itself, or run `synnax service start`.
+
+</Problem.Fix>
+</Problem.Body>
+
+### macOS does not let the program ... open ...
+
+<Problem.Body>
+<Problem.Cause>
+
+The privacy settings of macOS can keep a background program from an external disk,
+whatever rights it has.
+
+</Problem.Cause>
+<Problem.Fix>
+
+In **System Settings**, open **Privacy & Security** > **Full Disk Access**, and add the
+program that the message names. Then try again.
 
 </Problem.Fix>
 </Problem.Body>
@@ -301,7 +337,7 @@ restart of the Core. For a CA certificate that ended, see
 <Problem.Cause>
 
 On Windows, the Core cannot change its firewall rules while the Windows Firewall service
-is off, so **Let other computers connect** does not change.
+is off, so **Connections from** does not change.
 
 </Problem.Cause>
 <Problem.Fix>
