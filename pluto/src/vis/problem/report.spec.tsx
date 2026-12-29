@@ -13,9 +13,9 @@ import { act, cleanup, render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Indicator } from "@/schematic/node/common/indicator";
+import { Problem } from "@/vis/problem";
 
-describe("Indicator", () => {
+describe("reports of parts", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -25,22 +25,22 @@ describe("Indicator", () => {
   });
 
   describe("useMissing", () => {
-    interface SymbolProps {
+    interface PartProps {
       silent?: channel.Key[];
     }
 
-    const Symbol = ({ silent = [1] }: SymbolProps): string =>
-      Indicator.useMissing(silent).join() || "fine";
+    const Part = ({ silent = [1] }: PartProps): string =>
+      Problem.useMissing(silent).join() || "fine";
 
-    interface SheetProps extends SymbolProps {
+    interface ViewProps extends PartProps {
       visible?: boolean;
     }
 
-    // A hidden schematic draws no symbols.
-    const Sheet = ({ visible = true, ...rest }: SheetProps): ReactElement => (
-      <Indicator.Provider visible={visible}>
-        {visible && <Symbol {...rest} />}
-      </Indicator.Provider>
+    // A hidden view can draw no parts.
+    const View = ({ visible = true, ...rest }: ViewProps): ReactElement => (
+      <Problem.Provider visible={visible} editable={false}>
+        {visible && <Part {...rest} />}
+      </Problem.Provider>
     );
 
     const wait = (ms: number): void =>
@@ -49,20 +49,20 @@ describe("Indicator", () => {
       });
 
     it("should give the first sample a second to arrive", () => {
-      const { container } = render(<Sheet />);
+      const { container } = render(<View />);
       wait(900);
       expect(container.textContent).toBe("fine");
       wait(200);
       expect(container.textContent).toBe("1");
     });
 
-    it("should give it a second again when the schematic shows again", () => {
-      const { container, rerender } = render(<Sheet />);
+    it("should give it a second again when the view shows again", () => {
+      const { container, rerender } = render(<View />);
       wait(1100);
       expect(container.textContent).toBe("1");
-      rerender(<Sheet visible={false} />);
+      rerender(<View visible={false} />);
       wait(5000);
-      rerender(<Sheet />);
+      rerender(<View />);
       expect(container.textContent).toBe("fine");
       wait(900);
       expect(container.textContent).toBe("fine");
@@ -70,9 +70,11 @@ describe("Indicator", () => {
       expect(container.textContent).toBe("1");
     });
 
-    it("should give a symbol that comes later a second of its own", () => {
+    it("should give a part that comes later a second of its own", () => {
       const Late = ({ added }: { added: boolean }): ReactElement => (
-        <Indicator.Provider visible>{added && <Symbol />}</Indicator.Provider>
+        <Problem.Provider visible editable={false}>
+          {added && <Part />}
+        </Problem.Provider>
       );
       const { container, rerender } = render(<Late added={false} />);
       wait(5000);
@@ -84,60 +86,54 @@ describe("Indicator", () => {
       expect(container.textContent).toBe("1");
     });
 
-    it("should give a new channel of a symbol a second of its own", () => {
-      const { container, rerender } = render(<Sheet />);
+    it("should give a new channel of a part a second of its own", () => {
+      const { container, rerender } = render(<View />);
       wait(1100);
       expect(container.textContent).toBe("1");
-      rerender(<Sheet silent={[1, 2]} />);
+      rerender(<View silent={[1, 2]} />);
       expect(container.textContent).toBe("1");
       wait(900);
       expect(container.textContent).toBe("1");
       wait(200);
       expect(container.textContent).toBe("1,2");
       // One that sends leaves the other as it was.
-      rerender(<Sheet silent={[2]} />);
+      rerender(<View silent={[2]} />);
       expect(container.textContent).toBe("2");
     });
 
     it("should give a channel a second again after it sent", () => {
-      const { container, rerender } = render(<Sheet />);
+      const { container, rerender } = render(<View />);
       wait(1100);
       expect(container.textContent).toBe("1");
-      rerender(<Sheet silent={[]} />);
-      rerender(<Sheet />);
+      rerender(<View silent={[]} />);
+      rerender(<View />);
       expect(container.textContent).toBe("fine");
       wait(1100);
       expect(container.textContent).toBe("1");
     });
 
-    it("should miss nothing of a symbol whose channels all sent", () => {
-      const { container } = render(<Sheet silent={[]} />);
+    it("should miss nothing of a part whose channels all sent", () => {
+      const { container } = render(<View silent={[]} />);
       wait(1100);
       expect(container.textContent).toBe("fine");
     });
 
-    it("should leave out a symbol with no channel", () => {
-      const { container } = render(<Sheet silent={[0, 2]} />);
+    it("should leave out a part with no channel", () => {
+      const { container } = render(<View silent={[0, 2]} />);
       wait(1100);
       expect(container.textContent).toBe("2");
     });
   });
 
   describe("useReports", () => {
-    interface SheetProps {
+    interface ViewProps {
       visible: boolean;
       silent?: Record<string, channel.Key[]>;
     }
 
-    const Symbol = ({
-      name,
-      silent,
-    }: {
-      name: string;
-      silent: channel.Key[];
-    }): null => {
-      const missing = Indicator.useMissing(silent);
-      const report = useMemoDeepEqual<Indicator.Report>({
+    const Part = ({ name, silent }: { name: string; silent: channel.Key[] }): null => {
+      const missing = Problem.useMissing(silent);
+      const report = useMemoDeepEqual<Problem.Report>({
         name,
         stale: [],
         missing,
@@ -145,30 +141,30 @@ describe("Indicator", () => {
         unreadable: [],
         deleted: false,
       });
-      Indicator.useReport(name, Indicator.isShown(report) ? report : null);
+      Problem.useReport(name, Problem.isShown(report) ? report : null);
       return null;
     };
 
-    const renderReports = (initial: SheetProps) => {
+    const renderReports = (initial: ViewProps) => {
       const seen: string[] = [];
       const Reader = (): null => {
-        const names = [...Indicator.useReports().keys()].sort().join();
+        const names = [...Problem.useReports().keys()].sort().join();
         if (seen.at(-1) !== names) seen.push(names);
         return null;
       };
-      const Sheet = ({ visible, silent = {} }: SheetProps): ReactElement => (
-        <Indicator.Provider visible={visible}>
+      const View = ({ visible, silent = {} }: ViewProps): ReactElement => (
+        <Problem.Provider visible={visible} editable={false}>
           <Reader />
           {visible &&
             Object.entries(silent).map(([name, channels]) => (
-              <Symbol key={name} name={name} silent={channels} />
+              <Part key={name} name={name} silent={channels} />
             ))}
-        </Indicator.Provider>
+        </Problem.Provider>
       );
-      const { rerender } = render(<Sheet {...initial} />);
+      const { rerender } = render(<View {...initial} />);
       return {
         seen,
-        show: (props: SheetProps): void => rerender(<Sheet {...props} />),
+        show: (props: ViewProps): void => rerender(<View {...props} />),
       };
     };
 
@@ -180,7 +176,7 @@ describe("Indicator", () => {
         });
     };
 
-    it("should keep its answer while the schematic hides and shows again", async () => {
+    it("should keep its answer while the view hides and shows again", async () => {
       const silent = { a: [1], b: [2] };
       const { seen, show } = renderReports({ visible: true, silent });
       await wait(2000);
@@ -192,7 +188,7 @@ describe("Indicator", () => {
       expect(seen).toEqual(["", "a,b"]);
     });
 
-    it("should keep its answer when the symbols draw late", async () => {
+    it("should keep its answer when the parts draw late", async () => {
       const silent = { a: [1] };
       const { seen, show } = renderReports({ visible: true, silent });
       await wait(2000);
@@ -205,7 +201,7 @@ describe("Indicator", () => {
       expect(seen).toEqual(["", "a"]);
     });
 
-    it("should drop a symbol whose channel sent while the schematic was hidden", async () => {
+    it("should drop a part whose channel sent while the view was hidden", async () => {
       const { seen, show } = renderReports({
         visible: true,
         silent: { a: [1], b: [2] },

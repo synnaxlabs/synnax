@@ -7,20 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/feature/schematic/Problems.css";
+import "@/platform/vis/Problems.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Schematic } from "@synnaxlabs/pluto";
+import { Problem } from "@synnaxlabs/pluto";
 import { location, strings, unique } from "@synnaxlabs/x";
-import { type FocusEvent, type ReactElement, useState } from "react";
+import { type FocusEvent, type ReactElement, type Ref, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Panel } from "@/platform/panel";
-import { Vis } from "@/platform/vis";
+import { CONTROLS_PINNED_CLASS } from "@/platform/vis/Controls";
 
 const LIST_LOCATION = {
   targetCorner: location.BOTTOM_RIGHT,
@@ -29,14 +29,14 @@ const LIST_LOCATION = {
 
 const MAX_NAMES = 3;
 
-const namesOf = ({ symbols }: Schematic.Problem.Cause): string =>
+const namesOf = ({ parts }: Problem.Cause): string =>
   unique
-    .unique(symbols.flatMap(({ name }) => (name === "" ? [] : name)))
+    .unique(parts.flatMap(({ name }) => (name === "" ? [] : name)))
     .slice(0, MAX_NAMES)
     .join(", ");
 
 interface LineProps {
-  cause: Schematic.Problem.Cause;
+  cause: Problem.Cause;
   /** Called with whether the pointer or the keyboard is on the line. */
   onPoint: (pointed: boolean) => void;
   onOpen?: () => void;
@@ -44,7 +44,7 @@ interface LineProps {
 
 const Line = ({ cause, onPoint, onOpen }: LineProps): ReactElement => {
   const { kind, source, message } = cause;
-  const Glyph = Schematic.Problem.ICONS[kind];
+  const Glyph = Problem.ICONS[kind];
   // A click that opens the list moves the focus into it, which points at nothing.
   const handleFocus = ({ currentTarget }: FocusEvent): void => {
     if (currentTarget.matches(":focus-visible")) onPoint(true);
@@ -54,7 +54,7 @@ const Line = ({ cause, onPoint, onOpen }: LineProps): ReactElement => {
       variant="text"
       size="small"
       full="x"
-      className={CSS.BE("schematic-problems", "line")}
+      className={CSS.BE("problems", "line")}
       preventClick={onOpen == null}
       onClick={onOpen}
       onPointerEnter={() => onPoint(true)}
@@ -76,28 +76,28 @@ const Line = ({ cause, onPoint, onOpen }: LineProps): ReactElement => {
         level="small"
         variant="numeric"
         color={9}
-        className={CSS.BE("schematic-problems", "count")}
+        className={CSS.BE("problems", "count")}
       >
-        {Schematic.Problem.countSymbols(cause)}
+        {Problem.countParts(cause)}
       </Text.Text>
     </Button.Button>
   );
 };
 
 interface ListProps {
-  causes: Schematic.Problem.Cause[];
+  causes: Problem.Cause[];
   onOpen: () => void;
 }
 
-// Pointing at a line keeps only the symbols that its cause touches bright.
+// Pointing at a line keeps only the parts that its cause touches bright.
 const List = ({ causes, onOpen }: ListProps): ReactElement => {
   const [pointed, setPointed] = useState<string | null>(null);
-  const symbols = causes.find(({ key }) => key === pointed)?.symbols;
-  const parts = symbols == null ? null : new Set(symbols.map(({ key }) => key));
-  Schematic.Lens.useFocus(parts, { fadesLost: true });
+  const touched = causes.find(({ key }) => key === pointed)?.parts;
+  const focus = touched == null ? null : new Set(touched.map(({ key }) => key));
+  Problem.useFocus(focus);
   const open = Panel.useOpenResource();
   return (
-    <Flex.Box y empty className={CSS.BE("schematic-problems", "list")}>
+    <Flex.Box y empty className={CSS.BE("problems", "list")}>
       {causes.map((cause) => {
         const { key, opens } = cause;
         const handleOpen = (): void => {
@@ -126,14 +126,30 @@ const Count = (props: Button.ButtonProps): ReactElement => {
   return <Button.Button ref={triggerRef} size="small" status="warning" {...props} />;
 };
 
-interface CausesProps {
-  causes: Schematic.Problem.Cause[];
+export interface ProblemsProps {
+  /**
+   * Whether the count stays when the toolbar fades out. While its list is open, it
+   * always does.
+   */
+  pinned: boolean;
+  /** Receives the element of the count while it shows. */
+  ref?: Ref<HTMLDivElement>;
 }
 
-const Causes = ({ causes }: CausesProps): ReactElement => {
+interface CausesProps extends ProblemsProps {
+  causes: Problem.Cause[];
+}
+
+const Causes = ({ causes, pinned, ref }: CausesProps): ReactElement => {
   const { close, frame, trigger, dialog } = Dialog.useHoverOpen();
   return (
-    <div className={CSS.cls(CSS.B("schematic-problems"), Vis.CONTROLS_PINNED_CLASS)}>
+    <div
+      ref={ref}
+      className={CSS.cls(
+        CSS.B("problems"),
+        (pinned || frame.visible) && CONTROLS_PINNED_CLASS,
+      )}
+    >
       <Dialog.Frame {...frame} location={LIST_LOCATION}>
         <Count aria-label={strings.count(causes.length, "data problem")} {...trigger}>
           <Icon.Warning />
@@ -141,7 +157,7 @@ const Causes = ({ causes }: CausesProps): ReactElement => {
         </Count>
         <Dialog.Dialog
           rounded="medium"
-          className={CSS.BE("schematic-problems", "dialog")}
+          className={CSS.BE("problems", "dialog")}
           {...dialog}
         >
           <List causes={causes} onOpen={close} />
@@ -152,11 +168,11 @@ const Causes = ({ causes }: CausesProps): ReactElement => {
 };
 
 /**
- * How many causes keep symbols of the schematic from good data, under its toolbar. It
- * stays when the toolbar fades out. Its list names them, and opens what to fix.
+ * How many causes keep parts of the view from good data, under its toolbar. Its list
+ * names them, and opens what to fix. Render it in the {@link Controls} of the view.
  */
-export const Problems = (): ReactElement | null => {
-  const causes = Schematic.Problem.useCauses();
+export const Problems = (props: ProblemsProps): ReactElement | null => {
+  const causes = Problem.useCauses();
   // The open list leaves with the last cause, so it never opens by itself later.
-  return causes.length === 0 ? null : <Causes causes={causes} />;
+  return causes.length === 0 ? null : <Causes causes={causes} {...props} />;
 };
