@@ -730,6 +730,7 @@ describe("XAxis", () => {
       hold: false,
       breaksHidden: false,
       viewport: box.DECIMAL,
+      resets: 0,
       openBreaks,
     });
     const segmentBounds = (x: lineplot.XAxis) =>
@@ -923,6 +924,7 @@ describe("XAxis", () => {
       hold: false,
       breaksHidden: false,
       viewport: box.DECIMAL,
+      resets: 0,
       openBreaks,
     });
     const view = (lower: number, upper: number): box.Box =>
