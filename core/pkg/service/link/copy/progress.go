@@ -243,7 +243,7 @@ func (p *progress) claim(
 	}
 	start := p.status.Details.Start
 	p.status.Key, p.status.Variant = ProgressKey(p.there), status.VariantInfo
-	p.status.Name, p.status.Message = t.Name, "Copied to "+name
+	p.status.Name, p.status.Message = t.Name, progressMessage(name)
 	p.status.Details.Task, p.status.Details.Start = t.Key, cfg.From
 	p.keepsDeleted = cfg.KeepsDeleted
 	p.trackLocked()
@@ -444,6 +444,10 @@ func toPositions(positions map[channel.Key]telem.TimeStamp) []Position {
 	return joined
 }
 
+// progressMessage returns the message by which a person finds the status that holds the
+// progress of the copy to the Core with the given name.
+func progressMessage(there string) string { return "Copied to " + there }
+
 // count returns n with noun, such as "1 channel" or "2 channels".
 func count(n int, noun string) string {
 	if n == 1 {
@@ -472,7 +476,7 @@ func (p *progress) unsent(ctx context.Context, snap gorp.Snapshot) ([]Unsent, er
 	}
 	var cfg Config
 	if err := t.Config.Unmarshal(&cfg); err != nil {
-		return nil, errors.Wrapf(err, "failed to read the config of %s", t)
+		return nil, errors.Wrapf(err, "failed to read the config of %s", t.Name)
 	}
 	// A source that the start of the task refuses copies nothing.
 	here, _, err := resolve(ctx, snap, p.cfg.Channel, p.cfg.ClusterKey, cfg.Sources)

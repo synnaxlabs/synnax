@@ -424,7 +424,7 @@ var _ = Describe("Copy", func() {
 				HaveField("Variant", status.VariantWarning),
 				HaveField("Message", "1 channel was deleted on Core B"),
 				HaveField("Description", ContainSubstring(
-					copy.ProgressKey(other.ClusterKey),
+					`delete its status "Copied to Core B"`,
 				)),
 			))
 		})
@@ -663,8 +663,7 @@ var _ = Describe("Copy", func() {
 				DeferCleanup(here.start(ctx, t))
 				Eventually(here.statusOf).WithArguments(ctx, t).Should(SatisfyAll(
 					HaveField("Variant", status.VariantWarning),
-					HaveField("Message", "1 source was deleted on this Core"),
-					HaveField("Description", ContainSubstring(kind+" `")),
+					HaveField("Message", "1 "+kind+" deleted on this Core"),
 				))
 				here.arrive(ctx, other, keys[1:2], 1)
 				Expect(here.copyOf(ctx, other, keys[0])).Error().
@@ -729,7 +728,7 @@ var _ = Describe("Copy", func() {
 			},
 			Entry("with the whole Core twice", func(group.Key) []copy.Source {
 				return []copy.Source{{Every: 1}, {Every: 2}}
-			}, "sources.1.item: must not be in the sources twice"),
+			}, "sources.1.item: must not be in the list twice"),
 			Entry("with a folder of racks", func(folder group.Key) []copy.Source {
 				return []copy.Source{{
 					Item:  &copy.Item{Variant: copy.GroupItem{Group: folder}},
@@ -763,7 +762,7 @@ var _ = Describe("Copy", func() {
 			Entry(
 				"with no source",
 				func(context.Context) []copy.Source { return nil },
-				"must not be empty",
+				"names no channels",
 			),
 			Entry("with a virtual channel", func(ctx context.Context) []copy.Source {
 				ch := channel.Channel{
@@ -773,7 +772,7 @@ var _ = Describe("Copy", func() {
 					return here.Channel.NewWriter(tx).Create(ctx, &ch)
 				})).To(Succeed())
 				return []copy.Source{{Item: item(ch.Key()), Every: 1}}
-			}, "virtual"),
+			}, "virtual is virtual, so it has no stored samples. Take"),
 		)
 	})
 

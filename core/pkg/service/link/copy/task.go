@@ -11,8 +11,6 @@ package copy
 
 import (
 	"context"
-	"fmt"
-	"strings"
 	"time"
 	"uuid"
 
@@ -43,22 +41,23 @@ const (
 var (
 	// errMoved ends the copy when the link leads to another Core than before.
 	errMoved = errors.New("the link leads to another Core now")
-	errSelf  = errors.Wrap(
-		validate.ErrValidation,
-		"the link leads back to this Core, so nothing is copied",
-	)
+	errSelf  = refuse("The link leads back to this Core, so the task copies nothing. " +
+		"Choose a link to another Core.")
 )
+
+// refuse returns the validation error of a task that cannot copy as it is set up. The
+// status of the task shows only description, so that one says all.
+func refuse(description string) error {
+	return errors.Mark(
+		driver.Failure{Message: "Cannot copy", Description: description},
+		validate.ErrValidation,
+	)
+}
 
 // takenError refuses a second task that copies to the Core with the name there.
 func takenError(there, first string) error {
-	return errors.Mark(driver.Failure{
-		Message: "Another task copies to " + there,
-		Description: fmt.Sprintf(
-			"%s already copies to that Core. Add the channels to its sources, or "+
-				"delete it.",
-			first,
-		),
-	}, validate.ErrValidation)
+	return refuse(first + " already copies to " + there + ". Add the channels to " +
+		"that task, or delete it.")
 }
 
 // copyTask copies the stored samples of its sources to the Core of its link.
@@ -95,9 +94,8 @@ func newCopyTask(
 // that of the Core, so the run reaches the other Core.
 func (t *copyTask) open(ctx context.Context) (func(context.Context) error, error) {
 	if len(t.cfg.Sources) == 0 {
-		return nil, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "must not be empty"), "sources",
-		)
+		return nil, refuse("The task names no channels. Add the channels to copy, " +
+			"and start it again.")
 	}
 	if _, _, err := t.resolve(ctx); err != nil {
 		return nil, err
@@ -130,7 +128,7 @@ type target struct {
 	cluster  uuid.UUID
 	progress *progress
 	copied   []copied
-	// gone names each item of the sources that this Core no longer has.
+	// gone holds the kind of each item of the sources that this Core no longer has.
 	gone []string
 }
 
@@ -182,10 +180,11 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	}
 	if errors.Is(err, engine.ErrRefused) {
 		return driver.Failure{
-			Message: to.name + " refused samples",
-			Description: "It holds no other samples at their time, so this is a fault " +
-				"in Synnax. The samples stay on this Core. Start the task again to " +
-				"send them, and report the fault if it comes back.",
+			Message: "Cannot copy",
+			Description: to.name + " refused samples, but it holds no others at " +
+				"their time. This is a fault in Synnax. The samples stay on this " +
+				"Core. Start the task again to send them, and report the fault if " +
+				"it comes back.",
 		}
 	}
 	return err
@@ -209,7 +208,7 @@ func (t *copyTask) reach(
 		if err == nil || ctx.Err() != nil {
 			return to, nil
 		}
-		if errors.Is(err, errSelf) || errors.As(err, new(driver.Failure)) {
+		if errors.As(err, new(driver.Failure)) {
 			return target{}, err
 		}
 		t.Report(ctx, "Cannot copy to "+name, err)
@@ -379,7 +378,8 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 	case recent(s.Unsaved):
 		warn("The disk of "+to.name+" is full",
 			"It stores no more samples. Free space there. The samples wait on this "+
-				"Core until then, and are lost there when this Core deletes them first.")
+				"Core until then, and are lost there when this Core deletes them "+
+				"first.")
 	case recent(s.Refused):
 		warn("Another writer controls copies on "+to.name,
 			"That Core keeps the samples of this one out. They wait here until the "+
@@ -387,19 +387,18 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 	case recent(s.Dropped):
 		warn("The connection to "+to.name+" is too slow",
 			"Live samples are more than 2 s late, so some of them wait and go later. "+
-				"Copy fewer channels, or raise `every` in the sources.")
+				"Copy fewer channels, or fewer samples of some of them.")
 	case len(to.gone) > 0:
-		warn(countWere(len(to.gone), "source")+" deleted on this Core",
-			"The task copies nothing for "+strings.Join(to.gone, ", ")+
-				". Take it out of the sources.")
+		warn(countGone(to.gone)+" deleted on this Core",
+			"The task copies nothing for what is gone. Take it out of the task.")
 	case len(to.copied) == 0:
 		warn("No channels to copy yet",
-			"The sources hold no channel with stored samples. Start the task again "+
+			"The task names no channel with stored samples. Start the task again "+
 				"after you make one.")
 	case deleted > 0:
 		warn(countWere(deleted, "channel")+" deleted on "+to.name,
 			"The task does not copy them. To copy them again, stop the task, delete "+
-				"the status `"+ProgressKey(to.cluster)+"`, and start the task.")
+				"its status \""+progressMessage(to.name)+"\", and start the task.")
 	default:
 		t.Report(ctx, "", nil)
 	}

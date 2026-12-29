@@ -240,7 +240,7 @@ func (w *Writer) pieces(fr framer.Frame) ([]*piece, error) {
 		if !ok {
 			stamps, held := stampsOf(fr, s)
 			if !held {
-				return nil, errors.Newf("a frame has no time for channel %s", key)
+				return nil, errors.New("some samples came without their times")
 			}
 			p = &piece{
 				clock:  s.Clock,
