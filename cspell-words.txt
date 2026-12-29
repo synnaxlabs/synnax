@@ -50,6 +50,7 @@ apilabel
 apilicense
 apilineplot
 apilog
+apimetadata
 apioidc
 apipanel
 apipassword
@@ -386,6 +387,7 @@ ginkgosuite
 gitdir
 githttp
 githubcli
+gitlinks
 gitremote
 gitremoteversions
 gleak
@@ -598,6 +600,7 @@ megaseconds
 memkv
 memprofilerate
 memtable
+metadataversions
 microfortnight
 microfortnights
 milliday
@@ -707,6 +710,7 @@ operationlimits
 opfs
 oracleparser
 orientable
+ossl
 overlayable
 overrange
 owrite
@@ -867,6 +871,8 @@ schematicversions
 scpi
 scrollport
 sddl
+sdset
+sdshow
 secrettestutil
 secretversions
 sectestutil
@@ -915,6 +921,8 @@ spsc
 srcs
 stageless
 starassign
+startf
+startupinfoexw
 statedeclare
 statefuls
 statused
@@ -1130,6 +1138,7 @@ uuidt
 valtype
 valuerank
 vcan
+vcruntime
 vdisk
 versionless
 versiontest
@@ -1145,6 +1154,7 @@ vxcan
 wago
 warningf
 wazero
+wcsnicmp
 wdac
 webglcontextlost
 webglcontextrestored

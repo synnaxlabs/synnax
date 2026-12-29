@@ -3,8 +3,8 @@ section: breaking
 topic: TypeScript client
 ---
 
-- A field that ends in an ID is now spelled `ID`, not `Id`. The `nodeId` of an OPC UA
-  channel is now `nodeID`. The client converts JSON keys the same way, so a `sensor_id`
-  key in a status's details or a task's config now reads as `sensorID`. Rename these
-  fields in your scripts. The Core still stores `node_id`, so stored data and Python
-  scripts do not change.
+- Range metadata is named `metadata` in every place. `Range.kv` is now `Range.metadata`,
+  `client.ranges.getKV(key)` is now `client.ranges.getMetadata(key)`, the cached query
+  `client.ranges.kv` is now `client.ranges.metadata`, and the `ranger.kv` namespace is
+  now `ranger.metadata`. The client uses the new `/range/metadata/*` routes, so it needs
+  a Core of the same release.
