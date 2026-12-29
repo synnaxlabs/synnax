@@ -484,7 +484,7 @@ var _ = Describe("NewMigration", func() {
 				ctx,
 				config.ServiceConfig[modbus.ReadConfig, *modbus.ReadConfig]{
 					DB:           db,
-					Type:         modbus.ReadTaskType,
+					Type:         "modbus_read",
 					Ladder:       modbusversions.ReadConfigLadder,
 					SetEntryKey:  (*modbus.ReadConfig).SetKey,
 					PatchEntry:   (*modbus.ReadConfig).Patch,
@@ -496,7 +496,7 @@ var _ = Describe("NewMigration", func() {
 			seed(ctx, v2.Task{
 				Key:    key,
 				Name:   "Fast Stream",
-				Type:   modbus.ReadTaskType,
+				Type:   "modbus_read",
 				Config: msgpack.EncodedJSON{"sampleRate": 2, "streamRate": 25},
 			})
 			run(ctx, store)

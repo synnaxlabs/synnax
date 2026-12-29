@@ -300,8 +300,8 @@ export const readConfigZ: ReadConfigZ = readConfigZSchema;
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
 
 /**
- * Adds an issue when streamRate is above sampleRate. The schema does not, since a stored value
- * can break the rule.
+ * Adds an issue when streamRate is above sampleRate.
+ * The schema does not, since a stored value can break the rule.
  */
 export const validateReadConfigStreamRate = zod.atMost(
   "streamRate",
