@@ -37,6 +37,7 @@ import (
 var _ = Describe(
 	"The deploy of a config that does not fit its records",
 	Ordered,
+	ContinueOnFailure,
 	func() {
 		var (
 			layer *service.Layer
@@ -232,6 +233,7 @@ var _ = Describe(
 			It("Should deploy a LabJack task", func(ctx SpecContext) {
 				dev := device.Device{
 					Name:       "T7",
+					Identifier: "stand1",
 					Rack:       stand.Key,
 					Serial:     rand.Uint32(),
 					Connection: device.ConnectionUSB,
