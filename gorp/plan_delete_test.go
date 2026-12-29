@@ -323,6 +323,27 @@ var _ = Describe("PlanDelete", func() {
 		first.Tag, second.Tag = pdTaskTag, pdTaskTag
 		Expect(MustSucceed(channels.PlanDelete(ctx, db, []uint32{2, 1})).Restricts).
 			To(Equal([]gorp.DeleteEffect{first, second}))
+		Expect(channels.NewDelete().
+			Where(gorp.MatchKeys[uint32, *pdChannel](1, 2)).
+			Exec(ctx, db)).To(MatchError(gorp.RestrictError{
+			Target:    channel(1),
+			Holder:    gorp.Target{Table: "holder", Key: "h"},
+			Reference: "tasks",
+		}))
+	})
+
+	It("Should count a holder of several targets once toward the limit", func(
+		ctx SpecContext,
+	) {
+		open(ctx, gorp.WithMaxDeleteSize(2))
+		create(
+			ctx,
+			db,
+			&pdHolder{Key: "a", Tasks: []uint32{1, 2}},
+			&pdHolder{Key: "b", Tasks: []uint32{1, 2}},
+		)
+		Expect(MustSucceed(channels.PlanDelete(ctx, db, []uint32{1, 2})).Restricts).
+			To(HaveLen(4))
 	})
 
 	It("Should see the changes staged in a transaction", func(ctx SpecContext) {

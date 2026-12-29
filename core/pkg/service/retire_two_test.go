@@ -68,35 +68,40 @@ var _ = Describe("One task of v0.62 that uses two index channels", func() {
 		clocks = channel.Keys{stored[0].Key(), stored[2].Key()}
 		data = channel.Keys{stored[1].Key(), stored[3].Key()}
 	})
-	// upgrade stores the task of store, and samples of each channel at 1 and 2 s when
-	// samples is true, then starts a Core of this version.
+	// stampsOf returns the times of the samples of clocks[i] and data[i].
+	stampsOf := func(i int) []telem.TimeStamp {
+		first := telem.TimeStamp(2*i+1) * telem.SecondTS
+		return []telem.TimeStamp{first, first + telem.SecondTS}
+	}
+	// upgrade stores the task of store, and the samples of each channel when samples is
+	// true, then starts a Core of this version.
 	upgrade := func(
 		ctx SpecContext,
 		samples bool,
 		store func(context.Context) string,
 	) *service.Layer {
 		GinkgoHelper()
-		for i := range clocks {
-			if !samples {
-				break
+		if samples {
+			for i := range clocks {
+				clock, value := uint32(clocks[i]), uint32(data[i])
+				keys := []cesium.ChannelKey{clock, value}
+				stamps := stampsOf(i)
+				w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Types: map[cesium.ChannelKey]telem.DataType{
+						clock: telem.TimestampT,
+						value: telem.Float32T,
+					},
+					Clock: clock,
+					Start: stamps[0],
+				}))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesV(stamps...),
+					telem.NewSeriesV[float32](1, 2),
+				}), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
 			}
-			clock, value := uint32(clocks[i]), uint32(data[i])
-			keys := []cesium.ChannelKey{clock, value}
-			w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Types: map[cesium.ChannelKey]telem.DataType{
-					clock: telem.TimestampT,
-					value: telem.Float32T,
-				},
-				Clock: clock,
-				Start: telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(1, 2),
-				telem.NewSeriesV[float32](1, 2),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
 		}
 		markTaskChain(ctx, n.DB, "v62_task_drop_snapshot")
 		Expect(gorp.WrapWriter[taskv4.Key, *taskv4.Task](n.DB).Set(ctx, &taskv4.Task{
@@ -173,10 +178,8 @@ var _ = Describe("One task of v0.62 that uses two index channels", func() {
 		Expect(at(ctx, l, "a_time", "b_time")).To(ConsistOf(clocks))
 		expectUses(ctx, l, clocks, channel.DirectionWrite)
 		if samples {
-			for _, key := range clocks {
-				Expect(readTimes(ctx, l, key)).To(Equal([]telem.TimeStamp{
-					telem.SecondTS, 2 * telem.SecondTS,
-				}))
+			for i, key := range clocks {
+				Expect(readTimes(ctx, l, key)).To(Equal(stampsOf(i)))
 			}
 		}
 	},
@@ -222,6 +225,11 @@ var _ = Describe("One task of v0.62 that uses two index channels", func() {
 			})
 			Expect(at(ctx, l, "a_time", "b_time")).To(BeEmpty())
 			expectUses(ctx, l, data, channel.DirectionWrite)
+			if samples {
+				for i, key := range data {
+					Expect(timesOf(ctx, l, key)).To(Equal(stampsOf(i)))
+				}
+			}
 		},
 		Entry("with samples", sampled),
 		Entry("with no samples", empty),
@@ -252,10 +260,8 @@ var _ = Describe("One task of v0.62 that uses two index channels", func() {
 		Expect(moved).To(HaveLen(2))
 		Expect(moved).ToNot(ContainElement(BeElementOf(clocks)))
 		expectUses(ctx, l, moved, channel.DirectionRead)
-		for _, name := range []string{"a_time", "b_time"} {
-			Expect(stampsAt(ctx, n, l, name)).To(Equal([]telem.TimeStamp{
-				telem.SecondTS, 2 * telem.SecondTS,
-			}))
+		for i, name := range []string{"a_time", "b_time"} {
+			Expect(stampsAt(ctx, n, l, name)).To(Equal(stampsOf(i)))
 		}
 	})
 
