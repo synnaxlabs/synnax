@@ -293,8 +293,17 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 		}
 		hold(served, func() error { return s.listener.Serve(served) })
 	}
-	hold(calls, func() error { return p.caller.Use(calls, up) })
-	return g.Wait()
+	var called error
+	hold(calls, func() error {
+		called = p.caller.Use(calls, up)
+		return called
+	})
+	err = g.Wait()
+	// A goodbye comes over calls, but the other connection can end first.
+	if errors.Is(called, conn.ErrShutDown) {
+		return called
+	}
+	return err
 }
 
 // introduce checks the release of the Core at url, and logs in to it when p has no

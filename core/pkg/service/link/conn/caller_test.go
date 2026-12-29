@@ -11,6 +11,7 @@ package conn_test
 
 import (
 	"context"
+	"encoding/binary"
 	"io"
 	"net"
 	"net/http"
@@ -223,6 +224,27 @@ func hold(acted chan<- struct{}) http.HandlerFunc {
 	}
 }
 
+// returnBeats returns each beat that comes over c, and does nothing with other frames.
+func returnBeats(c net.Conn) {
+	head := make([]byte, 5)
+	for {
+		if _, err := io.ReadFull(c, head); err != nil {
+			return
+		}
+		content := make([]byte, binary.BigEndian.Uint32(head[1:]))
+		if _, err := io.ReadFull(c, content); err != nil {
+			return
+		}
+		if head[0] != 1 {
+			continue
+		}
+		head[0] = 2
+		if _, err := c.Write(append(head, content...)); err != nil {
+			return
+		}
+	}
+}
+
 var _ = Describe("Caller and Listener", func() {
 	DescribeTable("Should carry requests, whoever dialed",
 		func(ctx SpecContext, isDialerCalling bool) {
@@ -317,6 +339,19 @@ var _ = Describe("Caller and Listener", func() {
 		Eventually(left).WithTimeout(5 * maxAge).Should(BeClosed())
 		Eventually(c.served).Should(Receive())
 		Eventually(c.used).Should(Receive(Not(MatchError(conn.ErrShutDown))))
+	})
+
+	It("Should not wait long to shut down when the other Core does not close", func(
+		ctx SpecContext,
+	) {
+		c := startCore(http.HandlerFunc(echo))
+		serving := DeferClose(MustSucceed(
+			conn.Dial(ctx, dialConfig(serveUpgrade(returnBeats))),
+		))
+		go func() { c.served <- c.lis.Serve(serving) }()
+		go c.lis.Leave()
+		Eventually(c.served).WithTimeout(5 * maxAge).
+			Should(Receive(MatchError(net.ErrClosed)))
 	})
 
 	It("Should shut down at once when no Core is connected", func(ctx SpecContext) {

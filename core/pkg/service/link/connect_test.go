@@ -1028,25 +1028,65 @@ var _ = Describe("Connections", func() {
 			Expect(b.statusOf(ctx, key)).To(Equal(first))
 		})
 
-		It("Should keep the status over a restart of this Core", func(
-			ctx SpecContext,
-		) {
-			a.server.Close()
-			key := b.dial(ctx, a, "Core A", false)
-			before := link.Status{
+		It("Should show the goodbye when both Cores call and all connections end",
+			func(ctx SpecContext) {
+				a.keepAnswering(ctx)
+				key := b.dial(ctx, a, "Core A", true)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+				// A Core that has not begun to serve the link cannot say goodbye.
+				Expect(b.get(ctx, key, "/name")).To(Equal("Core A"))
+				a.link.Leave()
+				a.line.cut()
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(beShutDown("Core A"))
+			})
+
+		// storeShutDown stores the status that c kept from before a restart, of a link
+		// to the Core with the given name.
+		storeShutDown := func(
+			ctx context.Context,
+			c *runningCore,
+			key link.Key,
+			name string,
+		) link.Status {
+			GinkgoHelper()
+			st := link.Status{
 				Owner:       new(link.ResourceID(key)),
-				Name:        "Core A",
+				Name:        name,
 				Time:        telem.Now(),
 				Variant:     status.VariantDisabled,
 				Message:     "Shut down",
-				Description: "Core A said that it shut down.",
+				Description: name + " said that it shut down.",
 				Details: link.StatusDetails{
 					Link: key, State: link.StateShutDown, Version: new("0.63.0"),
 				},
 			}
-			Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
-				return b.status.NewWriter(tx).Set(ctx, &before)
+			Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
+				return c.status.NewWriter(tx).Set(ctx, &st)
 			})).To(Succeed())
+			return st
+		}
+
+		It("Should keep the status over a restart of a Core that answers", func(
+			ctx SpecContext,
+		) {
+			key := a.answer(ctx)
+			before := storeShutDown(ctx, a, key, "Core B")
+			a.keep()
+			Eventually(func() error {
+				_, err := a.get(ctx, key, "/name")
+				return err
+			}).Should(MatchError(ContainSubstring("Core B: the link is down")))
+			Expect(a.statusOf(ctx, key)).To(Equal(before))
+		})
+
+		It("Should keep the status over a restart of a Core that dials", func(
+			ctx SpecContext,
+		) {
+			a.server.Close()
+			key := b.dial(ctx, a, "Core A", false)
+			before := storeShutDown(ctx, b, key, "Core A")
 			b.keep()
 			for range 3 {
 				b.clock.Advance(waitOf())

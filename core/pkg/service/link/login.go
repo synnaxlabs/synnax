@@ -46,8 +46,7 @@ type checkResponse struct {
 }
 
 // checkRelease returns the version of the Core that client calls, which people here
-// call
-// name. It returns ErrRelease too when that is another minor release than ours.
+// call name. It returns ErrRelease too when that is another minor release than ours.
 func checkRelease(
 	ctx context.Context,
 	client *http.Client,

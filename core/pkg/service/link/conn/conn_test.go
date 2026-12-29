@@ -374,6 +374,7 @@ var _ = Describe("Conn", func() {
 		Entry("of an unknown kind", []byte{9, 0, 0, 0, 0}),
 		Entry("with too much data", []byte{0, 0xff, 0, 0, 0}),
 		Entry("with a beat that is too short", []byte{1, 0, 0, 0, 1, 0}),
+		Entry("with a goodbye that holds data", []byte{3, 0, 0, 0, 1, 0}),
 	)
 
 	It("Should refuse deadlines", func(ctx SpecContext) {
