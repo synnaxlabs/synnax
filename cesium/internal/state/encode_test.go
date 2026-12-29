@@ -65,6 +65,20 @@ func createV2(id uint64, key uint32, dataType uint8) *log.Create {
 	}
 }
 
+// waiting returns the candidates of encoding of s, the next one to try first.
+func waiting(s *state.State) []state.Candidate {
+	GinkgoHelper()
+	var found []state.Candidate
+	for range MustSucceed(s.Waiting()).Segments {
+		cand, ok := MustSucceed2(s.NextEncodable())
+		if !ok {
+			break
+		}
+		found = append(found, cand)
+	}
+	return found
+}
+
 func noDraft(*draft) {}
 
 func noConfig(*state.Config) {}
@@ -84,7 +98,7 @@ var _ = Describe("Candidates of encoding", func() {
 		s := MustSucceed(state.Open(encoding(&appended{}, 8), sample()))
 		run(s)
 		Expect(candidates(s)).To(Equal([]uint64{2}))
-		Expect(s.Candidates()).To(ConsistOf(SatisfyAll(
+		Expect(waiting(s)).To(HaveExactElements(SatisfyAll(
 			HaveField("Key", uint32(5)),
 			HaveField("Segment.ID", uint64(2)),
 			HaveField("Encodable", true),
@@ -96,17 +110,20 @@ var _ = Describe("Candidates of encoding", func() {
 		s := MustSucceed(state.Open(encoding(&appended{}, 8), sample()))
 		run(s)
 		does := func(encodable, reclaimable bool) OmegaMatcher {
-			return ContainElement(SatisfyAll(
+			return HaveExactElements(SatisfyAll(
 				HaveField("Segment.ID", uint64(2)),
 				HaveField("Encodable", encodable),
 				HaveField("Reclaimable", reclaimable),
 			))
 		}
-		Expect(s.Candidates()).To(does(true, false))
+		Expect(waiting(s)).To(does(true, false))
+		Expect(s.Reclaimable()).To(BeEmpty())
 		Expect(s.Durable(10, []log.Record{cutThree, cutTwo})).To(Succeed())
-		Expect(s.Candidates()).To(does(true, true))
+		Expect(waiting(s)).To(does(true, true))
+		Expect(s.Reclaimable()).To(does(true, true))
 		Expect(s.Durable(11, []log.Record{&log.Kept{Segment: 2}})).To(Succeed())
-		Expect(s.Candidates()).To(does(false, true))
+		Expect(waiting(s)).To(BeEmpty())
+		Expect(s.Reclaimable()).To(does(false, true))
 	})
 
 	DescribeTable("Should not name a segment",
@@ -162,7 +179,7 @@ var _ = Describe("RewrittenLength", func() {
 			run(s)
 			seg := segments(s.Channel(5))[0]
 			Expect(seg.ID).To(Equal(uint64(2)))
-			Expect(s.RewrittenLength(&seg, int64(live))).To(Equal(int64(want)))
+			Expect(s.RewrittenLength(&seg, int64(live), 24)).To(Equal(int64(want)))
 		},
 		Entry("of a copy with whole blocks", 16, 16, noDraft, noConfig),
 		Entry("of a copy that pads its last block", 3, 8, noDraft, noConfig),
@@ -533,12 +550,12 @@ var _ = Describe("Encode and Keep", func() {
 	// tried returns the durable record of segment 2, which a try reads.
 	tried := func() state.Segment {
 		GinkgoHelper()
-		cands := MustSucceed(s.Candidates())
-		i := slices.IndexFunc(cands, func(cand state.Candidate) bool {
+		found := waiting(s)
+		i := slices.IndexFunc(found, func(cand state.Candidate) bool {
 			return cand.Segment.ID == 2
 		})
 		Expect(i).To(BeNumerically(">=", 0))
-		return cands[i].Segment
+		return found[i].Segment
 	}
 	isKept := func(r log.Record) bool {
 		_, ok := r.(*log.Kept)
@@ -551,12 +568,12 @@ var _ = Describe("Encode and Keep", func() {
 		)
 	}
 
-	Describe("Encode", func() {
+	Describe("Replace at an encoded version", func() {
 		It("Should log the Create of a segment of version 2 and the Replace in one "+
 			"entry", func() {
 			id := MustSucceed(s.NewID())
 			done := make(chan error, 1)
-			go func() { done <- s.Encode(5, encodeTwo(id)) }()
+			go func() { done <- s.Replace(5, 2, encodeTwo(id)) }()
 			Eventually(a.replaceEntries).Should(HaveLen(1))
 			records := a.replaceEntries()[0]
 			Expect(records).To(Equal([]log.Record{createV2(id, 5, 7), encodeTwo(id)}))
@@ -568,7 +585,7 @@ var _ = Describe("Encode and Keep", func() {
 				HaveField("Version", uint16(2)),
 				HaveField("Length", uint32(10)),
 			)))
-			Expect(s.Candidates()).To(BeEmpty())
+			Expect(candidates(s)).To(BeEmpty())
 		})
 
 		It("Should refuse a candidate of a rewrite that is no candidate of encoding",
@@ -576,11 +593,13 @@ var _ = Describe("Encode and Keep", func() {
 				Expect(a.durable([]log.Record{sealThree, cutThree})).To(Succeed())
 				Expect(candidates(s)).To(Equal([]uint64{2, 3}))
 				id := MustSucceed(s.NewID())
-				Expect(s.Encode(6, replaceThree(func(r *log.Replace) { r.New = id }))).
+				Expect(
+					s.Replace(6, 2, replaceThree(func(r *log.Replace) { r.New = id })),
+				).
 					To(SatisfyAll(
 						Not(MatchError(state.ErrStale)),
-						MatchError(ContainSubstring("replace of segment 3 by "+
-							"progressions, which is no candidate of encoding")),
+						MatchError(ContainSubstring("replace of segment 3 by one of "+
+							"version 2, which is no candidate of encoding")),
 					))
 				Expect(a.replaceEntries()).To(BeEmpty())
 			})
@@ -596,7 +615,7 @@ var _ = Describe("Encode and Keep", func() {
 			Expect(a.durable(records)).To(Succeed())
 			Eventually(done).Should(Receive(Succeed()))
 			Expect(kept(s, 2)).To(BeTrue())
-			Expect(s.Candidates()).To(BeEmpty())
+			Expect(candidates(s)).To(BeEmpty())
 		})
 
 		It("Should return the error of the log that refused its entry", func() {
@@ -637,10 +656,10 @@ var _ = Describe("Encode and Keep", func() {
 			Expect(s.Keep(seg)).To(stale("key 5 of segment 2 has a delete intent"))
 		})
 
-		It("Should refuse a Keep while an Encode is in flight", func() {
+		It("Should refuse a Keep while a Replace is in flight", func() {
 			seg, id := tried(), MustSucceed(s.NewID())
 			done := make(chan error, 1)
-			go func() { done <- s.Encode(5, encodeTwo(id)) }()
+			go func() { done <- s.Replace(5, 2, encodeTwo(id)) }()
 			Eventually(a.replaceEntries).Should(HaveLen(1))
 			Expect(s.Keep(seg)).To(SatisfyAll(
 				Not(MatchError(state.ErrStale)),

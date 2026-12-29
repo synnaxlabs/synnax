@@ -261,7 +261,7 @@ describe("Disk.Settings", () => {
       "640 B",
       "Never",
     ]);
-    expect(screen.getByText("640 B of saved data")).toBeTruthy();
+    expect(screen.getByText("Synnax uses 640 B")).toBeTruthy();
     expect(namesOf()).toEqual([`${large.name}3 channels`, `${small.name}1 channel`]);
     await press(large.name);
     // The time of each channel is not in the channel.
@@ -412,24 +412,50 @@ describe("Disk.Settings", () => {
     expect(await screen.findByText(quiet)).toBeTruthy();
   });
 
-  it("should show how full the disk is, and what else is on it", async () => {
+  it("should separate what Synnax uses from what other files use", async () => {
     const folder = await createFolder();
     const user = await createReader(await createChannels(1, { group: folder.key }));
     addDisk(user, {
       size: Size.kilobytes(10),
-      free: Size.kilobytes(6),
-      reserve: Size.kilobytes(1),
+      free: Size.bytes(480),
+      reserve: Size.bytes(80),
     });
     await renderDisk(user);
-    expect(await screen.findByText("4 KB of 10 KB used")).toBeTruthy();
-    expect(screen.getByText("6 KB free")).toBeTruthy();
+    expect(await screen.findByText("Synnax uses 160 B")).toBeTruthy();
+    expect(screen.getByText("480 B free")).toBeTruthy();
+    const others = "Other files use 9.4 KB of this 10 KB disk.";
+    expect(screen.getByText(others)).toBeTruthy();
     expect(await screen.findByText("Not filling up")).toBeTruthy();
-    expect(screen.getByTitle(`${folder.name}: 160 B`)).toBeTruthy();
-    expect(screen.getByTitle("Other files: 3.8 KB")).toBeTruthy();
-    expect(cellsOf(await findLine("Other files on this disk"))).toEqual([
-      "Other files on this disk",
-      "3.8 KB",
-    ]);
+    // The bar holds only what Synnax uses and what is free.
+    const segment = screen.getByTitle(`${folder.name}: 160 B`);
+    const share = segment.clientWidth / segment.parentElement!.clientWidth;
+    expect(share).toBeCloseTo(0.25, 2);
+    expect(namesOf()).toEqual([`${folder.name}1 channel`]);
+  });
+
+  it("should count deleted data until its space is free", async () => {
+    const folder = await createFolder();
+    const { ch, between } = await createTestSavedData(client, { group: folder.key });
+    await client.delete([ch.key], between(1, 6));
+    const user = await createReader([ch]);
+    addDisk(user, {
+      size: Size.bytes(1000),
+      free: Size.bytes(480),
+      reserve: Size.bytes(80),
+    });
+    await renderDisk(user);
+    expect(await screen.findByText("Synnax uses 160 B")).toBeTruthy();
+    // Deleted data is not in the other files too.
+    const others = "Other files use 360 B of this 1 KB disk.";
+    expect(screen.getByText(others)).toBeTruthy();
+    const name = "Deleted data, space not free yet";
+    const line = await findLine(name);
+    expect(cellsOf(line)).toEqual([name, "80 B"]);
+    const kept = screen.getByTitle(`${folder.name}: 80 B`);
+    expect(getComputedStyle(kept).opacity).toBe("1");
+    fireEvent.pointerEnter(line);
+    await waitFor(() => expect(getComputedStyle(kept).opacity).toBe("0.35"));
+    expect(getComputedStyle(screen.getByTitle(`${name}: 80 B`)).opacity).toBe("1");
   });
 
   it("should split the timestamps that folders share between them", async () => {
@@ -481,7 +507,7 @@ describe("Disk.Settings", () => {
     const channels = await createChannels(1, {});
     const reads = READS.filter((id) => id !== channel.TYPE_RESOURCE_ID);
     await renderDisk(await createReader(channels, { reads }));
-    expect(await screen.findByText("160 B of saved data")).toBeTruthy();
+    expect(await screen.findByText("Synnax uses 160 B")).toBeTruthy();
     expect(namesOf()).toEqual([]);
     expect(screen.queryByRole("group", { name: "Saved data over time" })).toBeNull();
   });
@@ -517,7 +543,7 @@ describe("Disk.Settings", () => {
       dataType: "float64",
     });
     await renderDisk(await createReader([empty]));
-    expect(await screen.findByText("0 B of saved data")).toBeTruthy();
+    expect(await screen.findByText("Synnax uses 0 B")).toBeTruthy();
     expect(namesOf()).toEqual([]);
     expect(screen.queryByRole("group", { name: "Saved data over time" })).toBeNull();
   });
@@ -588,11 +614,11 @@ describe("Disk.Settings", () => {
     );
     hurry();
     await renderDisk(user);
-    await screen.findByText("160 B of saved data");
+    await screen.findByText("Synnax uses 160 B");
     expect(screen.queryByText("Failed to read the saved data")).toBeNull();
     broken = true;
     expect(await screen.findByText("Failed to read the saved data")).toBeTruthy();
-    expect(screen.getByText("160 B of saved data")).toBeTruthy();
+    expect(screen.getByText("Synnax uses 160 B")).toBeTruthy();
     broken = false;
     await waitFor(() =>
       expect(screen.queryByText("Failed to read the saved data")).toBeNull(),

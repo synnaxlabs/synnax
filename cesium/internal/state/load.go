@@ -64,6 +64,8 @@ func (c *core) load(s *Snapshot) error {
 			return err
 		}
 	}
+	// The oldest segments wait longest.
+	slices.Sort(c.candidates.queue)
 	for _, cs := range c.channels {
 		cs.split()
 		cs.publish()
@@ -248,6 +250,6 @@ func (c *core) snapshot() *Snapshot {
 		s.Kills = append(s.Kills, c.channels[k].next.Kills...)
 	}
 	s.Kills = append(s.Kills, c.dropKills...)
-	s.Candidates = slices.Sorted(maps.Keys(c.candidates))
+	s.Candidates = slices.Sorted(maps.Keys(c.candidates.byID))
 	return s
 }

@@ -25,6 +25,16 @@ import { Canvas } from "@/vis/canvas";
 
 type State = z.infer<typeof table.Table.stateZ>;
 
+/**
+ * The space in px between the cells and each of these edges of the container. It is
+ * less than 0 where the cells go on past the edge.
+ */
+export interface FreeSpace {
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export interface UseSurfaceProps extends Pick<
   State,
   "visible" | "rows" | "columns" | "hidden"
@@ -35,6 +45,8 @@ export interface UseSurfaceProps extends Pick<
   size: dimensions.Dimensions;
   /** The size of those strips, in px. */
   inset: number;
+  /** Called when the free space changes, and when a hidden table shows again. */
+  onFreeSpaceChange?: (space: FreeSpace) => void;
 }
 
 export interface UseSurfaceReturn {
@@ -63,6 +75,7 @@ export const useSurface = ({
   centered,
   size,
   inset,
+  onFreeSpaceChange,
 }: UseSurfaceProps): UseSurfaceReturn => {
   const { path, setState, subscribe, getSnapshot } = Aether.useLifecycle({
     type: table.Table.TYPE,
@@ -106,6 +119,14 @@ export const useSurface = ({
     () => setState((s) => ({ ...s, offset: { x: x + inset, y: y + inset } })),
     [x, y, inset],
   );
+
+  const top = y + inset;
+  const right = width - x - inset - size.width;
+  const bottom = height - y - inset - size.height;
+  const isMeasured = visible && width > 0;
+  useLayoutEffect(() => {
+    if (isMeasured) onFreeSpaceChange?.({ top, right, bottom });
+  }, [isMeasured, top, right, bottom, onFreeSpaceChange]);
 
   return {
     path,
