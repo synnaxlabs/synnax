@@ -13,6 +13,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -37,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/backup"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -61,6 +63,8 @@ type linkedCore struct {
 	server *httptest.Server
 	creds  auth.Credentials
 	db     *gorp.DB
+	// ownRack runs the tasks of the Core itself, not those of its Driver.
+	ownRack rack.Key
 }
 
 // openLinkedCore opens a Core with the given name, and runs its services, its tasks,
@@ -73,6 +77,9 @@ func openLinkedCore(ctx SpecContext, name string) linkedCore {
 	}
 	api, svc := openLicensedOn(ctx, node, c.creds)
 	c.Layer = svc
+	c.ownRack = MustSucceed(svc.Rack.RetrieveOrCreateEmbedded(
+		ctx, fmt.Sprintf("Node %d", node.Identity.HostKey),
+	)).Key
 	router := bindRouter(api)
 	c.server = httptest.NewServer(router)
 	DeferCleanup(c.server.Close)
@@ -108,7 +115,7 @@ func (c linkedCore) write(ctx SpecContext, f func(gorp.Tx) error) {
 	Expect(c.db.WithTx(ctx, f)).To(Succeed())
 }
 
-// start sends a start of t to the Driver of c, as a client does.
+// start sends a start of t to c, as a client does.
 func (c linkedCore) start(ctx SpecContext, t task.Task) {
 	GinkgoHelper()
 	key := c.Task.CommandChannelKey()
@@ -206,7 +213,7 @@ var _ = Describe("Link backup", func() {
 		t := task.Task{
 			Name: "Backups of Core A",
 			Type: "link_backup",
-			Rack: new(coreB.Rack.EmbeddedKey),
+			Rack: new(coreB.ownRack),
 			Config: MustSucceed(msgpack.NewEncodedJSON(backup.TaskConfig{
 				Link:     key,
 				Interval: 24 * telem.Hour,
