@@ -464,6 +464,20 @@ var _ = Describe("Ranges", func() {
 			Expect(find(ctx, b.there, r.Key)).
 				Error().To(MatchError(query.ErrNotFound))
 		})
+		It("Should not bring back a deleted range when its label is deleted here", func(
+			ctx SpecContext,
+		) {
+			deleteRange(ctx, b.there, r.Key)
+			inTx(ctx, b.here, func(tx gorp.Tx) error {
+				return b.here.Label.NewWriter(tx).Delete(ctx, r.Labels...)
+			})
+			Expect(MustSucceed(find(ctx, b.here, r.Key)).Labels).To(BeEmpty())
+			marker := createRange(ctx, b.here, ranger.Range{Name: "Marker"})
+			b.held(ctx, marker.Key)
+			b.settled(ctx)
+			Expect(find(ctx, b.there, r.Key)).
+				Error().To(MatchError(query.ErrNotFound))
+		})
 	})
 
 	Describe("Labels and colors", func() {

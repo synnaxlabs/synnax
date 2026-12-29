@@ -288,14 +288,20 @@ func (r *Registry) onRange(
 	_ context.Context,
 	batch actions.Scoped[ranger.Key, ranger.Action],
 ) {
-	for _, act := range batch.Actions {
+	// A delete of a label or a named color sends each range that held it as a create
+	// with further actions. Such a range is not new.
+	if len(batch.Actions) != 1 || batch.Actions[0].Create == nil {
 		for _, p := range r.all() {
-			if act.Create == nil {
-				p.change(batch.Key)
-			} else if act.Create.Range.Origin == nil {
-				p.add(act.Create.Range)
-			}
+			p.change(batch.Key)
 		}
+		return
+	}
+	made := batch.Actions[0].Create.Range
+	if made.Origin != nil {
+		return
+	}
+	for _, p := range r.all() {
+		p.add(made)
 	}
 }
 
