@@ -118,7 +118,11 @@ func (s *Service) fetch(
 	))
 	defer cancel()
 	failures, err := s.cfg.Remote.FetchCommits(fetchCtx, missing...)
-	return failures, errors.Combine(errors.Skip(err, query.ErrNotFound), ctx.Err())
+	err = errors.Combine(errors.Skip(err, query.ErrNotFound), ctx.Err())
+	if err != nil {
+		return nil, err
+	}
+	return failures, nil
 }
 
 // compare compares the records of the project p, or the global records when p is nil,

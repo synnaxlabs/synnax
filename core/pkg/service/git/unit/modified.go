@@ -74,7 +74,10 @@ func (s *Service) Modified(
 		return false, err
 	}
 	compared, err := s.cfg.Applier.Compare(ctx, files, last.Path, stored.in(last.Path))
+	if err != nil {
+		return false, err
+	}
 	return slices.ContainsFunc(compared, func(f session.Compared) bool {
 		return !f.Equal
-	}), err
+	}), nil
 }
