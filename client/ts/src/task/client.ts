@@ -320,7 +320,8 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
    * @returns the key of the command.
    * @throws {StartSupersededError} if a newer command for the task replaced a start
    * before it was sent.
-   * @throws {Error} if the Driver did not start in time. The start is not sent then.
+   * @throws {Error} if the Driver of a start that waits did not start in time, or runs
+   * on another minor version than the Core. The start is not sent then.
    */
   async executeCommand(params: TaskExecuteCommandParams): Promise<string> {
     const command = { ...params, task: this.key, configHash: this.configHash };
@@ -331,8 +332,9 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
   /**
    * Sends a command and waits for the reply of the task.
    * @throws once the timeout passes, or with the status of the rack once the Driver
-   * that runs the task goes down, or once the connection to the Core drops. When that
-   * Driver is starting, a start waits for it as in {@link executeCommand}, and any
+   * that runs the task goes down, or once that Driver runs on another minor version
+   * than the Core, or once the connection to the Core drops. When that Driver is
+   * starting, a start waits for it as in {@link executeCommand}, and any
    * other command throws the status of the rack and is not sent.
    */
   async executeCommandSync(
@@ -1306,7 +1308,8 @@ export class Client extends query.Retriever<
    * @returns the key of the command.
    * @throws {StartSupersededError} if a newer command for the task replaced a start
    * before it was sent.
-   * @throws {Error} if the Driver did not start in time. The start is not sent then.
+   * @throws {Error} if the Driver of a start that waits did not start in time, or runs
+   * on another minor version than the Core. The start is not sent then.
    */
   async executeCommand(params: ExecuteCommandParams): Promise<string>;
 
@@ -1314,8 +1317,9 @@ export class Client extends query.Retriever<
    * Sends commands. While a Driver is starting, the starts of its tasks wait for it,
    * for at most five seconds from the call. The other commands do not wait.
    * @returns the key of each command, in the order of the commands.
-   * @throws once each command is sent or dropped, if a start was not sent. It throws a
-   * {@link StartSupersededError} only when that is the one reason.
+   * @throws once each command is sent or dropped, if a start was not sent, for a reason
+   * that the call with one command gives. It throws a {@link StartSupersededError} only
+   * when that is the one reason.
    */
   async executeCommand(params: ExecuteCommandsParams): Promise<string[]>;
 
@@ -1334,7 +1338,8 @@ export class Client extends query.Retriever<
    * Sends commands and waits for the reply of each task.
    * @returns the final status of each command, in the order of the commands.
    * @throws once the timeout passes, or with the status of a rack once the Driver
-   * that runs one of the tasks goes down, or once the connection to the Core drops.
+   * that runs one of the tasks goes down, or once such a Driver runs on another minor
+   * version than the Core, or once the connection to the Core drops.
    * While the Driver of a start is starting, every command waits for it, as in
    * {@link executeCommand}. When the Driver of any other command is starting, it throws
    * the status of the rack and sends nothing.
@@ -1346,8 +1351,9 @@ export class Client extends query.Retriever<
   /**
    * Sends a command and waits for the reply of the task.
    * @throws once the timeout passes, or with the status of the rack once the Driver
-   * that runs the task goes down, or once the connection to the Core drops. When that
-   * Driver is starting, a start waits for it as in {@link executeCommand}, and any
+   * that runs the task goes down, or once that Driver runs on another minor version
+   * than the Core, or once the connection to the Core drops. When that Driver is
+   * starting, a start waits for it as in {@link executeCommand}, and any
    * other command throws the status of the rack and is not sent.
    */
   async executeCommandSync<StatusData extends z.ZodType = z.ZodNever>(

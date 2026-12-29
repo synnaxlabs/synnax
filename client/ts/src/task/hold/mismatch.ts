@@ -39,16 +39,19 @@ export const createMismatchFinder = ({
   cache,
   racks,
 }: MismatchFinderConfig): MismatchFinder => {
-  const isSettled = ({ details }: connection.Status): boolean => !details.checking;
+  // While the client connects, the status keeps the version of the last Core. The Core
+  // can come back on another minor, which the check after a reconnect says.
+  const isSettled = ({ variant, details }: connection.Status): boolean =>
+    variant !== "loading" && !details.checking;
   return async (key) => {
-    // The Core can come back on another minor, and the check after a reconnect says so.
-    const { details } = await observe.until(
+    const { variant, details } = await observe.until(
       connection,
       () => connection.status,
       isSettled,
     );
     const core = details.nodeVersion;
-    if (core == null) return undefined;
+    // A failed connection does not say which version the Core has now.
+    if (core == null || variant === "error" || variant === "disabled") return undefined;
     const findIncompatible = async (refresh: boolean): Promise<string | undefined> => {
       const [held] = await racks().retrieve([key], { refresh });
       const driver = held?.version;

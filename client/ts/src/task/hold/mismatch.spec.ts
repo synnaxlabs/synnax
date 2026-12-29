@@ -36,12 +36,20 @@ interface FinderParams {
   live?: boolean;
 }
 
+interface CoreState {
+  variant?: connection.NonErrorStatus["variant"];
+  checking?: boolean;
+}
+
 /** Creates a finder on a connection and a table of racks that a spec sets. */
 const createFinder = ({ core, held, stored = held, live = true }: FinderParams) => {
   const observer = new observe.Observer<connection.Status>();
-  const createStatus = (nodeVersion?: string, checking = false): connection.Status => ({
+  const createStatus = (
+    nodeVersion?: string,
+    { variant = "success", checking = false }: CoreState = {},
+  ): connection.Status => ({
     ...connection.DEFAULT_STATUS,
-    variant: "success",
+    variant,
     details: { ...connection.DEFAULT_STATUS.details, nodeVersion, checking },
   });
   let status = createStatus(core);
@@ -59,8 +67,8 @@ const createFinder = ({ core, held, stored = held, live = true }: FinderParams) 
     cache: { live },
     racks: () => ({ retrieve }),
   });
-  const setCore = (version: string, checking: boolean = false) => {
-    status = createStatus(version, checking);
+  const setCore = (version: string, state?: CoreState) => {
+    status = createStatus(version, state);
     observer.notify(status);
   };
   const refreshes = () =>
@@ -110,9 +118,32 @@ describe("createMismatchFinder", () => {
 
   it("should wait for the check that follows a reconnect", async () => {
     const { find, setCore } = createFinder({ held: "0.63.0", core: "0.62.1" });
-    setCore("0.62.1", true);
+    setCore("0.62.1", { checking: true });
     const found = find(RACK);
     setCore("0.63.0");
+    expect(await found).toBeUndefined();
+  });
+
+  it("should wait between the checks of a client that reconnects", async () => {
+    const { find, setCore, retrieve } = createFinder({
+      held: "0.63.0",
+      core: "0.62.1",
+    });
+    setCore("0.62.1", { variant: "loading" });
+    const found = find(RACK);
+    setCore("0.62.1", { variant: "loading", checking: true });
+    setCore("0.62.1", { variant: "loading" });
+    await Promise.resolve();
+    expect(retrieve).not.toHaveBeenCalled();
+    setCore("0.63.0");
+    expect(await found).toBeUndefined();
+  });
+
+  it("should find nothing once the client closes", async () => {
+    const { find, setCore } = createFinder({ held: "0.63.0", core: "0.62.1" });
+    setCore("0.62.1", { variant: "loading" });
+    const found = find(RACK);
+    setCore("0.62.1", { variant: "disabled" });
     expect(await found).toBeUndefined();
   });
 
