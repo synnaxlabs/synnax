@@ -100,6 +100,7 @@ def assign_keys(records: Iterable[_Keyed]) -> None:
 
 class Task:
     key: Key
+    handle: str
     rack: rack_.Key | None
     project: project_.Key | None
     name: str
@@ -115,6 +116,7 @@ class Task:
         self,
         *,
         key: Key | None = None,
+        handle: str = "",
         rack: rack_.Key | None = None,
         project: project_.Key | None = None,
         name: str = "",
@@ -128,6 +130,7 @@ class Task:
         _status_client: status_.Client | None = None,
     ):
         self.key = uuid4() if key is None else key
+        self.handle = handle
         self.rack = rack
         self.project = project
         self.name = name
@@ -152,6 +155,7 @@ class Task:
     def to_payload(self) -> Payload:
         return Payload(
             key=self.key,
+            handle=self.handle,
             rack=self.rack,
             project=self.project,
             name=self.name,
@@ -162,6 +166,7 @@ class Task:
 
     def set_internal(self, task: Task) -> None:
         self.key = task.key
+        self.handle = task.handle
         self.rack = task.rack
         self.project = task.project
         self.name = task.name
@@ -1053,6 +1058,7 @@ class Client:
         return [
             Task(
                 key=t.key,
+                handle=t.handle,
                 rack=t.rack,
                 project=t.project,
                 name=t.name,

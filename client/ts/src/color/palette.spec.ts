@@ -15,6 +15,7 @@ import { createTestClient } from "@/testutil";
 
 const named = (key: string, position?: string): color.Named => ({
   key,
+  handle: "",
   name: key,
   light: xcolor.construct("#000000"),
   position,

@@ -17,6 +17,7 @@ const G2 = "22222222-2222-4222-8222-222222222222";
 
 const createView = (overrides: Partial<video.Video> = {}): video.Video => ({
   key: uuid.create(),
+  handle: "test_stand",
   name: "Test Stand",
   ...overrides,
 });

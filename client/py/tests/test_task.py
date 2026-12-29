@@ -193,6 +193,15 @@ class TestTaskClient:
         assert tasks[0].name == t1.name
         assert tasks[1].name == t2.name
 
+    def test_create_with_handle(self, client: sy.Synnax) -> None:
+        """Should create a task with the given handle, and retrieve it by it."""
+        handle = f"t_{uuid4().hex}"
+        task = client.tasks.create(
+            sy.Task(name=f"test {uuid4()}", type="pagerduty_alert", handle=handle)
+        )
+        assert task.handle == handle
+        assert client.tasks.retrieve(handle=handle).key == task.key
+
     def test_create_internal(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep the internal flag of a passed task."""
         task = client.tasks.create(

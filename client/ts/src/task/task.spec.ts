@@ -3423,6 +3423,7 @@ describe("drifted", () => {
     } = overrides;
     return {
       key,
+      handle: "test",
       rack: 1,
       name: "test",
       type: "test",

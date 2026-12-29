@@ -47,6 +47,7 @@ const split = (
 
 const state = (root: panel.Node): panel.Panel => ({
   key: "00000000-0000-0000-0000-000000000000",
+  handle: "panel",
   name: "panel",
   root,
 });

@@ -33,6 +33,7 @@ from x.params import deprecate_positional
 
 class _New(BaseModel):
     key: Key | None = None
+    handle: str = ""
     name: str
     scope: Type | None = None
     parent: ID | None = None
@@ -60,6 +61,7 @@ class Client:
         scope: Type | None = None,
         parent: CrudeID | None = None,
         key: Key | None = None,
+        handle: str = "",
     ) -> Group:
         """Creates a group.
 
@@ -70,6 +72,8 @@ class Client:
         :param parent: The group, project, or rack to nest the group under. A group
             with no scope takes the scope of the parent.
         :param key: The key to give the group. The Core makes one when it is None.
+        :param handle: The handle of the group, which files, links, and scripts use.
+            The Core makes one from the name when it is empty.
         :returns: The created group.
         """
         return self._client.send(
@@ -78,6 +82,7 @@ class Client:
                 groups=[
                     _New(
                         key=key or None,
+                        handle=handle,
                         name=name,
                         scope=scope,
                         parent=ID(parent) if parent is not None else None,
