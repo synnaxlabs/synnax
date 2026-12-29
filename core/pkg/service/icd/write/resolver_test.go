@@ -681,6 +681,18 @@ var _ = Describe("Resolver", func() {
 			return f
 		}
 
+		It("Should refuse a field that is enabled and disabled at its path", func(
+			ctx SpecContext,
+		) {
+			wm := writeOf(setpoint, bind(temp))
+			wm.DisabledBindings = []icd.WriteBinding{bind(temp)}
+			Expect(check(ctx, writeAt(0, given.Key, wm))).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError("targets.0.message.disabled_bindings.0.field: field temp is "+
+					"enabled and disabled at the same time"),
+			))
+		})
+
 		DescribeTable("Should give a binding whose channel the lookup does not find "+
 			"its own data type, or else one from its field",
 			func(

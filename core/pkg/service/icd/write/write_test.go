@@ -389,14 +389,6 @@ var _ = Describe("Checker.Payloads", func() {
 			writeOf(setpoint, bind(temp), valueOf(limit.Base().Key, nil)),
 			"bindings.1.value.type: required",
 		),
-		Entry("a field that is enabled and disabled",
-			func() icd.WriteMessage {
-				wm := writeOf(setpoint, bind(temp))
-				wm.DisabledBindings = []icd.WriteBinding{bind(temp)}
-				return wm
-			}(),
-			"disabled_bindings.0.field: field temp is enabled and disabled",
-		),
 		Entry("a message the ICD lacks",
 			icd.WriteMessage{Message: uuid.New()},
 			"the ICD Plant does not have the message",

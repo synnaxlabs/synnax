@@ -128,22 +128,22 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
           </Text.Text>
         ) : (
           <>
-          <Task.ChannelName
-            channel={command.type === "channel" ? command.channel : 0}
-            namePath={
-              command.type === "create"
-                ? deep.variant(path.command, "type", "create").name
-                : undefined
-            }
-            defaultName={plannedCommand}
-            skipped={tag.disabled}
-            id={Task.getChannelNameID(itemKey, "cmd")}
-          />
-          <Task.Views.CellSelect
-            path={commandPath}
-            onPick={handleCommandPick}
-            aria-label="Command channel"
-          />
+            <Task.ChannelName
+              channel={command.type === "channel" ? command.channel : 0}
+              namePath={
+                command.type === "create"
+                  ? deep.variant(path.command, "type", "create").name
+                  : undefined
+              }
+              defaultName={plannedCommand}
+              skipped={tag.disabled}
+              id={Task.getChannelNameID(itemKey, "cmd")}
+            />
+            <Task.Views.CellSelect
+              path={commandPath}
+              onPick={handleCommandPick}
+              aria-label="Command channel"
+            />
           </>
         )}
         <Task.EnabledCheckbox path={path.disabled} />

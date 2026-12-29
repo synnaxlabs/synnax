@@ -713,7 +713,7 @@ var _ = Describe("Read", func() {
 				),
 				Entry("a field that is enabled and disabled",
 					func() icd.ReadMessage {
-						b := icd.ReadBinding{Field: temp.Base().Key, Channel: 1}
+						b := icd.ReadBinding{Field: temp.Base().Key}
 						rm := readOf(status, b)
 						rm.DisabledBindings = []icd.ReadBinding{b}
 						return rm

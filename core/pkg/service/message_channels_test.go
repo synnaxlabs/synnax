@@ -73,7 +73,7 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		}}}
 		plant = cluster.Cluster{
 			Name:    "Plant 1",
-			Brokers: []net.Address{{Host: "kafka.example.com", Port: 9092}},
+			Brokers: []net.Address{{Host: "kafka.example.com", Port: new(uint16(9092))}},
 		}
 		plant.SetDefaults()
 		r := rack.Rack{
@@ -353,9 +353,10 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 	It("Should make the command channels of the tags of an edge node", func(
 		ctx SpecContext,
 	) {
-		source := MustSucceed(layer.Channel.Create(ctx, nil, channel.Channel{
-			Name: "tank_level", DataType: telem.Float32T,
-		}))
+		source := channel.Channel{Name: "tank_level", DataType: telem.Float32T}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Create(ctx, &source)
+		})).To(Succeed())
 		tag := func(key string, command mqtt.EdgeCommand) mqtt.EdgeTag {
 			t := mqtt.EdgeTag{
 				Channel: source.Key(),

@@ -38,15 +38,14 @@ class MQTTInvalidConfig(MQTTCase):
         3. No enabled entries: the form blocks the deploy, the footer shows the
            failure, and the task does not start.
         4. Broker down: the Driver warns until the broker returns, then runs.
-        5. Duplicate channel: a second task on the same field is rejected while
-           the first one runs.
+        5. Duplicate channel: a second task that writes a channel of the first one
+           is rejected while the first one runs.
     """
 
     second: mqtt.broker.Broker | None = None
 
     def delete_test_servers(self) -> None:
-        """Delete the second broker too. Its reads keep their channels from deletion,
-        so the teardown deletes it before the channels."""
+        """Delete the second broker too."""
         super().delete_test_servers()
         if self.second is not None:
             self.client.mqtt.brokers.delete(self.second.key)
@@ -113,8 +112,8 @@ class MQTTInvalidConfig(MQTTCase):
         self.console.tasks.wait_for_state(page.page_name, "running")
 
     def test_duplicate_channel(self, page: MQTTRead) -> None:
-        """Deploy a second task on the same fields of the same topic while the first
-        one runs; the Console reuses the channels and the Driver rejects the writer."""
+        """Deploy a second task that reads into a channel of the first one while that
+        one runs; the Driver rejects the writer."""
         self.log("Testing: Duplicate channel (two tasks on same channel)")
         # Page objects locate their pane by task type, so the first tab closes before a
         # second read task opens.
@@ -122,5 +121,10 @@ class MQTTInvalidConfig(MQTTCase):
         second = self.create_page(MQTTRead, prefix="MQTT Console Duplicate")
         self.select_broker(second)
         second.add_topics([TOPIC])
+        field = second.fields(TOPIC)[0]
+        [entry] = mqtt.ReadTask(self.retrieve_task(page.page_name)).config.entries
+        assert isinstance(entry, mqtt.PlainReadEntry)
+        held = self.client.channels.retrieve(entry.messages[0].bindings[0].channel)
+        second.set_channel(TOPIC, field, held.name)
         self.assert_driver_rejects(second, label="duplicate channel")
         self.console.tasks.stop(page.page_name)

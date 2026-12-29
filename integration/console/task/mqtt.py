@@ -31,6 +31,7 @@ _SUBMIT_PICKS = re.compile(r"^Add \d+ ")
 # A listen of the dialog takes a few seconds before it lists anything.
 _LISTEN_TIMEOUT = 30000
 _NO_COMMAND_CHANNEL = "No command channel"
+_NEW_CHANNEL = re.compile("^New channel")
 
 
 class MQTTTask(PanesTask):
@@ -202,6 +203,21 @@ class MQTTRead(MQTTTask):
             return
         box.dispatch_event("click")
         expect(box).to_be_checked(checked=read, timeout=5000)
+
+    def set_channel(self, title: str, field: str, channel: str) -> None:
+        """Give a new field of a listed entry a channel that exists.
+
+        :param title: Title of the entry.
+        :param field: Name of the field in the message format.
+        :param channel: Name of the channel.
+        """
+        self.select_entry(title)
+        self._read_boxes(title)
+        self._rows().get_by_text(field, exact=True).first.click()
+        select = self._details().get_by_role("button", name=_NEW_CHANNEL)
+        select.click()
+        self.layout.select_from_dropdown(channel)
+        expect(select).to_have_count(0, timeout=5000)
 
 
 class MQTTWrite(MQTTTask):
