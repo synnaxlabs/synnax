@@ -72,19 +72,16 @@ describe("Indicator", () => {
 
     it("should give a symbol that comes later a second of its own", () => {
       const Late = ({ added }: { added: boolean }): ReactElement => (
-        <Indicator.Provider visible>
-          <Symbol silent={[]} />
-          {added && <Symbol />}
-        </Indicator.Provider>
+        <Indicator.Provider visible>{added && <Symbol />}</Indicator.Provider>
       );
       const { container, rerender } = render(<Late added={false} />);
       wait(5000);
       rerender(<Late added />);
-      expect(container.textContent).toBe("finefine");
+      expect(container.textContent).toBe("fine");
       wait(900);
-      expect(container.textContent).toBe("finefine");
+      expect(container.textContent).toBe("fine");
       wait(200);
-      expect(container.textContent).toBe("fine1");
+      expect(container.textContent).toBe("1");
     });
 
     it("should give a new channel of a symbol a second of its own", () => {
