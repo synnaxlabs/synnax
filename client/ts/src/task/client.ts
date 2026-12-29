@@ -491,7 +491,7 @@ export interface ClientConfig {
   statuses: status.Client;
   /** Aborts once the client closes, which drops each start that waits for a Driver. */
   closing?: AbortSignal;
-  /** Finds a Driver on another minor than the Core. Without it, every Driver matches. */
+  /** Finds a Driver on another minor than the Core. Without it, none is found. */
   findMismatch?: MismatchFinder;
   /** Receives the keys of tasks whose config changed on the Core. */
   onConfigChange?: (tasks: ReadonlySet<Key>) => void;
