@@ -175,7 +175,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Brokers) {
 		return nil, err
 	}
-	if s.Read, err = config.OpenService(ctx, s.readServiceConfig(cfg)); !ok(err, s.Read) {
+	if s.Read, err = config.OpenService(
+		ctx,
+		s.readServiceConfig(cfg),
+	); !ok(
+		err,
+		s.Read,
+	) {
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(

@@ -91,7 +91,8 @@ func (s *Service) readSlots(
 	return slots, nil
 }
 
-// writeSlots returns the command channel of each field that a plain target of cfg sends,
+// writeSlots returns the command channel of each field that a plain target of cfg
+// sends,
 // and the command channel of each Sparkplug B target.
 func (s *Service) writeSlots(
 	ctx context.Context,
@@ -180,7 +181,8 @@ func tagName(brokerName string, e SparkplugReadEntry) string {
 	return levelsName(brokerName, e.Group, e.EdgeNode, e.Device, e.Tag)
 }
 
-// levelsName joins the names of a broker and of the levels of a tag. device is empty for
+// levelsName joins the names of a broker and of the levels of a tag. device is empty
+// for
 // a tag of the edge node.
 func levelsName(brokerName, group, edgeNode, device, tag string) string {
 	levels := []string{brokerName, group, edgeNode, device, tag}

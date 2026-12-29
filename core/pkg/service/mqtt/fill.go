@@ -282,7 +282,9 @@ func (f channelFiller) fillWrite(c *WriteConfig) bool {
 	if c.Device == nil {
 		return false
 	}
-	stored, used, filled := f.devices[*c.Device].Write, make(set.Set[channel.Key]), false
+	stored, used, filled := f.devices[*c.Device].Write, make(
+		set.Set[channel.Key],
+	), false
 	for _, tg := range c.Targets {
 		if t, ok := tg.Variant.(SparkplugWriteTarget); ok && !t.Disabled {
 			key, _ := commandChannel(t)

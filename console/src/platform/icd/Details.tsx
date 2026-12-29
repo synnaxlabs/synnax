@@ -546,7 +546,6 @@ export interface MessageDetailsProps extends MessageSectionsProps {
   /** Names the match option that takes every payload, such as "Any document". */
   anyLabel: string;
   onAddField: () => void;
-  addFieldDisabled?: boolean;
 }
 
 /** The name and match of a message of a source that reads several, then the rest. */
@@ -554,7 +553,6 @@ export const MessageDetails: FC<MessageDetailsProps> = ({
   matchTitle,
   anyLabel,
   onAddField,
-  addFieldDisabled = false,
   ...rest
 }) => {
   const { path, read, format } = rest;
@@ -573,7 +571,7 @@ export const MessageDetails: FC<MessageDetailsProps> = ({
               title="Message"
               actions={
                 <>
-                  <AddField onClick={onAddField} disabled={addFieldDisabled} />
+                  <AddField onClick={onAddField} />
                   <OpenInEditor icdKey={icdKey} message={key} />
                 </>
               }

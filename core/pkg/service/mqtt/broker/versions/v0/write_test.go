@@ -10,8 +10,6 @@
 package v0_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	broker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
@@ -28,49 +26,6 @@ var _ = Describe("ValidateWrite", func() {
 		b.Name = "Plant Broker"
 		b.Address = net.Address{Host: "mqtt.example.com"}
 		return b
-	}
-	plainRead := func(topic, pointer string, message uuid.UUID) broker.Read {
-		return broker.Read{Variant: broker.PlainRead{
-			Topic:   topic,
-			Message: message,
-			Pointer: pointer,
-			Channel: 2,
-		}}
-	}
-	sparkplugRead := func(device string) broker.Read {
-		return broker.Read{Variant: broker.SparkplugRead{
-			Group:    "Plant",
-			EdgeNode: "Line1",
-			Device:   device,
-			Tag:      "Pressure",
-			Channel:  2,
-		}}
-	}
-	plainWrite := func(topic string, field uuid.UUID) broker.Write {
-		return broker.Write{Variant: broker.PlainWrite{
-			Topic:   topic,
-			Field:   field,
-			Channel: 3,
-		}}
-	}
-	messageWrite := func(topic string) broker.Write {
-		return broker.Write{Variant: broker.MessageWrite{Topic: topic, Channel: 3}}
-	}
-	sparkplugWrite := func(tag string) broker.Write {
-		return broker.Write{Variant: broker.SparkplugWrite{
-			Group:    "Plant",
-			EdgeNode: "Line1",
-			Tag:      tag,
-			Channel:  3,
-		}}
-	}
-	edgeCommand := func(tag string) broker.EdgeCommand {
-		return broker.EdgeCommand{
-			Group:    "Plant",
-			EdgeNode: "Synnax",
-			Tag:      tag,
-			Channel:  4,
-		}
 	}
 
 	DescribeTable("Should reject an invalid broker",

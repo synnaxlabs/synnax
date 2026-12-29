@@ -275,7 +275,6 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
     sourceOf: (entry) => entry,
     pathOf: entryPath,
     SourceItem: EntryItem,
-    bindingOf: (_, __, { key }) => icd.readBindingZ.parse({ field: key }),
     messageName: (_, held) => numberedName(held),
     fallbackPayload: () => streamPayload(ctx.get(ENTRIES).value, messagesOf(formats)),
     made,

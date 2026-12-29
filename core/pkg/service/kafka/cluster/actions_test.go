@@ -200,15 +200,19 @@ var _ = Describe("Actions", func() {
 		))
 	})
 
-	DescribeTable("Should reject a list edit",
+	DescribeTable(
+		"Should reject a list edit",
 		func(act cluster.Action) {
 			Expect(cluster.Reduce(base, act)).Error().
 				To(MatchError(validate.ErrValidation))
 		},
-		Entry("an insert into the brokers", cluster.NewInsertAction(cluster.InsertPayload{
-			Path:  []string{"brokers"},
-			Value: map[string]any{"host": "kafka-2.example.com"},
-		})),
+		Entry(
+			"an insert into the brokers",
+			cluster.NewInsertAction(cluster.InsertPayload{
+				Path:  []string{"brokers"},
+				Value: map[string]any{"host": "kafka-2.example.com"},
+			}),
+		),
 		Entry("a move in the brokers", cluster.NewMoveAction(cluster.MovePayload{
 			Path: []string{"brokers"},
 			Key:  "0",

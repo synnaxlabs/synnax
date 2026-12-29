@@ -81,12 +81,11 @@ const setRead = (
   read: number,
   field: TreeField,
   on: boolean,
-  bindingOf: () => icd.ReadBinding,
 ): void => {
   if (on && !field.readable) return;
   const message = path.messages[read];
   const value = ctx.get(message).value;
-  const next = withRead(value, field.key, on, bindingOf);
+  const next = withRead(value, field.key, on);
   if (next !== value) ctx.set(message, next);
 };
 
@@ -192,7 +191,6 @@ interface FieldItemProps extends Tree.ItemRenderProps<string> {
   path: deep.Path<ReadSource>;
   node: FieldNode;
   onChange: (on: boolean) => void;
-  readDisabled: boolean;
   tareable: boolean;
 }
 
@@ -200,7 +198,6 @@ const FieldItem = ({
   path,
   node: { read, field },
   onChange,
-  readDisabled,
   tareable,
   ...props
 }: FieldItemProps) => {
@@ -223,12 +220,7 @@ const FieldItem = ({
           disabled={sourceOff}
         />
       )}
-      <ReadCheckbox
-        bindings={bindingsPath}
-        field={field}
-        onChange={onChange}
-        disabled={readDisabled}
-      />
+      <ReadCheckbox bindings={bindingsPath} field={field} onChange={onChange} />
     </Task.Views.TreeFieldItem>
   );
 };
@@ -255,10 +247,6 @@ interface BaseArgs<S extends Source> {
   pathOf: (key: string) => deep.Path<ReadSource>;
   /** Renders the tree item of a source. */
   SourceItem: FC<Tree.ItemRenderProps<string>>;
-  /** @returns the binding of a field that the task starts to read. */
-  bindingOf: (source: string, r: number, field: Field) => icd.ReadBinding;
-  /** Disables each control that binds a field to a channel. */
-  bindDisabled?: boolean;
   /** The fields with float channels can tare while the task runs. */
   tareable?: boolean;
   /** @returns a name for a new message of a source that no message in held has. */
@@ -335,8 +323,6 @@ export const use = <
   sourceOf,
   pathOf,
   SourceItem,
-  bindingOf,
-  bindDisabled = false,
   tareable = false,
   messageName,
   fallbackPayload = () => createSiblingPayload([], "json"),
@@ -385,17 +371,8 @@ export const use = <
     if (field == null) throw new Error(`Message ${message} has no field ${key}`);
     return field;
   };
-  /** full is the field to bind, for a read whose format is not open yet. */
-  const read = (
-    source: string,
-    r: number,
-    field: TreeField,
-    on: boolean,
-    full?: Field,
-  ) =>
-    setRead(ctx, pathOf(source), r, field, on, () =>
-      bindingOf(source, r, full ?? fullField(source, r, field.key)),
-    );
+  const read = (source: string, r: number, field: TreeField, on: boolean) =>
+    setRead(ctx, pathOf(source), r, field, on);
 
   const addMessage = (sourceKey: string) => {
     const path = pathOf(sourceKey);
@@ -458,7 +435,7 @@ export const use = <
       ctx.set(path.messages, [
         { message: message.key, bindings: [], disabledBindings: [] },
       ]);
-      for (const field of readable) read(sourceKey, 0, treeFieldOf(field), true, field);
+      for (const field of readable) read(sourceKey, 0, treeFieldOf(field), true);
       if (time != null)
         ctx.set(path.messages[0], withTime(ctx.get(path.messages[0]).value, time.key));
     });
@@ -500,7 +477,7 @@ export const use = <
       field,
       held.payload.fields.at(-1)?.key,
     );
-    read(sourceKey, r, treeFieldOf(field), true, field);
+    read(sourceKey, r, treeFieldOf(field), true);
     const parent = source.messages.length > 1 ? [messageKey(sourceKey, message)] : [];
     onExpand((prev) => unique.unique([...prev, sourceKey, ...parent]));
     onSelect([fieldKey(sourceKey, message, field.key)]);
@@ -724,15 +701,13 @@ export const use = <
         onRemove={onRemove}
         deleteMenuItem={deleteMenuItem}
         onEnable={
-          off.length > 0 && !(bindDisabled && off.some(({ kind }) => kind === "field"))
-            ? () => setEnabled(switchable, true)
-            : undefined
+          off.length > 0 ? () => setEnabled(switchable, true) : undefined
         }
         onDisable={
           switchable.some(isEnabled) ? () => setEnabled(switchable, false) : undefined
         }
-        onAddField={bindDisabled ? undefined : onAddField}
-        onDuplicate={bindDisabled ? undefined : onDuplicate}
+        onAddField={onAddField}
+        onDuplicate={onDuplicate}
         tareChannels={tareable ? tareChannels : undefined}
         extraMenuItems={
           source != null && (
@@ -758,7 +733,6 @@ export const use = <
           path={pathOf(node.source)}
           node={node}
           onChange={(on) => read(node.source, node.read, node.field, on)}
-          readDisabled={bindDisabled}
           tareable={tareable}
         />
       );

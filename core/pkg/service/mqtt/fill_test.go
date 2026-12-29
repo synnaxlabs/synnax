@@ -128,16 +128,21 @@ var _ = Describe("The channels that a legacy device stores", func() {
 		}
 		own := func() string { return "plant/a#" + m.Key.String() }
 
-		It("Should fill a field with no channel, and keep a field that is switched off "+
-			"in the disabled bindings", func(ctx SpecContext) {
-			rm := plain(fill(ctx, map[string]any{own(): source(map[string]any{
-				"/speed": speed.Key(), "/maxRamp": ramp.Key(),
-			})}, entry(m, 0))[0])
-			Expect(rm.Bindings).To(Equal([]icd.ReadBinding{bound(m, 0, speed.Key())}))
-			Expect(rm.DisabledBindings).To(Equal([]icd.ReadBinding{
-				bound(m, 1, ramp.Key()),
-			}))
-		})
+		It(
+			"Should fill a field with no channel, and keep a field that is switched off "+
+				"in the disabled bindings",
+			func(ctx SpecContext) {
+				rm := plain(fill(ctx, map[string]any{own(): source(map[string]any{
+					"/speed": speed.Key(), "/maxRamp": ramp.Key(),
+				})}, entry(m, 0))[0])
+				Expect(
+					rm.Bindings,
+				).To(Equal([]icd.ReadBinding{bound(m, 0, speed.Key())}))
+				Expect(rm.DisabledBindings).To(Equal([]icd.ReadBinding{
+					bound(m, 1, ramp.Key()),
+				}))
+			},
+		)
 
 		It("Should keep the channel that a field holds", func(ctx SpecContext) {
 			rm := plain(fill(ctx, map[string]any{own(): source(map[string]any{
@@ -437,7 +442,9 @@ var _ = Describe("The channels that a legacy device stores", func() {
 				Command:  mqtt.WriteCommand{Variant: mqtt.NoneWriteCommand{}},
 			}}}
 			cfg := mqtt.WriteConfig{
-				Key: uuid.New(), Device: new(device.TypedKey(dev.Key)), Targets: targets,
+				Key:     uuid.New(),
+				Device:  new(device.TypedKey(dev.Key)),
+				Targets: targets,
 			}
 			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.WriteConfig](db).Set(ctx, &cfg)).
 				To(Succeed())

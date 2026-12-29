@@ -107,7 +107,8 @@ const legacyMake = "mqtt"
 // it keeps its status. A client certificate that cannot be read stays out of its
 // broker, with a report. A device whose properties do not decode or whose broker is
 // invalid is dropped. The channels that the properties of a device store fill the
-// entries of its tasks that hold none, also when the device is dropped. Each device then
+// entries of its tasks that hold none, also when the device is dropped. Each device
+// then
 // leaves legacy, and a task config whose device did not move loses its broker. A device
 // that already has a broker is skipped.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {

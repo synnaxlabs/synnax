@@ -12,7 +12,6 @@ package v0_test
 import (
 	"encoding/json/v2"
 	"io"
-	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
