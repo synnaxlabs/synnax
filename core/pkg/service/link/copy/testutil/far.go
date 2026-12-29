@@ -16,7 +16,7 @@ import (
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
-	"github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 )
 
 // ServeFar opens a Core as Serve does, on a line where a round trip takes trip.
