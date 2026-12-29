@@ -121,6 +121,25 @@ class TestLogixTasks:
         assert stored.config.device == logix_controller
         assert stored.config.channels == task.config.channels
 
+    def test_configure_a_text_command(
+        self, client: sy.Synnax, logix_controller: sy.logix.controller.Key
+    ) -> None:
+        """Should refuse a command channel that the Driver refuses at the start."""
+        text = client.channels.create(
+            name=random_name(), data_type="string", virtual=True
+        )
+        task = sy.logix.WriteTask(
+            name=random_name(),
+            device=logix_controller,
+            channels=[
+                sy.logix.WriteChannel(
+                    tag="Valves[2].Open", cmd_channel=text.key, data_type="uint8"
+                ),
+            ],
+        )
+        with pytest.raises(sy.ValidationError, match="holds string"):
+            client.tasks.configure(task)
+
 
 class TestLogixControllerResource:
     """Tests for the Logix controller type."""
