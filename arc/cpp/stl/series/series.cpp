@@ -294,12 +294,12 @@ void bind_str_operators(
             )
             .unwrap();
     };
-    series_op("series_add_str", "addition", std::plus<std::string>());
-    series_op("compare_eq_str", "comparison", std::equal_to<std::string>());
-    series_op("compare_ne_str", "comparison", std::not_equal_to<std::string>());
-    scalar_op("element_add_str", std::plus<std::string>());
-    scalar_op("compare_eq_scalar_str", std::equal_to<std::string>());
-    scalar_op("compare_ne_scalar_str", std::not_equal_to<std::string>());
+    series_op("series_add_str", "addition", std::plus<>());
+    series_op("compare_eq_str", "comparison", std::equal_to<>());
+    series_op("compare_ne_str", "comparison", std::not_equal_to<>());
+    scalar_op("element_add_str", std::plus<>());
+    scalar_op("compare_eq_scalar_str", std::equal_to<>());
+    scalar_op("compare_ne_scalar_str", std::not_equal_to<>());
     linker
         .func_wrap(
             MODULE_NAME,

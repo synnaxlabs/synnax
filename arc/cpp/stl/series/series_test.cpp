@@ -1546,11 +1546,11 @@ std::string build_str_wat() {
 struct StrFixture : Fixture {
     StrFixture(): Fixture(build_str_wat()) {}
 
-    int32_t store_strs(const std::vector<std::string> &samples) const {
+    [[nodiscard]] int32_t store_strs(const std::vector<std::string> &samples) const {
         return static_cast<int32_t>(this->state->store(x::telem::Series(samples)));
     }
 
-    int32_t str(const std::string &value) const {
+    [[nodiscard]] int32_t str(const std::string &value) const {
         return static_cast<int32_t>(this->strs->create(value));
     }
 
