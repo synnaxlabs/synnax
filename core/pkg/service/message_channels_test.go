@@ -72,8 +72,10 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 			Payload: icd.Payload{Variant: icd.JSONPayload{Fields: fields}},
 		}}}
 		plant = cluster.Cluster{
-			Name:    "Plant 1",
-			Brokers: []net.Address{{Host: "kafka.example.com", Port: new(uint16(9092))}},
+			Name: "Plant 1",
+			Brokers: []net.Address{
+				{Host: "kafka.example.com", Port: new(uint16(9092))},
+			},
 		}
 		plant.SetDefaults()
 		r := rack.Rack{
@@ -147,7 +149,8 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 	) []icd.ReadBinding {
 		GinkgoHelper()
 		cfg := kafka.ReadConfig{
-			Device: new(plant.Key),
+			Device:      new(plant.Key),
+			StartOffset: kafka.StartOffsetLatest,
 			Topics: []kafka.ReadTopic{{
 				Key:  "topic",
 				Name: topic,

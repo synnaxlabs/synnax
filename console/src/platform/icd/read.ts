@@ -152,18 +152,22 @@ export const scalesOf = (sources: Pick<ReadSource, "messages">[]): scale.Key[] =
 
 /**
  * @returns read with the field switched on or off. A field that is off keeps its
- * binding, so it has the same channel when it is on again.
+ * binding, so it has the same channel when it is on again. A time field on no channel
+ * loses its binding when another field comes on. It had one only because a read must
+ * bind a field.
  */
 export const withRead = (
   read: icd.ReadMessage,
   field: icd.FieldKey,
   on: boolean,
 ): icd.ReadMessage => {
-  const { bindings, disabledBindings } = read;
+  const { bindings, disabledBindings, time } = read;
   const isField = (b: icd.ReadBinding): boolean => b.field === field;
   if (bindings.some(isField) === on) return read;
   const from = on ? disabledBindings : bindings;
-  const to = on ? bindings : disabledBindings;
+  const to = on
+    ? bindings.filter((b) => b.field !== time || b.channel !== 0)
+    : disabledBindings;
   const rest = from.filter((b) => !isField(b));
   const moved = [
     ...to.filter((b) => !isField(b)),

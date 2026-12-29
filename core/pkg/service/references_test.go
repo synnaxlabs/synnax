@@ -262,13 +262,13 @@ var _ = Describe("References", Ordered, func() {
 						}
 					},
 				),
-				Entry("an edge tag", "mqtt_edge", "tags",
+				Entry("an edge tag", "mqtt_sparkplug_edge", "tags",
 					"tags.channel", channel.DirectionRead,
 					func(ch channel.Key) map[string]any {
 						return map[string]any{"key": "a", "channel": ch}
 					},
 				),
-				Entry("an edge command", "mqtt_edge", "tags",
+				Entry("an edge command", "mqtt_sparkplug_edge", "tags",
 					"tags.command.channel", channel.DirectionWrite,
 					func(ch channel.Key) map[string]any {
 						return map[string]any{"key": "a", "command": command(ch)}
@@ -286,8 +286,10 @@ var _ = Describe("References", Ordered, func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.Channel.NewWriter(tx).Create(ctx, &both)
 				})).To(Succeed())
-				holder := gorp.NewTarget("mqtt_edge_config", createTask(
-					ctx, "mqtt_edge", msgpack.EncodedJSON{"tags": []any{map[string]any{
+				holder := gorp.NewTarget("mqtt_sparkplug_edge_config", createTask(
+					ctx,
+					"mqtt_sparkplug_edge",
+					msgpack.EncodedJSON{"tags": []any{map[string]any{
 						"key":     "a",
 						"channel": both.Key(),
 						"command": command(both.Key()),

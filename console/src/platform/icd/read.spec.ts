@@ -212,6 +212,24 @@ describe("ICD", () => {
         );
       });
 
+      it("should drop a time field on no channel once another field comes on", () => {
+        const time = level.key;
+        const read = { ...createRead([{ field: time, channel: 0 }]), time };
+        expect(ICD.withRead(read, other.field, true)).toEqual({
+          ...createRead([{ field: other.field, channel: 0 }]),
+          time,
+        });
+      });
+
+      it("should keep the channel of a time field when another field comes on", () => {
+        const time = level.key;
+        const read = { ...createRead([scaled]), time };
+        expect(ICD.withRead(read, other.field, true).bindings).toEqual([
+          scaled,
+          { field: other.field, channel: 0 },
+        ]);
+      });
+
       it.each([
         ["on", true, createRead([scaled])],
         ["off", false, createRead([other], [scaled])],

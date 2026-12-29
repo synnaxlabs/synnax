@@ -97,9 +97,6 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
   const held = Form.useFieldValue(readPath.time, { optional: true });
   const bindings = Form.useFieldValue(readPath.bindings);
   const timeBinding = bindings.find(({ field }) => field === held);
-  // Deploying gives a time field no channel when the read binds another field.
-  const showsChannel =
-    timeBinding != null && (timeBinding.channel !== 0 || bindings.length === 1);
   const timestamps = fields.filter(({ type }) => type === "timestamp");
   const timeable = timestamps.filter(givesTime);
   const time = timestamps.find(({ key }) => key === held);
@@ -175,7 +172,7 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
           </Select.Simple>
         </Input.Item>
       )}
-      {showsChannel && time != null && (
+      {timeBinding != null && time != null && (
         <ReadChannel
           path={path}
           read={read}
