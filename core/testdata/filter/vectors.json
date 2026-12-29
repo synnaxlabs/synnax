@@ -4541,9 +4541,12 @@
             "host": "boiler.example.com"
           },
           "transport": {
-            "type": "plaintext"
+            "type": "tls",
+            "server_trust": {
+              "type": "system_roots"
+            }
           },
-          "two_way": false
+          "user": "00000000-0000-4000-8000-0000000009f3"
         },
         "secret": "00000000-0000-4000-8000-0000000009ee"
       },
@@ -4721,11 +4724,18 @@
         "expected": []
       },
       {
-        "name": "users matches the links that a user opens",
+        "name": "users matches the link that the other Core opens",
         "where": {
           "users": ["00000000-0000-4000-8000-0000000009f1"]
         },
         "expected": ["b"]
+      },
+      {
+        "name": "users matches the link that this Core opens",
+        "where": {
+          "users": ["00000000-0000-4000-8000-0000000009f3"]
+        },
+        "expected": ["a"]
       },
       {
         "name": "users matches any of the users",

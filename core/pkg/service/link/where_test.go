@@ -35,8 +35,11 @@ var _ = Describe("Where", Ordered, func() {
 			apiKey := s.createSecret(ctx, tx)
 			for _, l := range v.Records {
 				l.Secret = apiKey
-				if r, ok := l.Route.Variant.(link.AnswerRoute); ok {
+				switch r := l.Route.Variant.(type) {
+				case link.AnswerRoute:
 					createUser(ctx, tx, r.User)
+				case link.DialRoute:
+					createUser(ctx, tx, *r.User)
 				}
 				if err := svc.NewWriter(tx).Create(ctx, &l); err != nil {
 					return err

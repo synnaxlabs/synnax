@@ -18,6 +18,13 @@ import { status } from "@/status";
 import { tls } from "@/tls";
 import { user } from "@/user";
 
+export const STATES = ["disconnected", "connected", "shut_down", "connecting"] as const;
+const stateZSchema = z.enum(STATES);
+type StateZSchema = typeof stateZSchema;
+export interface StateZ extends StateZSchema {}
+export const stateZ: StateZ = stateZSchema;
+export type State = z.infer<typeof stateZ>;
+
 export const ORDER_FIELDS = ["name"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
 type OrderFieldZSchema = typeof orderFieldZSchema;
@@ -47,10 +54,16 @@ const dialRouteZSchema = z.object({
    */
   transport: tls.transportZ.prefault({ type: "tls" }),
   /**
-   * twoWay is true when the other Core may also call this one. Each call logs in here,
-   * so it can do what its user can do.
+   * user is the user that the other Core logs in as when it calls this one. A user
+   * belongs to at most one link. Absent when the other Core may not call this one. This
+   * Core does not check that the other one logs in as this user.
    */
-  twoWay: z.boolean().default(false),
+  user: zod.nullToUndefined(
+    user.keyZ.refine(
+      (v) => v !== "00000000-0000-0000-0000-000000000000",
+      "User must not be the nil UUID",
+    ),
+  ),
 });
 type DialRouteZSchema = typeof dialRouteZSchema;
 export interface DialRouteZ extends DialRouteZSchema {}
@@ -95,8 +108,18 @@ export const ROUTE_SCHEMAS: {
 const statusDetailsZSchema = z.object({
   /** link is the key of the link. */
   link: keyZ,
-  /** connected is true while the two Cores are connected. */
-  connected: z.boolean().default(false),
+  /** state is whether the two Cores are connected, and if not, why. */
+  state: stateZ.default("disconnected"),
+  /**
+   * version is the version that the other Core ran at the last contact. Absent until
+   * the first one with this route and secret.
+   */
+  version: z.string().optional(),
+  /**
+   * cluster is the key of the cluster of the other Core at the last contact. Absent
+   * until the first one with this route and secret.
+   */
+  cluster: z.uuid().optional(),
 });
 type StatusDetailsZSchema = typeof statusDetailsZSchema;
 export interface StatusDetailsZ extends StatusDetailsZSchema {}
@@ -119,7 +142,7 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     key: filter.setZ(keyZ).optional(),
     /** name selects by name. */
     name: filter.stringZ.optional(),
-    /** users matches the links that any of the given users opens. */
+    /** users matches the links that name any of the given users. */
     users: zod.nullToUndefined(user.keyZ.array()),
   },
   () => whereZ,
