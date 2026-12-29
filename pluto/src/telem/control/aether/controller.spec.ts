@@ -25,7 +25,7 @@ import {
   testClientParams,
 } from "@synnaxlabs/client/testutil";
 import { EOF, StreamClosed } from "@synnaxlabs/freighter";
-import { DataType, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
+import { DataType, TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, type Mock, vi } from "vitest";
 import type { z } from "zod";
 
@@ -71,6 +71,7 @@ const setup = async (
   channels: channel.Key[],
   openWriter?: control.OpenWriter,
   props: Partial<ReturnType<typeof testClientParams>> | null = {},
+  now?: () => TimeStamp,
 ) => {
   const handle = renderAether(control.Colors, {
     state: {},
@@ -78,7 +79,7 @@ const setup = async (
     registry: {
       [control.Controller.TYPE]: class extends control.Controller {
         constructor(props: aether.ComponentConstructorProps) {
-          super(props, openWriter);
+          super(props, openWriter, now);
         }
       },
     },
@@ -129,9 +130,10 @@ const setup = async (
 const setupCommand = async (
   openWriter?: control.OpenWriter,
   props?: Parameters<typeof setup>[2],
+  now?: () => TimeStamp,
 ) => {
   const ch = await createStored();
-  const mounted = await setup([ch.key], openWriter, props);
+  const mounted = await setup([ch.key], openWriter, props, now);
   const command = commandOn(mounted.controller, ch.key);
   return { ...mounted, ch, command, stored: async () => await valuesOf(ch.key) };
 };
@@ -530,6 +532,66 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     await controller.set({ [ch.key]: [1] });
     expect(write).toHaveBeenCalledTimes(2);
     expect(openWriter).toHaveBeenCalledTimes(2);
+  });
+
+  describe("when a command waits to be sent", () => {
+    /** Mounts a controller whose first write takes wait, and then loses its stream. */
+    const setupLost = async (wait: TimeSpan) => {
+      let now = TimeStamp.now();
+      const { openWriter, write } = countWriters(
+        vi.fn().mockImplementationOnce(() => {
+          now = now.add(wait);
+          throw new StreamClosed();
+        }),
+      );
+      const mounted = await setupHeld(openWriter, undefined, () => now);
+      return { ...mounted, openWriter, write };
+    };
+
+    it("should drop a command that waited more than 5 seconds", async () => {
+      const { ch, command, statuses, stored, write } = await setupLost(
+        TimeSpan.milliseconds(5001),
+      );
+      command.set(1);
+      await expect
+        .poll(statuses)
+        .toEqual([text("Command not sent", expect.stringContaining(ch.name))]);
+      expect(write).toHaveBeenCalledOnce();
+      command.set(2);
+      await expect.poll(stored).toEqual([2]);
+    });
+
+    it("should send a command that waited 5 seconds", async () => {
+      const { command, statuses, stored } = await setupLost(TimeSpan.seconds(5));
+      command.set(1);
+      await expect.poll(stored).toEqual([1]);
+      expect(statuses()).toEqual([]);
+    });
+
+    it("should send the end of a hold however long it waited", async () => {
+      const { command, statuses, stored } = await setupLost(TimeSpan.minutes(1));
+      command.endHold(0);
+      await expect.poll(stored).toEqual([0]);
+      expect(statuses()).toEqual([]);
+    });
+
+    it("should drop a command whose writer took too long to open", async () => {
+      let now = TimeStamp.now();
+      const { openWriter, finishOpen, write } = gateWriters();
+      const { command, statuses } = await setupCommand(
+        openWriter,
+        undefined,
+        () => now,
+      );
+      command.set(1);
+      await expect.poll(() => openWriter).toHaveBeenCalledOnce();
+      now = now.add(TimeSpan.seconds(6));
+      finishOpen();
+      await expect
+        .poll(statuses)
+        .toEqual([text("Command not sent", expect.any(String))]);
+      expect(write).not.toHaveBeenCalled();
+    });
   });
 
   it("should propagate a write error that is not retryable", async () => {

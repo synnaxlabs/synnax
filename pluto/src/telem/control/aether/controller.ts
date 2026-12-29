@@ -30,6 +30,8 @@ import {
   id,
   observe,
   sync,
+  TimeSpan,
+  TimeStamp,
 } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -93,6 +95,17 @@ export type OpenWriter = (
 const defaultOpenWriter: OpenWriter = async (client, config) =>
   await client.openWriter(config);
 
+/**
+ * How long a command can wait to be sent. A device can have changed since, so an older
+ * command is dropped, as the Driver does with one that its hardware does not take.
+ */
+const MAX_COMMAND_AGE = TimeSpan.seconds(5);
+
+export interface CommandOptions {
+  /** Sends the command however long it waited. */
+  anyAge?: boolean;
+}
+
 const CONTEXT_KEY = aether.createContextKey<Controller>("control-controller");
 
 interface InternalState {
@@ -132,6 +145,7 @@ export class Controller
   private readonly registry = new Set<AetherControllerTelem>();
   private needsScheduled = false;
   private readonly openWriter: OpenWriter;
+  private readonly now: () => TimeStamp;
   private writer?: framer.Writer;
   /**
    * The key of the control subject of the newest writer. It outlives the writer, whose
@@ -167,9 +181,11 @@ export class Controller
   constructor(
     props: aether.ComponentConstructorProps,
     openWriter: OpenWriter = defaultOpenWriter,
+    now: () => TimeStamp = () => TimeStamp.now(),
   ) {
     super(props);
     this.openWriter = openWriter;
+    this.now = now;
   }
 
   /**
@@ -421,15 +437,41 @@ export class Controller
     }
   }
 
-  /** Writes values to a channel, and takes the channel back first if it is free. */
-  async command(key: channel.Key, values: CommandValue[]): Promise<void> {
-    const command = this.claim(key).then(async () => await this.set(key, values));
+  /**
+   * Writes values to a channel, and takes the channel back first if it is free. Drops
+   * the values with a status when they waited too long, such as for a lost connection.
+   */
+  async command(
+    key: channel.Key,
+    values: CommandValue[],
+    { anyAge = false }: CommandOptions = {},
+  ): Promise<void> {
+    const givenAt = this.now();
+    const send = async (): Promise<void> => {
+      if (this.writer == null) return;
+      const age = this.now().span(givenAt);
+      if (!anyAge && age.greaterThan(MAX_COMMAND_AGE))
+        return await this.reportDropped(key);
+      await this.writer.write(key, values);
+    };
+    const command = this.claim(key).then(async () => await this.withRetry(send));
     this.commands.add(command);
     try {
       await command;
     } finally {
       this.commands.delete(command);
     }
+  }
+
+  private async reportDropped(key: channel.Key): Promise<void> {
+    const { client, addStatus } = this.internal;
+    const name = (await client?.channels.retrieve(key))?.name ?? key.toString();
+    addStatus({
+      variant: "error",
+      name: this.state.name,
+      message: "Command not sent",
+      description: `The command to ${name} waited more than ${MAX_COMMAND_AGE.seconds} seconds for the Core, so it was dropped. Check the state of the device, then send the command again.`,
+    });
   }
 
   /**
@@ -695,12 +737,20 @@ export class SetChannelValue
   }
 
   set(...values: CommandValue[]): void {
+    this.command(values);
+  }
+
+  endHold(value: CommandValue): void {
+    this.command([value], { anyAge: true });
+  }
+
+  private command(values: CommandValue[], opts?: CommandOptions): void {
     this.runAsync(async () => {
       const { client } = this.controller.internal;
       if (client == null) throw new DisconnectedError("No Core connected");
       if (this.channel === 0)
         throw new ValidationError("No command channel specified for actuator");
-      await this.controller.command(this.channel, values);
+      await this.controller.command(this.channel, values, opts);
     }, "Failed to command channel");
   }
 }

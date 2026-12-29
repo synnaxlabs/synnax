@@ -125,6 +125,10 @@ class MemoizedSink<V> extends Memoized<Sink<V>> {
     this.wrapped.set(...values);
   }
 
+  endHold(value: V): void {
+    this.wrapped.endHold(value);
+  }
+
   cleanup(): void {
     this.wrapped.cleanup?.();
   }

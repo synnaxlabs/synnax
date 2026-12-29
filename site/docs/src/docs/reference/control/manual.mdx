@@ -183,6 +183,11 @@ If the **Delay** field of a symbol is set, you must press and hold the symbol fo
 duration, such as `500ms`, before it writes. **Momentary** buttons have no delay. Set
 the fields in the [control tab](/reference/visualize/schematics#control-tab).
 
+When the Console cannot send a command within 5 seconds, such as after a lost
+connection, it drops the command and shows "Command not sent". Check the state of the
+device, then send the command again. The Console always sends the release of a
+**Momentary** button, however late, so the output does not stay on.
+
 <Divider.Divider x />
 
 ## Control icons

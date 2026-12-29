@@ -38,6 +38,8 @@ class NumericSink extends Noop implements NumberSink {
   static readonly TYPE = "noop-numeric-sink";
 
   set(): void {}
+
+  endHold(): void {}
 }
 
 export const noopNumericSinkSpec: NumberSinkSpec = {
@@ -66,6 +68,8 @@ class NoopStringSink extends Noop implements StringSink {
   static readonly TYPE = "noop-string-sink";
 
   set(): void {}
+
+  endHold(): void {}
 }
 
 export const noopStringSinkSpec: StringSinkSpec = {
