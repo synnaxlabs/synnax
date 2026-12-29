@@ -272,7 +272,8 @@ var _ = Describe("Plan", func() {
 				func(ctx context.Context, _ project.Key) func() {
 					key := newFolder(ctx, other, "Tanks", nil)
 					return func() { deleteFolder(ctx, other, key) }
-				}, "Engine 1.2.Tanks", "The Global tier has this name at its top"),
+				}, "Engine 1.2.Tanks",
+				"Global has this name at its top, so no project can use it."),
 		)
 
 		It("Should be one entry for every channel under it", func(ctx SpecContext) {
@@ -296,7 +297,8 @@ var _ = Describe("Plan", func() {
 				"Taken", ConsistOf(SatisfyAll(
 					HaveField("Path", "ambient"),
 					HaveField("Reason", ContainSubstring(
-						"The project Stand 3 has this name at its top",
+						"The project Stand 3 has this name at its top, so Global "+
+							"cannot use it.",
 					)),
 				)),
 			))
@@ -320,7 +322,32 @@ var _ = Describe("Plan", func() {
 			Expect(pathOf(ctx, keys[0])).To(Equal("p_01"))
 			Expect(pathOf(ctx, keys[1])).To(Equal("p_02"))
 			statusIs(ctx, t, "2 paths are not free on Core B",
+				"1 more path is in the settings of the task.")
+			statusIs(ctx, t, "2 paths are not free on Core B",
 				"Until then the copy has the name p_0")
+		})
+
+		It("Should give a copy the name that another rename frees", func(
+			ctx SpecContext,
+		) {
+			keys := here.channels(ctx, nil, "p_01", "p_02", "p_03")
+			here.store(ctx, keys, 1)
+			t := here.newTask(ctx, "Copy", wholeCore(line))
+			stop := here.start(ctx, t)
+			here.arrive(ctx, other, keys, 1)
+			stop()
+			// The first channel in the list needs the name that the last one frees.
+			for i, name := range []string{"p_04", "p_03", "p_02"} {
+				here.rename(ctx, map[channel.Key]string{keys[2-i]: name})
+			}
+			Expect(here.factory.Plan(ctx, wholeCore(line))).
+				To(HaveField("Taken", BeEmpty()))
+			DeferCleanup(here.start(ctx, t))
+			here.store(ctx, keys, 5)
+			here.arrive(ctx, other, keys, 1, 5)
+			for i, name := range []string{"p_02", "p_03", "p_04"} {
+				Expect(pathOf(ctx, keys[i])).To(Equal(name))
+			}
 		})
 	})
 

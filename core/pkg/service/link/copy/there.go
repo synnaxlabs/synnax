@@ -276,16 +276,16 @@ func (t *there) plan(
 	missing := lo.Reject(unknown, func(c copied, _ int) bool {
 		return lo.HasKey(copies, c.Key())
 	})
-	renamed := lo.Filter(p.here, func(c copied, _ int) bool {
+	renames := lo.FilterMap(p.here, func(c copied, _ int) (rename, bool) {
 		held, ok := copies[c.Key()]
-		return ok && held.Name != c.Name
+		return rename{held: held, name: c.Name}, ok && held.Name != c.Name
 	})
-	if len(missing) == 0 && len(renamed) == 0 {
+	if len(missing) == 0 && len(renames) == 0 {
 		return nil
 	}
 	in := p.folderKeys(missing)
-	for _, c := range renamed {
-		if folder := copies[c.Key()].Group; folder != nil {
+	for _, r := range renames {
+		if folder := r.held.Group; folder != nil {
 			in = append(in, *folder)
 		}
 	}
@@ -296,9 +296,7 @@ func (t *there) plan(
 	for _, ch := range siblings {
 		p.layout.addChannel(ch)
 	}
-	for _, c := range renamed {
-		p.rename(c, copies[c.Key()])
-	}
+	p.rename(renames)
 	for _, c := range missing {
 		p.place(c)
 	}
@@ -412,31 +410,31 @@ func halve[T any](
 }
 
 // update gives the copies the names that p plans, and the data type and the description
-// of their channels, with one call for each copy that differs. A name that the other
+// of their channels. A copy that does not differ gets no call. A name that the other
 // Core refuses goes to the taken paths of p.
 func (t *there) update(
 	ctx context.Context,
 	p *placement,
 	copies map[channel.Key]thereChannel,
 ) error {
+	for _, r := range p.renames {
+		err := t.edit(ctx, r.held.Key, channel.NewRenameAction(
+			channel.RenamePayload{Name: r.name},
+		))
+		if err != nil && !errors.Is(err, validate.ErrValidation) {
+			return err
+		}
+		if err != nil {
+			at := r.held.place()
+			at.Name = r.name
+			refusal := p.refusal(p.layout.path(at), err)
+			p.take(refusal.Path, r.held.Origin.Channel, refusal.Reason)
+		}
+	}
 	for _, ch := range p.here {
 		held, ok := copies[ch.Key()]
 		if !ok {
 			continue
-		}
-		if name, ok := p.renames[ch.Key()]; ok {
-			err := t.edit(ctx, held.Key, channel.NewRenameAction(
-				channel.RenamePayload{Name: name},
-			))
-			if err != nil && !errors.Is(err, validate.ErrValidation) {
-				return err
-			}
-			if err != nil {
-				at := held.place()
-				at.Name = name
-				refusal := p.refusal(p.layout.path(at), err)
-				p.take(refusal.Path, ch.Key(), refusal.Reason)
-			}
 		}
 		var edits []channel.Action
 		if held.DataType != ch.DataType {

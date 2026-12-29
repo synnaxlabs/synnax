@@ -396,8 +396,10 @@ func takenDescription(to target) string {
 		"`%s` (%s): %s", first.Path, count(len(first.Channels), "channel"),
 		first.Reason,
 	)
-	if more := len(to.taken) - 1; more > 0 {
-		text += " " + count(more, "more path") + " in the settings of the task."
+	if more := len(to.taken) - 1; more == 1 {
+		text += " 1 more path is in the settings of the task."
+	} else if more > 1 {
+		text += fmt.Sprintf(" %d more paths are in the settings of the task.", more)
 	}
 	return text + " Then start the task again."
 }
