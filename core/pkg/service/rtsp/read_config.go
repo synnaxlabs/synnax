@@ -11,6 +11,7 @@ package rtsp
 
 import (
 	"context"
+	"strings"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -67,6 +68,17 @@ func (s *Service) readSlots(
 		Channel:   c.Channel,
 		Exclusive: true,
 	}}, nil
+}
+
+// readPoints returns the stream that c reads its channel from. It leaves out the query
+// of the path, which can hold a password.
+func readPoints(c *ReadConfig) []config.Point {
+	path, _, _ := strings.Cut(c.Path, "?")
+	return []config.Point{{
+		Channel: c.Channel,
+		Device:  config.DeviceID(c.Device, camera.ResourceID),
+		Address: path,
+	}}
 }
 
 // checkChannel returns a validation error when checkVideo refuses the channel with key.

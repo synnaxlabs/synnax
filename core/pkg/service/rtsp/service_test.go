@@ -242,6 +242,24 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Points", func() {
+		It("Should return the camera and the path without its query", func(
+			ctx SpecContext,
+		) {
+			ch := createStored(ctx, telem.VideoT)
+			c := createCamera(ctx, createRack(ctx), 554)
+			t := createRead(ctx, c.Rack, rtsp.ReadConfig{
+				Device: &c.Key, Path: livePath + "?pwd=x", Channel: ch.Key(),
+			})
+			Expect(svc.RTSP.Read.Points(ctx, db, uuid.UUID(t.Key))).
+				To(Equal([]config.Point{{
+					Channel: ch.Key(),
+					Device:  camera.ResourceID(c.Key),
+					Address: livePath,
+				}}))
+		})
+	})
+
 	Describe("Slots", func() {
 		It("Should give the channel the name of its camera", func(ctx SpecContext) {
 			ch := createStored(ctx, telem.VideoT)
