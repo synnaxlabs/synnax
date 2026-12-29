@@ -29,7 +29,10 @@ var _ = Describe("Translator", func() {
 		Entry("bearer", auth.Auth{Variant: auth.BearerAuth{Token: uuid.New()}}),
 		Entry("basic", auth.Auth{Variant: auth.BasicAuth{
 			Username: "operator",
-			Password: uuid.New(),
+			Password: new(uuid.New()),
+		}}),
+		Entry("basic with no password", auth.Auth{Variant: auth.BasicAuth{
+			Username: "operator",
 		}}),
 		Entry("API key header", auth.Auth{Variant: auth.APIKeyHeaderAuth{
 			Key:    uuid.New(),

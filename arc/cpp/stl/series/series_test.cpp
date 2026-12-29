@@ -36,171 +36,117 @@ bool is_float(const std::string &suffix) {
     return suffix == "f32" || suffix == "f64";
 }
 
+/// @brief builds a WAT module that imports series functions and exports a function
+/// that calls each one.
+class Wat {
+    std::ostringstream imports;
+    std::ostringstream exports;
+
+public:
+    /// @brief imports the series function name as local, and exports local, which
+    /// passes its params to it.
+    void forward(
+        const std::string &name,
+        const std::string &local,
+        const std::vector<std::string> &params,
+        const std::string &result
+    ) {
+        std::ostringstream sig;
+        sig << "(param";
+        for (const auto &param: params)
+            sig << " " << param;
+        sig << ") (result " << result << ")";
+        this->imports << R"(  (import "series" ")" << name << "\" (func $" << local
+                      << " " << sig.str() << "))\n";
+        this->exports << "  (func (export \"" << local << "\") " << sig.str() << "\n"
+                      << "    (call $" << local;
+        for (size_t i = 0; i < params.size(); i++)
+            this->exports << " (local.get " << i << ")";
+        this->exports << "))\n";
+    }
+
+    /// @brief forwards each op of the given type suffix.
+    void forward_each(
+        const std::vector<std::string> &ops,
+        const std::string &suffix,
+        const std::vector<std::string> &params
+    ) {
+        for (const auto &op: ops)
+            this->forward(op + "_" + suffix, op, params, "i32");
+    }
+
+    [[nodiscard]] std::string str() const {
+        return "(module\n" + this->imports.str() + this->exports.str() + ")";
+    }
+};
+
+/// @returns a module that forwards create_empty and set_element, and index unless
+/// with_index is false.
+Wat core_module(const std::string &suffix, const bool with_index = true) {
+    const std::string wt = wasm_type_str(suffix);
+    Wat w;
+    w.forward("create_empty_" + suffix, "create_empty", {"i32"}, "i32");
+    w.forward("set_element_" + suffix, "set_element", {"i32", "i32", wt}, "i32");
+    if (with_index) w.forward("index_" + suffix, "index", {"i32", "i32"}, wt);
+    return w;
+}
+
 std::string build_core_wat(const std::string &suffix) {
-    std::string wt = wasm_type_str(suffix);
-    std::ostringstream w;
-    w << "(module\n";
-    w << R"(  (import "series" "create_empty_)" << suffix
-      << "\" (func $create_empty (param i32) (result i32)))\n";
-    w << R"(  (import "series" "set_element_)" << suffix
-      << "\" (func $set_element (param i32 i32 " << wt << ") (result i32)))\n";
-    w << R"(  (import "series" "index_)" << suffix
-      << "\" (func $index (param i32 i32) (result " << wt << ")))\n";
-    w << "  (func (export \"create_empty\") (param i32) (result i32)\n";
-    w << "    (call $create_empty (local.get 0)))\n";
-    w << "  (func (export \"set_element\") (param i32 i32 " << wt << ") (result i32)\n";
-    w << "    (call $set_element (local.get 0) (local.get 1) (local.get 2)))\n";
-    w << "  (func (export \"index\") (param i32 i32) (result " << wt << ")\n";
-    w << "    (call $index (local.get 0) (local.get 1)))\n";
-    w << ")";
-    return w.str();
+    return core_module(suffix).str();
 }
 
 std::string build_element_ops_wat(const std::string &suffix) {
-    std::string wt = wasm_type_str(suffix);
-    std::ostringstream w;
-    w << "(module\n";
-    w << R"(  (import "series" "create_empty_)" << suffix
-      << "\" (func $create_empty (param i32) (result i32)))\n";
-    w << R"(  (import "series" "set_element_)" << suffix
-      << "\" (func $set_element (param i32 i32 " << wt << ") (result i32)))\n";
-    w << R"(  (import "series" "index_)" << suffix
-      << "\" (func $index (param i32 i32) (result " << wt << ")))\n";
-
-    const std::vector<std::string> ops =
-        {"element_add", "element_mul", "element_sub", "element_div", "element_mod"};
-    for (const auto &op: ops) {
-        w << R"(  (import "series" ")" << op << "_" << suffix << "\" (func $" << op
-          << " (param i32 " << wt << ") (result i32)))\n";
-    }
-
-    const std::vector<std::string> rops = {
+    const std::string wt = wasm_type_str(suffix);
+    auto w = core_module(suffix);
+    w.forward_each(
+        {"element_add", "element_mul", "element_sub", "element_div", "element_mod"},
+        suffix,
+        {"i32", wt}
+    );
+    std::vector<std::string> rops = {
         "element_radd",
         "element_rmul",
         "element_rsub",
         "element_rdiv",
-        "element_rmod"
     };
-    for (const auto &op: rops) {
-        if (is_float(suffix) && op == "element_rmod") continue;
-        w << R"(  (import "series" ")" << op << "_" << suffix << "\" (func $" << op
-          << " (param " << wt << " i32) (result i32)))\n";
-    }
-
-    w << "  (func (export \"create_empty\") (param i32) (result i32)\n";
-    w << "    (call $create_empty (local.get 0)))\n";
-    w << "  (func (export \"set_element\") (param i32 i32 " << wt << ") (result i32)\n";
-    w << "    (call $set_element (local.get 0) (local.get 1) (local.get 2)))\n";
-    w << "  (func (export \"index\") (param i32 i32) (result " << wt << ")\n";
-    w << "    (call $index (local.get 0) (local.get 1)))\n";
-
-    for (const auto &op: ops) {
-        w << "  (func (export \"" << op << "\") (param i32 " << wt
-          << ") (result i32)\n";
-        w << "    (call $" << op << " (local.get 0) (local.get 1)))\n";
-    }
-    for (const auto &op: rops) {
-        if (is_float(suffix) && op == "element_rmod") continue;
-        w << "  (func (export \"" << op << "\") (param " << wt
-          << " i32) (result i32)\n";
-        w << "    (call $" << op << " (local.get 0) (local.get 1)))\n";
-    }
-
-    w << ")";
+    if (!is_float(suffix)) rops.emplace_back("element_rmod");
+    w.forward_each(rops, suffix, {wt, "i32"});
     return w.str();
 }
 
 std::string build_series_ops_wat(const std::string &suffix) {
-    std::string wt = wasm_type_str(suffix);
-    std::ostringstream w;
-    w << "(module\n";
-    w << R"(  (import "series" "create_empty_)" << suffix
-      << "\" (func $create_empty (param i32) (result i32)))\n";
-    w << R"(  (import "series" "set_element_)" << suffix
-      << "\" (func $set_element (param i32 i32 " << wt << ") (result i32)))\n";
-    w << R"(  (import "series" "index_)" << suffix
-      << "\" (func $index (param i32 i32) (result " << wt << ")))\n";
-
-    const std::vector<std::string> ops =
-        {"series_add", "series_mul", "series_sub", "series_div", "series_mod"};
-    for (const auto &op: ops) {
-        if (is_float(suffix) && op == "series_mod") continue;
-        w << R"(  (import "series" ")" << op << "_" << suffix << "\" (func $" << op
-          << " (param i32 i32) (result i32)))\n";
-    }
-
-    w << "  (func (export \"create_empty\") (param i32) (result i32)\n";
-    w << "    (call $create_empty (local.get 0)))\n";
-    w << "  (func (export \"set_element\") (param i32 i32 " << wt << ") (result i32)\n";
-    w << "    (call $set_element (local.get 0) (local.get 1) (local.get 2)))\n";
-    w << "  (func (export \"index\") (param i32 i32) (result " << wt << ")\n";
-    w << "    (call $index (local.get 0) (local.get 1)))\n";
-
-    for (const auto &op: ops) {
-        if (is_float(suffix) && op == "series_mod") continue;
-        w << "  (func (export \"" << op << "\") (param i32 i32) (result i32)\n";
-        w << "    (call $" << op << " (local.get 0) (local.get 1)))\n";
-    }
-
-    w << ")";
+    auto w = core_module(suffix);
+    std::vector<std::string> ops =
+        {"series_add", "series_mul", "series_sub", "series_div"};
+    if (!is_float(suffix)) ops.emplace_back("series_mod");
+    w.forward_each(ops, suffix, {"i32", "i32"});
     return w.str();
 }
 
 std::string build_compare_wat(const std::string &suffix) {
-    std::string wt = wasm_type_str(suffix);
-    std::ostringstream w;
-    w << "(module\n";
-    w << R"(  (import "series" "create_empty_)" << suffix
-      << "\" (func $create_empty (param i32) (result i32)))\n";
-    w << R"(  (import "series" "set_element_)" << suffix
-      << "\" (func $set_element (param i32 i32 " << wt << ") (result i32)))\n";
-
-    const std::vector<std::string> cmp = {
-        "compare_gt",
-        "compare_lt",
-        "compare_ge",
-        "compare_le",
-        "compare_eq",
-        "compare_ne"
-    };
-    for (const auto &op: cmp) {
-        w << R"(  (import "series" ")" << op << "_" << suffix << "\" (func $" << op
-          << " (param i32 i32) (result i32)))\n";
-    }
-    const std::vector<std::string> scmp = {
-        "compare_gt_scalar",
-        "compare_lt_scalar",
-        "compare_ge_scalar",
-        "compare_le_scalar",
-        "compare_eq_scalar",
-        "compare_ne_scalar"
-    };
-    for (const auto &op: scmp) {
-        w << R"(  (import "series" ")" << op << "_" << suffix << "\" (func $" << op
-          << " (param i32 " << wt << ") (result i32)))\n";
-    }
-
-    w << R"(  (import "series" "index_u8)"
-      << "\" (func $index_u8 (param i32 i32) (result i32)))\n";
-
-    w << "  (func (export \"create_empty\") (param i32) (result i32)\n";
-    w << "    (call $create_empty (local.get 0)))\n";
-    w << "  (func (export \"set_element\") (param i32 i32 " << wt << ") (result i32)\n";
-    w << "    (call $set_element (local.get 0) (local.get 1) (local.get 2)))\n";
-    w << "  (func (export \"index_u8\") (param i32 i32) (result i32)\n";
-    w << "    (call $index_u8 (local.get 0) (local.get 1)))\n";
-
-    for (const auto &op: cmp) {
-        w << "  (func (export \"" << op << "\") (param i32 i32) (result i32)\n";
-        w << "    (call $" << op << " (local.get 0) (local.get 1)))\n";
-    }
-    for (const auto &op: scmp) {
-        w << "  (func (export \"" << op << "\") (param i32 " << wt
-          << ") (result i32)\n";
-        w << "    (call $" << op << " (local.get 0) (local.get 1)))\n";
-    }
-
-    w << ")";
+    const std::string wt = wasm_type_str(suffix);
+    auto w = core_module(suffix, false);
+    w.forward_each(
+        {"compare_gt",
+         "compare_lt",
+         "compare_ge",
+         "compare_le",
+         "compare_eq",
+         "compare_ne"},
+        suffix,
+        {"i32", "i32"}
+    );
+    w.forward_each(
+        {"compare_gt_scalar",
+         "compare_lt_scalar",
+         "compare_ge_scalar",
+         "compare_le_scalar",
+         "compare_eq_scalar",
+         "compare_ne_scalar"},
+        suffix,
+        {"i32", wt}
+    );
+    w.forward("index_u8", "index_u8", {"i32", "i32"}, "i32");
     return w.str();
 }
 
@@ -921,26 +867,8 @@ ALL_CMP_TESTS(f64)
 ////////////////////// Chunk 5: negate, not, len, slice ///////////////////////////
 
 std::string build_negate_wat(const std::string &suffix) {
-    std::string wt = wasm_type_str(suffix);
-    std::ostringstream w;
-    w << "(module\n";
-    w << R"(  (import "series" "create_empty_)" << suffix
-      << "\" (func $create_empty (param i32) (result i32)))\n";
-    w << R"(  (import "series" "set_element_)" << suffix
-      << "\" (func $set_element (param i32 i32 " << wt << ") (result i32)))\n";
-    w << R"(  (import "series" "index_)" << suffix
-      << "\" (func $index (param i32 i32) (result " << wt << ")))\n";
-    w << R"(  (import "series" "negate_)" << suffix
-      << "\" (func $negate (param i32) (result i32)))\n";
-    w << "  (func (export \"create_empty\") (param i32) (result i32)\n";
-    w << "    (call $create_empty (local.get 0)))\n";
-    w << "  (func (export \"set_element\") (param i32 i32 " << wt << ") (result i32)\n";
-    w << "    (call $set_element (local.get 0) (local.get 1) (local.get 2)))\n";
-    w << "  (func (export \"index\") (param i32 i32) (result " << wt << ")\n";
-    w << "    (call $index (local.get 0) (local.get 1)))\n";
-    w << "  (func (export \"negate\") (param i32) (result i32)\n";
-    w << "    (call $negate (local.get 0)))\n";
-    w << ")";
+    auto w = core_module(suffix);
+    w.forward("negate_" + suffix, "negate", {"i32"}, "i32");
     return w.str();
 }
 

@@ -33,6 +33,14 @@ type VideoSample struct {
 	Keyframe bool
 }
 
+// IsKeyframe returns true if sample, a sample of dt, depends on no sample before it,
+// which holds for each sample of a type without keyframes. It reads only the first byte
+// of sample, so a caller can pass a prefix.
+func IsKeyframe(dt DataType, sample []byte) bool {
+	return !dt.HasKeyframes() ||
+		len(sample) > 0 && sample[0]&videoKeyframeFlag != 0
+}
+
 // EncodeVideoSample returns the sample of VideoT that holds the frame v.
 func EncodeVideoSample(v VideoSample) []byte {
 	sample := make([]byte, videoHeaderSize, videoHeaderSize+len(v.Data))

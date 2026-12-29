@@ -36,6 +36,7 @@ type Writer struct {
 	status     status.Writer
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Device]
+	named      group.NamedTable[Key, *Device]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -43,6 +44,13 @@ type Writer struct {
 // actions it broadcasts, so the client that sent them recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a device whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -269,15 +277,11 @@ func validateDevice(d Device) error {
 		)
 	case T7Ports:
 		refuseSharedPins(v, nil, keys(p.DigitalInput), keys(p.DigitalOutput))
-	case T8Ports:
-		refuseSharedPins(v, nil, keys(p.DigitalInput), keys(p.DigitalOutput))
-	}
-	t7, ok := d.Ports.Variant.(T7Ports)
-	switch {
-	case ok && t7.Mux80Attached:
-		refuseMux80AddressLines(v, t7)
-	case ok:
-		for _, port := range slices.Sorted(maps.Keys(t7.AnalogInput)) {
+		if p.Mux80Attached {
+			refuseMux80AddressLines(v, p)
+			break
+		}
+		for _, port := range slices.Sorted(maps.Keys(p.AnalogInput)) {
 			n, err := strconv.Atoi(strings.TrimPrefix(string(port), "AIN"))
 			v.Ternaryf(
 				"ports.analog_input",
@@ -286,16 +290,18 @@ func validateDevice(d Device) error {
 				port,
 			)
 		}
+	case T8Ports:
+		refuseSharedPins(v, nil, keys(p.DigitalInput), keys(p.DigitalOutput))
 	}
 	return v.Error()
 }
 
 // Create stores d and writes a pending status when it has none. An existing status
 // takes the name and rack of d. A device with a nil key gets a new one. It returns a
-// validation error when d is invalid, its key exists, its ports are for another model,
-// it gives a pin two roles, it maps a Mux80 port or address line against the Mux80
-// state, or its rack does not exist. After the transaction commits, Create broadcasts a
-// create action that carries the stored device.
+// validation error when d is invalid, its key exists, its name is taken, its ports are
+// for another model, it gives a pin two roles, it maps a Mux80 port or address line
+// against the Mux80 state, or its rack does not exist. After the transaction commits,
+// Create broadcasts a create action that carries the stored device.
 func (w Writer) Create(ctx context.Context, d *Device) error {
 	if err := validateDevice(*d); err != nil {
 		return err
@@ -306,7 +312,7 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 	if err := w.checkGroup(ctx, *d); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(d).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, d); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *d); err != nil {
@@ -316,20 +322,16 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 	return nil
 }
 
-// update applies change to the device stored under key and stores the result. A rename
-// or rack move updates the status, or writes a pending one when it is missing.
-func (w Writer) update(
-	ctx context.Context,
-	key Key,
-	change func(Device) (Device, error),
-) error {
+// update applies acts to the device stored under key and stores the result. A rename or
+// rack move updates the status, or writes a pending one when it is missing.
+func (w Writer) update(ctx context.Context, key Key, acts []Action) error {
 	var prev, next Device
 	var left bool
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Device](key)).
 		ChangeErr(func(_ gorp.Context, d *Device) (*Device, error) {
 			prev = *d
-			updated, err := change(*d)
+			updated, err := Reduce(*d, acts...)
 			if err != nil {
 				return nil, err
 			}
@@ -341,18 +343,18 @@ func (w Writer) update(
 			) {
 				updated.Group, left = nil, true
 			}
-			if err = refuseModelChange(d.Model, updated.Model); err != nil {
+			if err := refuseModelChange(d.Model, updated.Model); err != nil {
 				return nil, err
 			}
 			updated.Key = key
-			if err = validateDevice(updated); err != nil {
+			if err := validateDevice(updated); err != nil {
 				return nil, err
 			}
 			next = updated
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	if left {
 		w.leaveGroup(key)

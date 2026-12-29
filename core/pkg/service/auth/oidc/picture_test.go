@@ -115,16 +115,19 @@ var _ = Describe("Pictures", func() {
 		It("Should send the token to the server of the userinfo endpoint", func(
 			ctx SpecContext,
 		) {
+			sent := make(chan string, 1)
 			u := provider.Serve(
 				"/"+uuid.New().String(),
 				func(w http.ResponseWriter, r *http.Request) {
-					MustSucceed(io.WriteString(w, r.Header.Get("Authorization")))
+					sent <- r.Header.Get("Authorization")
+					MustSucceed(io.WriteString(w, "picture"))
 				},
 			)
 			creds := grant(provider, testutil.Grant{Picture: u})
 			account := MustSucceed(svc.Verify(ctx, creds))
-			Expect(account.DownloadPicture(ctx)).
-				To(BeEquivalentTo("Bearer " + testutil.AccessToken(creds.Code)))
+			Expect(account.DownloadPicture(ctx)).To(BeEquivalentTo("picture"))
+			Eventually(sent).
+				Should(Receive(Equal("Bearer " + testutil.AccessToken(creds.Code))))
 		})
 		It("Should refuse a picture on a private network", func(ctx SpecContext) {
 			Expect(download(ctx, testutil.Grant{

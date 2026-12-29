@@ -105,6 +105,8 @@ type xtceTerm struct {
 type xtceRange struct {
 	MinInclusive        string `xml:"minInclusive,attr"`
 	MaxInclusive        string `xml:"maxInclusive,attr"`
+	MinExclusive        string `xml:"minExclusive,attr"`
+	MaxExclusive        string `xml:"maxExclusive,attr"`
 	AppliesToCalibrated string `xml:"validRangeAppliesToCalibrated,attr"`
 }
 
@@ -785,6 +787,14 @@ func (l *xtceLayout) baseField(
 			return BinaryBaseField{}, false, unsupported("%s", err.Error())
 		}
 	}
+	if r := t.ValidRange; r != nil {
+		if strings.TrimSpace(r.MinExclusive) != "" {
+			return BinaryBaseField{}, false, unsupported("the ValidRange minExclusive")
+		}
+		if strings.TrimSpace(r.MaxExclusive) != "" {
+			return BinaryBaseField{}, false, unsupported("the ValidRange maxExclusive")
+		}
+	}
 	if base.Min, base.Max, err = xtceBounds(
 		t.ValidRange,
 		base.Scale,
@@ -1089,7 +1099,7 @@ func xtceRawValue(p xtcePlaced, cmp xtceComparison) (RawValue, error) {
 	}
 	text := strings.TrimSpace(cmp.Value)
 	var (
-		raw int64
+		raw xtceRaw
 		err error
 	)
 	switch {
@@ -1107,24 +1117,52 @@ func xtceRawValue(p xtcePlaced, cmp xtceComparison) (RawValue, error) {
 	}
 	var v RawValue
 	if _, signed := p.field.Variant.(IntegerBinaryField); signed {
-		v = RawValue{Variant: IntegerRawValue{Value: payload.Integer(raw)}}
-	} else {
-		if raw < 0 {
-			return RawValue{}, errors.Newf("%d is negative", raw)
+		var i int64
+		switch {
+		case raw.magnitude <= math.MaxInt64:
+			i = int64(raw.magnitude)
+			if raw.negative {
+				i = -i
+			}
+		case raw.negative && raw.magnitude == math.MaxInt64+1:
+			i = math.MinInt64
+		default:
+			return RawValue{}, errors.Newf(
+				"%s does not fit in %d bits", raw, p.field.Base().BitLength,
+			)
 		}
-		v = RawValue{Variant: UnsignedRawValue{Value: payload.Unsigned(raw)}}
+		v = RawValue{Variant: IntegerRawValue{Value: payload.Integer(i)}}
+	} else {
+		if raw.negative && raw.magnitude != 0 {
+			return RawValue{}, errors.Newf("%s is negative", raw)
+		}
+		v = RawValue{Variant: UnsignedRawValue{Value: payload.Unsigned(raw.magnitude)}}
 	}
 	if _, fits := RawBits(p.field, v); !fits {
 		return RawValue{}, errors.Newf(
-			"%d does not fit in %d bits", raw, p.field.Base().BitLength,
+			"%s does not fit in %d bits", raw, p.field.Base().BitLength,
 		)
 	}
 	return v, nil
 }
 
+// xtceRaw is an integer from the smallest int64 to the largest uint64.
+type xtceRaw struct {
+	magnitude uint64
+	negative  bool
+}
+
+func (r xtceRaw) String() string {
+	s := strconv.FormatUint(r.magnitude, 10)
+	if r.negative && r.magnitude != 0 {
+		return "-" + s
+	}
+	return s
+}
+
 // xtceInteger parses an XTCE integer: decimal, or hexadecimal, octal, or binary after
 // a 0x, 0o, or 0b prefix.
-func xtceInteger(text string) (int64, error) {
+func xtceInteger(text string) (xtceRaw, error) {
 	digits, negative := strings.CutPrefix(text, "-")
 	base := 10
 	if len(digits) > 2 && digits[0] == '0' {
@@ -1140,37 +1178,37 @@ func xtceInteger(text string) (int64, error) {
 			digits = digits[2:]
 		}
 	}
-	v, err := strconv.ParseInt(digits, base, 64)
-	if err != nil || strings.HasPrefix(digits, "+") || strings.HasPrefix(digits, "-") {
-		return 0, errors.Newf("invalid integer %q", text)
+	v, err := strconv.ParseUint(digits, base, 64)
+	if err != nil {
+		return xtceRaw{}, errors.Newf("invalid integer %q", text)
 	}
-	if negative {
-		v = -v
-	}
-	return v, nil
+	return xtceRaw{magnitude: v, negative: negative}, nil
 }
 
-func xtceEnumerationValue(t *xtceType, label string) (int64, error) {
+func xtceEnumerationValue(t *xtceType, label string) (xtceRaw, error) {
 	for _, e := range t.Enumerations {
 		if e.Label != label {
 			continue
 		}
 		v, err := xtceInteger(strings.TrimSpace(e.Value))
 		if err != nil {
-			return 0, err
+			return xtceRaw{}, err
 		}
 		if m := strings.TrimSpace(
 			e.MaxValue,
 		); m != "" &&
 			m != strings.TrimSpace(e.Value) {
-			return 0, errors.Newf("label %q stands for a range of values", label)
+			return xtceRaw{}, errors.Newf(
+				"label %q stands for a range of values",
+				label,
+			)
 		}
 		return v, nil
 	}
-	return 0, errors.Newf("%q is not a label of type %s", label, t.Name)
+	return xtceRaw{}, errors.Newf("%q is not a label of type %s", label, t.Name)
 }
 
-func xtceBooleanValue(t *xtceType, text string) (int64, error) {
+func xtceBooleanValue(t *xtceType, text string) (xtceRaw, error) {
 	one, zero := "True", "False"
 	if t.OneString != nil {
 		one = *t.OneString
@@ -1180,30 +1218,30 @@ func xtceBooleanValue(t *xtceType, text string) (int64, error) {
 	}
 	switch text {
 	case "true", "1", one:
-		return 1, nil
+		return xtceRaw{magnitude: 1}, nil
 	case "false", "0", zero:
-		return 0, nil
+		return xtceRaw{}, nil
 	}
-	return 0, errors.Newf("%q is not a boolean value of type %s", text, t.Name)
+	return xtceRaw{}, errors.Newf("%q is not a boolean value of type %s", text, t.Name)
 }
 
 // xtceUncalibrate returns the raw value that the field f decodes to the calibrated
 // value text.
-func xtceUncalibrate(f BinaryBaseField, text string) (int64, error) {
+func xtceUncalibrate(f BinaryBaseField, text string) (xtceRaw, error) {
 	if v, err := xtceInteger(text); err == nil && f.Scale == 1 && f.Offset == 0 {
 		return v, nil
 	}
 	v, err := strconv.ParseFloat(text, 64)
 	if err != nil {
-		return 0, errors.Newf("invalid number %q", text)
+		return xtceRaw{}, errors.Newf("invalid number %q", text)
 	}
 	raw := math.Round((v - f.Offset) / f.Scale)
 	// The tolerance covers the rounding of the decimal value and of the calibrator.
 	tolerance := 1e-9 * max(math.Abs(v), math.Abs(f.Scale), math.Abs(f.Offset))
 	if math.Abs(raw) > 1<<62 || math.Abs(raw*f.Scale+f.Offset-v) > tolerance {
-		return 0, errors.Newf("no raw value decodes to %s", text)
+		return xtceRaw{}, errors.Newf("no raw value decodes to %s", text)
 	}
-	return int64(raw), nil
+	return xtceRaw{magnitude: uint64(math.Abs(raw)), negative: raw < 0}, nil
 }
 
 // xtceTrue and xtceFalse read an xs:boolean attribute.

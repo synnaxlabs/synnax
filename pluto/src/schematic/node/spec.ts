@@ -18,6 +18,8 @@ export interface FormProps extends Properties.SelectionProps {
   schematicKey?: string;
   nodeKey?: string;
   accessories?: ReactElement;
+  /** places is the section that places the items around the symbol. */
+  places?: ReactElement;
   /** Changes a symbol node to the built-in symbol with the name. */
   onBuiltinChange?: (name: string) => void;
 }
@@ -32,10 +34,6 @@ export type NodeProps<Config extends object = object> = {
   config: Config;
   position?: xy.XY;
   draggable?: boolean;
-  /** locked is true when the node stays in place. */
-  locked?: boolean;
-  /** onLockChange locks or unlocks the node. */
-  onLockChange?: (locked: boolean) => void;
 };
 
 export type PreviewProps<P extends object = object> = P & {

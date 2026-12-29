@@ -17,6 +17,15 @@ import {
   ValueExtension,
 } from "@/telem/value";
 
+export type SizeStringFormat = "full" | "semantic";
+
+const SEMANTIC_UNITS: [name: string, bytes: number][] = [
+  ["TB", 1e12],
+  ["GB", 1e9],
+  ["MB", 1e6],
+  ["KB", 1e3],
+];
+
 /** The Size of an element in bytes. */
 export class Size extends ValueExtension<number> implements primitive.Stringer {
   constructor(value: CrudeSize) {
@@ -81,8 +90,12 @@ export class Size extends ValueExtension<number> implements primitive.Stringer {
     return this.valueOf() / Size.TERABYTE.valueOf();
   }
 
-  /** @returns a nicely formatted string representation of the Size. */
-  override toString(): string {
+  /**
+   * @param format - "full" prints every non-zero unit ("1GB 500MB 3KB"), "semantic"
+   * prints the largest unit with at most three digits ("1.5 GB"). Defaults to "full".
+   */
+  override toString(format: SizeStringFormat = "full"): string {
+    if (format === "semantic") return this.toSemanticString();
     const totalTB = this.truncate(Size.TERABYTE);
     const totalGB = this.truncate(Size.GIGABYTE);
     const totalMB = this.truncate(Size.MEGABYTE);
@@ -100,6 +113,18 @@ export class Size extends ValueExtension<number> implements primitive.Stringer {
     if (!kb.isZero) str += `${kb.kilobytes}KB `;
     if (!bytes.isZero || str === "") str += `${bytes.valueOf()}B`;
     return str.trim();
+  }
+
+  private toSemanticString(): string {
+    const bytes = this.valueOf();
+    const abs = Math.abs(bytes);
+    // 999.5 KB rounds to 1 MB, not to 1000 KB.
+    const unit = SEMANTIC_UNITS.find(([, size]) => abs >= size * 0.9995);
+    if (unit == null) return `${bytes} B`;
+    const [name, size] = unit;
+    const value = bytes / size;
+    const digits = Math.abs(value) >= 99.95 ? 0 : 1;
+    return `${Number(value.toFixed(digits))} ${name}`;
   }
 
   /**

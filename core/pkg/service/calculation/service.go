@@ -14,18 +14,15 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/stamp"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 )
 
 // ServiceConfig is the configuration for opening a Service.
@@ -38,16 +35,6 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
-	// Framer reads the stored samples that pick the primary input of a calculation.
-	//
-	// [REQUIRED]
-	Framer *framer.Service
-	// ErrorHandler gets each failed read of stored samples that a pick of a primary
-	// input counts as no data, other than a read that finds no channel. It must not
-	// block.
-	//
-	// [OPTIONAL] - Defaults to a log of the error at the Warn level.
-	ErrorHandler func(error)
 	// Instrumentation for logging, tracing, and metrics.
 	//
 	// [OPTIONAL]
@@ -61,7 +48,6 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
-	v.NotNil("framer", c.Framer)
 	return v.Error()
 }
 
@@ -70,8 +56,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Channel = override.Nil(c.Channel, other.Channel)
-	c.Framer = override.Nil(c.Framer, other.Framer)
-	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	return c
 }
 
@@ -82,16 +66,13 @@ type Service struct {
 	indexes  indexes
 	state    *actions.State[Key, Action]
 	channels *channel.Service
-	framer   *framer.Service
-	// handleError gets each failed read that pick counts as no data.
-	handleError func(error)
 	// checks holds the check of each action batch that a transaction attaches.
 	checks *gorp.Attachment[batchCheck[Key]]
 	// outputChecks holds the check of each channel action batch that announces the
 	// calculation key of an output.
 	outputChecks *gorp.Attachment[batchCheck[channel.Key]]
-	// repicks holds each Repick that a transaction attaches.
-	repicks *gorp.Attachment[Repick]
+	// recomputed holds the outputs whose values a transaction changes.
+	recomputed *gorp.Attachment[channel.Key]
 	// written stamps each calculation whose expression a commit writes.
 	written *stamp.Set[Key]
 }
@@ -130,21 +111,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		indexes:      newIndexes(),
 		state:        actions.NewState[Key, Action](cfg.DB),
 		channels:     cfg.Channel,
-		framer:       cfg.Framer,
-		handleError:  cfg.ErrorHandler,
 		checks:       gorp.NewAttachment[batchCheck[Key]](),
 		outputChecks: gorp.NewAttachment[batchCheck[channel.Key]](),
-		repicks:      gorp.NewAttachment[Repick](),
+		recomputed:   gorp.NewAttachment[channel.Key](),
 		written:      stamp.New[Key](),
-	}
-	if s.handleError == nil {
-		s.handleError = func(err error) {
-			cfg.L.Warn(
-				"picked the primary of a calculation as if an input that failed to "+
-					"read had no stored data",
-				zap.Error(err),
-			)
-		}
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
@@ -154,7 +124,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
 		OnRewrite: func(ctx context.Context, tx gorp.Tx, c *Calculation) error {
-			return s.NewWriter(tx).rewrite(ctx, *c)
+			_, err := s.NewWriter(tx).rewrite(ctx, *c)
+			s.recomputed.Add(tx, c.Output)
+			return err
 		},
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
@@ -196,8 +168,6 @@ func (s *Service) Outputs(
 	held, err := s.indexes.output.Get(ctx, snap, keys...)
 	q := s.NewRetrieve()
 	switch {
-	case errors.Is(err, gorp.ErrIndexInvalid):
-		q = q.Where(MatchOutputs(keys...))
 	case err != nil:
 		return nil, err
 	case len(held) == 0:

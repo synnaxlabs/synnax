@@ -120,7 +120,13 @@ func section(b []byte, kind int) (off, count uint64) {
 
 // reseal sets every checksum of head b again, so a change to b reaches the checks
 // after the checksums.
-func reseal(b []byte) []byte {
+func reseal(b []byte) []byte { return resealAs(b, place.Head) }
+
+// resealAs is reseal for a file whose bytes have the places that placeOf returns.
+func resealAs(
+	b []byte,
+	placeOf func(db, file, offset uint64, version uint16) place.Place,
+) []byte {
 	if len(b) < sectorSize {
 		return b
 	}
@@ -138,17 +144,17 @@ func reseal(b []byte) []byte {
 		end := min(off+chunkSize, chunks)
 		binary.LittleEndian.PutUint32(
 			b[at:],
-			place.Head(dbID, gen, off, 1).Sum(b[off:end]),
+			placeOf(dbID, gen, off, 1).Sum(b[off:end]),
 		)
 	}
 	binary.LittleEndian.PutUint32(
 		b[96:],
-		place.Head(dbID, gen, chunks, 1).Sum(b[chunks:]),
+		placeOf(dbID, gen, chunks, 1).Sum(b[chunks:]),
 	)
 	version := binary.LittleEndian.Uint16(b[8:])
 	binary.LittleEndian.PutUint32(
 		b[508:],
-		place.Head(dbID, gen, 0, version).Sum(b[:508]),
+		placeOf(dbID, gen, 0, version).Sum(b[:508]),
 	)
 	return b
 }

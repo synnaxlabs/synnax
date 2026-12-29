@@ -476,23 +476,23 @@
         }
     }
 
-    /* A button paints the drop highlight as its own fill and border. A bordered button
-       paints its border over a fixed border color, and any other draws a ring. */
+    /* A drop target keeps its own fill under the tint and ring that overlay any other
+       target. A background layer draws them, so the pseudo-elements stay free. */
     &[data-droppable] {
-        /* stylelint-disable declaration-no-important -- a drop target keeps its drop
-           colors while hovered or pressed */
-        --pluto-btn-bg: var(--pluto-drop-region-background) !important;
-        --pluto-btn-border-color: var(--pluto-drop-region-border-color) !important;
-        /* stylelint-enable declaration-no-important */
+        background-image: linear-gradient(
+            var(--pluto-drop-region-background),
+            var(--pluto-drop-region-background)
+        );
+        box-shadow: inset 0 0 0 var(--pluto-border-width)
+            var(--pluto-drop-region-border-color);
+    }
 
-        &.lyra--bordered {
-            border-color: var(--pluto-btn-border-color);
-        }
-
-        &:not(.lyra--bordered) {
-            box-shadow: inset 0 0 0 var(--pluto-border-width)
-                var(--pluto-btn-border-color);
-        }
+    /* A small target under the cursor gets an accent edge on its border, with no gap,
+       so it does not read as the offset focus ring. A wide row needs only the ring. */
+    &[data-drag-over]:not(.lyra-list__item) {
+        outline: 1px solid var(--pluto-primary-z);
+        outline-offset: 0;
+        z-index: 2;
     }
 
     /* We use the flex selector that is always present in order to increase specificity

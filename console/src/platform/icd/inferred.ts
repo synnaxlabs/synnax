@@ -194,4 +194,5 @@ export const createMessage = (
   key: uuid.create(),
   name: messageName(name, taken),
   payload: { format: "json", fields },
+  replies: [],
 });

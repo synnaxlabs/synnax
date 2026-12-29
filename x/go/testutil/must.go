@@ -87,13 +87,13 @@ func MustCommit[T any](w interface{ Commit() (T, bool, error) }) T {
 	return end
 }
 
-// MustBeOk is a test helper that asserts the ok value is true and returns the value.
+// MustBeOK is a test helper that asserts the ok value is true and returns the value.
 // This is useful for unwrapping Go's comma-ok idiom in test assertions.
 //
 // Common use cases include:
-//   - Map lookups: value := MustBeOk(myMap["key"])
-//   - Type assertions: str := MustBeOk(myInterface.(string))
-//   - Channel receives: msg := MustBeOk(<-myChan)
+//   - Map lookups: value := MustBeOK(myMap["key"])
+//   - Type assertions: str := MustBeOK(myInterface.(string))
+//   - Channel receives: msg := MustBeOK(<-myChan)
 //
 // If ok is false, the test will fail at the call site with proper line number
 // reporting.
@@ -101,9 +101,9 @@ func MustCommit[T any](w interface{ Commit() (T, bool, error) }) T {
 // Example:
 //
 //	m := map[string]int{"foo": 42}
-//	val := MustBeOk(m["foo"]) // Returns 42
-//	val := MustBeOk(m["bar"]) // Fails the test
-func MustBeOk[T any](value T, ok bool) T {
+//	val := MustBeOK(m["foo"]) // Returns 42
+//	val := MustBeOK(m["bar"]) // Fails the test
+func MustBeOK[T any](value T, ok bool) T {
 	gomega.ExpectWithOffset(1, ok).To(gomega.BeTrue())
 	return value
 }

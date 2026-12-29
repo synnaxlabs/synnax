@@ -18,13 +18,12 @@ const client = createTestClient();
 
 describe("WebSocket.Server.CHANNELS", async () => {
   const rack = await client.racks.create({ name: uniqueName("websocket_rack") });
-  const [index, field, a, b] = await client.channels.create([
-    { name: uniqueName("websocket_time"), dataType: "timestamp", isIndex: true },
+  const [field, a, b] = await client.channels.create([
     { name: uniqueName("websocket_field"), dataType: "float64", virtual: true },
     { name: uniqueName("websocket_a"), dataType: "float64", virtual: true },
     { name: uniqueName("websocket_b"), dataType: "float64", virtual: true },
   ]);
-  const reads = { "e#m": { index: index.key, channels: { "/a_b": field.key } } };
+  const reads = { "e#m": { channels: { "/a_b": field.key } } };
 
   it("should retrieve the name, rack, and channels of a server", async () => {
     const server = await createServer(client, rack.key);
@@ -52,7 +51,6 @@ describe("WebSocket.Server.CHANNELS", async () => {
       before,
     );
     const stored = await client.websocket.servers.retrieve({ key: server.key });
-    // The record stores no index: each channel holds its own.
     expect(stored.reads).toEqual({ "e#m": { channels: { "/a_b": field.key } } });
     expect(stored.writes).toEqual({ "t#f": { channel: a.key } });
   });

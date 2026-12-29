@@ -197,3 +197,39 @@ var _ = Describe("IdentifierBits", func() {
 			"field kind: the identifier has no value"),
 	)
 })
+
+var _ = Describe("PayloadLength", func() {
+	field := func(start uint16, bits uint8) icd.BinaryField {
+		return icd.BinaryField{Variant: icd.IntegerBinaryField{
+			BinaryBaseField: icd.BinaryBaseField{
+				BaseField: icd.BaseField{Key: uuid.New(), Name: "f"},
+				StartBit:  start,
+				BitLength: bits,
+				ByteOrder: icd.ByteOrderLittleEndian,
+			},
+		}}
+	}
+
+	It("Should return the length of a payload that has one", func() {
+		Expect(icd.PayloadLength(icd.BinaryPayload{
+			Length: new(uint16(6)),
+			Fields: []icd.BinaryField{field(0, 8)},
+		})).To(Equal(6))
+	})
+
+	It("Should return the end of the last field of a payload with no length", func() {
+		Expect(icd.PayloadLength(icd.BinaryPayload{
+			Fields: []icd.BinaryField{field(16, 16), field(0, 8)},
+		})).To(Equal(4))
+	})
+
+	It("Should skip a field whose bits are not valid", func() {
+		Expect(icd.PayloadLength(icd.BinaryPayload{
+			Fields: []icd.BinaryField{field(0, 8), field(64, 0)},
+		})).To(Equal(1))
+	})
+
+	It("Should return 0 for a payload with no length and no fields", func() {
+		Expect(icd.PayloadLength(icd.BinaryPayload{})).To(Equal(0))
+	})
+})

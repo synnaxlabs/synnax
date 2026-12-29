@@ -10,6 +10,7 @@
 package device_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -29,10 +30,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var (
-	deviceType = resource.ID{Type: resource.TypeLabjackDevice}
-	statusType = resource.ID{Type: resource.TypeStatus}
-)
+var deviceType = resource.ID{Type: resource.TypeLabjackDevice}
 
 var _ = Describe("Service", func() {
 	var (
@@ -49,7 +47,7 @@ var _ = Describe("Service", func() {
 		serial++
 		b := device.Device{
 			Rack:       svc.Rack.EmbeddedKey,
-			Name:       "T7-0001",
+			Name:       "T7 " + uuid.New().String(),
 			Serial:     serial,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,
@@ -63,26 +61,11 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any LabJack device, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), deviceType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, deviceType, r.ResourceID())
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			deviceType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, deviceType)
 	}
 	createDevice := func(ctx SpecContext, overrides ...func(*device.Device)) device.Device {
 		GinkgoHelper()
@@ -141,6 +124,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, deviceType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := newDevice()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apidevice.CreateRequest{
+				Devices:       []device.Device{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Devices[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(

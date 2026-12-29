@@ -23,5 +23,6 @@
 
 - A preview of code, such as an Arc program in the search palette, takes the colors of
   its editor and sits in the box of a code block.
-- A short pane cuts the code, never the box. Cut code fades at the edge, and the block
-  shows the total ("14 lines"), never "N more lines".
+- Long lines wrap. A preview never scrolls or fades sideways.
+- A short pane cuts the code, never the box. Cut code fades at the bottom, and the
+  corner of the box shows the total ("14 lines"), never "N more lines".

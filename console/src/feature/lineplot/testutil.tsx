@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot, type Synnax as Client } from "@synnaxlabs/client";
+import { lineplot, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
-import { Canvas, LinePlot as PLinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
-import { aether, canvas, lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
+import { LinePlot, Panel } from "@synnaxlabs/pluto";
+import { aether, lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import { type bounds, id, TimeStamp } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   type ComponentType,
@@ -29,6 +30,7 @@ import { TABS } from "@/feature/lineplot/external";
 import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
+import { inPointer, POINTER_REGISTRY } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import {
   type ConsolePreloadedState,
@@ -67,7 +69,7 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   tooltip: leafStub("tooltip"),
   measure: leafStub("measure"),
   "range-provider": leafStub("range-provider"),
-  [canvas.Pointer.TYPE]: leafStub(canvas.Pointer.TYPE),
+  ...POINTER_REGISTRY,
 };
 
 const xBoundsMethodsZ = { getXBounds: pLineplot.linePlotMethodsZ.getXBounds };
@@ -77,7 +79,7 @@ export interface WorkerAnswers {
   /** The values of x1 that the plot reads for each span of the home view. */
   x1Bounds?: bounds.Bounds;
   /** The range that the strip of x1 reads as under the pointer. */
-  hoveredRange?: Omit<PLinePlot.Range.MenuProps, "zoomed" | "onZoom">;
+  hoveredRange?: Omit<LinePlot.Range.MenuProps, "zoomed" | "onZoom">;
 }
 
 /**
@@ -128,7 +130,7 @@ const loadLinePlot = async (
   key: string,
 ): Promise<void> => {
   const Bootstrap = (): ReactElement => {
-    PLinePlot.useEnsure({ key });
+    LinePlot.useEnsure({ key });
     return <div data-testid="loaded" />;
   };
   let utils!: ReturnType<typeof render>;
@@ -159,7 +161,7 @@ export interface RenderLinePlotOptions {
   linePlot?: Partial<lineplot.New>;
   preloadedState?: (key: string) => ConsolePreloadedState;
   /** The client the component renders against; defaults to the root client. */
-  as?: Client;
+  as?: Synnax;
   /** Extra Aether components, for a component that needs the worker. */
   additionalRegistry?: aether.ComponentRegistry;
   /** The fixed time the component reads as now; defaults to the real clock. */
@@ -167,15 +169,9 @@ export interface RenderLinePlotOptions {
 }
 
 const { Content } = TABS[lineplot.TYPE_RESOURCE_ID.type];
-// A plot reads the pointer of its canvas, and a spec has no canvas.
-const BODY = { current: document.body };
 
 /** The tab content of a plot, in a pointer scope on the page. */
-export const ContentInPointer = (): ReactElement => (
-  <Canvas.Pointer container={BODY}>
-    <Content />
-  </Canvas.Pointer>
-);
+export const ContentInPointer = inPointer(Content);
 
 /** Opens the context menu of the plot that renderLinePlot rendered. */
 export const openPlotMenu = (): void => {
@@ -208,9 +204,9 @@ export const createLinePlotWrapper = async ({
   as = client,
   additionalRegistry,
 }: RenderLinePlotOptions = {}) => {
-  const created = await client.lineplots.create({
+  const created = await client.linePlots.create({
     project: await project(),
-    name: "Test Plot",
+    name: uniqueName("Test Plot"),
     ...overrides,
   });
   const { wrapper, store } = await createConsoleWrapper({
@@ -220,7 +216,7 @@ export const createLinePlotWrapper = async ({
     bindings: BINDINGS,
   });
   await loadLinePlot(wrapper, created.key);
-  return { key: created.key, wrapper, store };
+  return { key: created.key, project: created.project, wrapper, store };
 };
 
 // renderLinePlot creates a line plot on the server, mounts Component inside the panel
@@ -231,12 +227,18 @@ export const renderLinePlot = async (
   Component: ComponentType,
   options: RenderLinePlotOptions = {},
 ) => {
-  const { key, wrapper: Wrapper, store } = await createLinePlotWrapper(options);
+  const {
+    key,
+    project: projectKey,
+    wrapper: Wrapper,
+    store,
+  } = await createLinePlotWrapper(options);
   const { now } = options;
   const clock = () => now ?? TimeStamp.now();
   const { panelKey, tabKey } = await createResourceTab(
     client,
     lineplot.resourceID(key),
+    projectKey,
   );
   await primePanel(Wrapper, panelKey);
   // React counts a `use` read as a suspend even when it is cached. A sync act leaves
@@ -244,14 +246,14 @@ export const renderLinePlot = async (
   let result!: ReturnType<typeof render>;
   await act(async () => {
     result = render(
-      <PlutoPanel.Scope.Provider value={panelKey}>
-        <PlutoPanel.TabScope.Provider value={tabKey}>
+      <Panel.Scope.Provider value={panelKey}>
+        <Panel.TabScope.Provider value={tabKey}>
           <ClockProvider value={clock}>
             <Component />
           </ClockProvider>
           <Modals.Stack />
-        </PlutoPanel.TabScope.Provider>
-      </PlutoPanel.Scope.Provider>,
+        </Panel.TabScope.Provider>
+      </Panel.Scope.Provider>,
       { wrapper: Wrapper },
     );
   });

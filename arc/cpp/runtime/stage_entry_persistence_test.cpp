@@ -91,10 +91,8 @@ public:
     explicit Sequence(const std::string &check):
         channels(
             this->client,
-            {{"step_idx", x::telem::TIMESTAMP_T, "", true},
-             {"step", x::telem::INT64_T, "step_idx"},
-             {"sensor_idx", x::telem::TIMESTAMP_T, "", true},
-             {"sensor", x::telem::FLOAT64_T, "sensor_idx"},
+            {{"step", x::telem::INT64_T, true},
+             {"sensor", x::telem::FLOAT64_T, true},
              {"sensor_seen", x::telem::FLOAT64_T}}
         ),
         harness(this->client, this->channels.substitute(program(check)), [this] {
@@ -116,10 +114,9 @@ public:
         const std::vector<x::telem::Timestamp> &stamps,
         const std::vector<double> &values
     ) {
-        this->harness.ingest_indexed(
-            this->key("sensor_idx"),
-            x::telem::Series(stamps),
+        this->harness.ingest_timed(
             this->key("sensor"),
+            x::telem::Series(stamps),
             x::telem::Series(values, x::telem::FLOAT64_T)
         );
     }
@@ -148,14 +145,14 @@ public:
     step_writes(const x::telem::Frame &fr) const {
         std::vector<std::int64_t> vals;
         std::vector<x::telem::Timestamp> stamps;
-        for (const auto &[ch, series]: fr) {
+        for (const auto &[ch, series]: fr)
             if (ch == this->key("step"))
                 for (const auto v: series.values<std::int64_t>())
                     vals.push_back(v);
-            if (ch == this->key("step_idx"))
-                for (const auto v: series.values<std::int64_t>())
-                    stamps.emplace_back(v);
-        }
+        // step is the only stored output, so its time group is the first one.
+        if (const auto *time = fr.time(0); time != nullptr)
+            for (const auto v: time->values<std::int64_t>())
+                stamps.emplace_back(v);
         return {vals, stamps};
     }
 

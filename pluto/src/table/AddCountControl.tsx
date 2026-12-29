@@ -78,7 +78,7 @@ export const AddCountControl = ({
         />
         <Button.Button
           size="tiny"
-          variant="filled"
+          variant="outlined"
           onClick={handleAdd}
           tooltip={`Add ${strings.count(count, resourceName)}`}
           hideTooltip={overLimit}

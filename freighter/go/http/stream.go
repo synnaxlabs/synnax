@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fasthttp/websocket"
+	"github.com/gorilla/websocket"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/encoding"
@@ -125,18 +125,6 @@ func (c *streamCore[I, O]) setWriteDeadline() error {
 		return nil
 	}
 	return c.conn.SetWriteDeadline(time.Now().Add(c.writeDeadline))
-}
-
-func (c *streamCore[I, O]) send(msg WSMessage[O]) error {
-	if err := c.setWriteDeadline(); err != nil {
-		return err
-	}
-	w, err := c.conn.NextWriter(websocket.BinaryMessage)
-	if err != nil {
-		return err
-	}
-	err = c.codec.EncodeStream(w, msg)
-	return errors.Combine(err, w.Close())
 }
 
 // receiveRaw reads the next message. It returns readErr when the connection fails, and

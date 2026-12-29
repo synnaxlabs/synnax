@@ -200,10 +200,12 @@ that it writes. Values are integers from 0 to 255.
 
 Authority declarations come after the imports and before all other code. You can write
 more than one. A second default fails with `multiple default authority values`, and a
-repeated channel fails with `duplicate authority: 'vent_vlv_cmd'`.
+repeated channel fails with `duplicate authority: 'vent_vlv_cmd'`. Each name must be a
+channel or an alias of one. The name of a function `check` fails with
+`channel expected: check is not a channel`.
 
 With no declaration, the automation writes at 255. Always give a default. A per-channel
-form without a default leaves the other channels, and their index channels, at 255. See
+form without a default leaves the other channels at 255. See
 [set authority in an Arc automation](/reference/control/authority?client=arc#set-authority).
 
 <Divider.Divider x />

@@ -101,6 +101,13 @@ func (failingResolver) ResolveKey(context.Context, uint32) (*symbol.Symbol, erro
 	return nil, errStorage
 }
 
+// failingNames is a channel resolver whose storage fails at each lookup by name.
+type failingNames struct{ StaticResolver }
+
+func (failingNames) Resolve(context.Context, string) (*symbol.Symbol, error) {
+	return nil, errStorage
+}
+
 func flow(edges []graph.Edge, specs ...nodeSpec) graph.Graph {
 	nodes, inputs := buildNodes(specs...)
 	return graph.Graph{Nodes: nodes, Edges: edges, Inputs: inputs}
@@ -183,7 +190,9 @@ var _ = Describe("ToText", func() {
 			),
 			"ok -> select() -> { true: armed, true: alarm }\n",
 		),
-		Entry("an operator that one edge feeds",
+		// The Driver has no node for a comparison, so it starts neither the graph nor a
+		// call. It starts an expression such as sensor > 10.5.
+		Entry("a comparison that one edge feeds, as a call and not as an expression",
 			flow(
 				[]graph.Edge{
 					edge("a", "output", "b", "a"),
@@ -196,6 +205,34 @@ var _ = Describe("ToText", func() {
 				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
 			),
 			"sensor -> gt(b=10.5) -> select() -> armed\n",
+		),
+		Entry("a float param too large for an integer literal",
+			flow(
+				[]graph.Edge{
+					edge("a", "output", "b", "a"),
+					edge("b", "output", "c", "output"),
+					edge("c", "true", "d", "input"),
+				},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
+				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 1e21}},
+				nodeSpec{key: "c", typ: "select"},
+				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
+			),
+			"sensor -> gt(b=1000000000000000000000.0) -> select() -> armed\n",
+		),
+		Entry("a float param too large for a signed integer literal",
+			flow(
+				[]graph.Edge{
+					edge("a", "output", "b", "a"),
+					edge("b", "output", "c", "output"),
+					edge("c", "true", "d", "input"),
+				},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
+				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 1e19}},
+				nodeSpec{key: "c", typ: "select"},
+				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
+			),
+			"sensor -> gt(b=10000000000000000000.0) -> select() -> armed\n",
 		),
 		Entry("a function of the graph",
 			func() graph.Graph {
@@ -317,6 +354,21 @@ var _ = Describe("ToText", func() {
 				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 6}},
 			),
 			"edges feed 2 params of node c (gt)",
+		),
+		Entry("a node that sets an authority",
+			flow(
+				[]graph.Edge{edge("a", "output", "b", "output")},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 4}},
+				nodeSpec{key: "b", typ: "set_authority", cfg: map[string]any{
+					"value": 200.0, "channel": 2,
+				}},
+			),
+			"node b (control.set_authority) does not start on the Core in a graph, "+
+				"but would as text",
+		),
+		Entry("a negation with no comparison",
+			readTo(6, "not", "input", nil),
+			"node b (not) does not start on the Driver in a graph, but would as text",
 		),
 		Entry("a negation whose helper has the name of a function of the graph",
 			withFunctions(
@@ -531,6 +583,28 @@ var _ = Describe("ToText", func() {
 		),
 	)
 
+	DescribeTable("Should write a channel path that Arc reads as its channel",
+		func(ctx SpecContext, path, text string) {
+			root := NewRoot(textChannels.With(symbol.Symbol{
+				Name: path,
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F32()),
+				ID:   20,
+			}))
+			g := readTo(20, "stable_for", "input", map[string]any{"duration": 0})
+			raw := MustSucceed(graph.ToText(ctx, g, root))
+			Expect(raw).To(ContainSubstring(text + " -> "))
+			Expect(arc.CompileText(ctx, arc.Text{Raw: raw}, root)).
+				Error().ToNot(HaveOccurred())
+		},
+		Entry("a channel in a folder",
+			"tanks.sensor", "tanks.sensor"),
+		Entry("a channel in a folder whose name is not an identifier",
+			"tanks.my-sensor", "'tanks.my-sensor'"),
+		Entry("a channel in a folder whose name an imported module has",
+			"stable.sensor", "'stable.sensor'"),
+	)
+
 	It(
 		"Should not write the name of a channel in a folder that a top-level channel has",
 		func(ctx SpecContext) {
@@ -580,21 +654,12 @@ var _ = Describe("ToText", func() {
 		),
 	)
 
-	It(
-		"Should return a lookup error that is not about a missing symbol",
-		func(ctx SpecContext) {
-			root := NewRoot(failingResolver{textChannels})
-			Expect(graph.ToText(ctx, sensorTo("select", "output", nil), root)).
+	DescribeTable("Should return a lookup error that is not about a missing symbol",
+		func(ctx SpecContext, r symbol.Resolver) {
+			Expect(graph.ToText(ctx, sensorTo("select", "output", nil), NewRoot(r))).
 				Error().To(MatchError(errStorage))
 		},
-	)
-
-	DescribeTable("Inert", func(typ string, inert bool) {
-		Expect(graph.Inert(typ)).To(Equal(inert))
-	},
-		Entry("a channel read", "on", true),
-		Entry("a constant", "constant", true),
-		Entry("a channel write", "write", true),
-		Entry("a select", "select", false),
+		Entry("a lookup by key", failingResolver{textChannels}),
+		Entry("a lookup by name", failingNames{textChannels}),
 	)
 })

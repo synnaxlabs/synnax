@@ -44,14 +44,15 @@ describe("typed LabJack device queries", async () => {
   });
 
   it("should rename the device and keep its other fields", async () => {
+    const name = uniqueName("Bench T7");
     const dev = await create();
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(() => LabJack.Device.useRename(), { wrapper });
     await act(async () => {
-      await result.current.updateAsync({ key: dev.key, name: "Bench T7" });
+      await result.current.updateAsync({ key: dev.key, name });
     });
     const got = await client.labjack.devices.retrieve({ key: dev.key });
-    expect(got.name).toBe("Bench T7");
+    expect(got.name).toBe(name);
     expect(got.ports).toEqual(dev.ports);
     expect(got.serial).toBe(dev.serial);
   });

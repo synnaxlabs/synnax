@@ -22,7 +22,9 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -92,7 +94,7 @@ func reopenState(
 	GinkgoHelper()
 	st := MustSucceed(state.Open(state.Config{
 		Versions:   set.New[uint16](1),
-		Version:    1,
+		Version:    testutil.Version(1),
 		Append:     func(*log.Entry) {},
 		Executor:   goExec,
 		OnHead:     func(uint64, *state.Snapshot) {},
@@ -164,12 +166,12 @@ var _ = Describe("Parts", func() {
 		}
 		return out
 	}
-	// field returns the 64-bit field at offset off of part record i of the head of
-	// generation.
-	field := func(generation, i, off uint64) uint64 {
+	// field returns the 64-bit field at offset off of the first part record of the head
+	// of generation.
+	field := func(generation, off uint64) uint64 {
 		GinkgoHelper()
 		b := fileBytes(fs, checkpoint.Name(generation))
-		return binary.LittleEndian.Uint64(b[at(b, sectionParts, i, off):])
+		return binary.LittleEndian.Uint64(b[at(b, sectionParts, 0, off):])
 	}
 
 	It("Should move sealed segments past the part size to a part, and keep the rest "+
@@ -179,9 +181,9 @@ var _ = Describe("Parts", func() {
 			withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)),
 			partFile,
 		)
-		Expect(field(2, 0, 0)).To(Equal(uint64(1)))
-		Expect(field(2, 0, 24)).To(Equal(uint64(10)))
-		Expect(field(2, 0, 32)).To(Equal(uint64(30)))
+		Expect(field(2, 0)).To(Equal(uint64(1)))
+		Expect(field(2, 24)).To(Equal(uint64(10)))
+		Expect(field(2, 32)).To(Equal(uint64(30)))
 		_, s := MustSucceed2(checkpoint.Read(fs, 2))
 		Expect(s.Limits.Parts).To(Equal(uint64(2)))
 		Expect(ids(s)).To(Equal([]uint64{100}))
@@ -300,7 +302,7 @@ var _ = Describe("Parts", func() {
 			}))
 			start(c)
 			switchTo(3, reopenState(2, s, parts), partFile)
-			Expect(field(3, 0, 0)).To(Equal(uint64(1)))
+			Expect(field(3, 0)).To(Equal(uint64(1)))
 			loaded := load(3)
 			Expect(loaded.Channels).To(HaveLen(1))
 			Expect(records(loaded.Channels[0])).To(Equal(inPart(1, whole.Channels[0])))
@@ -613,9 +615,13 @@ var _ = Describe("Parts", func() {
 	})
 
 	It("Should drop a part whose segments are all dead", func() {
+		// A switch keeps an older head only with its log.
+		Expect(log.Prepare(fs, 2, logSize)).To(Succeed())
 		switchTo(2, withSealed(sealed(1, 10)), partFile)
 		switchTo(3, withKills(withSealed(), 2, 1), partFile)
 		Expect(ids(load(3))).To(Equal([]uint64{100}))
+		// A recovery that falls back to the older head still loads the part.
+		Expect(ids(load(2))).To(Equal([]uint64{1, 100}))
 		switchTo(4, withSealed(), partFile)
 	})
 
@@ -653,6 +659,123 @@ var _ = Describe("Parts", func() {
 		))
 	})
 
+	// expectRefusedIn writes a part of s, applies damage to its bytes, sets its
+	// checksums again, and checks that a scan and a keyed read of key refuse it with an
+	// error that holds msg.
+	expectRefusedIn := func(
+		s *state.Snapshot,
+		damage func(b []byte),
+		key uint32,
+		msg string,
+	) {
+		GinkgoHelper()
+		switchTo(2, s, partFile)
+		b := fileBytes(fs, partFile)
+		damage(b)
+		Expect(xfs.WriteFile(fs, partFile, resealAs(b, place.Part))).To(Succeed())
+		head := fileBytes(fs, checkpoint.Name(2))
+		put32(
+			head,
+			at(head, sectionParts, 0, 44),
+			binary.LittleEndian.Uint32(b[sectorCRC:]),
+		)
+		Expect(xfs.WriteFile(fs, checkpoint.Name(2), reseal(head))).To(Succeed())
+		h, s := MustSucceed2(checkpoint.Read(fs, 2))
+		faulty := fstestutil.WrapFaultyFS(fs)
+		cache, x := readParts(faulty, h, s)
+		refused := And(
+			MatchError(checkpoint.ErrPartReadFailed),
+			MatchError(place.ErrCorrupt),
+			MatchError(ContainSubstring(msg)),
+		)
+		// partRecords scans the whole part.
+		Expect(partRecords(cache, key, x.Parts(), 1, 1, nil)).Error().To(refused)
+		Expect(cache.Reaching(
+			&state.Preload{},
+			&state.Channel{Key: key, Parts: x.Parts(), Oldest: 1, Newest: 1},
+			telem.TimeStampMin,
+			telem.TimeStampMax,
+			false,
+		)).Error().To(refused)
+		Expect(faulty.OpenFiles()).To(BeZero())
+	}
+
+	// expectRefused is expectRefusedIn for a part of 500 keys with 10 segments each.
+	expectRefused := func(damage func(b []byte), key uint32, msg string) {
+		GinkgoHelper()
+		expectRefusedIn(wide(500, 10), damage, key, msg)
+	}
+
+	It("Should refuse a part with segment records but no channel record", func() {
+		expectRefused(func(b []byte) {
+			// The segment section starts at the channel section, and takes its bytes.
+			const entry, segmentSize = 24, 32
+			l := layoutOf(b, 4)
+			binary.LittleEndian.PutUint64(b[l.table+16:], 0)
+			binary.LittleEndian.PutUint64(b[l.table+entry+8:], l.offs[0])
+			binary.LittleEndian.PutUint64(
+				b[l.table+entry+16:],
+				(l.offs[2]-l.offs[0])/segmentSize,
+			)
+		}, 1, "but no channel record")
+	})
+
+	DescribeTable("Should refuse a part that passes its checksums, but where a key",
+		func(record uint64, first uint32) {
+			expectRefused(func(b []byte) {
+				put32(b, layoutOf(b, 4).offs[0]+8*record+4, first)
+			}, uint32(record+1), fmt.Sprintf(
+				"channel record %d of part 1 is out of order", record,
+			))
+		},
+		Entry("has no segment record", uint64(1), uint32(0)),
+		Entry("has no segment record and is the last one", uint64(499), uint32(5000)),
+		Entry("leaves out the first segment record", uint64(0), uint32(1)),
+		Entry("starts after the last segment record", uint64(499), uint32(5001)),
+	)
+
+	DescribeTable("Should refuse a part that passes its checksums, but names",
+		func(off uint64) {
+			expectRefused(func(b []byte) {
+				put64(b, off, binary.LittleEndian.Uint64(b[off:])+1)
+			}, 1, "part 1 is not the part that its head names")
+		},
+		Entry("another database", uint64(16)),
+		Entry("another switch", uint64(32)),
+	)
+
+	It("Should refuse a part whose clocks do not rise", func() {
+		s := wide(500, 10)
+		for i, ch := range s.Channels {
+			segs := make([]state.Segment, 0, ch.Len())
+			for seg := range ch.All() {
+				seg.Clock = uint32(1000 + i%2)
+				segs = append(segs, *seg)
+			}
+			s.Channels[i] = state.NewChannel(ch.Key, segs...)
+		}
+		expectRefusedIn(s, func(b []byte) {
+			put32(b, layoutOf(b, 4).offs[3]+4, 1000)
+		}, 1, "clock 1 of part 1 is out of order")
+	})
+
+	DescribeTable("Should refuse a part that passes its checksums, but where",
+		func(record, field uint64, value uint32) {
+			expectRefused(func(b []byte) {
+				put32(b, layoutOf(b, 4).offs[1]+32*record+field, value)
+			}, uint32(record/10+1), "of part 1 is out of order")
+		},
+		Entry("a key names a segment twice", uint64(1), uint64(0), uint32(1)),
+		Entry("a key names a segment twice across two batches of a scan",
+			uint64(4096), uint64(0), uint32(4096)),
+		Entry("the pointers of a segment start before those of the segment before it",
+			uint64(2), uint64(20), uint32(0)),
+		Entry("the first pointer belongs to no segment",
+			uint64(0), uint64(20), uint32(1)),
+		Entry("the pointers of the last segment start after the last pointer",
+			uint64(4999), uint64(20), uint32(5001)),
+	)
+
 	Describe("ReadPart", func() {
 		It("Should read a part with no head", func() {
 			switchTo(2, withSealed(sealed(1, 10), sealed(2, 20)), partFile)
@@ -680,10 +803,12 @@ var _ = Describe("Parts", func() {
 				f := MustSucceed(fs.Open(name, os.O_RDWR|os.O_CREATE))
 				MustSucceed(f.WriteAt(b, 0))
 				Expect(f.Close()).To(Succeed())
-				Expect(checkpoint.ReadPart(fs, id)).Error().To(And(
+				faulty := fstestutil.WrapFaultyFS(fs)
+				Expect(checkpoint.ReadPart(faulty, id)).Error().To(And(
 					MatchError(place.ErrCorrupt),
 					MatchError(ContainSubstring(msg)),
 				))
+				Expect(faulty.OpenFiles()).To(BeZero())
 			},
 			Entry("a zero header sector", uint64(1), func(b []byte) { clear(b[:512]) },
 				"header sector fails its check"),

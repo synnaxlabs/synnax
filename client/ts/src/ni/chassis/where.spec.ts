@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { uuid } from "@synnaxlabs/x";
+import { TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe } from "vitest";
 
 import { ni } from "@/ni";
@@ -22,6 +22,7 @@ describe("Where", () => {
       const client = createTestClient();
       let racks = new Map<number, number>();
       const keys = new Map<string, string>();
+      const names = new Map<string, string>();
       return {
         client,
         target: "/ni/chassis/retrieve",
@@ -31,11 +32,17 @@ describe("Where", () => {
             records.map(([, d]) => d.rack),
           );
           records.forEach(([, d]) => keys.set(d.key, uuid.create()));
+          // Digits keep the vector prefixes, and add no letters for a contains case to
+          // match.
+          const suffix = TimeStamp.now().valueOf().toString();
+          records.forEach(([, { name }]) =>
+            [name, name.toLowerCase()].forEach((n) => names.set(n, `${n} ${suffix}`)),
+          );
           return {
             keys: new Map(
               records.map(([alias, d]) => [alias, keys.get(d.key) ?? d.key]),
             ),
-            values: new Map<unknown, unknown>([...racks, ...keys]),
+            values: new Map<unknown, unknown>([...racks, ...keys, ...names]),
           };
         },
         write: async (records) => {
@@ -43,6 +50,7 @@ describe("Where", () => {
             records.map(([, { status: _, ...d }]) => ({
               ...d,
               key: keys.get(d.key),
+              name: names.get(d.name) ?? d.name,
               rack: racks.get(d.rack) ?? d.rack,
             })),
           );

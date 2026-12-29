@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { scheduler, type xy } from "@synnaxlabs/x";
-import { act, fireEvent, render } from "@testing-library/react";
+import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Nav } from "@/nav";
+import { drag, handleOf, pressMove, release } from "@/resize/testutil";
 
 const renderDrawer = (
   props: Partial<Nav.DrawerProps> = {},
@@ -26,44 +26,6 @@ const drawerOf = (c: ReturnType<typeof render>): HTMLElement => {
   const drawer = c.container.querySelector<HTMLElement>(".lyra-nav-drawer");
   if (drawer == null) throw new Error("nav drawer not found");
   return drawer;
-};
-
-const handleOf = (c: ReturnType<typeof render>): HTMLElement => {
-  const handle = c.container.querySelector<HTMLElement>(".lyra-resize__handle");
-  if (handle == null) throw new Error("resize handle not found");
-  return handle;
-};
-
-// Cursor.useDrag captures the pointer on the handle, then tracks moves/up on window.
-// The from -> to distance must exceed the activation threshold for the drag to begin.
-// Moves are coalesced onto the next animation frame, so pressMove awaits one.
-const pressMove = async (
-  c: ReturnType<typeof render>,
-  from: xy.XY,
-  to: xy.XY,
-): Promise<void> => {
-  fireEvent.pointerDown(handleOf(c), {
-    pointerId: 1,
-    button: 0,
-    isPrimary: true,
-    clientX: from.x,
-    clientY: from.y,
-  });
-  fireEvent.pointerMove(window, { pointerId: 1, clientX: to.x, clientY: to.y });
-  await act(async () => await scheduler.nextFrame());
-};
-
-const release = (to: xy.XY): void => {
-  fireEvent.pointerUp(window, { pointerId: 1, clientX: to.x, clientY: to.y });
-};
-
-const drag = async (
-  c: ReturnType<typeof render>,
-  from: xy.XY,
-  to: xy.XY,
-): Promise<void> => {
-  await pressMove(c, from, to);
-  release(to);
 };
 
 describe("Nav.Drawer", () => {

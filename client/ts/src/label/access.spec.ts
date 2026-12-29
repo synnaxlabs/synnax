@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { AccessDeniedError, NotFoundError } from "@/index";
@@ -24,7 +25,7 @@ describe("label", () => {
         actions: [],
       });
       const randomLabel = await client.labels.create({
-        name: "test",
+        name: `test ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       await expect(userClient.labels.retrieve(randomLabel.key)).rejects.toSatisfy(
@@ -39,7 +40,7 @@ describe("label", () => {
         actions: ["retrieve"],
       });
       const randomLabel = await client.labels.create({
-        name: "test",
+        name: `test ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       const retrieved = await userClient.labels.retrieve(randomLabel.key);
@@ -55,7 +56,7 @@ describe("label", () => {
         actions: ["create"],
       });
       await userClient.labels.create({
-        name: "test",
+        name: `test ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
     });
@@ -68,7 +69,7 @@ describe("label", () => {
       });
       await expect(
         userClient.labels.create({
-          name: "test",
+          name: `test ${id.create()}`,
           color: { type: "fixed", value: "#E774D0" },
         }),
       ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -81,7 +82,7 @@ describe("label", () => {
         actions: ["delete", "retrieve"],
       });
       const randomLabel = await client.labels.create({
-        name: "test",
+        name: `test ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       await userClient.labels.delete(randomLabel.key);
@@ -97,7 +98,7 @@ describe("label", () => {
         actions: [],
       });
       const randomLabel = await client.labels.create({
-        name: "test",
+        name: `test ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       await expect(userClient.labels.delete(randomLabel.key)).rejects.toSatisfy(

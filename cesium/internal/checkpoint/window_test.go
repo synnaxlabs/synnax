@@ -333,14 +333,30 @@ var _ = Describe("Window", func() {
 		// Stamps 35 to 45 reach part 4 alone, between parts 3 and 5.
 		w := MustSucceed(c.Cache().Window(ch, 35, 45))
 		m := checkpoint.Merge{Channel: ch, Window: w}
-		r := MustBeOk(m.SeekGE(35))
+		r := MustBeOK(m.SeekGE(35))
 		Expect(r.Segment.ID).To(BeEquivalentTo(4))
-		Expect(MustBeOk(m.Prev(r)).Segment.ID).To(BeEquivalentTo(3))
-		Expect(MustBeOk(m.Next(r)).Segment.ID).To(BeEquivalentTo(5))
+		Expect(MustBeOK(m.Prev(r)).Segment.ID).To(BeEquivalentTo(3))
+		Expect(MustBeOK(m.Next(r)).Segment.ID).To(BeEquivalentTo(5))
 		Expect(c.Cache().Window(ch, 25, 45)).Error().To(SatisfyAll(
 			MatchError(place.ErrCorrupt),
 			MatchError(ContainSubstring("part 2 is missing")),
 		))
+	})
+
+	It("Should report the variable types of only the parts that it holds", func() {
+		open()
+		segs := make([]state.Segment, 0, 4)
+		for i := range 4 {
+			seg := sealed(uint64(i+1), telem.TimeStamp(10*(i+1)))
+			if i == 3 {
+				seg.DataType = uint8(telem.CodeOf(telem.StringT))
+			}
+			segs = append(segs, seg)
+			switchTo(uint64(i+2), snapshot(segs...))
+		}
+		ch := named(5, nil)
+		Expect(MustSucceed(c.Cache().Window(ch, 10, 15)).Variable()).To(BeFalse())
+		Expect(MustSucceed(c.Cache().Window(ch, 35, 45)).Variable()).To(BeTrue())
 	})
 
 	DescribeTable("Should use the alignment of the neighbor at the exclusive end",
@@ -359,11 +375,11 @@ var _ = Describe("Window", func() {
 			Expect(fs.Remove(checkpoint.PartName(3))).To(Succeed())
 			win := MustSucceed(c.Cache().Window(ch, 10, 19))
 			m := checkpoint.Merge{Channel: ch, Window: win}
-			r := MustBeOk(m.SeekGE(11))
+			r := MustBeOK(m.SeekGE(11))
 			Expect(r.Segment.ID).To(Equal(b.ID))
 			Expect(r.Start).To(Equal(start))
-			Expect(MustBeOk(m.SeekLE(19)).Segment.ID).To(Equal(atEnd))
-			Expect(MustBeOk(m.Prev(r)).Segment.ID).To(Equal(a.ID))
+			Expect(MustBeOK(m.SeekLE(19)).Segment.ID).To(Equal(atEnd))
+			Expect(MustBeOK(m.Prev(r)).Segment.ID).To(Equal(a.ID))
 		},
 		Entry("in the same stretch", true, telem.TimeStamp(11), uint64(2)),
 		Entry("in another stretch", false, telem.TimeStamp(20), uint64(1)),
@@ -378,7 +394,7 @@ var _ = Describe("Window", func() {
 		Expect(fs.Remove(checkpoint.PartName(1))).To(Succeed())
 		win := MustSucceed(c.Cache().Window(ch, 21, 30))
 		m := checkpoint.Merge{Channel: ch, Window: win}
-		Expect(MustBeOk(m.SeekLE(30)).Segment.ID).To(Equal(b.ID))
+		Expect(MustBeOK(m.SeekLE(30)).Segment.ID).To(Equal(b.ID))
 		_, found := m.SeekGE(21)
 		Expect(found).To(BeFalse())
 	})
@@ -415,13 +431,13 @@ var _ = Describe("Window", func() {
 		ch := named(2, []state.Kill{{Key: 5, Segment: 1, Generation: 2}})
 		second := load(ch)
 		m := checkpoint.Merge{Channel: ch, Window: second}
-		Expect(MustBeOk(m.SeekGE(10)).Segment.ID).To(BeEquivalentTo(2))
+		Expect(MustBeOK(m.SeekGE(10)).Segment.ID).To(BeEquivalentTo(2))
 		switchTo(3, snapshot(a, b, sealed(3, 30)))
 		ch = named(3, nil)
 		third := load(ch)
 		Expect(third).ToNot(BeIdenticalTo(first))
 		m = checkpoint.Merge{Channel: ch, Window: third}
-		Expect(MustBeOk(m.SeekGE(10)).Segment.ID).To(BeEquivalentTo(1))
+		Expect(MustBeOK(m.SeekGE(10)).Segment.ID).To(BeEquivalentTo(1))
 	})
 
 	It("Should keep the latest window after a read of an older head", func() {
@@ -438,7 +454,7 @@ var _ = Describe("Window", func() {
 		Expect(found).To(BeFalse())
 		Expect(c.Cache().Window(now, 10, 20)).To(BeIdenticalTo(latest))
 		m = checkpoint.Merge{Channel: now, Window: latest}
-		Expect(MustBeOk(m.SeekGE(20)).Segment.ID).To(Equal(b.ID))
+		Expect(MustBeOK(m.SeekGE(20)).Segment.ID).To(Equal(b.ID))
 	})
 
 	It("Should refuse a forgotten part after a window hit", func() {
@@ -460,7 +476,7 @@ var _ = Describe("Window", func() {
 		first := MustSucceed(c.Cache().Window(ch, 10, 10))
 		Expect(c.Cache().Window(ch, 10, 10)).ToNot(BeIdenticalTo(first))
 		m := checkpoint.Merge{Channel: ch, Window: first}
-		Expect(MustBeOk(m.SeekGE(10)).Segment.ID).To(BeEquivalentTo(1))
+		Expect(MustBeOK(m.SeekGE(10)).Segment.ID).To(BeEquivalentTo(1))
 	})
 
 	It("Should evict a window when the next one fills the budget", func() {

@@ -58,16 +58,26 @@ INPUTS = {
         paths=(".github/workflows/test.go.yaml",),
         dirs=("x/go/analyzers/", "x/go/ginkgosuite/", "x/go/cmd/ginkgosuite/"),
     ),
-    # The Bazel files pin clang-tidy and configure how it runs.
+    # The Bazel files pin clang-tidy and configure how it runs. vendor/ and patches/
+    # hold the third-party code, its submodules, and its patches, which every file can
+    # include. The scripts choose the targets to lint.
     "cpp": Inputs(
         names=(".clang-tidy",),
         paths=(
+            ".github/scripts/cpp_lint_targets.py",
+            ".github/scripts/git.py",
+            ".github/scripts/lint_inputs_moved.py",
             ".github/workflows/test.cpp.yaml",
+            ".bazelignore",
             ".bazelrc",
+            ".bazelversion",
+            ".gitmodules",
             "BUILD.bazel",
             "MODULE.bazel",
+            "MODULE.bazel.lock",
             "scripts/clang_tidy_wrapper.sh",
         ),
+        dirs=("patches/", "vendor/"),
     ),
 }
 

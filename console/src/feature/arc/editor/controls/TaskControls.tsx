@@ -16,6 +16,7 @@ import { primitive } from "@synnaxlabs/x";
 
 import { SelectPerformance } from "@/feature/arc/editor/SelectPerformance";
 import { Arc as PlatformArc } from "@/platform/arc";
+import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
 import { Framer } from "@/platform/framer";
 import { Task } from "@/platform/task";
@@ -70,6 +71,7 @@ const AutomationControls = () => {
     onStart,
     onStop,
   } = Arc.useTaskControls(key, name, { afterSuccess: captureDeploy });
+  const knownStatus = Connection.useKnownStatus(taskStatus);
   const drifted = Arc.useDrifted({ arcKey: key });
   const tsk = Arc.useResultTask({ arcKey: key }).data;
   const changes = Arc.useChanges({ key, configHash: tsk?.configHash ?? "" });
@@ -85,7 +87,7 @@ const AutomationControls = () => {
   return (
     <Task.Controls.Bar
       className={CSS.BE("arc-editor", "controls")}
-      status={taskStatus}
+      status={knownStatus}
       running={running}
       drifted={drifted}
       redeployTooltip={redeployTooltip(changes, rackChanged)}

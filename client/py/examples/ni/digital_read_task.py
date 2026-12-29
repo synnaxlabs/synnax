@@ -15,28 +15,16 @@ client = sy.Synnax()
 
 dev = client.ni.devices.retrieve(model="USB-6289", one=True)
 
-# Create an index channel that will be used to store the timestamps
-# for the digital read data.
-ai_time = client.channels.create(
-    name="di_time",
-    is_index=True,
-    retrieve_if_name_exists=True,
-    data_type=sy.DataType.TIMESTAMP,
-)
 # Create two synnax channels that will be used to store the input data. Notice
 # how these channels aren't specifically bound to the device. You'll do that in a
 # later step when you create the task.
 di_0 = client.channels.create(
     name="di_0",
-    # Pass in the index key here to associate the channel with the index channel.
-    index=ai_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )
 di_1 = client.channels.create(
     name="di_1",
-    # Pass in the index key here to associate the channel with the index channel.
-    index=ai_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )

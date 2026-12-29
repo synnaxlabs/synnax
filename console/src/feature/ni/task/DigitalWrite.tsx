@@ -7,16 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { deep, errors, primitive, unique } from "@synnaxlabs/x";
+import { deep, unique } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ni/device";
 import { Channel } from "@/feature/ni/task/channel";
 import { digitalHardwareZ } from "@/feature/ni/task/checks";
+import { configureWriteDevice } from "@/feature/ni/task/configureWrite";
 import {
   getDigitalChannelDeviceKey,
   getDigitalChannelTaskKey,
@@ -116,112 +116,6 @@ const Form: FC = () => {
   );
 };
 
-const configureDevice = async (
-  client: Synnax,
-  dev: Device.Target<"digitalOutput">,
-  channels: DOChannel[],
-): Promise<void> => {
-  const dout = dev.channels;
-  const before = deep.copy(dout);
-  const identifier = channel.escapeInvalidName(dev.identifier ?? "");
-  const stateIndexName = `${identifier}_do_state_time`;
-  const found = await Task.planChannels(client, (planner) =>
-    Task.retrieveSharedIndex(
-      planner,
-      Object.values(dout.channels).map(({ state }) => planner.retrieveVisible(state)),
-      stateIndexName,
-    ),
-  );
-  let created: channel.Key = 0;
-  let modified = false;
-  try {
-    const commandsToCreate: DOChannel[] = [];
-    const statesToCreate: DOChannel[] = [];
-    for (const channel of Task.firstPerPort(channels, getDigitalChannelDeviceKey)) {
-      const key = getDigitalChannelDeviceKey(channel);
-      const exPair = dout.channels[key];
-      if (exPair == null) {
-        commandsToCreate.push(channel);
-        statesToCreate.push(channel);
-      } else {
-        const { state, command } = exPair;
-        try {
-          await client.channels.retrieve(state);
-        } catch (e) {
-          if (NotFoundError.matches(e)) statesToCreate.push(channel);
-          else throw errors.fromUnknown(e);
-        }
-        try {
-          await client.channels.retrieve(command);
-        } catch (e) {
-          if (NotFoundError.matches(e)) commandsToCreate.push(channel);
-          else throw errors.fromUnknown(e);
-        }
-      }
-    }
-    if (commandsToCreate.length > 0) {
-      modified = true;
-      const commandIndexes = await client.channels.create(
-        commandsToCreate.map((c) => ({
-          name: `${digitalOutputName(c, dev)}_time`,
-          dataType: "timestamp",
-          isIndex: true,
-        })),
-      );
-      // Left in place, the new indexes would take their names from a retry.
-      const commands = await client.channels
-        .create(
-          commandsToCreate.map((c, i) => ({
-            name: digitalOutputName(c, dev),
-            index: commandIndexes[i].key,
-            dataType: "uint8",
-          })),
-        )
-        .catch(async (e: unknown) => {
-          await client.channels
-            .delete(commandIndexes.map(({ key }) => key))
-            .catch(console.error);
-          throw errors.fromUnknown(e);
-        });
-      commands.forEach((s, i) => {
-        const key = getDigitalChannelDeviceKey(commandsToCreate[i]);
-        if (!(key in dout.channels)) dout.channels[key] = { state: 0, command: s.key };
-        else dout.channels[key].command = s.key;
-      });
-    }
-    if (statesToCreate.length > 0) {
-      modified = true;
-      let stateIndex = found;
-      if (primitive.isZero(stateIndex)) {
-        created = await Task.createSharedIndex(client, stateIndexName);
-        stateIndex = created;
-      }
-      const states = await client.channels.create(
-        statesToCreate.map((c) => ({
-          name: digitalOutputStateName(c, dev),
-          index: stateIndex,
-          dataType: "uint8",
-        })),
-      );
-      states.forEach((s, i) => {
-        const key = getDigitalChannelDeviceKey(statesToCreate[i]);
-        if (!(key in dout.channels)) dout.channels[key] = { state: s.key, command: 0 };
-        else dout.channels[key].state = s.key;
-      });
-    }
-  } finally {
-    if (modified)
-      await Device.writeChannels(
-        client,
-        dev.key,
-        "digitalOutput",
-        before,
-        dout,
-        created,
-      );
-  }
-};
-
 const onConfigure: Task.OnConfigure<typeof digitalWriteConfigZ> = async (
   client,
   config,
@@ -232,12 +126,20 @@ const onConfigure: Task.OnConfigure<typeof digitalWriteConfigZ> = async (
   if (keys.length === 0) throw new Error("No devices selected");
   const targets = await Device.retrieveTargets(client, keys, "digitalOutput");
   PlatformDevice.checkFound(keys, targets);
+  Task.assertPasses(digitalHardwareZ(targets, "output"), config);
   for (const dev of targets) {
     PlatformDevice.checkConfigured(dev);
-    await configureDevice(
+    await configureWriteDevice(
       client,
       dev,
       config.channels.filter((c) => c.device === dev.key),
+      {
+        kind: "digitalOutput",
+        dataType: "uint8",
+        first: "command",
+        keyOf: getDigitalChannelDeviceKey,
+        names: { command: digitalOutputName, state: digitalOutputStateName },
+      },
     );
   }
   config.channels = config.channels.map((c) => {

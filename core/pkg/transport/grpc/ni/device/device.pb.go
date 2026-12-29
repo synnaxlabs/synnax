@@ -36,6 +36,7 @@ const (
 type CreateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Devices       []*pb.Device           `protobuf:"bytes,1,rep,name=devices,proto3" json:"devices,omitempty"`
+	RenameIfTaken bool                   `protobuf:"varint,2,opt,name=rename_if_taken,json=renameIfTaken,proto3" json:"rename_if_taken,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -75,6 +76,13 @@ func (x *CreateRequest) GetDevices() []*pb.Device {
 		return x.Devices
 	}
 	return nil
+}
+
+func (x *CreateRequest) GetRenameIfTaken() bool {
+	if x != nil {
+		return x.RenameIfTaken
+	}
+	return false
 }
 
 type CreateResponse struct {
@@ -232,9 +240,10 @@ var File_core_pkg_transport_grpc_ni_device_device_proto protoreflect.FileDescrip
 
 const file_core_pkg_transport_grpc_ni_device_device_proto_rawDesc = "" +
 	"\n" +
-	".core/pkg/transport/grpc/ni/device/device.proto\x12\x0egrpc.ni_device\x1a)core/pkg/api/ni/device/pb/ni_device.proto\x1a-core/pkg/service/ni/device/pb/ni_device.proto\x1a\x1bgoogle/protobuf/empty.proto\"G\n" +
+	".core/pkg/transport/grpc/ni/device/device.proto\x12\x0egrpc.ni_device\x1a)core/pkg/api/ni/device/pb/ni_device.proto\x1a-core/pkg/service/ni/device/pb/ni_device.proto\x1a\x1bgoogle/protobuf/empty.proto\"o\n" +
 	"\rCreateRequest\x126\n" +
-	"\adevices\x18\x01 \x03(\v2\x1c.service.ni_device.pb.DeviceR\adevices\"H\n" +
+	"\adevices\x18\x01 \x03(\v2\x1c.service.ni_device.pb.DeviceR\adevices\x12&\n" +
+	"\x0frename_if_taken\x18\x02 \x01(\bR\rrenameIfTaken\"H\n" +
 	"\x0eCreateResponse\x126\n" +
 	"\adevices\x18\x01 \x03(\v2\x1c.service.ni_device.pb.DeviceR\adevices\"`\n" +
 	"\x0fDispatchRequest\x12\x10\n" +

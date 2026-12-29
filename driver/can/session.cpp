@@ -51,7 +51,7 @@ Subscription::Subscription(
     std::vector<Selector> selectors,
     const std::size_t capacity
 ):
-    session(std::move(session)), selectors(std::move(selectors)), capacity(capacity) {
+    held(std::move(session)), selectors(std::move(selectors)), capacity(capacity) {
     for (const auto &s: this->selectors) {
         if (s.transport != Transport::FAST_PACKET) this->filters.push_back(s.filter);
         if (s.transport != Transport::FRAME) this->joins.push_back(s);
@@ -59,9 +59,9 @@ Subscription::Subscription(
 }
 
 Subscription::~Subscription() {
-    std::lock_guard lock(this->session->mu);
-    std::erase(this->session->subs, this);
-    this->session->changes++;
+    std::lock_guard lock(this->held->mu);
+    std::erase(this->held->subs, this);
+    this->held->changes++;
 }
 
 std::pair<Drops, x::errors::Error> Subscription::read(
@@ -70,7 +70,7 @@ std::pair<Drops, x::errors::Error> Subscription::read(
     const std::size_t max
 ) {
     out.clear();
-    auto &s = *this->session;
+    auto &s = *this->held;
     std::unique_lock lock(s.mu);
     this->cv.wait_for(lock, timeout.chrono(), [this, &s] {
         return !this->queue.empty() || s.err;
@@ -90,6 +90,10 @@ std::pair<Drops, x::errors::Error> Subscription::read(
     );
     this->queue.erase(this->queue.begin(), end);
     return {drops, x::errors::NIL};
+}
+
+Session &Subscription::session() const {
+    return *this->held;
 }
 
 Session::Session(

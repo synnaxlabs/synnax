@@ -14,6 +14,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -88,6 +89,12 @@ public:
     /// its tasks. A task should end a long wait when it stops. Valid only during the
     /// call.
     virtual void exec(synnax::task::Command &cmd, x::breaker::Breaker &cancel) {}
+
+    /// @brief called once this instance is in place, before the first command. A build
+    /// that fails never gets here, so a change to the stored task goes here.
+    /// @param replaced whether a live instance was in its place until now. That one can
+    /// have changed the stored task since the build began.
+    virtual void installed(const bool replaced) {}
 
     /// @brief returns true if the task refuses every start. A disabled task answers a
     /// start before exec returns, so no loading status announces its auto-start.
@@ -170,7 +177,8 @@ public:
         this->current_rack_name = std::move(name);
     }
 
-    /// @brief updates the state of the task in the Synnax cluster.
+    /// @brief updates the state of the task in the Synnax cluster. Never waits for the
+    /// Core.
     virtual void set_status(synnax::task::Status &status) = 0;
 
     /// @brief reports a step of a command, such as a slow bus start.
@@ -339,10 +347,7 @@ class SynnaxContext final : public Context {
     void write(synnax::task::Status &status) {
         if (status.time == 0) status.time = x::telem::Timestamp::now();
         status.details.rack = this->rack;
-        // The cache keeps a status that a stop cut, and the stop sends it last.
-        if (const auto err = this->statuses->set(status);
-            err && !err.matches(x::errors::CANCELLED))
-            LOG(ERROR) << "[task.context] failed to write task status update: " << err;
+        this->statuses->set(status);
     }
 
 public:
@@ -516,6 +521,7 @@ public:
     /// @brief creates the tasks this factory runs on every rack, such as a scanner.
     /// @param cancel stops when the task manager stops its workers. A factory should
     /// end a long wait when it stops.
+    /// @note runs at the same time as the call of each other factory.
     /// @returns each created task with its live instance, or with null when its
     /// configure failed.
     virtual std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
@@ -559,16 +565,24 @@ public:
         const synnax::rack::Rack &rack,
         x::breaker::Breaker &cancel
     ) override {
-        std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>> tasks;
-        for (const auto &factory: factories) {
-            const std::string factory_name = factory->name();
-            VLOG(1) << "[" << factory_name << "] configuring initial tasks";
-            auto new_tasks = factory->configure_initial_tasks(ctx, rack, cancel);
-            VLOG(1) << "[" << factory_name << "] configured " << new_tasks.size()
-                    << " initial tasks";
-            for (auto &task: new_tasks)
+        // Each factory calls the Core several times, so on a slow link the start would
+        // take the sum of them one after another.
+        using Tasks = std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>;
+        std::vector<std::future<Tasks>> pending;
+        pending.reserve(factories.size());
+        for (const auto &factory: factories)
+            pending.push_back(std::async(std::launch::async, [&] {
+                const std::string factory_name = factory->name();
+                VLOG(1) << "[" << factory_name << "] configuring initial tasks";
+                auto new_tasks = factory->configure_initial_tasks(ctx, rack, cancel);
+                VLOG(1) << "[" << factory_name << "] configured " << new_tasks.size()
+                        << " initial tasks";
+                return new_tasks;
+            }));
+        Tasks tasks;
+        for (auto &factory_tasks: pending)
+            for (auto &task: factory_tasks.get())
                 tasks.emplace_back(std::move(task));
-        }
         return tasks;
     }
 
@@ -674,8 +688,7 @@ public:
         const ManagerConfig &cfg = {},
         const bypass::OutageConfig &outage = {},
         std::shared_ptr<spool::Spool> spool = nullptr,
-        spool::Header segment_header = {},
-        std::shared_ptr<bypass::Clocks> clocks = nullptr
+        spool::Header segment_header = {}
     );
 
     /// @brief runs the main task manager loop, blocking until stop() is called or the
@@ -689,10 +702,11 @@ public:
     /// whatever the Core does. Null lets each call in progress finish.
     void stop(const std::shared_ptr<freighter::Canceler> &calls = nullptr);
 
-    /// @brief writes with client the task statuses that the canceler of stop cut. Call
-    /// it once the tasks stopped.
-    void send_cut_statuses(const synnax::status::Client &client) {
-        this->statuses->send_cut(client);
+    /// @brief tries once to write with client each task status that the Core has not
+    /// taken, such as those that the canceler of stop cut. Call it once the tasks
+    /// stopped.
+    void finish_statuses(const synnax::status::Client &client) {
+        this->statuses->finish(client);
     }
 
     /// @brief stops the tasks that a failed run left running. Call it on the thread of
@@ -866,9 +880,13 @@ private:
     /// a worker. even_if_processing is for a worker's own entry. Callers must hold mu.
     /// @returns true when the entry was dropped.
     bool remove(const synnax::task::Key &key, bool even_if_processing = false);
-    /// @brief removes the entry for key like remove, then forgets the status of the
+    /// @brief removes the entry for key like remove, then drops the statuses of the
     /// task when the entry went. Takes mu, and waits for a status write of the task.
-    void discard(const synnax::task::Key &key, bool even_if_processing = false);
+    void discard(
+        const synnax::task::Key &key,
+        Departure why,
+        bool even_if_processing = false
+    );
     /// @brief starts the worker pool and monitor thread.
     void start_workers();
     /// @brief adds one worker to the pool.

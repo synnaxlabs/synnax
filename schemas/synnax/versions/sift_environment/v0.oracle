@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/secret/v1"
 import "schemas/synnax/versions/status/v2"
@@ -53,27 +54,33 @@ Environment struct {
         @doc value "uniquely identifies the environment."
         @key
     }
-    rack      rack.Key    {
+    rack      rack.Key     {
         @doc value "is the key of the rack that connects to the environment."
     }
-    name      string      {
+    name      string       {
         @doc value "is a human-readable name for the environment."
     }
-    address   net.Address {
+    address   net.Address  {
         @doc value "is the address of the Sift gRPC API. Absent port takes 443."
     }
     transport Transport = tls {
         @doc value "is the transport that the Core connects to the Sift API over."
     }
-    api_key   secret.Key? {
+    api_key   secret.Key?  {
         @doc value "is the secret that holds the Sift API key, if any."
     }
-    status    Status?     {
+    status    Status?      {
         @doc value  "is the current connection status of the environment."
         @go marshal omit
     }
-    group     group.Key?  {
+    group     group.Key?   {
         @doc value "is the group the environment sits in, if any."
+    }
+    project   project.Key? {
+        @doc value """
+            is the project that holds the environment. Absent when the environment is
+            global.
+        """
     }
 
     @doc value     "is a Sift environment that a rack sends data to."

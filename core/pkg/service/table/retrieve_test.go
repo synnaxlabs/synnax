@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
+	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -21,12 +22,12 @@ var _ = Describe("Retrieve", func() {
 	var tx gorp.Tx
 	BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
 	It("Should retrieve a Table", func(ctx SpecContext) {
-		s := table.Table{
+		s := defaults.Fill(table.Table{
 			Project: &proj.Key,
 			Name:    "test",
 			Rows:    []table.Row{row("r0", 30, textCfg("hello"), "a")},
 			Columns: []table.Column{{Key: "c0", Size: 80}},
-		}
+		})
 		Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		var res table.Table
 		Expect(

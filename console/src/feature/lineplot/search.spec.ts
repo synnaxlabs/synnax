@@ -28,7 +28,7 @@ describeOpenTab({
 describe("lineplot/search pane", () => {
   it("should show a failed read in place of the facts, under the head and over the actions", async () => {
     const client = createTestClient();
-    const plot = await client.lineplots.create({
+    const plot = await client.linePlots.create({
       project: await createPanelProject(client),
       name: uniqueName("plot"),
     });

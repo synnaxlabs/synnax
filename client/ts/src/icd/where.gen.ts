@@ -12,27 +12,37 @@ import { compare, filter } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { type Cursor, type ICD, keyZ, type Order, type Where } from "@/icd/types.gen";
+import { project } from "@/project";
 
-const matcher = /* @__PURE__ */ filter.createMatcher<ICD, Where, "key">({
+/**
+ * Lines checks the typed lines of a Where against a record. A null entry marks a line
+ * that only the Core can check.
+ */
+export type Lines = filter.Lines<ICD, Where, "projects">;
+
+const matcher = /* @__PURE__ */ filter.createMatcher<ICD, Where, "key", keyof Lines>({
   key: filter.matchesSet,
 });
 
 /**
  * @returns whether the record matches where. An absent where matches every record.
+ * @throws {Error} if where is server-computed, since only the Core can check it.
  */
-export const matches = (record: ICD, where?: Where): boolean =>
-  matcher.matches({}, record, where);
+export const matches: (lines: Lines, record: ICD, where?: Where) => boolean =
+  matcher.matches;
 
 /**
- * @returns whether only the Core can check where, because it holds a regex. An absent
- * where is not server-computed.
+ * @returns whether only the Core can check where, because it holds a regex or a line
+ * whose entry in lines is null. An absent where is not server-computed.
  */
-export const serverComputed = (where?: Where): boolean =>
-  matcher.serverComputed({}, where);
+export const serverComputed: (lines: Lines, where?: Where) => boolean =
+  matcher.serverComputed;
 
 const inputsShape = {
   /** key selects by key. */
   key: filter.setInputZ(keyZ).exactOptional(),
+  /** projects matches the ICDs in any of the given projects. */
+  projects: filter.listInputZ(project.keyZ).exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -64,10 +74,10 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
       ...inputs,
       ...options,
     })
-    .transform((input) => filter.split(input, ["and", "or", "not", "key"]));
+    .transform((input) => filter.split(input, ["and", "or", "not", "key", "projects"]));
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
-export const LIST_FIELDS: readonly string[] = ["key", "name"];
+export const LIST_FIELDS: readonly string[] = ["key", "name", "project"];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(
   (record: ICD): Cursor => ({ key: record.key }),

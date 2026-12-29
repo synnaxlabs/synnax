@@ -104,6 +104,10 @@ bool Frame::empty() const {
     return this->series == nullptr || this->series->empty();
 }
 
+bool Frame::has_times() const {
+    return this->times != nullptr && !this->times->empty();
+}
+
 SampleValue Frame::at(const std::uint32_t &key, const int &index) const {
     if (this->channels != nullptr && this->series != nullptr)
         for (size_t i = 0; i < this->channels->size(); i++)

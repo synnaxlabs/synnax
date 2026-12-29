@@ -17,8 +17,8 @@ import {
   type UnlistenFn,
 } from "@tauri-apps/api/event";
 import {
-  getAllWebviewWindows as getAll,
-  getCurrentWebviewWindow as getCurrentWindow,
+  getAllWebviewWindows,
+  getCurrentWebviewWindow,
   WebviewWindow,
 } from "@tauri-apps/api/webviewWindow";
 import {
@@ -123,7 +123,7 @@ export class TauriRuntime<
     backgroundThrottling,
     beforeClose,
   }: TauriRuntimeProps = {}) {
-    this.win = window ?? getCurrentWindow();
+    this.win = window ?? getCurrentWebviewWindow();
     this.backgroundThrottling = backgroundThrottlingZ
       .optional()
       .parse(backgroundThrottling);
@@ -279,7 +279,7 @@ export class TauriRuntime<
         console.error(e, label);
       }
     else {
-      const wins = await getAll();
+      const wins = await getAllWebviewWindows();
       console.error(
         "Window not found",
         label,
@@ -289,7 +289,7 @@ export class TauriRuntime<
   }
 
   async listLabels(): Promise<string[]> {
-    const res = await getAll();
+    const res = await getAllWebviewWindows();
     return res.map((w) => w.label);
   }
 

@@ -302,7 +302,7 @@ var _ = Describe("Literal Parser", func() {
 					lit := getLiteral(text)
 					name := lit.NumericLiteral().IDENTIFIER().GetText()
 					target := types.Variable("lit", &constraint)
-					target.Unit = MustBeOk(units.Resolve(name))
+					target.Unit = MustBeOK(units.Resolve(name))
 					Expect(
 						MustSucceed(literal.Parse(lit, target)).Value,
 					).To(Equal(expected))
@@ -350,7 +350,7 @@ var _ = Describe("Literal Parser", func() {
 			DescribeTable("Should drop the part of a unit that the target cannot hold",
 				func(text, unit string, expected any, truncated bool) {
 					target := types.I64()
-					target.Unit = MustBeOk(units.Resolve(unit))
+					target.Unit = MustBeOK(units.Resolve(unit))
 					parsed := MustSucceed(literal.Parse(getLiteral(text), target))
 					Expect(parsed.Value).To(Equal(expected))
 					Expect(parsed.Truncated).To(Equal(truncated))
@@ -374,7 +374,7 @@ var _ = Describe("Literal Parser", func() {
 				"Should drop the remainder of a large value in a 32-bit integer",
 				func() {
 					target := types.I32()
-					target.Unit = MustBeOk(units.Resolve("s"))
+					target.Unit = MustBeOK(units.Resolve("s"))
 					parsed := MustSucceed(
 						literal.Parse(getLiteral("5999999999ns"), target),
 					)
@@ -386,7 +386,7 @@ var _ = Describe("Literal Parser", func() {
 			It("Should return an error for a float that a whole factor leaves in parts",
 				func() {
 					target := types.I64()
-					target.Unit = MustBeOk(units.Resolve("ms"))
+					target.Unit = MustBeOK(units.Resolve("ms"))
 					Expect(literal.Parse(getLiteral("1.0005s"), target)).
 						Error().To(MatchError(ContainSubstring("fractional part")))
 				})
@@ -837,7 +837,7 @@ var _ = Describe("Literal Parser", func() {
 		}
 
 		DescribeTable(
-			"parses a bare or single-negated literal to a range-checked value",
+			"parses a bare or negated literal to a range-checked value",
 			func(text string, target types.Type, expected any) {
 				parsed := MustSucceed(parse(text, target))
 				Expect(parsed.Value).To(Equal(expected))
@@ -845,6 +845,8 @@ var _ = Describe("Literal Parser", func() {
 			Entry("bare positive integer", "5", types.I64(), int64(5)),
 			Entry("bare string", `"hi"`, types.String(), "hi"),
 			Entry("negated integer", "-5", types.I64(), int64(-5)),
+			Entry("doubly negated integer", "--5", types.I64(), int64(5)),
+			Entry("triply negated integer", "---5", types.I64(), int64(-5)),
 			Entry("i8 type minimum", "-128", types.I8(), int8(-128)),
 			Entry("i16 type minimum", "-32768", types.I16(), int16(-32768)),
 			Entry("i32 type minimum", "-2147483648", types.I32(), int32(-2147483648)),

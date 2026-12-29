@@ -14,11 +14,13 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential, User } from "@synnaxlabs/pluto";
 import { type ReactElement, type ReactNode, useState } from "react";
 
-import { pickPicture } from "@/feature/user/pickPicture";
+import { cropPicture, pickPicture } from "@/feature/user/pickPicture";
+import { useCropModal } from "@/feature/user/useCropModal";
 import { CSS } from "@/platform/css";
 import { Settings } from "@/platform/settings";
 
@@ -86,20 +88,24 @@ export const Picture = ({ current }: PictureProps): ReactElement => {
   // The Core copies a provider's picture only for a user who made no choice.
   const resettable =
     links.length > 0 && (source === "uploaded" || source === "removed");
+  const frame = useCropModal();
+  const handleError = Status.useErrorHandler();
   const upload = async (): Promise<void> => {
-    let picked: Uint8Array<ArrayBuffer> | null;
+    let picture: OffscreenCanvas | null;
     try {
-      picked = await pickPicture();
+      picture = await pickPicture();
     } catch (e) {
       console.error(e);
       setNote("unreadable");
       return;
     }
-    if (picked == null) return;
+    if (picture == null) return;
     setNote(null);
-    setAvatar({ key: current.key, image: picked });
+    const framed = await frame({ picture });
+    if (framed == null) return;
+    setAvatar({ key: current.key, image: await cropPicture(framed) });
   };
-  const handleUpload = (): void => void upload();
+  const handleUpload = (): void => handleError(upload, "Failed to upload picture");
   const handleRemove = (): void => {
     setNote(null);
     removeAvatar(current.key);

@@ -23,7 +23,7 @@ import {
 } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import type { DispatchPayload } from "@/actions/actions";
+import { type DispatchPayload, isPathAction } from "@/actions/actions";
 import type { batch } from "@/batch";
 import {
   AuthError,
@@ -48,40 +48,47 @@ export interface StackEntry<Action> {
   kind: string;
   /** Wall-clock push time, used only for coalescing. */
   ts: TimeStamp;
-  /** Tick of the earliest push, used to order the entry against remote touches. */
+  /** Tick of the earliest push, used to order the entry against transactions. */
   tick: number;
   targets: readonly string[];
 }
 
+interface Entry<Action> extends StackEntry<Action> {
+  /** Tick at which the inverse was made. A later remote touch makes the entry stale. */
+  madeAt: number;
+}
+
 interface UndoState<Action> {
-  undo: StackEntry<Action>[];
-  redo: StackEntry<Action>[];
-  remoteTouched: Record<string, number>;
+  undo: Entry<Action>[];
+  redo: Entry<Action>[];
+  /** The ticks of the remote touches of each target, in order. */
+  remoteTouched: Record<string, number[]>;
 }
 
 const ZERO_UNDO = <A>(): UndoState<A> => ({ undo: [], redo: [], remoteTouched: {} });
 
-const join = <A>(top: StackEntry<A>, next: StackEntry<A>): StackEntry<A> => ({
+const join = <A>(top: Entry<A>, next: Entry<A>): Entry<A> => ({
   key: top.key,
   forward: [...top.forward, ...next.forward],
   inverse: [...next.inverse, ...top.inverse],
   kind: next.kind,
   ts: next.ts,
   tick: top.tick,
+  madeAt: top.madeAt,
   targets: [...new Set([...top.targets, ...next.targets])],
 });
 
-const capped = <A>(stack: StackEntry<A>[], cap: number): StackEntry<A>[] =>
+const capped = <A>(stack: Entry<A>[], cap: number): Entry<A>[] =>
   stack.length > cap ? stack.slice(stack.length - cap) : stack;
 
 // A remade entry merges only into the entry it merged into the first time.
 const pushOnto = <A>(
-  stack: StackEntry<A>[],
-  next: StackEntry<A>,
+  stack: Entry<A>[],
+  next: Entry<A>,
   window: TimeSpan,
   cap: number,
   remade: boolean,
-): StackEntry<A>[] => {
+): Entry<A>[] => {
   const top = stack.at(-1);
   const mergeable =
     top != null &&
@@ -97,14 +104,14 @@ const pushOnto = <A>(
 };
 
 /** The first push of an entry, which a failed send makes again. */
-type Pushed = Pick<StackEntry<unknown>, "key" | "ts" | "tick">;
+type Pushed = Pick<Entry<unknown>, "key" | "ts" | "tick">;
 
 /** Opened is the undo stack as a transaction that gathers found it when it began. */
 interface Opened<A> {
   /** tick is the last tick before the transaction began. */
   tick: number;
   /** below is the top entry of the stack when the transaction began. */
-  below?: StackEntry<A>;
+  below?: Entry<A>;
   /** A queued undo still names this group if its last edit fails. */
   groupKey?: string;
 }
@@ -114,11 +121,11 @@ interface Opened<A> {
 // back out of it with a new key and the first tick after the open, so a transaction
 // that opened at the same tick or before also gathers it.
 const gatherOnto = <A>(
-  stack: StackEntry<A>[],
-  next: StackEntry<A> | null,
+  stack: Entry<A>[],
+  next: Entry<A> | null,
   { tick, below, groupKey }: Opened<A>,
   cap: number,
-): StackEntry<A>[] => {
+): Entry<A>[] => {
   let start = stack.length;
   while (start > 0 && stack[start - 1].tick > tick) start--;
   const rest = stack.slice(0, start);
@@ -151,8 +158,22 @@ export interface Reducer<State extends query.Data, Action> {
   (
     state: State,
     actions: Action[],
-  ): { next: State; inverse: Action[]; targets: readonly string[] };
+  ): {
+    next: State;
+    inverse: Action[];
+    targets: readonly string[];
+    touches?: readonly string[];
+  };
 }
+
+// Lists every target that an edit makes stale in the entries of other edits.
+const touchedBy = ({
+  targets,
+  touches = [],
+}: {
+  targets: readonly string[];
+  touches?: readonly string[];
+}): readonly string[] => [...targets, ...touches];
 
 /** Result of preparing to undo or redo. The caller applies `actions` and runs
  *  `commit` on success (which itself returns a destructor for failure-rollback). */
@@ -326,12 +347,17 @@ export interface ControllerParams<
   send?: SendDispatch<Key, Action>;
   /**
    * Converts an action that a caller dispatches or adds to a transaction into the form
-   * the Core stores, against the cached doc that the actions before it produce. Undo
-   * and redo send actions that are already in that form.
+   * the Core stores, against the cached doc. For a path action, the doc holds what the
+   * actions before it do. Undo and redo send actions that are already in that form.
    */
   encode?: (state: State, action: Action) => Action;
   isUndoable?: (action: Action) => boolean;
   kindOf?: (actions: Action[]) => string;
+  /**
+   * Drops the actions of an undo or a redo that later ones replace. The entry of a drag
+   * holds the actions of every frame, too many for one request.
+   */
+  compact?: (actions: Action[]) => Action[];
   /**
    * Returns the document carried by a create action, undefined otherwise.
    * Lets remote frames for never-cached documents ingest instead of drop.
@@ -410,6 +436,7 @@ interface Applied<Action> {
   processed: Action[];
   inverse: Action[];
   targets: readonly string[];
+  touches?: readonly string[];
 }
 
 /** A queued edit and the actions it sends. */
@@ -538,6 +565,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       encode: opts.encode,
       isUndoable: opts.isUndoable ?? (() => true),
       kindOf: opts.kindOf ?? (() => "default"),
+      compact: opts.compact ?? ((actions) => actions),
       createOf: opts.createOf ?? (() => undefined),
       listed: opts.listed ?? (() => false),
       coalesceWindow: opts.coalesceWindow ?? DEFAULT_COALESCE_WINDOW,
@@ -804,11 +832,23 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     else result.resolve(null);
   }
 
+  // The rollback restores the stacks, and keeps the remote touches marked since the
+  // update.
   private updateUndo(
     key: Key,
     fn: (s: UndoState<Action>) => UndoState<Action>,
   ): destructor.Destructor {
-    return this.undos.set(key, (prev) => fn(prev ?? ZERO_UNDO<Action>()));
+    const prev = this.undos.get(key);
+    this.undos.set(key, (s) => fn(s ?? ZERO_UNDO<Action>()));
+    return () => {
+      const current = this.undos.get(key);
+      if (prev == null) this.undos.delete(key);
+      else
+        this.undos.set(key, {
+          ...prev,
+          remoteTouched: current?.remoteTouched ?? prev.remoteTouched,
+        });
+    };
   }
 
   /**
@@ -888,7 +928,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * Applies actions that the Core applied to the base, and removes the pending entry
    * with the dispatch key. When the base cannot hold the actions, it reports the error,
    * keeps the base, and fetches the doc again. Returns whether an entry had the key,
-   * and the targets.
+   * and the targets that the actions touched.
    */
   private settle(
     key: Key,
@@ -898,7 +938,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // Applies to a foreign frame. The echo of an entry of this client is local.
     origin: query.SetOrigin = "local",
     seq?: number,
-  ): { own: boolean; targets: readonly string[] } {
+  ): { own: boolean; touched: readonly string[] } {
     const i = r.pending.findIndex((p) => p.dispatchKey === dispatchKey);
     let applied: ReturnType<Reducer<State, Action>> | null = null;
     try {
@@ -922,7 +962,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       this.docs.renotify(key);
     } else this.write(key, r, i === -1 ? origin : "local", seq);
     if (r.pending.length === 0) this.release(key);
-    return { own: i !== -1, targets: applied?.targets ?? [] };
+    return { own: i !== -1, touched: applied == null ? [] : touchedBy(applied) };
   }
 
   // Keep staged edits off the document while the queue is rebuilt. An early echo
@@ -1050,7 +1090,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     )({ processed: forward, inverse, targets });
   }
 
-  // A remake keeps the time and tick of the first push and the key that holds it.
+  // A remake keeps the time and tick of the first push and the key that holds it. Its
+  // inverse comes from the current doc, so only a touch after the remake makes it
+  // stale.
   private stackRecorder(
     key: Key,
     kind?: string,
@@ -1061,13 +1103,15 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       if (targets.length === 0) return destructor.NOOP;
       const forward = processed.filter(this.params.isUndoable);
       if (forward.length === 0) return destructor.NOOP;
-      const entry: StackEntry<Action> = {
+      const madeAt = ++this.tick;
+      const entry: Entry<Action> = {
         key: pushed?.key ?? id.create(),
         forward,
         inverse,
         kind: kind ?? this.params.kindOf(processed),
         ts: pushed?.ts ?? this.params.now(),
-        tick: pushed?.tick ?? ++this.tick,
+        tick: pushed?.tick ?? madeAt,
+        madeAt,
         targets,
       };
       const rollback = this.updateUndo(key, (s) => ({
@@ -1108,8 +1152,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     else {
       const limit = Math.max(0, stack.length - STALE_AUTO_ADVANCE_CAP);
       for (; idx >= limit; idx--) {
-        const { targets, tick } = stack[idx];
-        if (!targets.some((t) => (state.remoteTouched[t] ?? 0) > tick)) break;
+        const { targets, madeAt } = stack[idx];
+        if (!targets.some((t) => (state.remoteTouched[t]?.at(-1) ?? 0) > madeAt)) break;
       }
       if (idx < limit && stack.length > 0) {
         this.updateUndo(key, (s) => ({ ...s, [side]: s[side].slice(0, limit) }));
@@ -1121,13 +1165,22 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const other = side === "undo" ? "redo" : "undo";
     return {
       entryKey: entry.key,
-      actions: side === "undo" ? entry.inverse : entry.forward,
-      commit: () =>
-        this.updateUndo(key, (s) => ({
+      actions: this.params.compact(side === "undo" ? entry.inverse : entry.forward),
+      commit: (applied?: Applied<Action>) => {
+        let moved = entry;
+        if (side === "redo" && applied != null) {
+          // The doc can have changed since the edit, so an undo reverses the redo, and
+          // only a change after the redo makes it stale.
+          const { inverse, targets } = applied;
+          const tick = ++this.tick;
+          moved = { ...entry, inverse, targets, tick, madeAt: tick };
+        }
+        return this.updateUndo(key, (s) => ({
           ...s,
           [side]: s[side].slice(0, idx),
-          [other]: [...s[other], entry],
-        })),
+          [other]: [...s[other], moved],
+        }));
+      },
     };
   }
 
@@ -1157,8 +1210,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const prepared = prepare(current);
     if (prepared == null) return null;
     const { actions } = prepared;
-    const { next, inverse, targets } = this.params.reduce(current, actions);
-    const rollback = prepared.commit({ processed: actions, inverse, targets });
+    const { next, ...applied } = this.params.reduce(current, actions);
+    const rollback = prepared.commit({ processed: actions, ...applied });
     return {
       edit: { actions, rollback, remake: () => this.make(key, prepare) },
       doc: { current, next },
@@ -1190,10 +1243,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     this.cached(key);
     if (actions.length === 0) return true;
     const { preprocess, unrecorded = false } = opts;
-    // A remake must not move this change past a later edit of the same field.
-    let tick: number | undefined;
     const commit: Prepared<Action>["commit"] = unrecorded
-      ? ({ targets }) => this.touchRemote(key, targets, (tick ??= ++this.tick))
+      ? (applied) => this.touchRemote(key, touchedBy(applied), ++this.tick)
       : this.stackRecorder(key);
     return await this.applySend(key, (current) => ({
       actions: this.encodeOn(
@@ -1223,14 +1274,20 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return this.encodeOn(this.cached(key), actions);
   }
 
-  /** Encodes each action against the doc that the actions before it produce. */
+  /** Encodes each action against the doc. Only a path action needs the doc to hold the
+   * actions before it, so they reduce together there, not one at a time. */
   private encodeOn(state: State, actions: Action[]): Action[] {
     const { encode, reduce } = this.params;
     if (encode == null) return actions;
     let doc = state;
-    return actions.map((action, i) => {
+    let waiting: Action[] = [];
+    return actions.map((action) => {
+      if (waiting.length > 0 && isPathAction(action)) {
+        doc = reduce(doc, waiting).next;
+        waiting = [];
+      }
       const encoded = encode(doc, action);
-      if (i < actions.length - 1) doc = reduce(doc, [encoded]).next;
+      waiting.push(encoded);
       return encoded;
     });
   }
@@ -1518,8 +1575,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return this.touchRemote(key, targets, ++this.tick);
   }
 
-  // Marks the targets as touched by another writer at the tick, unless a later touch
-  // marked them.
+  // Marks the targets as touched by another writer at the tick. The rollback takes back
+  // only this mark.
   private touchRemote(
     key: Key,
     targets: readonly string[],
@@ -1527,11 +1584,26 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   ): destructor.Destructor {
     // A touch matters only to existing entries, and writing a state would pin the doc.
     if (targets.length === 0 || !this.undos.has(key)) return destructor.NOOP;
-    return this.updateUndo(key, (s) => {
+    // Only a failed send takes a mark back. With none in flight, the last is enough.
+    const inFlight = this.queues.has(key);
+    this.updateUndo(key, (s) => {
       const remoteTouched = { ...s.remoteTouched };
-      for (const t of targets) remoteTouched[t] = Math.max(remoteTouched[t] ?? 0, tick);
+      for (const t of new Set(targets)) {
+        const ticks = remoteTouched[t] ?? [];
+        remoteTouched[t] = [...(inFlight ? ticks : ticks.slice(-1)), tick].sort(
+          (a, b) => a - b,
+        );
+      }
       return { ...s, remoteTouched };
     });
+    return () => {
+      const s = this.undos.get(key);
+      if (s == null) return;
+      const remoteTouched = { ...s.remoteTouched };
+      for (const t of targets)
+        remoteTouched[t] = (remoteTouched[t] ?? []).filter((v) => v !== tick);
+      this.undos.set(key, { ...s, remoteTouched });
+    };
   }
 
   /**
@@ -1651,7 +1723,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (at == null || !this.undos.has(key)) return;
     let targets: readonly string[];
     try {
-      targets = this.params.reduce(doc, actions).targets;
+      targets = touchedBy(this.params.reduce(doc, actions));
     } catch {
       // A later change in the doc can remove what the frame edited.
       return;
@@ -1707,13 +1779,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     }
     const r = this.rebases.get(key);
     if (r == null) {
-      const { next, targets } = this.params.reduce(doc, actions);
-      this.docs.mirrorSet(key, next, seq);
-      this.markRemoteTouched(key, targets);
+      const applied = this.params.reduce(doc, actions);
+      this.docs.mirrorSet(key, applied.next, seq);
+      this.markRemoteTouched(key, touchedBy(applied));
       return;
     }
-    const { own, targets } = this.settle(key, r, dispatchKey, actions, "stream", seq);
-    if (!own) this.markRemoteTouched(key, targets);
+    const { own, touched } = this.settle(key, r, dispatchKey, actions, "stream", seq);
+    if (!own) this.markRemoteTouched(key, touched);
   }
 
   // A fetch in flight may answer from before a frame or a write, so it runs again.

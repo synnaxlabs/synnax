@@ -28,9 +28,9 @@ const _ChanDirection_name = "ChanDirectionNoneChanDirectionReadChanDirectionWrit
 var _ChanDirection_index = [...]uint8{0, 17, 34, 52, 74}
 
 func (i ChanDirection) String() string {
-	idx := int(i) - 0
-	if i < 0 || idx >= len(_ChanDirection_index)-1 {
+	if i < 0 || i > 3 {
 		return "ChanDirection(" + strconv.FormatInt(int64(i), 10) + ")"
 	}
+	idx := uint64(i) - 0
 	return _ChanDirection_name[_ChanDirection_index[idx]:_ChanDirection_index[idx+1]]
 }

@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 /**
- * This example demonstrates how to read the latest N samples from Synnax channels. We'll:
- * 1. Create an index channel for timestamps and a data channel for values
- * 2. Write some sample data to these channels
- * 3. Read the latest N samples using an iterator
+ * This example demonstrates how to read the latest N samples from a Synnax channel. We'll:
+ * 1. Create a channel for values
+ * 2. Write some sample data to this channel
+ * 3. Read the latest N samples and their times
  * 4. Print the results
  *
  * This pattern is useful for real-time monitoring applications where you need to access
@@ -30,23 +30,10 @@ const client = new Synnax({
   insecure: true,
 });
 
-// Create an index channel that will be used to store our timestamps.
-const timeChannel = await client.channels.create(
-  {
-    name: "read_latest_time",
-    isIndex: true,
-    dataType: DataType.TIMESTAMP,
-  },
-  { retrieveIfNameExists: true },
-);
-
 // Create a data channel that will be used to store our data.
 const dataChannel = await client.channels.create(
   {
     name: "read_latest_data",
-    // We need to specify the index channel that will be used to store the timestamps
-    // for this data channel.
-    index: timeChannel.key,
     dataType: DataType.FLOAT32,
   },
   { retrieveIfNameExists: true },
@@ -69,11 +56,13 @@ const data = Float32Array.from(
   (_, i) => Math.sin(1 + (i * 9) / SAMPLE_COUNT) * 20 + (Math.random() - 0.5),
 );
 
-// Write the data to the Synnax cluster through the channels. Note that we need to write
-// to the index channel first, otherwise our write will fail.
-await timeChannel.write(start, stamps);
-await dataChannel.write(start, data);
+// Write the data to the Synnax cluster, with the time of each sample.
+await client.write(start, { time: stamps, [dataChannel.name]: data });
 
-console.log(await client.readLatest(["read_latest_time", "read_latest_data"], 1));
+const latest = await client.readLatest(["read_latest_data"], 1);
+console.log({
+  time: latest.time("read_latest_data").at(-1),
+  data: latest.get("read_latest_data").at(-1),
+});
 
 client.close();

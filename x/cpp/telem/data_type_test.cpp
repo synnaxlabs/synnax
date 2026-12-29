@@ -54,7 +54,7 @@ INSTANTIATE_TEST_SUITE_P(
 );
 
 /// @brief it should allow overriding the inferred data type.
-TEST(DataTypeTests, testInferOveride) {
+TEST(DataTypeTests, testInferOverride) {
     const auto dt = DataType::infer<int8_t>(INT16_T);
     ASSERT_EQ(dt, INT16_T);
 }
@@ -93,6 +93,32 @@ TEST(DataTypeTests, testIsVariable) {
     ASSERT_FALSE(FLOAT32_T.is_variable());
     ASSERT_FALSE(INT64_T.is_variable());
     ASSERT_FALSE(BOOLEAN_T.is_variable());
+}
+
+/// @brief it should identify the integer and floating point number types.
+TEST(DataTypeTests, testIsNumber) {
+    for (const auto &dt:
+         {FLOAT64_T,
+          FLOAT32_T,
+          INT64_T,
+          INT32_T,
+          INT16_T,
+          INT8_T,
+          UINT64_T,
+          UINT32_T,
+          UINT16_T,
+          UINT8_T})
+        EXPECT_TRUE(dt.is_number()) << dt.name();
+    for (const auto &dt:
+         {TIMESTAMP_T,
+          UUID_T,
+          STRING_T,
+          JSON_T,
+          BYTES_T,
+          BOOLEAN_T,
+          VIDEO_T,
+          DataType()})
+        EXPECT_FALSE(dt.is_number()) << dt.name();
 }
 
 /// @brief it should check if a data type matches a set of types.

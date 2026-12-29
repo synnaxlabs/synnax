@@ -10,11 +10,15 @@
 package testutil_test
 
 import (
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -23,7 +27,7 @@ import (
 var _ = Describe("Signals", func() {
 	It("Should stream the changes that a service publishes", func(ctx SpecContext) {
 		env := testutil.OpenSignals(ctx)
-		svc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		svc := MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,
@@ -58,11 +62,75 @@ var _ = Describe("Signals", func() {
 		Expect(testutil.ReceiveDeletedKeys(deletes)).To(Equal([]uuid.UUID{d.Key}))
 	})
 
+	It("Should expect a create when a held channel is deleted", func(ctx SpecContext) {
+		env := testutil.OpenSignals(ctx)
+		MustOpen(device.OpenService(ctx, hardware.Config{
+			DB:      env.Node.DB,
+			Status:  env.Status,
+			Signals: env.Provider,
+		}))
+		env.Run()
+		testutil.ExpectCreateOnChannelDelete(
+			ctx,
+			env,
+			"sy_labjack_device_action_set",
+			func(ch channel.Key) *device.Device {
+				return &device.Device{
+					Key:        uuid.New(),
+					Rack:       env.Rack.EmbeddedKey,
+					Name:       "T7-0001",
+					Serial:     470010001,
+					Connection: device.ConnectionUSB,
+					Model:      device.ModelT7,
+					Ports: device.Ports{Variant: device.T7Ports{
+						AnalogInput: map[device.T7AnalogInputPort]channel.Key{
+							device.T7AnalogInputPortAin0: ch,
+						},
+					}},
+				}
+			},
+		)
+	})
+
+	It("Should stream each key given to OpenStreamer", func(ctx SpecContext) {
+		env := testutil.OpenSignals(ctx)
+		svc := MustOpen(device.OpenService(ctx, hardware.Config{
+			DB:      env.Node.DB,
+			Status:  env.Status,
+			Signals: env.Provider,
+		}))
+		env.Run()
+		var chs []channel.Channel
+		Expect(env.Channel.NewRetrieve().
+			Where(channel.MatchNames(
+				"sy_labjack_device_set",
+				"sy_labjack_device_action_set",
+			)).
+			Entries(&chs).
+			Exec(ctx, env.Node.DB)).To(Succeed())
+		Expect(chs).To(HaveLen(2))
+		responses := testutil.OpenStreamer(ctx, env.Framer, chs[0].Key(), chs[1].Key())
+		d := device.Device{
+			Rack:       env.Rack.EmbeddedKey,
+			Name:       "T7-0004",
+			Serial:     470010004,
+			Connection: device.ConnectionUSB,
+			Model:      device.ModelT7,
+			Ports:      device.Ports{Variant: device.T7Ports{}},
+		}
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &d)
+		})).To(Succeed())
+		var res framer.StreamerResponse
+		Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
+		Expect(res.Frame.KeysSlice()).To(ConsistOf(chs[0].Key(), chs[1].Key()))
+	})
+
 	It("Should expect the create and dispatched actions of a service", func(
 		ctx SpecContext,
 	) {
 		env := testutil.OpenSignals(ctx)
-		svc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		svc := MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,
@@ -109,7 +177,7 @@ var _ = Describe("ItPublishesEntries", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env = testutil.OpenSignals(ctx)
-		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		svc = MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,

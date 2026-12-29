@@ -44,6 +44,7 @@ export const DataTypeField = ({
   channel,
   path,
   defaultDataType = "",
+  hideDataTypes = HIDDEN_DATA_TYPES,
   ...rest
 }: DataTypeFieldProps): ReactElement => {
   const unbound = (
@@ -53,23 +54,18 @@ export const DataTypeField = ({
       padHelpText={false}
     >
       {({ value, ...p }) => (
-        <Select
+        <Telem.SelectDataType
           {...p}
           {...rest}
-          value={value == null || value === "" ? defaultDataType : value}
+          hideDataTypes={hideDataTypes}
+          location="bottom"
+          value={value || defaultDataType}
         />
       )}
     </Form.Field>
   );
   return channel === 0 ? unbound : <Bound channel={channel} unbound={unbound} />;
 };
-
-const Select = ({
-  hideDataTypes = HIDDEN_DATA_TYPES,
-  ...rest
-}: Telem.SelectDataTypeProps): ReactElement => (
-  <Telem.SelectDataType {...rest} hideDataTypes={hideDataTypes} location="bottom" />
-);
 
 const NO_HIDDEN_DATA_TYPES: DataType[] = [];
 

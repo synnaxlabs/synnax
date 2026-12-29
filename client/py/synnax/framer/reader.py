@@ -15,9 +15,10 @@ from pydantic import BaseModel
 
 import synnax.channel.payload as channel
 from freighter import FileTransport
+from synnax import project as project_
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import UnexpectedError
-from synnax.framer.adapter import ReadFrameAdapter
+from synnax.framer.adapter import ReadFrameAdapter, scope_alignments
 from synnax.framer.frame import Frame
 from synnax.telem import Reduction, StrideReduction, TimeRange
 from x.exceptions import ExceptionPayload, Registry
@@ -27,6 +28,7 @@ _ENDPOINT = "/frame/read"
 _FRAME_CONTENT_TYPE = "application/vnd.synnax.frame"
 _HEADER_SIZE = 5
 _TERMINATOR_KIND = 1
+_MAX_LATEST = 2**32 - 1
 _TRUNCATED = "The Core cut the read short before it finished."
 
 
@@ -35,7 +37,8 @@ class _Request(BaseModel):
     untimed_keys: list[channel.Key] = []
     time_ranges: list[TimeRange]
     reduction: Reduction | None = None
-    timestamps_included: bool = False
+    contiguous: bool = False
+    latest: int = 0
 
 
 class Reader:
@@ -58,8 +61,9 @@ class Reader:
         channels: channel.Params,
         *,
         reduction: Reduction | None = None,
-        timestamps_included: bool = False,
         untimed: bool = False,
+        latest: int = 0,
+        project: project_.Lookup | None = None,
     ) -> Frame:
         """Reads every sample the given channels hold within tr.
 
@@ -69,16 +73,17 @@ class Reader:
             is keyed by name.
         :param reduction: how the Core reduces the samples of each channel. Defaults to
             keeping every sample.
-        :param timestamps_included: also reads the index channels of the channels
-            that channels leaves out.
         :param untimed: reads the samples with no time, as a caller that returns one
             bare series needs them.
+        :param latest: reads only the newest samples of each channel, up to this many.
+            Defaults to 0, for every sample.
+        :param project: the project to read each channel name in, by key or by name.
+            Without it, a name that several projects hold fails.
         :returns: the samples as a frame.
         """
         adapter = ReadFrameAdapter(
-            self._retriever,
+            self._retriever.in_project(project),
             reduction=reduction,
-            timestamps_included=timestamps_included,
         )
         adapter.update(channels)
         req = _Request(
@@ -86,11 +91,14 @@ class Reader:
             untimed_keys=adapter.keys if untimed else [],
             time_ranges=_time_ranges(tr),
             reduction=reduction,
+            contiguous=True,
+            latest=min(latest, _MAX_LATEST),
         )
         frame = Frame()
         with self._file.stream(_ENDPOINT, req, accept=_FRAME_CONTENT_TYPE) as body:
             for record in _records(body, self._registry):
                 pld = adapter.codec.decode(record)
+                scope_alignments(pld.series)
                 frame.append(Frame(channels=pld.keys, series=pld.series))
         return adapter.adapt(frame)
 
@@ -101,18 +109,17 @@ class Reader:
         *,
         dest: FilePath,
         reduction: StrideReduction | None = None,
+        project: project_.Lookup | None = None,
     ) -> None:
         """Reads every sample the given channels hold within tr into a CSV file.
 
         The Core writes the CSV. The header names a ``time`` column, then each channel.
-        An index channel has no column of its own: its timestamps are in the ``time``
-        column. Each row holds one timestamp, and a cell is empty where its channel has
-        no sample at that timestamp. A channel with no index, such as a calculated
-        channel, takes the timestamps of its clock, and the read fails when the caller
-        may not read that clock. A channel name or a string, JSON, or bytes cell that a
-        spreadsheet would run as a formula, such as ``=x`` or ``-flow``, has a ``'`` in
-        front of it that the caller must remove. A cell that starts with ``'`` gets one
-        more ``'`` when formula text follows its ``'`` characters.
+        Each row holds one timestamp, and a cell is empty where its channel has no
+        sample at that timestamp. The read fails when the caller may not read a channel,
+        or an input of a calculated channel. A channel name or a string, JSON, or bytes
+        cell that a spreadsheet would run as a formula, such as ``=x`` or ``-flow``, has
+        a ``'`` in front of it that the caller must remove. A cell that starts with
+        ``'`` gets one more ``'`` when formula text follows its ``'`` characters.
 
         :param tr: the time range to read, or a sequence of time ranges in any order.
             The CSV has one header, then the rows of every range in time order.
@@ -120,8 +127,10 @@ class Reader:
         :param dest: the path of the CSV file to write. It must end in .csv.
         :param reduction: keeps every factor-th sample of each channel. Defaults to
             keeping every sample.
+        :param project: the project to read each channel name in, by key or by name.
+            Without it, a name that several projects hold fails.
         """
-        self._read_file(tr, channels, dest, reduction)
+        self._read_file(tr, channels, dest, reduction, project)
 
     def read_tdms(
         self,
@@ -130,16 +139,15 @@ class Reader:
         *,
         dest: FilePath,
         reduction: StrideReduction | None = None,
+        project: project_.Lookup | None = None,
     ) -> None:
         """Reads every sample the given channels hold within tr into an NI TDMS file.
 
         The Core writes the file. The ``time`` group holds a ``time`` channel with one
         timestamp per row, then the float channels, which hold NaN where they have no
-        sample. An index channel has no channel of its own: its timestamps are in the
-        ``time`` channel. Every other channel gets a group of its own with its
-        timestamps. A channel with no index, such as a calculated channel, takes the
-        timestamps of its clock, and the read fails when the caller may not read that
-        clock.
+        sample. Every other channel gets a group of its own with its timestamps. The
+        read fails when the caller may not read a channel, or an input of a calculated
+        channel.
 
         :param tr: the time range to read, or a sequence of time ranges in any order.
             The file holds the samples of every range in time order.
@@ -147,8 +155,10 @@ class Reader:
         :param dest: the path of the TDMS file to write. It must end in .tdms.
         :param reduction: keeps every factor-th sample of each channel. Defaults to
             keeping every sample.
+        :param project: the project to read each channel name in, by key or by name.
+            Without it, a name that several projects hold fails.
         """
-        self._read_file(tr, channels, dest, reduction)
+        self._read_file(tr, channels, dest, reduction, project)
 
     def _read_file(
         self,
@@ -156,14 +166,14 @@ class Reader:
         channels: channel.Params,
         dest: FilePath,
         reduction: StrideReduction | None,
+        project: project_.Lookup | None,
     ) -> None:
-        adapter = ReadFrameAdapter(self._retriever)
+        adapter = ReadFrameAdapter(self._retriever.in_project(project))
         adapter.update(channels)
         req = _Request(
             keys=adapter.keys,
             time_ranges=_time_ranges(tr),
             reduction=reduction,
-            timestamps_included=True,
         )
         self._file.download(_ENDPOINT, req, dest=dest)
 

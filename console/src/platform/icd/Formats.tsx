@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { icd, type Synnax } from "@synnaxlabs/client";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { Access, ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { Form } from "@synnaxlabs/lyra/form";
+import { Access, ICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { unique } from "@synnaxlabs/x";
 import {
   createContext,
@@ -26,7 +26,7 @@ import { fieldsPath, jsonFields, type Messages, mostRead } from "@/platform/icd/
 import { Task } from "@/platform/task";
 
 /** The form that edits an ICD. */
-export type FormatForm = ReturnType<typeof PICD.useForm>["form"];
+export type FormatForm = ReturnType<typeof ICD.useForm>["form"];
 
 /** The open forms of the ICDs that a read task reads, by ICD key. */
 export type Formats = ReadonlyMap<icd.Key, FormatForm>;
@@ -83,7 +83,7 @@ export const useMessage = (
   icdKey: icd.Key,
   message: icd.MessageKey,
 ): icd.Message | null =>
-  PForm.useFieldValue(PICD.formPath.messages[message], {
+  Form.useFieldValue(ICD.formPath.messages[message], {
     optional: true,
     ctx: useFormats().get(icdKey),
   });
@@ -164,6 +164,23 @@ export const heldMessage = (
     ?.value()
     .messages.find(({ key }) => key === message);
 
+/**
+ * Removes each of keys from the replies of the messages of an ICD, through its form, so
+ * that no message names a reply that a removal of the messages of keys takes out.
+ */
+export const removeReplies = (
+  form: Pick<FormatForm, "get" | "set">,
+  keys: icd.MessageKey[],
+): void => {
+  const removed = new Set(keys);
+  for (const { key, replies } of form.get<icd.Message[]>(ICD.formPath.messages).value)
+    if (replies.some((reply) => removed.has(reply)))
+      form.set(
+        ICD.formPath.messages[key].replies,
+        replies.filter((reply) => !removed.has(reply)),
+      );
+};
+
 /** Inserts entries into the lists of one ICD. */
 export type Inserter = Pick<FormatForm, "insert">;
 
@@ -225,11 +242,11 @@ interface OpenFormatProps {
 const OpenFormat = ({ icdKey, onChange }: OpenFormatProps): null => {
   const isPreview = Task.useIsPreview();
   const canEdit = Access.useUpdateGranted(icd.resourceID(icdKey));
-  const { form, flush, settled } = PICD.useForm({
+  const { form, flush, settled } = ICD.useForm({
     query: { key: icdKey },
     mode: isPreview || !canEdit ? "preview" : "normal",
   });
-  PICD.useCheck({ key: icdKey, form });
+  ICD.useCheck({ key: icdKey, form });
   // An ICD edit changes the config hash of each task that uses it, and a deploy pins
   // its start to the hash that the cache holds.
   Task.useFlushFirst(async () => {

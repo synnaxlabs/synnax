@@ -96,6 +96,38 @@ var _ = Describe("Dashed identifier lexing", func() {
 })
 
 var _ = Describe("Parser", func() {
+	Describe("Trailing input", func() {
+		DescribeTable(
+			"Should report the first token after the parsed construct",
+			func(parse func() *diagnostics.Diagnostics, want string) {
+				Expect(parse()).To(MatchError(Equal(want)))
+			},
+			Entry("an expression", func() *diagnostics.Diagnostics {
+				_, diag := parser.ParseExpression("a b")
+				return diag
+			}, "1:2 error [E1000]: syntax error: extraneous input 'b' expecting <EOF>"),
+			Entry("a statement", func() *diagnostics.Diagnostics {
+				_, diag := parser.ParseStatement("x := 1 y := 2")
+				return diag
+			}, "1:7 error [E1000]: syntax error: extraneous input 'y' expecting <EOF>"),
+			Entry("a block", func() *diagnostics.Diagnostics {
+				_, diag := parser.ParseBlock("{ x := 1 } y := 2")
+				return diag
+			}, "1:11 error [E1000]: syntax error: extraneous input 'y' expecting <EOF>"),
+			Entry("a body that closes its block", func() *diagnostics.Diagnostics {
+				_, diag := parser.ParseBody("x := 1\n}\ny := 2")
+				return diag
+			}, "3:0 error [E1000]: syntax error: extraneous input 'y' expecting <EOF>"),
+			Entry("an expression at a place", func() *diagnostics.Diagnostics {
+				_, diag := parser.ParseExpressionAt(
+					"a, b",
+					func(i int) (int, int) { return 3, 7 + i },
+				)
+				return diag
+			}, "3:8 error [E1000]: syntax error: extraneous input ',' expecting <EOF>"),
+		)
+	})
+
 	Describe("ParseExpressionAt", func() {
 		// at places rune i of a source at line 3, column 7 + 2i.
 		at := func(i int) (int, int) { return 3, 7 + 2*i }
@@ -248,7 +280,7 @@ var _ = Describe("Parser", func() {
 				expr := mustParseExpression("-42")
 				unary := getUnaryExpression(expr)
 				Expect(unary.MINUS()).NotTo(BeNil())
-				Expect(unary.UnaryExpression()).NotTo(BeNil())
+				Expect(unary.UnaryExpression().GetText()).To(Equal("42"))
 			})
 
 			It("Should parse logical NOT", func() {
@@ -301,7 +333,7 @@ var _ = Describe("Parser", func() {
 				Expect(
 					cast.Type_().PrimitiveType().NumericType().FloatType().F32(),
 				).NotTo(BeNil())
-				Expect(cast.Expression()).NotTo(BeNil())
+				Expect(cast.Expression().GetText()).To(Equal("42"))
 			})
 		})
 	})
@@ -448,7 +480,7 @@ func add() {x f64, y f64} f64 {
 			returnStmt := block.Statement(0).ReturnStatement()
 			Expect(returnStmt).NotTo(BeNil())
 			Expect(returnStmt.RETURN()).NotTo(BeNil())
-			Expect(returnStmt.Expression()).NotTo(BeNil())
+			Expect(returnStmt.Expression().GetText()).To(Equal("x+y"))
 		})
 
 		It("Should parse function with channel parameters", func() {
@@ -712,8 +744,7 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 			flow := prog.TopLevelItem(0).FlowStatement()
 			node := flow.FlowNode(0)
 
-			// First node is an expression
-			Expect(node.Expression()).NotTo(BeNil())
+			Expect(node.Expression().GetText()).To(Equal("ox_pt_1>100"))
 			relational := getRelationalExpression(node.Expression())
 			Expect(relational.GT(0)).NotTo(BeNil())
 		})
@@ -785,7 +816,7 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 			Expect(first).To(HaveLen(2))
 			Expect(first[1].Identifier().IDENTIFIER().GetText()).To(Equal("filter"))
 			second := items[1].FlowStatement().AllFlowNode()
-			Expect(second[0].Expression()).NotTo(BeNil())
+			Expect(second[0].Expression().GetText()).To(Equal("(50.0)"))
 		})
 
 		DescribeTable(
@@ -921,14 +952,14 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 			prog := mustParseProgram(`len(ch) * 2 -> out`)
 			nodes := prog.TopLevelItem(0).FlowStatement().AllFlowNode()
 			Expect(nodes[0].Function()).To(BeNil())
-			Expect(nodes[0].Expression()).NotTo(BeNil())
+			Expect(nodes[0].Expression().GetText()).To(Equal("len(ch)*2"))
 		})
 
 		It("Should parse a parenthesized call as an expression", func() {
 			prog := mustParseProgram(`(len(ch)) -> out`)
 			nodes := prog.TopLevelItem(0).FlowStatement().AllFlowNode()
 			Expect(nodes[0].Function()).To(BeNil())
-			Expect(nodes[0].Expression()).NotTo(BeNil())
+			Expect(nodes[0].Expression().GetText()).To(Equal("(len(ch))"))
 		})
 
 		It("Should parse a stage item call as a function", func() {
@@ -970,7 +1001,7 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 				Expect(local).NotTo(BeNil())
 				Expect(local.IDENTIFIER().GetText()).To(Equal("x"))
 				Expect(local.DECLARE()).NotTo(BeNil())
-				Expect(local.Expression()).NotTo(BeNil())
+				Expect(local.Expression().GetText()).To(Equal("42"))
 			})
 
 			It("Should parse named arguments in the call of a declaration", func() {
@@ -1016,7 +1047,7 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 				Expect(assignment).NotTo(BeNil())
 				Expect(assignment.IDENTIFIER().GetText()).To(Equal("x"))
 				Expect(assignment.ASSIGN()).NotTo(BeNil())
-				Expect(assignment.Expression()).NotTo(BeNil())
+				Expect(assignment.Expression().GetText()).To(Equal("10"))
 			})
 
 			It("Should parse assignment with complex expression", func() {
@@ -1073,8 +1104,8 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 				ifStmt := stmt.IfStatement()
 				Expect(ifStmt).NotTo(BeNil())
 				Expect(ifStmt.IF()).NotTo(BeNil())
-				Expect(ifStmt.Expression()).NotTo(BeNil())
-				Expect(ifStmt.Block()).NotTo(BeNil())
+				Expect(ifStmt.Expression().GetText()).To(Equal("x>10"))
+				Expect(ifStmt.Block().AllStatement()).To(HaveLen(1))
 			})
 
 			It("Should parse if-else-if-else chain", func() {
@@ -1104,8 +1135,8 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 				Expect(clause.AllIDENTIFIER()).To(HaveLen(1))
 				Expect(clause.AllIDENTIFIER()[0].GetText()).To(Equal("i"))
 				Expect(clause.DECLARE()).NotTo(BeNil())
-				Expect(clause.Expression()).NotTo(BeNil())
-				Expect(forStmt.Block()).NotTo(BeNil())
+				Expect(clause.Expression().GetText()).To(Equal("range(10)"))
+				Expect(forStmt.Block().AllStatement()).To(HaveLen(1))
 			})
 
 			It("Should parse for with range(2 args)", func() {
@@ -1140,7 +1171,7 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 				forStmt := stmt.ForStatement()
 				Expect(forStmt).NotTo(BeNil())
 				clause := forStmt.ForClause()
-				Expect(clause.Expression()).NotTo(BeNil())
+				Expect(clause.Expression().GetText()).To(Equal("running"))
 				Expect(clause.DECLARE()).To(BeNil())
 			})
 
@@ -1362,7 +1393,7 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 
 			It("Should parse deeply nested expressions", func() {
 				// Create a deeply nested expression
-				expr := mustParseExpression("((((((1)))))))")
+				expr := mustParseExpression("((((((1))))))")
 
 				// Navigate through all the parentheses
 				primary := parser.GetPrimaryExpression(expr)
@@ -1390,6 +1421,12 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 					parser.ParseExpression("2 %% 3"),
 				).Error().
 					To(MatchError(ContainSubstring("extraneous input '%'")))
+			})
+
+			It("Should leave out a long set of expected tokens", func() {
+				Expect(parser.ParseExpression("2 %% 3")).Error().To(MatchError(
+					HaveSuffix("syntax error: extraneous input '%'"),
+				))
 			})
 
 			It("Should capture lexer errors for invalid tokens (regression)", func() {

@@ -67,6 +67,21 @@ func secs(s float64) telem.TimeStamp {
 	return telem.TimeStamp(s * float64(telem.Second))
 }
 
+// next returns the input of ts to push from next when pos counts the pushed stamps of
+// each: the last input with none, or else the one with the earliest newest stamp. It
+// returns false when every stamp is pushed.
+func next(ts [][]telem.TimeStamp, pos []int) (int, bool) {
+	best, ok := 0, false
+	for i := range ts {
+		switch {
+		case pos[i] == len(ts[i]):
+		case pos[i] == 0, !ok, pos[best] > 0 && ts[i][pos[i]-1] < ts[best][pos[best]-1]:
+			best, ok = i, true
+		}
+	}
+	return best, ok
+}
+
 // pace reads ts in history the way a reader paces its inputs: it pushes a chunk of the
 // input with the earliest newest stamp, then passes the earliest newest stamp of the
 // inputs that have more. It returns the first failed push, or nil.
@@ -78,18 +93,8 @@ func pace(
 ) error {
 	pos := make([]int, len(ts))
 	for {
-		best := -1
-		for i := range ts {
-			switch {
-			case pos[i] == len(ts[i]):
-			case pos[i] == 0:
-				best = i
-			case best == -1 || pos[best] > 0 &&
-				ts[i][pos[i]-1] < ts[best][pos[best]-1]:
-				best = i
-			}
-		}
-		if best == -1 {
+		best, ok := next(ts, pos)
+		if !ok {
 			break
 		}
 		hi := min(len(ts[best]), pos[best]+chunk)

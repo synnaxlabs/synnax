@@ -130,7 +130,7 @@ export const INITIAL_VALUES: FormValues = {
   ...DEFAULTS,
   key: "",
   rack: 0,
-  name: "HTTP server",
+  name: "",
   transport: { type: "tls", serverTrust: { type: "system_roots" } },
   address: { host: "" },
   auth: { type: "none" },

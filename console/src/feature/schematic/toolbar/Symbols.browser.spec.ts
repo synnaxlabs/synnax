@@ -448,7 +448,7 @@ describe("Schematic toolbar Symbols", () => {
         name: "PT 101",
         config: {
           spec: { type: "builtin", name: "instrument_bubble" },
-          label: { orientation: "center" },
+          places: { items: [] },
         },
       });
     });
@@ -1095,27 +1095,29 @@ describe("schematic/toolbar/Symbols permissions", () => {
     fireEvent.contextMenu(await screen.findByText(grp.name));
   };
 
-  it("should withhold the delete item from an editor who cannot delete symbols", async () => {
-    await openSymbolMenu(await createEditor());
-    expect(await screen.findByText("Export")).toBeTruthy();
-    expect(screen.queryByText("Delete")).toBeNull();
-  });
+  const DELETES = [
+    {
+      name: "a symbol",
+      open: openSymbolMenu,
+      id: schematicClient.symbol.TYPE_RESOURCE_ID,
+    },
+    { name: "a group", open: openGroupMenu, id: group.TYPE_RESOURCE_ID },
+  ];
 
-  it("should offer the delete item to an editor who may delete symbols", async () => {
-    await openSymbolMenu(
-      await createEditor({ delete: [schematicClient.symbol.TYPE_RESOURCE_ID] }),
-    );
-    expect(await screen.findByText("Delete")).toBeTruthy();
-  });
+  it.each(DELETES)(
+    "should withhold Delete on $name from an editor who cannot delete it",
+    async ({ open }) => {
+      await open(await createEditor());
+      expect(await screen.findByText("Export")).toBeTruthy();
+      expect(screen.queryByText("Delete")).toBeNull();
+    },
+  );
 
-  it("should withhold the delete item from an editor who cannot delete symbol groups", async () => {
-    await openGroupMenu(await createEditor());
-    expect(await screen.findByText("Export")).toBeTruthy();
-    expect(screen.queryByText("Delete")).toBeNull();
-  });
-
-  it("should offer the delete item to an editor who may delete symbol groups", async () => {
-    await openGroupMenu(await createEditor({ delete: [group.TYPE_RESOURCE_ID] }));
-    expect(await screen.findByText("Delete")).toBeTruthy();
-  });
+  it.each(DELETES)(
+    "should offer Delete on $name to an editor who may delete it",
+    async ({ open, id }) => {
+      await open(await createEditor({ delete: [id] }));
+      expect(await screen.findByText("Delete")).toBeTruthy();
+    },
+  );
 });

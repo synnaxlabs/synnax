@@ -120,10 +120,7 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return migration.Run(ctx, tx, alamos.Instrumentation{})
 		})).To(Succeed())
-		var a arc.Arc
-		Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
-			To(Succeed())
-		src, ok := a.Base().Source.Variant.(arc.GraphSource)
+		src, ok := retrieveArc(ctx, key).Base().Source.Variant.(arc.GraphSource)
 		Expect(ok).To(BeTrue())
 		Expect(src.Graph.Inputs["source"]["channel"]).To(Equal(digits(in)))
 		// The control: the clear removes a number input of an unissued channel.
@@ -142,10 +139,7 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return migration.Run(ctx, tx, alamos.Instrumentation{})
 		})).To(Succeed())
-		var a arc.Arc
-		Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
-			To(Succeed())
-		src, ok := a.Base().Source.Variant.(arc.GraphSource)
+		src, ok := retrieveArc(ctx, key).Base().Source.Variant.(arc.GraphSource)
 		Expect(ok).To(BeTrue())
 		Expect(src.Graph.Inputs["source"]).ToNot(HaveKey("channel"))
 		Expect(src.Graph.Inputs["sink"]).ToNot(HaveKey("channel"))

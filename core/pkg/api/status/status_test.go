@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -301,7 +302,7 @@ var _ = Describe("Service.Set access", func() {
 	}
 	createLabel := func(ctx SpecContext) label.Label {
 		GinkgoHelper()
-		l := label.Label{Name: "label", Color: labelColor}
+		l := label.Label{Name: uuid.New().String(), Color: labelColor}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return labelSvc.NewWriter(tx).Create(ctx, &l)
 		})).To(Succeed())
@@ -424,7 +425,7 @@ func createRack(ctx SpecContext) resource.ID {
 
 func createTask(ctx SpecContext) resource.ID {
 	GinkgoHelper()
-	t := task.Task{Key: uuid.New(), Name: "task"}
+	t := task.Task{Key: uuid.New(), Name: uuid.New().String()}
 	Expect(tasks.NewCreate().Entry(&t).Exec(ctx, db)).To(Succeed())
 	return t.ResourceID()
 }
@@ -789,6 +790,99 @@ var _ = Describe("Service.Retrieve", func() {
 			))
 			Expect(res.Statuses).To(HaveExactElements(HaveField("Key", s.Key)))
 		},
+	)
+
+	It("Should page the statuses in order of time", func(ctx SpecContext) {
+		newer := createStatus(ctx, "newer")
+		older := createStatus(ctx, "older")
+		newer.Time, older.Time = 20, 10
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := statusSvc.NewWriter(tx)
+			return errors.Join(w.Set(ctx, &newer), w.Set(ctx, &older))
+		})).To(Succeed())
+		req := apistatus.RetrieveRequest{
+			Where: &status.Where{Key: &filter.Set[status.Key]{
+				In: []status.Key{older.Key, newer.Key},
+			}},
+			Order: &apistatus.Order{Field: apistatus.OrderFieldTime, Descending: true},
+			Limit: new(uint32(1)),
+		}
+		first := MustSucceed(retrieve(AuthedCtx(ctx, author), req))
+		Expect(first.Statuses).To(HaveExactElements(HaveField("Key", newer.Key)))
+		req.After = &apistatus.Cursor{
+			Key: newer.Key, Time: &first.Statuses[0].Time,
+		}
+		Expect(MustSucceed(retrieve(AuthedCtx(ctx, author), req)).Statuses).
+			To(HaveExactElements(HaveField("Key", older.Key)))
+	})
+
+	It("Should refuse to resume an order by time from a cursor with no time", func(
+		ctx SpecContext,
+	) {
+		Expect(retrieve(AuthedCtx(ctx, author), apistatus.RetrieveRequest{
+			Order: &apistatus.Order{Field: apistatus.OrderFieldTime},
+			After: &apistatus.Cursor{Key: uuid.New().String()},
+		})).Error().To(MatchError(
+			"after.time: is required to resume an order by time: validation error",
+		))
+	})
+
+	It("Should page the statuses in order of variant, then name", func(
+		ctx SpecContext,
+	) {
+		names := []string{"b", "A", "c"}
+		statuses := make([]status.Status[any], len(names))
+		keys := make([]status.Key, len(names))
+		for i, name := range names {
+			statuses[i] = createStatus(ctx, name)
+			statuses[i].Name = name
+			statuses[i].Variant = status.VariantSuccess
+			keys[i] = statuses[i].Key
+		}
+		statuses[2].Variant = status.VariantError
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return statusSvc.NewWriter(tx).SetMany(ctx, &statuses)
+		})).To(Succeed())
+		req := apistatus.RetrieveRequest{
+			Where: &status.Where{Key: &filter.Set[status.Key]{In: keys}},
+			Order: &apistatus.Order{Field: apistatus.OrderFieldVariant},
+			Limit: new(uint32(2)),
+		}
+		first := MustSucceed(retrieve(AuthedCtx(ctx, author), req)).Statuses
+		Expect(first).To(HaveExactElements(
+			HaveField("Key", keys[2]), HaveField("Key", keys[1]),
+		))
+		req.After = &apistatus.Cursor{
+			Key: first[1].Key, Variant: &first[1].Variant, Name: &first[1].Name,
+		}
+		Expect(MustSucceed(retrieve(AuthedCtx(ctx, author), req)).Statuses).
+			To(HaveExactElements(HaveField("Key", keys[0])))
+	})
+
+	DescribeTable("Should refuse to resume an order by variant",
+		func(ctx SpecContext, after apistatus.Cursor, message string) {
+			after.Key = uuid.New().String()
+			Expect(retrieve(AuthedCtx(ctx, author), apistatus.RetrieveRequest{
+				Order: &apistatus.Order{Field: apistatus.OrderFieldVariant},
+				After: &after,
+			})).Error().To(MatchError(message))
+		},
+		Entry(
+			"from a cursor with no variant",
+			apistatus.Cursor{Name: new("a")},
+			"after.variant: is required to resume an order by variant: "+
+				"validation error",
+		),
+		Entry(
+			"from a cursor with no name",
+			apistatus.Cursor{Variant: new(status.VariantInfo)},
+			"after.name: is required to resume an order by variant: validation error",
+		),
+		Entry(
+			"from a cursor with a variant that does not exist",
+			apistatus.Cursor{Variant: new(status.Variant("bogus")), Name: new("a")},
+			"after.variant: invalid variant: bogus",
+		),
 	)
 
 	It("Should return a path error under where for an invalid where", func(

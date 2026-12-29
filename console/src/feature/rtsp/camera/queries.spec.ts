@@ -101,7 +101,6 @@ describe("RTSP camera queries", async () => {
       const channel = await client.channels.create({
         name: uniqueName("video"),
         dataType: "video",
-        virtual: true,
       });
       const camera = await createCamera(client, rack.key, {
         reads: [{ key: "old", path: "/old", channel: channel.key }],

@@ -1,0 +1,152 @@
+{
+  "channels": [
+    {
+      "key": 1,
+      "name": "value",
+      "data_type": "float64"
+    }
+  ],
+  "config": {
+    "key": "00000000-0000-0000-0000-000000000001",
+    "auto_start": false,
+    "data_saving_disabled": false,
+    "rate": 1,
+    "endpoints": [
+      {
+        "key": "query",
+        "disabled": false,
+        "icd": "00000000-0000-0000-0000-000000000002",
+        "request": {
+          "message": "00000000-0000-0000-0000-000000000003",
+          "bindings": [
+            {
+              "type": "value",
+              "field": "00000000-0000-0000-0000-000000000004",
+              "value": {
+                "type": "string",
+                "value": "bar"
+              }
+            },
+            {
+              "type": "value",
+              "field": "00000000-0000-0000-0000-000000000005",
+              "value": {
+                "type": "string",
+                "value": "si"
+              }
+            }
+          ]
+        },
+        "messages": [
+          {
+            "message": "00000000-0000-0000-0000-000000000006",
+            "time": "00000000-0000-0000-0000-000000000007",
+            "bindings": [
+              {
+                "field": "00000000-0000-0000-0000-000000000008",
+                "channel": 1
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "nan_fill_enabled": false
+  },
+  "description": "An HTTP v4 read task of v0.62.1 that posts a JSON body with a header and a query parameter, after the migration: the request message holds the body as JSON fields with their values as defaults, and the header and the query parameter as parameters with string values.",
+  "icds": [
+    {
+      "key": "00000000-0000-0000-0000-000000000002",
+      "name": "Plant status",
+      "messages": [
+        {
+          "key": "00000000-0000-0000-0000-000000000003",
+          "name": "POST /api/query",
+          "payload": {
+            "format": "json",
+            "fields": [
+              {
+                "type": "string",
+                "key": "00000000-0000-0000-0000-000000000009",
+                "name": "sensor",
+                "scale": 1,
+                "offset": 0,
+                "units": "",
+                "pointer": "/sensor",
+                "enum_values": [],
+                "default": "pump 1"
+              },
+              {
+                "type": "integer",
+                "key": "00000000-0000-0000-0000-000000000010",
+                "name": "window",
+                "scale": 1,
+                "offset": 0,
+                "units": "",
+                "pointer": "/window",
+                "default": "5"
+              },
+              {
+                "type": "boolean",
+                "key": "00000000-0000-0000-0000-000000000011",
+                "name": "raw",
+                "scale": 1,
+                "offset": 0,
+                "units": "",
+                "pointer": "/raw",
+                "default": false
+              }
+            ]
+          },
+          "replies": ["00000000-0000-0000-0000-000000000006"],
+          "http": {
+            "method": "POST",
+            "path": "/api/query",
+            "parameters": [
+              {
+                "key": "00000000-0000-0000-0000-000000000004",
+                "name": "X-Unit",
+                "location": "header"
+              },
+              {
+                "key": "00000000-0000-0000-0000-000000000005",
+                "name": "units",
+                "location": "query"
+              }
+            ],
+            "idempotent": true
+          }
+        },
+        {
+          "key": "00000000-0000-0000-0000-000000000006",
+          "name": "POST /api/query response",
+          "payload": {
+            "format": "json",
+            "fields": [
+              {
+                "type": "timestamp",
+                "key": "00000000-0000-0000-0000-000000000007",
+                "name": "time",
+                "scale": 1,
+                "offset": 0,
+                "units": "",
+                "pointer": "/time",
+                "time_format": "unix_sec"
+              },
+              {
+                "type": "float",
+                "key": "00000000-0000-0000-0000-000000000008",
+                "name": "value",
+                "scale": 1,
+                "offset": 0,
+                "units": "",
+                "pointer": "/value"
+              }
+            ]
+          },
+          "replies": []
+        }
+      ]
+    }
+  ]
+}

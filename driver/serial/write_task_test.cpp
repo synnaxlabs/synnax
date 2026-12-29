@@ -224,7 +224,7 @@ TEST_F(SerialWriteTask, SharesPortWithReadTask) {
             this->acquire(this->props()),
             ASSERT_NIL_P(claims.claim("device", t)),
             std::move(receiver),
-            std::vector{ch},
+            std::vector{common::Input{.ch = ch}},
             true
         ),
         writes
@@ -301,8 +301,8 @@ TEST_F(SerialWriteTask, CompletesFrameOfFailedFirstMessage) {
     const Link link("/dev/synnax-missing-port");
     auto props = this->props();
     props.path = link.path.string();
-    const auto v_ch = bus::testutil::channel(2, x::telem::FLOAT64_T, 0);
-    const auto w_ch = bus::testutil::channel(3, x::telem::FLOAT64_T, 0);
+    const auto v_ch = bus::testutil::channel(2, x::telem::FLOAT64_T);
+    const auto w_ch = bus::testutil::channel(3, x::telem::FLOAT64_T);
     bus::Sink sink(
         this->acquire(props),
         ASSERT_NIL_P(

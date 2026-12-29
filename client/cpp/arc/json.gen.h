@@ -108,6 +108,7 @@ inline Calculation Calculation::parse(x::json::Parser parser) {
         .channel = parser.field<::synnax::channel::Key>("channel"),
         .primary = parser.field<::synnax::channel::Key>("primary"),
         .program = parser.field<::arc::program::Program>("program"),
+        .cumulative = parser.field<bool>("cumulative", false),
     };
 }
 
@@ -116,6 +117,7 @@ inline x::json::json Calculation::to_json() const {
     j["channel"] = this->channel;
     j["primary"] = this->primary;
     j["program"] = this->program.to_json();
+    j["cumulative"] = this->cumulative;
     return j;
 }
 

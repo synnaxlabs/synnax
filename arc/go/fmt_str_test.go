@@ -21,10 +21,11 @@ import (
 )
 
 var _ = Describe("format-string end-to-end runtime", func() {
-	lastString := func(fr telem.Frame[uint32], key uint32) string {
+	// lastString returns the last value in fr of log, channel 101.
+	lastString := func(fr telem.Frame[uint32]) string {
 		GinkgoHelper()
-		ch := fr.Get(key)
-		Expect(ch.Series).ToNot(BeEmpty(), "channel %d not written", key)
+		ch := fr.Get(101)
+		Expect(ch.Series).ToNot(BeEmpty(), "log not written")
 		s := ch.Series[len(ch.Series)-1]
 		vals := s.Unmarshal[string]()
 		Expect(vals).ToNot(BeEmpty())
@@ -52,7 +53,7 @@ var _ = Describe("format-string end-to-end runtime", func() {
 			h.channelState.ClearReads()
 		}
 		out, _ := h.Flush()
-		return lastString(out, 101)
+		return lastString(out)
 	}
 
 	// Runs a whole program that writes to log, driven by a u8 trigger.
@@ -70,7 +71,7 @@ var _ = Describe("format-string end-to-end runtime", func() {
 		h.Ingest(100, telem.NewSeriesV[uint8](1))
 		h.Tick(ctx, telem.Millisecond)
 		out, _ := h.Flush()
-		return lastString(out, 101)
+		return lastString(out)
 	}
 
 	runFmtChannel := func(
@@ -100,7 +101,7 @@ var _ = Describe("format-string end-to-end runtime", func() {
 			h.channelState.ClearReads()
 		}
 		out, _ := h.Flush()
-		return lastString(out, 101)
+		return lastString(out)
 	}
 
 	Describe("Literal raw strings (no placeholders)", func() {
@@ -254,7 +255,7 @@ var _ = Describe("format-string end-to-end runtime", func() {
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal("hello, probe"))
+				Expect(lastString(out)).To(Equal("hello, probe"))
 			},
 		)
 	})
@@ -935,7 +936,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 				h.channelState.ClearReads()
 			}
 			out, _ := h.Flush()
-			return lastString(out, 101)
+			return lastString(out)
 		}
 		DescribeTable(
 			"each documented spec produces the documented output",
@@ -1026,7 +1027,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal("v=3.14"))
+				Expect(lastString(out)).To(Equal("v=3.14"))
 			},
 		)
 
@@ -1049,7 +1050,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal("v=3.14"))
+				Expect(lastString(out)).To(Equal("v=3.14"))
 			},
 		)
 
@@ -1075,7 +1076,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal("v=3.14 t=7"))
+				Expect(lastString(out)).To(Equal("v=3.14 t=7"))
 			},
 		)
 
@@ -1101,7 +1102,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal("path\\to: 3.14\nt=7"))
+				Expect(lastString(out)).To(Equal("path\\to: 3.14\nt=7"))
 			},
 		)
 
@@ -1124,7 +1125,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal(`path\to: 3.14`))
+				Expect(lastString(out)).To(Equal(`path\to: 3.14`))
 			},
 		)
 
@@ -1150,7 +1151,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal("v=3.14\nt=7"))
+				Expect(lastString(out)).To(Equal("v=3.14\nt=7"))
 			},
 		)
 
@@ -1173,7 +1174,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal("static"))
+				Expect(lastString(out)).To(Equal("static"))
 			},
 		)
 
@@ -1196,7 +1197,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal(`C:\logs\{abc}.txt`))
+				Expect(lastString(out)).To(Equal(`C:\logs\{abc}.txt`))
 			},
 		)
 	})
@@ -1225,7 +1226,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 			h.Ingest(100, telem.NewSeriesV[float32](2))
 			h.Tick(ctx, telem.Millisecond)
 			out, _ := h.Flush()
-			return lastString(out, 101)
+			return lastString(out)
 		}
 
 		DescribeTable("Should render a placeholder at its analyzed type",

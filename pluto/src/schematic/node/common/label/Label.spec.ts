@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import { Label } from "@/schematic/node/common/label";
 
@@ -17,25 +18,19 @@ describe("Label.configZ", () => {
   });
 
   it("should accept a fully-populated config", () => {
-    expect(() =>
-      Label.configZ.parse({
-        text: "Tag-101",
-        hidden: false,
-        level: "p",
-        orientation: "bottom",
-        direction: "y",
-        maxInlineSize: 250,
-        align: "start",
-      }),
-    ).not.toThrow();
+    const config = {
+      text: "Tag-101",
+      hidden: false,
+      level: "p",
+      direction: "y",
+      maxInlineSize: 250,
+      align: "start",
+    };
+    expect(Label.configZ.parse(config)).toEqual(config);
   });
 
   it("should reject text that is not a string", () => {
-    expect(() => Label.configZ.parse({ text: 123 })).toThrow();
-  });
-
-  it("should reject unknown locations on orientation", () => {
-    expect(() => Label.configZ.parse({ orientation: "diagonal" })).toThrow();
+    expect(() => Label.configZ.parse({ text: 123 })).toThrow(z.ZodError);
   });
 
   it("should fill the default wrap width when it is not set", () => {
@@ -43,22 +38,19 @@ describe("Label.configZ", () => {
   });
 
   it("should reject a fractional wrap width", () => {
-    expect(() => Label.configZ.parse({ maxInlineSize: 80.5 })).toThrow();
+    expect(() => Label.configZ.parse({ maxInlineSize: 80.5 })).toThrow(z.ZodError);
   });
 
   it("should reject non-numeric maxInlineSize", () => {
-    expect(() => Label.configZ.parse({ maxInlineSize: "150px" })).toThrow();
+    expect(() => Label.configZ.parse({ maxInlineSize: "150px" })).toThrow(z.ZodError);
   });
 });
 
 describe("Label.labeledConfigZ", () => {
   it("should accept a config with both an embedded label and an outer orientation", () => {
-    expect(() =>
-      Label.labeledConfigZ.parse({
-        label: { text: "valve" },
-        orientation: "top",
-      }),
-    ).not.toThrow();
+    expect(
+      Label.labeledConfigZ.parse({ label: { text: "valve" }, orientation: "top" }),
+    ).toMatchObject({ label: { text: "valve" }, orientation: "top" });
   });
 
   it("should accept an empty config", () => {
@@ -68,10 +60,12 @@ describe("Label.labeledConfigZ", () => {
   it("should reject inner labels that violate configZ", () => {
     expect(() =>
       Label.labeledConfigZ.parse({ label: { level: "not-a-level" } }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 
   it("should reject orientations that are not Outer locations", () => {
-    expect(() => Label.labeledConfigZ.parse({ orientation: "center" })).toThrow();
+    expect(() => Label.labeledConfigZ.parse({ orientation: "center" })).toThrow(
+      z.ZodError,
+    );
   });
 });

@@ -20,6 +20,7 @@
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/rack/rack.h"
 #include "client/cpp/status/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
@@ -33,6 +34,7 @@
 #include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/common/common.h"
+#include "driver/common/factory.h"
 #include "driver/common/status.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
@@ -62,12 +64,54 @@ using Retrieve = std::function<std::pair<Device<Properties>, x::errors::Error>(
     const std::string &key
 )>;
 
+/// @brief sets the variant, message, time, and description of the device status from
+/// reach and err, then sets the status on ctx.
+template<typename Status>
+void set_reach_status(
+    task::Context &ctx,
+    Status status,
+    const transport::Reach reach,
+    const x::errors::Error &err
+) {
+    status.variant = synnax::status::VARIANT_SUCCESS;
+    status.message = "Device connected";
+    status.time = x::telem::Timestamp::now();
+    if (reach == transport::Reach::UNREACHED) {
+        status.variant = synnax::status::VARIANT_WARNING;
+        status.message = "Failed to reach device";
+        status.description = err.data();
+    } else if (reach == transport::Reach::RELEASED) {
+        status.variant = synnax::status::VARIANT_DISABLED;
+        status.message = "Device not connected";
+        status
+            .description = "The Driver connects to the device while a task on it runs.";
+    }
+    ctx.set_device_status(
+        synnax::status::Status<x::json::json>::parse(x::json::Parser(status.to_json()))
+    );
+}
+
 /// @brief returns a report that sets the status of dev to whether its tasks reach it.
 template<typename Properties>
 using ReportStatus = std::function<transport::Report(
     std::shared_ptr<task::Context> ctx,
     const Device<Properties> &dev
 )>;
+
+/// @brief Scan describes the scan task of an integration, which the Driver adds to its
+/// rack.
+struct Scan {
+    /// @brief type is the type of the task.
+    std::string type;
+    /// @brief name is the name of the task that the Driver adds.
+    std::string name;
+    /// @brief create returns the live instance of task. Required.
+    std::function<std::unique_ptr<task::Task>(
+        const std::shared_ptr<task::Context> &ctx,
+        const synnax::task::Task &task
+    )>
+        create;
+};
 
 template<typename Properties>
 struct FactoryConfig {
@@ -94,7 +138,7 @@ struct FactoryConfig {
     /// UDP, or another part sets the status, as the session of a CAN bus does.
     bool connectionless = false;
     /// @brief check_send returns the error that keeps a task from sending to a device.
-    /// A write task sends, and a read task sends when an entry polls or has a start
+    /// A write task sends, and a read task sends when an entry has requests or a start
     /// request.
     std::function<x::errors::Error(const Device<Properties> &dev)> check_send =
         [](const Device<Properties> &) { return x::errors::NIL; };
@@ -118,10 +162,14 @@ struct FactoryConfig {
         const Device<Properties> &dev
     )>
         read;
+    /// @brief scan is the scan task of the integration. Empty for an integration with
+    /// none.
+    std::optional<Scan> scan;
 };
 
 /// @brief Factory configures the read tasks whose config is a ReadConfig and the write
-/// tasks whose config is a WriteConfig, on devices whose properties are Properties.
+/// tasks whose config is a WriteConfig, on devices whose properties are Properties, and
+/// the scan task of the integration.
 template<typename ReadConfig, typename WriteConfig, typename Properties>
 class Factory final : public task::Factory {
     FactoryConfig<Properties> cfg;
@@ -155,7 +203,7 @@ class Factory final : public task::Factory {
         auto [dev, err] = this->cfg.retrieve(*ctx->client, key);
         if (err) return {common::ConfigureResult{}, err};
         if (std::ranges::any_of(entries, [](const auto &e) {
-                return e.poll.has_value() || !e.start_request.empty();
+                return !e.requests.empty() || e.start_request.has_value();
             }))
             if (const auto check_err = this->cfg.check_send(dev))
                 return {common::ConfigureResult{}, check_err};
@@ -208,8 +256,8 @@ class Factory final : public task::Factory {
     }
 
 public:
-    /// @throws std::invalid_argument when cfg has no retrieve, or no report_status
-    /// and is not connectionless.
+    /// @throws std::invalid_argument when cfg has no retrieve, no report_status and is
+    /// not connectionless, or a scan with no create.
     explicit Factory(FactoryConfig<Properties> cfg):
         cfg(std::move(cfg)), claims(this->cfg.kind) {
         if (!this->cfg.retrieve)
@@ -220,13 +268,17 @@ public:
             throw std::invalid_argument(
                 "the " + this->cfg.name + " bus factory has no report_status"
             );
+        if (this->cfg.scan.has_value() && !this->cfg.scan->create)
+            throw std::invalid_argument(
+                "the scan task of the " + this->cfg.name + " bus factory has no create"
+            );
     }
 
     std::string name() override { return this->cfg.name; }
 
-    /// @brief configures a read or a write task of the integration. A config that names
-    /// no device, or no enabled entry or target, fails with VALIDATION. A task that
-    /// sends also fails with the error of check_send.
+    /// @brief configures a read, a write, or a scan task of the integration. A read or
+    /// write config that names no device, or no enabled entry or target, fails with
+    /// VALIDATION. A task that sends also fails with the error of check_send.
     std::pair<std::unique_ptr<task::Task>, bool> configure_task(
         const std::shared_ptr<task::Context> &ctx,
         const synnax::task::Task &task,
@@ -249,7 +301,28 @@ public:
                 cmd_key,
                 cancel
             );
+        if (this->cfg.scan.has_value() && task.type == this->cfg.scan->type)
+            return {this->cfg.scan->create(ctx, task), true};
         return {nullptr, false};
+    }
+
+    /// @brief adds the scan task of the integration to rack, unless rack has one.
+    std::vector<std::pair<synnax::task::Task, std::unique_ptr<task::Task>>>
+    configure_initial_tasks(
+        const std::shared_ptr<task::Context> &ctx,
+        const synnax::rack::Rack &rack,
+        x::breaker::Breaker &cancel
+    ) override {
+        if (!this->cfg.scan.has_value()) return {};
+        return common::configure_initial_factory_tasks(
+            this,
+            ctx,
+            rack,
+            this->cfg.scan->name,
+            this->cfg.scan->type,
+            this->cfg.name,
+            cancel
+        );
     }
 };
 }

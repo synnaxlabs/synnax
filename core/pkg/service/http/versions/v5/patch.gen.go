@@ -25,6 +25,18 @@ func (ie *InlineEndpoint) Patch(c patch.Cursor) error {
 		return patch.Value(&ie.Index, c.Next())
 	case "fields":
 		return patch.List(&ie.Fields, c.Next())
+	case "method":
+		return patch.Defaulted(&ie.Method, c.Next(), func(def *InlineEndpoint) {
+			ie.Method = def.Method
+		})
+	case "path":
+		return patch.Value(&ie.Path, c.Next())
+	case "headers":
+		return patch.Value(&ie.Headers, c.Next())
+	case "query_params":
+		return patch.Value(&ie.QueryParams, c.Next())
+	case "body":
+		return patch.Value(&ie.Body, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -40,6 +52,17 @@ func (ie *InlineEndpoint) HashContent(h *content.Hash) {
 	for i0 := range ie.Fields {
 		ie.Fields[i0].HashContent(h)
 	}
+	h.String(string(ie.Method))
+	h.String(ie.Path)
+	h.Len(len(ie.Headers))
+	for i0 := range ie.Headers {
+		ie.Headers[i0].HashContent(h)
+	}
+	h.Len(len(ie.QueryParams))
+	for i0 := range ie.QueryParams {
+		ie.QueryParams[i0].HashContent(h)
+	}
+	h.String(ie.Body)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -92,6 +115,16 @@ func (iwe *InlineWriteEndpoint) Patch(c patch.Cursor) error {
 		return iwe.Channel.Patch(c)
 	case "fields":
 		return patch.List(&iwe.Fields, c.Next())
+	case "method":
+		return patch.Defaulted(&iwe.Method, c.Next(), func(def *InlineWriteEndpoint) {
+			iwe.Method = def.Method
+		})
+	case "path":
+		return patch.Value(&iwe.Path, c.Next())
+	case "headers":
+		return patch.Value(&iwe.Headers, c.Next())
+	case "query_params":
+		return patch.Value(&iwe.QueryParams, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -106,6 +139,16 @@ func (iwe *InlineWriteEndpoint) HashContent(h *content.Hash) {
 	h.Len(len(iwe.Fields))
 	for i0 := range iwe.Fields {
 		iwe.Fields[i0].HashContent(h)
+	}
+	h.String(string(iwe.Method))
+	h.String(iwe.Path)
+	h.Len(len(iwe.Headers))
+	for i0 := range iwe.Headers {
+		iwe.Headers[i0].HashContent(h)
+	}
+	h.Len(len(iwe.QueryParams))
+	for i0 := range iwe.QueryParams {
+		iwe.QueryParams[i0].HashContent(h)
 	}
 }
 
@@ -174,20 +217,18 @@ func (re *ReadEndpoint) Patch(c patch.Cursor) error {
 		return patch.Value(&re.Key, c.Next())
 	case "disabled":
 		return patch.Value(&re.Disabled, c.Next())
-	case "method":
-		return patch.Defaulted(&re.Method, c.Next(), func(def *ReadEndpoint) {
-			re.Method = def.Method
-		})
-	case "path":
-		return patch.Value(&re.Path, c.Next())
-	case "headers":
-		return patch.Value(&re.Headers, c.Next())
-	case "query_params":
-		return patch.Value(&re.QueryParams, c.Next())
-	case "body":
-		return patch.Value(&re.Body, c.Next())
 	case "icd":
 		return patch.OptionalValue(&re.ICD, c.Next())
+	case "request":
+		if c = c.Next(); c.Done() || re.Request == nil {
+			return patch.OptionalValue(&re.Request, c)
+		}
+		next := *re.Request
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		re.Request = &next
+		return nil
 	case "messages":
 		return patch.Value(&re.Messages, c.Next())
 	default:
@@ -201,22 +242,17 @@ func (re *ReadEndpoint) PatchKey() string { return re.Key }
 // HashContent writes the content of the value to h, without its keys.
 func (re *ReadEndpoint) HashContent(h *content.Hash) {
 	h.Bool(re.Disabled)
-	h.String(string(re.Method))
-	h.String(re.Path)
-	h.Len(len(re.Headers))
-	for i0 := range re.Headers {
-		re.Headers[i0].HashContent(h)
-	}
-	h.Len(len(re.QueryParams))
-	for i0 := range re.QueryParams {
-		re.QueryParams[i0].HashContent(h)
-	}
-	h.String(re.Body)
 	if re.ICD == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
 		h.Bytes((*re.ICD)[:])
+	}
+	if re.Request == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		re.Request.HashContent(h)
 	}
 	h.Len(len(re.Messages))
 	for i0 := range re.Messages {
@@ -278,18 +314,6 @@ func (we *WriteEndpoint) Patch(c patch.Cursor) error {
 		return patch.Value(&we.Key, c.Next())
 	case "disabled":
 		return patch.Value(&we.Disabled, c.Next())
-	case "method":
-		return patch.Defaulted(&we.Method, c.Next(), func(def *WriteEndpoint) {
-			we.Method = def.Method
-		})
-	case "idempotent":
-		return patch.Value(&we.Idempotent, c.Next())
-	case "path":
-		return patch.Value(&we.Path, c.Next())
-	case "headers":
-		return patch.Value(&we.Headers, c.Next())
-	case "query_params":
-		return patch.Value(&we.QueryParams, c.Next())
 	case "icd":
 		return patch.OptionalValue(&we.ICD, c.Next())
 	case "message":
@@ -313,17 +337,6 @@ func (we *WriteEndpoint) PatchKey() string { return we.Key }
 // HashContent writes the content of the value to h, without its keys.
 func (we *WriteEndpoint) HashContent(h *content.Hash) {
 	h.Bool(we.Disabled)
-	h.String(string(we.Method))
-	h.Bool(we.Idempotent)
-	h.String(we.Path)
-	h.Len(len(we.Headers))
-	for i0 := range we.Headers {
-		we.Headers[i0].HashContent(h)
-	}
-	h.Len(len(we.QueryParams))
-	for i0 := range we.QueryParams {
-		we.QueryParams[i0].HashContent(h)
-	}
 	if we.ICD == nil {
 		h.Bool(false)
 	} else {

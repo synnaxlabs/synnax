@@ -33,6 +33,9 @@ from agent_deploy import (
 )
 from scaler import SCALER_CMD
 
+# No test waits out a sleep of the script.
+pytestmark = pytest.mark.usefixtures("sleeps")
+
 COMMIT = "a" * 40
 UBUNTU = "i-0aaa"
 WINDOWS = "i-0bbb"
@@ -135,14 +138,6 @@ def refusal(code: str) -> ClientError:
 
 def cache(*, state: str = "running", agent: str = "bazel_cache") -> dict:
     return instance("bazel-cache-grpc", state=state, runner=False, agent=agent)
-
-
-@pytest.fixture(autouse=True)
-def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[sy.TimeSpan]:
-    """The spans the script sleeps for, which take no time in any test."""
-    spans: list[sy.TimeSpan] = []
-    monkeypatch.setattr(sy, "sleep", spans.append)
-    return spans
 
 
 @pytest.fixture

@@ -9,6 +9,7 @@
 
 import type { Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
 import { act, render, type RenderResult } from "@testing-library/react";
 import type { ReactElement } from "react";
 
@@ -23,7 +24,7 @@ import {
 export const client = createTestClient();
 
 const ACTIVE_PROJECT = await client.projects.create({
-  name: "Ops",
+  name: `Ops ${id.create()}`,
 });
 
 // withActiveProject seeds an active project, which the top bars require to render (in

@@ -10,15 +10,19 @@
 package channel_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
@@ -28,163 +32,123 @@ import (
 )
 
 var _ = Describe("Built-in channels", func() {
-	var (
-		db        *gorp.DB
-		svc       *channel.Service
-		statusSvc *status.Service
-		groupSvc  *group.Service
-	)
-	BeforeEach(func(ctx SpecContext) {
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		var cfg channel.ServiceConfig
-		cfg, groupSvc = serviceConfig(ctx, node, db)
-		statusSvc = cfg.Status
-		svc = MustOpen(channel.OpenService(ctx, cfg))
-	})
+	var x fixture
+	BeforeEach(func(ctx SpecContext) { x = openFixture(ctx) })
 
 	declare := func(ctx SpecContext, ch *channel.Channel) error {
-		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Declare(ctx, ch)
-		})
+		return x.write(ctx, func(w channel.Writer) error { return w.Declare(ctx, ch) })
 	}
-
-	create := func(ctx SpecContext, ch *channel.Channel) {
+	keysOf := func(ctx SpecContext, name string) []channel.Key {
 		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, ch)
-		})).To(Succeed())
+		return x.keysAt(ctx, x.db, channel.MatchNames(name))
 	}
-
-	createFolder := func(ctx SpecContext, g *group.Group) {
+	storedFolder := func(ctx SpecContext, k group.Key) group.Group {
 		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Create(ctx, g)
-		})).To(Succeed())
+		var g group.Group
+		Expect(x.groups.NewRetrieve().
+			Where(group.MatchKeys(k)).
+			Entry(&g).
+			Exec(ctx, x.db)).To(Succeed())
+		return g
 	}
-
-	retrieve := func(ctx SpecContext, name string) []channel.Channel {
+	// warnings returns the statuses with one of names.
+	warnings := func(ctx SpecContext, names ...string) []status.Status[any] {
 		GinkgoHelper()
-		var res []channel.Channel
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchNames(name)).
-			Entries(&res).
-			Exec(ctx, db)).To(Succeed())
-		return res
+		var found []status.Status[any]
+		Expect(x.status.NewRetrieve[any]().
+			Where(status.MatchNames[any](names...)).
+			Entries(&found).
+			Exec(ctx, x.db)).To(Succeed())
+		return found
 	}
-
-	command := func() channel.Channel {
-		return channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.JSONT,
-			Virtual:  true,
-		}
+	command := func(name string) channel.Channel {
+		return channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
 	}
-
+	newCommand := func() channel.Channel { return command(UniqueChannelName()) }
 	freeCommand := func() channel.Channel {
-		ch := command()
-		ch.Leaseholder = node.KeyFree
+		ch := newCommand()
+		ch.RawKey = channel.FreeKey
 		return ch
 	}
 
 	It("Should create a channel when no channel holds the name", func(ctx SpecContext) {
-		ch := command()
+		ch := newCommand()
 		Expect(declare(ctx, &ch)).To(Succeed())
 		Expect(ch.Key()).ToNot(BeZero())
-		Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
-		Expect(retrieve(ctx, ch.Name)).To(HaveLen(1))
+		Expect(x.svc.IsBuiltin(ch.Key())).To(BeTrue())
+		Expect(keysOf(ctx, ch.Name)).To(ConsistOf(ch.Key()))
 	})
 
 	It("Should tell built-in keys from the free and leased keys around them", func(
 		ctx SpecContext,
 	) {
-		index := func() channel.Channel {
-			return channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
+		leasedChannel := func() channel.Channel {
+			return channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
 		}
-		before, beforeIndex := freeCommand(), index()
-		create(ctx, &before)
-		create(ctx, &beforeIndex)
-		free, leased := freeCommand(), index()
+		before, beforeStored := freeCommand(), leasedChannel()
+		Expect(x.create(ctx, &before)).To(Succeed())
+		Expect(x.create(ctx, &beforeStored)).To(Succeed())
+		free, leased := freeCommand(), leasedChannel()
 		Expect(declare(ctx, &free)).To(Succeed())
 		Expect(declare(ctx, &leased)).To(Succeed())
-		after, afterIndex := freeCommand(), index()
-		create(ctx, &after)
-		create(ctx, &afterIndex)
+		after, afterStored := freeCommand(), leasedChannel()
+		Expect(x.create(ctx, &after)).To(Succeed())
+		Expect(x.create(ctx, &afterStored)).To(Succeed())
 		Expect(free.Free()).To(BeTrue())
 		Expect(leased.Free()).To(BeFalse())
 		for _, ch := range []channel.Channel{free, leased} {
-			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
+			Expect(x.svc.IsBuiltin(ch.Key())).To(BeTrue())
 		}
-		for _, ch := range []channel.Channel{before, beforeIndex, after, afterIndex} {
-			Expect(svc.IsBuiltin(ch.Key())).To(BeFalse())
+		for _, ch := range []channel.Channel{before, beforeStored, after, afterStored} {
+			Expect(x.svc.IsBuiltin(ch.Key())).To(BeFalse())
 		}
 	})
 
 	It("Should adopt a channel of the same data type and virtual flag", func(
 		ctx SpecContext,
 	) {
-		held := command()
-		create(ctx, &held)
-		ch := command()
-		ch.Name = held.Name
+		held := newCommand()
+		Expect(x.create(ctx, &held)).To(Succeed())
+		ch := command(held.Name)
 		Expect(declare(ctx, &ch)).To(Succeed())
 		Expect(ch.Key()).To(Equal(held.Key()))
-		Expect(svc.IsBuiltin(held.Key())).To(BeTrue())
+		Expect(x.svc.IsBuiltin(held.Key())).To(BeTrue())
 	})
 
 	It("Should take an adopted channel out of the license count", func(
 		ctx SpecContext,
 	) {
-		held := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}
-		create(ctx, &held)
-		base := svc.CountLimited()
-		ch := channel.Channel{
-			Name:     held.Name,
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}
+		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+		held := ch
+		Expect(x.create(ctx, &held)).To(Succeed())
+		base := x.svc.CountLimited()
 		Expect(declare(ctx, &ch)).To(Succeed())
-		Expect(svc.CountLimited()).To(Equal(base - 1))
+		Expect(x.svc.CountLimited()).To(Equal(base - 1))
 	})
 
 	It("Should rename a channel of another shape with the first free suffix", func(
 		ctx SpecContext,
 	) {
-		held := command()
-		held.DataType = telem.Float32T
-		create(ctx, &held)
-		taken := command()
-		taken.Name = held.Name + "_2"
-		create(ctx, &taken)
-		ch := command()
-		ch.Name = held.Name
+		held := x.createIn(ctx, UniqueChannelName(), nil)
+		x.createIn(ctx, held.Name+"_2", nil)
+		ch := command(held.Name)
 		Expect(declare(ctx, &ch)).To(Succeed())
 		Expect(ch.Key()).ToNot(Equal(held.Key()))
-		renamed := retrieve(ctx, held.Name+"_3")
-		Expect(renamed).To(HaveLen(1))
-		Expect(renamed[0].Key()).To(Equal(held.Key()))
-		var warnings []status.Status[any]
-		Expect(statusSvc.NewRetrieve[any]().
-			Where(status.MatchNames[any](held.Name+"_3")).
-			Entries(&warnings).
-			Exec(ctx, db)).To(Succeed())
-		Expect(warnings).To(HaveLen(1))
-		Expect(warnings[0].Variant).To(Equal(status.VariantWarning))
-		Expect(warnings[0].Message).To(Equal("Renamed channel"))
-		Expect(warnings[0].Description).To(Equal(
+		Expect(keysOf(ctx, held.Name+"_3")).To(ConsistOf(held.Key()))
+		found := warnings(ctx, held.Name+"_3")
+		Expect(found).To(HaveLen(1))
+		Expect(found[0].Variant).To(Equal(status.VariantWarning))
+		Expect(found[0].Message).To(Equal("Renamed channel"))
+		Expect(found[0].Description).To(Equal(
 			"The Core needs the name " + held.Name + " for a built-in channel, so " +
 				"the channel " + held.Name + " is now " + held.Name + "_3. Update " +
 				"each calculation, Arc program, and script that names " +
 				held.Name + ".",
 		))
+		// The renamed channel is an ordinary one, so a user can delete it.
+		Expect(x.write(ctx, func(w channel.Writer) error {
+			return w.Delete(ctx, held.Key(), false)
+		})).To(Succeed())
 	})
 
 	It("Should rename every other holder of the name when it adopts one", func(
@@ -192,60 +156,40 @@ var _ = Describe("Built-in channels", func() {
 	) {
 		// Create refuses a held name, so only a store from before has two holders.
 		fresh := testutil.NewNode(ctx)
-		name := UniqueChannelName()
-		other := channel.Channel{
-			Name:        name,
-			Leaseholder: node.KeyFree,
-			LocalKey:    7,
-			DataType:    telem.Float32T,
-			Virtual:     true,
-		}
-		held := channel.Channel{
-			Name:        name,
-			Leaseholder: node.KeyFree,
-			LocalKey:    8,
-			DataType:    telem.JSONT,
-			Virtual:     true,
-		}
+		other := virtualIn(UniqueChannelName(), nil)
+		other.RawKey = distchannel.NewKey(node.KeyFree, 7)
+		held := command(other.Name)
+		held.RawKey = distchannel.NewKey(node.KeyFree, 8)
 		createStored(ctx, fresh.DB, other, held)
-		freshSvc := openService(ctx, fresh)
-		ch := channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
-		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return freshSvc.NewWriter(tx).Declare(ctx, &ch)
+		x := fixture{db: fresh.DB, svc: openService(ctx, fresh)}
+		ch := command(other.Name)
+		Expect(x.write(ctx, func(w channel.Writer) error {
+			return w.Declare(ctx, &ch)
 		})).To(Succeed())
 		Expect(ch.Key()).To(Equal(held.Key()))
-		var renamed []channel.Channel
-		Expect(freshSvc.NewRetrieve().
-			Where(channel.MatchNames(name+"_2")).
-			Entries(&renamed).
-			Exec(ctx, fresh.DB)).To(Succeed())
-		Expect(renamed).To(HaveLen(1))
-		Expect(renamed[0].Key()).To(Equal(other.Key()))
+		Expect(x.keysAt(ctx, x.db, channel.MatchNames(other.Name+"_2"))).
+			To(ConsistOf(other.Key()))
 	})
 
 	It(
 		"Should create at the top level and leave a folder channel of the name",
 		func(ctx SpecContext) {
-			g := group.Group{Name: "folder", Scope: resource.TypeChannel}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groupSvc.NewWriter(tx).Create(ctx, &g)
-			})).To(Succeed())
-			held := command()
-			held.Group = &g.Key
-			create(ctx, &held)
-			ch := command()
-			ch.Name = held.Name
+			folder := x.folder(ctx, "folder", nil)
+			held := newCommand()
+			held.Group = folder
+			Expect(x.create(ctx, &held)).To(Succeed())
+			ch := command(held.Name)
 			Expect(declare(ctx, &ch)).To(Succeed())
 			Expect(ch.Key()).ToNot(Equal(held.Key()))
 			Expect(ch.Group).To(BeNil())
-			Expect(channel.KeysFromChannels(retrieve(ctx, held.Name))).
-				To(ConsistOf(held.Key(), ch.Key()))
+			Expect(keysOf(ctx, held.Name)).To(ConsistOf(held.Key(), ch.Key()))
 			// The user can still empty the folder and delete it.
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := svc.NewWriter(tx).Delete(ctx, held.Key(), false); err != nil {
+			Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := x.svc.NewWriter(tx).
+					Delete(ctx, held.Key(), false); err != nil {
 					return err
 				}
-				return groupSvc.NewWriter(tx).Delete(ctx, g.Key)
+				return x.groups.NewWriter(tx).Delete(ctx, *folder)
 			})).To(Succeed())
 		},
 	)
@@ -253,63 +197,32 @@ var _ = Describe("Built-in channels", func() {
 	It("Should skip a suffix that a folder beside the renamed channel holds", func(
 		ctx SpecContext,
 	) {
-		held := command()
-		held.DataType = telem.Float32T
-		create(ctx, &held)
-		createFolder(
-			ctx,
-			&group.Group{Name: held.Name + "_2", Scope: resource.TypeChannel},
-		)
+		held := x.createIn(ctx, UniqueChannelName(), nil)
+		x.folder(ctx, held.Name+"_2", nil)
 		// A folder in another folder holds no name at the top level.
-		parent := group.Group{Name: "folder", Scope: resource.TypeChannel}
-		createFolder(ctx, &parent)
-		nested := group.Group{Name: held.Name + "_3", Scope: resource.TypeChannel}
-		nested.Parent = new(group.ResourceID(parent.Key))
-		createFolder(ctx, &nested)
-		ch := command()
-		ch.Name = held.Name
+		x.folder(ctx, held.Name+"_3", x.folder(ctx, "folder", nil))
+		ch := command(held.Name)
 		Expect(declare(ctx, &ch)).To(Succeed())
-		renamed := retrieve(ctx, held.Name+"_3")
-		Expect(renamed).To(HaveLen(1))
-		Expect(renamed[0].Key()).To(Equal(held.Key()))
+		Expect(keysOf(ctx, held.Name+"_3")).To(ConsistOf(held.Key()))
 	})
 
 	Describe("A folder that holds the name", func() {
-		retrieveFolder := func(ctx SpecContext, key group.Key) group.Group {
-			GinkgoHelper()
-			var g group.Group
-			Expect(groupSvc.NewRetrieve().
-				Where(group.MatchKeys(key)).
-				Entry(&g).
-				Exec(ctx, db)).To(Succeed())
-			return g
-		}
-
 		DescribeTable("Should rename a folder at the root with the first free suffix",
 			func(ctx SpecContext, take func(SpecContext, string), suffix string) {
-				ch := command()
-				held := group.Group{Name: ch.Name, Scope: resource.TypeChannel}
-				createFolder(ctx, &held)
-				member := command()
-				member.Group = &held.Key
-				create(ctx, &member)
+				ch := newCommand()
+				held := x.folder(ctx, ch.Name, nil)
+				member := x.createIn(ctx, UniqueChannelName(), held)
 				take(ctx, ch.Name+"_2")
 				Expect(declare(ctx, &ch)).To(Succeed())
-				Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
+				Expect(x.svc.IsBuiltin(ch.Key())).To(BeTrue())
 				Expect(ch.Group).To(BeNil())
-				Expect(retrieveFolder(ctx, held.Key).Name).To(Equal(ch.Name + suffix))
-				members := retrieve(ctx, member.Name)
-				Expect(members).To(HaveLen(1))
-				Expect(members[0].Group).To(HaveValue(Equal(held.Key)))
-				var warnings []status.Status[any]
-				Expect(statusSvc.NewRetrieve[any]().
-					Where(status.MatchNames[any](ch.Name+suffix)).
-					Entries(&warnings).
-					Exec(ctx, db)).To(Succeed())
-				Expect(warnings).To(HaveLen(1))
-				Expect(warnings[0].Variant).To(Equal(status.VariantWarning))
-				Expect(warnings[0].Message).To(Equal("Renamed folder"))
-				Expect(warnings[0].Description).To(Equal(
+				Expect(storedFolder(ctx, *held).Name).To(Equal(ch.Name + suffix))
+				Expect(x.stored(ctx, member.Key()).Group).To(HaveValue(Equal(*held)))
+				found := warnings(ctx, ch.Name+suffix)
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].Variant).To(Equal(status.VariantWarning))
+				Expect(found[0].Message).To(Equal("Renamed folder"))
+				Expect(found[0].Description).To(Equal(
 					"The Core needs the name " + ch.Name + " for a built-in " +
 						"channel, so the folder " + ch.Name + " is now " + ch.Name +
 						suffix + ". Update each calculation, Arc program, and script " +
@@ -325,9 +238,7 @@ var _ = Describe("Built-in channels", func() {
 				"past a channel that holds the first suffix",
 				func(ctx SpecContext, name string) {
 					GinkgoHelper()
-					taken := command()
-					taken.Name = name
-					create(ctx, &taken)
+					x.createIn(ctx, name, nil)
 				},
 				"_3",
 			),
@@ -335,56 +246,155 @@ var _ = Describe("Built-in channels", func() {
 				"past a folder at the root that holds the first suffix",
 				func(ctx SpecContext, name string) {
 					GinkgoHelper()
-					createFolder(
-						ctx,
-						&group.Group{Name: name, Scope: resource.TypeChannel},
-					)
+					x.folder(ctx, name, nil)
 				},
 				"_3",
 			),
 		)
 
+		It("Should rename a folder of the name at the top of each project", func(
+			ctx SpecContext,
+		) {
+			ch := newCommand()
+			// The projects do not exist, so the spec stores each folder with no check.
+			store := func(p uuid.UUID, name string) group.Key {
+				GinkgoHelper()
+				g := group.Group{
+					Key:    uuid.New(),
+					Name:   name,
+					Scope:  resource.TypeChannel,
+					Parent: &resource.ID{Type: resource.TypeProject, Key: p.String()},
+				}
+				Expect(gorp.WrapWriter[group.Key, *group.Group](x.db).Set(ctx, &g)).
+					To(Succeed())
+				return g.Key
+			}
+			stand3, stand4 := uuid.New(), uuid.New()
+			first, second := store(stand3, ch.Name), store(stand4, ch.Name)
+			store(stand4, ch.Name+"_2")
+			Expect(declare(ctx, &ch)).To(Succeed())
+			Expect(x.svc.IsBuiltin(ch.Key())).To(BeTrue())
+			Expect(storedFolder(ctx, first).Name).To(Equal(ch.Name + "_2"))
+			Expect(storedFolder(ctx, second).Name).To(Equal(ch.Name + "_3"))
+			Expect(warnings(ctx, ch.Name+"_2", ch.Name+"_3")).To(ConsistOf(
+				HaveField("Name", ch.Name+"_2"),
+				HaveField("Name", ch.Name+"_3"),
+			))
+		})
+
 		It("Should leave a folder of the name inside another folder", func(
 			ctx SpecContext,
 		) {
-			ch := command()
-			parent := group.Group{Name: "folder", Scope: resource.TypeChannel}
-			createFolder(ctx, &parent)
-			inner := group.Group{Name: ch.Name, Scope: resource.TypeChannel}
-			inner.Parent = new(group.ResourceID(parent.Key))
-			createFolder(ctx, &inner)
+			ch := newCommand()
+			inner := x.folder(ctx, ch.Name, x.folder(ctx, "folder", nil))
 			Expect(declare(ctx, &ch)).To(Succeed())
-			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
-			Expect(retrieveFolder(ctx, inner.Key).Name).To(Equal(ch.Name))
+			Expect(x.svc.IsBuiltin(ch.Key())).To(BeTrue())
+			Expect(storedFolder(ctx, *inner).Name).To(Equal(ch.Name))
 		})
 	})
 
-	It("Should let a renamed user channel be deleted", func(ctx SpecContext) {
-		held := command()
-		held.DataType = telem.Float32T
-		create(ctx, &held)
-		ch := command()
-		ch.Name = held.Name
+	Describe("A name that a project holds", func() {
+		var stand3, stand4 project.Project
+		BeforeEach(func(ctx SpecContext) {
+			stand3 = project.Project{Key: uuid.New(), Name: UniqueChannelName()}
+			stand4 = project.Project{Key: uuid.New(), Name: UniqueChannelName()}
+			MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: x.db}))
+			w := gorp.WrapWriter[project.Key, *project.Project](x.db)
+			Expect(w.Set(ctx, &stand3)).To(Succeed())
+			Expect(w.Set(ctx, &stand4)).To(Succeed())
+		})
+		// hold creates a channel named name at the top of stand3, a folder of that name
+		// at the top of stand4, and a channel of the first suffix in stand4.
+		hold := func(ctx SpecContext, name string) (channel.Channel, group.Group) {
+			GinkgoHelper()
+			ch := command(name)
+			ch.Project = &stand3.Key
+			Expect(x.create(ctx, &ch)).To(Succeed())
+			g := group.Group{
+				Name:   name,
+				Scope:  resource.TypeChannel,
+				Parent: new(stand4.ResourceID()),
+			}
+			Expect(x.writeGroups(ctx, func(w group.Writer) error {
+				return w.Create(ctx, &g)
+			})).To(Succeed())
+			taken := command(name + "_2")
+			taken.Project = &stand4.Key
+			Expect(x.create(ctx, &taken)).To(Succeed())
+			return ch, g
+		}
+		expectRenamed := func(
+			ctx SpecContext,
+			ch channel.Channel,
+			g group.Group,
+			need string,
+		) {
+			GinkgoHelper()
+			moved := x.stored(ctx, ch.Key())
+			Expect(moved.Name).To(Equal(ch.Name + "_2"))
+			Expect(moved.Project).To(HaveValue(Equal(stand3.Key)))
+			folder := storedFolder(ctx, g.Key)
+			Expect(folder.Name).To(Equal(g.Name + "_3"))
+			Expect(folder.Parent).To(HaveValue(Equal(stand4.ResourceID())))
+			because := ContainSubstring(
+				"The Core needs the name " + ch.Name + " for " + need + ",",
+			)
+			Expect(warnings(ctx, ch.Name+"_2", ch.Name+"_3")).To(ConsistOf(
+				And(
+					HaveField("Name", ch.Name+"_2"),
+					HaveField("Message", "Renamed channel"),
+					HaveField("Description", because),
+				),
+				And(
+					HaveField("Name", ch.Name+"_3"),
+					HaveField("Message", "Renamed folder"),
+					HaveField("Description", because),
+				),
+			))
+		}
+
+		It("Should give a new built-in channel the name and rename each holder in its "+
+			"project", func(ctx SpecContext) {
+			ch := newCommand()
+			held, folder := hold(ctx, ch.Name)
+			Expect(declare(ctx, &ch)).To(Succeed())
+			Expect(ch.Key()).ToNot(Equal(held.Key()))
+			Expect(ch.Project).To(BeNil())
+			expectRenamed(ctx, held, folder, "a built-in channel")
+		})
+
+		It("Should free the name for another need", func(ctx SpecContext) {
+			name := UniqueChannelName()
+			held, folder := hold(ctx, name)
+			Expect(x.write(ctx, func(w channel.Writer) error {
+				return w.Vacate(ctx, name, "its metrics folder")
+			})).To(Succeed())
+			expectRenamed(ctx, held, folder, "its metrics folder")
+			x.folder(ctx, name, nil)
+		})
+	})
+
+	It("Should refuse to free a name that a built-in channel holds", func(
+		ctx SpecContext,
+	) {
+		ch := newCommand()
 		Expect(declare(ctx, &ch)).To(Succeed())
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Delete(ctx, held.Key(), false)
-		})).To(Succeed())
+		Expect(x.write(ctx, func(w channel.Writer) error {
+			return w.Vacate(ctx, ch.Name, "its metrics folder")
+		})).To(MatchError(`built-in channel "` + ch.Name + `" holds the name`))
+		Expect(keysOf(ctx, ch.Name)).To(ConsistOf(ch.Key()))
 	})
 
 	It("Should refuse a name that a built-in of another shape holds", func(
 		ctx SpecContext,
 	) {
-		first := command()
+		first := newCommand()
 		Expect(declare(ctx, &first)).To(Succeed())
-		second := command()
-		second.Name = first.Name
-		second.DataType = telem.Float32T
-		Expect(declare(ctx, &second)).To(MatchError(
-			ContainSubstring(
-				`built-in channel "` + first.Name +
-					`" has another data type or virtual flag`,
-			),
-		))
+		second := virtualIn(first.Name, nil)
+		Expect(declare(ctx, &second)).To(MatchError(ContainSubstring(
+			`built-in channel "` + first.Name +
+				`" has another data type or virtual flag`,
+		)))
 	})
 
 	Describe("Rolled back Declare", func() {
@@ -395,8 +405,8 @@ var _ = Describe("Built-in channels", func() {
 			end func(gorp.Tx) error,
 		) {
 			GinkgoHelper()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := svc.NewWriter(tx).Declare(ctx, ch); err != nil {
+			Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := x.svc.NewWriter(tx).Declare(ctx, ch); err != nil {
 					return err
 				}
 				return end(tx)
@@ -413,26 +423,26 @@ var _ = Describe("Built-in channels", func() {
 				ch := newChannel()
 				if adopted {
 					held := ch
-					create(ctx, &held)
+					Expect(x.create(ctx, &held)).To(Succeed())
 				}
 				rollBack(ctx, &ch, end)
-				Expect(svc.IsBuiltin(ch.Key())).To(BeFalse())
+				Expect(x.svc.IsBuiltin(ch.Key())).To(BeFalse())
 			},
 			Entry(
 				"a new channel whose transaction returns an error",
-				command,
+				newCommand,
 				false,
 				bodyFails,
 			),
 			Entry(
 				"a new channel whose commit a later hook fails",
-				command,
+				newCommand,
 				false,
 				laterHookFails,
 			),
 			Entry(
 				"an adopted leased channel whose commit a later hook fails",
-				command,
+				newCommand,
 				true,
 				laterHookFails,
 			),
@@ -446,53 +456,42 @@ var _ = Describe("Built-in channels", func() {
 		It("Should keep the mark of a built-in whose second Declare rolls back", func(
 			ctx SpecContext,
 		) {
-			ch := command()
+			ch := newCommand()
 			Expect(declare(ctx, &ch)).To(Succeed())
-			again := command()
-			again.Name = ch.Name
+			again := command(ch.Name)
 			rollBack(ctx, &again, laterHookFails)
 			Expect(again.Key()).To(Equal(ch.Key()))
-			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
+			Expect(x.svc.IsBuiltin(ch.Key())).To(BeTrue())
 		})
 	})
 
-	Describe("Guards", func() {
-		guardError := func(verb, name string) OmegaMatcher {
-			return SatisfyAll(
+	DescribeTable("Should refuse to change a built-in channel",
+		func(
+			ctx SpecContext,
+			verb string,
+			change func(SpecContext, channel.Key) error,
+		) {
+			ch := newCommand()
+			Expect(declare(ctx, &ch)).To(Succeed())
+			Expect(change(ctx, ch.Key())).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					"can't "+verb+" built-in channel \""+name+"\"",
+					"can't "+verb+" built-in channel \""+ch.Name+"\"",
 				)),
-			)
-		}
-		var ch channel.Channel
-		BeforeEach(func(ctx SpecContext) {
-			ch = command()
-			Expect(declare(ctx, &ch)).To(Succeed())
-		})
-
-		It("Should refuse to delete a built-in channel", func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
-			})).To(guardError("delete", ch.Name))
-		})
-
-		It("Should refuse to rename a built-in channel", func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Rename(ctx, ch.Key(), "renamed", false)
-			})).To(guardError("rename", ch.Name))
-		})
-
-		It("Should refuse to move a built-in channel", func(ctx SpecContext) {
-			g := group.Group{Name: "folder", Scope: resource.TypeChannel}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groupSvc.NewWriter(tx).Create(ctx, &g)
-			})).To(Succeed())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).SetGroup(ctx, &g.Key, ch.Key())
-			})).To(guardError("move", ch.Name))
-		})
-	})
+			))
+		},
+		Entry("with a delete", "delete", func(ctx SpecContext, k channel.Key) error {
+			return x.write(ctx, func(w channel.Writer) error {
+				return w.Delete(ctx, k, false)
+			})
+		}),
+		Entry("with a rename", "rename", func(ctx SpecContext, k channel.Key) error {
+			return x.rename(ctx, k, "renamed")
+		}),
+		Entry("with a move", "move", func(ctx SpecContext, k channel.Key) error {
+			return x.move(ctx, x.folder(ctx, "folder", nil), k)
+		}),
+	)
 })
 
 var _ = Describe("Built-in channels across restarts", func() {

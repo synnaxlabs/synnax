@@ -19,51 +19,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-var (
-	errUnlinkSync   = errors.New("check: sync fault")
-	errUnlinkRemove = errors.New("check: remove fault")
-)
-
-// unlinkFaultFS fails each SyncDir of a channel directory while dirs is set, and each
-// Remove of a segment file whose name starts with prefix while removes is set.
-type unlinkFaultFS struct {
-	xfs.FS
-	prefix        string
-	dirs, removes *atomic.Bool
-}
-
-func (f unlinkFaultFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.FS = sub
-	return f, nil
-}
-
-func (f unlinkFaultFS) SyncDir(name string) error {
-	if f.dirs.Load() && name != "" {
-		return errUnlinkSync
-	}
-	return f.FS.SyncDir(name)
-}
-
-func (f unlinkFaultFS) Remove(name string) error {
-	if f.removes.Load() && strings.HasPrefix(name, f.prefix) &&
-		strings.HasSuffix(name, ".seg") {
-		return errUnlinkRemove
-	}
-	return f.FS.Remove(name)
-}
 
 var _ = Describe("Check: a failed unlink of a dead segment across starts", func() {
 	It("Should raise a storage fault, keep it with the new description while the "+
@@ -115,62 +76,26 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 		}
 		// id is the identity of the database, from the open that made it.
 		var id uint64
-		// open starts a fault reporter and a DB on fs, binds the reporter once the DB
-		// runs, as the Core does, and returns the DB and a stop of both.
-		open := func(fs xfs.FS) (*cesium.DB, func()) {
-			GinkgoHelper()
-			reporter := fault.New(fault.Config{})
-			stopReporter := StartRun(reporter.Run)
-			db := MustSucceed(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs),
-				cesium.WithLogFileSize(8<<20),
-				cesium.WithErrorHandler(reporter.Handle),
-				cesium.WithIdentity(id),
-			))
-			id = db.Identity().DB
-			stopDB := StartRun(db.Run)
-			reporter.Bind(store.db, store.statuses)
-			return db, func() {
-				stopDB()
-				Expect(db.Close(ctx)).To(Succeed())
-				stopReporter()
-			}
-		}
 		mem := xfs.NewMem()
 		dirs, removes := new(atomic.Bool), new(atomic.Bool)
 		removes.Store(true)
-		faulty := unlinkFaultFS{
-			FS:      mem,
-			prefix:  fmt.Sprintf("%d/", data),
+		prefix := fmt.Sprintf("%d/", data)
+		faulty := removeFaultFS{
+			FS: mem,
+			refuses: func(name string) bool {
+				return strings.HasPrefix(name, prefix) &&
+					strings.HasSuffix(name, ".seg")
+			},
 			dirs:    dirs,
 			removes: removes,
 		}
-		db, stop := open(faulty)
-		clean := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{other},
-			Clock:    other,
-			Start:    telem.SecondTS,
-			Types: cesiumtestutil.Types(cesiumtestutil.Channel{
-				Key:      other,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			}),
-		}))
-		write := func(s telem.TimeStamp) {
-			GinkgoHelper()
-			MustSucceed2(clean.Write(
-				ctx, telem.UnaryFrame(other, telem.NewSeriesSecondsTSV(s)), nil,
-			))
-			MustSucceed2(clean.Commit(ctx, nil))
-			Expect(clean.Sync(ctx)).To(Succeed())
-		}
+		db, stop := openReported(ctx, store, faulty, &id)
+		clean, write := openSynced(ctx, db, other)
 		write(1)
 		keys := []cesium.ChannelKey{idx, data}
 		types := cesiumtestutil.Types(
-			cesiumtestutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: idx, DataType: telem.TimestampT},
+			cesiumtestutil.Channel{Key: data, DataType: telem.Int64T},
 		)
 		faulted := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
@@ -187,7 +112,7 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 		// segments. The next durable entry covers their record, and a reap fails to
 		// unlink the file of data's segment.
 		dirs.Store(true)
-		Expect(faulted.Sync(ctx)).To(MatchError(errUnlinkSync))
+		Expect(faulted.Sync(ctx)).To(MatchError(errCheckSync))
 		dirs.Store(false)
 		write(2)
 		Eventually(faults).ShouldNot(BeEmpty())
@@ -196,7 +121,7 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 		// user deletes it.
 		Eventually(described).WithArguments(takenBack).
 			Should(ContainSubstring(fmt.Sprintf("of channel %d", data)))
-		Expect(faulted.Close(ctx)).To(MatchError(errUnlinkSync))
+		Expect(faulted.Close(ctx)).To(MatchError(errCheckSync))
 		// A live segment keeps the directory of data, so that each orphan pass must
 		// unlink the file of the dead segment alone.
 		live := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -217,7 +142,7 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 		Expect(segs(mem)).To(Equal(2))
 
 		// The next start, whose orphan pass fails to remove the file again.
-		_, stop = open(faulty)
+		_, stop = openReported(ctx, store, faulty, &id)
 		for _, key := range raised {
 			Eventually(described).WithArguments(key).
 				Should(ContainSubstring("the orphan pass failed"), "status %s", key)
@@ -226,7 +151,7 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 		Expect(segs(mem)).To(Equal(2))
 
 		// The start after, with a working disk.
-		_, stop = open(mem)
+		_, stop = openReported(ctx, store, mem, &id)
 		DeferCleanup(stop)
 		Eventually(segs).WithArguments(mem).Should(Equal(1))
 		for _, key := range raised {

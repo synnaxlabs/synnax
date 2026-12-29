@@ -39,3 +39,20 @@ export const Symbol = ({
     />
   );
 };
+
+/** Renders the symbol in the symbol list, with its colors resolved for the theme. */
+export const Preview = ({
+  label: _,
+  fillColor,
+  ...rest
+}: schematic.OffPageReferenceNodeConfig): ReactElement => {
+  const resolve = Color.useResolve();
+  return (
+    <Primitive.OffPageReference
+      label="Off page"
+      {...rest}
+      fillColor={resolve(fillColor)}
+      orientation="right"
+    />
+  );
+};

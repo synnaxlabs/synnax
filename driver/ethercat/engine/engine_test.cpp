@@ -223,16 +223,26 @@ protected:
         return times;
     }
 
+    /// @brief opens a reader of entries, of samples each, at rate, that starts the
+    /// engine.
+    std::pair<std::unique_ptr<Engine::Reader>, x::errors::Error> open_reader(
+        const std::vector<pdo::Entry> &entries,
+        const size_t samples = 1,
+        const x::telem::Rate rate = x::telem::Rate(100)
+    ) {
+        return this->engine->open_reader(
+            entries,
+            rate,
+            samples,
+            this->engine->begin_start(this->cancel)
+        );
+    }
+
     /// @brief opens a reader of one 16-bit input of the slave at position, at 100 Hz,
     /// that starts the engine.
     std::pair<std::unique_ptr<Engine::Reader>, x::errors::Error>
     open_i16_reader(const uint16_t position = 0) {
-        return this->engine->open_reader(
-            {on_slave(IN_I16, position)},
-            x::telem::Rate(100),
-            1,
-            this->engine->begin_start(this->cancel)
-        );
+        return this->open_reader({on_slave(IN_I16, position)});
     }
 
     /// @brief opens a writer of the 16-bit output entry at 100 Hz that writes value.
@@ -314,12 +324,7 @@ protected:
     /// stalled cycle, which took its schedule before the reader joined.
     std::pair<std::unique_ptr<Engine::Reader>, x::errors::Error>
     open_stalled_reader(const std::vector<pdo::Entry> &entries, const size_t samples) {
-        auto res = this->engine->open_reader(
-            entries,
-            x::telem::Rate(100),
-            samples,
-            this->engine->begin_start(this->cancel)
-        );
+        auto res = this->open_reader(entries, samples);
         if (!res.second) this->master->step();
         return res;
     }
@@ -354,12 +359,9 @@ TEST_F(EngineTest, ReadDecodesEachEntryType) {
     this->master->set_input<uint8_t>(I24_BYTE + 1, 0xFF);
     this->master->set_input<uint8_t>(I24_BYTE + 2, 0xFF);
     this->master->set_input<uint8_t>(U4_BYTE, 0xAF);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16, IN_I32, IN_I24, IN_U4},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(
+        this->open_reader({IN_I16, IN_I32, IN_I24, IN_U4})
+    );
     auto frame = frame_of(
         {x::telem::INT16_T, x::telem::INT32_T, x::telem::INT32_T, x::telem::UINT8_T},
         1
@@ -378,12 +380,7 @@ TEST_F(EngineTest, ReadCollectsEntriesFromSeveralSlaves) {
     this->master->add_slave(io_slave(1));
     this->master->set_input<int16_t>(I16_BYTE, 1);
     this->master->set_input<int16_t>(SLAVE_IMAGE_SIZE + I16_BYTE, 2);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16, on_slave(IN_I16, 1)},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader({IN_I16, on_slave(IN_I16, 1)}));
     auto frame = frame_of({x::telem::INT16_T, x::telem::INT16_T}, 1);
     x::telem::Series times(x::telem::TIMESTAMP_T, 1);
     ASSERT_NIL(reader->read(this->brk, frame, times));
@@ -394,12 +391,7 @@ TEST_F(EngineTest, ReadCollectsEntriesFromSeveralSlaves) {
 /// @brief it should return one sample for each sample period, each with the time of its
 /// cycle.
 TEST_F(EngineTest, ReadReturnsOneSamplePerPeriodWithItsCycleTime) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        10,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader({IN_I16}, 10));
     const auto times = this->read_times(*reader, 10);
     ASSERT_EQ(times.size(), 10);
     for (size_t i = 1; i < times.size(); ++i)
@@ -411,12 +403,7 @@ TEST_F(EngineTest, ReadReturnsOneSamplePerPeriodWithItsCycleTime) {
 /// @brief it should stamp samples near the host time, spaced by the distributed clock.
 TEST_F(EngineTest, ReadStampsSamplesWithTheDistributedClockSpacing) {
     this->master->set_dc_step(x::telem::MILLISECOND * 10);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        10,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader({IN_I16}, 10));
     const auto times = this->read_times(*reader, 10);
     ASSERT_EQ(times.size(), 10);
     EXPECT_LT(
@@ -535,18 +522,10 @@ TEST_F(EngineTest, ReadReturnsNilWhenBreakerStopped) {
 /// @brief it should give a slower reader samples at its own rate while a faster reader
 /// sets the bus rate.
 TEST_F(EngineTest, SlowerReaderGetsSamplesAtItsOwnRate) {
-    const auto fast = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(1000),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
-    const auto slow = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        5,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto fast = ASSERT_NIL_P(
+        this->open_reader({IN_I16}, 1, x::telem::Rate(1000))
+    );
+    const auto slow = ASSERT_NIL_P(this->open_reader({IN_I16}, 5));
     ASSERT_EQ(this->engine->cycle_rate(), x::telem::Rate(1000));
     const auto times = this->read_times(*slow, 5);
     ASSERT_EQ(times.size(), 5);
@@ -589,12 +568,7 @@ TEST_F(EngineTest, WriteToUnknownIndexReturnsError) {
 /// @brief it should set the outputs of a closed writer to its stop values and hold them
 /// while the bus keeps running.
 TEST_F(EngineTest, ClosedWriterHoldsItsStopValuesWhileTheBusRuns) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        3,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader({IN_I16}, 3));
     auto writer = ASSERT_NIL_P(this->engine->open_writer(
         {{OUT_I16, static_cast<int16_t>(-7)}, {OUT_U4, static_cast<uint8_t>(0x5)}},
         x::telem::Rate(100),
@@ -746,12 +720,7 @@ TEST_F(EngineTest, StopWaitsForAFrameStillInFlight) {
 /// @brief it should keep the stop value a closed writer left on an output until a new
 /// writer commands the output.
 TEST_F(EngineTest, WriterKeepsTheStopValueAnotherWriterLeftUntilItCommands) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        3,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader({IN_I16}, 3));
     auto first = ASSERT_NIL_P(this->open_i16_writer(-7));
     first.reset();
     ASSERT_EVENTUALLY_EQ(this->master->get_output<int16_t>(I16_BYTE), -7);
@@ -767,12 +736,9 @@ TEST_F(EngineTest, WriterKeepsTheStopValueAnotherWriterLeftUntilItCommands) {
 /// @brief it should keep the sample spacing of a reader while writers open and close
 /// and change the bus rate.
 TEST_F(EngineTest, ReaderKeepsItsSpacingWhileTheBusRateChanges) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(20),
-        20,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(
+        this->open_reader({IN_I16}, 20, x::telem::Rate(20))
+    );
     std::atomic done = false;
     std::thread churn([&] {
         while (!done.load()) {
@@ -807,12 +773,9 @@ TEST_F(EngineLockTest, ReaderKeepsExactSampleTimesWhenTheBusRateRises) {
     // Destroyed before the reader and writers, which cannot stop a stalled bus.
     x::defer::defer resume([this] { this->master->resume(); });
     this->master->wait_until_stalled();
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(10),
-        3,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(
+        this->open_reader({IN_I16}, 3, x::telem::Rate(10))
+    );
     // The stalled cycle took its schedule before the reader joined.
     this->master->step();
     this->master->wait_until_stalled();
@@ -1046,12 +1009,7 @@ TEST_F(EngineTest, OpeningATaskKeepsTheBusRunning) {
 /// of other tasks.
 TEST_F(EngineTest, ClosingATaskKeepsTheBusRunning) {
     const auto kept = ASSERT_NIL_P(this->open_i16_reader());
-    auto closed = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I32},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    auto closed = ASSERT_NIL_P(this->open_reader({IN_I32}));
     closed.reset();
     EXPECT_TRUE(this->engine->running());
     EXPECT_EQ(this->master->call_count("activate"), 1);
@@ -1071,11 +1029,8 @@ TEST_F(EngineTest, BusStopsWhenTheLastTaskCloses) {
 /// @brief it should reject an entry that is not in the process image and not start the
 /// bus.
 TEST_F(EngineTest, UnmappedEntryIsRejected) {
-    const auto res = this->engine->open_reader(
-        {pdo::Entry(0, 0x9999, 1, 16, true, x::telem::INT16_T)},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
+    const auto res = this->open_reader(
+        {pdo::Entry(0, 0x9999, 1, 16, true, x::telem::INT16_T)}
     );
     ASSERT_OCCURRED_AS(res.second, errors::PDO_NOT_MAPPED);
     EXPECT_EQ(
@@ -1087,11 +1042,8 @@ TEST_F(EngineTest, UnmappedEntryIsRejected) {
 
 /// @brief it should reject an entry that is longer than the PDO the slave maps.
 TEST_F(EngineTest, EntryLongerThanItsPDOIsRejected) {
-    const auto res = this->engine->open_reader(
-        {pdo::Entry(0, 0x6000, 4, 32, true, x::telem::UINT32_T)},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
+    const auto res = this->open_reader(
+        {pdo::Entry(0, 0x6000, 4, 32, true, x::telem::UINT32_T)}
     );
     ASSERT_OCCURRED_AS(res.second, errors::PDO_MAPPING_ERROR);
     EXPECT_EQ(
@@ -2966,6 +2918,349 @@ TEST_F(EngineTest, WriterWarnsWhileItsSlaveIsOutOfOP) {
     EXPECT_EQ(changes.load(), 2);
 }
 
+/// @brief runs the engine on the host clock with a jump that a spec adds, so a command
+/// gets old at once while the bus and the supervisor run at their real pace.
+class EngineCommandAgeTest : public EngineTest {
+protected:
+    const std::shared_ptr<std::atomic<int64_t>>
+        jumped = std::make_shared<std::atomic<int64_t>>(0);
+    std::atomic<int> changes{0};
+
+    void SetUp() override {
+        this->master = std::make_shared<testutil::Master>();
+        this->master->add_slave(io_slave(0));
+        this->master->add_slave(io_slave(1));
+        Config cfg;
+        cfg.host_clock = x::loop::HostClock(
+            x::loop::Clock{
+                .now =
+                    [jumped = this->jumped] {
+                        return std::chrono::steady_clock::now() +
+                               std::chrono::nanoseconds(jumped->load());
+                    },
+                .sleep = [](
+                             const x::telem::TimeSpan span
+                         ) { std::this_thread::sleep_for(span.chrono()); },
+            }
+        );
+        this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+        this->brk.start();
+        this->cancel.start();
+    }
+
+    /// @brief moves the clock of the engine forward by span.
+    void jump(const x::telem::TimeSpan span) const {
+        this->jumped->fetch_add(span.nanoseconds());
+    }
+
+    /// @brief opens a writer of the 16-bit output of each slave, slave 0 first.
+    std::unique_ptr<Engine::Writer> open_writer() {
+        return ASSERT_NIL_P(this->engine->open_writer(
+            {{OUT_I16, int16_t{0}}, {on_slave(OUT_I16, 1), int16_t{-3}}},
+            x::telem::Rate(100),
+            this->engine->begin_start(this->cancel),
+            [this] { ++this->changes; }
+        ));
+    }
+
+    static void
+    command(const Engine::Writer &writer, const size_t entry, const int16_t value) {
+        const auto tx = writer.open_tx();
+        ASSERT_NIL(tx.write(entry, value));
+    }
+
+    /// @returns the 16-bit output that the latest frame holds for the slave.
+    [[nodiscard]] int16_t sent(const uint16_t position) const {
+        return this->master->get_output<int16_t>(position * SLAVE_IMAGE_SIZE);
+    }
+
+    /// @brief waits for enough state checks to show that the slaves in OP took the
+    /// outputs of now.
+    void wait_until_taken() const {
+        const auto checks = this->master->call_count("check");
+        ASSERT_EVENTUALLY_GE(this->master->call_count("check"), checks + 4);
+    }
+
+    /// @brief takes slave 1 off the bus and waits until the engine sees it.
+    void lose_second() const {
+        this->master->set_slave_lost(1, true);
+        ASSERT_EVENTUALLY_TRUE(this->second_lost());
+    }
+
+    /// @brief returns slave 1 to the bus and waits until the engine sees it.
+    void return_second() const {
+        this->master->set_slave_lost(1, false);
+        ASSERT_EVENTUALLY_TRUE(!this->second_lost());
+    }
+};
+
+/// @brief it should not send a command to a slave that returns more than 5 s after the
+/// command, and should leave the outputs of the other slaves as they are.
+TEST_F(EngineCommandAgeTest, SlaveThatReturnsLateDoesNotGetAnOldCommand) {
+    const auto writer = this->open_writer();
+    command(*writer, 0, 7);
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->lose_second();
+    command(*writer, 0, 8);
+    command(*writer, 1, 9);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 9);
+    this->jump(x::telem::SECOND * 10);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 5);
+    this->return_second();
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 5);
+    EXPECT_EQ(this->sent(0), 8);
+}
+
+/// @brief it should age each command of a transaction from the arrival time given with
+/// it.
+TEST_F(EngineCommandAgeTest, CommandDropsFiveSecondsAfterItsArrival) {
+    const auto writer = this->open_writer();
+    this->wait_until_taken();
+    this->master->set_slave_lost(0, true);
+    this->lose_second();
+    {
+        const auto now = std::chrono::steady_clock::now();
+        const auto tx = writer->open_tx();
+        ASSERT_NIL(tx.write(0, int16_t{8}, now));
+        ASSERT_NIL(tx.write(1, int16_t{9}, now - std::chrono::seconds(3)));
+    }
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 9);
+    this->jump(x::telem::SECOND * 2);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 0);
+    EXPECT_EQ(this->sent(0), 8);
+    EXPECT_EQ(writer->dropped(), std::vector<size_t>{1});
+}
+
+/// @brief it should send a command to a slave that returns within 5 s.
+TEST_F(EngineCommandAgeTest, SlaveThatReturnsInTimeGetsTheCommand) {
+    const auto writer = this->open_writer();
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->lose_second();
+    command(*writer, 1, 9);
+    this->jump(x::telem::SECOND * 2);
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 9);
+    this->return_second();
+    this->wait_until_taken();
+    this->jump(x::telem::SECOND * 10);
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 9);
+}
+
+/// @brief it should drop a command that came just before the engine saw the slave
+/// leave, since the slave may not have taken it.
+TEST_F(EngineCommandAgeTest, CommandJustBeforeALossIsDropped) {
+    const auto writer = this->open_writer();
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->master->set_slave_lost(1, true);
+    command(*writer, 1, 9);
+    ASSERT_EVENTUALLY_TRUE(this->second_lost());
+    this->jump(x::telem::SECOND * 10);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 5);
+}
+
+/// @brief it should drop an old command on time while the supervisor waits for the
+/// recovery of a slave.
+TEST_F(EngineCommandAgeTest, OldCommandIsDroppedWhileTheSupervisorRecovers) {
+    const auto writer = this->open_writer();
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->master->hold_recover();
+    x::defer::defer release([this] { this->master->release_recover(); });
+    this->master->set_shortfall(2);
+    this->master->set_slave_state(1, slave::State::INIT);
+    this->master->wait_until_recovering();
+    command(*writer, 1, 9);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 9);
+    this->jump(x::telem::SECOND * 4);
+    const auto receives = this->master->call_count("receive");
+    ASSERT_EVENTUALLY_GE(this->master->call_count("receive"), receives + 5);
+    EXPECT_EQ(this->sent(1), 9);
+    const auto before = this->changes.load();
+    this->jump(x::telem::SECOND * 2);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 5);
+    ASSERT_EVENTUALLY_EQ(this->changes.load(), before + 1);
+    EXPECT_EQ(writer->dropped(), std::vector<size_t>{1});
+}
+
+/// @brief it should keep the command of a slave that returned in time while the
+/// recovery of another slave still blocks.
+TEST_F(EngineCommandAgeTest, ReturnedSlaveKeepsItsCommandWhileAnotherRecovers) {
+    this->master->add_slave(io_slave(2));
+    const auto writer = this->open_writer();
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->master->hold_recover(1);
+    x::defer::defer release([this] { this->master->release_recover(); });
+    this->master->set_shortfall(2);
+    this->master->set_slave_transition_failure(2, slave::State::OP);
+    this->master->set_slave_state(2, slave::State::INIT);
+    this->master->set_slave_state(1, slave::State::INIT);
+    this->master->wait_until_recovering(1);
+    command(*writer, 1, 9);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 9);
+    // Slave 1 goes to OP, then the recovery of slave 2 waits.
+    this->master->hold_recover(2);
+    this->master->wait_until_recovering(2);
+    this->jump(x::telem::SECOND * 10);
+    const auto receives = this->master->call_count("receive");
+    ASSERT_EVENTUALLY_GE(this->master->call_count("receive"), receives + 5);
+    EXPECT_EQ(this->sent(1), 9);
+    EXPECT_TRUE(writer->dropped().empty());
+}
+
+/// @brief it should keep a command that a slave took, however old it is when the slave
+/// leaves.
+TEST_F(EngineCommandAgeTest, CommandThatASlaveTookStaysThroughAnOutage) {
+    const auto writer = this->open_writer();
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->jump(x::telem::SECOND * 10);
+    this->lose_second();
+    this->jump(x::telem::SECOND * 10);
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 5);
+    EXPECT_TRUE(writer->dropped().empty());
+}
+
+/// @brief it should keep a command of a slave that stayed in OP for 5 s while each
+/// cycle failed for another reason.
+TEST_F(EngineCommandAgeTest, CommandOfASlaveInOPStaysWhenCyclesFail) {
+    const auto writer = this->open_writer();
+    this->wait_until_taken();
+    this->master->inject_receive_error(
+        x::errors::Error(errors::WORKING_COUNTER_ERROR, "short")
+    );
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->jump(x::telem::SECOND * 6);
+    this->wait_until_taken();
+    this->jump(x::telem::SECOND * 6);
+    this->wait_until_taken();
+    this->lose_second();
+    this->jump(x::telem::SECOND * 10);
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 5);
+}
+
+/// @brief it should go back to the value that the slave took, not to an earlier
+/// command that it missed too.
+TEST_F(EngineCommandAgeTest, DropGoesBackPastEachMissedCommand) {
+    const auto writer = this->open_writer();
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->lose_second();
+    command(*writer, 1, 9);
+    this->jump(x::telem::SECOND * 3);
+    command(*writer, 1, 11);
+    this->jump(x::telem::SECOND * 3);
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 11);
+    this->jump(x::telem::SECOND * 3);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 5);
+}
+
+/// @brief it should name the entry of a dropped command and tell the writer, until the
+/// slave takes a later command.
+TEST_F(EngineCommandAgeTest, WriterNamesADroppedCommandUntilTheSlaveTakesALaterOne) {
+    const auto writer = this->open_writer();
+    this->wait_until_taken();
+    this->lose_second();
+    ASSERT_EVENTUALLY_EQ(this->changes.load(), 1);
+    command(*writer, 1, 9);
+    EXPECT_TRUE(writer->dropped().empty());
+    this->jump(x::telem::SECOND * 10);
+    ASSERT_EVENTUALLY_EQ(this->changes.load(), 2);
+    EXPECT_EQ(writer->dropped(), std::vector<size_t>{1});
+    command(*writer, 1, 10);
+    this->wait_until_taken();
+    EXPECT_EQ(writer->dropped(), std::vector<size_t>{1});
+    this->jump(x::telem::SECOND * 10);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 0);
+    this->return_second();
+    this->wait_until_taken();
+    EXPECT_EQ(writer->dropped(), std::vector<size_t>{1});
+    EXPECT_EQ(
+        writer->warning(),
+        "Module 1 (Slave1) returned, and the Driver did not send it the dropped "
+        "commands."
+    );
+    const auto before = this->changes.load();
+    command(*writer, 1, 12);
+    ASSERT_EVENTUALLY_TRUE(writer->dropped().empty());
+    ASSERT_EVENTUALLY_EQ(this->changes.load(), before + 1);
+    EXPECT_EQ(this->sent(1), 12);
+}
+
+/// @brief it should keep a newer command of another writer on the same output when it
+/// drops an old one, and send it when the slave returns.
+TEST_F(EngineCommandAgeTest, DropKeepsANewerCommandOfAnotherWriter) {
+    const auto first = this->open_writer();
+    const auto second = this->open_writer();
+    command(*first, 1, 5);
+    this->wait_until_taken();
+    this->lose_second();
+    command(*first, 1, 9);
+    this->jump(x::telem::SECOND * 3);
+    command(*second, 1, 11);
+    this->jump(x::telem::SECOND * 3);
+    ASSERT_EVENTUALLY_EQ(first->dropped().size(), 1);
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 11);
+    EXPECT_TRUE(second->dropped().empty());
+    this->return_second();
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 11);
+    EXPECT_TRUE(second->dropped().empty());
+}
+
+/// @brief it should give each dropped command once, with the value that the slave took
+/// last, unless a later command replaced it.
+TEST_F(EngineCommandAgeTest, TakeDropsGivesTheValueThatTheSlaveTook) {
+    const auto writer = this->open_writer();
+    command(*writer, 1, -5);
+    this->wait_until_taken();
+    this->lose_second();
+    command(*writer, 1, 9);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 9);
+    EXPECT_TRUE(writer->take_drops().empty());
+    this->jump(x::telem::SECOND * 10);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), -5);
+    const auto drops = writer->take_drops();
+    ASSERT_EQ(drops.size(), 1);
+    EXPECT_EQ(drops[0].entry, 1);
+    EXPECT_EQ(drops[0].taken, x::telem::SampleValue(int16_t{-5}));
+    EXPECT_TRUE(writer->take_drops().empty());
+    command(*writer, 1, 10);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 10);
+    this->jump(x::telem::SECOND * 10);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), -5);
+    command(*writer, 1, 12);
+    EXPECT_TRUE(writer->take_drops().empty());
+}
+
+/// @brief it should go back to the stop value of the closed writer when a new writer
+/// commands a slave that is out.
+TEST_F(EngineCommandAgeTest, DropGoesBackToTheStopValueOfAClosedWriter) {
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
+    auto writer = this->open_writer();
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->lose_second();
+    command(*writer, 1, 9);
+    writer.reset();
+    ASSERT_EVENTUALLY_EQ(this->sent(1), -3);
+    writer = this->open_writer();
+    command(*writer, 1, 11);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 11);
+    this->jump(x::telem::SECOND * 10);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), -3);
+}
+
 /// @brief it should not tell a writer that another slave left OP.
 TEST_F(EngineTest, WriterIgnoresAnotherSlaveOutOfOP) {
     this->master->add_slave(io_slave(1));
@@ -3347,12 +3642,9 @@ TEST_F(EngineTest, ReaderThatFallsBehindGetsAWarning) {
 /// @brief it should run the bus at the minimum rate of 100 Hz when every task is
 /// slower.
 TEST_F(EngineTest, SlowTasksRunTheBusAtTheMinimumRate) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(10),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(
+        this->open_reader({IN_I16}, 1, x::telem::Rate(10))
+    );
     EXPECT_EQ(this->engine->cycle_rate(), x::telem::Rate(100));
 }
 
@@ -3370,18 +3662,8 @@ TEST_F(EngineTest, TenthHzReaderOpens) {
 
 /// @brief it should run the bus at the least common multiple of the read rates.
 TEST_F(EngineTest, BusRateIsTheCommonMultipleOfReadRates) {
-    const auto a = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(300),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
-    const auto b = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I32},
-        x::telem::Rate(200),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto a = ASSERT_NIL_P(this->open_reader({IN_I16}, 1, x::telem::Rate(300)));
+    const auto b = ASSERT_NIL_P(this->open_reader({IN_I32}, 1, x::telem::Rate(200)));
     EXPECT_EQ(this->engine->cycle_rate(), x::telem::Rate(600));
 }
 
@@ -3400,18 +3682,10 @@ TEST_F(EngineTest, BusRateCoversTheFastestWriter) {
 /// @brief it should reject a reader when no bus rate up to the maximum is a multiple of
 /// every read rate.
 TEST_F(EngineTest, ReadRatesWithoutASmallCommonMultipleAreRejected) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(997),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
-    const auto res = this->engine->open_reader(
-        {IN_I32},
-        x::telem::Rate(300),
-        1,
-        this->engine->begin_start(this->cancel)
+    const auto reader = ASSERT_NIL_P(
+        this->open_reader({IN_I16}, 1, x::telem::Rate(997))
     );
+    const auto res = this->open_reader({IN_I32}, 1, x::telem::Rate(300));
     ASSERT_OCCURRED_AS(res.second, errors::RATE_MISMATCH);
     EXPECT_EQ(
         res.second.data(),
@@ -3442,12 +3716,7 @@ TEST_F(EngineTest, WriterAboveTheMaximumRateIsRejected) {
 /// @brief it should slow the bus down when the fastest task closes, and keep the sample
 /// spacing of the open readers.
 TEST_F(EngineTest, BusSlowsDownWhenAFasterTaskCloses) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        5,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader({IN_I16}, 5));
     auto writer = ASSERT_NIL_P(this->engine->open_writer(
         {{OUT_I16, 0}},
         x::telem::Rate(1000),
@@ -3494,12 +3763,7 @@ TEST_F(EngineTest, RefusesANewRateWhileASlaveRunsDCSync) {
 TEST_F(EngineTest, RefusesAReaderAtANewRateWhileASlaveRunsDCSync) {
     this->master->set_dc_sync({SYNC0_AT_10MS});
     const auto reader = ASSERT_NIL_P(this->open_i16_reader());
-    const auto res = this->engine->open_reader(
-        {IN_I32},
-        x::telem::Rate(300),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    const auto res = this->open_reader({IN_I32}, 1, x::telem::Rate(300));
     ASSERT_OCCURRED_AS(res.second, errors::RATE_MISMATCH);
     EXPECT_EQ(
         res.second.data(),
@@ -3523,12 +3787,9 @@ TEST_F(EngineTest, KeepsTheRateWhileASlaveRunsDCSync) {
     ASSERT_EQ(this->engine->cycle_rate(), x::telem::Rate(1000));
     writer.reset();
     EXPECT_EQ(this->engine->cycle_rate(), x::telem::Rate(1000));
-    const auto other = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I32},
-        x::telem::Rate(200),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto other = ASSERT_NIL_P(
+        this->open_reader({IN_I32}, 1, x::telem::Rate(200))
+    );
     EXPECT_EQ(this->engine->cycle_rate(), x::telem::Rate(1000));
 }
 
@@ -3617,12 +3878,7 @@ TEST_F(EngineTest, HealthIsEmptyWhenTheBusStops) {
 TEST_F(EngineTest, TasksOpenAndCloseWithoutDisturbingRunningOnes) {
     const auto writer = ASSERT_NIL_P(this->open_i16_writer());
     ASSERT_NIL(writer->open_tx().write(0, static_cast<int16_t>(0x1234)));
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I32},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader({IN_I32}));
     ASSERT_EVENTUALLY_EQ(this->master->get_output<int16_t>(I16_BYTE), 0x1234);
 
     std::atomic<bool> done{false};

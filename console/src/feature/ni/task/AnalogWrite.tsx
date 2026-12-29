@@ -7,17 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type ni, NotFoundError, type Synnax } from "@synnaxlabs/client";
+import type { ni } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { deep, errors, primitive, unique } from "@synnaxlabs/x";
+import { deep, unique } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ni/device";
 import { AOChannelForm } from "@/feature/ni/task/AOChannelForm";
 import { Channel } from "@/feature/ni/task/channel";
 import { analogWriteHardwareZ } from "@/feature/ni/task/checks";
+import { configureWriteDevice } from "@/feature/ni/task/configureWrite";
 import { DetailsTitle as Title } from "@/feature/ni/task/DetailsTitle";
 import {
   ANALOG_OUTPUT,
@@ -37,6 +38,7 @@ import {
 } from "@/feature/ni/task/types";
 import { useChannelDevice } from "@/feature/ni/task/usePort";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<AnalogWriteSchemas>>();
@@ -179,106 +181,6 @@ const Form: FC = () => {
   );
 };
 
-const configureDevice = async (
-  client: Synnax,
-  dev: Device.Target<"analogOutput">,
-  commanded: CommandedChannel[],
-): Promise<void> => {
-  const ao = dev.channels;
-  const before = deep.copy(ao);
-  const identifier = channel.escapeInvalidName(dev.identifier ?? "");
-  const stateIndexName = `${identifier}_ao_state_time`;
-  const found = await Task.planChannels(client, (planner) =>
-    Task.retrieveSharedIndex(
-      planner,
-      Object.values(ao.channels).map(({ state }) => planner.retrieveVisible(state)),
-      stateIndexName,
-    ),
-  );
-  let created: channel.Key = 0;
-  let modified = false;
-  try {
-    const commandsToCreate: CommandedChannel[] = [];
-    const statesToCreate: CommandedChannel[] = [];
-    for (const channel of Task.firstPerPort(commanded, portOf)) {
-      const exPair = ao.channels[channel.port.toString()];
-      if (exPair == null) {
-        commandsToCreate.push(channel);
-        statesToCreate.push(channel);
-      } else {
-        const { state, command } = exPair;
-        try {
-          await client.channels.retrieve(state);
-        } catch (e) {
-          if (NotFoundError.matches(e)) statesToCreate.push(channel);
-          else throw errors.fromUnknown(e);
-        }
-        try {
-          await client.channels.retrieve(command);
-        } catch (e) {
-          if (NotFoundError.matches(e)) commandsToCreate.push(channel);
-          else throw errors.fromUnknown(e);
-        }
-      }
-    }
-    if (statesToCreate.length > 0) {
-      modified = true;
-      let stateIndex = found;
-      if (primitive.isZero(stateIndex)) {
-        created = await Task.createSharedIndex(client, stateIndexName);
-        stateIndex = created;
-      }
-      const states = await client.channels.create(
-        statesToCreate.map((c) => ({
-          name: analogOutputStateName(c, dev),
-          index: stateIndex,
-          dataType: "float32",
-        })),
-      );
-      states.forEach((s, i) => {
-        const key = statesToCreate[i].port.toString();
-        if (!(key in ao.channels)) ao.channels[key] = { state: s.key, command: 0 };
-        else ao.channels[key].state = s.key;
-      });
-    }
-    if (commandsToCreate.length > 0) {
-      modified = true;
-      const commandIndexes = await client.channels.create(
-        commandsToCreate.map((c) => ({
-          name: primitive.isNonZero(c.cmdChannelName)
-            ? `${c.cmdChannelName}_time`
-            : `${identifier}_ao_${c.port}_cmd_time`,
-          dataType: "timestamp",
-          isIndex: true,
-        })),
-      );
-      // Left in place, the new indexes would take their names from a retry.
-      const commands = await client.channels
-        .create(
-          commandsToCreate.map((c, i) => ({
-            name: ANALOG_OUTPUT.name(c, dev),
-            index: commandIndexes[i].key,
-            dataType: "float32",
-          })),
-        )
-        .catch(async (e: unknown) => {
-          await client.channels
-            .delete(commandIndexes.map(({ key }) => key))
-            .catch(console.error);
-          throw errors.fromUnknown(e);
-        });
-      commands.forEach((s, i) => {
-        const key = commandsToCreate[i].port.toString();
-        if (!(key in ao.channels)) ao.channels[key] = { state: 0, command: s.key };
-        else ao.channels[key].command = s.key;
-      });
-    }
-  } finally {
-    if (modified)
-      await Device.writeChannels(client, dev.key, "analogOutput", before, ao, created);
-  }
-};
-
 const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
   client,
   config,
@@ -289,12 +191,20 @@ const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
   if (keys.length === 0) throw new Error("No devices selected");
   const targets = await Device.retrieveTargets(client, keys, "analogOutput");
   PlatformDevice.checkFound(keys, targets);
+  Task.assertPasses(analogWriteHardwareZ(targets), config);
   for (const dev of targets) {
     PlatformDevice.checkConfigured(dev);
     const commanded = config.channels.filter(
       (c): c is CommandedChannel => isCommanded(c) && c.device === dev.key,
     );
-    if (commanded.length > 0) await configureDevice(client, dev, commanded);
+    if (commanded.length > 0)
+      await configureWriteDevice(client, dev, commanded, {
+        kind: "analogOutput",
+        dataType: "float32",
+        first: "state",
+        keyOf: (c) => c.port.toString(),
+        names: { command: ANALOG_OUTPUT.name, state: analogOutputStateName },
+      });
   }
   config.channels = config.channels.map((c) => {
     if (isGenerated(c)) return c;
@@ -306,6 +216,11 @@ const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
   return [config, targets[0].rack];
 };
 
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)), {
+    deploysDevice: true,
+  });
+
 export const AnalogWrite = Task.wrapForm({
   Properties,
   Form,
@@ -313,5 +228,5 @@ export const AnalogWrite = Task.wrapForm({
   deployConfigZ: deployAnalogWriteConfigZ,
   type: "ni_analog_write",
   onConfigure,
-  useRedeployTooltip: Task.useDeviceRedeployTooltip,
+  useRedeployTooltip,
 });

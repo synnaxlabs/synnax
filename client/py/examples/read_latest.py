@@ -9,9 +9,9 @@
 
 """
 This example demonstrates how to read the latest N samples from Synnax channels. We'll:
-1. Create an index channel for timestamps and a data channel for values
-2. Write some sample data to these channels
-3. Read the latest N samples using an iterator
+1. Create a channel
+2. Write some sample data to the channel
+3. Read the latest N samples and their times
 4. Print the results
 
 This pattern is useful for real-time monitoring applications where you need to access
@@ -26,20 +26,9 @@ import synnax as sy
 # credentials here. See https://docs.synnaxlabs.com/reference/client/quick-start.
 client = sy.Synnax()
 
-# Create an index channel that will be used to store our timestamps.
-time_channel = client.channels.create(
-    name="read_latest_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
-# Create a data channel that will be used to store our data.
+# Create a channel that will be used to store our data.
 data_channel = client.channels.create(
     name="read_latest_data",
-    # We need to specify the index channel that will be used to store the timestamps for
-    # this data channel.
-    index=time_channel.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
@@ -48,11 +37,11 @@ data_channel = client.channels.create(
 RATE = 50 * sy.Rate.HZ
 SAMPLE_COUNT = 100
 
-# We'll start our write at the current time. A second run reuses the same channels, so
+# We'll start our write at the current time. A second run reuses the same channel, so
 # if an earlier run wrote data that ends after now, start one period after that data
 # instead. Writing over stored data fails.
 start = sy.Timestamp.now()
-latest = client.read_latest(time_channel.key)
+latest = client.read_latest([data_channel.name]).time(data_channel.name)
 if len(latest) > 0:
     start = max(start, sy.Timestamp(int(latest.to_numpy()[-1]) + int(RATE.period)))
 
@@ -62,9 +51,8 @@ stamps = int(start) + np.arange(SAMPLE_COUNT, dtype=np.int64) * int(RATE.period)
 # Generate a sine wave with some noise as our data
 data = np.sin(np.linspace(1, 10, SAMPLE_COUNT)) * 20 + np.random.randn(SAMPLE_COUNT)
 
-# Write the data to the Synnax cluster through the channels. The write to the index
-# channel must come first, or the data write fails.
-time_channel.write(start, stamps)
-data_channel.write(start, data)
+# Write the data to the Synnax cluster. "time" gives the time of each sample.
+client.write(start, {"time": stamps, data_channel.name: data})
 
-print(client.read_latest([time_channel.key, data_channel.key], n=1))
+# The frame prints with the time of the sample beside its value.
+print(client.read_latest([data_channel.name], n=1))

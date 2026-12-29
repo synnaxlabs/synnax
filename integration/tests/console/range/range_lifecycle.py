@@ -9,7 +9,7 @@
 
 import random
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from playwright.sync_api import expect
 
@@ -249,22 +249,19 @@ class RangeLifecycle(ConsoleCase):
             year=2024, month=1, day=2, hour=0, minute=0, second=0
         )
 
-        # The overview form autosaves on a debounce, so poll until the last
-        # edit reaches the server before asserting.
+        # The overview edits in local time. The form autosaves on a debounce, so poll
+        # until the last edit reaches the server before asserting.
+        start = sy.Timestamp(datetime(2024, 1, 1).astimezone())
+        end = sy.Timestamp(datetime(2024, 1, 2).astimezone())
         rng = self.wait_for_range(
-            self.labeled_range_name,
-            done=lambda r: sy.Timestamp(r.time_range.end).datetime(UTC).day == 2,
+            self.labeled_range_name, done=lambda r: r.time_range.end == end
         )
-        start_utc = sy.Timestamp(rng.time_range.start).datetime(UTC)
-        end_utc = sy.Timestamp(rng.time_range.end).datetime(UTC)
-        assert start_utc.year == 2024, (
-            f"Start year should be 2024, got {start_utc.year}"
+        assert rng.time_range.start == start, (
+            f"Start should be {start}, got {rng.time_range.start}"
         )
-        assert start_utc.month == 1, (
-            f"Start month should be January, got {start_utc.month}"
+        assert rng.time_range.end == end, (
+            f"End should be {end}, got {rng.time_range.end}"
         )
-        assert start_utc.day == 1, f"Start day should be 1, got {start_utc.day}"
-        assert end_utc.day == 2, f"End day should be 2, got {end_utc.day}"
 
         self.log("Verifying time sync to Ranges Toolbar")
         self.console.ranges.favorite(self.labeled_range_name)

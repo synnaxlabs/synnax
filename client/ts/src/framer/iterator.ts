@@ -23,7 +23,12 @@ import {
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import { type ChannelRetriever, ReadAdapter } from "@/framer/adapter";
+import {
+  type ChannelRetriever,
+  inProject,
+  ReadAdapter,
+  scopeAlignments,
+} from "@/framer/adapter";
 import { createIteratorCodec } from "@/framer/codec";
 import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
 import { StreamProxy } from "@/framer/streamProxy";
@@ -39,6 +44,7 @@ export const iteratorReqZ = z.object({
   stamp: TimeStamp.z.optional(),
   keys: channel.keyZ.array().optional(),
   chunkSize: z.number().optional(),
+  contiguous: z.boolean().optional(),
   reduction: reductionZ.optional(),
 });
 
@@ -54,9 +60,10 @@ export const iteratorResZ = z.object({
 
 export interface IteratorResponse extends z.infer<typeof iteratorResZ> {}
 
-export const iteratorConfigZ = z.object({
+export const iteratorConfigZ = channel.projectOptionsZ.extend({
   /** chunkSize is the maximum number of samples contained per channel in the frame
-   * resulting from a call to next with {@link AUTO_SPAN}.
+   * resulting from a call to next with {@link AUTO_SPAN}. A frame of many channels
+   * holds fewer.
    */
   chunkSize: z.number().default(1e5),
   /**
@@ -84,6 +91,10 @@ export class Iterator {
 
   private readonly stream: StreamProxy<typeof iteratorReqZ, typeof iteratorResZ>;
   private readonly adapter: ReadAdapter;
+  /**
+   * The frame that the last call read. The alignments of a calculated channel compare
+   * only inside one frame.
+   */
   value: Frame;
 
   private constructor(
@@ -110,7 +121,10 @@ export class Iterator {
     opts: IteratorConfig = {},
   ): Promise<Iterator> {
     const cfg = zod.parse(iteratorConfigZ, opts, { label: "iterator config" });
-    const adapter = await ReadAdapter.open(retrieveChannels, channels);
+    const adapter = await ReadAdapter.open(
+      inProject(retrieveChannels, cfg.project),
+      channels,
+    );
     client = client.withCodec(createIteratorCodec(adapter.codec));
     const stream = await client.stream("/frame/iterate", iteratorReqZ, iteratorResZ);
     const iter = new Iterator(stream, adapter);
@@ -119,6 +133,7 @@ export class Iterator {
       keys: Array.from(adapter.keys),
       bounds: new TimeRange(tr),
       chunkSize: cfg.chunkSize,
+      contiguous: true,
       reduction: cfg.reduction,
     });
     return iter;
@@ -239,10 +254,10 @@ export class Iterator {
       const res = await this.stream.receive();
       if (res.variant === IteratorResponseVariant.Ack) return res.ack;
       if (res.frame == null) continue;
-      const { keys, series } = res.frame;
-      this.value.push(
-        this.adapter.adapt(new Frame(keys, series.map(seriesFromPayload))),
-      );
+      const { keys } = res.frame;
+      const series = res.frame.series.map(seriesFromPayload);
+      scopeAlignments(series);
+      this.value.push(this.adapter.adapt(new Frame(keys, series)));
     }
   }
 }

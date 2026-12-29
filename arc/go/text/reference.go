@@ -43,15 +43,20 @@ type Reference struct {
 	literal *literal.StringFlags
 }
 
-// edit returns the edit that makes r name the channel at path. A quoted reference stays
+// Edit returns the edit that makes r name the channel at path. A quoted reference stays
 // quoted, and any other gets quotes when parser.ChannelText gives them. taken holds the
-// text that a symbol other than a channel takes. edit returns false when r is in a raw
+// text that a symbol other than a channel takes. Edit returns false when r is in a raw
 // format string that cannot hold the text.
-func (r Reference) edit(path string, taken func(string) bool) (Edit, bool) {
-	text := parser.QuotePath(path)
-	if !r.Name.Quoted {
-		text = parser.ChannelText(path, taken)
+func (r Reference) Edit(path string, taken func(string) bool) (Edit, bool) {
+	if r.Name.Quoted {
+		return r.Replace(parser.QuotePath(path))
 	}
+	return r.Replace(parser.ChannelText(path, taken))
+}
+
+// Replace returns the edit that puts text, an expression, in the place of r. It returns
+// false when r is in a raw format string that cannot hold text.
+func (r Reference) Replace(text string) (Edit, bool) {
 	if r.literal != nil {
 		var ok bool
 		if text, ok = r.literal.EscapePlaceholder(text); !ok {
@@ -129,15 +134,8 @@ func readsSymbol(tokens []antlr.Token, i int) bool {
 	}
 	switch next.GetTokenType() {
 	case parser.ArcLexerASSIGN:
-		switch prev.GetTokenType() {
-		case parser.ArcLexerLPAREN:
-			return false
-		case parser.ArcLexerCOMMA:
-			// A comma also splits the items of a stage body, where the name is the
-			// target of an assignment.
-			return opener(tokens, i) != parser.ArcLexerLPAREN
-		}
-		return true
+		_, argument := ArgumentCallee(tokens, i)
+		return !argument
 	case parser.ArcLexerCOLON:
 		return !slices.Contains(
 			[]int{parser.ArcLexerLBRACE, parser.ArcLexerCOMMA},
@@ -183,7 +181,7 @@ func EditPaths(
 		if !parsed {
 			taken = func(string) bool { return false }
 		}
-		edit, ok := ref.edit(next, taken)
+		edit, ok := ref.Edit(next, taken)
 		if !ok {
 			refused = append(refused, ref)
 			continue
@@ -217,22 +215,4 @@ func Bind(
 		return nil, false, nil
 	}
 	return nil, false, err
-}
-
-// opener returns the type of the innermost bracket that is open at i, or 0 when none
-// is.
-func opener(tokens []antlr.Token, i int) int {
-	depth := 0
-	for j := i - 1; j >= 0; j-- {
-		switch tokens[j].GetTokenType() {
-		case parser.ArcLexerRPAREN, parser.ArcLexerRBRACE, parser.ArcLexerRBRACKET:
-			depth++
-		case parser.ArcLexerLPAREN, parser.ArcLexerLBRACE, parser.ArcLexerLBRACKET:
-			if depth == 0 {
-				return tokens[j].GetTokenType()
-			}
-			depth--
-		}
-	}
-	return 0
 }

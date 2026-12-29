@@ -139,12 +139,13 @@ var _ = Describe("Live vectors", func() {
 				s *liveSamples,
 			) {
 				GinkgoHelper()
-				err := push(s.Input, values(s.Values...), stamps(0, s.Seconds...))
+				data, time := values(s.Values...), stamps(0, s.Seconds...)
 				if s.Refused {
-					Expect(err).To(MatchError(validate.ErrValidation))
+					Expect(push(s.Input, data, time)).
+						To(MatchError(validate.ErrValidation))
 					return
 				}
-				Expect(err).ToNot(HaveOccurred())
+				Expect(push(s.Input, data, time)).To(Succeed())
 			}
 			for _, step := range v.Steps {
 				switch {

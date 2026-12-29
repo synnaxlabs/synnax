@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -56,7 +57,11 @@ var _ = Describe("Purge of data that the pointer log wrote", func() {
 		DeferCleanup(func() { Expect(os.RemoveAll(dir)).To(Succeed()) })
 		l := MustSucceed(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.0.0",
+				LogFileSize: LogFileSize,
+			},
 		))
 		stop := StartRun(l.Run)
 		keys := []cesium.ChannelKey{12, 13}
@@ -67,10 +72,9 @@ var _ = Describe("Purge of data that the pointer log wrote", func() {
 			Types: cesiumtestutil.Types(
 				cesiumtestutil.Channel{
 					Key:      12,
-					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
-				cesiumtestutil.Channel{Key: 13, Index: 12, DataType: telem.Float64T},
+				cesiumtestutil.Channel{Key: 13, DataType: telem.Float64T},
 			),
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{

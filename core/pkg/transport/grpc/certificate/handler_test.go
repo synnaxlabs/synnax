@@ -35,7 +35,7 @@ var details = svccertificate.Details{
 }
 
 var _ = Describe("Create", func() {
-	It("Should decode a file certificate input", func(ctx SpecContext) {
+	It("Should decode a file certificate input and the flag", func(ctx SpecContext) {
 		var received certificate.CreateRequest
 		transport.CertificateCreate.BindHandler(func(
 			_ context.Context,
@@ -55,7 +55,9 @@ var _ = Describe("Create", func() {
 				Details:        MustSucceed(certificatepb.DetailsToPB(details)),
 				Rack:           3,
 			}},
+			RenameIfTaken: true,
 		}))
+		Expect(received.RenameIfTaken).To(BeTrue())
 		Expect(received.Certificates).To(Equal([]certificate.Input{{
 			Name:           "Plant",
 			Source:         secret.SourceFile,
@@ -116,7 +118,7 @@ var _ = Describe("Delete", func() {
 		client := grpccertificate.NewCertificateDeleteServiceClient(conn)
 		Expect(client.Exec(ctx, &grpccertificate.DeleteRequest{
 			Keys: []string{"not-a-uuid"},
-		})).Error().To(MatchError(ContainSubstring("invalid uuid")))
+		})).Error().To(MatchError(ContainSubstring(`"path":["keys"]`)))
 	})
 })
 
@@ -161,5 +163,49 @@ var _ = Describe("Dispatch", func() {
 		})).Error().To(MatchError(
 			ContainSubstring("failed to decode certificate.Action"),
 		))
+	})
+})
+
+var _ = Describe("Invalid keys", func() {
+	It("Should reject a created certificate with a bad key", func(ctx SpecContext) {
+		transport.CertificateCreate.BindHandler(func(
+			context.Context,
+			certificate.CreateRequest,
+		) (certificate.CreateResponse, error) {
+			return certificate.CreateResponse{}, nil
+		})
+		Expect(grpccertificate.NewCertificateCreateServiceClient(conn).Exec(
+			ctx,
+			&grpccertificate.CreateRequest{
+				Certificates: []*grpccertificate.Input{{Key: "bad"}},
+			},
+		),
+		).Error().To(MatchError(ContainSubstring(`"path":["certificates"`)))
+	})
+
+	It("Should reject a refresh with a bad key", func(ctx SpecContext) {
+		transport.CertificateRefresh.BindHandler(func(
+			context.Context,
+			certificate.RefreshRequest,
+		) (struct{}, error) {
+			return struct{}{}, nil
+		})
+		Expect(grpccertificate.NewCertificateRefreshServiceClient(conn).Exec(
+			ctx,
+			&grpccertificate.RefreshRequest{Key: "bad"},
+		)).Error().To(MatchError(ContainSubstring(`"path":["key"`)))
+	})
+
+	It("Should reject a dispatch with a bad key", func(ctx SpecContext) {
+		transport.CertificateDispatch.BindHandler(func(
+			context.Context,
+			certificate.DispatchRequest,
+		) (certificate.DispatchResponse, error) {
+			return certificate.DispatchResponse{}, nil
+		})
+		Expect(grpccertificate.NewCertificateDispatchServiceClient(conn).Exec(
+			ctx,
+			&grpccertificate.DispatchRequest{Key: "bad"},
+		)).Error().To(MatchError(ContainSubstring(`"path":["key"`)))
 	})
 })

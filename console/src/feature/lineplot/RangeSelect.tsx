@@ -9,7 +9,7 @@
 
 import "@/feature/lineplot/RangeSelect.css";
 
-import { lineplot, NotFoundError, type ranger } from "@synnaxlabs/client";
+import { lineplot, type ranger } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -40,6 +40,7 @@ import {
 import { type ReactElement, type ReactNode, useState } from "react";
 
 import { CSS } from "@/platform/css";
+import { Range } from "@/platform/range";
 import { Session } from "@/session";
 
 const ROLLING_PRESETS = Session.Range.BUILTIN.map(({ span }) => span);
@@ -88,8 +89,6 @@ const RangeItem = (props: List.ItemProps<ranger.Key>): ReactElement | null => {
 
 const rangeItem = Component.renderProp(RangeItem);
 
-const NEWEST: ranger.Order = { field: "time_range_start", descending: true };
-
 interface RollingTagProps {
   onRemove: () => void;
   window: DynamicWindow;
@@ -116,10 +115,7 @@ const KeyTag = ({ onRemove, range: { key } }: KeyTagProps): ReactElement => {
     icon = <Ranger.StageIcon timeRange={result.data.timeRange} />;
   } else if (result.variant === "error") {
     icon = <Icon.Range />;
-    const { error } = result.status.details;
-    const deleted =
-      Flux.DeletedError.matches(error) || NotFoundError.matches(error.cause);
-    name = deleted ? "Deleted range" : "Unavailable range";
+    name = Ranger.missingText(result) ?? "";
     tooltip = result.status.message;
   }
   return (
@@ -347,7 +343,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
   const dispatch = LinePlot.useSingleDispatch();
   const { data, getItem, subscribe, status, more, search } = Flux.useList(
     (c) => c.ranges,
-    { name: "ranges", query: { order: NEWEST } },
+    { name: "ranges", query: { order: Range.NEWEST } },
   );
   // `1h ago` reads against the time it was typed, so Enter adds what the option shows.
   const clock = useClock();

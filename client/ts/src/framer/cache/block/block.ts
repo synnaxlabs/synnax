@@ -17,12 +17,12 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import type { dynamic } from "@/framer/cache/dynamic";
 import { grid } from "@/framer/cache/grid";
 import { insertion } from "@/framer/cache/insertion";
 
-/** The grid level of raw blocks: 2^16 milliseconds, about 65.5 seconds. */
+/** The usual grid level of raw blocks: 2^16 milliseconds, about 65.5 seconds. */
 export const RAW_LEVEL = 16;
 
 /** A cached part of one channel's samples. */
@@ -50,8 +50,9 @@ export interface Block {
   pins: number;
 }
 
-/** @returns the tile of the raw block that holds the timestamp. */
-export const rawTile = (ts: TimeStamp): number => grid.tileAt(ts, RAW_LEVEL);
+/** @returns the tile of the raw block of the level that holds the timestamp. */
+export const rawTile = (ts: TimeStamp, level: number = RAW_LEVEL): number =>
+  grid.tileAt(ts, level);
 
 /** @returns the store key of the channel's raw block at the tile. */
 export const rawKey = (ch: channel.Key, tile: number): string => `${ch}/raw/${tile}`;
@@ -64,7 +65,8 @@ export const domainOf = (alignment: bigint): bigint => alignment >> 32n;
 /** @returns the index of the alignment's sample in its number. */
 export const offsetOf = (alignment: bigint): number => Number(alignment & OFFSET_MASK);
 
-const derive = (
+/** @returns the samples of the series in the same buffer, at another place or time. */
+export const derive = (
   s: Series,
   {
     alignment = s.alignment,
@@ -80,6 +82,18 @@ const derive = (
     alignmentMultiple: s.alignmentMultiple,
     clock: s.clock,
     trusted: true,
+  });
+
+/**
+ * @returns the series with the time range of its stamps: from the first to just after
+ * the last.
+ */
+export const withStamps = (s: Series, stamps: Series): Series =>
+  derive(s, {
+    timeRange: new TimeRange(
+      BigInt(stamps.data[0]),
+      BigInt(stamps.data[stamps.length - 1]) + 1n,
+    ),
   });
 
 /**
@@ -112,15 +126,20 @@ const cut = (s: Series, tr: TimeRange): Series =>
  * Core alignment.
  * @param series - The fetch's series of the channel.
  * @param times - The stamps of each series, at its alignment and with its length.
+ * @param level - The grid level of the raw blocks.
  * @returns the part of each raw block that holds samples, by block tile.
  */
-export const split = (series: Series[], times: Series[]): Map<number, Part> => {
+export const split = (
+  series: Series[],
+  times: Series[],
+  level: number = RAW_LEVEL,
+): Map<number, Part> => {
   const parts = new Map<number, Part>();
   series.forEach((s, i) => {
     const t = times[i];
     for (let lo = 0; lo < t.length;) {
-      const tile = rawTile(new TimeStamp(t.data[lo]));
-      const range = grid.tileRange({ level: RAW_LEVEL, tile });
+      const tile = rawTile(new TimeStamp(t.data[lo]), level);
+      const range = grid.tileRange({ level, tile });
       const hi = search(t, range.end.valueOf(), lo);
       const part = map.getOrInsert(parts, tile, () => ({
         timestamps: [],
@@ -214,11 +233,12 @@ const insertInto = (list: Series[], series: Series): Series[] => {
 };
 
 /**
- * One channel's raw samples over one level 16 tile of the grid. Each sample keeps its
- * Core alignment, and each clock and number has an alignment space of its own. Fetched
+ * One channel's raw samples over one tile of the grid. Each sample keeps its Core
+ * alignment, and each clock and number has an alignment space of its own. Fetched
  * series cover the block from its start. While a join writes the stream into the block,
  * the stream's buffer holds the samples after them. The block of a clock's channel also
- * holds stamps of the clock that came with other channels' samples.
+ * holds stamps of the clock that came with other channels' samples, or that stayed when
+ * its own samples expired.
  */
 export class Raw implements Block {
   readonly range: TimeRange;
@@ -234,8 +254,8 @@ export class Raw implements Block {
   // known holds the clocks the block holds a series of or covered a span of.
   private readonly known = new Set<number>();
   // stamps holds stamps of the block's channel, as a clock, that came with the samples
-  // of other channels. They tell those samples' times, and are not samples of the
-  // channel, so they claim no coverage.
+  // of other channels, or that stayed when the block's own samples expired. They tell
+  // the times of other channels' samples, and claim no coverage.
   private stamps: Series[] = [];
   private stampBytes = 0;
   private _buffer: dynamic.Dynamic | null = null;
@@ -250,8 +270,9 @@ export class Raw implements Block {
     readonly channel: channel.Key,
     readonly tile: number,
     private readonly now: () => TimeStamp = () => TimeStamp.now(),
+    level: number = RAW_LEVEL,
   ) {
-    this.range = grid.tileRange({ level: RAW_LEVEL, tile });
+    this.range = grid.tileRange({ level, tile });
     this.coveredStart = this.range.start;
     this.coveredEnd = this.range.start;
   }
@@ -406,14 +427,19 @@ export class Raw implements Block {
   }
 
   /**
-   * Drops the fetched samples, so reads fetch the block again. The stamps that came
-   * with other channels' samples stay, since those samples keep their times.
+   * Drops the fetched samples, so reads fetch the block again. Every stamp of a stored
+   * clock stays, since the Core never changes one and other channels' samples can need
+   * it. On the clock of a calculation only those that came with such samples stay.
    * @returns true if the block held fetched samples or coverage.
    */
   expire(): boolean {
     if (this._fetched.size === 0 && this.coveredEnd.equals(this.range.start))
       return false;
+    const stamps = channel.isCalculationClock(this.channel)
+      ? []
+      : this.fetchedOf(this.channel);
     this._fetched.clear();
+    stamps.forEach((s) => this.addStamps(s));
     this.known.clear();
     this.coveredStart = this.range.start;
     this.coveredEnd = this.range.start;
@@ -484,6 +510,8 @@ export class Raw implements Block {
    */
   addStamps(stamps: Series): void {
     if (stamps.length === 0) return;
+    // A slice of a read's stamps keeps the time range of the whole read.
+    stamps = withStamps(stamps, stamps);
     const own = this.fetchedOf(this.channel);
     const live = this.buffer?.leadingBuffer;
     const held = (s: Series): boolean => holds(s, stamps);

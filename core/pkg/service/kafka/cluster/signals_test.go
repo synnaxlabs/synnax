@@ -10,10 +10,13 @@
 package cluster_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -90,4 +93,20 @@ var _ = Describe("Signals", Ordered, func() {
 			}
 		},
 	)
+
+	It("Should publish a create when a channel that a cluster holds is deleted", func(
+		ctx SpecContext,
+	) {
+		svctestutil.ExpectCreateOnChannelDelete(
+			ctx,
+			env,
+			"sy_kafka_cluster_action_set",
+			func(ch channel.Key) *cluster.Cluster {
+				c := newCluster()
+				c.Key = uuid.New()
+				c.Reads = []cluster.Read{{Topic: "plant/temp", Channel: ch}}
+				return &c
+			},
+		)
+	})
 })

@@ -83,7 +83,9 @@ class TestUDPTasks:
     ) -> None:
         """Should store a read config that names a socket and parse it again."""
         socket = client.udp.sockets.create(new_socket(rack))
-        task = sy.udp.ReadTask(name="Read", entries=[create_read_entry(client, None)])
+        task = sy.udp.ReadTask(
+            name=f"Read {uuid4()}", entries=[create_read_entry(client, None)]
+        )
         task_targets.attach(task.config)
         task.config.device = socket.key
         client.tasks.configure(task)
@@ -97,7 +99,7 @@ class TestUDPTasks:
         """Should store a write config that names a socket and parse it again."""
         socket = client.udp.sockets.create(new_socket(rack))
         task = sy.udp.WriteTask(
-            name="Write", targets=[create_write_target(client, None)]
+            name=f"Write {uuid4()}", targets=[create_write_target(client, None)]
         )
         task_targets.attach(task.config)
         task.config.device = socket.key

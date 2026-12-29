@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/menu/ClipboardItems";
 export * from "@/menu/ContextMenu";
 export * from "@/menu/CopyItem";
 export * from "@/menu/Dialog";

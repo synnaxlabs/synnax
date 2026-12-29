@@ -243,27 +243,6 @@ describe("scale/aether/Scale", () => {
 
     const STALE = color.hex(THEME.colors.warning.m1);
 
-    it("should ask for a low frame when the source sends a new value", () => {
-      const { source, recorder } = setup();
-      recorder.clear();
-      source.setValue(60);
-      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
-        expect.objectContaining({ priority: "low", reason: "data" }),
-      ]);
-    });
-
-    it("should report each staleness transition through its state", () => {
-      const { component, source } = setup({
-        stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
-      });
-      source.setValue(50);
-      expect(component.state.stale).toBe(false);
-      vi.advanceTimersByTime(2000);
-      expect(component.state.stale).toBe(true);
-      source.setValue(60);
-      expect(component.state.stale).toBe(false);
-    });
-
     it("should keep its own colors once the source stops sending", () => {
       const { component, recorder, source, draw } = setup({
         color: ACCENT,

@@ -10,7 +10,6 @@
 package update_test
 
 import (
-	"archive/tar"
 	"bytes"
 	"io"
 	"io/fs"
@@ -23,35 +22,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/cmd/update"
 	"github.com/synnaxlabs/synnax/pkg/release"
+	storagetest "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
-
-// createBackup writes a backup archive with the given name and files to the data
-// directory dir.
-func createBackup(dir, name string, files ...string) {
-	GinkgoHelper()
-	backups := filepath.Join(dir, "backups")
-	Expect(os.MkdirAll(backups, 0o700)).To(Succeed())
-	f := MustSucceed(os.Create(filepath.Clean(filepath.Join(backups, name+".tar"))))
-	w := tar.NewWriter(f)
-	for _, part := range []string{"kv/", "cesium/"} {
-		Expect(w.WriteHeader(&tar.Header{
-			Typeflag: tar.TypeDir,
-			Name:     part,
-			Mode:     0o700,
-		})).To(Succeed())
-	}
-	for _, file := range files {
-		Expect(w.WriteHeader(&tar.Header{
-			Typeflag: tar.TypeReg,
-			Name:     file,
-			Mode:     0o600,
-		})).To(Succeed())
-	}
-	Expect(w.Close()).To(Succeed())
-	Expect(f.Close()).To(Succeed())
-}
 
 var _ = Describe("Update", func() {
 	var dir string
@@ -97,14 +73,31 @@ var _ = Describe("Update", func() {
 		Entry("undo", "undo"),
 	)
 
+	DescribeTable("Should refuse flags that do not fit",
+		func(want string, args ...string) {
+			cmd := update.NewCmd(release.DefaultConfig)
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SetArgs(args)
+			err := cmd.Execute()
+			Expect(err).To(MatchError(want))
+			Expect(errors.Is(err, validate.ErrValidation)).To(BeTrue())
+		},
+		Entry("a version and a file", "Give a version or --file, not both.",
+			"0.61.0", "--file", "synnax"),
+		Entry("a signature for a release",
+			"Give --signed only with --file. Each release is signed.",
+			"0.61.0", "--signed"),
+	)
+
 	Describe("History", func() {
 		It("Should say when there are no backups", func() {
 			Expect(MustSucceed(run("history"))).To(Equal("There are no backups.\n"))
 		})
 
 		It("Should list the backups", func() {
-			createBackup(dir, "0000000001-0.59.0")
-			createBackup(dir, "0000000002-0.60.0")
+			storagetest.WriteBackup(dir, "0000000001-0.59.0")
+			storagetest.WriteBackup(dir, "0000000002-0.60.0")
 			out := MustSucceed(run("history"))
 			Expect(out).To(ContainSubstring("BACKUP"))
 			Expect(out).To(MatchRegexp(`0000000001-0\.59\.0 .* 0\.59\.0\n`))
@@ -137,8 +130,8 @@ var _ = Describe("Update", func() {
 		})
 
 		It("Should restore the newest backup and name the Core to run", func() {
-			createBackup(dir, "0000000001-0.58.0")
-			createBackup(dir, "0000000002-0.59.0")
+			storagetest.WriteBackup(dir, "0000000001-0.58.0")
+			storagetest.WriteBackup(dir, "0000000002-0.59.0")
 			Expect(MustSucceed(run("undo"))).To(Equal(
 				"Restored backup 0000000002-0.59.0.\nRun Core 0.59.0 on the data.\n",
 			))
@@ -150,7 +143,7 @@ var _ = Describe("Update", func() {
 			if runtime.GOOS == "windows" {
 				Skip("Windows has no permission bits for other users")
 			}
-			createBackup(dir, "0000000001-0.59.0", "kv/MANIFEST-000001")
+			storagetest.WriteBackup(dir, "0000000001-0.59.0", "kv/MANIFEST-000001")
 			MustSucceed(run("undo"))
 			info := MustSucceed(os.Stat(filepath.Join(dir, "kv", "MANIFEST-000001")))
 			Expect(info.Mode().Perm() & 0o007).To(BeZero())
@@ -158,7 +151,7 @@ var _ = Describe("Update", func() {
 
 		It("Should put back only the key-value store of a backup that holds other "+
 			"files of its disk", func() {
-			createBackup(
+			storagetest.WriteBackup(
 				dir,
 				"0000000001-0.59.0",
 				"kv/MANIFEST-000001",
@@ -172,8 +165,8 @@ var _ = Describe("Update", func() {
 		})
 
 		It("Should restore the named backup", func() {
-			createBackup(dir, "0000000001-0.58.0")
-			createBackup(dir, "0000000002-0.59.0")
+			storagetest.WriteBackup(dir, "0000000001-0.58.0")
+			storagetest.WriteBackup(dir, "0000000002-0.59.0")
 			Expect(MustSucceed(run("undo", "0000000001-0.58.0"))).
 				To(HavePrefix("Restored backup 0000000001-0.58.0.\n"))
 			Expect(fs.ReadFile(os.DirFS(dir), "VERSION")).
@@ -181,7 +174,7 @@ var _ = Describe("Update", func() {
 		})
 
 		It("Should name where it moved channels created after the backup", func() {
-			createBackup(dir, "0000000001-0.59.0")
+			storagetest.WriteBackup(dir, "0000000001-0.59.0")
 			Expect(os.MkdirAll(filepath.Join(dir, "cesium", "7"), 0o700)).To(Succeed())
 			Expect(MustSucceed(run("undo"))).To(ContainSubstring(
 				"Moved the telemetry of channels created after the backup to " +
@@ -190,13 +183,13 @@ var _ = Describe("Update", func() {
 		})
 
 		It("Should say when the backup does not record its version", func() {
-			createBackup(dir, "0000000001-unknown")
+			storagetest.WriteBackup(dir, "0000000001-unknown")
 			Expect(MustSucceed(run("undo"))).
 				To(ContainSubstring("The backup does not record its Core version."))
 		})
 
 		It("Should not undo the same update twice", func() {
-			createBackup(dir, "0000000001-0.59.0")
+			storagetest.WriteBackup(dir, "0000000001-0.59.0")
 			MustSucceed(run("undo"))
 			Expect(run("undo")).Error().To(MatchError(ContainSubstring(
 				"run `synnax update undo 0000000001-0.59.0`",
@@ -210,7 +203,7 @@ var _ = Describe("Update", func() {
 
 		Context("When the undo goes back to before the conversion", func() {
 			BeforeEach(func() {
-				createBackup(dir, "0000000001-0.62.0", "cesium/1/meta.json")
+				storagetest.WriteBackup(dir, "0000000001-0.62.0", "cesium/1/meta.json")
 				// A head in the Cesium directory marks the pointer log.
 				Expect(os.MkdirAll(filepath.Join(dir, "cesium"), 0o700)).To(Succeed())
 				Expect(os.WriteFile(
@@ -289,7 +282,7 @@ var _ = Describe("Update", func() {
 		})
 
 		It("Should not ask when the data holds no head of the pointer log", func() {
-			createBackup(dir, "0000000001-0.63.0")
+			storagetest.WriteBackup(dir, "0000000001-0.63.0")
 			Expect(MustSucceed(runIn("", "undo"))).To(SatisfyAll(
 				Not(ContainSubstring("[y/N]")),
 				ContainSubstring("Restored backup 0000000001-0.63.0."),

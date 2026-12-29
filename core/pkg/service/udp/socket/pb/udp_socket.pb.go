@@ -596,7 +596,7 @@ const file_core_pkg_service_udp_socket_pb_udp_socket_proto_rawDesc = "" +
 	"/core/pkg/service/udp/socket/pb/udp_socket.proto\x12\x15service.udp_socket.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x15x/go/net/pb/net.proto\";\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
-	"\x06socket\x18\x02 \x01(\tR\x06socket\"\x9f\x02\n" +
+	"\x06socket\x18\x02 \x01(\tR\x06socket\"\xa5\x02\n" +
 	"\x06Socket\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -607,7 +607,8 @@ const file_core_pkg_service_udp_socket_pb_udp_socket_proto_rawDesc = "" +
 	"\x05group\x18\t \x01(\tH\x02R\x05group\x88\x01\x01B\t\n" +
 	"\a_remoteB\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_groupJ\x04\b\x06\x10\aJ\x04\b\a\x10\b\"A\n" +
+	"\x06_groupJ\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\n" +
+	"\x10\v\"A\n" +
 	"\tWhereList\x124\n" +
 	"\x06values\x18\x01 \x03(\v2\x1c.service.udp_socket.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -624,7 +625,7 @@ const file_core_pkg_service_udp_socket_pb_udp_socket_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2\".service.udp_socket.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xcd\x03\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xd3\x03\n" +
 	"\x05Where\x122\n" +
 	"\x03and\x18\x01 \x01(\v2 .service.udp_socket.pb.WhereListR\x03and\x120\n" +
 	"\x02or\x18\x02 \x01(\v2 .service.udp_socket.pb.WhereListR\x02or\x123\n" +
@@ -639,7 +640,8 @@ const file_core_pkg_service_udp_socket_pb_udp_socket_proto_rawDesc = "" +
 	"\x05_nameB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_groupedB\xd5\x01\n" +
+	"\b_groupedJ\x04\b\t\x10\n" +
+	"B\xd5\x01\n" +
 	"\x19com.service.udp_socket.pbB\x0eUdpSocketProtoP\x01Z6github.com/synnaxlabs/synnax/pkg/service/udp/socket/pb\xa2\x02\x03SUP\xaa\x02\x14Service.UdpSocket.Pb\xca\x02\x14Service\\UdpSocket\\Pb\xe2\x02 Service\\UdpSocket\\Pb\\GPBMetadata\xea\x02\x16Service::UdpSocket::Pbb\x06proto3"
 
 var (

@@ -102,6 +102,42 @@ TEST(StatesTest, HandoffTransfer) {
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
 }
 
+/// @brief it should know the Core's holder as the local writer of the same task, by the
+/// source of the subject and not by its key.
+TEST(StatesTest, KnowsATaskByItsSource) {
+    const x::control::WriterSubject writer{
+        .name = "arc",
+        .source = x::control::Reference{.type = "task", .key = "arc-1"},
+    };
+    const x::control::Subject on_core{
+        .key = "made by the Core",
+        .name = "arc",
+        .source = writer.source,
+        .owner = x::control::Reference{.type = "rack", .key = "1"},
+    };
+    const auto local = local_subject(writer);
+    EXPECT_EQ(local.key, "arc-1");
+    States streamed;
+    acquire(streamed, on_core, 200);
+    EXPECT_TRUE(streamed.is_authorized(1, local));
+    EXPECT_FALSE(streamed.is_authorized(1, OPERATOR));
+    States read;
+    read.set({{.subject = on_core, .resource = 1, .authority = 200}});
+    EXPECT_TRUE(read.is_authorized(1, local));
+    EXPECT_FALSE(read.is_authorized(1, OPERATOR));
+}
+
+/// @brief it should tell two schematics of the same source apart by their keys.
+TEST(StatesTest, KnowsAnyOtherSubjectByItsKey) {
+    const x::control::Reference sheet{.type = "schematic", .key = "sheet"};
+    const x::control::Subject first{.key = "1", .name = "Sheet", .source = sheet};
+    const x::control::Subject second{.key = "2", .name = "Sheet", .source = sheet};
+    States states;
+    acquire(states, first, 200);
+    EXPECT_TRUE(states.is_authorized(1, first));
+    EXPECT_FALSE(states.is_authorized(1, second));
+}
+
 TEST(StatesTest, FilterKeepsAuthorized) {
     States states;
     acquire(states, ARC, 200);
@@ -646,7 +682,7 @@ TEST(StatesTest, HolderReturnsTheStateOfAChannel) {
     States states;
     states.set({{.subject = OPERATOR, .resource = 1, .authority = 200}});
     const auto holder = states.holder(1).value();
-    ASSERT_EQ(holder.subject, OPERATOR);
+    ASSERT_EQ(holder.subject.key, OPERATOR.key);
     ASSERT_EQ(holder.authority, 200);
     ASSERT_FALSE(states.holder(2).has_value());
 }

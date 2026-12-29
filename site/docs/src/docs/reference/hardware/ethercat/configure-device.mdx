@@ -151,7 +151,10 @@ yet.
   read task that uses the module loses its samples and shows "Dropped samples". A write
   task that uses the module shows "Interrupted outputs". The other tasks on the port
   continue. When the module responds again, the Driver returns it to operation, and its
-  outputs take the last commanded values.
+  outputs take the last commanded values. The Driver drops a command that the module
+  does not take within 5 seconds. The output then takes the value from before that
+  command, and the task shows "Dropped command". See
+  [commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 
 <Divider.Divider x />
 
