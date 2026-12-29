@@ -10,7 +10,7 @@
 import { NotFoundError, query } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Panel as PPanel, Task as Base } from "@synnaxlabs/pluto";
+import { Access, Panel as PPanel, Task } from "@synnaxlabs/pluto";
 import { errors, unique } from "@synnaxlabs/x";
 import { cloneElement } from "react";
 
@@ -20,7 +20,7 @@ import { Panel } from "@/platform/panel";
 
 const Content: Panel.Content = () => {
   const { key } = PPanel.useTabResource();
-  const { type } = Base.use({ key });
+  const { type } = Task.use({ key });
   const Form = FORMS[type];
   if (Form == null)
     return (
@@ -37,10 +37,10 @@ const Name: Panel.TabName = ({ allowRename = true, ...rest }) => {
   const tabKey = PPanel.useTabKey();
   const resource = PPanel.useTabResource();
   const { key } = resource;
-  Base.useEnsure({ key });
-  const name = Base.useName({ key });
-  const { data } = Base.useResult({ key });
-  const { update: rename } = Base.useRename();
+  Task.useEnsure({ key });
+  const name = Task.useName({ key });
+  const { data } = Task.useResult({ key });
+  const { update: rename } = Task.useRename();
   const canRename = Access.useUpdateGranted(resource);
   return (
     <>
@@ -59,7 +59,7 @@ const Name: Panel.TabName = ({ allowRename = true, ...rest }) => {
 
 const Icon: Panel.TabIcon = (props) => {
   const { key } = PPanel.useTabResource();
-  const { data } = Base.useResult({ key });
+  const { data } = Task.useResult({ key });
   return cloneElement(getIcon(data?.type ?? ""), props);
 };
 
@@ -99,5 +99,5 @@ export const TAB: Panel.Tab = {
   retrieveProject: async ({ client, key }) =>
     (await client.tasks.retrieve({ key })).project,
   // Only these hooks, so the bundler can drop the rest of the namespace.
-  Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
+  Guard: Panel.createGuard({ useTombstone: Task.useTombstone }),
 };

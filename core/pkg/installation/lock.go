@@ -24,9 +24,9 @@ import (
 const lockFile = "change.lock"
 
 // Lock keeps every other change of the Core out until the caller closes the result: an
-// update, an undo, and a save of the settings. dir is the state folder. Lock does not
-// wait, and returns an error when another change works. A user who may not change the
-// Core gets an error that matches os.ErrPermission.
+// update, an undo, a save of the settings, and a move of the data. dir is the state
+// folder. Lock does not wait, and returns an error when another change works. A user
+// who may not change the Core gets an error that matches os.ErrPermission.
 func Lock(dir string) (io.Closer, error) {
 	held, err := lock(filepath.Join(filepath.Dir(dir), lockFile))
 	if err != nil && !errors.Is(err, os.ErrPermission) &&

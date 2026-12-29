@@ -55,17 +55,15 @@ export const Data = (): ReactElement | null => {
               aria-label="Disk"
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={Math.round(
-                percentOf(disk.total.sub(disk.free), disk.total),
-              )}
+              aria-valuenow={Math.round(percentOf(disk.size.sub(disk.free), disk.size))}
               className={CSS.cls(
                 CSS.BE("page", "disk"),
                 full && CSS.BEM("page", "disk", "full"),
               )}
             >
-              <div style={fill(disk.telemetry, disk.total)} />
+              <div style={fill(disk.telemetry, disk.size)} />
               <div
-                style={fill(disk.total.sub(disk.free).sub(disk.telemetry), disk.total)}
+                style={fill(disk.size.sub(disk.free).sub(disk.telemetry), disk.size)}
               />
             </div>
           </>
