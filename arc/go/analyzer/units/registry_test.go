@@ -11,7 +11,11 @@ package units_test
 
 import (
 	"cmp"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"math"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,6 +24,32 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/unit"
 )
+
+// registryEntries returns one entry per unit name in the source of the registry, so a
+// unit that only Arc has fails.
+func registryEntries() []TableEntry {
+	GinkgoHelper()
+	file := MustSucceed(parser.ParseFile(
+		token.NewFileSet(), "registry.go", nil, parser.SkipObjectResolution,
+	))
+	var entries []TableEntry
+	ast.Inspect(file, func(n ast.Node) bool {
+		if spec, ok := n.(*ast.ValueSpec); ok {
+			return spec.Names[0].Name == "registry"
+		}
+		pair, ok := n.(*ast.KeyValueExpr)
+		if !ok {
+			return true
+		}
+		if key, ok := pair.Key.(*ast.BasicLit); ok {
+			name := MustSucceed(strconv.Unquote(key.Value))
+			entries = append(entries, Entry(name, name))
+		}
+		return false
+	})
+	Expect(entries).ToNot(BeEmpty())
+	return entries
+}
 
 var _ = Describe("Registry", func() {
 	Describe("Resolve", func() {
@@ -105,27 +135,18 @@ var _ = Describe("Registry", func() {
 		Entry("torr to Pa", "torr", "Pa", 101325.0/760),
 	)
 
-	It("Should give each unit the size that Synnax shows it in", func() {
-		// The time of Arc counts nanoseconds, and the shared list counts seconds.
-		bases := map[types.Dimensions]float64{types.DimTime: 1e9}
-		checked := 0
-		for e := range unit.All() {
-			for _, name := range append([]string{e.Symbol}, e.Aliases...) {
-				u, ok := units.Resolve(name)
-				if !ok {
-					continue
-				}
-				checked++
-				base := cmp.Or(bases[u.Dimensions], 1)
-				Expect(u.Scale).To(
-					BeNumerically("~", e.Factor*base, e.Factor*base*1e-12), name,
-				)
-				Expect(e.Offset).To(BeZero(), name)
-			}
-		}
-		// The registry holds 91 names, so the shared list knows each one.
-		Expect(checked).To(Equal(91))
-	})
+	DescribeTable("Should give each unit the size that Synnax shows it in",
+		func(name string) {
+			// The time of Arc counts nanoseconds, and the shared list counts seconds.
+			bases := map[types.Dimensions]float64{types.DimTime: 1e9}
+			arc := MustBeOK(units.Resolve(name))
+			shown := MustBeOK(unit.Find(name))
+			size := shown.Factor * cmp.Or(bases[arc.Dimensions], 1)
+			Expect(arc.Scale).To(BeNumerically("~", size, size*1e-12))
+			Expect(shown.Offset).To(BeZero())
+		},
+		registryEntries(),
+	)
 
 	Specify("Mutating a Unit Entry Should not Modify Value in Registry", func() {
 		u := MustBeOK(units.Resolve("m"))
