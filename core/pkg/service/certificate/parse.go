@@ -37,11 +37,11 @@ import (
 )
 
 const (
-	damagedCertificate = "is damaged or incomplete. Copy the whole certificate again"
-	damagedKey         = "is damaged or incomplete. Copy the whole private key again"
-	protectedKey       = "has a password. Remove the password from the key first"
+	damagedCertificate = "is damaged or incomplete. Copy the whole certificate again."
+	damagedKey         = "is damaged or incomplete. Copy the whole private key again."
+	protectedKey       = "has a password. Remove the password from the key first."
 	unsupportedKey     = "is not a supported type. " +
-		"Use an RSA, ECDSA, Ed25519, or seed-only ML-DSA key in PKCS #8 format"
+		"Use an RSA, ECDSA, Ed25519, or seed-only ML-DSA key in PKCS #8 format."
 )
 
 // parseChain parses the leaf-first chain of CERTIFICATE blocks in text. It returns the
@@ -61,12 +61,12 @@ func parseChain(text string) (string, *x509.Certificate, error) {
 		}
 		if strings.HasSuffix(block.Type, "PRIVATE KEY") {
 			return "", nil, pemError(
-				"contains a private key. Remove it, and keep only certificates",
+				"contains a private key. Remove it, and keep only certificates.",
 			)
 		}
 		if block.Type != "CERTIFICATE" {
 			return "", nil, pemError(
-				"contains a block of type %s. Remove it, and keep only certificates",
+				"contains a block of type %s. Remove it, and keep only certificates.",
 				block.Type,
 			)
 		}

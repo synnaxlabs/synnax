@@ -573,12 +573,12 @@ describe("Certificate.Field", () => {
     [
       "a private key",
       `${CERTIFICATE.pem}${CERTIFICATE.privateKeyPem}`,
-      "contains a private key. Remove it, and keep only certificates",
+      "contains a private key. Remove it, and keep only certificates.",
     ],
     [
       "a damaged certificate",
       "-----BEGIN CERTIFICATE-----\nZ2FyYmFnZQ==\n-----END CERTIFICATE-----",
-      "is damaged or incomplete. Copy the whole certificate again",
+      "is damaged or incomplete. Copy the whole certificate again.",
     ],
   ])("says at the certificate field that it refuses %s", async (_, pem, reason) => {
     const { onChange, statuses } = await renderField();

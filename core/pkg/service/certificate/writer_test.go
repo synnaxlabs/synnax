@@ -206,7 +206,7 @@ var _ = Describe("Writer", func() {
 				"a certificate cut before its end",
 				func() string { return newCertificate(newKey(), "a", time.Hour)[:200] },
 				func() []byte { return nil },
-				"pem: is damaged or incomplete. Copy the whole certificate again",
+				"pem: is damaged or incomplete. Copy the whole certificate again.",
 			),
 			Entry(
 				"a private key block",
@@ -215,7 +215,7 @@ var _ = Describe("Writer", func() {
 					return newCertificate(key, "a", time.Hour) + string(encodeKey(key))
 				},
 				func() []byte { return nil },
-				"pem: contains a private key. Remove it, and keep only certificates",
+				"pem: contains a private key. Remove it, and keep only certificates.",
 			),
 			Entry(
 				"a block that is not a certificate",
@@ -225,7 +225,7 @@ var _ = Describe("Writer", func() {
 				},
 				func() []byte { return nil },
 				"pem: contains a block of type X509 CRL. "+
-					"Remove it, and keep only certificates",
+					"Remove it, and keep only certificates.",
 			),
 			Entry(
 				"a block that does not parse",
@@ -236,7 +236,7 @@ var _ = Describe("Writer", func() {
 					}))
 				},
 				func() []byte { return nil },
-				"pem: is damaged or incomplete. Copy the whole certificate again",
+				"pem: is damaged or incomplete. Copy the whole certificate again.",
 			),
 			Entry(
 				"a private key for another certificate",
@@ -281,7 +281,7 @@ var _ = Describe("Writer", func() {
 					})
 				},
 				"private_key_pem: is not a supported type. Use an RSA, ECDSA, Ed25519, "+
-					"or seed-only ML-DSA key in PKCS #8 format",
+					"or seed-only ML-DSA key in PKCS #8 format.",
 			),
 			Entry(
 				"a private key cut before its end",
@@ -289,7 +289,7 @@ var _ = Describe("Writer", func() {
 				func() []byte {
 					return encodeKey(newKey())[:60]
 				},
-				"private_key_pem: is damaged or incomplete. Copy the whole private key again",
+				"private_key_pem: is damaged or incomplete. Copy the whole private key again.",
 			),
 			Entry(
 				"a private key with a part of its content missing",
@@ -300,7 +300,7 @@ var _ = Describe("Writer", func() {
 						Bytes: MustSucceed(x509.MarshalPKCS8PrivateKey(newKey()))[:40],
 					})
 				},
-				"private_key_pem: is damaged or incomplete. Copy the whole private key again",
+				"private_key_pem: is damaged or incomplete. Copy the whole private key again.",
 			),
 			Entry(
 				"a PKCS #8 private key with a password",
@@ -311,7 +311,7 @@ var _ = Describe("Writer", func() {
 						Bytes: []byte("key"),
 					})
 				},
-				"private_key_pem: has a password. Remove the password from the key first",
+				"private_key_pem: has a password. Remove the password from the key first.",
 			),
 			Entry(
 				"a PKCS #1 private key with a password",
@@ -326,7 +326,7 @@ var _ = Describe("Writer", func() {
 						Bytes: []byte("key"),
 					})
 				},
-				"private_key_pem: has a password. Remove the password from the key first",
+				"private_key_pem: has a password. Remove the password from the key first.",
 			),
 			Entry(
 				"a whole private key of an algorithm Go does not know",
