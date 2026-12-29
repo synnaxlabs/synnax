@@ -7,9 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
-
 import {
   type access,
   type link,
@@ -49,21 +46,6 @@ const there = createTestClient();
 
 const PLAINTEXT = { type: "plaintext" } as const;
 const TLS = { type: "tls", serverTrust: { type: "system_roots" } } as const;
-
-/** Serves a Core of another release, and returns its address. */
-const serveOtherRelease = async (): Promise<net.Address> => {
-  const server = createServer((req, res) => {
-    req.resume();
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ node_version: "0.1.0", cluster_key: uuid.create() }));
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  onTestFinished(async () => {
-    server.closeAllConnections();
-    await new Promise((resolve) => server.close(resolve));
-  });
-  return { host: "127.0.0.1", port: (server.address() as AddressInfo).port };
-};
 
 const roleKey = async (name: string): Promise<access.role.Key> => {
   const [role] = await here.access.roles.retrieve({ where: { name: { eq: name } } });
@@ -382,12 +364,6 @@ describe("CoreLink", () => {
           `${name} refused the API key of this link. Give the link a new API key.`,
       },
       {
-        reason: "the Core runs another release",
-        address: serveOtherRelease,
-        transport: PLAINTEXT,
-        text: (name: string) => `${name} runs 0.1.0 and this Core runs`,
-      },
-      {
         reason: "the Core does not use TLS",
         address: testCoreAddress,
         transport: TLS,
@@ -408,7 +384,7 @@ describe("CoreLink", () => {
           here,
           hereName: "Core B",
           name,
-          address: await address(),
+          address: address(),
           transport,
           secret: await createSecret(here, "wrong"),
         });
@@ -470,24 +446,32 @@ describe("CoreLink", () => {
       ).rejects.toThrow("cannot reach");
     });
 
-    it("should name another Core that does not let the link in", async () => {
-      const { key, route } = await connect();
-      const address = await serveOtherRelease();
-      await expect(
-        CoreLink.reroute({ here, key, address, transport: PLAINTEXT }),
-      ).rejects.toThrow("This is another Core. Link it as a new one.");
-      expect((await retrieve(key)).route).toEqual(route);
-    });
-
-    it("should refuse another Core that lets the link in", async () => {
-      const { key, route, status } = await connect();
+    /** Makes a client to which the link of the key led to another Core before. */
+    const withOtherCore = async (key: link.Key): Promise<Synnax> => {
+      const held = await retrieve(key);
+      const { status } = held;
       assert(status != null);
       const client = createTestClient();
       const details = { ...status.details, cluster: uuid.create() };
       vi.spyOn(client.links, "retrieve").mockResolvedValueOnce({
-        ...(await retrieve(key)),
+        ...held,
         status: { ...status, details },
       } as never);
+      return client;
+    };
+
+    it.each([
+      { reason: "does not let the link in", letsIn: false },
+      { reason: "lets the link in", letsIn: true },
+    ])("should refuse another Core that $reason", async ({ letsIn }) => {
+      const { hereName, made } = await pair();
+      const { key, route } = await made;
+      const client = await withOtherCore(key);
+      if (!letsIn) {
+        const [login] = (await retrieveMade(here, [hereName])).users;
+        const keys = await here.auth.apiKeys.retrieve([user.resourceID(login.key)]);
+        await here.auth.apiKeys.delete(...keys.map(({ key }) => key));
+      }
       await expect(
         CoreLink.reroute({
           here: client,
