@@ -18,7 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	apislave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
+	apiethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
@@ -135,30 +135,30 @@ var _ = Describe("Service", func() {
 
 	Describe("NewService", func() {
 		DescribeTable("Should reject a config missing a required field",
-			func(field string, unset func(*apislave.ServiceConfig)) {
-				cfg := apislave.ServiceConfig{
+			func(field string, unset func(*apiethercatslave.ServiceConfig)) {
+				cfg := apiethercatslave.ServiceConfig{
 					EtherCAT: svc.EtherCAT,
 					Status:   svc.Status,
 					Stopper:  svc.TaskStopper,
 				}
 				unset(&cfg)
-				Expect(apislave.NewService(cfg)).Error().
+				Expect(apiethercatslave.NewService(cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
-			Entry("ethercat", "ethercat", func(c *apislave.ServiceConfig) {
+			Entry("ethercat", "ethercat", func(c *apiethercatslave.ServiceConfig) {
 				c.EtherCAT = nil
 			}),
-			Entry("stopper", "stopper", func(c *apislave.ServiceConfig) {
+			Entry("stopper", "stopper", func(c *apiethercatslave.ServiceConfig) {
 				c.Stopper = nil
 			}),
-			Entry("status", "status", func(c *apislave.ServiceConfig) {
+			Entry("status", "status", func(c *apiethercatslave.ServiceConfig) {
 				c.Status = nil
 			}),
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			base := apislave.ServiceConfig{EtherCAT: svc.EtherCAT}
-			Expect(apislave.NewService(base, apislave.ServiceConfig{
+			base := apiethercatslave.ServiceConfig{EtherCAT: svc.EtherCAT}
+			Expect(apiethercatslave.NewService(base, apiethercatslave.ServiceConfig{
 				Status:  svc.Status,
 				Stopper: svc.TaskStopper,
 			})).ToNot(BeNil())
@@ -174,10 +174,13 @@ var _ = Describe("Service", func() {
 			)
 			record := newSlave()
 			record.Key, record.Name = uuid.Nil(), name
-			res, err := create(testutil.AuthedCtx(ctx, u), apislave.CreateRequest{
-				Slaves:        []slave.Slave{record},
-				RenameIfTaken: renameIfTaken,
-			})
+			res, err := create(
+				testutil.AuthedCtx(ctx, u),
+				apiethercatslave.CreateRequest{
+					Slaves:        []slave.Slave{record},
+					RenameIfTaken: renameIfTaken,
+				},
+			)
 			if err != nil {
 				return "", err
 			}
@@ -193,8 +196,8 @@ var _ = Describe("Service", func() {
 				grantRetrieve(ctx)
 				s := newSlave()
 				s.Key = uuid.Nil()
-				req := func() apislave.CreateRequest {
-					return apislave.CreateRequest{Slaves: []slave.Slave{s}}
+				req := func() apiethercatslave.CreateRequest {
+					return apiethercatslave.CreateRequest{Slaves: []slave.Slave{s}}
 				}
 				res, again := testutil.ReplayCreate(ctx, u, create, req)
 				Expect(again.Slaves[0].Key).To(Equal(res.Slaves[0].Key))
@@ -209,7 +212,7 @@ var _ = Describe("Service", func() {
 			s.Key = uuid.Nil()
 			res := MustSucceed(create(
 				testutil.AuthedCtx(ctx, u),
-				apislave.CreateRequest{Slaves: []slave.Slave{s}},
+				apiethercatslave.CreateRequest{Slaves: []slave.Slave{s}},
 			))
 			Expect(res.Slaves[0].Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieveSlave(ctx, res.Slaves[0].Key).Master).To(Equal(m.Key))
@@ -227,7 +230,7 @@ var _ = Describe("Service", func() {
 			)
 			res := MustSucceed(create(
 				testutil.AuthedCtx(ctx, u),
-				apislave.CreateRequest{
+				apiethercatslave.CreateRequest{
 					Slaves:      []slave.Slave{newSlave()},
 					DispatchKey: "dk-create",
 				},
@@ -242,7 +245,7 @@ var _ = Describe("Service", func() {
 			})
 			res := MustSucceed(create(
 				testutil.AuthedCtx(ctx, u),
-				apislave.CreateRequest{Slaves: []slave.Slave{s}},
+				apiethercatslave.CreateRequest{Slaves: []slave.Slave{s}},
 			))
 			Expect(res.Slaves[0].Status).To(BeNil())
 		})
@@ -253,7 +256,7 @@ var _ = Describe("Service", func() {
 			testutil.GrantWrites(ctx, db, svc, u, slaveType, m.ResourceID())
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
-				apislave.CreateRequest{Slaves: []slave.Slave{newSlave()}},
+				apiethercatslave.CreateRequest{Slaves: []slave.Slave{newSlave()}},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 
@@ -263,7 +266,7 @@ var _ = Describe("Service", func() {
 			testutil.GrantWrites(ctx, db, svc, u, slaveType, m.Rack.ResourceID())
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
-				apislave.CreateRequest{Slaves: []slave.Slave{newSlave()}},
+				apiethercatslave.CreateRequest{Slaves: []slave.Slave{newSlave()}},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 	})
@@ -279,7 +282,7 @@ var _ = Describe("Service", func() {
 					ctx SpecContext,
 					q testutil.OrderQuery[slave.Key],
 				) ([]testutil.Named[slave.Key], error) {
-					req := apislave.RetrieveRequest{
+					req := apiethercatslave.RetrieveRequest{
 						SearchTerm: q.SearchTerm,
 						Limit:      q.Limit,
 					}
@@ -287,13 +290,16 @@ var _ = Describe("Service", func() {
 						req.Where = &slave.Where{Name: &filter.String{In: q.Names}}
 					}
 					if q.Field != "" {
-						req.Order = &apislave.Order{
-							Field:      apislave.OrderField(q.Field),
+						req.Order = &apiethercatslave.Order{
+							Field:      apiethercatslave.OrderField(q.Field),
 							Descending: q.Descending,
 						}
 					}
 					if q.After != nil {
-						req.After = &apislave.Cursor{Key: *q.After, Name: q.AfterName}
+						req.After = &apiethercatslave.Cursor{
+							Key:  *q.After,
+							Name: q.AfterName,
+						}
 					}
 					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
 					if err != nil {
@@ -314,7 +320,7 @@ var _ = Describe("Service", func() {
 			key := createSlave(ctx).Key
 			Expect(retrieve(
 				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{
+				apiethercatslave.RetrieveRequest{
 					Where: &slave.Where{Key: &filter.Set[slave.Key]{Eq: &key}},
 				},
 			)).Error().To(MatchError(access.ErrDenied))
@@ -337,7 +343,7 @@ var _ = Describe("Service", func() {
 			grantRetrieve(ctx)
 			res := MustSucceed(retrieve(
 				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{
+				apiethercatslave.RetrieveRequest{
 					Where: &slave.Where{
 						Key: &filter.Set[slave.Key]{Eq: &s.Key},
 					},
@@ -355,7 +361,7 @@ var _ = Describe("Service", func() {
 			grantRetrieve(ctx)
 			res := MustSucceed(retrieve(
 				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{SearchTerm: "pump module"},
+				apiethercatslave.RetrieveRequest{SearchTerm: "pump module"},
 			))
 			Expect(lo.Map(res.Slaves, func(s slave.Slave, _ int) slave.Key {
 				return s.Key
@@ -364,13 +370,18 @@ var _ = Describe("Service", func() {
 
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
-			Expect(retrieve(testutil.AuthedCtx(ctx, u), apislave.RetrieveRequest{
-				Where: &slave.Where{Name: &filter.String{Regex: new("(a")}},
-			})).Error().To(SatisfyAll(
-				BeAssignableToTypeOf(validate.PathError{}),
-				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
-				MatchError(validate.ErrValidation),
-			))
+			Expect(
+				retrieve(testutil.AuthedCtx(ctx, u), apiethercatslave.RetrieveRequest{
+					Where: &slave.Where{Name: &filter.String{Regex: new("(a")}},
+				}),
+			).Error().
+				To(SatisfyAll(
+					BeAssignableToTypeOf(validate.PathError{}),
+					MatchError(
+						ContainSubstring("where.name.regex: error parsing regexp"),
+					),
+					MatchError(validate.ErrValidation),
+				))
 		})
 
 		It("Should return no slaves for a missing key", func(ctx SpecContext) {
@@ -378,7 +389,7 @@ var _ = Describe("Service", func() {
 			missing := uuid.New()
 			res := MustSucceed(retrieve(
 				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{
+				apiethercatslave.RetrieveRequest{
 					Where: &slave.Where{Key: &filter.Set[slave.Key]{Eq: &missing}},
 				},
 			))
@@ -387,8 +398,8 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Dispatch", func() {
-		rename := func(key slave.Key) apislave.DispatchRequest {
-			return apislave.DispatchRequest{
+		rename := func(key slave.Key) apiethercatslave.DispatchRequest {
+			return apiethercatslave.DispatchRequest{
 				Key: key,
 				Actions: []slave.Action{slave.NewSetAction(slave.SetPayload{
 					Path:  []string{"name"},
@@ -422,7 +433,7 @@ var _ = Describe("Service", func() {
 			grantWrites(ctx)
 			Expect(del(
 				testutil.AuthedCtx(ctx, u),
-				apislave.DeleteRequest{Keys: []slave.Key{s.Key}},
+				apiethercatslave.DeleteRequest{Keys: []slave.Key{s.Key}},
 			)).Error().ToNot(HaveOccurred())
 			Expect(svc.EtherCAT.Slaves.NewRetrieve().
 				Where(slave.MatchKeys(s.Key)).
@@ -435,7 +446,7 @@ var _ = Describe("Service", func() {
 			s := writeSlave(ctx)
 			Expect(del(
 				testutil.AuthedCtx(ctx, u),
-				apislave.DeleteRequest{Keys: []slave.Key{s.Key}},
+				apiethercatslave.DeleteRequest{Keys: []slave.Key{s.Key}},
 			)).Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveSlave(ctx, s.Key).Key).To(Equal(s.Key))
 		})
@@ -456,23 +467,28 @@ var _ = Describe("Service", func() {
 		// channel of its error.
 		replace := func(ctx context.Context) <-chan error {
 			GinkgoHelper()
-			handler := MustSucceed(apislave.NewService(apislave.ServiceConfig{
-				EtherCAT: svc.EtherCAT,
-				Status:   svc.Status,
-				Stopper: MustSucceed(task.NewStopper(task.StopperConfig{
-					DB:      db,
-					Task:    svc.Task,
-					Status:  svc.Status,
-					Framer:  svc.Framer,
-					Timeout: timeout,
-					Clock:   clock,
-				})),
-			})).ReplaceHandler(binder)
+			handler := MustSucceed(
+				apiethercatslave.NewService(apiethercatslave.ServiceConfig{
+					EtherCAT: svc.EtherCAT,
+					Status:   svc.Status,
+					Stopper: MustSucceed(task.NewStopper(task.StopperConfig{
+						DB:      db,
+						Task:    svc.Task,
+						Status:  svc.Status,
+						Framer:  svc.Framer,
+						Timeout: timeout,
+						Clock:   clock,
+					})),
+				}),
+			).ReplaceHandler(binder)
 			done := make(chan error, 1)
 			go func() {
-				_, err := handler(testutil.AuthedCtx(ctx, u), apislave.ReplaceRequest{
-					Key: old.Key, Replacement: next.Key,
-				})
+				_, err := handler(
+					testutil.AuthedCtx(ctx, u),
+					apiethercatslave.ReplaceRequest{
+						Key: old.Key, Replacement: next.Key,
+					},
+				)
 				done <- err
 			}()
 			return done
