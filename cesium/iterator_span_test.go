@@ -492,6 +492,114 @@ var _ = Describe("Spans of an iterator", func() {
 		Entry("on disk", FileSystems["osFS"], false),
 	)
 
+	DescribeTable("Should give each sample once in automatic spans", func(
+		ctx SpecContext,
+		openFS func() fs.FS,
+		bounds telem.TimeRange,
+		size int64,
+		back bool,
+		want [][]int64,
+		ranges ...telem.TimeRange,
+	) {
+		db := mustOpenDBOnFS(ctx, openFS())
+		// The value of a sample is the second of its stamp. The first segment starts
+		// before its first sample.
+		for _, held := range []struct {
+			start  telem.TimeStamp
+			values []int64
+		}{
+			{1 * s, []int64{4, 6, 8, 10, 12}},
+			{30 * s, []int64{30, 32, 34}},
+			{50 * s, []int64{52}},
+		} {
+			stamps := make([]telem.TimeStamp, len(held.values))
+			for j, v := range held.values {
+				stamps[j] = telem.TimeStamp(v) * s
+			}
+			Expect(write(ctx, db, held.start, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data},
+				[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(held.values)},
+			), withIndex(index, data, telem.Int64T)...)).To(Succeed())
+		}
+		alignments := func(fr cesium.Frame) map[int64]telem.Alignment {
+			out := make(map[int64]telem.Alignment)
+			for _, series := range fr.Get(data).Series {
+				for j, v := range series.Unmarshal[int64]() {
+					out[v] = series.Alignment.AddSamples(uint32(j))
+				}
+			}
+			return out
+		}
+		stored := alignments(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)))
+		i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:        bounds,
+			Channels:      []cesium.ChannelKey{data},
+			AutoChunkSize: size,
+		}))
+		seek, read := i.SeekFirst, i.Next
+		if back {
+			seek, read = i.SeekLast, i.Prev
+		}
+		Expect(seek(ctx)).To(BeTrue())
+		var got []telem.TimeRange
+		for n, chunk := range want {
+			Expect(read(ctx, cesium.AutoSpan)).To(BeTrue(), "chunk %d", n)
+			Expect(int64s(i.Value(), data)).To(Equal(chunk), "chunk %d", n)
+			for v, alignment := range alignments(i.Value()) {
+				Expect(alignment).To(Equal(stored[v]), "sample %d", v)
+			}
+			for _, series := range i.Value().Get(data).Series {
+				got = append(got, series.TimeRange)
+			}
+		}
+		Expect(read(ctx, cesium.AutoSpan)).To(BeFalse())
+		Expect(i.Error()).To(Succeed())
+		if len(ranges) > 0 {
+			Expect(got).To(Equal(ranges))
+		}
+	},
+		Entry("Next, from a sample, on disk", FileSystems["osFS"],
+			(8*s).Range(60*s), int64(10), false,
+			[][]int64{{8, 10, 12, 30, 32, 34, 52}}),
+		Entry("Next, from between two samples", FileSystems["memFS"],
+			(8*s+1).Range(60*s), int64(3), false,
+			[][]int64{{10, 12, 30}, {32, 34, 52}}),
+		Entry("Next, from before every sample", FileSystems["memFS"],
+			(1*s).Range(60*s), int64(10), false,
+			[][]int64{{4, 6, 8, 10, 12, 30, 32, 34, 52}}),
+		Entry("Next, one sample in each chunk", FileSystems["memFS"],
+			(4*s+1).Range(60*s), int64(1), false,
+			[][]int64{{6}, {8}, {10}, {12}, {30}, {32}, {34}, {52}}),
+		Entry("Next, two samples in each chunk", FileSystems["memFS"],
+			(10*s+1).Range(60*s), int64(2), false,
+			[][]int64{{12, 30}, {32, 34}, {52}}),
+		Entry("Next, to the end of the bounds", FileSystems["memFS"],
+			(1*s).Range(8*s), int64(3), false,
+			[][]int64{{4, 6}}),
+		// A chunk ends at the first sample that it leaves out.
+		Entry("Next, with the time range of each chunk", FileSystems["memFS"],
+			(1*s).Range(20*s), int64(2), false,
+			[][]int64{{4, 6}, {8, 10}, {12}},
+			(4*s).Range(8*s), (8*s).Range(12*s), (12*s).Range(12*s+1)),
+		Entry("Prev, from between two samples, on disk", FileSystems["osFS"],
+			(1*s).Range(9*s), int64(1), true,
+			[][]int64{{8}, {6}, {4}}),
+		Entry("Prev, to between two samples", FileSystems["memFS"],
+			(4*s+1).Range(60*s), int64(2), true,
+			[][]int64{{34, 52}, {30, 32}, {10, 12}, {6, 8}}),
+		Entry("Prev, three samples in each chunk", FileSystems["memFS"],
+			(8*s+1).Range(60*s), int64(3), true,
+			[][]int64{{32, 34, 52}, {10, 12, 30}}),
+		Entry("Prev, a chunk that holds every sample", FileSystems["memFS"],
+			(1*s).Range(60*s), int64(10), true,
+			[][]int64{{4, 6, 8, 10, 12, 30, 32, 34, 52}}),
+		// A chunk starts at the first sample that it holds.
+		Entry("Prev, with the time range of each chunk", FileSystems["memFS"],
+			(1*s).Range(20*s), int64(2), true,
+			[][]int64{{10, 12}, {6, 8}, {4}},
+			(10*s).Range(12*s+1), (6*s).Range(10*s), (4*s).Range(6*s)),
+	)
+
 	// storeSparse stores 1 to 6 s on data, and 2, 4, and 6 s on sparse, which has a
 	// clock of its own.
 	const sparseIndex, sparse cesium.ChannelKey = 963, 964
