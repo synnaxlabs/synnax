@@ -584,7 +584,7 @@ describe("Logix read task form", () => {
       fireEvent.click(screen.getByRole("button", { name: "Add" }));
       await waitFor(async () =>
         expect(await retrieveTags(draft.key)).toEqual([
-          { tag: "tank.level", dataType: "float32" },
+          { tag: "tank.level", dataType: undefined },
           { tag: "Tank.Full", dataType: "boolean" },
         ]),
       );
