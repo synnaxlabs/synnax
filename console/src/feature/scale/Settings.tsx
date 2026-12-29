@@ -10,11 +10,14 @@
 import { scale } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Flux, Scale } from "@synnaxlabs/pluto";
+import { Access, Flux, Form, Scale } from "@synnaxlabs/pluto";
+import { UnexpectedError, uuid } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { useDeleteModal } from "@/feature/scale/Delete";
@@ -80,21 +83,58 @@ const Item = ({ scale: s, ...props }: ItemProps): ReactElement => {
   );
 };
 
-const NEW_RANGE = { lower: 0, upper: 10 };
+const path = Scale.createFormPath;
 
-type CreateFormProps = Pick<Collection.NameFormProps, "onCreated">;
+interface CreateFormProps {
+  /** Called once the table lists the new scale. */
+  onCreated: (key: scale.Key) => void;
+}
 
 const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
-  const { updateAsync, variant } = Scale.useCreate();
+  const { close, creating, created } = Collection.useCreate();
+  const { form, save, variant } = Scale.useCreateForm({
+    query: null,
+    beforeSave: async ({ set }) => {
+      const key = uuid.create();
+      set(path.key, key);
+      creating(key);
+      return true;
+    },
+    afterSave: ({ value }) => {
+      const { key } = value();
+      if (key == null) throw new UnexpectedError("Scale key is null");
+      // The new scale lists at the top, so its fields show to take focus.
+      created(key);
+      close();
+      onCreated(key);
+    },
+  });
+  const handleSave = (): void => {
+    if (variant !== "loading") save();
+  };
+  const onKeyDown = Collection.useCreateKeyDown(handleSave);
   return (
-    <Collection.NameForm
-      kind="scale"
-      status={variant}
-      onCreate={async (key, name) =>
-        await updateAsync({ key, ...Scale.createDraft(name, "V", NEW_RANGE) })
-      }
-      onCreated={onCreated}
-    />
+    <Collection.CreateFrame>
+      <Form.Form<typeof Scale.createFormSchema> {...form}>
+        <List.Cell>
+          <Flex.Box x align="start" gap="medium">
+            <Form.Field path={path.name} showLabel={false} padHelpText={false} grow>
+              {(p) => (
+                <Input.Text
+                  placeholder="Scale name"
+                  aria-label="Scale name"
+                  autoFocus
+                  full="x"
+                  onKeyDown={onKeyDown}
+                  {...p}
+                />
+              )}
+            </Form.Field>
+            <Collection.CreateActions onSave={handleSave} status={variant} />
+          </Flex.Box>
+        </List.Cell>
+      </Form.Form>
+    </Collection.CreateFrame>
   );
 };
 

@@ -154,6 +154,47 @@ describe("queries", () => {
     });
   });
 
+  describe("useCreateForm", () => {
+    const renderCreateForm = (name: string) => {
+      const draft = Scale.createDraft(name, "V", { lower: 0, upper: 10 });
+      const { result } = renderHook(
+        () => Scale.useCreateForm({ query: null, initialValues: draft }),
+        { wrapper },
+      );
+      return result;
+    };
+
+    it("should create a scale with the trimmed name", async () => {
+      const name = `created-${id.create()}`;
+      const result = renderCreateForm(` ${name} `);
+      await act(async () => {
+        expect(await result.current.saveAsync()).toBe(true);
+      });
+      const stored = await createTestClient().scales.retrieve(name);
+      expect(stored.key).toBe(result.current.form.value().key);
+      expect(stored.rawUnit).toBe("V");
+    });
+
+    it("should number a name that another scale has", async () => {
+      const { name } = await createScale();
+      const result = renderCreateForm(name);
+      await act(async () => {
+        expect(await result.current.saveAsync()).toBe(true);
+      });
+      expect(result.current.form.value().name).toBe(`${name} (1)`);
+    });
+
+    it("should refuse a name of only spaces", () => {
+      const result = renderCreateForm("  ");
+      act(() => {
+        expect(result.current.form.validate()).toBe(false);
+      });
+      expect(result.current.form.get(Scale.createFormPath.name).status.message).toBe(
+        "Name is required",
+      );
+    });
+  });
+
   describe("useRename", () => {
     it("should rename a scale", async () => {
       const created = await createScale();

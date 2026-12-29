@@ -120,6 +120,26 @@ describe("Scale.Settings", () => {
       .toBe(1);
   });
 
+  it("should say under the name field that a scale needs a name", async () => {
+    await renderScales();
+    await clickAndSettle("Create scale");
+    const field = await screen.findByLabelText("Scale name");
+    const controls = [
+      field,
+      screen.getByRole("button", { name: "Create" }),
+      screen.getByRole("button", { name: "Cancel" }),
+    ];
+    const tops = (): number[] => controls.map((c) => c.getBoundingClientRect().top);
+    const before = tops();
+    fireEvent.change(field, { target: { value: "  " } });
+    fireEvent.click(controls[1]);
+    const help = await screen.findByText("Name is required");
+    expect(field.getAttribute("aria-describedby")).toBe(help.id);
+    expect(tops()).toEqual(before);
+    fireEvent.change(field, { target: { value: "PT-1" } });
+    expect(screen.queryByText("Name is required")).toBeNull();
+  });
+
   it("should show the units and the serial number of a scale", async () => {
     const s = await createScale({ serialNumber: uniqueName("sn") });
     await renderScales();
