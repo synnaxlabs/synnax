@@ -112,6 +112,16 @@ func count(from chan series f64, to chan f64) {v f64} { to = f64(len(from)) }
     EXPECT_EQ(p.cycle(0, {1, 2, 3}), (Doubles{3, 0, 0}));
 }
 
+/// @brief it should give the samples to the first run when a called function reads.
+TEST(ChanSeriesTest, GivesTheSamplesToTheFirstRunOfACaller) {
+    Program p(R"(
+func count(from chan series f64) f64 { return f64(len(from)) }
+func add() {v f64} f64 { return v + count(%in%) }
+%in% -> add() -> %out%)");
+    EXPECT_EQ(p.cycle(0, {1, 2, 3}), (Doubles{4, 2, 3}));
+    EXPECT_EQ(p.cycle(0, {4, 5}), (Doubles{6, 5}));
+}
+
 /// @brief it should give each of two functions every sample.
 TEST(ChanSeriesTest, GivesEachFunctionEverySample) {
     Program p(R"(

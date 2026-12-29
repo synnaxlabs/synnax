@@ -81,7 +81,17 @@ func Compile(ctx context.Context, program ir.IR) (Output, error) {
 		compiled = append(compiled, cf)
 	}
 
+	bodies := make(map[string]*wasm.Writer, len(compiled))
+	for _, cf := range compiled {
+		bodies[cf.scopeName] = cf.writer
+	}
+	// Each run gets its own samples of a chan series, and a wrapper hides the runs from
+	// the host.
+	unbatched := resolver.Callers("channels", "read_series", bodies)
 	for _, t := range batchTargets {
+		if unbatched.Contains(t.key) {
+			continue
+		}
 		compiled = append(compiled, compileBatchWrapper(compCtx, t))
 	}
 	helpers := compileIndexFunctions(compCtx, len(compiled))

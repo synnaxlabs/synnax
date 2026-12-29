@@ -187,6 +187,23 @@ var _ = Describe("Chan series", func() {
 				To(MatchSeriesDataV(3.0, 0.0, 0.0))
 		})
 
+		It(
+			"Should give the samples to the first run when a called function reads",
+			func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, `
+				func count(from chan series f64) f64 { return f64(len(from)) }
+				func nested() f64 { return count(in) }
+				func add() {v f64} f64 { return v + nested() }
+				in -> add() -> out`, telem.Float64T, telem.Float64T)
+				Expect(cycle(ctx, h, false, telem.NewSeriesV(1.0, 2.0, 3.0))).
+					To(MatchSeriesDataV(4.0, 2.0, 3.0))
+				Expect(cycle(ctx, h, false, telem.NewSeriesV(4.0, 5.0))).
+					To(MatchSeriesDataV(6.0, 5.0))
+			},
+		)
+
 		It("Should start again when its stage starts again", func(ctx SpecContext) {
 			h := open(ctx, countSource+`
 				sequence main() {

@@ -618,8 +618,10 @@ is none.
 
 The program holds the samples for the slowest function: at most 1,024 series of one
 channel, and 16 MiB for the program. A series is one batch of samples as a writer sent
-it. Past a limit the program drops the oldest series and gives the warning
-`Skipped samples of a channel`, once for each channel. The newest series always stays.
+it. Past the first limit the program drops the oldest series of that channel. Past the
+second it drops the oldest series of the channel that holds the most bytes. Each channel
+that loses samples gives the warning `Skipped samples of a channel` once. The newest
+series of a channel always stays.
 
 **Write**: a write of a `series T` writes each of its samples, as repeated writes of the
 samples to a `chan T` do. Their timestamps are 1 ns apart, and all of them come after

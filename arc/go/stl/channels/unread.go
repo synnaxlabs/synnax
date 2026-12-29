@@ -33,7 +33,7 @@ type unread struct {
 	bytes int
 	// readers holds the position of each function node that read the channel.
 	readers map[string]*reader
-	// overflowed is true once keepUnread recorded a Skip of the channel.
+	// overflowed is true once skipUnread recorded a Skip of the channel.
 	overflowed bool
 }
 
@@ -133,28 +133,60 @@ func (ps *ProgramState) readNew(key uint32, dt telem.DataType) (telem.Series, er
 }
 
 // keepUnread adds ser, the newest series of the channel with key, to those that wait
-// for
-// the readers of b. Past a limit it drops the oldest ones and records a Skip.
+// for the readers of b. Past a limit it skips the oldest ones. The bytes of a program
+// count for the channel that holds the most, so a slow reader of one channel costs no
+// other channel its samples.
 func (ps *ProgramState) keepUnread(key uint32, b *buffer, ser telem.Series) {
 	u := b.unread
 	u.series, u.end = append(u.series, ser), b.ingested
 	u.bytes += len(ser.Data)
 	ps.runs.bytes += len(ser.Data)
-	drop, bytes := 0, ps.runs.bytes
-	for last := len(u.series) - 1; drop < last &&
-		(len(u.series)-drop > maxUnread || bytes > maxUnreadBytes); drop++ {
-		bytes -= len(u.series[drop].Data)
+	if len(u.series) > maxUnread {
+		ps.skipUnread(key, u, len(u.series)-maxUnread)
 	}
-	if drop == 0 {
+	for ps.runs.bytes > maxUnreadBytes {
+		most, u := ps.mostUnread()
+		if u == nil {
+			return
+		}
+		n, bytes := 0, ps.runs.bytes
+		for ; n < len(u.series)-1 && bytes > maxUnreadBytes; n++ {
+			bytes -= len(u.series[n].Data)
+		}
+		ps.skipUnread(most, u, n)
+	}
+}
+
+// mostUnread returns the channel whose waiting series hold the most bytes, of those
+// with more than one, or nil when there is none. The lowest key wins a tie.
+func (ps *ProgramState) mostUnread() (uint32, *unread) {
+	var (
+		key  uint32
+		most *unread
+	)
+	for k, b := range ps.reads {
+		u := b.unread
+		if u == nil || len(u.series) < 2 {
+			continue
+		}
+		if most == nil || u.bytes > most.bytes || (u.bytes == most.bytes && k < key) {
+			key, most = k, u
+		}
+	}
+	return key, most
+}
+
+// skipUnread drops the first n series of u, which wait for the channel with key, and
+// records a Skip the first time.
+func (ps *ProgramState) skipUnread(key uint32, u *unread, n int) {
+	ps.dropUnread(u, n)
+	if u.overflowed {
 		return
 	}
-	ps.dropUnread(u, drop)
-	if !u.overflowed {
-		u.overflowed = true
-		ps.skips = append(
-			ps.skips, Skip{Key: key, Name: ps.digests[key].Name, Unread: true},
-		)
-	}
+	u.overflowed = true
+	ps.skips = append(
+		ps.skips, Skip{Key: key, Name: ps.digests[key].Name, Unread: true},
+	)
 }
 
 // dropTaken drops the series that every reader of u took.

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/compiler/wasm"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/set"
 )
 
 // mathModuleWithAbs returns a sealed math module with an abs(T) -> T entry
@@ -82,6 +83,32 @@ var _ = Describe("Resolver", func() {
 				w, wID, "series", "len", types.Function(types.FunctionProperties{}),
 			)
 			Expect(r.References("len")).To(BeFalse())
+		})
+	})
+
+	Describe("Callers", func() {
+		It("Should return each function that reaches the import", func() {
+			r := resolve.NewResolver()
+			fn := types.Function(types.FunctionProperties{})
+			bodies := make(map[string]*wasm.Writer)
+			body := func(name string) (*wasm.Writer, int) {
+				w := wasm.NewWriter()
+				bodies[name] = w
+				return w, r.TrackWriter(w)
+			}
+			w, id := body("outer")
+			r.EmitLocalCall(w, id, "middle", fn)
+			w, id = body("middle")
+			r.EmitLocalCall(w, id, "middle", fn)
+			r.EmitLocalCall(w, id, "reader", fn)
+			w, id = body("reader")
+			r.EmitImportCall(w, id, "channels", "read_series", fn)
+			w, id = body("other")
+			r.EmitImportCall(w, id, "channels", "read", fn)
+			r.EmitImportCall(w, id, "series", "read_series", fn)
+			body("empty")
+			Expect(r.Callers("channels", "read_series", bodies)).
+				To(Equal(set.New("outer", "middle", "reader")))
 		})
 	})
 

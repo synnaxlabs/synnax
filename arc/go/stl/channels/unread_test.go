@@ -193,6 +193,25 @@ var _ = Describe("Reads of new samples", func() {
 			Expect(read(ctx, "a", 1).Len()).To(Equal(int64(20 << 20 / 8)))
 		})
 
+		It("Should drop the samples of the channel that holds the most bytes", func(
+			ctx SpecContext,
+		) {
+			quarter := telem.MakeSeries(telem.Float64T, 4<<20/8)
+			read(ctx, "slow", 1)
+			read(ctx, "a", 2)
+			cycle(1, quarter, quarter, quarter, quarter)
+			cycle(
+				2,
+				telem.NewSeriesV(1.0),
+				telem.NewSeriesV(2.0),
+				telem.NewSeriesV(3.0),
+			)
+			Expect(cs.TakeSkips()).
+				To(Equal([]channels.Skip{{Key: 1, Name: "fast", Unread: true}}))
+			Expect(read(ctx, "a", 2)).To(MatchSeriesDataV(1.0, 2.0, 3.0))
+			Expect(read(ctx, "slow", 1).Len()).To(Equal(int64(3 * 4 << 20 / 8)))
+		})
+
 		It("Should keep nothing for a node that ClearNode forgot", func(
 			ctx SpecContext,
 		) {

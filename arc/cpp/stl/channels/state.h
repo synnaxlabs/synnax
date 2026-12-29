@@ -219,7 +219,7 @@ class State {
         size_t bytes = 0;
         /// @brief the position of each function node that read the channel.
         std::map<std::string, Reader, std::less<>> readers;
-        /// @brief is true once keep_unread recorded a skip of the channel.
+        /// @brief is true once skip_unread recorded a skip of the channel.
         bool overflowed = false;
 
         /// @brief returns the ingest number of the first one of series.
@@ -392,8 +392,16 @@ class State {
     size_t unread_bytes = 0;
 
     /// @brief adds the newest series of buf, the buffer of key, to those that wait for
-    /// its readers. Past a limit it drops the oldest ones and records a skip.
+    /// its readers. Past a limit it skips the oldest ones. The bytes of a program count
+    /// for the channel that holds the most, so a slow reader of one channel costs no
+    /// other channel its samples.
     void keep_unread(types::ChannelKey key, Buffer &buf);
+    /// @brief returns the channel whose waiting series hold the most bytes, of those
+    /// with more than one, or null when there is none. The lowest key wins a tie.
+    [[nodiscard]] std::pair<types::ChannelKey, Unread *> most_unread() const;
+    /// @brief drops the first n series of unread, which wait for the channel with key,
+    /// and records a skip the first time.
+    void skip_unread(types::ChannelKey key, Unread &unread, size_t n);
     /// @brief drops the series that every reader of unread took.
     void drop_taken(Unread &unread);
     /// @brief drops the first n series of unread.

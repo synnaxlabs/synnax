@@ -206,6 +206,21 @@ TEST_F(UnreadTest, DropsTheOldestSeriesPastTheBytesOfTheProgram) {
     EXPECT_TRUE(state.take_skips().empty());
 }
 
+/// @brief it should drop the samples of the channel that holds the most bytes.
+TEST_F(UnreadTest, DropsTheSamplesOfTheChannelWithTheMostBytes) {
+    read("slow", 1);
+    read("a", 2);
+    for (int i = 0; i < 4; i++)
+        cycle_many(1, QUARTER);
+    for (const double v: {1.0, 2.0, 3.0})
+        cycle(2, x::telem::Series(v));
+    const auto skips = state.take_skips();
+    ASSERT_EQ(skips.size(), 1);
+    EXPECT_EQ(skips[0].key, 1);
+    EXPECT_EQ(values("a", 2), (Doubles{1, 2, 3}));
+    EXPECT_EQ(read("slow", 1).size(), 3 * QUARTER);
+}
+
 /// @brief it should count nothing for a node that clear_node forgot.
 TEST_F(UnreadTest, KeepsNothingAfterClearNode) {
     read("a", 1);

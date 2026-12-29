@@ -222,14 +222,37 @@ void State::keep_unread(const types::ChannelKey key, Buffer &buf) {
     const auto size = unread.series.back()->byte_size();
     unread.bytes += size;
     this->unread_bytes += size;
-    size_t drop = 0;
-    auto bytes = this->unread_bytes;
-    for (const auto n = unread.series.size();
-         drop + 1 < n && (n - drop > MAX_UNREAD || bytes > MAX_UNREAD_BYTES);
-         drop++)
-        bytes -= unread.series[drop]->byte_size();
-    if (drop == 0) return;
-    this->drop_unread(unread, drop);
+    if (unread.series.size() > MAX_UNREAD)
+        this->skip_unread(key, unread, unread.series.size() - MAX_UNREAD);
+    while (this->unread_bytes > MAX_UNREAD_BYTES) {
+        const auto [most_key, most] = this->most_unread();
+        if (most == nullptr) return;
+        size_t n = 0;
+        for (auto bytes = this->unread_bytes;
+             n + 1 < most->series.size() && bytes > MAX_UNREAD_BYTES;
+             n++)
+            bytes -= most->series[n]->byte_size();
+        this->skip_unread(most_key, *most, n);
+    }
+}
+
+std::pair<types::ChannelKey, State::Unread *> State::most_unread() const {
+    types::ChannelKey key = 0;
+    Unread *most = nullptr;
+    for (const auto &[k, buf]: this->reads) {
+        auto *unread = buf.unread.get();
+        if (unread == nullptr || unread->series.size() < 2) continue;
+        if (most == nullptr || unread->bytes > most->bytes ||
+            (unread->bytes == most->bytes && k < key)) {
+            key = k;
+            most = unread;
+        }
+    }
+    return {key, most};
+}
+
+void State::skip_unread(const types::ChannelKey key, Unread &unread, const size_t n) {
+    this->drop_unread(unread, n);
     if (unread.overflowed) return;
     unread.overflowed = true;
     const auto digest = this->digests.find(key);
