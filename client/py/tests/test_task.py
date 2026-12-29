@@ -33,7 +33,7 @@ from x.testutil import assert_eventually, untyped
 def _labjack(client: sy.Synnax, rack: sy.Rack) -> UUID:
     """Creates a configured LabJack on the rack and returns its key."""
     device = new_device(rack)
-    device.identifier = f"lj_{uuid4().hex}"
+    device.identifier = f"lj_{uuid4().hex[:8]}"
     return client.labjack.devices.create(device).key
 
 

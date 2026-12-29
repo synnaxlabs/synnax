@@ -461,7 +461,7 @@ describe("Task", async () => {
           serial: Math.floor(Math.random() * 0xfffffffe) + 1,
           connection: "LJM_ctUSB",
           model: "t7",
-          identifier: `lj_${id.create()}`,
+          identifier: `lj_${id.create().slice(0, 8)}`,
           ports: { model: "t7" },
         });
       const analog = (key: string, port: string, extra: object = {}) => ({

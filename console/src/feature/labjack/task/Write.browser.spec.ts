@@ -556,8 +556,9 @@ describe("Write disabled channels", () => {
       ]),
     );
     const { config } = first.task;
-    expect(config.channels[1].cmdChannel).toBe(config.channels[0].cmdChannel);
-    expect(config.channels[1].stateChannel).toBe(config.channels[0].stateChannel);
+    expect(config.channels[0]).toMatchObject({ cmdChannel: 0, stateChannel: 0 });
+    expect(config.channels[1].cmdChannel).not.toBe(0);
+    expect(config.channels[1].stateChannel).not.toBe(0);
     first.unmount();
     await deploy(config);
   });

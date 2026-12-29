@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type group, project } from "@synnaxlabs/client";
+import { group, project } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import { Task } from "@/platform/task";
 import { renderInTaskFormWithClient } from "@/platform/task/testutil";
@@ -19,6 +20,11 @@ import { formPath } from "@/platform/task/types";
 import { findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
+
+const formZ = z.looseObject({
+  project: project.keyZ.optional(),
+  channelGroup: group.keyZ.optional(),
+});
 
 const createFolder = async (holder?: project.Project): Promise<group.Group> =>
   await client.groups.create({
@@ -31,6 +37,7 @@ const openFolders = async (values: Record<string, unknown>) => {
   const rendered = await renderInTaskFormWithClient(<Task.FolderField />, {
     client,
     values,
+    schema: formZ,
   });
   fireEvent.click(await findDialogTriggerByText("No folder"));
   const search = await screen.findByPlaceholderText("Search folders...");

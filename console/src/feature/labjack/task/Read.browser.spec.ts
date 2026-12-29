@@ -1023,7 +1023,7 @@ describe("Read channel field", () => {
     const { draft, container } = await openField([createAnalogReadChannel("AIN0")]);
     await pick("New channel", picked.name);
     expect(await findDialogTriggerByText(picked.name)).toBeTruthy();
-    expect(screen.queryByLabelText("Name", { selector: "input" })).toBeNull();
+    expect(screen.queryByLabelText("Channel name")).toBeNull();
     const { config } = await deployAndAwaitTask(
       client,
       container,
@@ -1109,7 +1109,7 @@ describe("Read channel field", () => {
   it("should say which name a new channel gets when its name is taken", async () => {
     const { name: taken } = await createFloat();
     const { draft, container } = await openField([createAnalogReadChannel("AIN0")]);
-    fireEvent.change(screen.getByLabelText("Name", { selector: "input" }), {
+    fireEvent.change(screen.getByLabelText("Channel name"), {
       target: { value: taken },
     });
     expect(await screen.findByText(`Saves as ${taken}_2`)).toBeTruthy();

@@ -137,7 +137,11 @@ const NameField = ({ path, namePath, defaultName }: ChannelFieldProps) => {
       label="Name"
       padHelpText={false}
       {...(numbered && { helpText: `Saves as ${planned}` })}
-      inputProps={{ placeholder: name === "" ? planned : defaultName }}
+      inputProps={{
+        // The task has a Name field too.
+        "aria-label": "Channel name",
+        placeholder: name === "" ? planned : defaultName,
+      }}
     />
   );
 };
