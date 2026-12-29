@@ -27,8 +27,8 @@ type StreamIterator = confluence.Segment[Request, Response]
 // ErrClosed is returned by Error when the Iterator has been closed.
 var ErrClosed = errors.New("iterator closed")
 
-// Iterator runs one command at a time on a StreamIterator, and holds the data of the
-// last one. It is not safe for concurrent use.
+// Iterator runs one command at a time on a StreamIterator. It is not safe for
+// concurrent use.
 type Iterator struct {
 	pipeline Pipeline
 	value    []Response
@@ -40,8 +40,8 @@ type Iterator struct {
 // stops the Iterator with an error.
 func New(
 	ctx context.Context,
-	ins alamos.Instrumentation,
 	stream StreamIterator,
+	ins alamos.Instrumentation,
 ) *Iterator {
 	sCtx, cancel := signal.WithCancel(ctx, signal.WithInstrumentation(ins))
 	req := confluence.NewStream[Request]()
@@ -127,7 +127,7 @@ func (i *Iterator) SetBounds(bounds telem.TimeRange) bool {
 	return i.exec(Request{Command: CommandSetBounds, Bounds: bounds}).Ack
 }
 
-// Value returns the data of the last Next or Prev.
+// Value returns the data of the last Next or Prev, or no data after a seek.
 func (i *Iterator) Value() frame.Frame {
 	i.frames = i.frames[:0]
 	for _, v := range i.value {

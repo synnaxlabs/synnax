@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -267,7 +268,7 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 		return nil, err
 	}
 	return &Iterator{
-		Iterator: framer.NewIterator(ctx, s.cfg.Instrumentation, stream),
+		Iterator: iterator.New(ctx, stream, s.cfg.Instrumentation),
 		calcs:    calcs,
 	}, nil
 }

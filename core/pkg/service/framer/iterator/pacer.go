@@ -520,7 +520,11 @@ func (p *pacer) Flow(sCtx signal.Context, opts ...confluence.Option) {
 		p.stored.InFrom(req)
 		p.stored.OutTo(res)
 		storedCtx, cancel := signal.WithCancel(sCtx)
-		p.stored.Flow(storedCtx, confluence.CloseOutputInletsOnExit())
+		p.stored.Flow(
+			storedCtx,
+			confluence.CloseOutputInletsOnExit(),
+			confluence.RecoverWithErrOnPanic(),
+		)
 		p.storedPipe = &framer.IteratorPipeline{
 			Requests:  req,
 			Responses: res,

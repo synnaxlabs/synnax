@@ -140,7 +140,7 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return New(ctx, s.cfg.Instrumentation, stream), nil
+	return New(ctx, stream, s.cfg.Instrumentation), nil
 }
 
 // ClockGroups returns keys in groups whose samples in tr are on the same clocks, or in

@@ -160,9 +160,10 @@ func (i *Iterator) move(ctx context.Context, span telem.TimeSpan, prev bool) boo
 // NextChunks reads the next span of time as Next does, and hands the data to emit in
 // chunks, in time order, instead of keeping it as Value. WithChunkSize and
 // AutoChunkSize set the size of a chunk. It returns whether any channel moved, or false
-// and the error of emit or of an index lookup. On the pointer log, shutdown can finish
-// during emit. If shutdown prevents the first or a later chunk, NextChunks returns
-// false and ErrDBClosed directly. A successful last emit completes the read.
+// and the error of emit or of an index lookup. A failed lookup stops the iterator as in
+// Next, and an error of emit does not. On the pointer log, shutdown can finish during
+// emit. If shutdown prevents the first or a later chunk, NextChunks returns false and
+// ErrDBClosed, and the iterator stops. A successful last emit completes the read.
 func (i *Iterator) NextChunks(
 	ctx context.Context,
 	span telem.TimeSpan,
@@ -248,7 +249,7 @@ func (i *Iterator) chunks(
 	emit func(Frame) error,
 ) (bool, error) {
 	if i.err != nil {
-		return false, i.err
+		return false, i.Error()
 	}
 	if i.untaken {
 		i.taken = i.take()
@@ -414,7 +415,7 @@ func (i *Iterator) park() { i.view.Park() }
 
 // seek runs f on the iterator of each channel and returns true if f returned true for
 // any of them, or false once the iterator is closed. It empties the frame, clears the
-// error of the last Next or Prev, and logs the error of each channel whose seek failed.
+// error of the last read, and logs the error of each channel whose seek failed.
 func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
 	i.taken = nil
 	g, err := i.startCall()

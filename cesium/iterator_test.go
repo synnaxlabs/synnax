@@ -2054,7 +2054,18 @@ var _ = Describe("Iterator Behavior", func() {
 						To(Equal(channels[0]))
 					Expect(emitted).To(Equal(1))
 					faulty.SetOptions()
+					emit := func(cesium.Frame) error {
+						emitted++
+						return nil
+					}
+					Expect(i.NextChunks(ctx, 10*telem.Second, emit)).Error().
+						To(MatchError(ErrFault))
+					Expect(i.Next(ctx, 10*telem.Second)).To(BeFalse())
+					Expect(emitted).To(Equal(1))
+					Expect(i.Error()).To(MatchError(ErrFault))
 					Expect(i.Close()).To(MatchError(ErrFault))
+					Expect(i.NextChunks(ctx, 10*telem.Second, emit)).Error().
+						To(MatchError(cesium.ErrIteratorClosed))
 				},
 					Entry("an index and its data channel", []int{0, 1}),
 					Entry("a data channel alone", []int{1}),

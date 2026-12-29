@@ -3517,6 +3517,41 @@ var _ = Describe("Read failure", func() {
 		Expect(iter.Close()).To(Succeed())
 	})
 
+	It("Should turn a panic of the stored half into its error", func(
+		ctx SpecContext,
+	) {
+		sensor := &channel.Channel{Name: "nansen_sensor", DataType: telem.Float32T}
+		channeltestutil.Create(ctx, node.DB, channelSvc, sensor)
+		writeSamples(
+			ctx,
+			node,
+			channel.Keys{sensor.Key()},
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[float32](1, 2, 3),
+		)
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "nansen_doubled",
+			DataType:   telem.Float32T,
+			Expression: "return nansen_sensor * 2",
+		}))
+		iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+			Keys:   []channel.Key{sensor.Key(), calc.Key()},
+			Bounds: telem.TimeRangeMax,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		// The stored half reads first, so the one panic is its own.
+		var broke atomic.Bool
+		faulty.SetOptions(WithFailWhere(FaultOpReadAt, func(string) bool {
+			if broke.CompareAndSwap(false, true) {
+				panic("the disk broke")
+			}
+			return false
+		}))
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		Expect(iter.Error()).To(MatchError(ContainSubstring("the disk broke")))
+		Expect(iter.Close()).To(MatchError(ContainSubstring("the disk broke")))
+	})
+
 	It("Should clear the read error of a calculation on a seek", func(ctx SpecContext) {
 		sensor := &channel.Channel{
 			Name:     "scott_sensor",
