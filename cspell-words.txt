@@ -333,6 +333,7 @@ fhttp
 fhttptestutil
 fieldtest
 findstr
+firehawk
 flatnonzero
 flippable
 flowmeters
@@ -745,6 +746,7 @@ pytypes
 qslen
 qstr
 qualifiedname
+qubit
 quser
 rackless
 rackpb
@@ -837,6 +839,7 @@ schematicversions
 scpi
 scrollport
 sddl
+sdsu
 secrettestutil
 secretversions
 sectestutil
