@@ -22,11 +22,11 @@ import (
 // Session is a login on the other Core of a link. It can do all that the user of the
 // link can do there, and it lives through a cut of the link.
 //
-// A call fails with ErrDown or ErrRelease when it never left this Core, and with an
-// error that wraps freighter.ErrInterrupted when the other Core may have acted on it.
-// The error also wraps auth.ErrInvalidToken or auth.ErrExpiredToken once the session
-// has ended, which a new route or secret of the link and its delete do too. Look for
-// these two first, and open a new Session then.
+// A call fails with ErrDown when it never left this Core, and with an error that wraps
+// freighter.ErrInterrupted when the other Core may have acted on it. The error also
+// wraps auth.ErrInvalidToken or auth.ErrExpiredToken once the session has ended, which
+// a new route or secret of the link and its delete do too. Look for these two first,
+// and open a new Session then.
 type Session struct {
 	svc    *Service
 	peer   *peer
@@ -35,8 +35,8 @@ type Session struct {
 }
 
 // Session logs in to the other Core of the link with key. The caller must close the
-// Session. It returns an error that wraps ErrDown or ErrRelease when it cannot log in,
-// and the error of ctx when ctx ends first.
+// Session. It returns an error that wraps ErrDown when it cannot log in, and the error
+// of ctx when ctx ends first.
 func (s *Service) Session(ctx context.Context, key Key) (*Session, error) {
 	p, ok := s.peer(key)
 	if !ok {
