@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/oracle/analyzer"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/go/migrate"
@@ -120,6 +121,37 @@ Channel struct {
 		Expect(content).To(ContainSubstring("Key: old.Key"))
 		Expect(content).To(ContainSubstring("Name: old.Name"))
 	})
+
+	DescribeTable(
+		"Should copy a string that becomes a named string only when Go takes it",
+		func(declaration string, matcher types.GomegaMatcher) {
+			next := declaration + `
+Rack struct {
+	key  uint32 @key
+	name Name
+
+	@go marshal
+	@go migrate
+}
+`
+			files := generateChain("rack", `
+Rack struct {
+	key  uint32 @key
+	name string
+
+	@go marshal
+	@go migrate
+}
+`, next, next)
+			Expect(files["core/pkg/service/rack/versions/v1/migrate.gen.go"]).
+				To(SatisfyAll(ContainSubstring("old.Key"), matcher))
+		},
+		Entry("an alias", "Name = string\n", ContainSubstring("old.Name")),
+		Entry("an alias of an alias", "Text = string\n\nName = Text\n",
+			ContainSubstring("old.Name")),
+		Entry("a distinct type", "Name string\n",
+			Not(ContainSubstring("old.Name"))),
+	)
 
 	It("Should drop unknown values of a string list typed as an enum", func() {
 		files := generateChain("rack", `

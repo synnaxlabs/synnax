@@ -995,8 +995,15 @@ func (c *collector) unionMismatch(oldRef, newRef resolution.TypeRef) bool {
 
 // declarationMismatch reports whether a field's old and new types name different
 // declarations at any position: a raw record becoming a named struct, a rename, or a
-// type moving to another resource.
+// type moving to another resource. A primitive that becomes an alias of itself is the
+// same type in Go, so it is no mismatch.
 func (c *collector) declarationMismatch(oldRef, newRef resolution.TypeRef) bool {
+	if resolution.IsPrimitive(oldRef.Name) {
+		target, _, ok := resolution.Dealias(newRef, c.newTable)
+		if ok && target.Name == oldRef.Name {
+			return false
+		}
+	}
 	oldResolved, oldOk := oldRef.Resolve(c.oldTable)
 	newResolved, newOk := newRef.Resolve(c.newTable)
 	if !oldOk || !newOk {
