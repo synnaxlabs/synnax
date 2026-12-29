@@ -97,7 +97,7 @@ export const Timeline = ({
     ranges: ranges.map((r) => ({ ...r, color: colors.get(fates.get(r.key)!) })),
     pieces,
   });
-  const { layout, pointer, overRange, overBar } = timeline;
+  const { layout, pointer, overRange, overBar, grab, release } = timeline;
   const { view, left } = layout;
 
   const parts: { id: Fate; keep?: TimeSpan }[] = [
@@ -137,7 +137,7 @@ export const Timeline = ({
     const limit = limitAt(point);
     if (limit == null || e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    timeline.grab();
+    grab();
     setDragged(limit.fate);
   };
   const handlePointerMove = ({ x }: SavedData.Point): boolean => {
@@ -148,7 +148,7 @@ export const Timeline = ({
   };
   const endDrag = (): void => {
     setDragged(undefined);
-    timeline.release();
+    release();
   };
 
   const idle = !dragging && overLimit == null;
