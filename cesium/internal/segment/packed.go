@@ -14,7 +14,6 @@ import (
 	"io"
 
 	"github.com/synnaxlabs/cesium/internal/pack"
-	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
