@@ -45,7 +45,7 @@ const createRule = async () => {
   return handle;
 };
 
-describe("lineplot/toolbar/Annotations", () => {
+describe("lineplot/toolbar/Rules", () => {
   it("creates a rule on the server and selects it", async () => {
     const { key, store } = await createRule();
     expect(screen.getByText("Units")).toBeDefined();

@@ -135,9 +135,8 @@ type Line struct {
 	DownsampleMode string `json:"downsampleMode"`
 }
 
-// Rule is the annotation-line configuration at v0. Color was persisted as a hex
-// string at v0; color.Color's UnmarshalJSON parses that on decode so the in-memory
-// shape matches v5.
+// Rule is the configuration of a rule at v0. Color was persisted as a hex string at v0;
+// color.Color's UnmarshalJSON parses that on decode so the in-memory shape matches v5.
 type Rule struct {
 	// Key is the rule's unique key.
 	Key string `json:"key"`
@@ -177,6 +176,6 @@ type Data struct {
 	Axes AxesContainer `json:"axes"`
 	// Lines are the per-line styling configurations.
 	Lines []Line `json:"lines"`
-	// Rules are the annotation-line configurations.
+	// Rules are the configurations of the rules.
 	Rules []Rule `json:"rules"`
 }
