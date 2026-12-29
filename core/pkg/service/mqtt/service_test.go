@@ -783,8 +783,9 @@ var _ = Describe("Service", func() {
 						readMessage(f.m, binding(f.m, 1, f.value)),
 					),
 				}
-			}, "entries.1.messages.0.bindings.0.channel", "is also written by "+
-				"entries.0.messages.0.bindings.0.channel"),
+			}, "entries.1.messages.0.bindings.0.channel",
+				`field temp of message Status (topic "plant/a") and field temp of `+
+					`message Status (topic "plant/b") both use channel `),
 			Entry("a channel that a tag also writes", func(f format) []map[string]any {
 				return []map[string]any{
 					icdEntry(
@@ -794,8 +795,9 @@ var _ = Describe("Service", func() {
 					),
 					tagOf(f.value),
 				}
-			}, "entries.1.channel", "is also written by "+
-				"entries.0.messages.0.bindings.0.channel"),
+			}, "entries.1.channel",
+				`field temp of message Status (topic "plant/a") and tag `+
+					"plant/line1/temp both use channel "),
 			Entry("a channel that a later entry also writes",
 				func(f format) []map[string]any {
 					return []map[string]any{
@@ -806,8 +808,9 @@ var _ = Describe("Service", func() {
 							readMessage(f.m, binding(f.m, 1, f.value)),
 						),
 					}
-				}, "entries.1.messages.0.bindings.0.channel", "is also written by "+
-					"entries.0.channel"),
+				}, "entries.1.messages.0.bindings.0.channel",
+				"tag plant/line1/temp and field temp of message Status (topic "+
+					`"plant/a") both use channel `),
 		)
 
 		Describe("Import", func() {

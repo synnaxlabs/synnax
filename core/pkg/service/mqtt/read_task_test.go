@@ -1046,9 +1046,11 @@ var _ = Describe("Read task", func() {
 							plainEntry("plant/x", field("v", data[0], "")),
 							plainEntry("plant/y", field("v", data[0], "")),
 						), fmt.Sprintf(
-							"channel %d is also written by "+
-								"entries.0.messages.0.bindings.0.channel",
-							data[0].Key(),
+							`field v of message plant/x (topic "plant/x") and field v `+
+								`of message plant/y (topic "plant/y") both use `+
+								"channel %s. Give each its own channel, then deploy "+
+								"the task.",
+							data[0].Name,
 						)
 				},
 			),
@@ -1069,9 +1071,11 @@ var _ = Describe("Read task", func() {
 							field("v", data[0], "/v"),
 							field("again", data[0], "/v"),
 						)), fmt.Sprintf(
-							"channel %d is also written by "+
-								"entries.0.messages.0.bindings.0.channel",
-							data[0].Key(),
+							`field v of message plant/x (topic "plant/x") and field `+
+								`again of message plant/x (topic "plant/x") both use `+
+								"channel %s. Give each its own channel, then deploy "+
+								"the task.",
+							data[0].Name,
 						)
 				},
 			),

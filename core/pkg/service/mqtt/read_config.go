@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
@@ -248,8 +249,16 @@ func tagsOf(cfg *ReadConfig) []read.Tag {
 
 // tagOf returns the tag of e, the Sparkplug B entry at i of a config.
 func tagOf(i int, e SparkplugReadEntry) read.Tag {
+	id := tagID{
+		tagScope: tagScope{
+			node:   sparkplug.NodeID{Group: e.Group, EdgeNode: e.EdgeNode},
+			device: e.Device,
+		},
+		name: e.Tag,
+	}
 	return read.Tag{
 		Path:    []string{"entries", strconv.Itoa(i)},
+		Name:    id.String(),
 		Channel: e.Channel,
 		Scale:   e.Scale,
 		Raw:     e.Raw,

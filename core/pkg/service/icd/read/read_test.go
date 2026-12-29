@@ -246,7 +246,7 @@ var _ = Describe("Read", func() {
 
 	// tagAt returns a tag with no scale, at path of a config, whose values key takes.
 	tagAt := func(path string, key channel.Key) read.Tag {
-		return read.Tag{Path: []string{path}, Channel: key}
+		return read.Tag{Path: []string{path}, Name: "tag " + path, Channel: key}
 	}
 
 	// scaledTag returns tagAt with a new scale of slope 125.
@@ -510,7 +510,9 @@ var _ = Describe("Read", func() {
 				Entry(
 					"the channel of the field",
 					saving(bind(temp, valueKey), valueKey),
-					"channel 2 is also written by reads.0.messages.0.bindings.0.channel",
+					"field temp of message Status and raw readings of field temp of "+
+						"message Status both use channel value. Give each its own "+
+						"channel, then deploy the task.",
 				),
 			)
 
@@ -522,8 +524,21 @@ var _ = Describe("Read", func() {
 					saving(bind(temp, valueKey), levelKey),
 					bind(ticks, levelKey),
 				)))).To(MatchError(
-					"reads.0.messages.0.bindings.1.channel: channel 4 is also written " +
-						"by reads.0.messages.0.bindings.0.raw.channel",
+					"reads.0.messages.0.bindings.1.channel: raw readings of field temp " +
+						"of message Status and field ticks of message Status both use " +
+						"channel level. Give each its own channel, then deploy the task.",
+				))
+			})
+
+			It("Should name a field that reads into one channel twice", func(
+				ctx SpecContext,
+			) {
+				Expect(check(ctx, readAt(0, plant.Key, readOf(
+					status, bind(temp, valueKey), bind(temp, valueKey),
+				)))).To(MatchError(
+					"reads.0.messages.0.bindings.1.channel: field temp of message " +
+						"Status uses channel value twice. Give each its own channel, " +
+						"then deploy the task.",
 				))
 			})
 
@@ -885,14 +900,20 @@ var _ = Describe("Read", func() {
 				c := tagChecker(ctx, tagAt("a", valueKey))
 				Expect(c.Tag(tagAt("a", valueKey), takes)).To(Succeed())
 				Expect(c.Tag(tagAt("b", valueKey), takes)).To(MatchError(
-					"b.channel: channel 2 is also written by a.channel",
+					"b.channel: tag a and tag b both use channel value. Give each its " +
+						"own channel, then deploy the task.",
 				))
 			})
 
-			It("Should take a channel that the lookup does not find", func(
+			It("Should take a channel that the lookup does not find once", func(
 				ctx SpecContext,
 			) {
-				Expect(tagChecker(ctx).Tag(tagAt("a", 99), takes)).To(Succeed())
+				c := tagChecker(ctx)
+				Expect(c.Tag(tagAt("a", 99), takes)).To(Succeed())
+				Expect(c.Tag(tagAt("b", 99), takes)).To(MatchError(
+					"b.channel: tag a and tag b both use a channel that does not " +
+						"exist. Give each its own channel, then deploy the task.",
+				))
 			})
 
 			It("Should reject a channel that cannot take the values of the tag", func(
@@ -947,7 +968,8 @@ var _ = Describe("Read", func() {
 						"readings, because it does not hold numbers",
 				),
 				Entry("Should not be the channel of the tag", valueKey, valueKey,
-					"a.raw.channel: channel 2 is also written by a.channel",
+					"a.raw.channel: tag a and raw readings of tag a both use channel "+
+						"value. Give each its own channel, then deploy the task.",
 				),
 				Entry("Should be virtual when the channel of the tag is",
 					liveKey, valueKey,
@@ -962,8 +984,8 @@ var _ = Describe("Read", func() {
 				rd := readAt(0, plant.Key, readOf(status, bind(temp, valueKey)))
 				c := MustSucceed(checker(ctx, rd))
 				Expect(c.Tag(tagAt("tag", valueKey), takes)).To(MatchError(
-					"tag.channel: channel 2 is also written by " +
-						"reads.0.messages.0.bindings.0.channel",
+					"tag.channel: field temp of message Status and tag tag both use " +
+						"channel value. Give each its own channel, then deploy the task.",
 				))
 			})
 		})

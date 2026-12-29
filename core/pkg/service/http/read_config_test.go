@@ -297,7 +297,7 @@ var _ = Describe("Read config", func() {
 				readMessage(f.m, binding(f.m, 1, f.value)),
 			}
 		}, "endpoints.1.messages.0.bindings.0.channel",
-			"is also written by endpoints.0.messages.0.bindings.0.channel"),
+			"field temp of message Status (endpoint GET /values) uses channel "),
 	)
 
 	DescribeTable("Should reject an endpoint with a request or replies but no ICD",

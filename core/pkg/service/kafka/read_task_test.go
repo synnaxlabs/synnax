@@ -2857,9 +2857,11 @@ var _ = Describe("Read task", func() {
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(fmt.Sprintf(
 						"topics.0.records.1.messages.0.bindings.0.channel: "+
-							"channel %d is also written by "+
-							"topics.0.records.0.messages.0.bindings.0.channel",
-						data.Key(),
+							`field v of message Reading (topic "t": record key "a") `+
+							`and field v of message Reading (topic "t": record key `+
+							`"b") both use channel %s. Give each its own channel, `+
+							"then deploy the task.",
+						data.Name,
 					))),
 				))
 		})
