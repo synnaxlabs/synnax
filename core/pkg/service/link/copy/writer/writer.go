@@ -370,6 +370,10 @@ func (w *Writer) Write(ctx context.Context, fr framer.Frame) error {
 			w.cfg.OnSkip(skipped)
 			continue
 		}
+		// The positions must not pass p when this fails.
+		if err = w.fit(ctx, p); err != nil {
+			return err
+		}
 		breaks := w.next[p.clock] != p.bounds.Lower
 		w.next[p.clock] = p.bounds.Upper
 		for key := range p.series {
@@ -381,18 +385,16 @@ func (w *Writer) Write(ctx context.Context, fr framer.Frame) error {
 		if len(skipped) > 0 {
 			w.cfg.OnSkip(skipped)
 		}
-		if err = w.writePiece(ctx, p, breaks); err != nil {
+		if err = w.writePiece(p, breaks); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// writePiece writes p. When breaks is true, it ends the domains of the copies first.
-func (w *Writer) writePiece(ctx context.Context, p *piece, breaks bool) error {
-	if err := w.fit(ctx, p); err != nil {
-		return err
-	}
+// writePiece writes p, which fits. When breaks is true, it ends the domains of the
+// copies first.
+func (w *Writer) writePiece(p *piece, breaks bool) error {
 	var (
 		tr   = p.timeRange()
 		ends channel.Keys

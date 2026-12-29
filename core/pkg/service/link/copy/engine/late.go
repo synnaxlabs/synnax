@@ -118,8 +118,10 @@ func (s *lateSender) take() {
 	}
 }
 
-// load reads the times that this Core stores for each new span. The Engine makes a span
-// only of samples that this Core stored before, so nothing in it comes later.
+// load reads the times that this Core stores for each new span, without those that
+// another span still sends, so that no two spans hold the same time of a channel. The
+// Engine makes a span only of samples that this Core stored before, so nothing in it
+// comes later.
 func (s *lateSender) load(ctx context.Context) error {
 	for _, sp := range s.spans {
 		if sp.ranges != nil {
@@ -129,7 +131,13 @@ func (s *lateSender) load(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		sp.ranges = within(ranges, sp.TimeRange)
+		ranges = within(ranges, sp.TimeRange)
+		for _, other := range s.spans {
+			if other.Channel == sp.Channel {
+				ranges = without(ranges, other.ranges)
+			}
+		}
+		sp.ranges = ranges
 	}
 	s.confirm()
 	return nil
@@ -263,7 +271,9 @@ func (s *lateSender) write(
 	}
 	whole = true
 	cfg := s.writerConfig(framer.WriterModePersistOnly, groups)
-	// The time before a sample that does not follow the last one holds no samples.
+	// The time before a sample that does not follow the last one holds no samples. The
+	// writer leaves no sample out as older than one that it wrote: the reads of a
+	// channel do not overlap, and go out in time order.
 	cfg.OnSkip = func([]late.Fill) {}
 	cfg.OnStore = s.onStore
 	cfg.OnHold = func(channel.Keys, writer.Hold) {}
