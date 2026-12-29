@@ -109,10 +109,11 @@ A segment stores a `uint16` unit beside its data type. Cesium never reads its me
 
 `x/go/unit` (NEW) holds one table: symbol, name, kind, factor, offset, and the other
 ways people type it. `go generate` writes the same table for TypeScript, which converts
-what a screen shows, and for C++ (§3.3). CI must fail when one is stale. Today
-`scripts/check_go_generate.sh` compares only the Go module that it is given, so phase 2
-makes it compare the whole repo, and adds the written tables to the paths that start the
-job (`x_go` in `.github/filters.yaml`). Python holds text only.
+what a screen shows, and for C++ (§3.3), each with its header and formatted. CI must
+fail when one is stale. Today `scripts/check_go_generate.sh` compares only the Go module
+that it is given, so phase 2 makes it compare the whole repo, and adds the written
+tables to the paths that start the job (`x_go` in `.github/filters.yaml`). Python holds
+text only.
 
 - **Conversion**: `to = factor * from + offset`, between two units of one kind. Every
   factor is above zero, so a minimum stays a minimum.
