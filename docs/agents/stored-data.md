@@ -77,14 +77,15 @@ records. Where each domain keeps its facts is in `domain-model.md`.
      nothing.
   2. One copy of each link, held by the record that points. "Where used" comes from the
      store's index, not from a second stored field.
-  3. Fields hold keys and follow renames. Text a person types holds names, looked up
-     again at each compile. A name that matches more than one thing fails and lists
-     every match. A file format (Git files, YAML, bundles) names channels and groups by
-     path and devices by name, not by key. Import resolves each path once and fails,
-     naming the path, when it matches nothing that exists or that the file creates.
-     Export writes current paths.
+  3. Fields hold keys and follow renames. Text a person types holds handles, looked up
+     again at each compile. A path that matches more than one thing fails and lists
+     every match. A file format (Git files, YAML, bundles) names each record by its path
+     of handles, not by key or by name. A name is for people: it can repeat, and no link
+     or file names a record by it. Import resolves each path once and fails, naming the
+     path, when it matches nothing that exists or that the file creates. Export writes
+     current paths.
   4. Each kind of link has its own default on delete. A structural link refuses. An
-     ownership link deletes with its target. A display link shows "deleted". A name in
+     ownership link deletes with its target. A display link shows "deleted". A handle in
      text fails at the next compile and names the path. A link to a custom symbol
      refuses, and the dialog lists the uses. A stored channel key is weak: a symbol node
      keeps it and shows "deleted channel".
