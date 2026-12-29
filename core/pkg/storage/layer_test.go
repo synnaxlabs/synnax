@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -461,6 +462,79 @@ var _ = Describe("storage", func() {
 		Expect(f.Close()).To(Succeed())
 		Expect(l.TS.Read(ctx, telem.TimeRangeMax, 2)).Error().
 			To(MatchError(ContainSubstring("of key 2 fails two reads")))
+	})
+
+	DescribeTable("Should compress stored telemetry in the background",
+		func(ctx SpecContext, cfg storage.LayerConfig, compressed bool) {
+			tsFS := xfs.NewMem()
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname:     "data",
+				Version:     "0.0.0",
+				KVFS:        vfs.NewMem(),
+				TSFS:        tsFS,
+				Random:      rand.NewPCG(1, 2),
+				LogFileSize: 8 << 20,
+			}, cfg))
+			StartRun(l.Run)
+			keys := []cesium.ChannelKey{1, 2}
+			const n = 100_000
+			write := func(start telem.TimeStamp, n int) {
+				GinkgoHelper()
+				w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Types: testutil.Types(
+						testutil.Channel{
+							Key:      1,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+					),
+					Clock: 1,
+					Start: start,
+				}))
+				stamps := make([]telem.TimeStamp, n)
+				for i := range stamps {
+					stamps[i] = start.Add(telem.TimeSpan(i) * telem.Millisecond)
+				}
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeries(stamps), telem.NewSeries(make([]int64, n)),
+				}), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+			}
+			write(telem.SecondTS, n)
+			// A write a year later ends the files of the first one.
+			write(telem.SecondTS.Add(365*telem.Day), 1)
+			size := func() (size int64) {
+				for _, e := range MustSucceed(
+					tsFS.List(path.Join("data", "cesium", "2")),
+				) {
+					size += e.Size()
+				}
+				return size
+			}
+			if compressed {
+				Eventually(size).Should(BeNumerically("<", n))
+			} else {
+				Consistently(size).Should(BeNumerically(">", 8*n))
+			}
+		},
+		Entry("by default", storage.LayerConfig{}, true),
+		Entry("unless compression is off",
+			storage.LayerConfig{CompressionDisabled: new(true)}, false),
+		Entry("at no more than the background disk rate",
+			storage.LayerConfig{BackgroundDiskRate: new(telem.Size(1))}, false),
+	)
+
+	It("Should refuse a background disk rate of zero", func(ctx SpecContext) {
+		Expect(storage.OpenLayer(ctx, storage.LayerConfig{
+			InMemory:           new(true),
+			BackgroundDiskRate: new(telem.Size(0)),
+		})).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("background_disk_rate")),
+		))
 	})
 
 	Describe("Run", func() {

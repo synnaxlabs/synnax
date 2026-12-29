@@ -302,6 +302,12 @@ func GetCoreConfigFromViper(
 			telem.Size(viper.GetInt64(FlagDiskReserve)) * telem.Megabyte,
 		)
 	}
+	// A Core installed before the flag existed has no value for it.
+	if viper.IsSet(FlagBackgroundDiskRate) {
+		cfg.backgroundDiskRate = new(
+			telem.Size(viper.GetInt64(FlagBackgroundDiskRate)) * telem.Megabyte,
+		)
+	}
 	return defaultCoreConfig().Override(cfg), nil
 }
 
@@ -337,6 +343,7 @@ func configFromFlags(ins alamos.Instrumentation) CoreConfig {
 		updateBackupDisabled:   new(viper.GetBool(FlagNoUpdateBackup)),
 		secretsKeyResetAllowed: viper.GetBool(FlagResetSecretsKey),
 		readsChecked:           new(viper.GetBool(FlagCheckReads)),
+		compressionDisabled:    new(viper.GetBool(FlagNoCompression)),
 		enabledIntegrations:    viper.GetStringSlice(FlagEnableIntegrations),
 		disabledIntegrations:   viper.GetStringSlice(FlagDisableIntegrations),
 		authMethods:            authMethodsFromViper(),

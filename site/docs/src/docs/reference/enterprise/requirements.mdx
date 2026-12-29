@@ -141,7 +141,9 @@ Each sample still reads back exactly as you wrote it:
 
 The Core compresses the samples of a channel after about a week, or as soon as they fill
 a file of 1 GB. So plan the disk for one week at the full size. With less than about 3
-GB free, compression can wait until there is more space.
+GB free, compression can wait until there is more space. On a hard disk that spins, you
+can slow this work with
+[`--background-disk-rate`](/reference/enterprise/cli-reference#start).
 
 To measure instead, record for a day, then
 [find what uses the disk](/reference/client/delete-data#find-what-uses-the-disk). To
