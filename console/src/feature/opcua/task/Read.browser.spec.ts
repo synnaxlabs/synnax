@@ -309,8 +309,8 @@ describe("Read", () => {
     const chB = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [chA, chB]));
     const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(chA.nodeName));
-    await screen.findByText(new RegExp(chB.nodeName));
+    await screen.findByText(`${chA.nodeName} ${chA.nodeId}`);
+    await screen.findByText(`${chB.nodeName} ${chB.nodeId}`);
 
     const created = await deployAndAwaitTask(
       client,
@@ -338,7 +338,7 @@ describe("Read", () => {
     ];
     const draft = await createDraft(client, createReadConfig(dev.key, channels));
     const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(channels[1].nodeName));
+    await screen.findByText(`${channels[1].nodeName} ${channels[1].nodeId}`);
     const { config } = await deployAndAwaitTask(
       client,
       container,
@@ -372,7 +372,7 @@ describe("Read", () => {
     });
     const draft = await createDraft(client, createReadConfig(dev.key, [speed, y]));
     const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(y.nodeName));
+    await screen.findByText(`${y.nodeName} ${y.nodeId}`);
 
     const { config } = await deployAndAwaitTask(
       client,
@@ -430,7 +430,7 @@ describe("Read", () => {
     });
     const draft = await createDraft(client, createReadConfig(dev.key, [plain, x]));
     const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(x.nodeName));
+    await screen.findByText(`${x.nodeName} ${x.nodeId}`);
     await deployAndAwaitTask(client, container, draft.key, OPCUA.Task.READ_SCHEMAS);
     await screen.findByText(motor);
     await screen.findByText(`${motor}_Position_X`);
@@ -471,7 +471,7 @@ describe("Read", () => {
     const { container } = await renderRead({ client, taskKey: draft.key, onStatuses });
     await clickFailedDeploy(container);
     const [row] = screen.getAllByRole("option");
-    fireEvent.pointerOver(within(row).getByText(new RegExp(ch.nodeName)), {
+    fireEvent.pointerOver(within(row).getByText(`${ch.nodeName} ${ch.nodeId}`), {
       pointerType: "mouse",
     });
     expect(
@@ -486,7 +486,7 @@ describe("Read", () => {
     const data = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [ts, data]));
     const first = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ts.nodeName));
+    await screen.findByText(`${ts.nodeName} ${ts.nodeId}`);
     expect(screen.getByText("Driver clock")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Use as time" }));
     await screen.findByText(ts.nodeName);
@@ -528,7 +528,7 @@ describe("Read", () => {
       createReadConfig(dev.key, [first, data, second]),
     );
     await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(second.nodeName));
+    await screen.findByText(`${second.nodeName} ${second.nodeId}`);
     fireEvent.click(screen.getAllByRole("button", { name: "Use as time" })[0]);
     await waitFor(async () => {
       const config = await retrieveConfig(draft.key);
@@ -557,7 +557,7 @@ describe("Read", () => {
     const data = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [ts, data]));
     const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(data.nodeName));
+    await screen.findByText(`${data.nodeName} ${data.nodeId}`);
     const { config } = await deployAndAwaitTask(
       client,
       container,
@@ -575,7 +575,7 @@ describe("Read", () => {
     const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
     await renderRead({ client, taskKey: draft.key });
     // The seeded channel appearing means the task row's config has loaded.
-    await screen.findByText(new RegExp(ch.nodeName));
+    await screen.findByText(`${ch.nodeName} ${ch.nodeId}`);
     await screen.findByText("Stream rate");
     expect(screen.queryByText("Array size")).toBeNull();
 
@@ -593,7 +593,7 @@ describe("Read", () => {
     const ch = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
     await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
+    await screen.findByText(`${ch.nodeName} ${ch.nodeId}`);
     const toggle = getLabeledInput("NaN fill");
     expect(toggle.checked).toBe(false);
     fireEvent.click(toggle);
@@ -613,7 +613,7 @@ describe("Read", () => {
     const speed = createReadChannel({ field: "Speed", disabled: true });
     const draft = await createDraft(client, createReadConfig(dev.key, [pump, speed]));
     await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(speed.nodeName));
+    await screen.findByText(`${speed.nodeName} ${speed.nodeId}`);
     fireEvent.click(screen.getByRole("button", { name: "Export channels to CSV" }));
     await waitFor(() => expect(downloads.anchors).toHaveLength(1));
     expect(downloads.anchors[0].download).toBe(`${draft.name}_channels.csv`);
@@ -632,7 +632,7 @@ describe("Read", () => {
     const held = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [held]));
     await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(held.nodeName));
+    await screen.findByText(`${held.nodeName} ${held.nodeId}`);
     const motor = uniqueName("motor").replace(/_/g, "");
     const nodeId = `ns=1;s=${motor}`;
     await importCSV([
@@ -1037,7 +1037,7 @@ describe("Read", () => {
     fireEvent.dragStart(screen.getAllByText(node.name)[1], {
       dataTransfer: new DataTransfer(),
     });
-    fireEvent.drop(screen.getByText(new RegExp(held.nodeName)), {
+    fireEvent.drop(screen.getByText(`${held.nodeName} ${held.nodeId}`), {
       dataTransfer: new DataTransfer(),
     });
     await waitFor(async () =>
@@ -1084,7 +1084,7 @@ describe("Read", () => {
       taskKey: draft.key,
       onStatuses: (next) => statuses.splice(0, statuses.length, ...next),
     });
-    await screen.findByText(new RegExp(held.nodeName));
+    await screen.findByText(`${held.nodeName} ${held.nodeId}`);
     await importCSV(["name,node_id", `pump,ns=1;s=${uniqueName("pump")}`, "tank,"]);
     await waitFor(() =>
       expect(statuses).toContainEqual(
@@ -1105,11 +1105,11 @@ describe("Read malformed node IDs", () => {
     const held = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [held]));
     await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(held.nodeName));
+    await screen.findByText(`${held.nodeName} ${held.nodeId}`);
     const nodeId = "nsu=urn:100%;s=Level";
     await importCSV(["name,node_id", `,${nodeId}`]);
     await screen.findByText(`Level ${nodeId}`);
-    expect(screen.getByText(new RegExp(held.nodeName))).toBeTruthy();
+    expect(screen.getByText(`${held.nodeName} ${held.nodeId}`)).toBeTruthy();
   });
 });
 

@@ -105,8 +105,8 @@ describe("Write", () => {
     const chB = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [chA, chB]));
     const { container } = await renderWrite({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(chA.nodeName));
-    await screen.findByText(new RegExp(chB.nodeName));
+    await screen.findByText(`${chA.nodeName} ${chA.nodeId}`);
+    await screen.findByText(`${chB.nodeName} ${chB.nodeId}`);
 
     const created = await deployAndAwaitTask(
       client,
@@ -129,7 +129,7 @@ describe("Write", () => {
     const ch = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
     const first = await renderWrite({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
+    await screen.findByText(`${ch.nodeName} ${ch.nodeId}`);
     const deployed = await deployAndAwaitTask(
       client,
       first.container,
@@ -183,14 +183,16 @@ describe("Write", () => {
     const ch = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
     await renderWrite({ client, taskKey: draft.key });
-    fireEvent.contextMenu(await screen.findByText(new RegExp(ch.nodeName)));
+    fireEvent.contextMenu(await screen.findByText(`${ch.nodeName} ${ch.nodeId}`));
     fireEvent.click(await screen.findByText("Rename"));
     const editable = await awaitTextEditingElement();
     commitTextEdit(editable, "my_cmd_channel");
     await screen.findByText("my_cmd_channel");
     fireEvent.contextMenu(screen.getByText("my_cmd_channel"));
     fireEvent.click(await screen.findByText("Remove"));
-    await waitFor(() => expect(screen.queryByText(new RegExp(ch.nodeName))).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText(`${ch.nodeName} ${ch.nodeId}`)).toBeNull(),
+    );
   });
 
   it("should withhold rename from a subject who cannot update channels", async () => {
@@ -202,7 +204,7 @@ describe("Write", () => {
       taskKey: draft.key,
       as: await createChannelReadOnlyClient(client, [opcua.server.TYPE_RESOURCE_ID]),
     });
-    fireEvent.contextMenu(await screen.findByText(new RegExp(ch.nodeName)));
+    fireEvent.contextMenu(await screen.findByText(`${ch.nodeName} ${ch.nodeId}`));
     // Remove is ungated, so its presence proves the menu resolved before the absence
     // below is read.
     expect(await screen.findByText("Remove")).toBeTruthy();
