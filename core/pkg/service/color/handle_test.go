@@ -14,11 +14,13 @@ import (
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -52,6 +54,18 @@ var _ = svctestutil.DescribeHandles(func(
 				color.SetPayload{Path: []string{"handle"}, Value: h},
 			))
 			return err
+		},
+		Matched: func(
+			ctx context.Context,
+			where filter.String,
+		) ([]*color.Named, error) {
+			match, err := color.MatchWhere(color.Where{Handle: &where})
+			if err != nil {
+				return nil, err
+			}
+			var es []color.Named
+			err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+			return lo.ToSlicePtr(es), err
 		},
 		FillHandles: svc.FillHandles,
 	}

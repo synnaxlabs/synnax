@@ -706,6 +706,9 @@ export const Table = ({
     if (to != null) cellAt(to)?.focus();
   };
 
+  const lastClass = (column: number): string | undefined =>
+    column === columns.length - 1 ? CSS.BE("input", "table-last") : undefined;
+
   return (
     <div className={CSS.BE("input", "table-scroll")}>
       <table
@@ -737,7 +740,7 @@ export const Table = ({
             <tr>
               {hasGutter && <th className={CSS.BE("input", "table-gutter")} />}
               {columns.map(({ name }, i) => (
-                <th key={i} scope="col">
+                <th key={i} scope="col" className={lastClass(i)}>
                   <Text.Text level="small" weight={450} color={9}>
                     {name}
                   </Text.Text>
@@ -787,6 +790,7 @@ export const Table = ({
                   return (
                     <td
                       key={j}
+                      className={lastClass(j)}
                       onFocus={(e) => handleCellFocus(e, { x: j, y: i })}
                       onBlur={handleCellBlur}
                     >

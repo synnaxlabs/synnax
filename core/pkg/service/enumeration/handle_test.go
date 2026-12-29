@@ -14,9 +14,11 @@ import (
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -42,6 +44,18 @@ var _ = svctestutil.DescribeHandles(func(
 			return svc.NewWriter(tx).Apply(ctx, key, enumeration.NewSetAction(
 				enumeration.SetPayload{Path: []string{"handle"}, Value: h},
 			))
+		},
+		Matched: func(
+			ctx context.Context,
+			where filter.String,
+		) ([]*enumeration.Enumeration, error) {
+			match, err := enumeration.MatchWhere(enumeration.Where{Handle: &where})
+			if err != nil {
+				return nil, err
+			}
+			var es []enumeration.Enumeration
+			err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+			return lo.ToSlicePtr(es), err
 		},
 		FillHandles: svc.FillHandles,
 	}

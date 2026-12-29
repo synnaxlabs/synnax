@@ -13,8 +13,10 @@ import (
 	"context"
 
 	. "github.com/onsi/ginkgo/v2"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -40,6 +42,18 @@ var _ = svctestutil.DescribeHandles(func(
 				task.SetPayload{Path: []string{"handle"}, Value: h},
 			))
 			return err
+		},
+		Matched: func(
+			ctx context.Context,
+			where filter.String,
+		) ([]*task.Task, error) {
+			match, err := task.MatchWhere(task.Where{Handle: &where})
+			if err != nil {
+				return nil, err
+			}
+			var es []task.Task
+			err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+			return lo.ToSlicePtr(es), err
 		},
 		FillHandles: svc.FillHandles,
 	}

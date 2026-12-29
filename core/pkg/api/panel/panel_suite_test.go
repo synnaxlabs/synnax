@@ -92,7 +92,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			ctx,
 			userSvc,
 			passwordSvc,
-			auth.Credentials{Username: "suite-root", Password: "p"},
+			auth.Credentials{Username: "suite-root", Password: "synnax-password"},
 			rbacSvc.Builtin.OwnerKey,
 		),
 	)

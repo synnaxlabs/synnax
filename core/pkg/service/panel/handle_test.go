@@ -14,9 +14,11 @@ import (
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -40,6 +42,18 @@ var _ = svctestutil.DescribeHandles(func(
 			return svc.NewWriter(tx).Apply(ctx, key, panel.NewSetAction(
 				panel.SetPayload{Path: []string{"handle"}, Value: h},
 			))
+		},
+		Matched: func(
+			ctx context.Context,
+			where filter.String,
+		) ([]*panel.Panel, error) {
+			match, err := panel.MatchWhere(panel.Where{Handle: &where})
+			if err != nil {
+				return nil, err
+			}
+			var es []panel.Panel
+			err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+			return lo.ToSlicePtr(es), err
 		},
 		FillHandles: svc.FillHandles,
 	}

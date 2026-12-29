@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
@@ -28,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -142,6 +144,18 @@ var _ = Describe("Service", func() {
 					server.SetPayload{Path: []string{"handle"}, Value: h},
 				))
 				return err
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*server.Server, error) {
+				match, err := server.MatchWhere(server.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []server.Server
+				err = e.svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
 			},
 			FillHandles: e.svc.FillHandles,
 		}

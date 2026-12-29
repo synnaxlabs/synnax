@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -25,6 +26,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -153,6 +155,18 @@ var _ = Describe("Writer", func() {
 				return w.Apply(ctx, key, slave.NewSetAction(
 					slave.SetPayload{Path: []string{"handle"}, Value: h},
 				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*slave.Slave, error) {
+				match, err := slave.MatchWhere(slave.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []slave.Slave
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
 			},
 			FillHandles: svc.FillHandles,
 			Text:        func(name string) string { return string(m.Handle) + " " + name },

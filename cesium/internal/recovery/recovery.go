@@ -1222,6 +1222,7 @@ func StateConfig(cfg *RootConfig) state.Config {
 	return state.Config{
 		Versions: set.New[uint16](
 			0, segment.RawVersion, segment.ProgressionVersion, segment.KeyframeVersion,
+			segment.PackedVersion,
 		),
 		Version:    segment.VersionOf,
 		Threshold:  cfg.Threshold,

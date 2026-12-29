@@ -589,21 +589,24 @@ const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereIn
 
 type TreeInputShape = ReturnType<typeof filter.treeInputShape<Where, WhereInput>>;
 
+/** RetrieveInputZ is the schema that {@link retrieveInputZ} returns. */
+export interface RetrieveInputZ<O extends z.core.$ZodShape> extends filter.FieldsInputZ<
+  TreeInputShape & Inputs & O,
+  keyof (TreeInputShape & Inputs)
+> {}
+
 /**
  * retrieveInputZ reads the fields of a WhereInput and the given options, side by side,
  * into a request whose where holds the fields. A field set to undefined throws, since
  * dropping it would select every record.
  */
-export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
-  z
-    .strictObject<TreeInputShape & Inputs & O>({
-      ...filter.treeInputShape(whereInputZ),
-      ...inputs,
-      ...options,
-    })
-    .transform((input) =>
-      filter.split(input, ["and", "or", "not"{{ range .Lines }}, "{{ .Name }}"{{ end }}]),
-    );
+export const retrieveInputZ = <O extends z.core.$ZodShape>(
+  options: O,
+): RetrieveInputZ<O> =>
+  filter.fieldsInputZ(
+    { ...filter.treeInputShape(whereInputZ), ...inputs, ...options },
+    ["and", "or", "not"{{ range .Lines }}, "{{ .Name }}"{{ end }}],
+  );
 {{- if .Cursor }}
 {{- if .ListFields }}
 

@@ -14,10 +14,12 @@ import (
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -51,6 +53,18 @@ var _ = svctestutil.DescribeHandles(func(
 			return svc.NewWriter(tx).Apply(ctx, key, device.NewSetAction(
 				device.SetPayload{Path: []string{"handle"}, Value: h},
 			))
+		},
+		Matched: func(
+			ctx context.Context,
+			where filter.String,
+		) ([]*device.Device, error) {
+			match, err := device.MatchWhere(device.Where{Handle: &where})
+			if err != nil {
+				return nil, err
+			}
+			var es []device.Device
+			err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+			return lo.ToSlicePtr(es), err
 		},
 		FillHandles: svc.FillHandles,
 		Rack:        env.Rack.EmbeddedKey,

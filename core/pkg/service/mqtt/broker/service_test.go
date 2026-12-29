@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
@@ -254,6 +255,18 @@ var _ = Describe("Service", func() {
 				return svc.NewWriter(tx).Apply(ctx, key, broker.NewSetAction(
 					broker.SetPayload{Path: []string{"handle"}, Value: h},
 				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*broker.Broker, error) {
+				match, err := broker.MatchWhere(broker.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []broker.Broker
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
 			},
 			FillHandles: svc.FillHandles,
 		}

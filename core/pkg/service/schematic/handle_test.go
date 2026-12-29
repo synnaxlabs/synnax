@@ -14,8 +14,10 @@ import (
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -43,6 +45,18 @@ var _ = svctestutil.DescribeHandles(func(
 				schematic.SetPayload{Path: []string{"handle"}, Value: h},
 			))
 			return err
+		},
+		Matched: func(
+			ctx context.Context,
+			where filter.String,
+		) ([]*schematic.Schematic, error) {
+			match, err := schematic.MatchWhere(schematic.Where{Handle: &where})
+			if err != nil {
+				return nil, err
+			}
+			var es []schematic.Schematic
+			err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+			return lo.ToSlicePtr(es), err
 		},
 		FillHandles: svc.FillHandles,
 	}

@@ -14,9 +14,11 @@ import (
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -41,6 +43,18 @@ var _ = svctestutil.DescribeHandles(func(
 				lineplot.SetPayload{Path: []string{"handle"}, Value: h},
 			))
 			return err
+		},
+		Matched: func(
+			ctx context.Context,
+			where filter.String,
+		) ([]*lineplot.LinePlot, error) {
+			match, err := lineplot.MatchWhere(lineplot.Where{Handle: &where})
+			if err != nil {
+				return nil, err
+			}
+			var es []lineplot.LinePlot
+			err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+			return lo.ToSlicePtr(es), err
 		},
 		FillHandles: svc.FillHandles,
 	}

@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
@@ -23,6 +24,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -102,6 +104,18 @@ var _ = Describe("Writer", func() {
 				return w.Apply(ctx, key, master.NewSetAction(
 					master.SetPayload{Path: []string{"handle"}, Value: h},
 				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*master.Master, error) {
+				match, err := master.MatchWhere(master.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []master.Master
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
 			},
 			FillHandles: svc.FillHandles,
 			Rack:        env.Rack.EmbeddedKey,

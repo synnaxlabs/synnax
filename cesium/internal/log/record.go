@@ -205,8 +205,8 @@ type Check struct {
 	At int64
 }
 
-// Kept marks a sealed version 1 clock segment whose stamps a try did not encode as
-// progressions in half of its live bytes. It is then no candidate of encoding.
+// Kept marks a sealed raw segment that a try did not encode in few enough bytes. It is
+// then no candidate of encoding.
 type Kept struct {
 	// Segment is the identity of the segment.
 	Segment uint64

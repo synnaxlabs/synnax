@@ -11,12 +11,14 @@ package testutil
 
 import (
 	"context"
+	"strings"
 	"uuid"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -37,6 +39,8 @@ type Handles[K gorp.Key, E gorp.Entry[K]] struct {
 	// SetHandle dispatches a new handle to the record with key. Nil for a service
 	// whose records keep their handles.
 	SetHandle func(ctx context.Context, key K, h handle.Handle) error
+	// Matched returns the stored records whose handle matches where.
+	Matched func(ctx context.Context, where filter.String) ([]E, error)
 	// FillHandles is the method of the service.
 	FillHandles func(ctx context.Context, tx gorp.Tx) error
 	// Text returns the text that the handle of a record with name comes from. Nil
@@ -114,6 +118,30 @@ func DescribeHandles[K gorp.Key, E gorp.Entry[K]](
 			gomega.Expect(h.Create(ctx, h.New(name, "Not A Handle"))).
 				To(refuse("Handle must hold only"))
 		})
+
+		ginkgo.DescribeTable("Should retrieve by handle", func(
+			ctx ginkgo.SpecContext,
+			where func(made handle.Handle) filter.String,
+		) {
+			target := h.New(name, "")
+			gomega.Expect(h.Create(ctx, target)).To(gomega.Succeed())
+			gomega.Expect(h.Create(ctx, h.New(name+" B", ""))).To(gomega.Succeed())
+			found := testutil.MustSucceed(h.Matched(ctx, where(made)))
+			gomega.Expect(found).To(gomega.HaveLen(1))
+			gomega.Expect(found[0].GorpKey()).To(gomega.Equal(target.GorpKey()))
+		},
+			ginkgo.Entry("that is equal", func(made handle.Handle) filter.String {
+				return filter.String{Eq: &made}
+			}),
+			ginkgo.Entry("that is in a list", func(made handle.Handle) filter.String {
+				return filter.String{In: []string{made, "no_such_handle"}}
+			}),
+			ginkgo.Entry("in other letters", func(made handle.Handle) filter.String {
+				return filter.String{
+					Eq: new(strings.ToUpper(made)), CaseInsensitive: true,
+				}
+			}),
+		)
 
 		ginkgo.It("Should fill the handles of an older release", func(
 			ctx ginkgo.SpecContext,
