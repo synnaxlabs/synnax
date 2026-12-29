@@ -525,7 +525,7 @@ func (w *Writer) holding(
 	first, last telem.TimeStamp,
 ) (uint32, Pointer, string) {
 	const data = "its stored data"
-	if len(w.types) == 1 || c == nil && key != w.cfg.Clock {
+	if len(w.keys) == 1 || c == nil && key != w.cfg.Clock {
 		return key, p, data
 	}
 	committed := set.New[uint32]()
