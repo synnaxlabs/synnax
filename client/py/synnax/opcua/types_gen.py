@@ -97,11 +97,13 @@ class ReadChannel(BaseChannel):
             '.', and '&' escapes the next character. Empty reads the whole value.
         scale: Is the key of the scale that turns the reading into the value of the
             channel, if any.
+        raw: Says where the task saves the readings, if it does.
     """
 
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     field: str = ""
     scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
     @_override
     def __hash__(self) -> int:

@@ -1,7 +1,8 @@
 ---
 title: "Connect a Git repository"
 description:
-  "Let a Synnax Core read a Git repository with a credential of your Git host."
+  "Let a Synnax Core follow a Git repository, and push to it, with a credential of your
+  Git host."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -12,8 +13,8 @@ import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
 A Synnax Core can follow one branch of one Git repository. It fetches the branch when
-you connect the repository, and then once a minute. The Core only reads the repository,
-and it changes nothing in Synnax when it fetches.
+you connect the repository, and then once a minute. A fetch changes nothing in Synnax.
+The Core writes to the repository only when a person pushes.
 
 The Core works with these hosts:
 
@@ -31,38 +32,45 @@ a client library.
 
 ## Make a credential
 
-Give the Core a credential that can read one repository and nothing else.
+Give the Core a credential for one repository and nothing else. A credential that can
+only read is enough to follow the branch. To [push](#push-to-the-repository), the Core
+needs write access.
 
 ### GitHub
 
 1. In your organization or account, open **Settings** -> **Developer settings** ->
    **GitHub Apps**, and click **New GitHub App**.
 2. Enter a name and a homepage URL. Under **Webhook**, clear **Active**.
-3. Under **Repository permissions**, set **Contents** to **Read-only**, and click
-   **Create GitHub App**.
+3. Under **Repository permissions**, set **Contents** to **Read and write**, or to
+   **Read-only** if nobody pushes from Synnax. Click **Create GitHub App**.
 4. Copy the **Client ID**, and generate a private key. GitHub downloads it as a PEM
    file.
 5. Click **Install App**, select **Only select repositories**, and select the
    repository.
 
 The Core uses the key to get a token for this repository only. Each token ends after one
-hour, and the Core gets the next one itself.
+hour, and the Core gets the next one itself. It asks for a token that can write only
+when it pushes. When you add a permission to an App later, the owner of each account
+with the App must approve it.
 
 ### GitLab
 
 In the project, open **Settings** -> **Access tokens** and add a token with the
-**Reporter** role and the `read_repository` scope. The Core shows a warning 30 days
-before the token expires, when GitLab gives it the date.
+**Reporter** role and the `read_repository` scope. To push, use the `write_repository`
+scope and a role that can push to the branch. By default, **Developer** can push to a
+branch with no protection, and **Maintainer** also to a protected one. The Core shows a
+warning 30 days before the token expires, when GitLab gives it the date.
 
 ### Bitbucket Cloud
 
-In the repository, make a repository access token that can read repositories. Its user
-name is `x-token-auth`.
+In the repository, make a repository access token that can read repositories, and write
+them if you push. Its user name is `x-token-auth`.
 
 ### SSH
 
-Each of these hosts also accepts an SSH key that reads one repository. GitHub and GitLab
-call it a deploy key, and Bitbucket Cloud calls it an access key.
+Each of these hosts also accepts an SSH key for one repository. GitHub and GitLab call
+it a deploy key, and Bitbucket Cloud calls it an access key. A Bitbucket Cloud access
+key can only read, so use a token there to push.
 
 1. Make a key with no passphrase:
 
@@ -70,7 +78,8 @@ call it a deploy key, and Bitbucket Cloud calls it an access key.
    ssh-keygen -t ed25519 -N "" -f core_deploy_key
    ```
 
-2. Add `core_deploy_key.pub` to the repository on the host, with no write access.
+2. Add `core_deploy_key.pub` to the repository on the host. Allow write access only if
+   you push.
 3. Get the public key of the host, and compare its fingerprint with the one that the
    host publishes:
 
@@ -281,6 +290,43 @@ for (const { project, state } of await client.git.units.retrieve())
 
 The states are as of the last fetch, so look at the status of the remote too. They
 compare files with files: a change that you make in Synnax does not show here.
+
+<Divider.Divider x />
+
+## Push to the repository
+
+A push sends the commits of the Core that the branch does not have. It needs a
+credential with write access. Only the **Owner** and **Engineer** roles can push.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+push = client.git.push()
+print(push.type)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const push = await client.git.push();
+console.log(push.type);
+```
+
+  </Fragment>
+</Client.Tabs>
+
+| Result       | Meaning                                                                                                     |
+| ------------ | ----------------------------------------------------------------------------------------------------------- |
+| `up_to_date` | The branch has every commit of the Core.                                                                    |
+| `pushed`     | The branch took the commits, and `commit` is its newest one. If it had other commits, the Core merged them. |
+| `conflict`   | The branch and the Core both changed the `files`. The commits are on a new branch.                          |
+| `refused`    | The host did not take the push, as for a protected branch. The commits are on a new branch.                 |
+
+For `conflict` and `refused`, `branch` is the name of the new branch, such as
+`synnax/3b4fcf4924`. `pull_request_url` is the page that opens a pull request for it,
+when the Core knows that page. The `message` of `refused` gives the reason of the host.
 
 <Divider.Divider x />
 

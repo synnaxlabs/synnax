@@ -246,6 +246,17 @@ describe("enumeration.Client", () => {
     });
   });
 
+  describe("rename", () => {
+    it("should rename an enumeration that the client never read", async () => {
+      const { key, entries } = await createEnumeration();
+      const renamed = `Renamed ${id.create()}`;
+      await createTestClient().enumerations.rename(key, renamed);
+      const stored = await createTestClient().enumerations.retrieve(key);
+      expect(stored.name).toEqual(renamed);
+      expect(stored.entries).toEqual(entries);
+    });
+  });
+
   describe("batch", () => {
     it("should create an enumeration and an ICD in one transaction", async () => {
       const name = `batched-${id.create()}`;

@@ -368,6 +368,7 @@ inline PinnedTrust PinnedTrust::parse(x::json::Parser parser) {
     result.certificate = parser.required_field<::synnax::certificate::Key>(
         "certificate"
     );
+    result.unconfirmed = parser.field<bool>("unconfirmed", false);
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -375,6 +376,7 @@ inline PinnedTrust PinnedTrust::parse(x::json::Parser parser) {
 inline x::json::json PinnedTrust::to_json() const {
     x::json::json j = x::json::json::object();
     j["certificate"] = this->certificate.to_json();
+    j["unconfirmed"] = this->unconfirmed;
     j["type"] = this->type;
     return j;
 }

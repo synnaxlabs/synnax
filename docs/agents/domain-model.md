@@ -4,14 +4,15 @@ Where each domain keeps its facts. Read this file before you design a stored sha
 place a new fact, or review such a design. The principles behind it are in
 `stored-data.md`.
 
-<!-- R-7587bc ruled Q0601 Q1094 Q1603 Q1492 Q2166 Q2167 Q2168 Q2169 Q2171 -->
+<!-- R-7587bc ruled Q0601 Q1094 Q1603 Q1492 Q2166 Q2167 Q2168 Q2169 Q2171 Q2172 Q2173 -->
 
 **A design SHOULD keep each fact where these decisions put it**
 
 - Default: a design that moves one of these facts is a deviation.
   - Records and integrations:
     - Commands and config stay apart. The owner stores a command's lasting result, and a
-      deploy always builds from config.
+      deploy always builds from config. So a task holds its tares outside its config,
+      and only its Driver writes them.
     - The ICD, the device record, and the task split a device's facts by one test:
       picture a second unit of the same kind, set up the same way, on another stand.
       What stays the same goes in the ICD, what changes with the unit goes on the
@@ -48,9 +49,10 @@ place a new fact, or review such a design. The principles behind it are in
       structure, never fields on the channel. A named item binds to a channel or to a
       symbol. Units, limits, and a link from a channel to an enumeration wait for a
       design of their own.
-    - A scale turns one reading into one value with a line, two points, a table, or a
-      polynomial. Math that needs more than one input is a calculated channel. The scale
-      is also the calibration sheet of its sensor: units, serial number, and dates.
+    - A scale turns one raw reading into one scaled value with a line, two points, a
+      table, or a polynomial. Math that needs more than one input is a calculated
+      channel. The scale is also the calibration sheet of its sensor: units, serial
+      number, and dates.
     - Enumerations and named colors are separate records. An enumeration is the state
       map: each entry has an optional color, named or fixed, and with none the theme
       picks. A palette is a group of named colors, not its own record. A symbol refers
@@ -69,7 +71,7 @@ place a new fact, or review such a design. The principles behind it are in
       the channels and the actuation of a button, is written once, in `vis`. Each view
       extends it with only its own layout and style.
   - Standing rules, which a person sets once and the Core then applies on its own, such
-    as a cleanup rule:
+    as a retention rule:
     - Each kind has its own record type and service. No general policy record or engine
       goes over them. In code, `policy` means the access policy only.
     - A kind has up to three parts, each with one writer. The rule holds only what a

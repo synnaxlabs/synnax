@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// maxAnswer bounds the answer of a host's API.
+// maxAnswer bounds the answer of a host to one request.
 const maxAnswer = 1 << 20
 
 // call sends one request to the API of a host and decodes the JSON of its answer. It
@@ -53,6 +53,14 @@ func call[T any](
 	case res.StatusCode == http.StatusUnauthorized,
 		res.StatusCode == http.StatusForbidden:
 		return answer, ErrCredential
+	case res.StatusCode == http.StatusUnprocessableEntity:
+		// GitHub answers so when an App asks for more than its owner granted.
+		return answer, errors.Wrapf(
+			ErrCredential,
+			"%s answered %s",
+			address,
+			res.Status,
+		)
 	case res.StatusCode == http.StatusNotFound:
 		return answer, ErrRepository
 	case res.StatusCode >= http.StatusBadRequest:

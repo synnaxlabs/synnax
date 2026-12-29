@@ -301,13 +301,6 @@ docs:
   - .github/workflows/test.docs.yaml
   - site/docs/**
 
-foundation:
-  - *lyra
-  - *site_common
-  - *ts
-  - .github/workflows/build.site.yaml
-  - site/foundation/**
-
 www:
   - *arc_ts
   - *lyra
@@ -333,7 +326,6 @@ knip:
   - scripts/check_exports_ts.py
   - site/common/**
   - site/docs/**
-  - site/foundation/**
   - site/portal/**
   - site/www/**
   - studio/**
@@ -617,7 +609,9 @@ macos_installer:
   - core/pkg/installation/**
   - core/pkg/manager/**
   - core/pkg/service/setup/**
+  - core/pkg/storage/copy.go
   - manager/src-tauri/**
+  - x/go/io/fs/claim*.go
 
 # Like macos_installer.
 windows_installer:
@@ -630,7 +624,9 @@ windows_installer:
   - core/cmd/update/**
   - core/pkg/installation/**
   - core/pkg/manager/**
+  - core/pkg/storage/copy.go
   - manager/src-tauri/**
+  - x/go/io/fs/claim*.go
 
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
 # toolchains and pins that code runs on. Nightly runs the tests on every change.

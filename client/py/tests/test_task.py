@@ -23,6 +23,7 @@ from tests.channel import create_stored
 from tests.conftest import HOST, PORT
 from tests.driver import Driver, read_command, read_commands, set_reply
 from tests.rack import create_silent_racks
+from tests.test_labjack_device import new_device
 from tests.user import create_user
 from x import filter, net
 from x.strings import random_name
@@ -54,9 +55,24 @@ def _ai_channel(
     return sy.ni.AIVoltageChannel(port=port, channel=ch.key, device=device)
 
 
-def _commanding_client(client: sy.Synnax) -> sy.Synnax:
-    """Returns the client of a new user that can send task commands and stream
-    statuses, but cannot retrieve any task."""
+def _set_starting(client: sy.Synnax, rack: sy.rack.Key) -> None:
+    """Writes the status of a rack whose Driver is starting."""
+    client.statuses.set(
+        sy.rack.Status(
+            variant=sy.status.VARIANT_LOADING,
+            message="Driver is starting",
+            details=sy.rack.StatusDetails(),
+            owner=sy.rack.resource_id(rack),
+        )
+    )
+
+
+def _commanding_client(
+    client: sy.Synnax,
+    readable: sy.resource.ID = sy.status.TYPE_RESOURCE_ID,
+) -> sy.Synnax:
+    """Returns the client of a new user that can send task commands and open a stream of
+    statuses, and can retrieve only the resources that readable covers."""
     channels = client.channels.retrieve(["sy_task_cmd", "sy_status_set"])
     role = client.access.roles.create(sy.Role(name=f"command_{random_name()}"))
     client.access.policies.create(
@@ -73,8 +89,8 @@ def _commanding_client(client: sy.Synnax) -> sy.Synnax:
     # A streamer drops each status that its subject cannot retrieve.
     client.access.policies.create(
         sy.Policy(
-            name=f"statuses {uuid4()}",
-            objects=[sy.status.TYPE_RESOURCE_ID],
+            name=f"readable {uuid4()}",
+            objects=[readable],
             actions=["retrieve"],
             role=role.key,
         )
@@ -181,6 +197,18 @@ class TestTaskClient:
         assert task.internal
         assert client.tasks.retrieve(key=task.key).internal
 
+    def test_ignore_tares(self, client: sy.Synnax) -> None:
+        """Should create a task with no tares, since only its Driver writes them."""
+        ch = create_stored(client, sy.DataType.FLOAT64)
+        tare = sy.task.Tare(
+            channel=ch.key, offset=0.4, input="in", time=sy.TimeStamp.now()
+        )
+        task = client.tasks.create(
+            sy.Task(name=f"test {uuid4()}", type="pagerduty_alert", tares=[tare])
+        )
+        assert task.tares == []
+        assert client.tasks.retrieve(key=task.key).tares == []
+
     def test_rename(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
     ) -> None:
@@ -272,6 +300,24 @@ class TestTaskClient:
         create_using(create_icd())
         res = client.tasks.retrieve(icds=[used.key])
         assert {t.key for t in res} == {first.key, second.key}
+
+    def test_retrieve_by_devices(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should keep only the tasks whose config uses one of the given devices."""
+
+        def create_reading() -> tuple[sy.labjack.device.Device, sy.Task]:
+            device = client.labjack.devices.create(new_device(rack))
+            task = client.tasks.create(
+                name=f"Read {uuid4()}",
+                type="labjack_read",
+                rack=rack.key,
+                config={"device": str(device.key)},
+            )
+            return device, task
+
+        left, on_left = create_reading()
+        create_reading()
+        res = client.tasks.retrieve(devices=[sy.labjack.device.resource_id(left.key)])
+        assert [t.key for t in res] == [on_left.key]
 
     def test_retrieve_without_status(self, client: sy.Synnax) -> None:
         """Should leave the status unset when it is not asked for."""
@@ -576,6 +622,57 @@ class TestTaskClient:
         assert timer.elapsed() < 10 * sy.TimeSpan.SECOND
         t.join()
 
+    @pytest.mark.parametrize("call", ["task", "start", "stop", "batch"])
+    def test_execute_command_sync_sends_nothing_while_the_driver_starts(
+        self, client: sy.Synnax, call: str
+    ) -> None:
+        """A Driver that starts loses a command, so its status raises at once."""
+        rack = client.racks.create(name=random_name())
+        tsk = client.tasks.create(
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+        )
+        alert = sy.pagerduty.AlertTask(tsk)
+        calls: dict[str, Callable[[], object]] = {
+            "task": lambda: tsk.execute_command_sync("test", timeout=1),
+            "start": lambda: alert.start(timeout=1),
+            "stop": lambda: alert.stop(timeout=1),
+            "batch": lambda: client.tasks.execute_commands_sync(
+                [sy.task.NewCommand(task=tsk.key, type="test")], timeout=1
+            ),
+        }
+        _set_starting(client, rack.key)
+        with client.open_streamer("sy_task_cmd") as s:
+            with pytest.raises(RuntimeError, match="Driver is starting"):
+                calls[call]()
+            # Any command of the call would come before this one.
+            last = tsk.execute_command("last")
+            keys: list[str] = []
+            while last not in keys:
+                f = s.read(timeout=5)
+                assert f is not None
+                cmds = [sy.task.Command.model_validate(c) for c in f["sy_task_cmd"]]
+                keys.extend(c.key for c in cmds if c.task == tsk.key)
+        assert keys == [last]
+
+    def test_execute_command_sync_sends_without_read_access_to_statuses(
+        self, client: sy.Synnax, silent_rack: sy.Rack
+    ) -> None:
+        """A command needs no read access to statuses. The Core withholds the reply from
+        such a caller, so the wait ends in its timeout."""
+        tsk = client.tasks.create(
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
+        )
+        restricted = _commanding_client(client, sy.task.TYPE_RESOURCE_ID)
+        owner = sy.rack.resource_id(silent_rack.key)
+        assert restricted.statuses.retrieve(owners=[owner]) == []
+        sent = restricted.tasks.retrieve(key=tsk.key)
+        with client.open_streamer("sy_task_cmd") as s:
+            with pytest.raises(TimeoutError):
+                sent.execute_command_sync("test", timeout=1)
+            f = s.read(timeout=5)
+        assert f is not None
+        assert sy.task.Command.model_validate(f["sy_task_cmd"][0]).task == tsk.key
+
     def test_execute_command_sync_waits_through_a_live_rack(
         self, client: sy.Synnax
     ) -> None:
@@ -686,6 +783,57 @@ class TestTaskClient:
             _reply_to_next_command, client, sy.status.VARIANT_SUCCESS, "Done", ""
         )
         getattr(tsk, command)(timeout=5)
+        t.join()
+
+    @pytest.mark.parametrize("command", ["tare", "clear_tare"])
+    @pytest.mark.parametrize("channels", [[], [1048577, 1048578]])
+    def test_tare_sends_the_channels_and_waits_for_the_driver(
+        self,
+        client: sy.Synnax,
+        silent_rack: sy.Rack,
+        command: str,
+        channels: list[int],
+    ) -> None:
+        """tare() and clear_tare() send the keys of the channels, none for all of them,
+        and return when the driver sends a success status."""
+        tsk = sy.modbus.ReadTask(
+            client.tasks.create(
+                name=f"test {uuid4()}", type="modbus_read", rack=silent_rack.key
+            )
+        )
+        received: list[sy.task.Command] = []
+
+        def reply(ready: threading.Event) -> None:
+            received.append(read_command(client, ready))
+            set_reply(client, received[0], sy.status.VARIANT_SUCCESS, "Tared", "")
+
+        t = Driver(reply)
+        getattr(tsk, command)(channels, timeout=5)
+        t.join()
+        [cmd] = received
+        assert cmd.type == command
+        assert cmd.args == {"keys": channels}
+
+    @pytest.mark.parametrize("command", ["tare", "clear_tare"])
+    def test_tare_raises_when_the_driver_refuses_it(
+        self, client: sy.Synnax, silent_rack: sy.Rack, command: str
+    ) -> None:
+        """tare() and clear_tare() raise the error status that the driver sends."""
+        tsk = sy.modbus.ReadTask(
+            client.tasks.create(
+                name=f"test {uuid4()}", type="modbus_read", rack=silent_rack.key
+            )
+        )
+        t = Driver(
+            _reply_to_next_command,
+            client,
+            sy.status.VARIANT_ERROR,
+            "Failed to tare",
+            "The task is not running.",
+        )
+        with pytest.raises(RuntimeError) as err:
+            getattr(tsk, command)(timeout=5)
+        assert str(err.value) == "Failed to tare: The task is not running."
         t.join()
 
     def test_execute_command_sync_ends_when_no_final_status_follows_a_loading_reply(

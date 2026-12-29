@@ -21,19 +21,25 @@ BaseReadChannel = v1.BaseReadChannel
 
 ReadChannel union on type extends v3.ReadChannel {
     holding_register {
-        scale scale.Key? {
+        scale scale.Key?         {
             @doc value """
                 is the key of the scale that turns the reading into the value of the
                 channel, if any.
             """
         }
+        raw   scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
+        }
     }
     input_register {
-        scale scale.Key? {
+        scale scale.Key?         {
             @doc value """
                 is the key of the scale that turns the reading into the value of the
                 channel, if any.
             """
+        }
+        raw   scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
         }
     }
 }

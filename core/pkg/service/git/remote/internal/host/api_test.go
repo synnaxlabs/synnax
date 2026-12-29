@@ -56,7 +56,9 @@ var _ = Describe("API", func() {
 			end  = now.Add(time.Hour)
 		)
 
-		It("Should get a token for one repository, to read it", func(ctx SpecContext) {
+		DescribeTable("Should get a token for one repository", func(
+			ctx SpecContext, access host.Access, contents string,
+		) {
 			mux := http.NewServeMux()
 			check := func(r *http.Request) {
 				GinkgoHelper()
@@ -90,19 +92,39 @@ var _ = Describe("API", func() {
 				Expect(json.NewDecoder(r.Body).Decode(&body)).To(Succeed())
 				Expect(body).To(Equal(map[string]any{
 					"repositories": []any{"rig"},
-					"permissions":  map[string]any{"contents": "read"},
+					"permissions":  map[string]any{"contents": contents},
 				}))
 				answer(w, http.StatusCreated, map[string]any{
 					"token": "ghs_fridge", "expires_at": end,
 				})
 			})
 			repository, client := serveAPI(mux)
-			Expect(app.Token(ctx, client, repository, now)).To(Equal(host.Token{
+			Expect(app.Token(ctx, client, repository, access, now)).To(Equal(host.Token{
 				Password: host.Password{
 					Username: "x-access-token", Password: "ghs_fridge",
 				},
 				Expires: end,
 			}))
+		},
+			Entry("to read it", host.Read, "read"),
+			Entry("to write it", host.Write, "write"),
+		)
+
+		It("Should tell an App that may not write", func(ctx SpecContext) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {
+				defer GinkgoRecover()
+				answer(w, http.StatusOK, map[string]any{"id": 42})
+			})
+			mux.HandleFunc("POST /", func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusUnprocessableEntity)
+			})
+			repository, client := serveAPI(mux)
+			Expect(app.Token(ctx, client, repository, host.Write, now)).Error().
+				To(SatisfyAll(
+					MatchError(host.ErrCredential),
+					MatchError(ContainSubstring("422 Unprocessable Entity")),
+				))
 		})
 
 		DescribeTable("Should tell why GitHub gives no token",
@@ -112,10 +134,13 @@ var _ = Describe("API", func() {
 					w.WriteHeader(status)
 				})
 				repository, client := serveAPI(mux)
-				Expect(app.Token(ctx, client, repository, now)).Error().To(SatisfyAll(
-					MatchError(reason),
-					MatchError(ContainSubstring("GitHub App on fridge/rig")),
-				))
+				Expect(
+					app.Token(ctx, client, repository, host.Read, now),
+				).Error().
+					To(SatisfyAll(
+						MatchError(reason),
+						MatchError(ContainSubstring("GitHub App on fridge/rig")),
+					))
 			},
 			Entry("a refused key", http.StatusUnauthorized, host.ErrCredential),
 			Entry("no installation", http.StatusNotFound, host.ErrRepository),
@@ -127,7 +152,7 @@ var _ = Describe("API", func() {
 				w.WriteHeader(http.StatusBadGateway)
 			})
 			repository, client := serveAPI(mux)
-			Expect(app.Token(ctx, client, repository, now)).Error().
+			Expect(app.Token(ctx, client, repository, host.Read, now)).Error().
 				To(MatchError(ContainSubstring("answered 502 Bad Gateway")))
 		})
 
@@ -135,10 +160,13 @@ var _ = Describe("API", func() {
 			func(ctx SpecContext, private string) {
 				repository, client := serveAPI(http.NewServeMux())
 				app := host.App{ClientID: "Iv23fridge", PrivateKey: []byte(private)}
-				Expect(app.Token(ctx, client, repository, now)).Error().To(SatisfyAll(
-					MatchError(host.ErrCredential),
-					MatchError(Not(ContainSubstring("correct-horse"))),
-				))
+				Expect(
+					app.Token(ctx, client, repository, host.Read, now),
+				).Error().
+					To(SatisfyAll(
+						MatchError(host.ErrCredential),
+						MatchError(Not(ContainSubstring("correct-horse"))),
+					))
 			},
 			Entry("no PEM", "correct-horse"),
 			Entry("PEM of no key",

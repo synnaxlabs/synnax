@@ -62,11 +62,13 @@ var _ = Describe("Codec", func() {
 				BaseReadChannel: fullyPopulatedBaseReadChannel,
 				RegisterValue:   fullyPopulatedRegisterValue,
 				Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+				Raw:             new(scale.RawReadings{Channel: channel.Key(4)}),
 			}}),
 			Entry("input_register variant", v4.ReadChannel{Variant: v4.InputRegisterReadChannel{
 				BaseReadChannel: fullyPopulatedBaseReadChannel,
 				RegisterValue:   fullyPopulatedRegisterValue,
 				Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+				Raw:             new(scale.RawReadings{Channel: channel.Key(4)}),
 			}}),
 			Entry("holding_register_string variant", v4.ReadChannel{Variant: v4.HoldingRegisterStringReadChannel{
 				BaseReadChannel: fullyPopulatedBaseReadChannel,
@@ -273,6 +275,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			BaseReadChannel: fullyPopulatedBaseReadChannel,
 			RegisterValue:   fullyPopulatedRegisterValue,
 			Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			Raw:             new(scale.RawReadings{Channel: channel.Key(4)}),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -285,6 +288,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			BaseReadChannel: fullyPopulatedBaseReadChannel,
 			RegisterValue:   fullyPopulatedRegisterValue,
 			Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			Raw:             new(scale.RawReadings{Channel: channel.Key(4)}),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

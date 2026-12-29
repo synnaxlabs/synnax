@@ -1147,7 +1147,7 @@ describe("FileBrowser.useModal", () => {
     it("should round a size up to the next unit", async () => {
       await openBrowser([TOP, FILES]);
       await openFolder("/");
-      expect(treatment(await screen.findByText("1.0 MB"))).toBe("numeric");
+      expect(treatment(await screen.findByText("1 MB"))).toBe("numeric");
     });
 
     it("should count the entries of a folder", async () => {

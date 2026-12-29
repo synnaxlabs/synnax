@@ -188,6 +188,9 @@ func (k *TimeKeys) free(keys ...uint32) {
 }
 
 type Config struct {
+	// Module is the compiled calculation that the calculator runs.
+	//
+	// [REQUIRED]
 	Module compiler.Module
 	// TimeKeys gives the key of the time of the output in the frame that Next returns.
 	// The calculators of one graph share it, and each gives its key back when it

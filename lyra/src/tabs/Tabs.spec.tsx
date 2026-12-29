@@ -743,7 +743,7 @@ describe("Tabs", () => {
       expect(event.defaultPrevented).toBe(false);
     });
 
-    it("should ignore a wheel already travelling horizontally", () => {
+    it("should ignore a wheel already traveling horizontally", () => {
       render(<BasicTabs initialValue="a" />);
       const strip = stubStrip(500, 200);
       const event = wheel(strip, { deltaX: 100, deltaY: 20 });

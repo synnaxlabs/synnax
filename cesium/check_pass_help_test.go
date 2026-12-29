@@ -455,6 +455,14 @@ func (p pass) cuts() []map[string]any {
 	return out
 }
 
+// expectQuiet expects that p warned of nothing and sent no error to errs.
+func (p pass) expectQuiet(errs *errorLog) {
+	GinkgoHelper()
+	Expect(p.logs.FilterLevelExact(zapcore.WarnLevel).AllUntimed()).To(BeEmpty())
+	Expect(p.logs.FilterLevelExact(zapcore.ErrorLevel).AllUntimed()).To(BeEmpty())
+	Expect(errs.sent()).To(BeEmpty())
+}
+
 // tryInterval is the time from a round of a heldPass to the next one.
 const tryInterval = time.Minute
 

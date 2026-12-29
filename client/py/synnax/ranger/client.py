@@ -496,8 +496,15 @@ class Range(Payload, _Clients):
             Range(name=name, time_range=time_range, color=color, key=key, parent=self)
         )
 
-    @property
-    def children(self) -> list[Range]:
+    def retrieve_parent(self) -> Range | None:
+        """Retrieves the parent of the range from the Core.
+
+        :returns: The parent range, or None when the range has no parent.
+        :raises NotFoundError: If the range does not exist in the Core.
+        """
+        return self._client.retrieve_parent(self.key)
+
+    def retrieve_children(self) -> list[Range]:
         """Retrieves the ranges whose parent is this range from the Core."""
         return self._client.retrieve(parents=[self.key])
 
@@ -532,8 +539,9 @@ class Range(Payload, _Clients):
         configuration that the range had. Read it later from ``configuration`` on a
         range that you retrieve again.
 
-        :returns: A warning for each unit that has applied no commit and that you can
-            retrieve.
+        :returns: A warning for each unit that has applied no commit, and for each one
+            whose commit the Core could not fetch from the Git host. It leaves out the
+            units that you cannot retrieve.
         :raises ValidationError: If no unit has applied a commit.
         """
         return self._client.attach_configuration(self.key)
@@ -943,14 +951,27 @@ class Client:
         parent_key = parent.key if isinstance(parent, Payload) else parent
         self.dispatch(key, _set(["parent"], str(parent_key)))
 
+    def retrieve_parent(self, key: Key) -> Range | None:
+        """Retrieves the parent of a range.
+
+        :param key: The key of the range.
+        :returns: The parent range, or None when the range has no parent.
+        :raises NotFoundError: If no range has the given key.
+        """
+        parent = self.retrieve(key=key).parent
+        if parent is None:
+            return None
+        return self.retrieve(key=parent)
+
     def attach_configuration(self, key: Key) -> list[AttachWarning]:
         """Attaches the configuration of the Core to a range: the commit that each unit
         last applied. A unit is one project, or the Global tier. It replaces the
         configuration that the range had.
 
         :param key: The key of the range.
-        :returns: A warning for each unit that has applied no commit and that you can
-            retrieve.
+        :returns: A warning for each unit that has applied no commit, and for each one
+            whose commit the Core could not fetch from the Git host. It leaves out the
+            units that you cannot retrieve.
         :raises NotFoundError: If no range has the given key.
         :raises ValidationError: If no unit has applied a commit.
         """

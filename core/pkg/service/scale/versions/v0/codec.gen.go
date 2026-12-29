@@ -12,17 +12,36 @@
 package v0
 
 import (
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (rr RawReadings) EncodeOrc(w *orc.Writer) error {
+	w.Uint32(uint32(rr.Channel))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rr *RawReadings) DecodeOrc(r *orc.Reader) error {
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		rr.Channel = channel.Key(rawV)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (s Scale) EncodeOrc(w *orc.Writer) error {
 	w.Write(s.Key[:])
 	w.String(s.Name)
-	w.String(s.InputUnit)
-	w.String(s.OutputUnit)
+	w.String(s.RawUnit)
+	w.String(s.ScaledUnit)
 	if err := s.Curve.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -57,10 +76,10 @@ func (s *Scale) DecodeOrc(r *orc.Reader) error {
 	if s.Name, err = r.String(); err != nil {
 		return err
 	}
-	if s.InputUnit, err = r.String(); err != nil {
+	if s.RawUnit, err = r.String(); err != nil {
 		return err
 	}
-	if s.OutputUnit, err = r.String(); err != nil {
+	if s.ScaledUnit, err = r.String(); err != nil {
 		return err
 	}
 	if err = s.Curve.DecodeOrc(r); err != nil {

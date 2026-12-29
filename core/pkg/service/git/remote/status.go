@@ -10,6 +10,7 @@
 package remote
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"time"
@@ -101,6 +102,23 @@ func (f *fetcher) newStatus(r Remote, head git.Hash, err error) status.Status[an
 
 // describe says why a fetch failed and what to do now.
 func describe(err error) string {
+	return cmp.Or(fix(err), "The Core tries again on its own.") +
+		" The error was: " + err.Error()
+}
+
+// describeCommit says why the fetch of one commit failed and what to do now.
+func describeCommit(err error) string {
+	next := cmp.Or(fix(err), "Try again later.")
+	if errors.Is(err, host.ErrCommit) {
+		next = "The host does not give this commit. Either it no longer has it, or it " +
+			"gives only commits at the head of a branch. Push the commit to a branch " +
+			"of its own, then try again."
+	}
+	return next + " The error was: " + err.Error()
+}
+
+// fix says what a person does about err, or "" when nothing is known.
+func fix(err error) string {
 	for _, c := range []struct {
 		cause error
 		fix   string
@@ -131,10 +149,10 @@ func describe(err error) string {
 			"Core tries again on its own."},
 	} {
 		if errors.Is(err, c.cause) {
-			return c.fix + " The error was: " + err.Error()
+			return c.fix
 		}
 	}
-	return "The Core tries again on its own. The error was: " + err.Error()
+	return ""
 }
 
 // writeStatus writes next when it says something new and the Core still has r.

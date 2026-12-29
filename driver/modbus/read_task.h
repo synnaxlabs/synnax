@@ -20,6 +20,7 @@
 #include "client/cpp/synnax.h"
 
 #include "driver/common/block.h"
+#include "driver/common/claims.h"
 #include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
@@ -259,6 +260,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         this->props = device::from_server(server);
 
         std::map<synnax::channel::Key, common::Input> bound_inputs;
+        common::ChannelClaims claims;
         std::vector<std::pair<x::json::Parser, synnax::channel::Key>> bindings;
         std::vector<std::pair<x::json::Parser, synnax::channel::Key>> strings;
         const auto max_registers = this->props.requests.max_registers;
@@ -281,11 +283,14 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 ch.field_err("channel", "channel must be specified");
                 return;
             }
-            const auto [bound_input, inserted] = bound_inputs.try_emplace(base.channel);
-            if (!inserted) {
-                ch.field_err("channel", "another channel in the task reads into it");
+            const auto name = channel::display_name(parsed);
+            if (!claims.claim(client->channels, ch, "channel", base.channel, name))
                 return;
-            }
+            const auto bound_input = bound_inputs.try_emplace(base.channel).first;
+            auto &settings = bound_input->second.settings;
+            settings = common::reading_settings(ch.get_json(), this->device_key);
+            settings["swap_bytes"] = this->props.connection.bytes_swapped;
+            settings["swap_words"] = this->props.connection.words_swapped;
             auto *bound = &bindings;
             if (const auto *c = std::get_if<
                     ::synnax::modbus::HoldingRegisterReadChannel>(&parsed)) {
@@ -293,6 +298,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 channel::InputRegister reg(*c, this->props.connection);
                 if (!fits(ch, reg)) return;
                 bound_input->second.scale = c->scale;
+                bound_input->second.raw = c->raw;
                 holding_registers.push_back(std::move(reg));
             } else if (
                 const auto *c = std::get_if<::synnax::modbus::InputRegisterReadChannel>(
@@ -303,6 +309,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 channel::InputRegister reg(*c, this->props.connection);
                 if (!fits(ch, reg)) return;
                 bound_input->second.scale = c->scale;
+                bound_input->second.raw = c->raw;
                 input_registers.push_back(std::move(reg));
             } else if (
                 const auto *c = std::get_if<
@@ -372,7 +379,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         for (auto &[ch, key]: strings)
             if (bound_inputs.at(key).ch.data_type != x::telem::STRING_T)
                 ch.field_err("channel", "a string must read into a string channel");
-        if (const auto scale_err = common::bind_curves(
+        if (const auto scale_err = common::bind_inputs(
+                client->channels,
                 client->scales,
                 bound_inputs | std::views::values
             )) {

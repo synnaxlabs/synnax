@@ -10,8 +10,10 @@
 #pragma once
 
 #include <algorithm>
+#include <format>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
@@ -242,6 +244,21 @@ struct OutputRegisterBit final : Output {
         return x::telem::BOOLEAN_T;
     }
 };
+
+/// @returns the type and the address of a channel, such as "input register 5" or
+/// "holding register bit 5.3".
+inline std::string display_name(const ::synnax::modbus::ReadChannel &channel) {
+    return std::visit(
+        [](const auto &cfg) {
+            auto type = cfg.type;
+            std::ranges::replace(type, '_', ' ');
+            auto name = std::format("{} {}", type, cfg.address);
+            if constexpr (requires { cfg.bit; }) name += std::format(".{}", cfg.bit);
+            return name;
+        },
+        channel
+    );
+}
 
 /// @brief sorts a vector of channels in place by their address.
 template<typename Channel>

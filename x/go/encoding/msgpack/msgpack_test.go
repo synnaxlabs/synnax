@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"math"
 	"reflect"
 
@@ -79,16 +80,28 @@ var _ = Describe("Codec", func() {
 			Value int
 		}
 		Expect(xmsgpack.Codec.Encode(custom{Chan: make(chan int)})).Error().
-			To(MatchError(
-				SatisfyAll(
-					ContainSubstring("failed to encode value"),
-					ContainSubstring("kind=struct, type=msgpack_test.custom"),
-				),
-			))
+			To(MatchError(ContainSubstring("failed to encode msgpack_test.custom")))
+	})
+	It("Should keep the value out of encoding errors", func() {
+		type credentials struct {
+			Password string
+			Chan     chan int
+		}
+		value := credentials{Password: "fake-secret", Chan: make(chan int)}
+		noSecret := SatisfyAll(
+			MatchError(ContainSubstring("failed to encode msgpack_test.credentials")),
+			WithTransform(
+				func(err error) string { return fmt.Sprintf("%+v", err) },
+				Not(ContainSubstring("fake-secret")),
+			),
+		)
+		Expect(xmsgpack.Codec.Encode(value)).Error().To(noSecret)
+		Expect(xmsgpack.Codec.Encode(&value)).Error().To(noSecret)
+		Expect(xmsgpack.Codec.EncodeStream(&bytes.Buffer{}, value)).To(noSecret)
 	})
 	It("Should include a stack trace on encoding errors", func() {
 		_, err := xmsgpack.Codec.Encode(make(chan int))
-		Expect(err).To(MatchError(ContainSubstring("failed to encode value")))
+		Expect(err).To(MatchError(ContainSubstring("failed to encode chan int")))
 		stack := errors.GetStackTrace(err)
 		Expect(stack.String()).ToNot(BeEmpty())
 		Expect(stack.String()).To(ContainSubstring(".go"))

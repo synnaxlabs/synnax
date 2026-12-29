@@ -35,6 +35,7 @@ import {
 } from "@/feature/opcua/task/Form";
 import {
   deployReadConfigZ,
+  nodeLabel,
   READ_SCHEMAS,
   type ReadChannel,
   type ReadSchemas,
@@ -230,7 +231,7 @@ const TaskForm: FC = createForm<ReadChannel>({
   convertNodeToChannel,
   getChannelKeyAndID,
   contextMenuItems: Task.readChannelContextMenuItem,
-  getScalePath: (channel) => channel.scale,
+  getScaling: ({ scale, raw }) => ({ path: scale, rawPath: raw }),
   children: timeItem,
   resolve,
   timed: true,
@@ -277,9 +278,6 @@ const planReads = (
   }
   return plan;
 };
-
-const nodeLabel = ({ nodeName, nodeId }: ReadChannel): string =>
-  primitive.isNonZero(nodeName) ? `${nodeName} (${nodeId})` : nodeId;
 
 // The plan treats a bound channel that the caller cannot retrieve as gone, and a new
 // channel would take its node from another task. The Core denies a caller with access
@@ -346,10 +344,8 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   return [config, target.rack];
 };
 
-const useRedeployTooltip = (): string =>
-  Task.redeployTooltip(
-    Scale.useRedeployParts(Scale.keysOf(Form.useFieldValue(path.config.channels))),
-  );
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(Form.useFieldValue(path.config.channels)));
 
 export const Read = Task.wrapForm({
   type: "opc_read",
@@ -358,5 +354,6 @@ export const Read = Task.wrapForm({
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
   onConfigure,
+  inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,
 });

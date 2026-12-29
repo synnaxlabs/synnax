@@ -640,6 +640,788 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *AnalogReadConfig, channel.Key]{
+			Name:     "channels.raw.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *AnalogReadConfig) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Channels {
+					switch v2 := v1.Variant.(type) {
+					case AIVoltageChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIAccelChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIBridgeChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AICurrentChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIForceIEPEChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIMicrophoneChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIResistanceChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIRTDChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIStrainGaugeChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AITempBuiltinChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIThermocoupleChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIVelocityIEPEChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIAccel4WireDCVoltageChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIAccelChargeChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIChargeChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AICurrentRMSChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIFreqVoltageChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIThermistorIExChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIThermistorVExChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIVoltageRMSChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case AIVoltageWithExcitChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *AnalogReadConfig, t channel.Key) []string {
+				for i7, v8 := range e.Channels {
+					switch v9 := v8.Variant.(type) {
+					case AIVoltageChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIAccelChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIBridgeChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AICurrentChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIForceIEPEChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIMicrophoneChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIResistanceChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIRTDChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIStrainGaugeChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AITempBuiltinChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIThermocoupleChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIVelocityIEPEChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIAccel4WireDCVoltageChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIAccelChargeChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIChargeChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AICurrentRMSChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIFreqVoltageChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIThermistorIExChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIThermistorVExChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIVoltageRMSChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case AIVoltageWithExcitChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *AnalogReadConfig, t channel.Key) {
+				for i3 := range e.Channels {
+					switch v4 := e.Channels[i3].Variant.(type) {
+					case AIVoltageChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIAccelChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIBridgeChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AICurrentChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIForceIEPEChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIMicrophoneChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIResistanceChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIRTDChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIStrainGaugeChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AITempBuiltinChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIThermocoupleChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIVelocityIEPEChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIAccel4WireDCVoltageChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIAccelChargeChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIChargeChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AICurrentRMSChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIFreqVoltageChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIThermistorIExChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIThermistorVExChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIVoltageRMSChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case AIVoltageWithExcitChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					}
+				}
+			},
+			Drop: func(e *AnalogReadConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 AIChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AIVoltageChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIAccelChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIBridgeChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AICurrentChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIForceIEPEChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIMicrophoneChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIResistanceChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIRTDChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIStrainGaugeChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AITempBuiltinChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIThermocoupleChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIVelocityIEPEChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIAccel4WireDCVoltageChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIAccelChargeChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIChargeChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AICurrentRMSChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIFreqVoltageChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIThermistorIExChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIThermistorVExChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIVoltageRMSChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case AIVoltageWithExcitChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *AnalogReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Channels {
+					switch v6 := e.Channels[i5].Variant.(type) {
+					case AIVoltageChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIAccelChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIBridgeChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AICurrentChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIForceIEPEChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIMicrophoneChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIResistanceChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIRTDChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIStrainGaugeChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AITempBuiltinChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIThermocoupleChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIVelocityIEPEChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIAccel4WireDCVoltageChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIAccelChargeChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIChargeChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AICurrentRMSChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIFreqVoltageChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIThermistorIExChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIThermistorVExChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIVoltageRMSChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AIVoltageWithExcitChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *AnalogReadConfig, channel.Key]{
 			Name:     "channels.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -2165,6 +2947,438 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, *CounterReadConfi
 						if v6.Scale != nil {
 							if t, ok := to[*v6.Scale]; ok {
 								*v6.Scale = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *CounterReadConfig, channel.Key]{
+			Name:     "channels.raw.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *CounterReadConfig) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Channels {
+					switch v2 := v1.Variant.(type) {
+					case CIFrequencyChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case CIEdgeCountChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case CIPeriodChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case CIPulseWidthChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case CISemiPeriodChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case CITwoEdgeSepChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case CIVelocityLinearChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case CIVelocityAngularChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case CIPositionLinearChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case CIPositionAngularChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case CIDutyCycleChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *CounterReadConfig, t channel.Key) []string {
+				for i7, v8 := range e.Channels {
+					switch v9 := v8.Variant.(type) {
+					case CIFrequencyChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case CIEdgeCountChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case CIPeriodChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case CIPulseWidthChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case CISemiPeriodChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case CITwoEdgeSepChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case CIVelocityLinearChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case CIVelocityAngularChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case CIPositionLinearChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case CIPositionAngularChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case CIDutyCycleChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *CounterReadConfig, t channel.Key) {
+				for i3 := range e.Channels {
+					switch v4 := e.Channels[i3].Variant.(type) {
+					case CIFrequencyChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case CIEdgeCountChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case CIPeriodChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case CIPulseWidthChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case CISemiPeriodChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case CITwoEdgeSepChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case CIVelocityLinearChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case CIVelocityAngularChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case CIPositionLinearChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case CIPositionAngularChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case CIDutyCycleChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					}
+				}
+			},
+			Drop: func(e *CounterReadConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 CIChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case CIFrequencyChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case CIEdgeCountChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case CIPeriodChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case CIPulseWidthChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case CISemiPeriodChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case CITwoEdgeSepChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case CIVelocityLinearChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case CIVelocityAngularChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case CIPositionLinearChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case CIPositionAngularChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case CIDutyCycleChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *CounterReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Channels {
+					switch v6 := e.Channels[i5].Variant.(type) {
+					case CIFrequencyChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case CIEdgeCountChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case CIPeriodChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case CIPulseWidthChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case CISemiPeriodChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case CITwoEdgeSepChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case CIVelocityLinearChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case CIVelocityAngularChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case CIPositionLinearChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case CIPositionAngularChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case CIDutyCycleChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
 							}
 						}
 						e.Channels[i5].Variant = v6

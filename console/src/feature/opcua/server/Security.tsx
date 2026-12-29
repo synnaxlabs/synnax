@@ -91,7 +91,7 @@ type TrustType = opcua.server.Trust["type"];
 
 const TRUST_DEFAULTS: Record<TrustType, opcua.server.Trust> = {
   first_use: { type: "first_use" },
-  pinned: { type: "pinned", certificate: "" },
+  pinned: { type: "pinned", certificate: "", unconfirmed: false },
   validation_disabled: { type: "validation_disabled" },
 };
 
@@ -113,6 +113,8 @@ export interface SecurityProps {
   offer: CertificateInfo | null;
   /** Pins the offered certificate and saves the server. */
   onTrust: (offer: CertificateInfo) => void;
+  /** Confirms the pinned certificate and saves the server. */
+  onConfirm: () => void;
   /** Why the server rejected the client certificate on the last test. */
   rejection: string | null;
 }
@@ -121,6 +123,7 @@ export interface SecurityProps {
 export const Security = ({
   offer,
   onTrust,
+  onConfirm,
   rejection,
 }: SecurityProps): ReactElement => {
   const security = Form.useFieldValue(SECURITY);
@@ -179,8 +182,15 @@ export const Security = ({
             defaultName={`${name} server certificate`}
             rack={rack}
             padHelpText={false}
+            // A person who picks a certificate vouches for it.
+            onChange={() => set(PINNED.unconfirmed, false)}
           />
-          <PinnedThumbprint certificate={trust.certificate} />
+          <PinnedThumbprint
+            certificate={trust.certificate}
+            // An offer replaces the pinned certificate, so only it asks for trust.
+            unconfirmed={trust.unconfirmed && offer == null}
+            onTrust={onConfirm}
+          />
         </>
       )}
       {trust.type !== "validation_disabled" && (

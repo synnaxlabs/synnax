@@ -18,9 +18,9 @@
 
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/ethercat/types.gen.h"
-#include "client/cpp/scale/types.gen.h"
 #include "x/cpp/json/json.h"
 
+#include "driver/common/input.h"
 #include "driver/ethercat/pdo/pdo.h"
 #include "driver/ethercat/slave/slave.h"
 
@@ -55,10 +55,11 @@ struct Input {
     pdo::Entry entry;
     /// @brief the key of the Synnax channel to write data to.
     synnax::channel::Key synnax_key = 0;
-    /// @brief the scale of the readings, or nullopt for none.
-    std::optional<synnax::scale::Key> scale;
+    /// @brief what the task does with the readings. The task sets its channel and
+    /// settings.
+    common::Input input;
     /// @brief the calibration that the catalog gives the integer samples of the entry,
-    /// applied before scale, or nullopt for none.
+    /// applied before the scale of input, or nullopt for none.
     std::optional<Calibration> calibration;
 };
 

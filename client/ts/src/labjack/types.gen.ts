@@ -30,7 +30,7 @@ const baseReadChannelZSchema = z.object({
   name: z.string().default(""),
   /** disabled is true when the channel is excluded from acquisition. */
   disabled: z.boolean().default(false),
-  /** channel is the Synnax channel that raw samples are written to. */
+  /** channel is the Synnax channel that samples are written to. */
   channel: channel.keyZ.default(0),
   /** port is the physical port the channel reads from (e.g. 'AIN0', 'DIO4'). */
   port: z.string().default(""),
@@ -146,6 +146,8 @@ const analogReadChannelZSchema = baseReadChannelZ.extend({
    * if any.
    */
   scale: zod.nullToUndefined(scale.keyZ),
+  /** raw says where the task saves the readings, if it does. */
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type AnalogReadChannelZSchema = typeof analogReadChannelZSchema;
 export interface AnalogReadChannelZ extends AnalogReadChannelZSchema {}
@@ -193,6 +195,8 @@ const thermocoupleReadChannelZSchema = baseReadChannelZ.extend({
    * if any.
    */
   scale: zod.nullToUndefined(scale.keyZ),
+  /** raw says where the task saves the readings, if it does. */
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type ThermocoupleReadChannelZSchema = typeof thermocoupleReadChannelZSchema;
 export interface ThermocoupleReadChannelZ extends ThermocoupleReadChannelZSchema {}

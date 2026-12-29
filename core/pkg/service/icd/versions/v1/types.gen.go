@@ -2342,8 +2342,8 @@ type HTTPRequest struct {
 	// Parameters are the headers, query parameters, and path parameters of the request.
 	Parameters []HTTPParameter `json:"parameters" msgpack:"parameters"`
 	// Idempotent is true when the server takes a request sent twice as one, so a task
-	// may send it again after the server may have acted on it. A GET, HEAD, PUT, or
-	// DELETE request is idempotent whatever this value is.
+	// may send it again after the server may have acted on it. A request of any method
+	// but POST and PATCH is idempotent whatever this value is.
 	Idempotent bool `json:"idempotent" msgpack:"idempotent"`
 }
 
@@ -2830,6 +2830,8 @@ type ReadBinding struct {
 	// Scale is the key of the scale that turns the reading into the value of the
 	// channel, if any.
 	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+	// Raw says where the task saves the readings, if it does.
+	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
 }
 
 // ReadMessage reads one message of an ICD.

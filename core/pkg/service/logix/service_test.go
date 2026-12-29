@@ -350,6 +350,25 @@ var _ = Describe("Service", func() {
 			Entry("read", func() config.Store { return svc.Read }, "channel"),
 			Entry("write", func() config.Store { return svc.Write }, "cmd_channel"),
 		)
+
+		It("Should return the tag of the raw readings of a channel", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": plc.Key,
+				"channels": []any{map[string]any{
+					"key":     "a",
+					"tag":     "Level",
+					"channel": channels[0],
+					"raw":     map[string]any{"channel": channels[1]},
+				}},
+			}))
+			id := controller.ResourceID(plc.Key)
+			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: channels[0], Device: id, Address: "Level"},
+				{Channel: channels[1], Device: id, Address: "Level"},
+			}))
+		})
 	})
 })
 

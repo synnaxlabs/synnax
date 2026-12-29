@@ -99,7 +99,7 @@ export const deployReadConfigZ = labjack.readConfigZ
     device: deviceKeyZ,
     channels: z
       .array(deployReadChannelZ)
-      .check(Task.validateReadChannels)
+      .check(Task.validateReadChannels(({ port }) => port))
       .check(Task.validateEnabledChannel),
     sampleRate: z.number().positive().max(50000),
     streamRate: z.number().positive().max(50000),
@@ -127,7 +127,7 @@ export const deployWriteConfigZ = labjack.writeConfigZ.extend({
   device: deviceKeyZ,
   channels: z
     .array(deployWriteChannelZ)
-    .check(Task.validateWriteChannels)
+    .check(Task.validateWriteChannels(({ port }) => port))
     .check(Task.validateEnabledChannel),
   stateRate: z.number().positive().max(50000),
 });
