@@ -125,7 +125,7 @@ func (s *handleSpecs[K, E]) describeCreates() {
 	) {
 		gomega.Expect(s.Create(ctx, s.New(s.name, s.made))).To(gomega.Succeed())
 		gomega.Expect(s.Create(ctx, s.New(s.name+" B", s.made))).
-			To(refuse("with the handle " + string(s.made) + " already exists"))
+			To(refuse("with the handle " + s.made + " already exists"))
 	})
 
 	ginkgo.It("Should refuse a handle that no file could hold", func(
@@ -209,7 +209,7 @@ func (s *handleSpecs[K, E]) describeChanges() {
 
 		ginkgo.It("Should refuse a taken handle", func(ctx ginkgo.SpecContext) {
 			gomega.Expect(s.SetHandle(ctx, second.GorpKey(), s.made)).
-				To(refuse("with the handle " + string(s.made) + " already exists"))
+				To(refuse("with the handle " + s.made + " already exists"))
 		})
 
 		ginkgo.It("Should refuse to clear a handle", func(ctx ginkgo.SpecContext) {
