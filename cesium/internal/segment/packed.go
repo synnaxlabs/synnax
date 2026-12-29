@@ -145,7 +145,10 @@ func (p *Packer) Close() (bool, error) {
 	p.out = append(p.out[:0], zeroBlock[:pad]...)
 	p.out = append(p.out, p.table...)
 	p.out = binary.LittleEndian.AppendUint64(p.out, uint64(p.raw))
-	return true, p.w.Write(p.out)
+	if err := p.w.Write(p.out); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // packed is the table of a version 5 segment, and the space to unpack its blocks.
@@ -448,6 +451,8 @@ func (rd *Reader) firstStamp(r io.ReaderAt, s Committed, k int64) (int64, error)
 		return 0, rd.corrupt(s, "block %d of a clock has method %d", k, e.Method)
 	}
 	b := rd.word[:StampSize]
-	err = rd.readPacked(r, s, b, e.from)
-	return int64(binary.LittleEndian.Uint64(b)), err
+	if err = rd.readPacked(r, s, b, e.from); err != nil {
+		return 0, err
+	}
+	return int64(binary.LittleEndian.Uint64(b)), nil
 }
