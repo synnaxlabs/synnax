@@ -27,11 +27,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	apibackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/core"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -41,6 +44,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
@@ -102,6 +106,21 @@ func openLinkedCore(ctx SpecContext, name string) linkedCore {
 func (c linkedCore) write(ctx SpecContext, f func(gorp.Tx) error) {
 	GinkgoHelper()
 	Expect(c.db.WithTx(ctx, f)).To(Succeed())
+}
+
+// start sends a start of t to the Driver of c, as a client does.
+func (c linkedCore) start(ctx SpecContext, t task.Task) {
+	GinkgoHelper()
+	key := c.Task.CommandChannelKey()
+	w := MustSucceed(c.Framer.OpenWriter(ctx, framer.WriterConfig{
+		Keys:           channel.Keys{key},
+		Start:          telem.Now(),
+		ControlSubject: control.Subject{Name: "person"},
+	}))
+	Expect(w.Write(frame.NewUnary(key, MustSucceed(telem.NewJSONSeriesV(
+		task.Command{Task: t.Key, Type: "start", Key: "start"},
+	))))).To(BeTrue())
+	Expect(w.Close()).To(Succeed())
 }
 
 // taskStatus returns the status of t on c, for the message of a failed spec.
@@ -187,16 +206,17 @@ var _ = Describe("Link backup", func() {
 		t := task.Task{
 			Name: "Backups of Core A",
 			Type: "link_backup",
+			Rack: new(coreB.Rack.EmbeddedKey),
 			Config: MustSucceed(msgpack.NewEncodedJSON(backup.TaskConfig{
-				AutoStart: true,
-				Link:      key,
-				Interval:  24 * telem.Hour,
-				Keep:      2,
+				Link:     key,
+				Interval: 24 * telem.Hour,
+				Keep:     2,
 			})),
 		}
 		coreB.write(ctx, func(tx gorp.Tx) error {
 			return coreB.Task.NewWriter(tx).Create(ctx, &t)
 		})
+		coreB.start(ctx, t)
 		var stored []backup.Backup
 		retrieve := func() ([]backup.Backup, error) {
 			var res apibackup.RetrieveResponse
