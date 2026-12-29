@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/platform/task/FolderField.css";
+
 import { Form } from "@synnaxlabs/lyra/form";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/platform/channel";
+import { CSS } from "@/platform/css";
 import { formPath } from "@/platform/task/types";
 
 /** Selects the folder of the channels that deploying the task creates. */
@@ -29,7 +32,10 @@ export const FolderField = (): ReactElement => {
           }
           project={project ?? undefined}
           inProject
-          triggerProps={{ variant: "shadow" }}
+          triggerProps={{
+            variant: "shadow",
+            className: CSS.BE("task", "folder"),
+          }}
         />
       )}
     </Form.Field>

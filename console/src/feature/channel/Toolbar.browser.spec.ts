@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType } from "@synnaxlabs/client";
+import { type channel, DataType, project } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -88,6 +88,39 @@ describe("channel/Toolbar", () => {
     await act(async () => fireEvent.click(button));
     expect(await screen.findByPlaceholderText("Channel name")).toBeTruthy();
     expect(await screen.findByText("Derivative")).toBeTruthy();
+  });
+});
+
+describe("channel/Toolbar folders", () => {
+  const createFolder = async (holder?: project.Key): Promise<string> => {
+    const { name } = await client.groups.create({
+      // The tree lists by name, so the folder stays ahead of those of other specs.
+      name: `00_${uniqueName("folder")}`,
+      scope: "channel",
+      ...(holder != null && { parent: project.resourceID(holder) }),
+    });
+    return name;
+  };
+
+  it("should list the folders of the open project and the global folders", async () => {
+    const store = await renderChannelToolbar();
+    const open = await selectTestProject(store, client);
+    const { key: other } = await client.projects.create({ name: uniqueName("other") });
+    const foreign = await createFolder(other);
+    const own = await createFolder(open);
+    const global = await createFolder();
+    expect(await findTreeRow(itemName(own))).toBeTruthy();
+    expect(await findTreeRow(itemName(global))).toBeTruthy();
+    expect(screen.queryByText(itemName(foreign))).toBeNull();
+  });
+
+  it("should list the folders of the project that the user opens next", async () => {
+    const store = await renderChannelToolbar();
+    const first = await createFolder(await selectTestProject(store, client));
+    expect(await findTreeRow(itemName(first))).toBeTruthy();
+    const second = await createFolder(await selectTestProject(store, client));
+    expect(await findTreeRow(itemName(second))).toBeTruthy();
+    expect(screen.queryByText(itemName(first))).toBeNull();
   });
 });
 
