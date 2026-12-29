@@ -173,7 +173,7 @@ func checkOutside(from, to string) error {
 		return err
 	}
 	if same {
-		return invalidf("the data is in %s already", to)
+		return validate.Errorf("the data is in %s already", to)
 	}
 	dir, err := filepath.EvalSymlinks(filepath.Dir(to))
 	if err != nil {
@@ -184,7 +184,10 @@ func checkOutside(from, to string) error {
 			return err
 		}
 		if same {
-			return invalidf("%s is in the folder of the data now. Choose another", to)
+			return validate.Errorf(
+				"%s is in the folder of the data now. Choose another",
+				to,
+			)
 		}
 		if dir == filepath.Dir(dir) {
 			return nil
@@ -204,10 +207,6 @@ func isSame(a, b string) (bool, error) {
 		return false, errors.Skip(err, os.ErrNotExist)
 	}
 	return os.SameFile(infoA, infoB), nil
-}
-
-func invalidf(format string, args ...any) error {
-	return errors.Mark(errors.Newf(format, args...), validate.ErrValidation)
 }
 
 // waiting returns the move that waits for Run in the state folder dir. A move waits

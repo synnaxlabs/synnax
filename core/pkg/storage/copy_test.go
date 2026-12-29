@@ -31,7 +31,9 @@ import (
 
 var matchNoRoom = SatisfyAll(
 	MatchError(validate.ErrValidation),
-	MatchError(ContainSubstring("the disk has too little free space")),
+	MatchError(MatchRegexp(
+		`the disk has too little free space\. .*, which has [\d.]+ \w+ free$`,
+	)),
 )
 
 var _ = Describe("Copy", func() {
@@ -98,7 +100,10 @@ var _ = Describe("Copy", func() {
 			Expect(storage.OpenCopy(storage.CopyConfig{From: from, To: to})).Error().
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(filepath.Join(from, "b"))),
+					MatchError(
+						filepath.Join(from, "b")+" is a link or a special file, "+
+							"which a copy of the data cannot hold",
+					),
 				))
 		})
 		DescribeTable("Should refuse a folder that does not exist", func(
