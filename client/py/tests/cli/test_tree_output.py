@@ -99,7 +99,7 @@ def core(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Core]:
         projects=projects,
         racks=sy.rack.Client(client=c.http),
         resources=sy.resource.Client(c.http),
-        tree=sy.tree.Client(client=c.http, file_transport=c.http, projects=projects),
+        tree=sy.tree.Client(client=c.http, files=c.http, projects=projects),
         close=lambda: None,
     )
     monkeypatch.setattr(tree, "Synnax", lambda: client)
