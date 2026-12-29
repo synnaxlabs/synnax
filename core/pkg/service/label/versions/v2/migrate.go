@@ -34,8 +34,8 @@ func MigrateLabel(ctx context.Context, old v1.Label) (Label, error) {
 // Migration lifts stored labels from v1 to v2.
 var Migration = migrate.NewEntry("v63_color_ref", MigrateLabel)
 
-// NameMigration names each stored label whose name breaks the rule of resource.Name, as
-// resource.CleanName does.
+// NameMigration corrects the name of each stored label that breaks the rule of
+// resource.Name.
 var NameMigration = resource.NewNameMigration[Key](
 	"Label",
 	func(l *Label) string { return l.Name },

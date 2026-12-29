@@ -19,21 +19,12 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// CleanName returns name in a form that the rule of Name accepts: with no whitespace at
-// its ends, or, when nothing is left, kind and the first eight characters of key, such
-// as "Range 1a2b3c4d".
-func CleanName(name Name, kind, key string) Name {
-	if name = strings.TrimSpace(name); name != "" {
-		return name
-	}
-	start := []rune(key)
-	return strings.TrimSpace(kind + " " + string(start[:min(len(start), 8)]))
-}
-
-// NewNameMigration returns a migration that gives each stored record whose name breaks
-// the rule of Name the name that CleanName returns. It writes no other record. name
-// returns the name of a record, and setName sets it. Two records can then share a name,
-// so the migration that numbers duplicate names must run after it.
+// NewNameMigration returns a migration that corrects each stored name that breaks the
+// rule of Name. It removes the whitespace at the ends of the name. When nothing is
+// left,
+// the name becomes kind and the first eight characters of the key, such as "Range
+// 1a2b3c4d". name returns the name of a record, and setName sets it. Two records can
+// then share a name, so the migration that numbers duplicate names must run after it.
 func NewNameMigration[K gorp.Key, E gorp.Entry[K]](
 	kind string,
 	name func(E) Name,
@@ -49,7 +40,7 @@ func NewNameMigration[K gorp.Key, E gorp.Entry[K]](
 			var renamed []E
 			for e := range stored {
 				old := name(e)
-				if next := CleanName(
+				if next := cleanName(
 					old,
 					kind,
 					gorp.FormatKey(e.GorpKey()),
@@ -64,4 +55,15 @@ func NewNameMigration[K gorp.Key, E gorp.Entry[K]](
 			return gorp.WrapWriter[K, E](tx).Set(ctx, renamed...)
 		},
 	)
+}
+
+// cleanName returns name in a form that the rule of Name accepts: with no whitespace at
+// its ends, or, when nothing is left, kind and the first eight characters of key, such
+// as "Range 1a2b3c4d".
+func cleanName(name Name, kind, key string) Name {
+	if name = strings.TrimSpace(name); name != "" {
+		return name
+	}
+	start := []rune(key)
+	return strings.TrimSpace(kind + " " + string(start[:min(len(start), 8)]))
 }
