@@ -473,6 +473,15 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewRetrieve().Where(auth.MatchSubjects(alice)).
 				Exists(ctx, db)).To(BeFalse())
 		})
+		It("Should refuse to open a session of someone else", func(ctx SpecContext) {
+			session, _ := logIn(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, _, err := svc.NewWriter(tx).Open(
+					auth.WithSubject(ctx, subject()), alice, session.Credential, nil,
+				)
+				return err
+			})).To(MatchError(auth.ErrInvalidCredentials))
+		})
 		It("Should refuse a token of someone else and keep its session",
 			func(ctx SpecContext) {
 				session, token := logIn(ctx)

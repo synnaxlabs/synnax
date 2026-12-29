@@ -407,17 +407,18 @@ func (s *Service) Accepts(method Method) error {
 type subjectKey struct{}
 
 // WithSubject returns a ctx on which the Service accepts only subject.
-// [Service.LogIn] and [Service.Authenticate] refuse every other identity, and end none
-// of its sessions.
+// [Service.LogIn], [Service.Authenticate], and [Writer.Open] refuse every other
+// identity, and end none of its sessions.
 func WithSubject(ctx context.Context, subject resource.ID) context.Context {
 	return context.WithValue(ctx, subjectKey{}, subject)
 }
 
-const otherSubject = "this connection is for another user"
-
-func accepts(ctx context.Context, subject resource.ID) bool {
-	only, ok := ctx.Value(subjectKey{}).(resource.ID)
-	return !ok || only == subject
+// checkSubject returns an error that wraps refusal when ctx is for another subject.
+func checkSubject(ctx context.Context, subject resource.ID, refusal error) error {
+	if only, ok := ctx.Value(subjectKey{}).(resource.ID); ok && only != subject {
+		return errors.Wrap(refusal, "this connection is for another user")
+	}
+	return nil
 }
 
 // LogIn checks the proof with the authenticator for its method and opens a session for
@@ -440,9 +441,6 @@ func (s *Service) LogIn(
 	identity, err := s.cfg.Authenticators.get(method).Authenticate(ctx, proof)
 	if err != nil {
 		return Session{}, "", err
-	}
-	if !accepts(ctx, identity.Subject) {
-		return Session{}, "", errors.Wrap(ErrInvalidCredentials, otherSubject)
 	}
 	var (
 		session Session
@@ -499,8 +497,8 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 		if match, stale = MatchSecret(session.Hash, secret); !match {
 			return ErrInvalidToken
 		}
-		if !accepts(ctx, session.Subject) {
-			return errors.Wrap(ErrInvalidToken, otherSubject)
+		if err := checkSubject(ctx, session.Subject, ErrInvalidToken); err != nil {
+			return err
 		}
 		current, err = s.current(ctx, snap, session)
 		return err
@@ -712,7 +710,7 @@ func (w Writer) SetCredentialVersion(
 // to scope when it is not nil. It returns the session and its token, which is shown
 // once. It returns an error wrapping query.ErrNotFound when no authenticator holds the
 // credential, one wrapping [ErrInvalidCredentials] when the credential no longer logs
-// in, and a validation error for an invalid scope.
+// in or ctx is for another subject, and a validation error for an invalid scope.
 func (w Writer) Open(
 	ctx context.Context,
 	subject resource.ID,
@@ -755,6 +753,9 @@ func (w Writer) open(
 	identity Identity,
 	scope *Scope,
 ) (Session, string, error) {
+	if err := checkSubject(ctx, identity.Subject, ErrInvalidCredentials); err != nil {
+		return Session{}, "", err
+	}
 	if scope != nil {
 		if err := validateScope(*scope); err != nil {
 			return Session{}, "", validate.PathedError(err, "scope")

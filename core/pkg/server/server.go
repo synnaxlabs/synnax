@@ -121,8 +121,8 @@ type Config struct {
 	// way than through a Listener. The Server trusts one no more than a connection that
 	// it accepted itself. When the Server uses TLS, it closes one that TLSConn of
 	// freighter/http finds no TLS under. Each connection must take a small write while
-	// its other end does not read, as TCP does. A Branch with SkipsConnections gets
-	// none.
+	// its other end does not read, as TCP does. Only a Branch with ServesConnections
+	// gets them.
 	//
 	// Close of the Server first lets the calls in flight finish, as on a Listener. Then
 	// it closes Connections, whose Close must end each connection that it gave and make

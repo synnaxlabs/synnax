@@ -59,7 +59,7 @@ const (
 	// RoutingPolicyServeAlwaysPreferSecure serves the Branch with TLS if the server is
 	// running in secure mode and without TLS if the server is running in insecure mode.
 	// In secure mode, a Listener with PlainLoopback set also serves it without TLS to a
-	// loopback address, and Connections always serves it.
+	// loopback address, and serves it to Connections when ServesConnections is set.
 	RoutingPolicyServeAlwaysPreferSecure
 	// RoutingPolicyServeAlwaysPreferInsecure serves the Branch without TLS regardless
 	// of the server mode.
@@ -118,9 +118,10 @@ type BranchRouting struct {
 	// connections that it hands to each Branch after this one. A Branch sets Matchers
 	// or SettingsMatchers.
 	SettingsMatchers []SettingsMatcher
-	// SkipsConnections is true for a Branch that does not give its handlers the
-	// ConnContext of a connection. The Connections of Config never reach it.
-	SkipsConnections bool
+	// ServesConnections is true for a Branch that also serves the Connections of
+	// Config. Its handlers must get what ConnContext of freighter/http returns, because
+	// a connection can limit who its requests act as.
+	ServesConnections bool
 	// Policy determines how this branch should be served depending on the current
 	// security configuration of the server.
 	Policy RoutingPolicy

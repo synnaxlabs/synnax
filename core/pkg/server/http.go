@@ -55,8 +55,9 @@ var _ Branch = (*SecureHTTPBranch)(nil)
 // Routing implements Branch.
 func (*SecureHTTPBranch) Routing() BranchRouting {
 	return BranchRouting{
-		Policy:   RoutingPolicyServeAlwaysPreferSecure,
-		Matchers: []cmux.Matcher{cmux.Any()},
+		Policy:            RoutingPolicyServeAlwaysPreferSecure,
+		Matchers:          []cmux.Matcher{cmux.Any()},
+		ServesConnections: true,
 	}
 }
 

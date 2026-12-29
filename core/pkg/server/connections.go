@@ -38,8 +38,8 @@ func (s *Server) serveConnections(sCtx signal.Context) {
 		mux = newMux(tlsOnlyListener{Listener: lis, ins: s.Instrumentation})
 		kind = connKindNoHandshake
 	}
-	branches := lo.Reject(s.Branches, func(b Branch, _ int) bool {
-		return b.Routing().SkipsConnections
+	branches := lo.Filter(s.Branches, func(b Branch, _ int) bool {
+		return b.Routing().ServesConnections
 	})
 	s.startBranches(sCtx, branches, s.Listeners[0], mux, kind)
 	given, cancel := signal.WithCancel(

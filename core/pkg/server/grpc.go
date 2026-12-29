@@ -66,8 +66,7 @@ var _ Branch = (*GRPCBranch)(nil)
 // Routing implements Branch.
 func (g *GRPCBranch) Routing() BranchRouting {
 	return BranchRouting{
-		Policy:           RoutingPolicyServeAlwaysPreferSecure,
-		SkipsConnections: true,
+		Policy: RoutingPolicyServeAlwaysPreferSecure,
 		// A TLS client on an insecure Core reaches gRPC, which sends its SETTINGS at
 		// once. The client reads them as a TLS record of the wrong version and reports
 		// a Core without TLS. With the answer of net/http, some OpenSSL builds report a
