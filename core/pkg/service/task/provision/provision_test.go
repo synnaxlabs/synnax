@@ -750,6 +750,24 @@ var _ = Describe("Service", func() {
 				[]string{"channel"},
 			),
 			Entry(
+				"analog read of digital values",
+				telem.Uint8T,
+				func(dev device.Key, held, _ channel.Key) task.Task {
+					return readTask(dev, analog("a", "AIN0", entry{"channel": held}))
+				},
+				[]string{"channel"},
+			),
+			Entry(
+				"analog command of digital values",
+				telem.Uint8T,
+				func(dev device.Key, held, other channel.Key) task.Task {
+					return writeTask(dev, analog(
+						"a", "DAC0", entry{"cmd_channel": held, "state_channel": other},
+					))
+				},
+				[]string{"cmd_channel"},
+			),
+			Entry(
 				"raw",
 				telem.Float32T,
 				func(dev device.Key, held, other channel.Key) task.Task {
@@ -761,18 +779,23 @@ var _ = Describe("Service", func() {
 			),
 		)
 
-		It("Should keep the boolean channels of a digital output", func(
+		DescribeTable("Should keep the boolean channels of an output", func(
 			ctx SpecContext,
+			output func(key, port string, more ...entry) entry,
+			port string,
 		) {
 			command := createChannel(ctx, channel.Channel{DataType: telem.BooleanT})
 			state := createChannel(ctx, channel.Channel{DataType: telem.BooleanT})
-			t := writeTask(dev, digital("a", "DIO4", entry{
+			t := writeTask(dev, output("a", port, entry{
 				"cmd_channel": command.Key(), "state_channel": state.Key(),
 			}))
 			Expect(create(ctx, &t)).To(Succeed())
 			Expect(retrieveChannel(ctx, command.Key())).To(Equal(command))
 			Expect(retrieveChannel(ctx, state.Key())).To(Equal(state))
-		})
+		},
+			Entry("digital", digital, "DIO4"),
+			Entry("analog", analog, "DAC0"),
+		)
 
 		Describe("A channel that an entry cannot use", func() {
 			input := func(held channel.Key) task.Task {
@@ -828,11 +851,6 @@ var _ = Describe("Service", func() {
 					input, "channel", "AIN0 needs float32",
 				),
 				Entry(
-					"virtual number of another type",
-					channel.Channel{DataType: telem.Uint8T, Virtual: true},
-					input, "channel", "AIN0 needs float32",
-				),
-				Entry(
 					"boolean of a digital input",
 					channel.Channel{DataType: telem.BooleanT},
 					func(held channel.Key) task.Task {
@@ -852,16 +870,6 @@ var _ = Describe("Service", func() {
 					"cmd_channel", "DIO4 needs uint8",
 				),
 				Entry(
-					"boolean of an analog command",
-					channel.Channel{DataType: telem.BooleanT},
-					func(held channel.Key) task.Task {
-						return writeTask(dev, analog(
-							"a", "DAC0", entry{"cmd_channel": held},
-						))
-					},
-					"cmd_channel", "DAC0 needs float32",
-				),
-				Entry(
 					"time of a state", channel.Channel{DataType: telem.TimestampT},
 					func(held channel.Key) task.Task {
 						return writeTask(dev, analog(
@@ -872,6 +880,16 @@ var _ = Describe("Service", func() {
 				),
 				Entry(
 					"video of raw readings", channel.Channel{DataType: telem.VideoT},
+					func(held channel.Key) task.Task {
+						return readTask(dev, analog(
+							"a", "AIN0", entry{"raw": entry{"channel": held}},
+						))
+					},
+					"raw.channel", "the raw reading of AIN0 needs float32",
+				),
+				Entry(
+					"virtual number of another type for raw readings",
+					channel.Channel{DataType: telem.Uint8T, Virtual: true},
 					func(held channel.Key) task.Task {
 						return readTask(dev, analog(
 							"a", "AIN0", entry{"raw": entry{"channel": held}},

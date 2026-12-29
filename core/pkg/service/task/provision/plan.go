@@ -220,8 +220,18 @@ func checkShared(steps []step) error {
 	return nil
 }
 
-// fits reports whether the slot of st accepts the data type of its channel.
-func fits(st step) bool { return slices.Contains(st.slot.Accepts, st.channel.DataType) }
+// fits reports whether the slot of st takes its channel as it is. The Driver converts
+// between numbers, so a virtual channel of another number type fits, except for raw
+// readings.
+func fits(st step) bool {
+	return slices.Contains(st.slot.Accepts, st.channel.DataType) ||
+		st.channel.Virtual && !st.slot.RawOf && bothNumbers(st)
+}
+
+// bothNumbers reports whether the slot of st and its channel both hold numbers.
+func bothNumbers(st step) bool {
+	return isNumber(st.channel.DataType) && isNumber(st.slot.DataType)
+}
 
 // isNumber reports whether samples of dt are numbers. A time is none, and a boolean is
 // none.
@@ -230,7 +240,7 @@ func isNumber(dt telem.DataType) bool {
 }
 
 // checkTypes returns a path error on each enabled slot of steps that keeps a channel
-// with a data type that the slot does not accept.
+// that the slot does not take.
 func checkTypes(steps []step) error {
 	var errs []error
 	for _, st := range steps {
@@ -272,9 +282,7 @@ func (p planner) settle(
 ) error {
 	if ch, ok := p.stored[st.slot.Channel]; ok {
 		st.channel = ch
-		// A virtual channel is never one that a port left behind with its type.
-		if !st.slot.Disabled && !ch.Virtual && !fits(*st) &&
-			isNumber(ch.DataType) && isNumber(st.slot.DataType) {
+		if !st.slot.Disabled && !ch.Virtual && !fits(*st) && bothNumbers(*st) {
 			st.channel.DataType, st.change = st.slot.DataType, changeType
 		}
 		return nil
