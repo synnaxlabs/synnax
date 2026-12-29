@@ -596,6 +596,42 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			)
 
 			DescribeTable(
+				"Should read nothing between a change of bounds and a seek",
+				func(ctx SpecContext, span telem.TimeSpan) {
+					keys := make([]channel.Key, 2)
+					for i := range keys {
+						keys[i] = MustSucceed(
+							creator.Create(ctx, calctestutil.Calculation{
+								Name: fmt.Sprintf(
+									"unsought_output_%d_%d",
+									span,
+									i,
+								),
+								DataType:   telem.Float32T,
+								Expression: "return sensor_1",
+							}),
+						).Key()
+					}
+					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:      keys,
+						Bounds:    telem.TimeRangeMax,
+						ChunkSize: 1,
+					}))
+					Expect(iter.SeekLast()).To(BeTrue())
+					Expect(iter.SetBounds(telem.TimeRangeMax)).To(BeTrue())
+					Expect(iter.Prev(span)).To(BeFalse())
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.SetBounds(telem.TimeRangeMax)).To(BeTrue())
+					Expect(iter.Next(span)).To(BeFalse())
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(span)).To(BeTrue())
+					Expect(iter.Close()).To(Succeed())
+				},
+				Entry("auto span", iterator.AutoSpan),
+				Entry("fixed span", 30*telem.Second),
+			)
+
+			DescribeTable(
 				"Should read from the start of the bounds after a Prev reaches it",
 				func(ctx SpecContext, back, forward telem.TimeSpan) {
 					calculation := MustSucceed(
