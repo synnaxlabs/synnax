@@ -362,17 +362,74 @@ describe("actions.Controller", () => {
         expect(controller.hasRedo("k")).toBe(false);
       });
 
-      it("keeps the entry when only the send refuses the undo", async () => {
-        const send: actions.SendDispatch<string, Action> = async (_, [action]) => {
-          if (action.type === "set" && action.value === 0)
-            throw new TooLargeError("too large");
-          return [];
-        };
-        const { docs, controller } = setupStore({ send });
-        prime(docs, "k", { a: 0 });
+      it("keeps the redo entries on the part of a refused undo", async () => {
+        const { docs, controller } = setupStore({
+          send: refusing(),
+          coalesceWindow: TimeSpan.ZERO,
+        });
+        prime(docs, "k", { a: 200 });
         await controller.dispatch("k", [set("a", 1)]);
+        await controller.dispatch("k", [set("a", 3)]);
+        await controller.undo("k");
         await expect(controller.undo("k")).rejects.toThrow(TooLargeError);
+        expect(await controller.redo("k")).toBe(true);
+        expect(docs.get("k")).toEqual({ values: { a: 3 } });
+      });
+
+      it("keeps the undo entries on the part of a refused redo", async () => {
+        const { docs, controller } = setupStore({ send: refusing() });
+        prime(docs, "k", { a: 200 });
+        controller.recordEntry("k", [set("a", 5)], [set("a", 4)], ["a"], "first");
+        controller.recordEntry("k", [set("a", 200)], [set("a", 5)], ["a"], "second");
+        await controller.undo("k");
+        await expect(controller.redo("k")).rejects.toThrow(TooLargeError);
+        expect(await controller.undo("k")).toBe(true);
+        expect(docs.get("k")).toEqual({ values: { a: 4 } });
+      });
+
+      it("keeps the entry when the check fails for another reason", async () => {
+        const { docs, controller } = setupStore({
+          send: Object.assign(async () => [], {
+            check: () => {
+              throw new ValidationError("no such field");
+            },
+          }),
+        });
+        prime(docs, "k", { a: 1 });
+        controller.recordEntry("k", [set("a", 1)], [set("a", 0)], ["a"]);
+        await expect(controller.undo("k")).rejects.toThrow(ValidationError);
         expect(controller.hasUndo("k")).toBe(true);
+      });
+
+      it("drops an undo that only the send refuses", async () => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller } = setupStore({ send });
+        prime(docs, "k", { a: 1, b: 1 });
+        controller.recordEntry("k", [set("b", 1)], [set("b", 0)], ["b"], "first");
+        controller.recordEntry("k", [set("a", 1)], [set("a", 0)], ["a"], "second");
+        const undone = controller.undo("k");
+        calls[0].reject(new TooLargeError("too large"));
+        await expect(undone).rejects.toThrow(TooLargeError);
+        expect(docs.get("k")).toEqual({ values: { a: 1, b: 1 } });
+        expect(controller.prepareUndo("k")?.actions).toEqual([set("b", 0)]);
+        expect(controller.hasRedo("k")).toBe(false);
+      });
+
+      it("keeps an undo that is refused in a batch with other edits", async () => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller } = setupStore({ send });
+        prime(docs, "k", { a: 1 });
+        controller.recordEntry("k", [set("a", 1)], [set("a", 0)], ["a"]);
+        const first = controller.send("k", [set("c", 1)]);
+        const undone = controller.undo("k");
+        const last = controller.send("k", [set("d", 1)]);
+        const settled = Promise.allSettled([undone, last]);
+        calls[0].resolve();
+        await first;
+        await expect.poll(() => calls.length).toBe(2);
+        calls[1].reject(new TooLargeError("too large"));
+        await settled;
+        expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
       });
 
       it("throws a TooLargeError when only the send refuses it", async () => {

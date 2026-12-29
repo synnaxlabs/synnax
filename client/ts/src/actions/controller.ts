@@ -34,6 +34,7 @@ import {
   NotCachedError,
   NotFoundError,
   sizeChecked,
+  TooLargeError,
 } from "@/errors";
 import { query } from "@/query";
 
@@ -474,6 +475,8 @@ interface Queued<State, Action> {
   rollback: destructor.Destructor;
   /** Makes the edit again on the current document. Null when nothing is left to do. */
   remake: () => Made<State, Action> | null;
+  /** Runs when the edit is refused as too large on its own, after its rollback. */
+  tooLarge?: () => void;
 }
 
 /** An edit to queue, and the cached doc before and after it. */
@@ -517,7 +520,7 @@ const revert = (batch: Batch<unknown, unknown>): void =>
 interface Prepared<Action> {
   actions: Action[];
   commit: (applied: Applied<Action>) => destructor.Destructor;
-  /** Runs when the actions are too large to send on their own. */
+  /** Runs when the actions are refused as too large on their own. */
   tooLarge?: () => void;
 }
 
@@ -833,8 +836,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     this.discard(key, keys, () => {
       for (const batch of batches)
         for (const member of batch.members) {
-          if (batch === failed && !splittable) member.result.reject(error);
-          else
+          if (batch === failed && !splittable) {
+            // A batch of more edits can be too large when none of them is.
+            if (failed.members.length === 1 && TooLargeError.matches(error))
+              member.edit.tooLarge?.();
+            member.result.reject(error);
+          } else
             this.remake(key, queue, member, batch === failed ? error : batch.refusal);
           member.after?.forEach((apply) => this.atBoundary(key, apply));
         }
@@ -1244,13 +1251,18 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     try {
       this.params.send?.check?.(key, actions);
     } catch (e) {
-      prepared.tooLarge?.();
+      if (TooLargeError.matches(e)) prepared.tooLarge?.();
       throw errors.fromUnknown(e);
     }
     const { next, ...applied } = this.params.reduce(current, actions);
     const rollback = prepared.commit({ processed: actions, ...applied });
     return {
-      edit: { actions, rollback, remake: () => this.make(key, prepare) },
+      edit: {
+        actions,
+        rollback,
+        remake: () => this.make(key, prepare),
+        tooLarge: prepared.tooLarge,
+      },
       doc: { current, next },
     };
   }
@@ -1266,16 +1278,17 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     });
   }
 
-  // Drops an entry that can never be sent, so that it does not block the others. Its
-  // change stays in the doc, so the entries that share a target with it are stale.
+  // Drops an entry that can never be sent, so that it does not block the others. The
+  // entries below it that share a target with it need it reversed first, so they go too.
   private dropEntry(key: Key, side: "undo" | "redo", entryKey: string): void {
-    const entry = this.undos.get(key)?.[side].find((e) => e.key === entryKey);
-    if (entry == null) return;
-    this.updateUndo(key, (s) => ({
-      ...s,
-      [side]: s[side].filter((e) => e !== entry),
-    }));
-    this.touchRemote(key, entry.targets, ++this.tick);
+    const stack = this.undos.get(key)?.[side] ?? [];
+    const idx = stack.findLastIndex((e) => e.key === entryKey);
+    if (idx === -1) return;
+    const targets = new Set(stack[idx].targets);
+    const kept = stack
+      .slice(0, idx)
+      .filter((e) => !e.targets.some((t) => targets.has(t)));
+    this.updateUndo(key, (s) => ({ ...s, [side]: kept }));
   }
 
   /**
