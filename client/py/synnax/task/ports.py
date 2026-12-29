@@ -47,12 +47,14 @@ class Port(BaseModel):
     Attributes:
         device: The resource ID of the device.
         address: The port on the device.
+        device_name: The name of the device.
         task: The key of the task.
         task_name: The name of the task.
     """
 
     device: ID
     address: str
+    device_name: str
     task: Key
     task_name: str
 

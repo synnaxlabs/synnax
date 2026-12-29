@@ -147,6 +147,8 @@ func (c Change) leaves(spot Spot) bool {
 // Place is where a task uses a channel.
 type Place struct {
 	Spot
+	// DeviceName is the name of the device. Empty when the entry had no device.
+	DeviceName string `json:"device_name"`
 	// Task is the task.
 	Task task.Key `json:"task"`
 	// TaskName is the name of the task.

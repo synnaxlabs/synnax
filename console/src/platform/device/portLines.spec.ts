@@ -143,6 +143,7 @@ describe("portLines", () => {
   describe("describePortChanges", () => {
     const at = (task: string, address: string, device = T7): task.Port => ({
       device,
+      deviceName: `DAQ ${device.key}`,
       address,
       task,
       taskName: `Task ${task}`,
@@ -164,6 +165,7 @@ describe("portLines", () => {
         changes: { ...NONE, ...changes },
         lines,
         nameAt: ({ address }) => (address === "AIN1" ? "tc" : undefined),
+        labelAt: ({ address }) => address.replace("DIO", "FIO"),
         tared: new Set(tared),
       });
     const picked = { channels: [1], from: at("a", "AIN0"), to: at("a", "AIN1") };
@@ -175,6 +177,22 @@ describe("portLines", () => {
     it("should name the channel of a swap and its new port", () => {
       const swap = { channels: [2], from: at("a", "AIN1"), to: at("a", "AIN0") };
       expect(describeChanges({ moved: [picked, swap] })).toEqual(["tc goes to AIN0."]);
+    });
+
+    it("should name the device when a swap crosses devices", () => {
+      const to = at("b", "AIN1", T4);
+      const back = { channels: [2], from: to, to: at("a", "AIN0") };
+      expect(describeChanges({ moved: [{ ...picked, to }, back] })).toEqual([
+        "tc goes to AIN0 on DAQ t7.",
+        "Adds to the task Task b.",
+      ]);
+    });
+
+    it("should call a port what a person calls it", () => {
+      const swap = { channels: [2], from: at("a", "DIO5"), to: at("a", "DIO4") };
+      expect(describeChanges({ moved: [picked, swap] })).toEqual([
+        "The channel on FIO5 goes to FIO4.",
+      ]);
     });
 
     it("should count the channels of many swaps", () => {

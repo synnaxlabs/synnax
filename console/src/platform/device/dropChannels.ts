@@ -13,9 +13,12 @@ import { useChangePort } from "@/platform/device/ChangePort";
 import { portLinesOf } from "@/platform/device/portLines";
 import type { Tree } from "@/platform/tree";
 
-/** Lets channels drop on a device. */
-export const canDropChannels: Tree.CanDrop = ({ moved }) =>
-  moved.every(({ id }) => id.type === "channel");
+/** Lets the channels of a device drop on another device of the same type. */
+export const canDropChannels: Tree.CanDrop = ({ destination, moved }) =>
+  moved.every(
+    ({ id, ancestors: [parent] }) =>
+      id.type === "channel" && parent.type === destination.id.type,
+  );
 
 /**
  * Returns the drop of channels on a device. It opens the dialog that changes their

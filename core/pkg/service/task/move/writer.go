@@ -960,7 +960,30 @@ func (m *mover) result(ctx context.Context, entries []*entry) (Result, error) {
 	if err := m.redeploy(ctx, &res); err != nil {
 		return Result{}, err
 	}
-	return res, nil
+	return res, m.nameDevices(ctx, res.Moved)
+}
+
+// nameDevices sets the names of the devices that entries moved between.
+func (m *mover) nameDevices(ctx context.Context, moved []Moved) error {
+	names := make(map[resource.ID]string)
+	for i := range moved {
+		for _, p := range []*Place{&moved[i].From, &moved[i].To} {
+			if p.Device.IsZero() {
+				continue
+			}
+			name, ok := names[p.Device]
+			if !ok {
+				found, err := m.svc.cfg.Names(ctx, m.tx, []resource.ID{p.Device})
+				if err != nil {
+					return err
+				}
+				name = found[0]
+				names[p.Device] = name
+			}
+			p.DeviceName = name
+		}
+	}
+	return nil
 }
 
 // need adds the first of channels to the channels to check.

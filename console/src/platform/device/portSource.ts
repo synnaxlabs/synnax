@@ -18,7 +18,7 @@ export interface DevicePort {
   address: string;
   /** The place on the device, such as "FIO4". Only one of its ports can be in use. */
   terminal: string;
-  /** What the select shows in place of the terminal. */
+  /** What a person calls the port. Defaults to the address. */
   label?: string;
   /** The accessory connector the port is on, such as "Mux80 X3". */
   connector?: string;

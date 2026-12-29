@@ -81,6 +81,7 @@ class TestChangePort:
         assert [m.channels for m in res.moved] == [[rig.a.key]]
         assert res.moved[0].from_.address == "AIN0"
         assert res.moved[0].to.address == "AIN9"
+        assert res.moved[0].to.device_name == rig.daq.name
         assert res.moved[0].to.task_name == task.name
         assert rig.ports(task.key) == {rig.a.key: "AIN9", rig.b.key: "AIN1"}
 

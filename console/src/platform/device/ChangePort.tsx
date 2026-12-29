@@ -226,7 +226,7 @@ const PortSelect = ({
       className: CSS.BE("change-port", "port"),
     }}
   >
-    {ports.map(({ address, terminal, label = terminal, connector }) => (
+    {ports.map(({ address, terminal, label = address, connector }) => (
       <Select.Item
         key={address}
         itemKey={address}
@@ -234,7 +234,10 @@ const PortSelect = ({
         justify="between"
         gap="large"
       >
-        {label}
+        <Flex.Box x gap="small">
+          {label}
+          {terminal !== address && <Text.Text color={9}>{terminal}</Text.Text>}
+        </Flex.Box>
         <Text.Text color={9} overflow="fade">
           {holders[address] ?? connector}
         </Text.Text>
@@ -295,9 +298,10 @@ export const createChangePortProvider = (
     Modals.useBusy(busy);
 
     const homes = unique.unique(lines.map((line) => line.device.key));
-    const devices = device == null ? homes : [device];
     const { data: targets } = useTargets({
-      devices: devices.map((key) => ({ type, key })),
+      devices: unique
+        .unique([...homes, ...(device == null ? [] : [device])])
+        .map((key) => ({ type, key })),
     });
     const { data: tasks } = Task.useResultMultiple({
       where: { key: { in: unique.unique(lines.map((line) => line.task)) } },
@@ -345,6 +349,8 @@ export const createChangePortProvider = (
 
     const nameAt = ({ device: at, address }: task.Port): string | undefined =>
       targets?.[at.key]?.holders[address];
+    const labelAt = ({ device: at, address }: task.Port): string =>
+      targets?.[at.key]?.ports?.find((p) => p.address === address)?.label ?? address;
     const effects =
       plan?.changes == null
         ? []
@@ -352,6 +358,7 @@ export const createChangePortProvider = (
             changes: plan.changes,
             lines,
             nameAt,
+            labelAt,
             tared: new Set(tasks?.flatMap(({ tares }) => tares.map((t) => t.channel))),
           });
     const ready = !busy && plan?.changes != null;

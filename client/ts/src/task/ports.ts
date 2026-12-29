@@ -57,6 +57,7 @@ export interface ChangePortOptions {
 export const portZ = z.object({
   device: resource.idZ,
   address: z.string(),
+  deviceName: z.string(),
   task: keyZ,
   taskName: z.string(),
 });

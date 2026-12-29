@@ -124,10 +124,11 @@ var _ = Describe("ChangePort", func() {
 		res := MustSucceed(changePort(AuthedCtx(ctx, u), request("AIN5")))
 		Expect(res.Moved).To(HaveLen(1))
 		Expect(res.Moved[0].To).To(Equal(move.Place{
-			Device:   ljdevice.ResourceID(dev.Key),
-			Address:  "AIN5",
-			Task:     read.Key,
-			TaskName: read.Name,
+			Device:     ljdevice.ResourceID(dev.Key),
+			Address:    "AIN5",
+			DeviceName: dev.Name,
+			Task:       read.Key,
+			TaskName:   read.Name,
 		}))
 		Expect(port(ctx)).To(Equal("AIN5"))
 	})

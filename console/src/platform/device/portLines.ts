@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, resource, task } from "@synnaxlabs/client";
+import { type channel, resource, type task } from "@synnaxlabs/client";
 import { compare } from "@synnaxlabs/x";
 
 import type { DevicePort } from "@/platform/device/portSource";
@@ -95,6 +95,8 @@ export interface DescribePortChangesArgs {
   lines: readonly PortLine[];
   /** Names the channels at a port before the change. */
   nameAt: (port: task.Port) => string | undefined;
+  /** Names a port as a person calls it. */
+  labelAt: (port: task.Port) => string;
   /** The channels whose tare a task holds. */
   tared: ReadonlySet<channel.Key>;
 }
@@ -106,6 +108,7 @@ export const describePortChanges = ({
   changes: { moved, created, emptied, needs },
   lines,
   nameAt,
+  labelAt,
   tared,
 }: DescribePortChangesArgs): string[] => {
   const picked = new Map(
@@ -115,10 +118,12 @@ export const describePortChanges = ({
   const sentences =
     swaps.length > MOST_SWAPS
       ? [`${swaps.length} other channels take the ports that these leave.`]
-      : swaps.map(
-          ({ from, to }) =>
-            `${nameAt(from) ?? `The channel on ${from.address}`} goes to ${to.address}.`,
-        );
+      : swaps.map(({ from, to }) => {
+          const name = nameAt(from) ?? `The channel on ${labelAt(from)}`;
+          const same = resource.idsEqual(from.device, to.device);
+          const device = same ? "" : ` on ${to.deviceName}`;
+          return `${name} goes to ${labelAt(to)}${device}.`;
+        });
   const tasks = new Map(
     moved.flatMap(({ from, to }) => [
       [from.task, from.taskName],

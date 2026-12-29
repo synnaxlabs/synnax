@@ -73,7 +73,11 @@ describe("changePort", () => {
     const device = await createDevice();
     const [a, b] = await createChannels(2);
     const { key, name } = await createRead(device.key, [a, b]);
-    const spot = { device: labjack.device.resourceID(device.key), task: key };
+    const spot = {
+      device: labjack.device.resourceID(device.key),
+      deviceName: device.name,
+      task: key,
+    };
     expect(await client.tasks.changePort({ channel: a.name, port: 9 })).toEqual({
       moved: [
         {

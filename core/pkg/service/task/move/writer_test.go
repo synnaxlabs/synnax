@@ -60,11 +60,9 @@ func createChannels(ctx SpecContext, n int) channel.Keys {
 	return keys
 }
 
-func nameOf(ctx SpecContext, key channel.Key) string {
+func nameOf(ctx SpecContext, id resource.ID) string {
 	GinkgoHelper()
-	return MustSucceed(resources.Names(
-		ctx, db, []resource.ID{channel.ResourceID(key)},
-	))[0]
+	return MustSucceed(resources.Names(ctx, db, []resource.ID{id}))[0]
 }
 
 // createLabJack returns the ID and the name of a new T7.
@@ -218,7 +216,8 @@ var _ = Describe("Writer", func() {
 			res := MustSucceed(apply(ctx, false, to(keys[0], resource.ID{}, "AIN8")))
 			place := func(address string) move.Place {
 				return move.Place{
-					Spot: spot(address), Task: key, TaskName: before.Name,
+					Spot: spot(address), DeviceName: nameOf(ctx, dev),
+					Task: key, TaskName: before.Name,
 				}
 			}
 			Expect(res).To(Equal(move.Result{Moved: []move.Moved{{
@@ -307,7 +306,10 @@ var _ = Describe("Writer", func() {
 					ctx, false, to(keys[2], dev, "AIN9"), to(keys[0], dev, "AIN1"),
 				)).Error().To(refusal(
 					"changes.1.to",
-					"AIN1 is taken by "+nameOf(ctx, keys[1])+" in "+before.Name,
+					"AIN1 is taken by "+nameOf(
+						ctx,
+						channel.ResourceID(keys[1]),
+					)+" in "+before.Name,
 				))
 				Expect(retrieve(ctx, key)).To(Equal(before))
 			})
@@ -365,7 +367,7 @@ var _ = Describe("Writer", func() {
 				change := to(keys[0], dev, "DAC1")
 				Expect(apply(ctx, false, change)).Error().To(refusal(
 					"changes.0.to",
-					"DAC1 is taken by "+nameOf(ctx, keys[1])+" in "+
+					"DAC1 is taken by "+nameOf(ctx, channel.ResourceID(keys[1]))+" in "+
 						retrieve(ctx, two).Name,
 				))
 				Expect(MustSucceed(apply(ctx, true, change)).Moved).To(HaveLen(2))
@@ -403,7 +405,7 @@ var _ = Describe("Writer", func() {
 					To(SatisfyAll(
 						refusal(
 							"changes.0.from",
-							nameOf(ctx, keys[1])+" is at several",
+							nameOf(ctx, channel.ResourceID(keys[1]))+" is at several",
 						),
 						MatchError(ContainSubstring(
 							"DAC0 in "+retrieve(ctx, one).Name,
@@ -434,7 +436,8 @@ var _ = Describe("Writer", func() {
 				change := to(keys[1], dev, "DAC1")
 				change.From = new(spot("DAC1"))
 				Expect(apply(ctx, false, change)).Error().To(refusal(
-					"changes.0.from", nameOf(ctx, keys[1])+" is not at DAC1",
+					"changes.0.from",
+					nameOf(ctx, channel.ResourceID(keys[1]))+" is not at DAC1",
 				))
 			})
 		})
@@ -446,9 +449,12 @@ var _ = Describe("Writer", func() {
 			)).Error().To(SatisfyAll(
 				refusal(
 					"changes.0.channel",
-					"no task reads or writes "+nameOf(ctx, keys[1])+" at a port",
+					"no task reads or writes "+nameOf(
+						ctx,
+						channel.ResourceID(keys[1]),
+					)+" at a port",
 				),
-				refusal("changes.1.channel", nameOf(ctx, keys[2])),
+				refusal("changes.1.channel", nameOf(ctx, channel.ResourceID(keys[2]))),
 			))
 			Expect(apply(ctx, false, to(keys[0], dev, "DAC0"))).Error().
 				To(refusal("changes.0.to", `"DAC0" is not one of the AIN ports`))
@@ -545,7 +551,8 @@ var _ = Describe("Writer", func() {
 				into := readOn(ctx, other, input("b", "AIN1", keys[1]))
 				change := to(keys[0], other, "AIN1")
 				Expect(apply(ctx, false, change)).Error().To(refusal(
-					"changes.0.to", "AIN1 is taken by "+nameOf(ctx, keys[1]),
+					"changes.0.to",
+					"AIN1 is taken by "+nameOf(ctx, channel.ResourceID(keys[1])),
 				))
 				res := MustSucceed(apply(ctx, true, change))
 				Expect(res.Created).To(BeEmpty())
