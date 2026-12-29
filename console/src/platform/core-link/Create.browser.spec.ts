@@ -224,6 +224,13 @@ describe("CoreLink.useCreateModal", () => {
     expect(await screen.findByText(/^Makes the user Core B on/)).toBeTruthy();
   });
 
+  it("should not take spaces for the name of this Core", async () => {
+    await openDialog({ coreName: "" });
+    type(/^Name.+/, "  ");
+    pressSubmit();
+    await screen.findByText("Name is required");
+  });
+
   it("should take a name that this Core got since the last check", async () => {
     const restore = serveNoName();
     const { reopen } = await openLiveDialog();

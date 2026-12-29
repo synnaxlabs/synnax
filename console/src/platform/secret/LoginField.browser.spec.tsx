@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -56,7 +55,7 @@ Fixture.displayName = "Fixture";
 
 const renderRow = async () => {
   const onChange = vi.fn<(values: Values) => void>();
-  const { wrapper } = await createConsoleWrapper({ client: createTestClient() });
+  const { wrapper } = await createConsoleWrapper({ client: null });
   render(<Fixture onChange={onChange} />, { wrapper });
   const username = await screen.findByRole("textbox", { name: "Username" });
   const password = document.querySelector<HTMLInputElement>("input[type=password]");

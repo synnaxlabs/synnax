@@ -65,7 +65,7 @@ export const formZ = z.object({
   transport: tls.transportZ,
   login: loginZ,
   /** The name of this Core, which its user on the other Core gets. */
-  hereName: z.string().min(1, "Name is required"),
+  hereName: z.string().trim().min(1, "Name is required"),
   viewable: z.boolean(),
 });
 
@@ -167,8 +167,9 @@ export const connect = async ({
   namesThere,
 }: ConnectParams): Promise<link.Link> => {
   if (here == null) throw new DisconnectedError();
-  const { address, transport, login, viewable, hereName } = values;
+  const { address, transport, login, viewable } = values;
   const name = values.name.trim();
+  const hereName = values.hereName.trim();
   if (login.type === "api_key")
     return await dial({
       here,

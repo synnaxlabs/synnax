@@ -121,7 +121,7 @@ const Delete = ({
   const { data: scope, variant, status } = useResultScope({ key });
   const invalidate = useInvalidateScope();
   // The read has no live updates, so the next dialog reads again.
-  useEffect(() => () => invalidate({ key }), [invalidate, key]);
+  useEffect(() => () => invalidate({ key }), []);
   const { update, variant: removing } = useRemove({ afterSuccess: () => close() });
   const [choosesUser, setChoosesUser] = useState<boolean | null>(null);
   const [deletesBlockers, setDeletesBlockers] = useState(false);
