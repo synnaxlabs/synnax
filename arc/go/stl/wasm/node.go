@@ -62,8 +62,10 @@ type nodeImpl struct {
 	// elements holds the data type of the elements of each series input, and an empty
 	// data type for each other input.
 	elements []telem.DataType
-	// samples views each sample of each streamed handle input in this cycle. A view
-	// past the length is nil, so it holds no earlier input.
+	// samples views each sample of each streamed handle input in this cycle, and the
+	// one
+	// sample of each variable reference to a series. A view past the length is nil, so
+	// it holds no earlier input.
 	samples    [][][]byte
 	chanInputs []bool
 	varInputs  []bool
@@ -208,9 +210,14 @@ func (n *nodeImpl) readRefInputs() bool {
 		if t.Len() == 0 {
 			return false
 		}
-		if n.handleInputs[i] {
+		switch {
+		case n.elements[i] != "":
+			// Each sample gets its own handle, so a write to the series does not reach
+			// the next sample.
+			n.samples[i] = append(n.samples[i][:0], t.At(-1))
+		case n.handleInputs[i]:
 			n.params[i] = n.inputHandle(i, t.At(-1))
-		} else {
+		default:
 			n.params[i] = valueAt(t, int(t.Len()-1))
 		}
 	}
@@ -358,8 +365,8 @@ func (s sampleStamps) at(i int64) uint64 {
 }
 
 // runSamples calls the guest once per sample, reporting whether a trap ended the cycle.
-// It frees the transient strings of each sample after it reads the results, so the
-// strings limit applies to one sample. At each sample, the string outputs so far may
+// It frees the transient strings and series of each sample after it reads the results,
+// so their limits apply to one sample. At each sample, the string outputs so far may
 // pass the string input samples that its calls loaded so far by at most
 // stlstrings.MaxBytes, or the cycle fails with stlstrings.ErrLimit. The series outputs
 // have the same rule with stlseries.MaxBytes and stlseries.ErrLimit.
@@ -370,7 +377,7 @@ func (n *nodeImpl) runSamples(
 ) bool {
 	var loaded, appended handleBytes
 	for i := range maxLength {
-		mark := n.strings.Mark()
+		strs, series := n.strings.Mark(), n.series.Mark()
 		n.loadSampleParams(i, &loaded)
 		res, err := n.call(ctx.Context)
 		if err == nil {
@@ -397,7 +404,8 @@ func (n *nodeImpl) runSamples(
 			}
 			return true
 		}
-		n.strings.Release(mark)
+		n.strings.Release(strs)
+		n.series.Release(series)
 	}
 	return false
 }
@@ -418,6 +426,11 @@ func (b *handleBytes) add(series bool, bytes int) {
 func (n *nodeImpl) loadSampleParams(i int64, loaded *handleBytes) {
 	for j := range n.ir.Inputs {
 		if !n.streamed(j) {
+			if n.varInputs[j] && n.elements[j] != "" {
+				sample := n.samples[j][0]
+				loaded.add(true, len(sample))
+				n.params[j] = n.inputHandle(j, sample)
+			}
 			continue
 		}
 		idx := int(i % n.inputLen(j))
@@ -432,8 +445,7 @@ func (n *nodeImpl) loadSampleParams(i int64, loaded *handleBytes) {
 }
 
 // appendResults appends the changed results of sample i and adds the bytes of its
-// handle
-// outputs to appended.
+// handle outputs to appended.
 func (n *nodeImpl) appendResults(
 	res []result,
 	i, maxLength int64,
@@ -469,8 +481,7 @@ func (n *nodeImpl) appendResults(
 }
 
 // packResult appends a copy of the value of handle to the samples of handle output i.
-// It
-// returns the bytes of the value, and false when no value has the handle.
+// It returns the bytes of the value, and false when no value has the handle.
 func (n *nodeImpl) packResult(i int, handle uint32) (int, bool) {
 	if n.seriesOutputs[i] {
 		s, ok := n.series.Get(handle)

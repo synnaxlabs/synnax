@@ -459,8 +459,7 @@ func consultTrigger[T antlr.ParserRuleContext](
 			targetParam.Type,
 		)
 		// A constraint lets a number take a series, as in `s + 1`, so it cannot reject
-		// a
-		// series for a generic parameter.
+		// a series for a generic parameter.
 		if gives := upstreamType.Kind == types.KindSeries; upstreamType.IsValid() &&
 			gives != (targetParam.Type.Kind == types.KindSeries) {
 			note := "the edge gives one value at a time, not a series"
