@@ -36,14 +36,12 @@ interface Proposal {
 /** @returns what a new unit of the channel changes, and the ways to save it. */
 const propose = (ch: channel.Channel, next: string): Proposal => {
   const { unit: now, units = {}, virtual } = ch;
+  const unitLabels = channel.findUnits(units, now).map((key) => ({ key, unit: next }));
   if (next === "")
     return {
-      note: virtual
-        ? "New samples will have no unit."
-        : `New samples will have no unit. Stored samples stay in ${now}.`,
-      choices: [{ label: "Remove unit", edit: { unit: "" } }],
+      note: `This removes a wrong unit. Samples in ${now} will have no unit, and their numbers stay the same.`,
+      choices: [{ label: "Remove unit", edit: { unitLabels } }],
     };
-  const unitLabels = channel.findUnits(units, now).map((key) => ({ key, unit: next }));
   if (now !== "")
     return {
       note: `This corrects a wrong unit. Samples in ${now} become ${next}, and their numbers stay the same.`,
@@ -66,7 +64,7 @@ const propose = (ch: channel.Channel, next: string): Proposal => {
 };
 
 /** @returns whether a channel of the data type holds numbers, which can have a unit. */
-export const holdsNumbers = (dataType: DataType): boolean =>
+const holdsNumbers = (dataType: DataType): boolean =>
   dataType.isNumeric &&
   !dataType.equals(DataType.TIMESTAMP) &&
   !dataType.equals(DataType.BOOLEAN);

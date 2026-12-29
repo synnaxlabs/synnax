@@ -96,11 +96,14 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
       const { unit: prev = "", units = {} } = state;
       const { unit } = action.setUnit;
       if (prev === unit) return actions.NO_OP_RESULT;
+      const found = findUnit(units, unit);
+      const key = found ?? nextUnit(units);
       state.unit = unit;
-      // Each stretch of samples with no unit gets its own entry.
-      if (unit === "" || findUnit(units, unit) == null)
-        state.units = { ...units, [nextUnit(units)]: unit };
-      return { inverse: [setUnit({ unit: prev })], targets: ["unit"] };
+      state.units = { ...units, [key]: unit };
+      // The Core takes no unit off, so the inverse of a new one empties its label.
+      const inverse =
+        found == null ? labelUnit({ key, unit: prev }) : setUnit({ unit: prev });
+      return { inverse: [inverse], targets: ["unit"] };
     }
     case "label_unit": {
       const { units = {} } = state;

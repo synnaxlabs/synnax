@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // Handle returns an error wrapping validate.ErrValidation, as only the Core creates a
@@ -52,16 +51,9 @@ func (p RenamePayload) Handle(c Channel) (Channel, error) {
 	return c, nil
 }
 
-// Handle gives new samples of the channel the unit of p, or none. It returns an error
+// Handle gives new samples of the channel the unit of p. It returns an error
 // wrapping validate.ErrValidation when the channel has another unit.
 func (p SetUnitPayload) Handle(c Channel) (Channel, error) {
-	has, text := c.UnitText(), normalizeUnit(p.Unit)
-	if has != "" && text != "" && has != text {
-		return Channel{}, validate.PathedError(
-			validate.Errorf("channel %q already has the unit %q", c.Name, has),
-			"unit",
-		)
-	}
 	return setUnit(c, p.Unit)
 }
 

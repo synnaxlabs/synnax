@@ -165,12 +165,12 @@ Channel struct {
 
     action SetUnit {
         unit string {
-            @doc value "is the unit of new samples, such as psi. Empty means no unit."
+            @doc value "is the unit of new samples, such as psi."
         }
 
         @doc value """
-            gives the channel another unit for its new samples. The samples that it has
-            keep theirs.
+            gives a channel that has no unit one for its new samples. The samples that
+            it has keep theirs. To correct a wrong unit, use LabelUnit.
         """
     }
 
@@ -179,7 +179,9 @@ Channel struct {
             @doc value "is the entry of units that was wrong."
         }
         unit string  {
-            @doc value "is the unit that its samples were in all along."
+            @doc value """
+                is the unit that its samples were in all along. Empty means no unit.
+            """
         }
 
         @doc value """

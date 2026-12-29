@@ -49,14 +49,13 @@ class TestChannelUnit:
         """Should create a channel with no unit when none is given."""
         assert _create(client).unit == ""
 
-    def test_refuse_a_unit_on_text(self, client: sy.Synnax) -> None:
-        """Should refuse a unit on a channel that holds no numbers."""
-        with pytest.raises(sy.ValidationError, match="holds no numbers"):
-            client.channels.create(
-                name=f"unit_{random_name()}",
-                data_type=sy.DataType.STRING,
-                virtual=True,
-                unit="psi",
+    def test_refuse_another_unit(self, client: sy.Synnax) -> None:
+        """Should refuse to change the unit of a channel that has one."""
+        ch = _create(client, "psi")
+        with pytest.raises(sy.ValidationError, match='already has the unit "psi"'):
+            client.channels.dispatch(
+                ch.key,
+                [sy.channel.set_unit(sy.channel.SetUnitPayload(unit="bar"))],
             )
 
     def test_set_and_label(self, client: sy.Synnax) -> None:

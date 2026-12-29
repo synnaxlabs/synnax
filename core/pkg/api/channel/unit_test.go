@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -91,19 +90,6 @@ var _ = Describe("Unit", func() {
 		}))[0]
 		Expect(created.Unit).To(BeEmpty())
 		Expect(created.Units).To(BeEmpty())
-	})
-
-	It("Should name the channel of a create that cannot have a unit", func(
-		ctx SpecContext,
-	) {
-		Expect(create(ctx,
-			apichannel.Channel{DataType: telem.Float32T, Unit: "psi"},
-			apichannel.Channel{DataType: telem.StringT, Unit: "psi"},
-		)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("1.unit")),
-			MatchError(ContainSubstring("holds no numbers")),
-		))
 	})
 
 	It("Should set a unit and label the old samples through dispatch", func(

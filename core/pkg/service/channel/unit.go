@@ -14,7 +14,6 @@ import (
 	"math"
 	"strings"
 
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -27,21 +26,23 @@ const (
 	lostUnit UnitKey = math.MaxUint16
 )
 
-// setUnit returns c with the unit that text names for its new samples, or with none
-// when text is blank. The samples that c has keep theirs. It returns an error wrapping
-// validate.ErrValidation when c holds no numbers, or has no entry left for the unit.
+// setUnit returns c with the unit that text names for its new samples. The samples that
+// c has keep theirs. It returns an error wrapping validate.ErrValidation when c has
+// another unit, because no automation can keep reading in the old one yet, and when c
+// has no entry left for the unit.
 func setUnit(c Channel, text string) (Channel, error) {
-	text = normalizeUnit(text)
-	if text == c.UnitText() {
+	has, text := c.UnitText(), normalizeUnit(text)
+	if text == has {
 		return c, nil
 	}
-	if err := checkHoldsUnit(c, text); err != nil {
-		return Channel{}, err
+	if has != "" {
+		return Channel{}, validate.PathedError(
+			validate.Errorf("channel %q already has the unit %q", c.Name, has),
+			"unit",
+		)
 	}
 	key, ok := findUnit(c.Units, text)
-	// Each stretch of samples with no unit gets its own entry, so that a later label of
-	// one never covers another.
-	if !ok || text == "" {
+	if !ok {
 		if key = nextUnit(c.Units); key == lostUnit {
 			return Channel{}, validate.PathedError(
 				validate.Errorf("channel %q has had too many units", c.Name),
@@ -56,8 +57,7 @@ func setUnit(c Channel, text string) (Channel, error) {
 
 // LabelUnit returns c with text as the unit of the entry of c.Units with key. A new
 // channel takes its unit as the label of UnlabeledUnit, since it has no older samples.
-// It returns an error wrapping validate.ErrValidation when c has no such entry, or
-// holds no numbers.
+// It returns an error wrapping validate.ErrValidation when c has no such entry.
 func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
 	text = normalizeUnit(text)
 	if _, ok := c.Units[key]; !ok && key != UnlabeledUnit && key != lostUnit {
@@ -65,9 +65,6 @@ func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
 			validate.Errorf("channel %q has no unit %d", c.Name, key),
 			"key",
 		)
-	}
-	if err := checkHoldsUnit(c, text); err != nil {
-		return Channel{}, err
 	}
 	if text == c.Units[key] {
 		return c, nil
@@ -78,16 +75,6 @@ func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
 	return c, nil
 }
 
-// dropUnit returns c without its unit when c does not hold numbers, as after a change
-// of its data type, and the action that does this.
-func dropUnit(c Channel) (Channel, []Action, error) {
-	if holdsNumbers(c) || c.UnitText() == "" {
-		return c, nil, nil
-	}
-	next, err := setUnit(c, "")
-	return next, []Action{NewSetUnitAction(SetUnitPayload{})}, err
-}
-
 // normalizeUnit returns the form of text that the Core stores: the symbol of a unit
 // that Synnax knows, or else text with no space around it.
 func normalizeUnit(text string) string {
@@ -96,21 +83,6 @@ func normalizeUnit(text string) string {
 	}
 	return strings.TrimSpace(text)
 }
-
-func checkHoldsUnit(c Channel, text string) error {
-	if text == "" || holdsNumbers(c) {
-		return nil
-	}
-	return validate.PathedError(
-		validate.Errorf(
-			"channel %q holds no numbers, so it cannot have a unit",
-			c.Name,
-		),
-		"unit",
-	)
-}
-
-func holdsNumbers(c Channel) bool { return telem.NumericDataType(c.DataType).IsValid() }
 
 // findUnit returns the highest entry of units with text, and whether there is one. New
 // samples never take lostUnit.

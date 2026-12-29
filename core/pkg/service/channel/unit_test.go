@@ -58,21 +58,11 @@ var _ = Describe("Unit", func() {
 				channel.UnitKey(0), nil),
 			Entry("the unit it has", channel.UnitKey(1), units{1: "psi"}, "psi",
 				channel.UnitKey(1), units{1: "psi"}),
-			Entry("a second unit", channel.UnitKey(0), units{1: "psi"}, "bar",
-				channel.UnitKey(2), units{1: "psi", 2: "bar"}),
-			Entry("a unit it had before", channel.UnitKey(0), units{1: "psi", 2: "bar"},
-				"psi", channel.UnitKey(1), units{1: "psi", 2: "bar"}),
+			Entry("a unit after an emptied label", channel.UnitKey(1), units{1: ""}, "bar",
+				channel.UnitKey(2), units{1: "", 2: "bar"}),
 			Entry("the unit of labeled old data", channel.UnitKey(1),
 				units{0: "V", 1: ""}, "V",
 				channel.UnitKey(0), units{0: "V", 1: ""}),
-			Entry("no unit, when old data has none", channel.UnitKey(1),
-				units{1: "psi"}, "", channel.UnitKey(2), units{1: "psi", 2: ""}),
-			Entry("no unit a second time", channel.UnitKey(1),
-				units{1: "psi", 2: ""}, "",
-				channel.UnitKey(3), units{1: "psi", 2: "", 3: ""}),
-			Entry("no unit, when old data has one", channel.UnitKey(1),
-				units{0: "V", 1: "psi"}, "",
-				channel.UnitKey(2), units{0: "V", 1: "psi", 2: ""}),
 			Entry("a unit that only lost data has", channel.UnitKey(0),
 				units{lostUnit: "psi"}, "psi",
 				channel.UnitKey(1), units{1: "psi", lostUnit: "psi"}),
@@ -80,9 +70,9 @@ var _ = Describe("Unit", func() {
 
 		It("Should not change the units of the channel it was given", func() {
 			ch := number
-			ch.Units = units{1: "psi"}
+			ch.Units = units{0: "", 1: "psi"}
 			MustSucceed(set(ch, "bar"))
-			Expect(ch.Units).To(Equal(units{1: "psi"}))
+			Expect(ch.Units).To(Equal(units{0: "", 1: "psi"}))
 		})
 
 		It("Should refuse a unit when no entry is left", func() {
@@ -94,22 +84,18 @@ var _ = Describe("Unit", func() {
 			))
 		})
 
-		DescribeTable("Should refuse a unit on a channel that holds no numbers", func(
-			dt telem.DataType,
-		) {
-			ch := channel.Channel{Name: "log", DataType: dt}
-			Expect(set(ch, "psi")).Error().To(SatisfyAll(
+		DescribeTable("Should refuse to leave the unit of a channel", func(text string) {
+			ch := number
+			ch.Units = units{0: "psi"}
+			Expect(set(ch, text)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					`channel "log" holds no numbers, so it cannot have a unit`,
+					`channel "pt_1" already has the unit "psi"`,
 				)),
 			))
-			Expect(MustSucceed(set(ch, ""))).To(Equal(ch))
 		},
-			Entry("text", telem.StringT),
-			Entry("times", telem.TimestampT),
-			Entry("true and false", telem.BooleanT),
-			Entry("video", telem.VideoT),
+			Entry("for another unit", "bar"),
+			Entry("for none", " "),
 		)
 	})
 
@@ -191,13 +177,12 @@ var _ = Describe("Unit", func() {
 				To(Equal(units{1: "psi"}))
 		})
 
-		It("Should take the unit off again", func(ctx SpecContext) {
+		It("Should empty a wrong label", func(ctx SpecContext) {
 			ch := create(ctx)
-			Expect(apply(ctx, ch.Key(), set("psi"))).Error().ToNot(HaveOccurred())
-			Expect(apply(ctx, ch.Key(), set(""))).To(BeEmpty())
+			Expect(apply(ctx, ch.Key(), set("psi"), label(1, " "))).To(BeEmpty())
 			stored := retrieveChannel(ctx, svc, db, ch.Key())
 			Expect(stored.UnitText()).To(BeEmpty())
-			Expect(stored.Units).To(Equal(units{1: "psi", 2: ""}))
+			Expect(stored.Units).To(Equal(units{1: ""}))
 		})
 
 		It("Should correct a wrong label in place", func(ctx SpecContext) {
@@ -252,55 +237,17 @@ var _ = Describe("Unit", func() {
 			))
 		})
 
-		It("Should drop the unit of a channel that stops holding numbers", func(
+		DescribeTable("Should keep the unit through a change of the data type", func(
 			ctx SpecContext,
+			dt string,
 		) {
 			ch := create(ctx)
 			Expect(apply(ctx, ch.Key(), set("psi"))).Error().ToNot(HaveOccurred())
-			text := setType("string")
-			Expect(apply(ctx, ch.Key(), text)).To(Equal([]channel.Action{set("")}))
-			stored := retrieveChannel(ctx, svc, db, ch.Key())
-			Expect(stored.UnitText()).To(BeEmpty())
-			Expect(stored.Units).To(Equal(units{1: "psi", 2: ""}))
-			Expect(last()).To(Equal([]channel.Action{text, set("")}))
-		})
-
-		It("Should never label newer samples with a label of the oldest ones", func(
-			ctx SpecContext,
-		) {
-			ch := create(ctx)
-			Expect(apply(ctx, ch.Key(), set("psi"))).Error().ToNot(HaveOccurred())
-			Expect(apply(ctx, ch.Key(), setType("string"))).Error().
-				ToNot(HaveOccurred())
-			Expect(apply(ctx, ch.Key(), setType("float32"))).To(BeEmpty())
-			Expect(apply(ctx, ch.Key(), label(channel.UnlabeledUnit, "psi"))).
-				To(BeEmpty())
-			stored := retrieveChannel(ctx, svc, db, ch.Key())
-			Expect(stored.UnitText()).To(BeEmpty())
-			Expect(stored.Units).To(Equal(units{0: "psi", 1: "psi", 2: ""}))
-		})
-
-		It("Should keep the unit through a change to another number type", func(
-			ctx SpecContext,
-		) {
-			ch := create(ctx)
-			Expect(apply(ctx, ch.Key(), set("psi"))).Error().ToNot(HaveOccurred())
-			Expect(apply(ctx, ch.Key(), setType("float64"))).To(BeEmpty())
+			Expect(apply(ctx, ch.Key(), setType(dt))).To(BeEmpty())
 			Expect(retrieveChannel(ctx, svc, db, ch.Key()).UnitText()).To(Equal("psi"))
-		})
-
-		It("Should drop the unit of a calculated channel that turns to text", func(
-			ctx SpecContext,
-		) {
-			ch := create(ctx)
-			Expect(apply(ctx, ch.Key(), set("psi"))).Error().ToNot(HaveOccurred())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).ChangeDataType(ctx, ch.Key(), telem.StringT)
-			})).To(Succeed())
-			Expect(retrieveChannel(ctx, svc, db, ch.Key()).UnitText()).To(BeEmpty())
-			Expect(last()).To(Equal(
-				[]channel.Action{setType(telem.StringT), set("")},
-			))
-		})
+		},
+			Entry("to another number type", "float64"),
+			Entry("to text", "string"),
+		)
 	})
 })

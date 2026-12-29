@@ -38,27 +38,37 @@ describe("unit", () => {
     expect(ch.units).toBeUndefined();
   });
 
-  it("should refuse a unit on a channel of text", async () => {
-    await expect(
-      client.channels.create({
-        name: id.create(),
-        dataType: DataType.STRING,
-        virtual: true,
-        unit: "psi",
-      }),
-    ).rejects.toThrow("holds no numbers, so it cannot have a unit");
+  it("should refuse to change the unit of a channel or to take it off", async () => {
+    const ch = await create("psi");
+    for (const unit of ["bar", ""])
+      await expect(
+        client.channels.dispatch(ch.key, channel.setUnit({ unit })),
+      ).rejects.toThrow('already has the unit "psi"');
+  });
+
+  it("should keep the unit through a change to text and back", async () => {
+    const ch = await create("psi");
+    const setType = (value: string): channel.Action =>
+      channel.set({ path: ["data_type"], value });
+    await client.channels.dispatch(ch.key, [setType("string"), setType("float64")]);
+    const { unit, units } = await client.channels.retrieve(ch.key);
+    expect({ unit, units }).toEqual({ unit: "psi", units: { 0: "psi" } });
   });
 
   it.each<[string, string | undefined, channel.Action[]]>([
     ["a first unit", undefined, [channel.setUnit({ unit: "psi" })]],
-    ["a unit taken off", "psi", [channel.setUnit({ unit: "" })]],
     [
-      "a unit taken off a channel with samples from before units",
+      "an emptied label",
+      "psi",
+      [channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "" })],
+    ],
+    [
+      "a unit after an emptied label",
       undefined,
       [
         channel.setUnit({ unit: "psi" }),
-        channel.setUnit({ unit: "" }),
-        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "psi" }),
+        channel.labelUnit({ key: 1, unit: "" }),
+        channel.setUnit({ unit: "bar" }),
       ],
     ],
     [
@@ -90,9 +100,14 @@ describe("unit", () => {
       [channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "psi" })],
     ],
     [
-      "a unit that comes back",
-      "psi",
-      [channel.setUnit({ unit: "" }), channel.setUnit({ unit: "psi" })],
+      "the unit of labeled old samples",
+      undefined,
+      [
+        channel.setUnit({ unit: "psi" }),
+        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "V" }),
+        channel.labelUnit({ key: 1, unit: "" }),
+        channel.setUnit({ unit: "V" }),
+      ],
     ],
     [
       "two entries with one text",

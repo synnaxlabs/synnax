@@ -739,12 +739,12 @@ describe("Channel.Overview", () => {
         { unit: "bar", units: { 0: "bar" } },
       ],
       [
-        "no unit, which leaves the stored samples theirs",
+        "no unit in place of a wrong one",
         { unit: "psi", virtual: false },
         "",
-        "New samples will have no unit. Stored samples stay in psi.",
+        "This removes a wrong unit. Samples in psi will have no unit, and their numbers stay the same.",
         "Remove unit",
-        { unit: "", units: { 0: "psi", 1: "" } },
+        { unit: "", units: { 0: "" } },
       ],
     ])("should save %s on confirm", async (_, props, text, note, button, expected) => {
       const ch = await createWithUnit(props);
@@ -776,8 +776,12 @@ describe("Channel.Overview", () => {
     });
 
     it("should leave samples in another unit out of a first unit", async () => {
-      const ch = await createWithUnit({ unit: "psi", virtual: false });
-      await client.channels.dispatch(ch.key, channel.setUnit({ unit: "" }));
+      const ch = await createWithUnit({ virtual: false });
+      await client.channels.dispatch(ch.key, [
+        channel.setUnit({ unit: "V" }),
+        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "psi" }),
+        channel.labelUnit({ key: 1, unit: "" }),
+      ]);
       await renderOverview(ch.key);
       await fill(await findUnit(), "bar");
       await screen.findByText(
@@ -798,19 +802,20 @@ describe("Channel.Overview", () => {
       await waitFor(async () => expect((await read(ch.key)).unit).toEqual("widgets"));
     });
 
-    it("should say that a change to text takes the unit away", async () => {
+    it("should hide the unit while the channel holds text, and keep it", async () => {
       const ch = await createWithUnit({ unit: "psi" });
       await renderOverview(ch.key);
       await findSection("Details");
-      await pickType("float32", "float64");
+      await findUnit();
+      await pickType("float32", "String");
       await screen.findByText(RUNNING_NOTE);
-      await pickType("float64", "String");
-      await screen.findByText(`The channel loses its unit. ${RUNNING_NOTE}`);
       await choose("Change data type");
-      await waitFor(async () => expect((await read(ch.key)).unit).toEqual(""));
       await waitFor(() =>
         expect(screen.queryByRole("textbox", { name: "Unit" })).toBeNull(),
       );
+      await pickType("String", "float64");
+      await choose("Change data type");
+      expect(await findUnit()).toHaveValue("psi");
     });
 
     it("should keep the unit when the change is cancelled", async () => {
