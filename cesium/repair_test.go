@@ -1363,10 +1363,10 @@ var _ = Describe("Repair", func() {
 			).To(HaveEach(HaveField("Unit", telem.UnknownUnit)))
 			Expect(f.Get(idx).Series).To(HaveEach(HaveField("Unit", BeZero())))
 			commitFrames(ctx, db, keys, 20*telem.SecondTS, frame(keys, 20, 21))
-			Expect(db.Units(ctx, data, telem.TimeRangeMax)).To(HaveExactElements(
-				HaveField("Unit", telem.UnknownUnit),
-				HaveField("Unit", uint16(7)),
-			))
+			later := (20 * telem.SecondTS).Range(22 * telem.SecondTS)
+			after := MustSucceed(db.Read(ctx, later, data))
+			Expect(samplesOf(after, data)).To(Equal([]int64{20, 21}))
+			Expect(after.Get(data).Series).To(HaveEach(HaveField("Unit", uint16(7))))
 		})
 	})
 

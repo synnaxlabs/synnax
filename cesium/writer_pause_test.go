@@ -418,8 +418,9 @@ var _ = Describe("Pause moves", func() {
 				Expect(clockOf(fr, d1)).ToNot(Equal(clockOf(fr, d2)))
 				Expect(w.Close(ctx)).To(Succeed())
 				for key, unit := range map[cesium.ChannelKey]uint16{d1: 7, d2: 0} {
-					Expect(db.Units(ctx, key, telem.TimeRangeMax)).To(ConsistOf(
-						HaveField("Unit", unit),
+					Expect(read(ctx, telem.TimeRangeMax, key).Series).To(And(
+						Not(BeEmpty()),
+						HaveEach(HaveField("Unit", unit)),
 					))
 				}
 			})
