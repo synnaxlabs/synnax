@@ -595,6 +595,25 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				},
 			)
 
+			It("Should read nothing before a seek", func(ctx SpecContext) {
+				calculation := MustSucceed(
+					creator.Create(ctx, calctestutil.Calculation{
+						Name:       "unsought_output",
+						DataType:   telem.Float32T,
+						Expression: "return sensor_1",
+					}),
+				)
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   []channel.Key{calculation.Key()},
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.Prev(2 * telem.Second)).To(BeFalse())
+				Expect(iter.Next(2 * telem.Second)).To(BeFalse())
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+				Expect(iter.Close()).To(Succeed())
+			})
+
 			DescribeTable(
 				"Should read from the start of the bounds after a Prev reaches it",
 				func(ctx SpecContext, back, forward telem.TimeSpan) {
