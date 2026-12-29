@@ -3136,6 +3136,81 @@ var _ = Describe("Go PB Plugin", func() {
 			ExpectContent(resp, "translator.gen.go").ToNotContain("record(v)")
 		})
 
+		DescribeTable(
+			"Should convert each element that proto holds as a Struct or as bytes",
+			func(field string, expected ...string) {
+				source := `
+					@go output "core/test"
+					@pb
+
+					Doc record
+					Blob bytes
+					Val any
+
+					Test struct {
+						` + field + `
+					}
+				`
+				resp := MustGenerate(source, "test", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(expected...)
+			},
+			Entry("a list of a distinct record", "items Doc[]",
+				"lo.MapErr(r.Items, func(v test.Doc, _ int) (*structpb.Struct, error) "+
+					"{ return structpb.NewStruct(v) })",
+				"lo.Map(pb.Items, func(v *structpb.Struct, _ int) test.Doc "+
+					"{ return test.Doc(v.AsMap()) })",
+			),
+			Entry("a list of a distinct bytes", "items Blob[]",
+				"lo.Map(r.Items, func(v test.Blob, _ int) []byte { return v })",
+				"lo.Map(pb.Items, func(v []byte, _ int) test.Blob "+
+					"{ return test.Blob(v) })",
+			),
+			Entry("a list of a distinct any", "items Val[]",
+				"lo.MapErr(r.Items, func(v test.Val, _ int) ([]byte, error) "+
+					"{ return json.Marshal(v) })",
+				"lo.Map(pb.Items, func(v []byte, _ int) test.Val { return test.Val("+
+					"func() (a any) { _ = json.Unmarshal(v, &a); return a }()) })",
+			),
+			Entry("a list of any", "items any[]",
+				"lo.MapErr(r.Items, func(v any, _ int) ([]byte, error) "+
+					"{ return json.Marshal(v) })",
+				"lo.Map(pb.Items, func(v []byte, _ int) any "+
+					"{ return func() (a any) { _ = json.Unmarshal(v, &a); return a }() })",
+			),
+			Entry("an optional list of a distinct record", "items Doc[]?",
+				"pb.Items = &DocList{Values: vals}",
+				"r.Items = xpb.ListValues(lo.Map(pb.Items.Values, "+
+					"func(v *structpb.Struct, _ int) test.Doc "+
+					"{ return test.Doc(v.AsMap()) }))",
+			),
+			Entry("a map value of a distinct record", "items map<uint32, Doc>",
+				"pb.Items = make(map[uint32]*structpb.Struct",
+				"converted, err := structpb.NewStruct(v)",
+				"r.Items = make(map[uint32]test.Doc",
+				"r.Items[k] = test.Doc(v.AsMap())",
+			),
+			Entry("a map value of a distinct bytes", "items map<string, Blob>",
+				"pb.Items = make(map[string][]byte",
+				"pb.Items[k] = v",
+				"r.Items = make(map[string]test.Blob",
+				"r.Items[k] = test.Blob(v)",
+			),
+			Entry("a map value of a distinct any", "items map<string, Val>",
+				"pb.Items = make(map[string][]byte",
+				"converted, err := json.Marshal(v)",
+				"r.Items[k] = test.Val("+
+					"func() (a any) { _ = json.Unmarshal(v, &a); return a }())",
+			),
+			Entry("a map value of any", "items map<string, any>",
+				"pb.Items = make(map[string][]byte",
+				"converted, err := json.Marshal(v)",
+				"r.Items = make(map[string]any",
+				"r.Items[k] = func() (a any) { _ = json.Unmarshal(v, &a); return a }()",
+			),
+		)
+
 		Context("any field conversion", func() {
 			It("Should handle any fields with json.Marshal", func() {
 				source := `
