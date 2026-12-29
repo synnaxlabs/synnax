@@ -269,6 +269,15 @@ func (b *bench) settled(ctx context.Context) {
 	))
 }
 
+// forgotten waits until no status holds the progress.
+func (b *bench) forgotten(ctx context.Context) {
+	GinkgoHelper()
+	Eventually(func() error {
+		_, err := b.progress(ctx)
+		return err
+	}).WithTimeout(arrival).Should(MatchError(query.ErrNotFound))
+}
+
 var _ = Describe("Ranges", func() {
 	var b *bench
 	BeforeEach(func(ctx SpecContext) {
@@ -673,8 +682,7 @@ var _ = Describe("Ranges", func() {
 		It("Should end with its task, and hold no change after", func(ctx SpecContext) {
 			stop()
 			b.deleteTask(ctx)
-			Eventually(b.progress).WithArguments(ctx).WithTimeout(arrival).
-				Error().Should(MatchError(query.ErrNotFound))
+			b.forgotten(ctx)
 			edit(ctx, b.here, r.Key, "name", "Changed")
 			createRange(ctx, b.here, ranger.Range{Name: "After"})
 			b.open(ctx)
@@ -687,8 +695,7 @@ var _ = Describe("Ranges", func() {
 				b.close()
 				b.deleteTask(ctx)
 				b.open(ctx)
-				Eventually(b.progress).WithArguments(ctx).WithTimeout(arrival).
-					Error().Should(MatchError(query.ErrNotFound))
+				b.forgotten(ctx)
 			},
 		)
 		It("Should start again for another task, with what was deleted there", func(
@@ -717,8 +724,7 @@ var _ = Describe("Ranges", func() {
 		It("Should end when its task copies to another Core", func(ctx SpecContext) {
 			stop()
 			b.startTo(ctx, uuid.New(), 0)
-			Eventually(b.progress).WithArguments(ctx).WithTimeout(arrival).
-				Error().Should(MatchError(query.ErrNotFound))
+			b.forgotten(ctx)
 		})
 		It("Should save many changes about once a second", func(ctx SpecContext) {
 			b.proxy.Cut()
@@ -834,12 +840,12 @@ var _ = Describe("Ranges", func() {
 var _ = Describe("Config", func() {
 	DescribeTable("Should refuse an Open without", func(
 		ctx SpecContext,
-		clear func(*ranges.Config),
+		drop func(*ranges.Config),
 		field string,
 	) {
 		b := &bench{here: testutil.Serve(ctx, "Engine")}
 		cfg := b.config()
-		clear(&cfg)
+		drop(&cfg)
 		Expect(ranges.Open(ctx, cfg)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation), MatchError(ContainSubstring(field)),
 		))
