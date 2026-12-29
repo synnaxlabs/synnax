@@ -125,6 +125,12 @@ func (c Config) place(offset int64) place.Place {
 	)
 }
 
+// Encoded reports whether a segment of c holds its samples encoded, so that a read of
+// them needs a Reader. The pointers into it keep the offsets of its raw samples.
+func (c Config) Encoded() bool {
+	return c.Version == ProgressionVersion || c.Version == PackedVersion
+}
+
 func (c Config) trailer() int64 {
 	switch {
 	case c.Bare:
