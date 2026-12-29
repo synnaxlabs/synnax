@@ -3731,6 +3731,36 @@ var _ = Describe("Go PB Plugin", func() {
 						)
 				},
 			)
+
+			DescribeTable(
+				"Should translate an optional one as optional bytes",
+				func(field string, expected ...string) {
+					resp := MustGenerate(`
+						@go output "core/crypto"
+						@pb
+
+						Hash uint8[32]
+
+						Digest struct {
+							`+field+`
+						}
+					`, "crypto", loader, pbPlugin)
+					ExpectContent(resp, "translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(expected...).
+						ToNotContain("Uint8List", "HashList")
+				},
+				Entry("an inline array", "hash uint8[32]?",
+					"pb.Hash = r.Hash[:]",
+					"val := func() (a [32]uint8) { copy(a[:], pb.Hash); return a }()",
+					"r.Hash = &val",
+				),
+				Entry("a distinct type", "hash Hash?",
+					"pb.Hash = r.Hash.Bytes()",
+					"val := crypto.FromBytes(pb.Hash)",
+					"r.Hash = &val",
+				),
+			)
 		})
 
 		Context("delegation translator (distinct wrapping a struct)", func() {
