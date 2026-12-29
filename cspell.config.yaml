@@ -88,8 +88,8 @@ overrides:
       # such as "canbus" in front of "github.com/org/bus".
       - '/(?:(?<=^[ \t]*|`)\w+[ \t]+)?"github\.com\/[^"\s]+"/gm'
       # The package in front of an exported name, such as "apichannel.Service". The
-      # lookbehind keeps strings and line comments in the check. It comes last, because it
-      # is slow.
+      # lookbehind keeps strings and line comments in the check. It comes after the
+      # lookahead, because it is slow and runs only where the lookahead holds.
       - '/\b[a-z][a-z0-9]*(?=\.[A-Z])(?<=^(?:[^"\/\n]|"(?:\\.|[^"\\\n])*"|\/(?!\/))*)/gm'
       # A string that holds only such a name, such as the "mqttbroker.Broker" of a table.
       - '/(?<=")[a-z][a-z0-9]*(?=\.[A-Z]\w*")/g'
