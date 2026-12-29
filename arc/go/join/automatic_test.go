@@ -197,23 +197,33 @@ func readLead(
 	size int,
 ) []leadOutput {
 	GinkgoHelper()
-	want := leadOutputs(readRuns(inputs, from, to, size, false))
-	whole := readRuns(inputs, from, to, size, true)
+	want := leadOutputs(readRuns(inputs, from, to, size, false, -1))
+	whole := readRuns(inputs, from, to, size, true, -1)
 	Expect(len(whole.Runs)).To(BeNumerically("<=", 1))
 	expectOutputs(leadOutputs(whole), want)
 	return want
 }
 
-// readRuns is readLead for a join that is Whole or not.
+// readRuns is readLead for a join that is Whole or not. The join also has an
+// arrival-timed input of the value 70 at the position constant, or none for -1.
 func readRuns(
 	inputs []leadInput,
 	from, to telem.TimeStamp,
 	size int,
 	whole bool,
+	constant int,
 ) join.Output {
 	GinkgoHelper()
+	all := floatInputs(len(inputs))
+	if constant >= 0 {
+		all = slices.Insert(
+			all,
+			constant,
+			join.Input{DataType: telem.Float64T, ArrivalTimed: true},
+		)
+	}
 	j := MustSucceed(join.New(join.Config{
-		Inputs:  floatInputs(len(inputs)),
+		Inputs:  all,
 		Primary: join.Automatic,
 		From:    from,
 		To:      to,
@@ -222,6 +232,9 @@ func readRuns(
 	push := leadInput.push
 	if whole {
 		push = leadInput.pushWhole
+	}
+	if constant >= 0 {
+		Expect(j.Push(constant, values(70), stamps(0, 0))).To(Succeed())
 	}
 	next, end := make([]int, len(inputs)), make([]int, len(inputs))
 	for i, in := range inputs {
@@ -245,7 +258,7 @@ func readRuns(
 				continue
 			}
 			// The next chunk can repeat the newest stamp of this one.
-			newest := telem.TimeStampMin - 1
+			newest := telem.TimeStamp(math.MinInt64)
 			if next[i] > 0 {
 				newest = in.stamps[next[i]-1] - 1
 			}
@@ -259,7 +272,11 @@ func readRuns(
 		}
 		j.Next(until, &out)
 		to := min(end[input], next[input]+size)
-		push(inputs[input], j, input, next[input], to)
+		place := input
+		if constant >= 0 && place >= constant {
+			place++
+		}
+		push(inputs[input], j, place, next[input], to)
 		next[input] = to
 	}
 }
