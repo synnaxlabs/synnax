@@ -27,7 +27,6 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"github.com/synnaxlabs/x/encoding"
 	xpem "github.com/synnaxlabs/x/encoding/pem"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -37,36 +36,32 @@ import (
 )
 
 const (
-	damagedCertificate = "is damaged or incomplete. Copy the whole certificate again."
-	damagedKey         = "is damaged or incomplete. Copy the whole private key again."
-	protectedKey       = "has a password. Remove the password from the key first."
+	damagedCertificate = "is damaged or incomplete. Copy the whole certificate again"
+	privateKeyInChain  = "contains a private key. Remove it, and keep only certificates"
+	damagedKey         = "is damaged or incomplete. Copy the whole private key again"
+	protectedKey       = "has a password. Remove the password from the key first"
 	unsupportedKey     = "is not a supported type. " +
-		"Use an RSA, ECDSA, Ed25519, or seed-only ML-DSA key in PKCS #8 format."
+		"Use an RSA, ECDSA, Ed25519, or seed-only ML-DSA key in PKCS #8 format"
 )
 
 // parseChain parses the leaf-first chain of CERTIFICATE blocks in text. It returns the
 // chain encoded again as PEM, so no text outside the blocks is kept, and the leaf. It
-// returns a validation error when text holds no certificate, holds a block of another
-// type, or holds a certificate that does not parse.
+// returns a validation error when text holds no certificate, a block of another type, a
+// broken block, or a certificate that does not parse.
 func parseChain(text string) (string, *x509.Certificate, error) {
 	var (
-		out  bytes.Buffer
-		leaf *x509.Certificate
-		rest = encoding.TrimBOM([]byte(text))
+		out           bytes.Buffer
+		leaf          *x509.Certificate
+		data          = removeBOMs([]byte(text))
+		blocks, whole = xpem.DecodeAll(data)
 	)
-	for {
-		var block *pem.Block
-		if block, rest = pem.Decode(rest); block == nil {
-			break
-		}
+	for _, block := range blocks {
 		if strings.HasSuffix(block.Type, "PRIVATE KEY") {
-			return "", nil, pemError(
-				"contains a private key. Remove it, and keep only certificates.",
-			)
+			return "", nil, pemError(privateKeyInChain)
 		}
 		if block.Type != "CERTIFICATE" {
 			return "", nil, pemError(
-				"contains a block of type %s. Remove it, and keep only certificates.",
+				"contains a block of type %s. Remove it, and keep only certificates",
 				block.Type,
 			)
 		}
@@ -87,11 +82,13 @@ func parseChain(text string) (string, *x509.Certificate, error) {
 			return "", nil, err
 		}
 	}
-	if leaf == nil {
-		// Decode skips a block that it cannot read, such as one cut before its end.
-		if strings.Contains(text, "-----BEGIN CERTIFICATE-----") {
-			return "", nil, pemError(damagedCertificate)
+	if !whole {
+		if beginsPrivateKey.Match(data) {
+			return "", nil, pemError(privateKeyInChain)
 		}
+		return "", nil, pemError(damagedCertificate)
+	}
+	if leaf == nil {
 		return "", nil, pemError(
 			"must be PEM text that starts with -----BEGIN CERTIFICATE-----",
 		)
@@ -99,11 +96,17 @@ func parseChain(text string) (string, *x509.Certificate, error) {
 	return out.String(), leaf, nil
 }
 
+// removeBOMs removes each byte order mark of data. Files that are joined can leave one
+// before any block, and pem.Decode does not find a block after a mark on its line.
+func removeBOMs(data []byte) []byte {
+	return bytes.ReplaceAll(data, []byte("\ufeff"), nil)
+}
+
 // ParseDetails returns the details of the leaf of the certificate chain in data. data
 // is DER when it starts as a DER certificate does, with a SEQUENCE and a long-form
 // length. Other data is PEM when it holds a CERTIFICATE block, else DER. The leaf is
 // the first CERTIFICATE block, and blocks of other types are skipped. It returns an
-// error when a certificate does not parse.
+// error when a certificate does not parse, or when PEM data holds a broken block.
 func ParseDetails(data []byte) (Details, error) {
 	if isDER(data) {
 		leaf, err := parseCertificate(data)
@@ -112,9 +115,13 @@ func ParseDetails(data []byte) (Details, error) {
 		}
 		return newDetails(leaf), nil
 	}
-	data = encoding.TrimBOM(data)
+	data = removeBOMs(data)
+	blocks, whole := xpem.DecodeAll(data)
+	if !whole {
+		return Details{}, pemError(damagedCertificate)
+	}
 	var leaf *x509.Certificate
-	for block, rest := pem.Decode(data); block != nil; block, rest = pem.Decode(rest) {
+	for _, block := range blocks {
 		if block.Type != "CERTIFICATE" {
 			continue
 		}
@@ -402,21 +409,22 @@ func pemError(format string, args ...any) error {
 }
 
 // checkPrivateKey returns a validation error unless key holds a PEM private key that
-// matches leaf. It skips the blocks before the key, such as EC PARAMETERS.
+// matches leaf, and no broken block. It skips the blocks before the key, such as EC
+// PARAMETERS.
 func checkPrivateKey(leaf *x509.Certificate, key []byte) error {
-	block, rest := pem.Decode(key)
-	for block != nil && !strings.HasSuffix(block.Type, "PRIVATE KEY") {
-		block, rest = pem.Decode(rest)
+	blocks, whole := xpem.DecodeAll(key)
+	i := slices.IndexFunc(blocks, func(b *pem.Block) bool {
+		return strings.HasSuffix(b.Type, "PRIVATE KEY")
+	})
+	if !whole && (i >= 0 || beginsPrivateKey.Match(key)) {
+		return keyError(damagedKey)
 	}
-	if block == nil {
-		if beginsPrivateKey.Match(key) {
-			return keyError(damagedKey)
-		}
+	if i < 0 {
 		return keyError(
 			"must be PEM text with a line such as -----BEGIN PRIVATE KEY-----",
 		)
 	}
-	priv, err := parsePrivateKey(block)
+	priv, err := parsePrivateKey(blocks[i])
 	if err != nil {
 		return validate.PathedError(err, "private_key_pem")
 	}

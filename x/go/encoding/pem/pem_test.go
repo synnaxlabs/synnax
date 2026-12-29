@@ -19,6 +19,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/pem"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -92,5 +93,44 @@ var _ = Describe("PEM", func() {
 				MustSucceed(xpem.ReadMany(bytes.NewReader(buf.Bytes()))),
 			).To(HaveLen(2))
 		})
+	})
+
+	Describe("DecodeAll", func() {
+		block := func(content string) string {
+			return string(pem.EncodeToMemory(xpem.FromCertBytes([]byte(content))))
+		}
+		a, b := block("first certificate"), block("second certificate")
+		cut := strings.Split(block("cut certificate"), "\n-----END")[0] + "\n"
+		DescribeTable("should return the blocks and whether all of them are whole",
+			func(data string, whole bool, contents ...string) {
+				blocks, got := xpem.DecodeAll([]byte(data))
+				Expect(got).To(Equal(whole))
+				Expect(blocks).To(HaveLen(len(contents)))
+				for i, content := range contents {
+					Expect(string(blocks[i].Bytes)).To(Equal(content))
+				}
+			},
+			Entry("no data", "", true),
+			Entry("text", "text\n", true),
+			Entry("whole blocks", a+b, true, "first certificate", "second certificate"),
+			Entry("text around blocks", "a: 1\n"+a+"\n----- b -----\n"+b+"end", true,
+				"first certificate", "second certificate"),
+			Entry("a marker inside a line of text", "see -----BEGIN X-----.\n"+a, true,
+				"first certificate"),
+			Entry("CRLF line breaks", strings.ReplaceAll(a+b, "\n", "\r\n"), true,
+				"first certificate", "second certificate"),
+			Entry("only a cut block", cut, false),
+			Entry("a cut block first", cut+a, false, "first certificate"),
+			Entry("a cut block in the middle", a+cut+b, false,
+				"first certificate", "second certificate"),
+			Entry("a cut block last", a+cut, false, "first certificate"),
+			Entry("a cut BEGIN line last", a+"-----BEGIN CERT", false,
+				"first certificate"),
+			Entry("a block with no BEGIN line", strings.SplitN(a, "\n", 2)[1]+b, false,
+				"second certificate"),
+			Entry("two blocks with no line break between them",
+				strings.TrimSuffix(a, "\n")+b, false),
+			Entry("an indented block", "  "+a+b, false, "second certificate"),
+		)
 	})
 })
