@@ -314,7 +314,7 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
    * for it, for at most five seconds from the call.
    * @returns the key of the command.
    * @throws {StartSupersededError} if a newer command for the task replaced a start
-   * that waited.
+   * before it was sent.
    * @throws {Error} if the Driver did not start in time. The start is not sent then.
    */
   async executeCommand(params: TaskExecuteCommandParams): Promise<string> {
@@ -1299,7 +1299,7 @@ export class Client extends query.Retriever<
    * for it, for at most five seconds from the call.
    * @returns the key of the command.
    * @throws {StartSupersededError} if a newer command for the task replaced a start
-   * that waited.
+   * before it was sent.
    * @throws {Error} if the Driver did not start in time. The start is not sent then.
    */
   async executeCommand(params: ExecuteCommandParams): Promise<string>;

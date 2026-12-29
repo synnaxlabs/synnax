@@ -226,7 +226,7 @@ describe("StartHolds", () => {
     await expect(wait).rejects.toThrow("did not start within 1s");
   });
 
-  it.each(["start", "stop", "tare"])(
+  it.each(["start", "stop"])(
     "should drop the held start for a newer %s of the task",
     async (type) => {
       const h = createHolds("starting");
@@ -238,6 +238,83 @@ describe("StartHolds", () => {
       expect(h.shown.size).toBe(0);
     },
   );
+
+  it("should drop the held start for a newer tare only once it is written", async () => {
+    const h = createHolds("starting");
+    const { cmd, call, wait, hasEnded } = await holdStart(h);
+    const tare = createCommand("a", "tare");
+    const newer = h.holds.begin([tare], rackOf);
+    await sleep.sleep(TimeSpan.milliseconds(1));
+    expect(hasEnded()).toBe(false);
+    newer.take([tare]);
+    await wait;
+    expect(call.take([cmd])).toEqual([]);
+    expect(() => call.throwIfDropped()).toThrow(task.StartSupersededError);
+  });
+
+  it("should keep a held start that is newer than a tare", async () => {
+    const h = createHolds("starting");
+    const tare = createCommand("a", "tare");
+    const older = h.holds.begin([tare], rackOf);
+    const { call } = await holdStart(h);
+    older.take([tare]);
+    expect(() => call.throwIfDropped()).not.toThrow();
+  });
+
+  it("should keep a start for a running Driver through a newer tare", async () => {
+    const h = createHolds("running");
+    const cmd = createCommand("a");
+    const tare = createCommand("a", "tare");
+    const call = h.holds.begin([cmd], rackOf);
+    await call.findStarting();
+    h.holds.begin([tare], rackOf).take([tare]);
+    expect(call.take([cmd])).toEqual([cmd]);
+  });
+
+  describe.each(["starting", "running"] as const)(
+    "a start replaced while its Driver is %s",
+    (state) => {
+      it.each(["start", "stop"])(
+        "should not be sent when a %s arrives during the read of the status",
+        async (type) => {
+          const h = createHolds(state);
+          const cmd = createCommand("a");
+          const call = h.holds.begin([cmd], rackOf);
+          const found = call.findStarting();
+          h.holds.begin([createCommand("a", type)], rackOf);
+          expect(await found).toEqual([]);
+          expect(h.shown.size).toBe(0);
+          expect(call.take([cmd])).toEqual([]);
+          expect(() => call.throwIfDropped()).toThrow(task.StartSupersededError);
+        },
+      );
+    },
+  );
+
+  it.each([
+    ["on a running Driver", "running", rackOf],
+    ["of a task with no known rack", undefined, () => undefined],
+  ] as const)(
+    "should not send a start %s that a stop replaces before the write",
+    async (_, state, racks) => {
+      const h = createHolds(state);
+      const cmd = createCommand("a");
+      const call = h.holds.begin([cmd], racks);
+      await call.findStarting();
+      h.holds.begin([createCommand("a", "stop")], racks);
+      expect(call.take([cmd])).toEqual([]);
+      expect(() => call.throwIfDropped()).toThrow(task.StartSupersededError);
+    },
+  );
+
+  it("should not send a start that a stop replaces ahead of a tare in its call", async () => {
+    const h = createHolds("running");
+    const cmds = [createCommand("a"), createCommand("a", "tare")];
+    const call = h.holds.begin(cmds, rackOf);
+    await call.findStarting();
+    h.holds.begin([createCommand("a", "stop")], rackOf);
+    expect(call.take(cmds)).toEqual([cmds[1]]);
+  });
 
   it("should keep the held start through a command for another task", async () => {
     const h = createHolds("starting");

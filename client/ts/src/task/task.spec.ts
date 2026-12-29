@@ -2150,6 +2150,35 @@ describe("Task", async () => {
           expect((await readCommand(commands, t.key)).type).toBe("scan");
         });
 
+        it("should be dropped by a stop that the starting Driver refuses", async () => {
+          const { r, t, openWriter } = await createStartingTask();
+          const dropped = expect(send(sender, t)).rejects.toThrow(
+            task.StartSupersededError,
+          );
+          await expect(t.executeCommandSync({ type: "stop" })).rejects.toMatchObject({
+            message: "Driver is starting",
+          });
+          await dropped;
+          await setRack(r.key, false);
+          expect(openWriter).not.toHaveBeenCalled();
+        });
+
+        it("should stay held through a tare that the starting Driver refuses", async () => {
+          const { r, t, openWriter } = await createStartingTask();
+          const commands = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+          onTestFinished(() => commands.close());
+          const wait = send(sender, t);
+          await expect(t.tare()).rejects.toMatchObject({
+            message: "Driver is starting",
+          });
+          await setRack(r.key, false);
+          const cmd = await readCommand(commands, t.key);
+          expect(cmd.type).toBe("start");
+          if (name.includes("Sync")) await setReply(t, cmd, "success", "Started task");
+          await wait;
+          expect(openWriter).toHaveBeenCalledOnce();
+        });
+
         it("should be dropped when the client closes", async () => {
           const closing = createTestClient({ cache });
           await closing.connect();
@@ -2160,6 +2189,80 @@ describe("Task", async () => {
           await dropped;
           expect(openWriter).not.toHaveBeenCalled();
         });
+      });
+
+      describe.each(sends)("a start from %s that is not sent yet", (_, send) => {
+        it("should be dropped by a stop while its writer opens", async () => {
+          const r = await createRunningRack(sender);
+          const t = await r.createTask({
+            name: `opening-${id.create()}`,
+            config: {},
+            type: "pagerduty_alert",
+          });
+          const commands = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+          onTestFinished(() => commands.close());
+          const opening = Promise.withResolvers<void>();
+          const stopped = Promise.withResolvers<void>();
+          const openWriter = sender.openWriter.bind(sender);
+          const slow = vi
+            .spyOn(sender, "openWriter")
+            .mockImplementationOnce(async (cfg) => {
+              opening.resolve();
+              await stopped.promise;
+              return await openWriter(cfg);
+            });
+          onTestFinished(() => slow.mockRestore());
+          const dropped = expect(send(sender, t)).rejects.toThrow(
+            task.StartSupersededError,
+          );
+          await opening.promise;
+          await t.stop();
+          stopped.resolve();
+          await dropped;
+          await t.executeCommand({ type: "scan" });
+          expect((await readCommand(commands, t.key)).type).toBe("stop");
+          expect((await readCommand(commands, t.key)).type).toBe("scan");
+        });
+
+        // A live cache holds the status of the rack, so only the other client reads it.
+        it.skipIf(cache).each([
+          { state: "starting", newer: "stop" },
+          { state: "starting", newer: "start" },
+          { state: "running", newer: "stop" },
+          { state: "running", newer: "start" },
+        ])(
+          "should be dropped by a $newer while it reads the status of a $state Driver",
+          async ({ state, newer }) => {
+            const { r, t } = await createStartingTask();
+            if (state === "running") await setRack(r.key, false);
+            const commands = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+            onTestFinished(() => commands.close());
+            const reading = Promise.withResolvers<void>();
+            const replaced = Promise.withResolvers<void>();
+            const retrieve = sender.statuses.retrieveOwned.bind(sender.statuses);
+            const slow = vi
+              .spyOn(sender.statuses, "retrieveOwned")
+              .mockImplementationOnce(async (owners) => {
+                const statuses = await retrieve(owners);
+                reading.resolve();
+                await replaced.promise;
+                return statuses;
+              });
+            onTestFinished(() => slow.mockRestore());
+            const dropped = expect(send(sender, t)).rejects.toThrow(
+              task.StartSupersededError,
+            );
+            await reading.promise;
+            const next = sender.tasks.executeCommand({ task: t.key, type: newer });
+            replaced.resolve();
+            await dropped;
+            await setRack(r.key, false);
+            const key = await next;
+            await t.executeCommand({ type: "scan" });
+            expect((await readCommand(commands, t.key)).key).toBe(key);
+            expect((await readCommand(commands, t.key)).type).toBe("scan");
+          },
+        );
       });
 
       it("should fail a start whose Driver does not start in time", async () => {

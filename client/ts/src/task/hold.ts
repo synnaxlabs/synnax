@@ -30,14 +30,14 @@ export interface StatusHandlers {
 export type StatusOpener = (handlers: StatusHandlers) => Promise<destructor.Destructor>;
 
 /**
- * Thrown by a start that waited for its Driver to start when a newer command for the
- * task replaced it. The start was not sent.
+ * Thrown by a start that a newer command for the task replaced before it was sent. The
+ * start was not sent.
  */
 export class StartSupersededError
   extends /* @__PURE__ */ SynnaxError.sub("task.start_superseded") {}
 
 /** The longest time from the call of a start to its send. */
-export const START_HOLD_LIMIT = TimeSpan.seconds(5);
+const START_HOLD_LIMIT = TimeSpan.seconds(5);
 
 // A Driver whose Core moved to another minor keeps its tasks running, so its status has
 // no other mark, but it reads no command until it restarts.
@@ -79,7 +79,12 @@ interface Start {
   /** The key of the command. */
   key: string;
   task: Key;
-  rack: rack.Key;
+  /** The number of the call that sends it. A later call has a higher one. */
+  call: number;
+  /** The rack whose Driver it can wait for, or undefined when it never waits. */
+  rack: rack.Key | undefined;
+  /** Whether it waits. Undefined until the status of the rack is known. */
+  waits?: boolean;
   /** Why the start must not be sent, once that is so. */
   dropped?: Error;
   /** Runs once the start is dropped. */
@@ -94,9 +99,12 @@ interface Start {
  */
 export class StartHolds {
   readonly cfg: Required<Omit<StartHoldsConfig, "closing">>;
-  private readonly held = new Map<Key, Start>();
+  // Every start from its call until its write, whether or not it waits, so that a newer
+  // command can drop it at any time before the write.
+  private readonly unsent = new Set<Start>();
   // The commands of this client whose echo has not arrived.
   private readonly written = new Set<string>();
+  private calls = 0;
 
   constructor({
     closing,
@@ -109,58 +117,73 @@ export class StartHolds {
       const error = new DisconnectedError(
         "The client closed before the Driver started, so the start was not sent.",
       );
-      [...this.held.values()].forEach((start) => this.drop(start, error));
+      this.unsent.forEach((start) => {
+        if (start.waits !== false) this.drop(start, error);
+      });
     });
   }
 
   /**
-   * Begins a call that sends the commands. Each one replaces a held start of its task.
-   * @param timeout - Ends a hold when it is shorter than {@link START_HOLD_LIMIT}.
+   * Begins a call that sends the commands. A start or a stop replaces the earlier starts
+   * of its task at once. Any other command replaces only a start that waits, and only
+   * when it is written, since the call can still refuse it.
+   * @param timeout - Ends a hold when it is shorter than 5 seconds.
    */
   begin(commands: CallCommand[], rackOf: RackOf, timeout?: TimeSpan): StartCall {
-    commands.forEach(({ task }) => this.supersede(task));
-    // A later command of the call replaces a start too, so only the last command of a
-    // task can wait.
+    commands.filter(replacesAtOnce).forEach(({ task }) => this.supersede(task));
+    const call = ++this.calls;
+    // Only the last command of a task can wait, since the ones after a start do not.
     const last = new Map(commands.map((c) => [c.task, c]));
-    const starts = [...last.values()].flatMap(({ key, task, type }): Start[] => {
-      const r = rackOf(task);
-      if (type !== "start" || r == null || primitive.isZero(r)) return [];
-      return [{ key, task, rack: r }];
-    });
-    starts.forEach((start) => this.held.set(start.task, start));
-    return new StartCall(this, starts, timeout);
+    const starts = commands
+      .filter(({ type }) => type === "start")
+      .map((c): Start => {
+        const { key, task } = c;
+        const r = last.get(task) === c ? rackOf(task) : undefined;
+        if (r == null || primitive.isZero(r))
+          return { key, task, call, rack: undefined, waits: false };
+        return { key, task, call, rack: r };
+      });
+    starts.forEach((start) => this.unsent.add(start));
+    return new StartCall(this, call, starts, timeout);
   }
 
   /** Drops the held start of the task of a command that another client sent. */
   onCommand({ key, task }: Command): void {
     // An older command of this client can arrive during the hold of a newer start.
-    if (!this.written.delete(key)) this.supersede(task);
+    if (!this.written.delete(key)) this.supersede(task, (s) => s.waits !== false);
   }
 
-  /** Records that this client writes the commands, whose starts nothing drops now. */
-  onWrite(commands: CallCommand[], starts: Start[]): void {
+  /**
+   * Records that a call writes the commands. They replace the held starts of earlier
+   * calls, and nothing drops the starts of this call now.
+   */
+  onWrite(commands: CallCommand[], call: number, starts: Start[]): void {
     if (this.cfg.isLive()) commands.forEach(({ key }) => this.written.add(key));
+    commands.forEach(({ task }) =>
+      this.supersede(task, (s) => s.waits === true && s.call < call),
+    );
     starts.forEach((start) => this.release(start));
   }
 
   /** Lets go of a start, which nothing drops from then on. */
   release(start: Start): void {
-    if (this.held.get(start.task) === start) this.held.delete(start.task);
+    this.unsent.delete(start);
   }
 
-  private supersede(task: Key): void {
-    const start = this.held.get(task);
-    if (start == null) return;
-    this.drop(
-      start,
-      new StartSupersededError(
-        "A newer command for the task replaced the start, so the start was not sent.",
-      ),
-    );
+  private supersede(task: Key, applies: (start: Start) => boolean = () => true): void {
+    this.unsent.forEach((start) => {
+      if (start.task !== task || !applies(start)) return;
+      this.drop(
+        start,
+        new StartSupersededError(
+          "A newer command for the task replaced the start, so the start was not sent.",
+        ),
+      );
+    });
   }
 
   private drop(start: Start, error: Error): void {
-    this.held.delete(start.task);
+    this.release(start);
     start.dropped = error;
     start.hide?.();
     start.onDrop?.();
@@ -170,16 +193,19 @@ export class StartHolds {
 /** The starts of one call, from the call until they are sent or dropped. */
 export class StartCall {
   private readonly holds: StartHolds;
-  private starts: Start[];
+  private readonly call: number;
+  private readonly starts: Start[];
   private readonly since: TimeSpan;
   private readonly limit: TimeSpan;
 
   constructor(
     holds: StartHolds,
+    call: number,
     starts: Start[],
     timeout: TimeSpan = START_HOLD_LIMIT,
   ) {
     this.holds = holds;
+    this.call = call;
     this.starts = starts;
     this.since = holds.cfg.now();
     this.limit = timeout.lessThan(START_HOLD_LIMIT) ? timeout : START_HOLD_LIMIT;
@@ -191,11 +217,11 @@ export class StartCall {
   }
 
   /**
-   * Finds the racks of the starts whose Driver is starting. Only the starts on these
-   * racks can still be dropped, since a Driver that runs gets each command.
+   * Finds the racks whose Driver is starting, and holds the starts on them. A start on
+   * any other rack does not wait, but a newer command still drops it until its write.
    */
   async findStarting(): Promise<rack.Key[]> {
-    const racks = [...new Set(this.starts.map((s) => s.rack))];
+    const racks = [...new Set(this.starts.flatMap((s) => s.rack ?? []))];
     if (racks.length === 0) return [];
     const { retrieveOwned, show } = this.holds.cfg;
     const statuses = await retrieveOwned(racks.map((r) => rack.resourceID(r))).catch(
@@ -206,20 +232,17 @@ export class StartCall {
       },
     );
     const owners = new Set(statuses.filter(isStarting).map(ownerOf));
-    const starting = racks.filter((r) => owners.has(ownerKey(r)));
-    this.starts
-      .filter((s) => !starting.includes(s.rack))
-      .forEach((s) => this.holds.release(s));
-    this.starts = this.starts.filter((s) => starting.includes(s.rack));
     this.starts.forEach((s) => {
-      if (s.dropped == null) s.hide = show(s.task);
+      s.waits = s.dropped == null && s.rack != null && owners.has(ownerKey(s.rack));
+      if (s.waits) s.hide = show(s.task);
     });
-    return starting;
+    return racks.filter((r) => this.starts.some((s) => s.waits && s.rack === r));
   }
 
   /** Returns the rack whose Driver the command waits for, if it waits. */
   waitsFor(command: CallCommand): rack.Key | undefined {
-    return this.startOf(command)?.rack;
+    const start = this.startOf(command);
+    return start?.waits ? start.rack : undefined;
   }
 
   isDropped(command: CallCommand): boolean {
@@ -234,7 +257,7 @@ export class StartCall {
   async untilRunning(key: rack.Key): Promise<void> {
     const { openStatuses, retrieveOwned, timer } = this.holds.cfg;
     const { promise, resolve, reject } = Promise.withResolvers<void>();
-    const waiting = this.starts.filter((s) => s.rack === key);
+    const waiting = this.starts.filter((s) => s.waits && s.rack === key);
     const onDrop = () => {
       if (waiting.every((s) => s.dropped != null)) resolve();
     };
@@ -273,17 +296,12 @@ export class StartCall {
    * @throws if the commands hold a start that waited past the limit.
    */
   take<C extends CallCommand>(commands: C[]): C[] {
-    // The write can become ready late, for example on a slow connection.
-    if (
-      commands.some((c) => this.startOf(c) != null) &&
-      this.elapsed.greaterThan(this.limit)
-    )
-      throw this.createLimitError();
     const taken = commands.filter((c) => !this.isDropped(c));
-    this.holds.onWrite(
-      taken,
-      taken.flatMap((c) => this.startOf(c) ?? []),
-    );
+    const starts = taken.flatMap((c) => this.startOf(c) ?? []);
+    // The write can become ready late, for example on a slow connection.
+    if (starts.some((s) => s.waits) && this.elapsed.greaterThan(this.limit))
+      throw this.createLimitError();
+    this.holds.onWrite(taken, this.call, starts);
     return taken;
   }
 
@@ -320,6 +338,11 @@ export class StartCall {
     return this.starts.find((s) => s.key === key);
   }
 }
+
+// A held start must not outlive a stop, even one that the call refuses. A newer start
+// takes the hold over, so the Driver gets one start.
+const replacesAtOnce = ({ type }: CallCommand): boolean =>
+  type === "start" || type === "stop";
 
 const ownerKey = (key: rack.Key): string => resource.idToString(rack.resourceID(key));
 
