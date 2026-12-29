@@ -12,27 +12,77 @@ package resource_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-var _ = DescribeTable("CleanName", func(name, expected string) {
-	Expect(resource.CleanName(name, "Range", "1a2b3c4d-0000")).To(Equal(expected))
-},
-	Entry("empty", "", "Range 1a2b3c4d"),
-	Entry("only spaces", "   ", "Range 1a2b3c4d"),
-	Entry("only a non-breaking space", "\u00A0", "Range 1a2b3c4d"),
-	Entry("a space at the start", " Tank", "Tank"),
-	Entry("a space at the end", "Tank ", "Tank"),
-	Entry("a tab and a line break", "\tTank\n", "Tank"),
-	Entry("a non-breaking space at the end", "Tank\u00A0", "Tank"),
-	Entry("spaces inside", "Tank  1", "Tank  1"),
-)
+type named struct {
+	Key  string
+	Name string
+}
 
-var _ = DescribeTable("CleanName of a key that is not a UUID",
-	func(key, expected string) {
-		Expect(resource.CleanName(" ", "Device", key)).To(Equal(expected))
+func (n *named) GorpKey() string { return n.Key }
+
+var _ = Describe("NewNameMigration", func() {
+	migrate := func(ctx SpecContext, stored ...*named) []named {
+		GinkgoHelper()
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		Expect(gorp.WrapWriter[string, *named](db).Set(ctx, stored...)).To(Succeed())
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:        db,
+			Namespace: "named",
+			Migrations: []gorp.Migration{resource.NewNameMigration[string](
+				"Range",
+				func(n *named) string { return n.Name },
+				func(n *named, name string) { n.Name = name },
+			)},
+		})).To(Succeed())
+		var got []named
+		Expect(gorp.NewRetrieve[string, *named]().Entries(&got).Exec(ctx, db)).
+			To(Succeed())
+		return got
+	}
+
+	DescribeTable("Should correct the name", func(
+		ctx SpecContext, name, expected string,
+	) {
+		Expect(migrate(ctx, &named{Key: "1a2b3c4d-0000", Name: name})).
+			To(ConsistOf(named{Key: "1a2b3c4d-0000", Name: expected}))
 	},
-	Entry("shorter than eight characters", "65538", "Device 65538"),
-	Entry("with a space as the eighth character", "Chassis 1", "Device Chassis"),
-	Entry("with a character of two bytes", "Prüfstand", "Device Prüfstan"),
-)
+		Entry("empty", "", "Range 1a2b3c4d"),
+		Entry("only spaces", "   ", "Range 1a2b3c4d"),
+		Entry("only a non-breaking space", "\u00A0", "Range 1a2b3c4d"),
+		Entry("a space at the start", " Tank", "Tank"),
+		Entry("a space at the end", "Tank ", "Tank"),
+		Entry("a tab and a line break", "\tTank\n", "Tank"),
+		Entry("a non-breaking space at the end", "Tank\u00A0", "Tank"),
+		Entry("spaces inside", "Tank  1", "Tank  1"),
+	)
+
+	DescribeTable("Should name a record after a key that is not a UUID", func(
+		ctx SpecContext, key, expected string,
+	) {
+		Expect(migrate(ctx, &named{Key: key})).
+			To(ConsistOf(named{Key: key, Name: expected}))
+	},
+		Entry("shorter than eight characters", "65538", "Range 65538"),
+		Entry("with a space as the eighth character", "Chassis 1", "Range Chassis"),
+		Entry("with a character of two bytes", "Prüfen 12", "Range Prüfen 1"),
+	)
+
+	It("Should keep every record when two names become equal", func(ctx SpecContext) {
+		Expect(migrate(
+			ctx,
+			&named{Key: "1", Name: "Tank"},
+			&named{Key: "2", Name: "Tank "},
+			&named{Key: "3", Name: "Pump"},
+		)).To(ConsistOf(
+			named{Key: "1", Name: "Tank"},
+			named{Key: "2", Name: "Tank"},
+			named{Key: "3", Name: "Pump"},
+		))
+	})
+})
