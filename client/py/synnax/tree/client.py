@@ -14,7 +14,7 @@ import zipfile
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
-from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
+from freighter import Empty, HTTPClient, RequestTooLarge, UnaryClient
 from synnax import impact, project
 from synnax.exceptions import TooLargeError, ValidationError, _too_large
 from synnax.imex import ExportedFiles, UnnamedLink
@@ -98,18 +98,24 @@ class Client:
     """
 
     _client: UnaryClient
-    _file_transport: FileTransport
+    _files: HTTPClient
     _projects: project.Client
 
     def __init__(
         self,
         *,
         client: UnaryClient,
-        file_transport: FileTransport,
+        files: HTTPClient,
         projects: project.Client,
     ) -> None:
+        """
+        :param client: Finds the project of a unit, and retrieves the schemas.
+        :param files: Moves the files of a tree. The Core can need long for a large
+            tree, so it must have no read timeout.
+        :param projects: Retrieves projects by name.
+        """
         self._client = client
-        self._file_transport = file_transport
+        self._files = files
         self._projects = projects
 
     def export(
@@ -152,7 +158,7 @@ class Client:
             given = projects if isinstance(projects, list) else [projects]
             keys = [self._project_key(p) for p in given]
         root = Path(root)
-        res = self._client.send(
+        res = self._files.send(
             "/impact/tree/export",
             TreeExportRequest(projects=keys, global_=global_),
             ExportedFiles,
@@ -358,7 +364,7 @@ class Client:
                 for path, content in upload.base.items():
                     archive.writestr(f"base/{path}", content)
             try:
-                res = self._file_transport.upload(target, body, UnitPlan)
+                res = self._files.upload(target, body, UnitPlan)
             except RequestTooLarge as e:
                 raise TooLargeError(_too_large("unit", e)) from e
         return Plan(
