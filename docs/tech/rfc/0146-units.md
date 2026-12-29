@@ -61,7 +61,8 @@ Channel struct {
 - **Key 0**: The data from before units. It has no text until a person labels it (§3.4).
   A channel created with a unit has no such data, so its unit is the text of key 0.
 - **Key 65535**: The unit is not known, because a repair lost it (§3.1). A person can
-  label it too.
+  label it too, but `unit` never points at it. When a later repair loses a unit of the
+  channel, the Core empties that label, since it was for other data.
 - **Entries stay**: A new key is the highest one below 65535, plus one, and the Core
   refuses a unit when none is left. It never deletes an entry and never uses a key
   again, since stored data points at it. Each path that adds an entry reads and writes
@@ -71,13 +72,15 @@ Channel struct {
   (§3.2), so `PSI ` and `psi` are one unit. Empty text is no unit, whatever its key.
 - **Two entries with one text are one unit**, such as psi and old data that a person
   labels psi. Every compare is by unit, never by key, so a read joins them and a plot
-  draws one line. The Core keeps `unit` on the highest entry with its text, so the text
-  that a client gets names one entry.
+  draws one line. The Core keeps `unit` on the highest entry below 65535 with its text,
+  so the text that a client gets names one entry.
 - **Size**: A channel that never had a unit stores one empty map.
 - **Clients**: `APIChannel` gets `unit` as text, and `units` for the channel page. Only
   `set_unit` and `label_unit` (§3.4) write the two fields, never a patch action.
 - **Numbers only**: The Core refuses a unit on a channel that holds no numbers. A change
-  of the data type to one takes the unit off, and the old data keeps its own.
+  to such a data type also sets the empty unit, as `set_unit` does (§3.4), so `unit`
+  moves to an entry with no text. The old data keeps its unit. After a change back to
+  numbers, the channel has no unit until a deploy or a person sets one.
 
 A dated list of units on the channel, with no change to Cesium, was the other option. It
 gives late writes and copies the unit of their time, not the one that they came with.
@@ -111,8 +114,9 @@ A segment stores a `uint16` unit beside its data type. Cesium never reads its me
 
 `x/go/unit` (NEW) holds one table: symbol, name, kind, factor, offset, and the other
 ways people type it. `go generate` writes the same table for TypeScript, which converts
-what a screen shows, and for C++ (§3.3). CI fails when a written table is stale. Python
-holds text only.
+what a screen shows, and for C++ (§3.3). PR #14348 makes `scripts/check_go_generate.sh`
+compare the whole repo, so CI fails when a written table is stale. Python holds text
+only.
 
 - **Conversion**: `to = factor * from + offset`, between two units of one kind. Every
   factor is above zero, so a minimum stays a minimum.
@@ -196,7 +200,7 @@ client.channels.create(name="pt_1", data_type="float32", unit="psi")
 ### 3.4 Two changes: a new unit, and a wrong label
 
 - **A new unit** (`set_unit`): New data comes in another unit. It moves `unit` to the
-  highest entry with that text, or adds one. Old stretches keep their entry.
+  highest entry below 65535 with that text, or adds one. Old stretches keep their entry.
 - **A wrong label** (`label_unit`): The text was wrong, and the numbers were right. It
   names an entry by its key and changes its text, so every stretch that points at it is
   right at once. No segment changes, and no bare number of an automation or a
