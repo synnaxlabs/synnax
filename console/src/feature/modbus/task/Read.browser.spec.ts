@@ -34,11 +34,11 @@ import {
   pickChannel,
   preloadForms,
   renderTaskFormTab,
+  type RenderTaskFormTabOptions,
   reportTaskRunning,
   reportTaskStopped,
   selectFromDropdown,
   START_FAILURE,
-  type RenderTaskFormTabOptions,
 } from "@/platform/task/testutil";
 import { findIconButton, getBySelector, getIconButton } from "@/testutil";
 

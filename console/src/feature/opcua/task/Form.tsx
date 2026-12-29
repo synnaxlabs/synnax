@@ -293,7 +293,7 @@ interface Search {
 /** @returns the variables under the folders, named from the folder and their path. */
 const findVariables = async (
   client: Synnax,
-  target: Device.ScanTarget,
+  target: Device.Target,
   folders: Device.ScannedNode[],
 ): Promise<Search> => {
   const search: Search = { nodes: [], truncated: false, skipped: [] };
@@ -349,7 +349,7 @@ interface ChannelListProps<C extends Channel> extends Pick<
   "contextMenuItems" | "path" | "tareable"
 > {
   children: Component.RenderProp<ExtraItemProps<C>>;
-  target: Device.ScanTarget;
+  target: Device.Target;
   /** @returns the channel of a node, or null if the task cannot hold it. */
   convertNodeToChannel: (node: Device.ScannedNode) => C | null;
   getChannel: ChannelGetter<C>;
@@ -473,7 +473,7 @@ export interface FormProps<C extends Channel>
 }
 
 interface BodyProps<C extends Channel>
-  extends FormProps<C>, PlatformDevice.TaskFormContentProps<Device.ScanTarget> {}
+  extends FormProps<C>, PlatformDevice.TaskFormContentProps<Device.Target> {}
 
 const Body = <C extends Channel>({
   device: target,
@@ -509,9 +509,7 @@ const Body = <C extends Channel>({
 };
 
 export const createForm = <C extends Channel>(props: FormProps<C>): FC<{}> => {
-  const Content = ({
-    device,
-  }: PlatformDevice.TaskFormContentProps<Device.ScanTarget>) => (
+  const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Target>) => (
     <Body<C> device={device} {...props} />
   );
   Content.displayName = "OPCTaskForm";

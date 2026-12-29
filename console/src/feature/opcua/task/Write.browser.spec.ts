@@ -30,8 +30,8 @@ import {
   pickChannel,
   preloadForms,
   renderTaskFormTab,
-  reportTaskStopped,
   type RenderTaskFormTabOptions,
+  reportTaskStopped,
 } from "@/platform/task/testutil";
 import {
   awaitTextEditingElement,

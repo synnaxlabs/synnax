@@ -13,18 +13,18 @@ import type { ScanTarget } from "@/feature/opcua/device/scanCommand";
 import { readNodeTimeout } from "@/feature/opcua/server/command";
 import { use } from "@/feature/opcua/server/queries";
 
-const fromServer = ({
+/** An OPC UA server that a task configures. */
+export interface Target extends ScanTarget {
+  configured: boolean;
+}
+
+const fromServer = ({ key, name, rack, connection }: opcua.server.Server): Target => ({
   key,
   name,
   rack,
-  connection,
-}: opcua.server.Server): ScanTarget => ({
-  key,
-  name,
-  rack,
+  configured: true,
   readNodeTimeout: readNodeTimeout(connection),
 });
 
 /** The server with the key. Suspends until it resolves. */
-export const useTarget = ({ key }: { key: string }): ScanTarget =>
-  fromServer(use({ key }));
+export const useTarget = ({ key }: { key: string }): Target => fromServer(use({ key }));
