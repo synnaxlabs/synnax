@@ -56,10 +56,10 @@ export const is = (text: string): boolean => {
 
 const isSecure = ({ transport }: Server): boolean => transport.type === "tls";
 
-const unbracket = (host: string): string => host.replace(/^\[(.*)\]$/, "$1");
+const removeBrackets = (host: string): string => host.replace(/^\[(.*)\]$/, "$1");
 
 const authority = ({ address: { host, port } }: Server): string => {
-  const bare = unbracket(host);
+  const bare = removeBrackets(host);
   const bracketed = bare.includes(":") ? `[${bare}]` : bare;
   return port == null ? bracketed : `${bracketed}:${port}`;
 };
@@ -105,8 +105,8 @@ const pathUnder = (server: Server, url: URL): string | null => {
   const secure = url.protocol === "https:";
   if (secure !== isSecure(server)) return null;
   if (
-    unbracket(url.hostname).toLowerCase() !==
-    unbracket(server.address.host).toLowerCase()
+    removeBrackets(url.hostname).toLowerCase() !==
+    removeBrackets(server.address.host).toLowerCase()
   )
     return null;
   if (portOf(secure, url.port) !== portOf(secure, server.address.port)) return null;

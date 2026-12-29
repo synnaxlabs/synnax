@@ -375,6 +375,7 @@ gitremote
 gitremoteversions
 gleak
 globex
+globoff
 glog
 glpat
 goacme

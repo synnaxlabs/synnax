@@ -454,7 +454,7 @@ describe("Curl.isProgram", () => {
     (word) => expect(Curl.isProgram(word)).toBe(true),
   );
 
-  it.each(["", "wget", "curly", "/curl/bin", "mycurl"])("should reject %s", (word) =>
+  it.each(["", "wget", "curly", "/curl/bin", "my-curl"])("should reject %s", (word) =>
     expect(Curl.isProgram(word)).toBe(false),
   );
 });

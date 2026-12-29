@@ -313,13 +313,13 @@ describe("Curl.format", () => {
     const server = createServer({ basePath: "/live feed" });
     const command = Curl.format(server, {
       method: "GET",
-      path: "/données/a%20b?raw=1#top",
+      path: "/café/a%20b?raw=1#top",
       queryParams: [{ parameter: "id", value: "0" }],
       headers: [],
       body: "",
     });
     expect(command).toBe(
-      "curl 'http://192.168.1.20/live%20feed/donn%C3%A9es/a%20b?raw=1&id=0'",
+      "curl 'http://192.168.1.20/live%20feed/caf%C3%A9/a%20b?raw=1&id=0'",
     );
   });
 
