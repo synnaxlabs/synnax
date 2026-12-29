@@ -128,8 +128,7 @@ func packSegment(
 }
 
 // flipByteAt changes the byte at off of the file name of fs, or at off from its end
-// when
-// off is negative.
+// when off is negative.
 func flipByteAt(fs xfs.FS, name string, off int64) {
 	GinkgoHelper()
 	f := MustSucceed(fs.Open(name, os.O_RDWR))
