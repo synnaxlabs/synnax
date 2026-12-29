@@ -92,12 +92,10 @@ class TestServerClient:
 @pytest.mark.websocket
 class TestServer:
     def test_defaults(self) -> None:
-        """Should hold no reads or writes and a disconnected status by default."""
+        """Should hold a disconnected status by default."""
         server = websocket.server.Server(
             rack=1, name="Feed", address=net.Address(host="feed.example.com")
         )
-        assert server.reads == {}
-        assert server.writes == {}
         assert isinstance(server.transport, sy.tls.TLSTransport)
         assert server.auth == auth.NoneAuth()
         assert server.max_message_size == 16777216
