@@ -14,7 +14,7 @@ const boundsZ = z.object({ lower: z.number(), upper: z.number() });
 
 const heldYZ = z.object({
   ...boundsZ.shape,
-  /** The keys of the lines on the axis. Values of other lines mean nothing. */
+  /** The keys of the lines that the values are for. They do not hold for a new line. */
   lines: z.array(z.string()),
 });
 /** The values that a y axis shows in a held view. */
@@ -35,8 +35,8 @@ const heldViewZ = z.discriminatedUnion("variant", [
   z.object({ variant: z.literal("relative"), x: boundsZ, y: heldYAxesZ }),
 ]);
 /**
- * A view that keeps its times and values, whatever its home view is. A plot with several
- * x axes holds only x1, and the others open at their home view.
+ * A view that keeps its times and values, whatever its home view is. A plot with
+ * several x axes holds only x1, and the others open at their home view.
  */
 export type HeldView = z.infer<typeof heldViewZ>;
 

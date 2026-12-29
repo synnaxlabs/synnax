@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, lineplot } from "@synnaxlabs/client";
-import type { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
+import { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import { bounds, box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";

@@ -155,7 +155,7 @@ describe("the view of a live plot", () => {
       },
       /** Removes the component at a path below the plot. */
       remove: (path: string[]): void => stack.driver.delete([...base, ...path]),
-      /** @returns the values at the bottom and the top of a y axis in the last frame. */
+      /** @returns the values at the bottom and top of a y axis in the last frame. */
       shownY: (axis = "y1"): [number, number] => {
         const i = (yLayout.mock.contexts as lineplot.YAxis[]).findLastIndex(
           ({ key }) => key === axis,
@@ -887,6 +887,13 @@ describe("the view of a live plot", () => {
       expectShown(p.shownY(), [100, 200]);
     });
 
+    it("should keep the values when a line leaves the axis", () => {
+      const p = zoomed([{ ...rolling(100), y: Y }]);
+      p.remove(["x1", "y1", "l1"]);
+      p.move({ ...rolling(500), y: RISEN });
+      expectShown(p.shownY(), [2, 4]);
+    });
+
     it("should fit the live values again when the view follows again", () => {
       const p = zoomed();
       p.move({ ...rolling(130), y: RISEN });
@@ -923,6 +930,13 @@ describe("the view of a live plot", () => {
         const p = reopen({}, { y1: held(2, 4) });
         expectShown(p.shownY(), [2, 4]);
         p.move({ ...rolling(600), y: RISEN });
+        expectShown(p.shownY(), [2, 4]);
+      });
+
+      it("should keep the stored values when the lines mount one by one", () => {
+        const p = reopen({}, { y1: held(2, 4, ["l0", "l1"]) });
+        expectShown(p.shownY(), [2, 4]);
+        p.add(["x1", "y1", "l1"], { ...rolling(500), y: RISEN });
         expectShown(p.shownY(), [2, 4]);
       });
 

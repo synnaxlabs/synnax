@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { array, bounds, box, direction, location, scale } from "@synnaxlabs/x";
+import { bounds, box, direction, location, scale } from "@synnaxlabs/x";
 
 import {
   AXES,
@@ -95,15 +95,15 @@ const lineProps = (
   span: coordinates.span(key),
 });
 
-// lineKeys returns the keys of the stored lines that lines draw, in order. A line draws
-// once for each range, in one group.
-const lineKeys = (lines: readonly line.Line[]): string[] =>
-  [
-    ...new Set(lines.map(({ key, state: s }) => s.group ?? s.tooltipGroup ?? key)),
-  ].sort();
+// lineKeys returns the keys of the stored lines that lines draw. A line draws once for
+// each range, in one group.
+const lineKeys = (lines: readonly line.Line[]): string[] => [
+  ...new Set(lines.map(({ key, state: s }) => s.group ?? s.tooltipGroup ?? key)),
+];
 
+// isOf returns whether y holds for lines, which can mount one by one after their axis.
 const isOf = (y: HeldY, lines: readonly line.Line[]): boolean =>
-  array.equalAsSets(y.lines, lineKeys(lines));
+  lineKeys(lines).every((key) => y.lines.includes(key));
 
 const isLoaded = (data: line.DataBounds[]): boolean =>
   data.some((d) => bounds.isFinite(d.bounds)) && !data.some((d) => d.loading);
@@ -222,7 +222,7 @@ export class YAxis
     return {
       lower: frame.lower + lower * span,
       upper: frame.lower + upper * span,
-      lines: lineKeys(lines),
+      lines: frame.lines,
     };
   }
 
@@ -263,7 +263,8 @@ export class YAxis
   }
 
   // kept returns the bounds that the axis keeps since the last reset, which start as
-  // the values that the reset opens on. added is set for an axis that joins a held view.
+  // the values that the reset opens on. added is set for an axis that joins a held
+  // view.
   private kept({ resets, open, yFrame }: HeldProps, added: boolean = false): KeptY {
     const { kept } = this.internal;
     if (kept?.resets === resets) return kept;
@@ -296,8 +297,7 @@ export class YAxis
     };
     const still = { error: null, segmentSnapshot: null };
     if (held) {
-      // The lines of a plot that mounts come after its axes.
-      if (frame != null && (lines.length === 0 || isOf(frame, lines)))
+      if (frame != null && isOf(frame, lines))
         return { ...still, bounds: frame, kept: prev };
       if (frame == null && drawn != null && isOf(drawn, lines))
         return { ...still, bounds: drawn, kept: keep(drawn, true) };

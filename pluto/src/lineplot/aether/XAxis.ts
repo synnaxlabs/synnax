@@ -269,8 +269,8 @@ export class XAxis
   }
 
   /**
-   * @returns the viewport of props for a later mount: its times and values when the view
-   * keeps them, as in a pause, or else its position across the current home view.
+   * @returns the viewport of props for a later mount: its times and values when the
+   * view keeps them, as in a pause, or else its position across the current home view.
    */
   persistedView(props: CoordinatesProps): PersistedView {
     const { viewport, hold } = props;

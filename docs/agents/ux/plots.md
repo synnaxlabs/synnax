@@ -35,7 +35,7 @@
   only slack for float rounding. A view that follows keeps its span and the place of the
   newest sample. A view of the future waits until the data fills it, then follows.
 - A view that keeps its times keeps the values on each y axis too, also when its auto or
-  manual bounds change. An axis that joins the view, or whose lines change, shows its
+  manual bounds change. An axis that joins the view, or that gets a new line, shows its
   normal bounds. A view that follows fits its y axes to the live data.
 - The Session stores a view that keeps its times, or a zoom made in a pause, as exact
   times and the values of each y axis. It stores any other view as a position. So a

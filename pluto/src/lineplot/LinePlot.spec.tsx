@@ -1743,6 +1743,20 @@ describe("LinePlot", () => {
       await waitFor(() => expect(plot.state.open).toBeNull());
     });
 
+    it("should give each zoom to a range its own y frame, and return to the old one", async () => {
+      const { result, plot } = await renderFrame();
+      const toggle = async (key: string, yFrame: number) => {
+        act(() => result.current.toggleZoom(key, { lower: 0.2, upper: 0.6 }));
+        await waitFor(() => expect(plot.state.yFrame).toBe(yFrame));
+      };
+      expect(plot.state.yFrame).toBe(0);
+      await toggle("outer", 1);
+      await toggle("inner", 2);
+      await toggle("inner", 1);
+      await toggle("outer", 0);
+      await toggle("outer", 3);
+    });
+
     it("should close the breaks that a change in flight opens", async () => {
       const { result, plot, getBreakChange, onOpenBreaksChange, reported } =
         await renderFrame();

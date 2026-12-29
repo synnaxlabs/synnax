@@ -145,7 +145,7 @@ export interface KeptY {
   drawn: HeldY | null;
   /** The bounds of each y frame of a held view. */
   frames: ReadonlyMap<number, HeldY>;
-  /** Set when a held view has no bounds for the axis, which then fits all of its data. */
+  /** Set when the axis fits its data in a held view that has no bounds for it. */
   fits: boolean;
 }
 
