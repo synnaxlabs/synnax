@@ -375,6 +375,7 @@ gbytes
 gctx
 genproto
 genrule
+getaffinity
 getconf
 getfixturevalue
 getifaddr
@@ -873,6 +874,7 @@ scrollport
 sddl
 sdset
 sdshow
+seccomp
 secrettestutil
 secretversions
 sectestutil
@@ -1028,6 +1030,7 @@ thingpb
 thrmcpl
 thrmstr
 timegroup
+timerslack
 timespan
 timestamppb
 timestampstoreturn

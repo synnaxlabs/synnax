@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <thread>
 #include <vector>
@@ -24,10 +25,10 @@
 namespace x::testutil {
 /// @brief a system call that the kernel refuses with an errno.
 struct Refusal {
-    /// @brief the number of the call, such as SYS_mlockall.
-    long call;
+    /// @brief the number of the call, such as SYS_epoll_ctl.
+    long call = -1;
     /// @brief the errno the call fails with.
-    int err;
+    int err = 0;
     /// @brief the index of the argument that value matches.
     uint32_t arg = 0;
     /// @brief refuses only a call whose argument has this value. Refuses every call
@@ -42,7 +43,7 @@ struct Refusal {
     const uint32_t arg = offsetof(seccomp_data, args) + refusal.arg * sizeof(uint64_t);
     // Every value is at least 0, so BPF_JGE with 0 matches all of them.
     const uint16_t match = refusal.value ? BPF_JEQ : BPF_JGE;
-    std::vector<sock_filter> code{
+    sock_filter code[] = {
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)),
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, static_cast<uint32_t>(refusal.call), 0, 3),
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, arg),
@@ -59,8 +60,8 @@ struct Refusal {
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
     };
     const sock_fprog program{
-        .len = static_cast<unsigned short>(code.size()),
-        .filter = code.data(),
+        .len = std::size(code),
+        .filter = code,
     };
     return prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0 &&
            prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program) == 0;
