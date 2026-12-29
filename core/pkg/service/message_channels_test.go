@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
@@ -103,11 +104,11 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		})).To(Succeed())
 	})
 
-	createVirtual := func(ctx context.Context) channel.Channel {
+	createVirtual := func(ctx context.Context, dt telem.DataType) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.StringT,
+			DataType: dt,
 			Virtual:  true,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -198,7 +199,10 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 	It("Should keep each streamed channel when the message starts to store", func(
 		ctx SpecContext,
 	) {
-		live := []channel.Channel{createVirtual(ctx), createVirtual(ctx)}
+		live := []channel.Channel{
+			createVirtual(ctx, telem.StringT),
+			createVirtual(ctx, telem.StringT),
+		}
 		bound := deploy(
 			ctx,
 			"valve",
@@ -213,6 +217,31 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		Expect(bound[2].Channel).To(Equal(live[1].Key()))
 		Expect(retrieve(ctx, bound[1].Channel).Virtual).To(BeFalse())
 		Expect(retrieve(ctx, live[0].Key())).To(Equal(live[0]))
+	})
+
+	It("Should change a streamed integer channel to a float one in place for a field "+
+		"that became a float, and read into it", func(ctx SpecContext) {
+		live := createVirtual(ctx, telem.Int64T)
+		bound := deploy(ctx, "tank", icd.ReadBinding{Field: temp, Channel: live.Key()})
+		Expect(bound[0].Channel).To(Equal(live.Key()))
+		live.DataType = telem.Float64T
+		Expect(retrieve(ctx, live.Key())).To(Equal(live))
+
+		rd := read.Read{ICD: ic.Key, Messages: []icd.ReadMessage{{
+			Message: ic.Messages[0].Key, Bindings: bound,
+		}}}
+		checker := MustSucceed(
+			read.NewResolver(layer.ICD, icd.ReadChannels(layer.Channel)).
+				NewChecker(ctx, db, []read.Read{rd}, nil, nil, nil),
+		)
+		Expect(checker.Read(rd, nil)).To(Succeed())
+		samples, ok := MustSucceed2(
+			MustSucceed(checker.Bind(rd)).Decode([]byte(`{"temp":1.5}`)),
+		)
+		Expect(ok).To(BeTrue())
+		Expect(samples).To(Equal([]read.Sample{
+			{Data: [][]byte{telem.NewSeriesV(1.5).Data}},
+		}))
 	})
 
 	DescribeTable("Should refuse a message that cannot start before the task starts",

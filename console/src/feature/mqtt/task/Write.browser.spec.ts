@@ -411,7 +411,8 @@ describe("MQTT Write form", () => {
       [send("t1", "plant/valve/set", ch.key), send("t2", "plant/spare/set", 0)],
       { dev },
     );
-    fireEvent.click(await screen.findByRole("treeitem", { name: /spare/ }));
+    const [, second] = await screen.findAllByRole("treeitem", { name: /^value/ });
+    fireEvent.click(second);
     await screen.findByDisplayValue(`${ch.name}_2`);
     await selectFromDropdown("New channel", ch.name, "Search channels...");
     await waitFor(async () =>
