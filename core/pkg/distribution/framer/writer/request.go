@@ -49,6 +49,11 @@ const (
 
 func (m Mode) stream() bool { return m != ModePersistOnly }
 
+// takes reports whether a writer in the mode takes the keys that it controls from the
+// writer that holds them. A writer that only persists never does, and one that only
+// streams holds none.
+func (m Mode) takes() bool { return m == ModePersistStream }
+
 // AlwaysIndexPersistOnAutoCommit is the AutoIndexPersistInterval of a writer that syncs
 // every auto commit.
 const AlwaysIndexPersistOnAutoCommit telem.TimeSpan = -1
