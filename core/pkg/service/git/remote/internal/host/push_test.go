@@ -350,6 +350,28 @@ printf '  \033[1mhttps://git.example.com/new\033[0m\n'`)
 			))
 		})
 
+		It("Should tell why the host ends before it reads the push", func(
+			ctx SpecContext,
+		) {
+			private, public := testutil.NewKeyPair()
+			closed := make(chan struct{})
+			s := repository.ServeSSH(public, endingEarly(
+				"004b"+strings.Repeat(
+					"0",
+					40,
+				)+" capabilities^{}\x00report-status\n0000"+
+					"001d"+"unpack index-pack failed\n0000",
+				closed,
+			))
+			session := MustOpen(host.OpenSSHPush(ctx, s.Repository(),
+				host.Key{Private: private, Host: s.HostKey}, patient))
+			Eventually(ctx, closed).Should(BeClosed())
+			Expect(session.Push(ctx, move("main", "", commit("1")))).Error().
+				To(MatchError(ContainSubstring(
+					"the host did not store the commits: index-pack failed",
+				)))
+		})
+
 		It("Should fail when the host stops before the push", func(ctx SpecContext) {
 			private, public := testutil.NewKeyPair()
 			closed := make(chan struct{})

@@ -41,7 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
@@ -292,7 +292,8 @@ func createTask(ctx context.Context) task.Task {
 }
 
 func createPair(ctx context.Context, tx gorp.Tx, rng ranger.Key, value string) error {
-	return svc.KV.NewWriter(tx).Create(ctx, kv.Pair{Range: rng, Key: "k", Value: value})
+	return svc.RangeMetadata.NewWriter(tx).
+		Create(ctx, metadata.Pair{Range: rng, Key: "k", Value: value})
 }
 
 func labelExists(ctx context.Context, key label.Key) bool {
@@ -519,11 +520,11 @@ var _ = Describe("Write", func() {
 				})).To(Succeed())
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
-						return svc.KV.NewWriter(tx).Apply(
+						return svc.RangeMetadata.NewWriter(tx).Apply(
 							ctx,
-							kv.Pair{Range: r.Key, Key: "k"}.GorpKey(),
-							kv.NewSetAction(
-								kv.SetPayload{
+							metadata.Pair{Range: r.Key, Key: "k"}.GorpKey(),
+							metadata.NewSetAction(
+								metadata.SetPayload{
 									Path:  []string{"value"},
 									Value: "changed",
 								},
@@ -543,7 +544,7 @@ var _ = Describe("Write", func() {
 				})).To(Succeed())
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
-						return svc.KV.NewWriter(tx).Delete(ctx, r.Key, "k")
+						return svc.RangeMetadata.NewWriter(tx).Delete(ctx, r.Key, "k")
 					},
 					needed: need{access.ActionUpdate, r.ResourceID()},
 				}
@@ -557,9 +558,34 @@ var _ = Describe("Write", func() {
 						Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
 					return err
 				},
-				needed: need{access.ActionCreate, other.ResourceID()},
+				granted: []need{{access.ActionUpdate, other.ResourceID()}},
+				needed:  need{access.ActionCreate, other.ResourceID()},
 			}
 		}),
+		Entry("update on the user of a new API key", func(ctx context.Context) rule {
+			other := newUser(ctx)
+			return rule{
+				write: func(ctx context.Context, tx gorp.Tx) error {
+					_, _, err := svc.APIKey.NewWriter(tx).
+						Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
+					return err
+				},
+				granted: []need{{access.ActionCreate, other.ResourceID()}},
+				needed:  need{access.ActionUpdate, other.ResourceID()},
+			}
+		}),
+		Entry(
+			"only create on the user of a new avatar",
+			func(ctx context.Context) rule {
+				other := newUser(ctx)
+				return rule{
+					write: func(ctx context.Context, tx gorp.Tx) error {
+						return svc.Avatar.NewWriter(tx).Remove(ctx, other.ResourceID())
+					},
+					needed: need{access.ActionCreate, other.ResourceID()},
+				}
+			},
+		),
 		Entry(
 			"delete on the user of a deleted API key",
 			func(ctx context.Context) rule {
@@ -580,25 +606,26 @@ var _ = Describe("Write", func() {
 		),
 		Entry("create on the user of a new password", func(ctx context.Context) rule {
 			other := newUser(ctx)
-			h := MustSucceed(svc.Password.Hash("secret"))
+			h := MustSucceed(svc.Password.Hash("synnax-password"))
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					return svc.Password.NewWriter(tx).
 						Set(ctx, other.ResourceID(), other.Name, h)
 				},
-				needed: need{access.ActionCreate, other.ResourceID()},
+				granted: []need{{access.ActionUpdate, other.ResourceID()}},
+				needed:  need{access.ActionCreate, other.ResourceID()},
 			}
 		}),
 		Entry(
 			"update on the user of a changed password",
 			func(ctx context.Context) rule {
 				other := newUser(ctx)
-				stored := MustSucceed(svc.Password.Hash("stored"))
+				stored := MustSucceed(svc.Password.Hash("stored-password-1"))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.Password.NewWriter(tx).
 						Set(ctx, other.ResourceID(), other.Name, stored)
 				})).To(Succeed())
-				changed := MustSucceed(svc.Password.Hash("changed"))
+				changed := MustSucceed(svc.Password.Hash("changed-password"))
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
 						return svc.Password.NewWriter(tx).SetHash(

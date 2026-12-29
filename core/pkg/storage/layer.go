@@ -168,6 +168,11 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to none.
 	ClearHandler func(error)
+	// SpaceHandler gets the TSSize after each measure, and the DiskSpace. A Layer with
+	// no DiskSpace never calls it.
+	//
+	// [OPTIONAL] - Defaults to none.
+	SpaceHandler func(telemetry telem.Size, disk DiskSpace)
 }
 
 var _ config.Config[LayerConfig] = LayerConfig{}
@@ -210,6 +215,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	cfg.DiskReserve = override.Nil(cfg.DiskReserve, other.DiskReserve)
 	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	cfg.ClearHandler = override.Nil(cfg.ClearHandler, other.ClearHandler)
+	cfg.SpaceHandler = override.Nil(cfg.SpaceHandler, other.SpaceHandler)
 	cfg.GorpWaitWarning = override.Numeric(cfg.GorpWaitWarning, other.GorpWaitWarning)
 	if cfg.InMemory != nil && *cfg.InMemory {
 		cfg.Dirname = ""
@@ -360,7 +366,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	syncStorageDir(cfg, tsFS)
 	l.Update = update
 	l.disk = openDisk(cfg, kvFS, path.Join(cfg.Dirname, cesiumDir))
-	l.tsSize.ins, l.tsSize.clock = cfg.Instrumentation, cfg.Clock
+	l.tsSize.cfg, l.tsSize.disk = cfg, l.disk
 	return l, nil
 }
 
@@ -383,6 +389,17 @@ func (s *Layer) Run(ctx context.Context) error {
 // in OpenLayer, and the later ones while Run runs. It never blocks and is safe for
 // concurrent use.
 func (s *Layer) DiskFull() bool { return s.disk != nil && s.disk.full.Load() }
+
+// DiskSpace returns the newest reading of the disk that holds the telemetry. The first
+// reading comes in OpenLayer, and then one each second while Run runs. DiskSpace
+// returns false for a Layer with InMemory true and when OpenLayer cannot read the disk.
+// It never blocks and is safe for concurrent use.
+func (s *Layer) DiskSpace() (DiskSpace, bool) {
+	if s.disk == nil {
+		return DiskSpace{}, false
+	}
+	return *s.disk.space.Load(), true
+}
 
 // Close closes the Layer, releasing the lock on the storage directory. Close
 // must be called when the Layer is no longer in use, and after Run returns. The caller
@@ -736,6 +753,9 @@ func openOrRepairTS(
 		return nil, errors.Wrap(err, identityRefusal)
 	case errors.Is(err, cesium.ErrHeadsLost):
 		return nil, errors.Wrap(err, headsLostRefusal)
+	// In an update, the undo puts back the version that wrote the record.
+	case update == nil && errors.Is(err, cesium.ErrRecordRefused):
+		return nil, errors.Wrap(err, recordRefusal)
 	case err != nil:
 		return nil, err
 	}
@@ -773,6 +793,9 @@ func openTS(
 		return ctx.Err()
 	}))
 	if backups != nil {
+		opts = append(opts, cesium.WithRewriteRoom(func() telem.Size {
+			return copyRoom(cfg, backups.cfg.KVFS, path.Join(cfg.Dirname, cesiumDir))
+		}))
 		if needed, err := backups.needOldFiles(); err != nil {
 			cfg.L.Warn(
 				"failed to check whether a backup needs the old time-series files, so "+
@@ -780,13 +803,7 @@ func openTS(
 				zap.Error(err),
 			)
 		} else if !needed {
-			opts = append(opts, cesium.WithVersion0Rewritable(func() telem.Size {
-				return copyRoom(
-					cfg,
-					backups.cfg.KVFS,
-					path.Join(cfg.Dirname, cesiumDir),
-				)
-			}))
+			opts = append(opts, cesium.WithVersion0Rewritable())
 		}
 	}
 	ts, err := cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)

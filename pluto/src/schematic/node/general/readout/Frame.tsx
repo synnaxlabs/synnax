@@ -32,7 +32,7 @@ export interface FrameProps
       KindProps,
       "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected" | "config"
     >,
-    Pick<Shell.ShellProps, "stale" | "unknown" | "deleted">,
+    Pick<Shell.ShellProps, "deleted">,
     Pick<
       Primitive.BoxProps,
       | "width"
@@ -44,6 +44,14 @@ export interface FrameProps
       | "strip"
       | "contentRef"
     > {
+  /** Whether the channel stopped sending. */
+  stale: boolean;
+  /** Whether the channel has sent nothing yet. */
+  missing: boolean;
+  /** Whether the value of the channel names no entry. */
+  unmatched?: boolean;
+  /** Whether the client could not load the channel. */
+  unreadable?: boolean;
   children?: ReactNode;
 }
 
@@ -58,13 +66,16 @@ export const Frame = ({
   strip,
   contentRef,
   children,
-  unknown = false,
+  stale,
+  missing,
+  unmatched = false,
+  unreadable = false,
   ...rest
 }: FrameProps): ReactElement => {
   const {
     nodeKey,
     onConfigChange,
-    config: { level, inlineSize, orientation },
+    config: { channel, level, inlineSize, orientation },
     deleted = false,
   } = rest;
   const reading = useRef<HTMLDivElement>(null);
@@ -80,8 +91,11 @@ export const Frame = ({
     <Shell.Shell
       {...rest}
       grid={{ allowRotate: false, ...resize }}
+      stale={stale ? [channel] : []}
       // A deleted channel has its own badge.
-      unknown={unknown && !deleted}
+      missing={missing && !deleted ? [channel] : []}
+      unmatched={unmatched && !deleted ? [channel] : []}
+      unreadable={unreadable && !deleted ? [channel] : []}
     >
       <Primitive.Readout
         level={level}

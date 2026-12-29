@@ -24,9 +24,8 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 
 import type { channel } from "@/channel";
 import type { framer } from "@/framer";
-import { block as cacheBlock } from "@/framer/cache/block";
+import { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
-import { reader as cacheReader } from "@/framer/cache/reader";
 import { AccessDeniedError, UnexpectedError, UnsupportedError } from "@/index";
 import {
   createTestClient,
@@ -479,8 +478,8 @@ describe("Feed", () => {
     // before each output. The boundary is one block back, so no stamp is in the future.
     // A window no wider than two raw blocks draws only raw samples.
     const boundary = grid.tileRange({
-      level: cacheBlock.RAW_LEVEL,
-      tile: cacheBlock.rawTile(TimeStamp.now()) - 1,
+      level: block.RAW_LEVEL,
+      tile: block.rawTile(TimeStamp.now()) - 1,
     }).start;
     const clock = new ManualClock(boundary.add(TimeSpan.SECOND));
     await using fresh = client.openFeed({ now: clock.now });
@@ -520,6 +519,9 @@ describe("Feed", () => {
       await expect
         .poll(() => valuesOf(sub, calc.key), POLL)
         .toEqual([101, 102, 103, 104, 105, 106, 107, 108, 109, 110]);
+      // The pause lets the catch-up read go first. A read after the write would bring
+      // history's values itself, and hide a block that does not yield.
+      await sleep.sleep(TimeSpan.milliseconds(300));
       // b's sample at -1500 ms arrives after a passed its stamp, so the live values of
       // the stamps from it on hold b's sample at -2000 ms.
       await write(b, [-1500, -1000, -500, 0, 500], [200, 200, 200, 200, 200]);
@@ -529,7 +531,8 @@ describe("Feed", () => {
       expect(history).toEqual([101, 102, 103, 104, 105, 206, 207, 208, 209, 210]);
       expect(valuesOf(sub, calc.key).slice(0, 5)).toEqual(history.slice(0, 5));
       await write(a, [100, 200], [11, 12]);
-      clock.advance(cacheReader.CALCULATION_COMMIT_MARGIN);
+      // Longer than a feed waits for a late output of a calculation.
+      clock.advance(TimeSpan.seconds(10));
       await expect
         .poll(() => valuesOf(sub, calc.key).slice(0, 10), POLL)
         .toEqual(history);
@@ -702,8 +705,8 @@ describe("Feed", () => {
     it("should give a window that crosses into the next tile its new values", async () => {
       await historyStreamed();
       const edge = grid.tileRange({
-        level: cacheBlock.RAW_LEVEL,
-        tile: cacheBlock.rawTile(start),
+        level: block.RAW_LEVEL,
+        tile: block.rawTile(start),
       }).end;
       const after = edge.add(TimeSpan.SECOND);
       const before = edge.sub(TimeSpan.SECOND);

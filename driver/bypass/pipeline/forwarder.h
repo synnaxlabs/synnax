@@ -222,7 +222,7 @@ struct Drops {
     /// of their channels, so it may have dropped them.
     size_t uncontrolled = 0;
     /// @brief replayed frames that the Core refused as not valid, such as frames older
-    /// than ones it holds.
+    /// than ones it holds, and frames that are too large for it.
     size_t refused = 0;
     /// @brief frames that the live writer sent with no confirmed commit when a Core
     /// error ended the writer, which the forwarder cannot send again without a spool.
@@ -259,6 +259,11 @@ using ReadTimes = std::function<std::pair<spool::StoredTimes, x::errors::Error>(
     const std::unordered_map<std::uint32_t, x::telem::DataType> &types,
     const std::shared_ptr<freighter::Canceler> &canceler
 )>;
+
+/// @brief receives the holders of the channels of an authority change once the Core
+/// applied it. Called from the forwarder thread.
+using OnHolders = std::function<
+    void(const std::vector<x::control::State<synnax::channel::Key>> &)>;
 
 /// @brief configures a Forwarder.
 struct ForwarderConfig {
@@ -356,9 +361,9 @@ struct ForwarderConfig {
     /// @brief how long a task shows that it lags after a write waits for the queue to
     /// drain.
     x::telem::TimeSpan paced_lag = x::telem::SECOND;
-    /// @brief the clock that times each op the Core takes, the stall bound, the waits
-    /// of paced writes, held_wait, the slices of a replay, and the time between live
-    /// overlaps.
+    /// @brief the clock that times each op the Core takes, each live commit, the stall
+    /// bound, the waits of paced writes, held_wait, the slices of a replay, and the
+    /// time between live overlaps.
     std::function<std::chrono::steady_clock::time_point()>
         clock = std::chrono::steady_clock::now;
 };
@@ -390,21 +395,24 @@ class Forwarder {
     /// @brief the live frames that the forwarder sends before a commit confirms that
     /// the Core took them: at most MAX_UNCONFIRMED_FRAMES, and MAX_UNCONFIRMED_BYTES
     /// and one more frame unless fewer than MIN_UNCONFIRMED_FRAMES. A commit stops
-    /// sends until the Core answers, so a fast task commits as rarely as its memory
-    /// allows. The budget does not count these frames. Once the frames that all
-    /// forwarders of the budget hold this way reach a 1/UNCONFIRMED_SHARE part of it,
-    /// each forwarder commits after SHARED_UNCONFIRMED_BYTES.
-    static constexpr size_t MAX_UNCONFIRMED_BYTES = size_t{2} * 1024 * 1024;
-    static constexpr size_t SHARED_UNCONFIRMED_BYTES = size_t{512} * 1024;
+    /// sends until the Core answers, so while the last commit took SLOW_COMMIT, as when
+    /// it waits for a disk, the bound is SLOW_UNCONFIRMED_BYTES. A larger bound cycles
+    /// through more memory, so it does not pay while commits are fast. The budget does
+    /// not count these frames. Once the frames that all forwarders of the budget hold
+    /// this way reach a 1/UNCONFIRMED_SHARE part of it, MAX_UNCONFIRMED_BYTES bounds
+    /// each forwarder, whatever its commits take and however few its frames.
+    static constexpr size_t MAX_UNCONFIRMED_BYTES = size_t{512} * 1024;
+    static constexpr size_t SLOW_UNCONFIRMED_BYTES = size_t{2} * 1024 * 1024;
+    static constexpr std::chrono::nanoseconds SLOW_COMMIT{1'000'000};
     static constexpr size_t MAX_UNCONFIRMED_FRAMES = 1024;
     static constexpr size_t MIN_UNCONFIRMED_FRAMES = 16;
     static constexpr size_t UNCONFIRMED_SHARE = 16;
     /// @brief the most bytes of sent frames that wait for the task thread to reuse. A
     /// commit of frames of up to 128 KB fits, so the task thread reuses each of them.
-    /// take() moves the confirmed frames into spent until spent holds this many bytes,
-    /// and frees the rest.
-    static constexpr size_t MAX_SPENT_BYTES = MAX_UNCONFIRMED_BYTES +
-                                              SHARED_UNCONFIRMED_BYTES;
+    /// take() moves the confirmed frames into spent up to this bound, and frees the
+    /// rest.
+    static constexpr size_t MAX_SPENT_BYTES = SLOW_UNCONFIRMED_BYTES +
+                                              MAX_UNCONFIRMED_BYTES;
     /// @brief how long the forwarder thread polls for an op before it sleeps. It polls
     /// only while ops come closer together than this.
     static constexpr std::chrono::nanoseconds SPIN = std::chrono::microseconds(50);
@@ -443,6 +451,9 @@ class Forwarder {
         /// @brief for a frame that the write filtered, the channels that the filter
         /// dropped.
         std::vector<std::uint32_t> dropped;
+        /// @brief for an authority change that the Core must confirm, what takes the
+        /// holders after it.
+        OnHolders on_holders;
     };
 
     /// @brief which channels of a frame the task held at its write. The spool keeps
@@ -578,6 +589,8 @@ class Forwarder {
     std::deque<Entry> unconfirmed;
     /// @brief the bytes of the frames of unconfirmed.
     size_t unconfirmed_bytes = 0;
+    /// @brief true once the last commit of the open live writer took SLOW_COMMIT.
+    bool slow_commit = false;
     /// @brief when the live writer last committed, or opened.
     std::chrono::steady_clock::time_point confirmed_at;
     /// @brief frames that went to the Core, which writes reuse. Only the task thread
@@ -813,7 +826,7 @@ class Forwarder {
         add(dropped.failed, "a Core error stopped delivery");
         add(dropped.unspooled, "the Driver could not keep them for the Core");
         add(dropped.uncontrolled, "the task lacked control when it sent them again");
-        add(dropped.refused, "the Core refused them when the Driver sent them again");
+        add(dropped.refused, "the Core refused them");
         add(dropped.unconfirmed, "an error came before the Core confirmed them");
         return description;
     }
@@ -897,7 +910,8 @@ class Forwarder {
             this->show(
                 "The Core refused frames",
                 this->with_drops(
-                    (this->spool == nullptr
+                    (this->spool == nullptr ||
+                             this->refused_err.matches(freighter::RESOURCE_EXHAUSTED)
                          ? std::string("The Driver goes on with newer frames. ")
                          : "The Driver sends each frame again alone, drops and counts "
                            "the ones the Core refuses, and skips the ones at a time "
@@ -1467,17 +1481,19 @@ class Forwarder {
         if (this->unconfirmed.empty()) return x::errors::NIL;
         const auto frames = this->unconfirmed.size();
         if (frames < std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
-            (this->unconfirmed_bytes < SHARED_UNCONFIRMED_BYTES ||
+            (this->unconfirmed_bytes < MAX_UNCONFIRMED_BYTES ||
              (!this->share_reached() &&
-              (this->unconfirmed_bytes < MAX_UNCONFIRMED_BYTES ||
-               frames < MIN_UNCONFIRMED_FRAMES))) &&
+              (frames < MIN_UNCONFIRMED_FRAMES ||
+               (this->slow_commit &&
+                this->unconfirmed_bytes < SLOW_UNCONFIRMED_BYTES)))) &&
             (more || std::chrono::steady_clock::now() - this->confirmed_at <
                          this->commit_interval))
             return x::errors::NIL;
+        const auto start = this->clock();
+        const auto err = writer.commit();
         // A writer that lacks control of a channel still gets the reply of the Core.
-        if (const auto err = writer.commit();
-            err && !err.matches(x::errors::UNAUTHORIZED))
-            return err;
+        if (err && !err.matches(x::errors::UNAUTHORIZED)) return err;
+        this->slow_commit = this->clock() - start >= SLOW_COMMIT;
         this->confirm();
         return x::errors::NIL;
     }
@@ -1629,9 +1645,11 @@ class Forwarder {
     }
 
     /// @brief true when the Core refused the frames of a replay as not valid, such as
-    /// frames older than ones it holds.
+    /// frames older than ones it holds, or as too large for it to receive.
     [[nodiscard]] static bool refused(const x::errors::Error &err) {
-        return err.matches(x::errors::VALIDATION) && !err.matches(x::errors::OVERLAP);
+        return (err.matches(x::errors::VALIDATION) &&
+                !err.matches(x::errors::OVERLAP)) ||
+               err.matches(freighter::RESOURCE_EXHAUSTED);
     }
 
     /// @returns the first channel of the time group of channel in header, which names
@@ -2976,7 +2994,7 @@ class Forwarder {
     /// the Core refuses that writer as not valid, it sends each of them alone, so only
     /// the refused frame stops it. requeue() can force the frames since the last commit
     /// into the budget, so the live writer commits after MAX_UNCONFIRMED_FRAMES, or
-    /// after SHARED_UNCONFIRMED_BYTES once the frames that all forwarders of the budget
+    /// after MAX_UNCONFIRMED_BYTES once the frames that all forwarders of the budget
     /// hold this way reach a 1/UNCONFIRMED_SHARE part of it.
     /// @returns synnax::errors::DISK_FULL when the Core did not store one of them. The
     /// frames since the last commit then stay in run. After any other Core error, they
@@ -3022,7 +3040,7 @@ class Forwarder {
                 run.unstored.pop_front();
                 if (sent.size() <
                         std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
-                    (sent_bytes < SHARED_UNCONFIRMED_BYTES || !this->share_reached()))
+                    (sent_bytes < MAX_UNCONFIRMED_BYTES || !this->share_reached()))
                     continue;
                 if (const auto c_err = confirm()) return c_err;
                 continue;
@@ -3500,6 +3518,67 @@ class Forwarder {
                std::chrono::steady_clock::now() >= this->backlog_at;
     }
 
+    /// @brief drops and counts as refused the largest of the live frames that the Core
+    /// has not confirmed, after it refused one of them for its size with err. They are
+    /// the frames sent since the last commit and the ones at the front of the queue
+    /// that one send takes. The largest one is always over the limit, as one of them
+    /// is.
+    /// @returns false when there is no such frame.
+    bool drop_largest(const x::errors::Error &err) {
+        const auto bytes_of = [](const Entry &entry) {
+            const auto *fr = std::get_if<x::telem::Frame>(&entry.op);
+            return fr == nullptr ? size_t{0} : frame_bytes(*fr);
+        };
+        const auto sent = std::ranges::max_element(this->unconfirmed, {}, bytes_of);
+        const size_t largest = sent == this->unconfirmed.end() ? 0 : bytes_of(*sent);
+        size_t dropped = 0;
+        {
+            std::lock_guard lock(this->mu);
+            if (!this->queue.empty()) {
+                const auto n = std::max<size_t>(lacking_run(this->queue), 1);
+                const auto entry = std::ranges::max_element(
+                    this->queue.begin(),
+                    this->queue.begin() + static_cast<std::ptrdiff_t>(n),
+                    {},
+                    bytes_of
+                );
+                if (const auto bytes = bytes_of(*entry); bytes > largest) {
+                    dropped = bytes;
+                    this->unqueue(*entry);
+                    this->budget->release(entry->bytes);
+                    this->queue.erase(entry);
+                } else if (
+                    const auto *run = std::get_if<std::shared_ptr<Spill>>(&entry->op);
+                    // A spill whose thread runs was not sent yet.
+                    run != nullptr && !(*run)->thread.joinable()
+                ) {
+                    auto &unstored = (*run)->unstored;
+                    const auto kept = std::ranges::max_element(
+                        unstored,
+                        {},
+                        [](const Kept &k) { return frame_bytes(k.frame); }
+                    );
+                    if (kept != unstored.end() && frame_bytes(kept->frame) > largest) {
+                        dropped = frame_bytes(kept->frame);
+                        unstored.erase(kept);
+                    }
+                }
+            }
+        }
+        if (dropped == 0) {
+            if (largest == 0) return false;
+            dropped = largest;
+            this->unconfirmed_bytes -= sent->bytes;
+            this->budget->release_sent(sent->bytes);
+            this->unconfirmed.erase(sent);
+        }
+        LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                     << " dropped a frame of " << format_size(dropped)
+                     << ", which is too large for the Core: " << err;
+        this->note_refused(err, 1);
+        return true;
+    }
+
     /// @brief waits out the backoff after a Core error, or until retry(), and reports
     /// the queue while it waits. When spooled, it spools the queue and returns true
     /// with the queue spooled and synced, so the backlog writer of the next open sends
@@ -3532,11 +3611,12 @@ class Forwarder {
 
     /// @brief backs off after a transient Core error, or a refusal for the control
     /// subject within subject_wait. After a live overlap it always reopens, after a
-    /// wait when overlaps repeat within REFUSAL_WINDOW. It also reopens after the first
-    /// live refusal within REFUSAL_WINDOW. With a spool, it spools the queue first. Any
-    /// other Core error stops the forwarder. After each live error, it keeps the frames
-    /// sent since the last commit in the spool, or drops and counts them. Returns false
-    /// when the forwarder must stop.
+    /// wait when overlaps repeat within REFUSAL_WINDOW. It drops a live frame that is
+    /// too large for the Core, and always reopens at once. It also reopens after the
+    /// first live refusal within REFUSAL_WINDOW. With a spool, it spools the queue
+    /// first. Any other Core error stops the forwarder. After each live error, it keeps
+    /// the frames sent since the last commit in the spool, or drops and counts them.
+    /// Returns false when the forwarder must stop.
     /// @param live is true for an error from the frames or changes that the forwarder
     /// sent to an open writer, not from an open or a claim.
     bool wait(const x::errors::Error &err, const bool live = false) {
@@ -3544,6 +3624,15 @@ class Forwarder {
              err.matches(SPILL_BACKLOG)) &&
             !this->expired())
             return true;
+        // The Core takes the frames around one that is too large for it, so the
+        // forwarder goes on without that frame, however often one comes.
+        if (live && err.matches(freighter::RESOURCE_EXHAUSTED) && !this->expired() &&
+            this->drop_largest(err)) {
+            this->settle();
+            this->keep_unconfirmed();
+            if (this->spool != nullptr) this->spool_queue();
+            return true;
+        }
         // The Core holds a live frame, such as one that a lost writer sent. The live
         // writer claims no time before its first frame, so the Core reports this at
         // a write and not at the open. The backlog writer skips the frames that the
@@ -3694,9 +3783,10 @@ class Forwarder {
         return this->outage.empty() ? x::errors::NIL : SPILL_BACKLOG;
     }
 
-    /// @brief applies op to writer, and keeps the authorities that a reopened writer
-    /// needs.
-    x::errors::Error apply(::driver::pipeline::Writer &writer, const Op &op) {
+    /// @brief applies the op of entry to writer, and keeps the authorities that a
+    /// reopened writer needs.
+    x::errors::Error apply(::driver::pipeline::Writer &writer, const Entry &entry) {
+        const auto &op = entry.op;
         if (const auto *fr = std::get_if<x::telem::Frame>(&op)) {
             this->live_claimed = true;
             return writer.write(*fr);
@@ -3704,7 +3794,12 @@ class Forwarder {
         if (const auto *run = std::get_if<std::shared_ptr<Spill>>(&op))
             return this->replay_live(writer, **run);
         const auto &auth = std::get<::driver::pipeline::Authorities>(op);
-        if (const auto err = writer.set_authority(auth)) return err;
+        if (entry.extra != nullptr && entry.extra->on_holders) {
+            const auto [holders, err] = writer.confirm_authority(auth);
+            if (err) return err;
+            entry.extra->on_holders(holders);
+        } else if (const auto err = writer.set_authority(auth))
+            return err;
         auth.apply(this->config);
         return x::errors::NIL;
     }
@@ -3719,12 +3814,12 @@ class Forwarder {
             // A replay sends many frames as one op, and the frames that lack channels
             // go together through a writer of their own, so their time is not the
             // cost of one op. Both commit.
-            const size_t lacking = this->lacking_run();
+            const size_t lacking = lacking_run(this->batch);
             const bool replay = lacking > 0 ||
                                 std::holds_alternative<std::shared_ptr<Spill>>(op);
             const auto start = this->clock();
             const auto err = lacking > 0 ? this->send_lacking(writer, lacking)
-                                         : this->apply(writer, op);
+                                         : this->apply(writer, this->batch.front());
             if (err) return err;
             const auto end = this->clock();
             this->progressed.store(
@@ -3780,15 +3875,15 @@ class Forwarder {
         return x::errors::NIL;
     }
 
-    /// @returns the number of frames at the front of batch that lack the same
+    /// @returns the number of frames at the front of entries that lack the same
     /// channels that the authority filter dropped, up to MAX_UNCONFIRMED_FRAMES. The
     /// live writer opens on all channels, so it cannot send them.
-    [[nodiscard]] size_t lacking_run() const {
-        const auto *first = dropped_of(this->batch.front());
+    [[nodiscard]] static size_t lacking_run(const std::deque<Entry> &entries) {
+        const auto *first = dropped_of(entries.front());
         if (first == nullptr) return 0;
         size_t n = 1;
-        while (n < std::min(this->batch.size(), MAX_UNCONFIRMED_FRAMES)) {
-            const auto *dropped = dropped_of(this->batch[n]);
+        while (n < std::min(entries.size(), MAX_UNCONFIRMED_FRAMES)) {
+            const auto *dropped = dropped_of(entries[n]);
             if (dropped == nullptr || *dropped != *first) break;
             n++;
         }
@@ -3989,6 +4084,7 @@ class Forwarder {
             this->first_op = true;
             this->live_claimed = false;
             this->slow_ops = 0;
+            this->slow_commit = false;
             this->settle();
             this->failures = 0;
             this->refusals.record(x::errors::NIL);
@@ -4363,17 +4459,22 @@ public:
     /// them, but they count toward the budget.
     /// @param before keeps the channels that the forwarder may write before the
     /// change, for the frames queued before it. Null uses ForwarderConfig::filter.
+    /// @param on_holders if set, the forwarder waits until the Core applied the change,
+    /// and passes it the holders. An outage or a stop before that skips the call.
     /// @returns the Core error that stopped the forwarder, if any.
     x::errors::Error set_authority(
         const ::driver::pipeline::Authorities &authorities,
-        Filter before = nullptr
+        Filter before = nullptr,
+        OnHolders on_holders = nullptr
     ) {
         Entry entry{
             .op = authorities,
             .bytes = authorities_bytes(authorities),
-            .extra = before
-                       ? std::make_unique<Extra>(Extra{.before = std::move(before)})
-                       : nullptr,
+            .extra = before || on_holders ? std::make_unique<Extra>(Extra{
+                                                .before = std::move(before),
+                                                .on_holders = std::move(on_holders),
+                                            })
+                                          : nullptr,
         };
         bool wake = false;
         Filter kept = entry.before() != nullptr ? *entry.before() : nullptr;

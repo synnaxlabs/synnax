@@ -274,6 +274,9 @@ func (d *document) resolveSymbolAtPosition(
 		if member := copyMember(ctx, scope, p.prefixAt(at)); member != nil {
 			return d.declaredHere(member), nil
 		}
+		if member := structMember(ctx, scope, p.prefixAt(at)); member != nil {
+			return d.declaredHere(member), nil
+		}
 	}
 	word := d.getWordAtPosition(pos)
 	if word == "" {

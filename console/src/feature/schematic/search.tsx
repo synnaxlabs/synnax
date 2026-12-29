@@ -12,7 +12,7 @@ import { Schematic } from "@synnaxlabs/pluto";
 import { primitive, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { ContextMenu as SchematicContextMenu } from "@/feature/schematic/ContextMenu";
+import { ContextMenu } from "@/feature/schematic/ContextMenu";
 import { Search } from "@/platform/search";
 
 const ICON = <Icon.Schematic />;
@@ -55,7 +55,7 @@ const ListItem = Search.createPanelListItem({
   typeName: "Schematic",
   useRename: Schematic.useRename,
   Fields,
-  ContextMenu: SchematicContextMenu,
+  ContextMenu,
 });
 
 export const SEARCH_LIST_ITEMS: Search.ListItems = { schematic: ListItem };

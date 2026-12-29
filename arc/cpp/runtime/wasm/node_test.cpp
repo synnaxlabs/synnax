@@ -179,7 +179,7 @@ std::vector<std::shared_ptr<stl::Module>> build_stl_modules(
     return {
         std::make_shared<stl::channels::Module>(channel_st, str_st),
         std::make_shared<stl::stateful::Module>(var_st, series_st, str_st),
-        std::make_shared<stl::series::Module>(series_st),
+        std::make_shared<stl::series::Module>(series_st, str_st),
         std::make_shared<stl::strings::Module>(str_st),
         std::make_shared<stl::math::Module>(),
         std::make_shared<stl::time::Module>(
@@ -445,10 +445,7 @@ func double() {val f32} f32 {
     on_node_state.mark_fresh(0);
 
     // Now set up the double node
-    auto node_state = ASSERT_NIL_P(p.state->node(func_node.key));
-    auto func = ASSERT_NIL_P(p.wasm_mod->func("double"));
-
-    wasm::Node node(p.mod, func_node, std::move(node_state), func, *p.wasm_mod);
+    auto node = p.open(func_node);
 
     std::vector<std::string> changed_outputs;
     auto ctx = recording_context(func_node, changed_outputs);
@@ -962,10 +959,7 @@ func double() {val i64} i64 {
         {1 * x::telem::MICROSECOND}
     );
 
-    auto node_state = ASSERT_NIL_P(p.state->node(func_node.key));
-    auto func = ASSERT_NIL_P(p.wasm_mod->func("double"));
-
-    wasm::Node node(p.mod, func_node, std::move(node_state), func, *p.wasm_mod);
+    auto node = p.open(func_node);
 
     std::vector<std::string> changed_outputs;
     auto ctx = recording_context(func_node, changed_outputs);
@@ -1664,10 +1658,7 @@ func qstr_len() {s str} i64 {
         {1 * x::telem::SECOND, 2 * x::telem::SECOND, 3 * x::telem::SECOND}
     );
 
-    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
-    auto func = ASSERT_NIL_P(wasm_mod->func("qstr_len"));
-
-    wasm::Node node(mod, *func_node, std::move(node_state), func, *wasm_mod);
+    auto node = open_node(mod, *wasm_mod, *state, *func_node);
 
     std::vector<std::string> changed_outputs;
     auto ctx = recording_context(*func_node, changed_outputs);
@@ -2100,6 +2091,50 @@ func series_weighted() i32 {
     return sum
 })arc");
     EXPECT_EQ(v, 140);
+}
+
+/// @brief it should run each operation of a str series in a compiled program.
+TEST(StrSeriesTest, RunsEachOperation) {
+    struct Case {
+        std::string name, body, want;
+    };
+    const std::vector<Case> cases{
+        {"literal", R"(s := ["a", "", "日本"])", "a;;日本;"},
+        {"write",
+         R"(s := ["a", "b", "c"]
+            s[0] = "long"
+            s[-1] += "d")",
+         "long;b;cd;"},
+        {"slice",
+         R"(s := ["a", "bb", "ccc"]
+            s = s[1:])",
+         "bb;ccc;"},
+        {"join of series", R"(s := ["a", "b"] + ["c", "d"])", "ac;bd;"},
+        {"join of scalars", R"(s := "<" + ["a", "b"] + ">")", "<a>;<b>;"},
+        {"equality of series",
+         R"(m := ["a", "b"] == ["a", "c"]
+            s := [str(m[0]), str(m[1])])",
+         "true;false;"},
+        {"inequality of a scalar",
+         R"(m := "a" != ["a", "b"]
+            s := [str(m[0]), str(m[1])])",
+         "false;true;"},
+        {"stateful write",
+         R"(s series str $= ["a", "b"]
+            s[1] = s[0] + "c")",
+         "a;ac;"},
+    };
+    const auto c = new_test_client();
+    for (const auto &[name, body, want]: cases)
+        EXPECT_EQ(
+            call_func<int64_t>(c, "func f() i64 {\n" + body + R"(
+            r := ""
+            for e := s { r = r + e + ";" }
+            if r == ")" + want + R"(" { return 1 }
+            return 0
+        })"),
+            1
+        ) << name;
 }
 
 /// @brief iterating an empty series produces zero iterations.
@@ -2823,13 +2858,7 @@ TEST(NodeTest, NextReportsBodyWriteThatDoesNotConvert) {
     );
     const auto *func_node = find_node_by_type(mod, "set_valve");
     ASSERT_NE(func_node, nullptr);
-    wasm::Node node(
-        mod,
-        *func_node,
-        ASSERT_NIL_P(state->node(func_node->key)),
-        ASSERT_NIL_P(wasm_mod->func("set_valve")),
-        *wasm_mod
-    );
+    auto node = open_node(mod, *wasm_mod, *state, *func_node);
     auto ctx = make_context();
     std::vector<x::errors::Error> errors;
     ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
@@ -2867,14 +2896,7 @@ func split() {x i64} (high i64, low i64) {
     const Compiled p(client, source);
     const auto &func_node = p.node("split");
     const auto on_state = p.node_state("on");
-    auto func = ASSERT_NIL_P(p.wasm_mod->func("split", func_node.inputs));
-    wasm::Node node(
-        p.mod,
-        func_node,
-        ASSERT_NIL_P(p.state->node(func_node.key)),
-        func,
-        *p.wasm_mod
-    );
+    auto node = p.open(func_node, func_node.inputs);
     size_t high = 0;
     for (size_t i = 0; i < func_node.outputs.size(); i++)
         if (func_node.outputs[i].name == "high") high = i;
@@ -2916,14 +2938,7 @@ func reciprocal() {x i64} i64 {
     const Compiled p(client, source);
     const auto &func_node = p.node("reciprocal");
     const auto on_state = p.node_state("on");
-    auto func = ASSERT_NIL_P(p.wasm_mod->func("reciprocal"));
-    wasm::Node node(
-        p.mod,
-        func_node,
-        ASSERT_NIL_P(p.state->node(func_node.key)),
-        func,
-        *p.wasm_mod
-    );
+    auto node = p.open(func_node);
     const auto node_state = ASSERT_NIL_P(p.state->node(func_node.key));
     auto ctx = make_context();
     std::vector<x::errors::Error> errors;
@@ -3036,14 +3051,7 @@ func labeler() {x i64} (label str, value i64) {
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
     const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto func = ASSERT_NIL_P(wasm_mod->func("labeler"));
-    wasm::Node node(
-        mod,
-        *func_node,
-        ASSERT_NIL_P(state->node(func_node->key)),
-        func,
-        *wasm_mod
-    );
+    auto node = open_node(mod, *wasm_mod, *state, *func_node);
     size_t label = 0;
     for (size_t i = 0; i < func_node->outputs.size(); i++)
         if (func_node->outputs[i].name == "label") label = i;
@@ -3083,14 +3091,7 @@ func split() {x i64} (high i64, low i64) {
     const Compiled p(client, source);
     const auto &func_node = p.node("split");
     const auto on_state = p.node_state("on");
-    auto func = ASSERT_NIL_P(p.wasm_mod->func("split", func_node.inputs));
-    wasm::Node node(
-        p.mod,
-        func_node,
-        ASSERT_NIL_P(p.state->node(func_node.key)),
-        func,
-        *p.wasm_mod
-    );
+    auto node = p.open(func_node, func_node.inputs);
     size_t high = 0;
     size_t low = 0;
     for (size_t i = 0; i < func_node.outputs.size(); i++) {

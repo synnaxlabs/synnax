@@ -21,6 +21,21 @@
   status replaces the reply in the footer at once.
 - The header stays compact: the rack name hangs under the utility buttons and adds no
   height.
+- An input has one **Channel** select in its details (`Task.ChannelField`). It holds the
+  channel that the input writes, or "New channel", which is pinned under the list and
+  stays there during a search. The list offers only a channel that fits: its data type
+  suits the input, and no calculation, other task, or other entry of the task writes it.
+  With New channel, a **Name** field shows below, with the default name as its
+  placeholder. For a taken name it says "Saves as tank_2". A rename of an existing
+  channel stays in the task's list.
+- An output has two channels, so its line has a caret beside each name, Command and
+  State, that opens the same select. The cell shows the name alone, and the list shows
+  the folder. A pick of one never changes the other.
+- A port or device change keeps the channel of an entry. A pick of another channel gives
+  its raw readings a new channel too.
+- **Folder** (`Task.FolderField`) sits with the task's own settings and holds only the
+  channels that a deploy creates. It moves nothing that exists. A folder of another
+  project names that project and is disabled. A global folder says "Global".
 - A disabled channel dims to half strength. Its enabled dot stays at full strength, as
   the way to enable the channel again.
 - A new task takes the only device of its make. With two or more, the device stays
@@ -58,12 +73,13 @@
   scale picker, then the fields of the picked scale, which edit the Library item. Its
   header holds the newest value of the channel, or of the state channel of an output.
   Under the picker it says how many other channels and tasks share the scale and when
-  its calibration is due. A date past due warns and never blocks a deploy. Rejected: a
-  scale editor in a dialog, and a preview of the port before a task is deployed.
+  its calibration is due. A date past due warns and never blocks a deploy. When the
+  input states no unit, the fields ask for the raw unit beside the scaled one. Rejected:
+  a scale editor in a dialog, and a preview of the port before a task is deployed.
 - The last item of the Scaling section of an input is **Save raw reading**, a checkbox
-  with the name of the raw channel beside it. With it on, the header shows the reading,
-  an arrow, and the value. After an edit, it also shows the value after a redeploy. It
-  hides each number that repeats another.
+  with the name of the raw channel beside it. With it on, the header shows the raw
+  reading, an arrow, and the value. After an edit, it also shows the value after a
+  redeploy. It hides each number that repeats another.
 - A task that lists its channels in a record table, such as Modbus read, names the scale
   of each channel in a Scale column. A click on it opens the Scaling section under the
   item.

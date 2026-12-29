@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/read"
+	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/errors"
@@ -168,7 +169,7 @@ func (p *placer) lookup(pieces []piece, times telem.Series) ([]piece, error) {
 	at := 0
 	for i := range pieces {
 		pc := &pieces[i]
-		end := at + int(pc.samples)*store.StampSize
+		end := at + int(pc.samples)*segment.StampSize
 		pc.times = telem.Series{
 			DataType:  telem.TimestampT,
 			Data:      times.Data[at:end],

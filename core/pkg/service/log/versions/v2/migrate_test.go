@@ -235,7 +235,7 @@ var _ = Describe("MigrateLog", func() {
 	It("Should reject a data blob it cannot decode", func(ctx SpecContext) {
 		old := v0.Log{
 			Key:  uuid.New(),
-			Name: "unparseable",
+			Name: "unparsable",
 			Data: map[string]any{
 				"version": "1.0.0",
 				"channels": []any{
@@ -428,7 +428,7 @@ var _ = Describe("Migration", func() {
 		StartRun(db.Run)
 		stored := v0.Log{
 			Key:  uuid.New(),
-			Name: "unparseable",
+			Name: "unparsable",
 			Data: map[string]any{
 				"version":  "1.0.0",
 				"channels": []any{map[string]any{"channel": "not-a-number"}},
@@ -451,7 +451,7 @@ var _ = Describe("Migration", func() {
 		Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Log]().
 			Where(gorp.MatchKeys[v2.Key, *v2.Log](stored.Key)),
 			&got).Exec(ctx, db)).To(Succeed())
-		Expect(got.Name).To(Equal("unparseable"))
+		Expect(got.Name).To(Equal("unparsable"))
 		Expect(got.Channels).To(BeEmpty())
 		dropped := logs.FilterMessage("dropped a log body that does not decode").All()
 		Expect(dropped).To(HaveLen(1))

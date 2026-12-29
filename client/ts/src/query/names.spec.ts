@@ -115,7 +115,6 @@ const CREATES: Record<string, Create> = {
         serial: Math.floor(Math.random() * 0xfffffffe) + 1,
         connection: "LJM_ctUSB",
         model: "t7",
-        ports: { model: "t7" },
       },
       opts,
     ),

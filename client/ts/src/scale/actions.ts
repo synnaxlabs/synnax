@@ -26,8 +26,8 @@ import { type Scale, scaleZ } from "@/scale/types.gen";
 const documentZ = scaleZ
   .pick({
     name: true,
-    inputUnit: true,
-    outputUnit: true,
+    rawUnit: true,
+    scaledUnit: true,
     serialNumber: true,
     calibrated: true,
     due: true,
@@ -36,7 +36,7 @@ const documentZ = scaleZ
   .extend({
     curve: z.discriminatedUnion("type", [
       curve.linearCurveZ,
-      curve.mapCurveZ.extend({ preScaled: endpoints.endpointsZ }),
+      curve.mapCurveZ.extend({ raw: endpoints.endpointsZ }),
       curve.tableCurveZ.extend({ breakpoints: curve.breakpointZ.array() }),
       curve.polynomialCurveZ.extend({ coeffs: z.number().array() }),
     ]),
