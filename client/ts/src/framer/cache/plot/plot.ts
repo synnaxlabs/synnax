@@ -603,7 +603,7 @@ export class Plot {
   // Records the streamed samples where tiles draw, or where one was read. A writer on
   // time sends none.
   private recordLate(series: Series[], timeOf: join.TimeOf): void {
-    const end = TimeStamp.max(this.boundary, this.props.store.tiledTo(this.key));
+    const tiledTo = this.props.store.tiledTo(this.key);
     for (const s of series) {
       let { timeRange } = s;
       if (timeRange.isZero) {
@@ -611,7 +611,8 @@ export class Plot {
         if (time == null) continue;
         ({ timeRange } = block.withStamps(s, time));
       }
-      if (!timeRange.start.before(end)) continue;
+      const { start } = timeRange;
+      if (!start.before(this.boundary) && !start.before(tiledTo)) continue;
       this.late = this.late == null ? timeRange : TimeRange.merge(this.late, timeRange);
       this.readLate();
     }
