@@ -138,8 +138,10 @@ below the service layer. One function takes a series and the unit of its reader.
 - **Calculations**: The calculations of a group share one stream (`openStreams`) or one
   read (`openClocks`), and two of them can read one channel in two units. So that stream
   opens as stored, and each calculation converts its own inputs. The history of a
-  calculated channel never passes `newStorage`, so the exit of that iterator converts
-  it.
+  calculated channel never passes `newStorage`, so that iterator converts after its
+  calculations and before its reducer. The reducer joins the two parts of a group that a
+  chunk cuts (`reducer.wait`), so it also compares their units. Without both, one
+  average could hold volts and psi.
 - **The Driver**: Tasks of one Driver pass samples on a local bus, with no Core between
   them (`driver/bypass`). An abort in psi would get bar there. So each writer on the bus
   states its units, and `Streamer::poll` converts. A spooled segment stores the units of
