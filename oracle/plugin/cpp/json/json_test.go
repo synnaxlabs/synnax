@@ -2018,14 +2018,14 @@ x::json::json Gen<T>::to_json() const {
 			})
 
 			It(
-				"Should clamp a field to its bound in each struct that holds it",
+				"Should fit absent defaults to an lte rule in each struct and check a save once",
 				func() {
 					source := `
 					@cpp output "out"
 
 					Base struct {
 						sample_rate float64 = 10
-						stream_rate float64 = 5 { @validate clamp_max sample_rate }
+						stream_rate float64 = 5 { @validate lte sample_rate }
 					}
 
 					Child struct extends Base {
@@ -2034,15 +2034,27 @@ x::json::json Gen<T>::to_json() const {
 					}
 				`
 					resp := MustGenerate(source, "config", loader, jsonPlugin)
-					const clamp = `
-    if (!parser.field_has_err("stream_rate") && !parser.field_has_err("sample_rate") && result.stream_rate > result.sample_rate)
-        result.stream_rate = result.sample_rate;
+					const guard = `!parser.field_has_err("stream_rate") && ` +
+						`!parser.field_has_err("sample_rate") && ` +
+						`result.stream_rate > result.sample_rate)
+        `
+					const fit = `
+    if (!parser.has("stream_rate") && ` + guard +
+						`result.stream_rate = result.sample_rate;
+    if (!parser.has("sample_rate") && ` + guard +
+						`result.sample_rate = result.stream_rate;
     return result;`
 					ExpectContent(resp, "out/json.gen.h").ToContain(
 						`.stream_rate = parser.field<double>("stream_rate", 5),
-    };`+clamp,
-						`result.stream_rate = parser.field<double>("stream_rate", 25);`+clamp,
-					)
+    };`+fit,
+						`result.stream_rate = parser.field<double>("stream_rate", 25);`+fit,
+						`inline void Base::validate_save(x::json::Parser &parser) const {
+    if (this->stream_rate > this->sample_rate) `+
+							`parser.field_err("stream_rate", `+
+							`"must be less than or equal to the sample rate");
+}`,
+					).
+						ToNotContain("Child::validate_save")
 				},
 			)
 

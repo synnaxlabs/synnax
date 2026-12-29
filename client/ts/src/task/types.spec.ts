@@ -12,24 +12,45 @@ import { describe, expect, it } from "vitest";
 import { task } from "@/task";
 
 describe("readConfigZ", () => {
-  it("should lower a default stream rate above the sample rate to the sample rate", () => {
-    expect(task.readConfigZ.parse({ sampleRate: 2 }).streamRate).toBe(2);
-  });
+  it.each([
+    ["neither rate", {}, 10, 5],
+    ["a sample rate below the default stream rate", { sampleRate: 2 }, 2, 2],
+    ["a sample rate above the default stream rate", { sampleRate: 100 }, 100, 5],
+    ["a stream rate above the default sample rate", { streamRate: 80 }, 80, 80],
+    ["a stream rate below the default sample rate", { streamRate: 1 }, 10, 1],
+    ["equal rates", { sampleRate: 2, streamRate: 2 }, 2, 2],
+    ["a stored pair that conflicts", { sampleRate: 2, streamRate: 40 }, 2, 40],
+  ])(
+    "should move only an absent default for %s",
+    (_, rates, sampleRate, streamRate) => {
+      expect(task.readConfigZ.parse(rates)).toMatchObject({ sampleRate, streamRate });
+    },
+  );
 
-  it("should lower a stream rate above the sample rate to the sample rate", () => {
-    expect(task.readConfigZ.parse({ sampleRate: 2, streamRate: 40 }).streamRate).toBe(
-      2,
-    );
-  });
-
-  it("should keep a stream rate at or below the sample rate", () => {
-    expect(task.readConfigZ.parse({ sampleRate: 100 }).streamRate).toBe(5);
-  });
-
-  it("should reject a stream rate above 1 GHz instead of lowering it", () => {
-    const result = task.readConfigZ.safeParse({ sampleRate: 10, streamRate: 2e9 });
-    expect(result.error?.issues).toContainEqual(
+  it("should name only the stream rate when it is above 1 GHz", () => {
+    const result = task.readConfigZ.safeParse({ streamRate: 2e9 });
+    expect(result.error?.issues).toEqual([
       expect.objectContaining({ path: ["streamRate"] }),
-    );
+    ]);
+  });
+});
+
+describe("validateReadConfigStreamRate", () => {
+  const savedZ = task.readConfigZ.check(task.validateReadConfigStreamRate);
+
+  it("should reject a stream rate above the sample rate", () => {
+    expect(savedZ.safeParse({ sampleRate: 2, streamRate: 40 }).error?.issues).toEqual([
+      expect.objectContaining({
+        path: ["streamRate"],
+        message: "Stream rate must be less than or equal to the sample rate",
+      }),
+    ]);
+  });
+
+  it.each([
+    ["equal rates", { sampleRate: 2, streamRate: 2 }],
+    ["one rate", { sampleRate: 2 }],
+  ])("should accept %s", (_, rates) => {
+    expect(savedZ.safeParse(rates).success).toBe(true);
   });
 });

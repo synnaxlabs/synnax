@@ -405,6 +405,7 @@ export const Read = Task.wrapForm({
   Form,
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
+  saveRule: Task.READ_RATES,
   type: "labjack_read",
   onConfigure,
   inputs: ({ channels }) => Task.readInputs(channels),

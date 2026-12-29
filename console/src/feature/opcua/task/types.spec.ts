@@ -182,38 +182,45 @@ describe("OPC UA Read Task Config Validation", () => {
     );
   });
 
-  it("should lower a stream rate above the sample rate to the sample rate", () => {
+  it("should reject a stream rate outside of (0, 10000]", () => {
     const result = OPCUA.Task.deployReadConfigZ.safeParse({
       ...createConfig([{}]),
       streamRate: 20000,
     });
-    expect(result.data?.streamRate).toBe(50);
-  });
-
-  it("should reject a stream rate of 0", () => {
-    const result = OPCUA.Task.deployReadConfigZ.safeParse({
-      ...createConfig([{}]),
-      streamRate: 0,
-    });
-    expect(result.error?.issues).toContainEqual(
-      expect.objectContaining({
-        path: ["streamRate"],
-        message: "Stream rate must be greater than 0",
-      }),
-    );
+    expect(result.success).toBe(false);
+    expect(
+      result.error?.issues.some(({ message }) =>
+        message.includes("Stream rate must be between 0 and 10000"),
+      ),
+    ).toBe(true);
   });
 
   it("should check the stream rate when a node ID warning shows", () => {
     const result = OPCUA.Task.deployReadConfigZ.safeParse({
       ...createConfig([{ nodeId: "ns=1;s=dup" }, { nodeId: "ns=1;s=dup" }]),
-      streamRate: 0,
+      streamRate: 100,
     });
     expect(result.error?.issues).toContainEqual(
       expect.objectContaining({
         path: ["streamRate"],
-        message: "Stream rate must be greater than 0",
+        message: "Stream rate must be less than or equal to the sample rate",
       }),
     );
+  });
+});
+
+describe("READ_RATES", () => {
+  const savedZ = OPCUA.Task.READ_SCHEMAS.config.check(OPCUA.Task.READ_RATES.check);
+
+  it("should reject a stream rate above the sample rate in unary sampling", () => {
+    expect(savedZ.safeParse({ sampleRate: 2, streamRate: 25 }).error?.issues).toEqual([
+      expect.objectContaining({ path: ["streamRate"] }),
+    ]);
+  });
+
+  it("should accept it in array sampling, which has no stream rate", () => {
+    const sampling = { type: "array", size: 2 };
+    expect(z.validate(savedZ, { sampleRate: 2, streamRate: 25, sampling })).toBe(true);
   });
 });
 

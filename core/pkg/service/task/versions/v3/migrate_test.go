@@ -25,6 +25,8 @@ import (
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions/legacy"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/modbus"
+	modbusversions "github.com/synnaxlabs/synnax/pkg/service/modbus/versions"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	racktask "github.com/synnaxlabs/synnax/pkg/service/rack/task"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -472,6 +474,41 @@ var _ = Describe("NewMigration", func() {
 			staged, closer := MustSucceed2(db.Get(v3.QuarantineKVKey(key)))
 			Expect(string(staged)).To(ContainSubstring("Broken Arc Task"))
 			Expect(closer.Close()).To(Succeed())
+		},
+	)
+
+	It(
+		"Should keep a task whose config breaks a rule that only a save checks",
+		func(ctx SpecContext) {
+			store := MustOpen(config.OpenService(
+				ctx,
+				config.ServiceConfig[modbus.ReadConfig, *modbus.ReadConfig]{
+					DB:           db,
+					Type:         modbus.ReadTaskType,
+					Ladder:       modbusversions.ReadConfigLadder,
+					SetEntryKey:  (*modbus.ReadConfig).SetKey,
+					PatchEntry:   (*modbus.ReadConfig).Patch,
+					HashEntry:    (*modbus.ReadConfig).HashContent,
+					ValidateSave: (*modbus.ReadConfig).ValidateSave,
+				},
+			))
+			key := uuid.New()
+			seed(ctx, v2.Task{
+				Key:    key,
+				Name:   "Fast Stream",
+				Type:   modbus.ReadTaskType,
+				Config: msgpack.EncodedJSON{"sampleRate": 2, "streamRate": 25},
+			})
+			run(ctx, store)
+
+			Expect(gorp.NewRetrieve[v2.Key, *v2.Task]().
+				Where(gorp.MatchKeys[v2.Key, *v2.Task](key)).
+				Exists(ctx, db)).To(BeTrue())
+			stored := MustSucceed(store.Read(ctx, db, key))
+			Expect(stored["sample_rate"]).To(BeNumerically("==", 2))
+			Expect(stored["stream_rate"]).To(BeNumerically("==", 25))
+			Expect(store.Prepare(ctx, db, key, "", stored)).Error().
+				To(MatchError(ContainSubstring("stream_rate")))
 		},
 	)
 

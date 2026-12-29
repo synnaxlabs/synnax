@@ -34,9 +34,10 @@ class OPCUAInvalidConfig(SimulatorCase):
     Tests (run sequentially):
         1. Nonexistent device — device key that doesn't exist.
         2. No enabled channels — all channels disabled.
-        3. Nonexistent channel key — Synnax channel that doesn't exist.
-        4. Invalid node ID — node that doesn't exist on the server.
-        5. Duplicate channel — two tasks using the same channel.
+        3. Invalid rates — stream rate above the sample rate, refused on the save.
+        4. Nonexistent channel key — Synnax channel that doesn't exist.
+        5. Invalid node ID — node that doesn't exist on the server.
+        6. Duplicate channel — two tasks using the same channel.
     """
 
     sim_classes = [OPCUASim]
@@ -48,6 +49,7 @@ class OPCUAInvalidConfig(SimulatorCase):
     def run(self) -> None:
         self.test_nonexistent_server()
         self.test_no_enabled_channels()
+        self.test_invalid_rates()
         self.test_nonexistent_channel_key()
         self.test_invalid_node_id()
         self.test_duplicate_channel()
@@ -71,6 +73,22 @@ class OPCUAInvalidConfig(SimulatorCase):
             disabled=True,
         )
         assert_deploy_fails(self, task, "no enabled channels")
+
+    def test_invalid_rates(self) -> None:
+        """Save a read task with a stream rate above the sample rate. The save is
+        refused."""
+        self.log("Testing: Invalid rates (sample_rate < stream_rate)")
+        task = self._read_task(
+            "OPCUA Invalid Rate Test",
+            self._float_channel("opcua_inv_rate_ch"),
+            sample_rate=10 * sy.Rate.HZ,
+            stream_rate=100 * sy.Rate.HZ,
+        )
+        message = assert_create_refused(self.client, task, "invalid rates")
+        assert "stream_rate: must be less than or equal to" in message, (
+            f"Refusal should name the stream rate, got {message!r}"
+        )
+        self.log(f"  Correctly refused (invalid rates): {message}")
 
     def test_nonexistent_channel_key(self) -> None:
         """Save a read task with a Synnax channel key that doesn't exist. The Core

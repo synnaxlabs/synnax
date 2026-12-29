@@ -229,6 +229,47 @@ describe("wrapForm", () => {
     await waitFor(async () => expect(await stored()).toBe(name));
   });
 
+  it("should show an error of the save rule on its field before a deploy", async () => {
+    const ratesZ = {
+      ...schemas,
+      config: z.object({ sampleRate: z.number(), streamRate: z.number() }),
+    };
+    const rates = deep.path<Task.Values<typeof ratesZ>>();
+    const RatesProbe: FC = () => {
+      const { status } = PForm.useField(rates.config.streamRate);
+      const { onChange } = PForm.useField(rates.config.sampleRate);
+      return (
+        <button onClick={() => onChange(2)}>{`stream-rate:${status.message}`}</button>
+      );
+    };
+    const client = createTestClient();
+    const { key } = await client.tasks.create({
+      name: uniqueName("New Test Task"),
+      type: "opc_read",
+      config: { sampleRate: 50, streamRate: 25 },
+    });
+    const Renderer = Task.wrapForm<typeof ratesZ>({
+      Form: RatesProbe,
+      schemas: ratesZ,
+      deployConfigZ: ratesZ.config,
+      saveRule: Task.READ_RATES,
+      type: "opc_read",
+      onConfigure: async (_client, config) => [config, 0],
+    });
+    await renderTaskFormTab(Renderer, { client, taskKey: key });
+    const probe = await screen.findByText("stream-rate:");
+    await act(async () => probe.click());
+    expect(
+      screen.getByText(
+        "stream-rate:Stream rate must be less than or equal to the sample rate",
+      ),
+    ).toBeTruthy();
+    expect((await createTestClient().tasks.retrieve(key)).config).toMatchObject({
+      sampleRate: 50,
+      streamRate: 25,
+    });
+  });
+
   describe("rack", () => {
     it("should load it from the retrieved task", async () => {
       const client = createTestClient();

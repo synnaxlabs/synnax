@@ -55,6 +55,7 @@ export const Read = Task.wrapForm({
   Form,
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
+  saveRule: Task.READ_RATES,
   type: "logix_read",
   onConfigure: async (client, config) => await configure(client, config, READS),
   inputs: ({ channels }) => Task.readInputs(channels),

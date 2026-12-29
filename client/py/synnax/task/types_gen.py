@@ -30,6 +30,7 @@ from synnax import (
     resource,
     status as status_,
 )
+from synnax.exceptions import ValidationError
 from synnax.resource import ID
 from x import filter, telem
 from x.filter import shorthand
@@ -336,8 +337,9 @@ class ReadConfig(PersistConfig):
 
     Attributes:
         sample_rate: Is the per-channel hardware sample rate, in Hertz.
-        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz. A
-            rate above the sample rate is lowered to the sample rate.
+        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz. It
+            must be at most the sample rate. When only one of the two rates is set, the
+            default of the other one moves to fit it.
     """
 
     sample_rate: telem.Rate = Field(
@@ -352,10 +354,23 @@ class ReadConfig(PersistConfig):
         return hash(self.key)
 
     @model_validator(mode="after")
-    def _clamp_stream_rate(self) -> Self:
+    def _fit_stream_rate(self) -> Self:
         if self.stream_rate > self.sample_rate:
-            self.stream_rate = self.sample_rate
+            if "stream_rate" not in self.model_fields_set:
+                self.stream_rate = self.sample_rate
+            elif "sample_rate" not in self.model_fields_set:
+                self.sample_rate = self.stream_rate
         return self
+
+    def validate_save(self) -> None:
+        """Checks the rules that a stored value can break.
+
+        :raises ValidationError: If a field is above the field that bounds it.
+        """
+        if self.stream_rate > self.sample_rate:
+            raise ValidationError(
+                "stream_rate: must be less than or equal to the sample rate"
+            )
 
 
 Where.model_rebuild()

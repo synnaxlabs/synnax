@@ -55,6 +55,15 @@ type Store interface {
 		name string,
 		data msgpack.EncodedJSON,
 	) (Record, error)
+	// Convert is Prepare for a config that an older Core stored. It accepts one that
+	// breaks a rule of ServiceConfig.ValidateSave, so the user can open it and fix it.
+	Convert(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+		name string,
+		data msgpack.EncodedJSON,
+	) (Record, error)
 	// Edit applies the path actions at cursors to the record stored under key, removes
 	// each part that references a part of a record that no longer exists, as Detach
 	// does, then prepares the result as Prepare does. An error of a check against other
@@ -329,6 +338,12 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry type has no validation rules.
 	ValidateEntry func(E) error
+	// ValidateSave checks an entry that a create, an edit, or an import saves, after
+	// ValidateEntry, for the rules that a config from an older Core can break. Convert
+	// does not run it.
+	//
+	// [OPTIONAL] - nil when the entry type has no such rules.
+	ValidateSave func(E) error
 	// InlineReads returns the fields of an entry that hold a channel whose samples the
 	// task reads, and that no reference covers, since ResolveEntry moves them to a
 	// field that has one. An import moves them as it moves a reference.
@@ -373,6 +388,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.ReconcileEntry = override.Nil(c.ReconcileEntry, other.ReconcileEntry)
 	c.ImportEntry = override.Nil(c.ImportEntry, other.ImportEntry)
 	c.ValidateEntry = override.Nil(c.ValidateEntry, other.ValidateEntry)
+	c.ValidateSave = override.Nil(c.ValidateSave, other.ValidateSave)
 	c.InlineReads = override.Nil(c.InlineReads, other.InlineReads)
 	c.Rates = override.Nil(c.Rates, other.Rates)
 	c.Points = override.Nil(c.Points, other.Points)
@@ -522,19 +538,60 @@ func (s *Service[T, E]) Prepare(
 	name string,
 	data msgpack.EncodedJSON,
 ) (Record, error) {
+	e, err := s.decode(data)
+	if err != nil {
+		return Record{}, err
+	}
+	return s.save(ctx, snap, key, name, nil, e)
+}
+
+// Convert implements Store.
+func (s *Service[T, E]) Convert(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+	name string,
+	data msgpack.EncodedJSON,
+) (Record, error) {
+	e, err := s.decode(data)
+	if err != nil {
+		return Record{}, err
+	}
+	return s.prepare(ctx, snap, key, name, nil, e)
+}
+
+func (s *Service[T, E]) decode(data msgpack.EncodedJSON) (E, error) {
 	b, err := json.Marshal(data)
 	if err != nil {
-		return Record{}, errors.Wrapf(
+		return nil, errors.Wrapf(
 			validate.ErrValidation, "encoding %s config: %s", s.cfg.Type, err,
 		)
 	}
 	e := E(new(T))
 	if err := json.Unmarshal(b, e); err != nil {
-		return Record{}, errors.Wrapf(
+		return nil, errors.Wrapf(
 			validate.ErrValidation, "decoding %s config: %s", s.cfg.Type, err,
 		)
 	}
-	return s.prepare(ctx, snap, key, name, nil, e)
+	return e, nil
+}
+
+// save is prepare for an entry that a user saves, which must pass ValidateSave too.
+func (s *Service[T, E]) save(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+	name string,
+	stored, e E,
+) (Record, error) {
+	rec, err := s.prepare(ctx, snap, key, name, stored, e)
+	if err != nil || s.cfg.ValidateSave == nil {
+		return rec, err
+	}
+	if err = s.cfg.ValidateSave(e); err != nil {
+		return Record{}, err
+	}
+	return rec, nil
 }
 
 // Edit implements Store.
@@ -569,7 +626,7 @@ func (s *Service[T, E]) Edit(
 	if err != nil {
 		return Record{}, false, err
 	}
-	rec, err := s.prepare(ctx, snap, key, name, stored, redecoded)
+	rec, err := s.save(ctx, snap, key, name, stored, redecoded)
 	if err != nil {
 		return Record{}, false, err
 	}

@@ -2787,12 +2787,12 @@ Node union on variant {
 		)
 
 		It(
-			"Should give a clamp_max rule to the structs that extend its struct",
+			"Should give an lte rule to the structs that extend its struct",
 			func() {
 				table, diag := Analyze(`
 				Base struct {
 					sample_rate float64 = 10
-					stream_rate float64 = 5 { @validate clamp_max sample_rate }
+					stream_rate float64 = 5 { @validate lte sample_rate }
 				}
 				Child struct extends Base {
 					sample_rate float64 = 50
@@ -2800,16 +2800,16 @@ Node union on variant {
 				}
 			`, "test", loader)
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
-				want := []validation.Clamp{{Field: "stream_rate", Max: "sample_rate"}}
-				Expect(validation.Clamps(MustBeOK(table.Get("test.Base")), table)).
+				want := []validation.AtMost{{Field: "stream_rate", Max: "sample_rate"}}
+				Expect(validation.AtMosts(MustBeOK(table.Get("test.Base")), table)).
 					To(Equal(want))
-				Expect(validation.Clamps(MustBeOK(table.Get("test.Child")), table)).
+				Expect(validation.AtMosts(MustBeOK(table.Get("test.Child")), table)).
 					To(Equal(want))
 			},
 		)
 
 		DescribeTable(
-			"Should reject a clamp_max rule that cannot apply",
+			"Should reject an lte rule that cannot apply",
 			func(source, want string) {
 				_, diag := Analyze(source, "test", loader)
 				Expect(diag.Ok()).To(BeFalse())
@@ -2818,49 +2818,61 @@ Node union on variant {
 			Entry("on a struct", `
 				Entry struct {
 					a float64
-					@validate clamp_max a
+					@validate lte a
 				}
-			`, "test.Entry has a clamp_max rule, but only a struct field can have one"),
+			`, "test.Entry has an lte rule, but only a struct field can have one"),
 			Entry("with no field", `
 				Entry struct {
-					a float64 { @validate clamp_max }
+					a float64 { @validate lte }
 				}
-			`, "test.Entry.a has a clamp_max rule, but must be clamp_max <field>"),
+			`, "test.Entry.a has an lte rule, but must be lte <field>"),
 			Entry("with an unknown field", `
 				Entry struct {
-					a float64 { @validate clamp_max b }
+					a float64 { @validate lte b }
 				}
-			`, "test.Entry.a has a clamp_max rule, but test.Entry has no field b"),
+			`, "test.Entry.a has an lte rule, but test.Entry has no field b"),
 			Entry("with the field itself", `
 				Entry struct {
-					a float64 { @validate clamp_max a }
+					a float64 { @validate lte a }
 				}
-			`, "but a field cannot clamp to itself"),
+			`, "but a field cannot bound itself"),
 			Entry("with an optional field", `
 				Entry struct {
-					a float64 { @validate clamp_max b }
+					a float64 { @validate lte b }
 					b float64?
 				}
 			`, "but both fields must be required numbers"),
 			Entry("with a field that is not a number", `
 				Entry struct {
-					a float64 { @validate clamp_max b }
+					a float64 { @validate lte b }
 					b string
 				}
 			`, "but both fields must be required numbers"),
 			Entry("with fields of different types", `
 				Entry struct {
-					a float64 { @validate clamp_max b }
+					a float64 { @validate lte b }
 					b float32
 				}
 			`, "but the two fields have different types"),
-			Entry("in a struct that drops the bound", `
-				Base struct {
-					a float64 { @validate clamp_max b }
+			Entry("with integers", `
+				Entry struct {
+					a int32 = 1 { @validate lte b }
+					b int32 = 2
+				}
+			`, "but both fields must be floating-point numbers"),
+			Entry("with a field that has no default", `
+				Entry struct {
+					a float64 = 1 { @validate lte b }
 					b float64
 				}
+			`, "but both fields must have a default"),
+			Entry("in a struct that drops the bound", `
+				Base struct {
+					a float64 = 1 { @validate lte b }
+					b float64 = 2
+				}
 				Entry struct extends Base { -b }
-			`, "test.Entry.a has a clamp_max rule, but test.Entry has no field b"),
+			`, "test.Entry.a has an lte rule, but test.Entry has no field b"),
 		)
 
 		DescribeTable(

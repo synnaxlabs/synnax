@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, ethercat, type task } from "@synnaxlabs/client";
+import { channel, ethercat, task } from "@synnaxlabs/client";
 import { DataType, id, primitive } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -44,14 +44,16 @@ const validateEntries = ({ value: channels, issues }: z.core.ParsePayload<Channe
     });
   });
 
-export const deployReadConfigZ = ethercat.readConfigZ.safeExtend({
-  channels: ethercat.readConfigZ.shape.channels
-    .check(Task.validateEnabledChannel)
-    .check(Task.validateChannelDevices)
-    .check(validateEntries),
-  sampleRate: z.number().positive(),
-  streamRate: z.number().positive(),
-});
+export const deployReadConfigZ = ethercat.readConfigZ
+  .safeExtend({
+    channels: ethercat.readConfigZ.shape.channels
+      .check(Task.validateEnabledChannel)
+      .check(Task.validateChannelDevices)
+      .check(validateEntries),
+    sampleRate: z.number().positive(),
+    streamRate: z.number().positive(),
+  })
+  .check(task.validateReadConfigStreamRate);
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),

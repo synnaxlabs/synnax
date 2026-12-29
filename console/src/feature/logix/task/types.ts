@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { logix, rack, type task } from "@synnaxlabs/client";
+import { logix, rack, task } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import { Task } from "@/platform/task";
@@ -62,16 +62,18 @@ export const READ_TYPE = `${PREFIX}_read`;
 
 const readConfigZ = logix.readConfigZ;
 
-export const deployReadConfigZ = logix.readConfigZ.safeExtend({
-  device: Task.deviceKeyZ,
-  channels: logix.readChannelZ
-    .array()
-    .check(Task.validateReadChannels(({ tag }) => tag))
-    .check(Task.validateEnabledChannel)
-    .check(validateTags),
-  sampleRate: z.number().positive().max(10000),
-  streamRate: z.number().positive().max(10000),
-});
+export const deployReadConfigZ = logix.readConfigZ
+  .safeExtend({
+    device: Task.deviceKeyZ,
+    channels: logix.readChannelZ
+      .array()
+      .check(Task.validateReadChannels(({ tag }) => tag))
+      .check(Task.validateEnabledChannel)
+      .check(validateTags),
+    sampleRate: z.number().positive().max(10000),
+    streamRate: z.number().positive().max(10000),
+  })
+  .check(task.validateReadConfigStreamRate);
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),

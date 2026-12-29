@@ -1238,13 +1238,13 @@ var _ = Describe("Validation Rules", func() {
 		)
 	})
 
-	It("Should clamp a field to its bound in each struct that holds it", func() {
+	It("Should fit absent defaults to an lte rule and export its check", func() {
 		source := `
 			@ts output "out"
 
 			Base struct {
 				sample_rate float64 = 10
-				stream_rate float64 = 5 { @validate clamp_max sample_rate }
+				stream_rate float64 = 5 { @validate lte sample_rate }
 			}
 
 			Child struct extends Base {
@@ -1257,15 +1257,18 @@ var _ = Describe("Validation Rules", func() {
 			}
 		`
 		resp := MustGenerate(source, "cfg", loader, p)
-		const clamp = `.overwrite((v) => (v.streamRate > v.sampleRate ? ` +
-			`{ ...v, streamRate: v.sampleRate } : v))`
 		ExpectContent(resp, "types.gen.ts").ToContain(
 			`streamRate: z.number().default(5),
-})`+clamp+`;`,
+}).check(zod.fitDefaults("streamRate", "sampleRate"));`,
 			"const childZSchema = baseZ\n  .safeExtend({",
 			"const otherZSchema = baseZ\n  .extend({",
-		).ToNotContain(".omit(")
-		Expect(strings.Count(string(resp.Files[0].Content), ".overwrite(")).To(Equal(1))
+			`export const validateBaseStreamRate = zod.atMost("streamRate", "sampleRate", `+
+				`"Stream rate must be less than or equal to the sample rate");`,
+		).
+			ToNotContain(".omit(")
+		content := string(resp.Files[0].Content)
+		Expect(strings.Count(content, "zod.fitDefaults(")).To(Equal(1))
+		Expect(strings.Count(content, "zod.atMost(")).To(Equal(1))
 	})
 
 	Describe("Restated fields", func() {

@@ -194,7 +194,7 @@ var _ = Describe("Service", func() {
 			)))
 		})
 
-		It("Should lower a stream rate above the sample rate to the sample rate", func(
+		It("Should fit the default stream rate to a lower sample rate", func(
 			ctx SpecContext,
 		) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
@@ -303,6 +303,12 @@ var _ = Describe("Service", func() {
 		},
 		Entry("zero sample rate", 0.0, 0.0, "sample_rate: must be greater than 0"),
 		Entry("zero stream rate", 10.0, 0.0, "stream_rate: must be greater than 0"),
+		Entry(
+			"stream rate above the sample rate",
+			2.0,
+			5.0,
+			"stream_rate: must be less than or equal to the sample rate",
+		),
 	)
 
 	Describe("Points", func() {

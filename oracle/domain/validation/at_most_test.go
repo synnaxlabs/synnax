@@ -17,42 +17,42 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-func clampDomains(values ...resolution.ExpressionValue) map[string]resolution.Domain {
+func atMostDomains(values ...resolution.ExpressionValue) map[string]resolution.Domain {
 	return map[string]resolution.Domain{
 		"validate": {
 			Name: "validate",
 			Expressions: resolution.Expressions{{
-				Name:   validation.ClampMaxRule,
+				Name:   validation.AtMostRule,
 				Values: values,
 			}},
 		},
 	}
 }
 
-func numberField(name, clampTo string) resolution.Field {
+func numberField(name, bound string) resolution.Field {
 	f := resolution.Field{Name: name, Type: resolution.TypeRef{Name: "float64"}}
-	if clampTo != "" {
-		f.Domains = clampDomains(ident(clampTo))
+	if bound != "" {
+		f.Domains = atMostDomains(ident(bound))
 	}
 	return f
 }
 
-var _ = Describe("Clamp", func() {
-	Describe("ParseClampMax", func() {
+var _ = Describe("AtMost", func() {
+	Describe("ParseAtMost", func() {
 		It("Should return an empty name when the domains set no rule", func() {
-			Expect(MustSucceed(validation.ParseClampMax(nil))).To(BeEmpty())
+			Expect(MustSucceed(validation.ParseAtMost(nil))).To(BeEmpty())
 		})
 
 		It("Should return the name of the bounding field", func() {
-			Expect(MustSucceed(validation.ParseClampMax(clampDomains(
+			Expect(MustSucceed(validation.ParseAtMost(atMostDomains(
 				ident("sample_rate"),
 			)))).To(Equal("sample_rate"))
 		})
 
 		DescribeTable("Should refuse a malformed rule",
 			func(values ...resolution.ExpressionValue) {
-				Expect(validation.ParseClampMax(clampDomains(values...))).Error().
-					To(MatchError("must be clamp_max <field>"))
+				Expect(validation.ParseAtMost(atMostDomains(values...))).Error().
+					To(MatchError("must be lte <field>"))
 			},
 			Entry("no field"),
 			Entry("a number", integer(10)),
@@ -60,10 +60,10 @@ var _ = Describe("Clamp", func() {
 		)
 	})
 
-	Describe("Clamps and ParentClamps", func() {
+	Describe("AtMosts and OwnAtMosts", func() {
 		var table *resolution.Table
-		readClamp := validation.Clamp{Field: "stream_rate", Max: "sample_rate"}
-		childClamp := validation.Clamp{Field: "burst_rate", Max: "sample_rate"}
+		readRule := validation.AtMost{Field: "stream_rate", Max: "sample_rate"}
+		childRule := validation.AtMost{Field: "burst_rate", Max: "sample_rate"}
 
 		BeforeEach(func() {
 			table = resolution.NewTable()
@@ -103,27 +103,30 @@ var _ = Describe("Clamp", func() {
 		}
 
 		It("Should return the rules of a struct's own fields", func() {
-			Expect(validation.Clamps(get("test.Read"), table)).
-				To(Equal([]validation.Clamp{readClamp}))
+			Expect(validation.AtMosts(get("test.Read"), table)).
+				To(Equal([]validation.AtMost{readRule}))
 		})
 
 		It("Should return inherited rules first, in field order", func() {
-			Expect(validation.Clamps(get("test.Child"), table)).
-				To(Equal([]validation.Clamp{readClamp, childClamp}))
+			Expect(validation.AtMosts(get("test.Child"), table)).
+				To(Equal([]validation.AtMost{readRule, childRule}))
 		})
 
-		It("Should return only the rules of a struct's parents", func() {
-			parents := validation.ParentClamps(get("test.Child"), table)
-			Expect(parents.Slice()).To(ConsistOf(readClamp))
-		})
-
-		It("Should return no parent rules for a struct without parents", func() {
-			Expect(validation.ParentClamps(get("test.Read"), table)).To(BeEmpty())
+		It("Should leave out the rules of a struct's parents", func() {
+			Expect(validation.OwnAtMosts(get("test.Child"), table)).
+				To(Equal([]validation.AtMost{childRule}))
+			Expect(validation.OwnAtMosts(get("test.Read"), table)).
+				To(Equal([]validation.AtMost{readRule}))
 		})
 
 		It("Should return no rules for a type that is not a struct", func() {
-			Expect(validation.Clamps(get("test.Mode"), table)).To(BeEmpty())
-			Expect(validation.ParentClamps(get("test.Mode"), table)).To(BeEmpty())
+			Expect(validation.AtMosts(get("test.Mode"), table)).To(BeEmpty())
+			Expect(validation.OwnAtMosts(get("test.Mode"), table)).To(BeEmpty())
+		})
+
+		It("Should name the bounding field in the message", func() {
+			Expect(readRule.Message()).
+				To(Equal("must be less than or equal to the sample rate"))
 		})
 	})
 })

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { modbus, rack, type task } from "@synnaxlabs/client";
+import { modbus, rack, task } from "@synnaxlabs/client";
 import { DataType, map } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -323,12 +323,14 @@ export const READ_TYPE = `${PREFIX}_read`;
 
 const readConfigZ = modbus.readConfigZ;
 
-export const deployReadConfigZ = modbus.readConfigZ.safeExtend({
-  device: Task.deviceKeyZ,
-  channels: modbus.readConfigZ.shape.channels.check(validateReadChannels),
-  sampleRate: z.number().positive().max(50000),
-  streamRate: z.number().positive().max(50000),
-});
+export const deployReadConfigZ = modbus.readConfigZ
+  .safeExtend({
+    device: Task.deviceKeyZ,
+    channels: modbus.readConfigZ.shape.channels.check(validateReadChannels),
+    sampleRate: z.number().positive().max(50000),
+    streamRate: z.number().positive().max(50000),
+  })
+  .check(task.validateReadConfigStreamRate);
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),

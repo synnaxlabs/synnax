@@ -844,6 +844,10 @@ func (p *Plugin) processStruct(
 		p.processFlatFields(&sd, entry, form, table, data)
 	}
 	sd.Refines = refines(entry, table, sd.HasExtends)
+	sd.SaveChecks = saveChecks(sd.TSName, entry, table, sd.HasExtends)
+	if sd.SaveChecks != "" || strings.Contains(sd.Refines, "zod.") {
+		addXImport(data, xImport{name: "zod", submodule: "zod"})
+	}
 	// Zod refuses to omit from a schema with refinements, so a struct that overrides
 	// a field of such a parent replaces the field in place.
 	sd.SafeExtend = sd.HasExtends && len(sd.OmittedFields) > 0 &&
@@ -862,17 +866,16 @@ func (p *Plugin) processStruct(
 	return sd
 }
 
-// refines returns the Zod refinements and overwrites of the struct t, appended to its
-// object schema. A clamp comes first, so the checks after it see the clamped value.
-// When t extends the schemas of its parents, it skips the clamps that they hold, which
-// Zod keeps through the extension.
+// refines returns the Zod refinements of the struct t, appended to its object schema.
+// When t extends the schemas of its parents, it skips the default fits that they hold,
+// which Zod keeps through the extension.
 func refines(t resolution.Type, table *resolution.Table, extends bool) string {
-	return clampOverwrites(t, table, extends) + lessThanRefines(t, table) +
+	return defaultFits(t, table, extends) + lessThanRefines(t, table) +
 		samplesPerReadRefine(t)
 }
 
-// refined reports whether the schema of the struct t holds a refinement or an
-// overwrite, its own or one it takes from a parent.
+// refined reports whether the schema of the struct t holds a refinement, its
+// own or one it takes from a parent.
 func refined(t resolution.Type, table *resolution.Table) bool {
 	form, ok := t.Form.(resolution.StructForm)
 	if !ok {
@@ -885,24 +888,57 @@ func refined(t resolution.Type, table *resolution.Table) bool {
 		})
 }
 
-// clampOverwrites returns the Zod overwrites of the clamp_max rules on the fields of
-// t, inherited fields included. When extends is true, it skips the rules of t's
-// parents.
-func clampOverwrites(t resolution.Type, table *resolution.Table, extends bool) string {
-	inherited := make(set.Set[validation.Clamp])
+// atMosts returns the lte rules on the fields of t, inherited fields included unless t
+// extends the schemas of its parents.
+func atMosts(
+	t resolution.Type,
+	table *resolution.Table,
+	extends bool,
+) []validation.AtMost {
 	if extends {
-		inherited = validation.ParentClamps(t, table)
+		return validation.OwnAtMosts(t, table)
 	}
+	return validation.AtMosts(t, table)
+}
+
+// defaultFits returns the Zod checks that fit the default of an absent field to each
+// lte rule of atMosts.
+func defaultFits(t resolution.Type, table *resolution.Table, extends bool) string {
 	var b strings.Builder
-	for _, c := range validation.Clamps(t, table) {
-		if inherited.Contains(c) {
-			continue
-		}
-		field, bound := FieldName(c.Field), FieldName(c.Max)
+	for _, a := range atMosts(t, table, extends) {
+		fmt.Fprintf(
+			&b, ".check(zod.fitDefaults(%q, %q))", FieldName(a.Field), FieldName(a.Max),
+		)
+	}
+	return b.String()
+}
+
+// saveChecks returns the exported check of each lte rule of atMosts on the struct t,
+// which TypeScript names tsName. The schema does
+// not run them, since a stored value can break the rule.
+func saveChecks(
+	tsName string,
+	t resolution.Type,
+	table *resolution.Table,
+	extends bool,
+) string {
+	var b strings.Builder
+	for _, a := range atMosts(t, table, extends) {
+		name := FieldName(a.Field)
+		words := strings.ReplaceAll(a.Field, "_", " ")
 		fmt.Fprintf(
 			&b,
-			".overwrite((v) => (v.%s > v.%s ? { ...v, %s: v.%s } : v))",
-			field, bound, field, bound,
+			`
+/**
+ * Adds an issue when %[1]s is above %[2]s.
+ * The schema does not, since a stored value can break the rule.
+ */
+export const validate%[3]s%[4]s = zod.atMost(%[1]q, %[2]q, %[5]q);`,
+			name,
+			FieldName(a.Max),
+			tsName,
+			lo.Capitalize(name[:1])+name[1:],
+			strings.ToUpper(words[:1])+words[1:]+" "+a.Message(),
 		)
 	}
 	return b.String()
@@ -4126,9 +4162,11 @@ type structData struct {
 	// unknown keys, so a stale field fails instead of selecting every record. Each
 	// leaves its defaults to the Core, so the cache sees only the fields a caller set.
 	Strict bool
-	// Refines holds the Zod refinements and overwrites of the struct's rules, appended
-	// to its object schema.
+	// Refines holds the Zod refinements of the struct's rules, appended to its object
+	// schema.
 	Refines string
+	// SaveChecks declares the checks that a save runs and the schema does not.
+	SaveChecks string
 	// SafeExtend is true when the struct overrides a field of a parent schema with
 	// refinements, which Zod cannot omit from.
 	SafeExtend         bool
@@ -4642,6 +4680,9 @@ export interface {{ .TSName }} extends z.{{ if .UseInput }}input{{ else }}infer{
 {{- end }}
 {{- end }}
 {{- end }}
+{{- end }}
+{{- with .SaveChecks }}
+{{ . }}
 {{- end }}
 {{- end }}
 {{- else if .IsUnion }}

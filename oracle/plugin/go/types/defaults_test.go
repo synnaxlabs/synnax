@@ -10,6 +10,7 @@
 package types_test
 
 import (
+	"fmt"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -2184,14 +2185,21 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
-		Describe("clamp_max", func() {
-			It("Should lower a field to its bound after the decode", func() {
+		Describe("lte", func() {
+			It("Should fit absent defaults after the decode and check a save", func() {
 				source := `
 					@go output "core/pkg/service/x"
 
 					Base struct {
-						sample_rate float64 = 10
-						stream_rate float64 = 5 { @validate clamp_max sample_rate }
+						sample_rate float64 = 10 {
+							@validate gt  0
+							@validate max 1000
+						}
+						stream_rate float64 = 5 {
+							@validate lte sample_rate
+							@validate min 0
+							@validate max 1000
+						}
 					}
 
 					Child struct extends Base {
@@ -2199,75 +2207,35 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 						stream_rate float64 = 25
 						name        string
 					}
-
-					Bare struct {
-						high float64
-						low  float64 { @validate clamp_max high }
-					}
 				`
 				resp := MustGenerate(source, "x", loader, goPlugin)
+				const decode = `
+	var pair0 defaults.AtMost[float64]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&c.StreamRate, &c.SampleRate)
+	}
+	if err := %s; err != nil {
+		return err
+	}
+	pair0.Fill(func(v float64) bool {
+		return v >= 0 && v <= 1000 && v > 0
+	})
+	return nil`
 				ExpectContent(resp, "types.gen.go").ToContain(
-					`func (c *Child) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain Child
-	if reflect.ValueOf(*c).IsZero() {
+					`	fresh := reflect.ValueOf(*c).IsZero()
+	if fresh {
 		c.SetDefaults()
-	}
-	if err := json.UnmarshalDecode(dec, (*plain)(c)); err != nil {
-		return err
-	}
-	if c.StreamRate > c.SampleRate {
-		c.StreamRate = c.SampleRate
-	}
-	return nil
+	}`+fmt.Sprintf(decode, "json.UnmarshalDecode(dec, (*plain)(c))"),
+					fmt.Sprintf(decode, "dec.Decode((*plain)(c))"),
+					`func (b Base) ValidateSave() error {
+	v := validate.New()
+	v.Ternary("stream_rate", b.StreamRate > b.SampleRate, `+
+						`"must be less than or equal to the sample rate")
+	return v.Error()
 }`,
-					`	if err := dec.Decode((*plain)(c)); err != nil {
-		return err
-	}
-	if c.StreamRate > c.SampleRate {
-		c.StreamRate = c.SampleRate
-	}
-	return nil`,
-					`func (b *Bare) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain Bare
-	if err := json.UnmarshalDecode(dec, (*plain)(b)); err != nil {
-		return err
-	}
-	if b.Low > b.High {
-		b.Low = b.High
-	}
-	return nil
-}`,
-				)
-				ExpectContent(resp, "types.gen.go").ToNotContain(
+				).ToNotContain(
 					`func (b *Base) UnmarshalJSONFrom`,
-				)
-			})
-
-			It("Should lower a field only when both fields meet their bounds", func() {
-				source := `
-					@go output "core/pkg/service/x"
-
-					Rates struct {
-						high float64 {
-							@validate gt  0
-							@validate max 1000
-						}
-						low  float64 {
-							@validate clamp_max high
-							@validate min       0
-							@validate max       1000
-						}
-					}
-				`
-				resp := MustGenerate(source, "x", loader, goPlugin)
-				ExpectContent(resp, "types.gen.go").ToContain(
-					`	if r.Low > r.High &&
-		r.Low >= 0 &&
-		r.Low <= 1000 &&
-		r.High > 0 &&
-		r.High <= 1000 {
-		r.Low = r.High
-	}`,
+					`func (c Child) ValidateSave`,
 				)
 			})
 		})

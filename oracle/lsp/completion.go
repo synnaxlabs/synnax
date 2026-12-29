@@ -285,9 +285,11 @@ var (
 			Detail: protocol.NewOptional("Most samples in one read of a read config"),
 		},
 		{
-			Label:  "clamp_max",
-			Kind:   protocol.CompletionItemKindValue,
-			Detail: protocol.NewOptional("Lower a number field to another field"),
+			Label: "lte",
+			Kind:  protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional(
+				"Refuse a number field above another field on a save",
+			),
 		},
 		{
 			Label:  "max_bytes",

@@ -124,8 +124,8 @@ describe("readConfigZ", () => {
     }
   });
 
-  it("should lower a stream rate above the sample rate to the sample rate", () => {
-    const configWithStreamRateAboveSampleRate = {
+  it("should reject a configuration with invalid stream rate refinement", () => {
+    const configWithInvalidStreamRateRefinement = {
       device: DEVICE,
       channels: [
         {
@@ -139,12 +139,12 @@ describe("readConfigZ", () => {
         },
       ],
       sampleRate: 100,
-      streamRate: 200,
+      streamRate: 200, // streamRate > sampleRate will violate the refinement
     };
 
-    expect(
-      deployReadConfigZ.safeParse(configWithStreamRateAboveSampleRate).data?.streamRate,
-    ).toBe(100);
+    expect(deployReadConfigZ.validate(configWithInvalidStreamRateRefinement)).toBe(
+      false,
+    );
   });
 });
 

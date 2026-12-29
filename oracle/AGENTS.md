@@ -348,13 +348,16 @@ check it. The analyzer requires two required number fields, a required `T[]` fie
 when a flag is named, a required bool field of that name in each struct item or in each
 variant of a union item.
 
-`@validate clamp_max <field>` on a number field lowers it to another required number
-field of the same type in its struct when it is above that field, such as a stream rate
-above its sample rate. It rewrites, never rejects. Every struct that extends the struct
-takes the rule, after its own defaults: Go in its decode hooks, Zod with an
-`.overwrite`, Pydantic with a model validator, and C++ in `parse`. Zod cannot omit
-fields from a schema with a refinement, so a child that overrides a field of such a
-parent uses `.safeExtend`.
+`@validate lte <field>` on a float field bounds it by another required float field of
+the same type in its struct, such as a stream rate by its sample rate. Both fields need
+a default. A decode never fails on the rule, so a stored value that breaks it still
+opens. When only one of the two fields is present and the default of the other breaks
+the rule, the default takes the value that is present. A number that is present never
+changes. Every struct that extends the struct takes the rule, with its own defaults. A
+separate generated check refuses the pair on a save: `ValidateSave` in Go,
+`validate_save` in Python and C++, and `validate<Struct><Field>` in TypeScript, a check
+to add to the schema. Zod cannot omit fields from a schema with a check, so a child that
+overrides a field of such a parent uses `.safeExtend`.
 
 `@validate pattern "<regex>" ["message"]` on a string field requires it to match, and an
 optional field only when present. Go, Zod, Pydantic, and C++ check it, and Zod with the

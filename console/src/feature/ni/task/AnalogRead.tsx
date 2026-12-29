@@ -199,6 +199,7 @@ export const AnalogRead = Task.wrapForm({
   Form,
   schemas: ANALOG_READ_SCHEMAS,
   deployConfigZ: deployAnalogReadConfigZ,
+  saveRule: Task.READ_RATES,
   type: "ni_analog_read",
   onConfigure,
   inputs: ({ channels }) => Task.readInputs(channels),

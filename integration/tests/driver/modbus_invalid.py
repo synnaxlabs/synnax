@@ -35,10 +35,11 @@ class ModbusInvalidConfig(SimulatorCase):
     Tests (run sequentially):
         1. Nonexistent server — server key that doesn't exist.
         2. Zero stream rate — the Core refuses it.
-        3. Nonexistent channel key — Synnax channel that doesn't exist.
-        4. Invalid address — register address the server doesn't serve.
-        5. Duplicate channel — two tasks using the same channel.
-        6. Wide string — a string longer than one request reads.
+        3. Invalid rates — stream rate above the sample rate, refused on the save.
+        4. Nonexistent channel key — Synnax channel that doesn't exist.
+        5. Invalid address — register address the server doesn't serve.
+        6. Duplicate channel — two tasks using the same channel.
+        7. Wide string — a string longer than one request reads.
     """
 
     sim_classes = [ModbusSim]
@@ -50,6 +51,7 @@ class ModbusInvalidConfig(SimulatorCase):
     def run(self) -> None:
         self.test_nonexistent_server()
         self.test_zero_stream_rate()
+        self.test_invalid_rates()
         self.test_nonexistent_channel_key()
         self.test_invalid_address()
         self.test_duplicate_channel()
@@ -78,6 +80,22 @@ class ModbusInvalidConfig(SimulatorCase):
             f"Refusal should name the stream rate, got {message!r}"
         )
         self.log(f"  Correctly refused (zero stream rate): {message}")
+
+    def test_invalid_rates(self) -> None:
+        """Save a read task with a stream rate above the sample rate. The save is
+        refused."""
+        self.log("Testing: Invalid rates (sample_rate < stream_rate)")
+        task = self._read_task(
+            "Modbus Invalid Rate Test",
+            self._uint8_channel("modbus_inv_rate_ch"),
+            sample_rate=10 * sy.Rate.HZ,
+            stream_rate=100 * sy.Rate.HZ,
+        )
+        message = assert_create_refused(self.client, task, "invalid rates")
+        assert "stream_rate: must be less than or equal to" in message, (
+            f"Refusal should name the stream rate, got {message!r}"
+        )
+        self.log(f"  Correctly refused (invalid rates): {message}")
 
     def test_nonexistent_channel_key(self) -> None:
         """Save a read task with a Synnax channel key that doesn't exist. Configure

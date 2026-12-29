@@ -20,6 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -5203,42 +5204,44 @@ func (a *AnalogReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
-// A field above the field that bounds it then takes the value of that field, when the
-// two fields meet their own bounds.
+// When the input sets one of two fields where one bounds the other, the default of the
+// absent one moves to the given value if the pair would break the bound.
 func (a *AnalogReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain AnalogReadConfig
-	if reflect.ValueOf(*a).IsZero() {
+	fresh := reflect.ValueOf(*a).IsZero()
+	if fresh {
 		a.SetDefaults()
+	}
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&a.StreamRate, &a.SampleRate)
 	}
 	if err := json.UnmarshalDecode(dec, (*plain)(a)); err != nil {
 		return err
 	}
-	if a.StreamRate > a.SampleRate &&
-		a.StreamRate >= 0 &&
-		a.StreamRate <= 1000000000 &&
-		a.SampleRate > 0 &&
-		a.SampleRate <= 1000000000 {
-		a.StreamRate = a.SampleRate
-	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
 	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
 func (a *AnalogReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	type plain AnalogReadConfig
-	if reflect.ValueOf(*a).IsZero() {
+	fresh := reflect.ValueOf(*a).IsZero()
+	if fresh {
 		a.SetDefaults()
+	}
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&a.StreamRate, &a.SampleRate)
 	}
 	if err := dec.Decode((*plain)(a)); err != nil {
 		return err
 	}
-	if a.StreamRate > a.SampleRate &&
-		a.StreamRate >= 0 &&
-		a.StreamRate <= 1000000000 &&
-		a.SampleRate > 0 &&
-		a.SampleRate <= 1000000000 {
-		a.StreamRate = a.SampleRate
-	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
 	return nil
 }
 
@@ -5268,42 +5271,44 @@ func (c *CounterReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
-// A field above the field that bounds it then takes the value of that field, when the
-// two fields meet their own bounds.
+// When the input sets one of two fields where one bounds the other, the default of the
+// absent one moves to the given value if the pair would break the bound.
 func (c *CounterReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain CounterReadConfig
-	if reflect.ValueOf(*c).IsZero() {
+	fresh := reflect.ValueOf(*c).IsZero()
+	if fresh {
 		c.SetDefaults()
+	}
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&c.StreamRate, &c.SampleRate)
 	}
 	if err := json.UnmarshalDecode(dec, (*plain)(c)); err != nil {
 		return err
 	}
-	if c.StreamRate > c.SampleRate &&
-		c.StreamRate >= 0 &&
-		c.StreamRate <= 1000000000 &&
-		c.SampleRate > 0 &&
-		c.SampleRate <= 1000000000 {
-		c.StreamRate = c.SampleRate
-	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
 	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
 func (c *CounterReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	type plain CounterReadConfig
-	if reflect.ValueOf(*c).IsZero() {
+	fresh := reflect.ValueOf(*c).IsZero()
+	if fresh {
 		c.SetDefaults()
+	}
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&c.StreamRate, &c.SampleRate)
 	}
 	if err := dec.Decode((*plain)(c)); err != nil {
 		return err
 	}
-	if c.StreamRate > c.SampleRate &&
-		c.StreamRate >= 0 &&
-		c.StreamRate <= 1000000000 &&
-		c.SampleRate > 0 &&
-		c.SampleRate <= 1000000000 {
-		c.StreamRate = c.SampleRate
-	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
 	return nil
 }
 
@@ -5396,42 +5401,44 @@ func (d *DigitalReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
-// A field above the field that bounds it then takes the value of that field, when the
-// two fields meet their own bounds.
+// When the input sets one of two fields where one bounds the other, the default of the
+// absent one moves to the given value if the pair would break the bound.
 func (d *DigitalReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain DigitalReadConfig
-	if reflect.ValueOf(*d).IsZero() {
+	fresh := reflect.ValueOf(*d).IsZero()
+	if fresh {
 		d.SetDefaults()
+	}
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&d.StreamRate, &d.SampleRate)
 	}
 	if err := json.UnmarshalDecode(dec, (*plain)(d)); err != nil {
 		return err
 	}
-	if d.StreamRate > d.SampleRate &&
-		d.StreamRate >= 0 &&
-		d.StreamRate <= 1000000000 &&
-		d.SampleRate > 0 &&
-		d.SampleRate <= 1000000000 {
-		d.StreamRate = d.SampleRate
-	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
 	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
 func (d *DigitalReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	type plain DigitalReadConfig
-	if reflect.ValueOf(*d).IsZero() {
+	fresh := reflect.ValueOf(*d).IsZero()
+	if fresh {
 		d.SetDefaults()
+	}
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&d.StreamRate, &d.SampleRate)
 	}
 	if err := dec.Decode((*plain)(d)); err != nil {
 		return err
 	}
-	if d.StreamRate > d.SampleRate &&
-		d.StreamRate >= 0 &&
-		d.StreamRate <= 1000000000 &&
-		d.SampleRate > 0 &&
-		d.SampleRate <= 1000000000 {
-		d.StreamRate = d.SampleRate
-	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
 	return nil
 }
 

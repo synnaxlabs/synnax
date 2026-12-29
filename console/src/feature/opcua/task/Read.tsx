@@ -36,6 +36,7 @@ import {
 import {
   deployReadConfigZ,
   nodeLabel,
+  READ_RATES,
   READ_SCHEMAS,
   type ReadChannel,
   type ReadSchemas,
@@ -184,8 +185,10 @@ const Properties = (): ReactElement => {
         <Form.Field<opcua.Sampling>
           label="Sampling mode"
           path={path.config.sampling}
-          onChange={({ type }, { set }) => {
-            if (type === "unary") set(path.config.streamRate, 25);
+          onChange={({ type }, { get, set }) => {
+            if (type !== "unary") return;
+            const { value: sampleRate } = get(path.config.sampleRate);
+            set(path.config.streamRate, Math.min(25, sampleRate));
           }}
         >
           {({ value, onChange }) => (
@@ -353,6 +356,7 @@ export const Read = Task.wrapForm({
   Form: TaskForm,
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
+  saveRule: READ_RATES,
   onConfigure,
   inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,

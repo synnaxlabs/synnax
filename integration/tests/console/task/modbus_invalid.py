@@ -31,8 +31,7 @@ class ModbusInvalidConfig(ModbusCase):
 
     Tests (run sequentially on one task page):
         1. No device selected: the form blocks the deploy.
-        2. Stream rate above sample rate: the task saves with the stream rate
-           lowered to the sample rate.
+        2. Invalid rates: stream rate above sample rate, the form blocks the deploy.
         3. Invalid address: a register the simulator does not serve, the Driver
            rejects the start.
         4. Duplicate channel: a second task on the same register is rejected while
@@ -41,7 +40,7 @@ class ModbusInvalidConfig(ModbusCase):
 
     def run(self) -> None:
         page = self.test_no_device()
-        self.test_stream_rate_lowered(page)
+        self.test_invalid_rates(page)
         self.test_invalid_address(page)
         self.test_duplicate_channel(page)
 
@@ -57,11 +56,11 @@ class ModbusInvalidConfig(ModbusCase):
         self.assert_device_required(page, label=SERVER_FIELD_LABEL)
         return page
 
-    def test_stream_rate_lowered(self, page: ModbusRead) -> None:
-        self.log("Testing: Stream rate above sample rate is lowered")
+    def test_invalid_rates(self, page: ModbusRead) -> None:
+        self.log("Testing: Invalid rates (sample_rate < stream_rate)")
         page.select_server(self.device_name)
         page.add_channel(REGISTER, address=0)
-        self.assert_stream_rate_lowered(page)
+        self.assert_rates_rejected(page)
 
     def test_invalid_address(self, page: ModbusRead) -> None:
         self.log("Testing: Invalid register address (runtime)")

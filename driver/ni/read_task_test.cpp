@@ -203,7 +203,8 @@ TEST(ReadTaskConfigTest, testNonExistentAnalogReadChannel) {
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
-/// @brief it should lower a stream rate above the sample rate to the sample rate.
+/// @brief it should return a validation error if the sample rate is less than the
+/// stream rate.
 TEST(ReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto j = create_analog_config(client);
@@ -211,9 +212,7 @@ TEST(ReadTaskConfigTest, testSampleRateLessThanStreamRate) {
 
     auto p = x::json::Parser(j);
     auto cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");
-    ASSERT_NIL(p.error());
-    EXPECT_EQ(cfg->stream_rate, x::telem::Rate(10));
-    EXPECT_EQ(cfg->samples_per_chan, 1);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
 /// @brief it should bound the samples in one read across the enabled channels only.
