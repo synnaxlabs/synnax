@@ -94,8 +94,9 @@ std::vector<x::patch::Set> identity_sets(const D &stored, const D &merged) {
 /// @brief gives a key to each found slave that matches by bus position, and to each
 /// found slave whose serial number a stored slave holds, so that match_key and find
 /// use the key. A slave matches by bus position when it has no serial number, when its
-/// serial number repeats among the found slaves of its model on the rack or among the
-/// stored slaves, as on hardware with a fixed serial number, or when its bus position
+/// serial number repeats among the found slaves of its model on the rack or on its
+/// master, or among the stored slaves, as on hardware with a fixed serial number, or
+/// when its bus position
 /// holds a stored slave of its model with no serial number and no stored slave has its
 /// serial number. It takes the key of a stored slave of its model with no serial number
 /// or with its own: first the one at its bus position, then one that no position
@@ -128,7 +129,7 @@ inline void assign_bus_keys(
                        return same_serial(o, s);
                    }) > 1;
         };
-        if (repeats(rack) || repeats(stored_slaves)) return true;
+        if (repeats(rack) || repeats(found) || repeats(stored_slaves)) return true;
         const auto at = stored_at(pos);
         return at != stored_slaves.end() && at->serial == 0 && same_model(*at, s) &&
                std::ranges::none_of(stored_slaves, [&](const auto &st) {

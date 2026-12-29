@@ -985,6 +985,38 @@ TEST_F(EtherCATScanStatusTest, GivesTheStoredSlaveToTheSlaveThatReadsItsSerial) 
     EXPECT_EQ(this->slave_at(2).serial, 777U);
 }
 
+/// @brief it should keep the stored slaves at their positions when a slave with an
+/// unread serial number and a slave that reads the serial number share a fixed serial
+/// number.
+TEST_F(EtherCATScanStatusTest, KeepsTheSlavesOfAFixedSerialAtTheirPositions) {
+    this->master->replace_slave(1, identity(1, 0x2, 0));
+    this->master->set_starting(1, true);
+    this->master->add_slave(identity(2, 0x2, 777));
+    const auto first = this->store(identity(1, 0x2, 777));
+    const auto second = this->store(identity(2, 0x2, 777));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
+    const auto order = this->master_on().slaves;
+    ASSERT_EQ(order.size(), 2);
+    EXPECT_EQ(order.at(0), first.key);
+    EXPECT_EQ(order.at(1), second.key);
+}
+
+/// @brief it should keep the stored slaves at their positions when the master cleared
+/// the repeated serial number of the second slave, and the first slave has an unread
+/// serial number.
+TEST_F(EtherCATScanStatusTest, KeepsTheSlavesOfAClearedSerialAtTheirPositions) {
+    this->master->replace_slave(1, identity(1, 0x2, 0));
+    this->master->set_starting(1, true);
+    this->master->add_slave(identity(2, 0x2, 777));
+    const auto first = this->store(identity(1, 0x2, 777));
+    const auto second = this->store(identity(2, 0x2, 0));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
+    const auto order = this->master_on().slaves;
+    ASSERT_EQ(order.size(), 2);
+    EXPECT_EQ(order.at(0), first.key);
+    EXPECT_EQ(order.at(1), second.key);
+}
+
 /// @brief it should keep the stored fields of a slave below PRE-OP, show that it is
 /// starting up, and read it at the next rediscovery.
 TEST_F(EtherCATScanStatusTest, ShowsASlaveBelowPreOpAsStartingUp) {

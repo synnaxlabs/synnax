@@ -12,6 +12,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -649,23 +650,38 @@ Scanner::Found Scanner::found_slaves(
         std::back_inserter(on_master),
         [&](const auto &s) { return s.master == stored.key; }
     );
+    const auto stored_at = [&](const std::size_t pos) {
+        if (pos >= stored.slaves.size()) return on_master.end();
+        return std::ranges::find(on_master, stored.slaves[pos], &SlaveResource::key);
+    };
     // A slave whose serial number the master could not read takes the serial number of
-    // the stored slave of its model at its position, unless a found slave reads it.
-    for (std::size_t pos = 0; pos < found.size() && pos < stored.slaves.size(); pos++) {
+    // the stored slave of its model at its position, unless a found slave would take
+    // that stored slave by its serial number.
+    for (std::size_t pos = 0; pos < found.size(); pos++) {
         if (!bus.slaves[pos].serial_unread()) continue;
         auto &s = found[pos];
-        const auto st = std::ranges::find(
-            on_master,
-            stored.slaves[pos],
-            &SlaveResource::key
-        );
+        const auto st = stored_at(pos);
+        if (st == on_master.end() || st->vendor_id != s.vendor_id ||
+            st->product_code != s.product_code)
+            continue;
         const auto same_unit = [&](const SlaveResource &o) {
             return o.vendor_id == st->vendor_id && o.product_code == st->product_code &&
                    o.serial == st->serial;
         };
-        if (st != on_master.end() && st->vendor_id == s.vendor_id &&
-            st->product_code == s.product_code &&
-            (st->serial == 0 || std::ranges::none_of(rack, same_unit)))
+        // The master gives serial number 0 to a slave whose serial number repeats on
+        // its bus, so a reader at a stored slave of its model with serial number 0 has
+        // a fixed serial number and matches by position.
+        const auto matches_by_position = [&](const std::size_t i) {
+            if (bus.slaves[i].serial_unread() || !same_unit(found[i])) return false;
+            const auto at = stored_at(i);
+            return at != on_master.end() && at->serial == 0 &&
+                   at->vendor_id == st->vendor_id &&
+                   at->product_code == st->product_code;
+        };
+        const auto indices = std::views::iota(std::size_t{0}, found.size());
+        if (st->serial == 0 || std::ranges::count_if(rack, same_unit) != 1 ||
+            std::ranges::count_if(on_master, same_unit) > 1 ||
+            std::ranges::any_of(indices, matches_by_position))
             s.serial = st->serial;
     }
     assign_bus_keys(found, stored, on_master, rack);
