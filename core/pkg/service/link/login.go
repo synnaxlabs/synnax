@@ -98,9 +98,8 @@ type openedSession struct {
 }
 
 // logIn logs in to the Core that client calls and returns a session that scope narrows,
-// unless it is nil. It ends a session that it refuses, so that no try leaves one open
-// on
-// the other Core.
+// unless it is nil. It ends each session that it refuses, so none stays open on the
+// other Core.
 func logIn(
 	ctx context.Context,
 	client *http.Client,
