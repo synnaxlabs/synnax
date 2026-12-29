@@ -248,11 +248,10 @@ var _ = Describe("The compare of an attach", func() {
 				})
 			})
 		}
-		// createTask stores a task whose live instance has the config hash deployed.
+		// createTask stores a task whose live instance has an older config.
 		createTask := func(
 			ctx context.Context,
 			p *project.Key,
-			deployed string,
 			running bool,
 		) task.Task {
 			GinkgoHelper()
@@ -266,7 +265,7 @@ var _ = Describe("The compare of an attach", func() {
 			write(ctx, func(tx gorp.Tx) error {
 				return l.Task.NewWriter(tx).Create(ctx, &t)
 			})
-			setDeployed(ctx, t, deployed, running)
+			setDeployed(ctx, t, "old", running)
 			return t
 		}
 
@@ -274,11 +273,11 @@ var _ = Describe("The compare of an attach", func() {
 			ctx SpecContext,
 		) {
 			applyBoth(ctx, hashA)
-			global := createTask(ctx, nil, "old", true)
-			first := createTask(ctx, stand3, "old", true)
-			second := createTask(ctx, stand3, "old", true)
-			createTask(ctx, stand3, "old", false)
-			current := createTask(ctx, stand3, "old", true)
+			global := createTask(ctx, nil, true)
+			first := createTask(ctx, stand3, true)
+			second := createTask(ctx, stand3, true)
+			createTask(ctx, stand3, false)
+			current := createTask(ctx, stand3, true)
 			setDeployed(ctx, current, current.ConfigHash, true)
 			internal := task.Task{
 				Name:     "Scan",
@@ -305,7 +304,7 @@ var _ = Describe("The compare of an attach", func() {
 			ctx SpecContext,
 		) {
 			setCommit(ctx, commit.Commit{Hash: hashA})
-			createTask(ctx, stand3, "old", true)
+			createTask(ctx, stand3, true)
 			Expect(attach(ctx, key)).To(ConsistOf(noCommit(stand3)))
 		})
 	})
