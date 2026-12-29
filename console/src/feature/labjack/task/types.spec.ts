@@ -213,7 +213,9 @@ describe("writeConfigZ", () => {
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues.length).toBeGreaterThan(0);
-      expect(result.error.issues[0].message).toContain("both use one channel");
+      expect(result.error.issues[0].message).toContain(
+        "DAC0 and DIO0 both use one channel",
+      );
     }
   });
 
@@ -245,7 +247,9 @@ describe("writeConfigZ", () => {
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues.length).toBeGreaterThan(0);
-      expect(result.error.issues[0].message).toContain("both use one channel");
+      expect(result.error.issues[0].message).toContain(
+        "DAC0 and DIO0 both use one channel",
+      );
     }
   });
 
