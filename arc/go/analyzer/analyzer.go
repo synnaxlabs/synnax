@@ -28,8 +28,6 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/function"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/analyzer/structs"
-	atypes "github.com/synnaxlabs/arc/analyzer/types"
-	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -84,9 +82,13 @@ func checkFieldValues(ctx acontext.Context[parser.IProgramContext]) {
 			if !ok || hasError(*ctx.Diagnostics, value) {
 				continue
 			}
-			if d, ok := overflow(value.Expression(), field.Type); ok {
-				ctx.Diagnostics.Add(d)
-				continue
+			expr := value.Expression()
+			if err := statement.ConstantError(expr, field.Type); err != nil {
+				d := diagnostics.Error(err, expr)
+				if d.Code == codes.ConstantOverflow.Code {
+					ctx.Diagnostics.Add(d)
+					continue
+				}
 			}
 			ctx.Diagnostics.Add(codes.StructValue.Atf(
 				value, "the value of field '%s' of struct '%s' must be a constant",
@@ -94,28 +96,6 @@ func checkFieldValues(ctx acontext.Context[parser.IProgramContext]) {
 			))
 		}
 	}
-}
-
-// overflow returns the error of a literal, or of a cast of one, that is out of the
-// range
-// of its type, t for a bare literal.
-func overflow(
-	expr parser.IExpressionContext,
-	t types.Type,
-) (diagnostics.Diagnostic, bool) {
-	if primary := parser.GetPrimaryExpression(expr); primary != nil {
-		if cast := primary.TypeCast(); cast != nil {
-			if castType, err := atypes.InferFromTypeContext(cast.Type_()); err == nil {
-				expr, t = cast.Expression(), castType
-			}
-		}
-	}
-	_, err := literal.ParseConst(expr, t)
-	if err == nil {
-		return diagnostics.Diagnostic{}, false
-	}
-	d := diagnostics.Error(err, expr)
-	return d, d.Code == codes.ConstantOverflow.Code
 }
 
 // checkComputedReads rejects a func that reads a computed top-level variable. It runs

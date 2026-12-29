@@ -3635,6 +3635,33 @@ var _ = Describe("Unit checks", func() {
 		Entry("a cast with no unit", "i64(5)", types.I64(), int64(5)),
 		Entry("a cast of a value that is not a literal", "i64(x)", types.I64(), nil),
 	)
+
+	DescribeTable("Should say why a literal gives no constant of a type",
+		func(source string, t types.Type, want string) {
+			expr := MustSucceed(parser.ParseExpression(source))
+			Expect(statement.ConstantError(expr, t)).
+				To(MatchError(ContainSubstring(want)))
+		},
+		Entry("a literal", "300", types.I8(), "out of range for i8"),
+		Entry("a cast of a literal", "i8(300)", types.I8(), "out of range for i8"),
+		Entry("a cast that does not fit in the unit of the target", "i8 s(1)",
+			types.WithUnit(types.I8(), &types.Unit{
+				Dimensions: types.DimTime, Scale: 1e6, Name: "ms",
+			}), "out of range"),
+		Entry("a cast of a calculation", "i8(2 * 3)", types.I8(),
+			"not a compile-time constant"),
+		Entry("a calculation", "2 * 3", types.I8(), "not a compile-time constant"),
+	)
+
+	DescribeTable("Should give no reason for a constant",
+		func(source string) {
+			expr := MustSucceed(parser.ParseExpression(source))
+			Expect(statement.ConstantError(expr, types.I8())).To(Succeed())
+		},
+		Entry("a literal", "5"),
+		Entry("a negative literal", "-128"),
+		Entry("a cast of a literal", "i8(5)"),
+	)
 })
 
 var _ = Describe("A variable that is a step", func() {

@@ -146,6 +146,7 @@ tank_a.pt > tank_a.limit -> out`)
 		Entry("below the smallest value", "i8", "-300", "-300 overflows i8"),
 		Entry("a negative number for an unsigned field", "u8", "-1", "-1 overflows u8"),
 		Entry("a cast of a literal", "i8", "i8(300)", "out of range for i8"),
+		Entry("a cast to another unit", "i8 ms", "i8 s(1)", "out of range for i8"),
 		Entry("a cast of a calculation", "i8", "i8(2 * 3)", "must be a constant"),
 		Entry("a series", "series f64", "[1.0, 2.0]", "must be a constant"),
 		Entry("a literal with a unit", "i8", "300s", "out of range for i8"),
