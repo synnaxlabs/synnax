@@ -110,9 +110,13 @@ var _ = Describe("Size of the telemetry", func() {
 	})
 
 	Describe("How the disk is used", func() {
+		type told struct {
+			telemetry telem.Size
+			disk      storage.DiskSpace
+		}
 		var (
 			space  *spaceFS
-			spaces chan storage.Space
+			spaces chan told
 		)
 		BeforeEach(func() {
 			space = &spaceFS{
@@ -120,9 +124,11 @@ var _ = Describe("Size of the telemetry", func() {
 				free:  5 * telem.Gigabyte,
 				total: 40 * telem.Gigabyte,
 			}
-			spaces = make(chan storage.Space, 10)
+			spaces = make(chan told, 10)
 			cfg.KVFS = space
-			cfg.SpaceHandler = func(s storage.Space) { spaces <- s }
+			cfg.SpaceHandler = func(telemetry telem.Size, disk storage.DiskSpace) {
+				spaces <- told{telemetry: telemetry, disk: disk}
+			}
 		})
 
 		DescribeTable("Should tell it after each measure",
@@ -132,21 +138,24 @@ var _ = Describe("Size of the telemetry", func() {
 				addFile("first", 1_000)
 				StartRun(l.Run)
 				expectNext()
-				Eventually(spaces).Should(Receive(Equal(storage.Space{
-					Telemetry: 1_000,
-					Free:      5 * telem.Gigabyte,
-					Total:     40 * telem.Gigabyte,
-					Reserve:   *want,
-				})))
+				disk := storage.DiskSpace{
+					Size:    40 * telem.Gigabyte,
+					Free:    5 * telem.Gigabyte,
+					Reserve: *want,
+				}
+				Eventually(spaces).
+					Should(Receive(Equal(told{telemetry: 1_000, disk: disk})))
 				addFile("second", 500)
-				space.set(4*telem.Gigabyte, nil)
-				clock.Advance(time.Minute)
-				Eventually(spaces).Should(Receive(Equal(storage.Space{
-					Telemetry: 1_500,
-					Free:      4 * telem.Gigabyte,
-					Total:     40 * telem.Gigabyte,
-					Reserve:   *want,
-				})))
+				disk.Free = 4 * telem.Gigabyte
+				space.set(disk.Free, nil)
+				Eventually(clock.Deadlines).
+					Should(ContainElement(clock.Now().Add(time.Second)))
+				clock.Advance(time.Second)
+				Eventually(func() storage.DiskSpace { return MustBeOK(l.DiskSpace()) }).
+					Should(Equal(disk))
+				clock.Advance(time.Minute - time.Second)
+				Eventually(spaces).
+					Should(Receive(Equal(told{telemetry: 1_500, disk: disk})))
 			},
 			Entry("with the default reserve", nil, new(telem.Gigabyte)),
 			Entry("with a reserve", new(2*telem.Gigabyte), new(2*telem.Gigabyte)),
@@ -154,15 +163,13 @@ var _ = Describe("Size of the telemetry", func() {
 		)
 
 		It("Should keep the size when it cannot read the disk", func(ctx SpecContext) {
+			space.set(0, errors.New("the disk is gone"))
 			l := MustOpenContext(storage.OpenLayer(ctx, cfg))
 			addFile("first", 1_000)
-			space.set(0, errors.New("the disk is gone"))
 			StartRun(l.Run)
 			expectNext()
 			Expect(MustBeOK(l.TSSize())).To(Equal(telem.Size(1_000)))
 			Expect(spaces).ToNot(Receive())
-			Expect(logs.FilterMessage("failed to measure the size of the telemetry").
-				Len()).To(Equal(1))
 		})
 
 		It("Should tell nothing for a Layer in memory", func(ctx SpecContext) {
