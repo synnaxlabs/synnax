@@ -309,7 +309,7 @@ var _ = Describe("The changes of the Core", func() {
 			Expect(changes(ctx, all)).To(BeEmpty())
 		})
 
-		It("Should not list a file that an unpushed commit removed", func(
+		It("Should not list a file that a commit before the push removed", func(
 			ctx SpecContext,
 		) {
 			createLog(ctx, "Alarms", nil)
