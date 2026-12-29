@@ -24,7 +24,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type Channel as PChannel, Color, Ranger, Synnax } from "@synnaxlabs/pluto";
-import { color, DataType } from "@synnaxlabs/x";
+import { color, DataType, type TimeRange } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Channel } from "@/platform/channel";
@@ -100,11 +100,20 @@ const DeleteData = ({
   const [hovered, setHovered] = useState<ranger.Key>();
 
   const channels = picked ?? startingKeys(params, root);
+  // A delete is of a fixed list of channels, so one that joins the folder stays out.
+  if (picked == null && root != null) setPicked(channels);
   const selection = client == null || channels.length === 0 ? null : channels.join();
+  const [stored, setStored] = useState<TimeRange>();
+  const near = SavedData.useRangesIn(selection == null ? undefined : stored);
+  // A range that changes while the dialog is open changes what the delete takes.
+  const version = near.ranges == null ? undefined : SavedData.hashRanges(near.ranges);
   const source = SavedData.useLoaded(
     selection,
     async () => await loadSource(client!, channels, clock()),
+    { version },
   );
+  const next = source.value?.stored;
+  if (next != null && stored?.equals(next) !== true) setStored(next);
 
   const inRange = time.kind === "range";
   // A delete in a range is of the range's own data, so there is nothing to keep.
@@ -117,6 +126,7 @@ const DeleteData = ({
   const loss = SavedData.useLoaded(
     selection == null || !valid ? null : `${selection} ${timeRange.toString()}`,
     async () => await loadLoss(client!, channels, timeRange!),
+    { version },
   );
   const taken = keepRanges ? loss.value?.outsideRanges : loss.value?.all;
   const size =

@@ -13,13 +13,11 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { math, type Size, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 
-import { useRangesIn } from "@/platform/retention/data";
 import {
   type Draft,
   draftOf,
   hash,
   inside,
-  type LabeledRange,
   longerIn,
   split,
 } from "@/platform/retention/rule";
@@ -99,7 +97,7 @@ interface FlowTrend {
 const loadFlow = async (
   client: Client,
   { rule, channels, stored }: Flow,
-  ranges: LabeledRange[],
+  ranges: SavedData.LabeledRange[],
   now: number,
 ): Promise<FlowTrend> => {
   const draft = rule == null ? KEEP_ALL : draftOf(rule);
@@ -160,7 +158,7 @@ const loadTrend = async (
   client: Client,
   tree: Tree,
   usage: framer.DiskUsage,
-  ranges: LabeledRange[],
+  ranges: SavedData.LabeledRange[],
   now: TimeStamp,
 ): Promise<Trend> => {
   const at = Number(now.valueOf());
@@ -208,7 +206,7 @@ export const useTrend = (tree?: Tree, usage?: framer.DiskUsage): TrendResult => 
   const stored = usage == null ? undefined : SavedData.storedIn(usage);
   const excepts = rules.some(({ keepLonger }) => keepLonger.length > 0);
   // With no end, the query stays the same while the newest data comes in.
-  const { ranges, error } = useRangesIn(
+  const { ranges, error } = SavedData.useRangesIn(
     stored == null || !excepts ? undefined : new TimeRange(stored.start, TimeStamp.MAX),
   );
   const ready = client != null && usage != null && (ranges != null || !excepts);
