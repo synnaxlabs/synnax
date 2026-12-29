@@ -205,6 +205,8 @@ public:
         this->state.clear_node(this->ir.key);
     }
 
+    void deactivate() override { this->channels->clear_node(this->ir.key); }
+
     [[nodiscard]] bool is_output_truthy(size_t output_idx) const override {
         return state.is_output_truthy(output_idx);
     }
@@ -322,6 +324,7 @@ private:
 
         this->state.set_current_node_key(this->ir.key);
         this->channels->set_reserve_stamps(ctx.reserve_stamps);
+        this->channels->set_node(this->ir.key);
 
         bool trapped = false;
         bool batched = false;
@@ -388,6 +391,7 @@ private:
                 }
             }
 
+            this->channels->start_run();
             const auto err = this->func.call(this->inputs, this->results);
             if (err.matches(errors::INTERRUPTED)) return x::errors::NIL;
             if (err) {

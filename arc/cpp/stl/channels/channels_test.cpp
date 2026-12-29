@@ -100,7 +100,7 @@ public:
         this->ir.nodes.push_back(ir_node);
         this->channels = std::make_shared<State>(state_of(channels));
         this->s = testutil::open_state(this->ir);
-        channels::Module module(this->channels, nullptr);
+        channels::Module module(this->channels, nullptr, nullptr);
         this->node = ASSERT_NIL_P(module.create(
             runtime::node::Config(
                 this->ir,
@@ -166,7 +166,7 @@ TEST(ChannelModuleTest, CreateSinkNode) {
 
     const auto s = testutil::open_state(ir);
 
-    channels::Module module(nullptr, nullptr);
+    channels::Module module(nullptr, nullptr, nullptr);
     auto state_node = ASSERT_NIL_P(s->node("sink"));
     auto node = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
@@ -190,7 +190,7 @@ TEST(ChannelModuleTest, ReturnsErrorForNullChannelParam) {
 
     const auto s = testutil::open_state(ir);
 
-    channels::Module module(nullptr, nullptr);
+    channels::Module module(nullptr, nullptr, nullptr);
     auto state_node = ASSERT_NIL_P(s->node("source"));
     ASSERT_OCCURRED_AS_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node))),
@@ -214,7 +214,7 @@ TEST(ChannelModuleTest, UnknownNodeType) {
 
     const auto s = testutil::open_state(ir);
 
-    channels::Module module(nullptr, nullptr);
+    channels::Module module(nullptr, nullptr, nullptr);
     auto state_node = ASSERT_NIL_P(s->node("unknown"));
     const auto node = ASSERT_OCCURRED_AS_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node))),
@@ -224,7 +224,7 @@ TEST(ChannelModuleTest, UnknownNodeType) {
 }
 
 TEST(ChannelModuleTest, HandlesOnAndWrite) {
-    channels::Module module(nullptr, nullptr);
+    channels::Module module(nullptr, nullptr, nullptr);
     EXPECT_TRUE(module.handles("on"));
     EXPECT_TRUE(module.handles("write"));
     EXPECT_FALSE(module.handles("unknown"));
@@ -257,7 +257,7 @@ TEST(OnTest, PairsEachChannelWithTheTimeOfItsClock) {
         state_of({{10, ::x::telem::FLOAT32_T}, {20, ::x::telem::FLOAT32_T}})
     );
     const auto s = testutil::open_state(ir);
-    channels::Module module(channels, nullptr);
+    channels::Module module(channels, nullptr, nullptr);
     ::x::telem::Frame frame(4);
     frame.emplace(10, clocked(::x::telem::Series(1.0f), 11));
     frame.emplace_time(
@@ -659,7 +659,7 @@ public:
 
         this->channels = std::make_shared<State>(state_of({{100, channel_type}}));
         this->s = testutil::open_state(this->ir);
-        channels::Module module(this->channels, nullptr);
+        channels::Module module(this->channels, nullptr, nullptr);
         this->sink = ASSERT_NIL_P(module.create(
             runtime::node::Config(
                 this->ir,
@@ -922,7 +922,7 @@ TEST(IntegrationTest, SourceToSinkFlow) {
     );
     const auto s = testutil::open_state(ir);
 
-    channels::Module module(channels, nullptr);
+    channels::Module module(channels, nullptr, nullptr);
 
     auto read_state = ASSERT_NIL_P(s->node("read"));
     auto source = ASSERT_NIL_P(
@@ -2869,13 +2869,13 @@ TEST(ChannelWriteConstructionTest, ErrorsWhenInputMissing) {
             {testutil::param(ir::default_output_param, types::Kind::U8)}
         )
     );
-    channels::Module module(nullptr, nullptr);
+    channels::Module module(nullptr, nullptr, nullptr);
     ASSERT_OCCURRED_AS_P(module.create(f.make_config()), x::errors::NOT_FOUND);
 }
 
 TEST(ChannelModuleTest, ErrorsWhenSinkHasNeitherChannelKeyNorBindingEdge) {
     const auto f = testutil::fixture_of(testutil::make_node("sink", "write", {}, {}));
-    channels::Module module(nullptr, nullptr);
+    channels::Module module(nullptr, nullptr, nullptr);
     ASSERT_OCCURRED_AS_P(module.create(f.make_config()), x::errors::VALIDATION);
 }
 
@@ -2893,7 +2893,7 @@ public:
     std::unique_ptr<runtime::node::Node> source;
 
     SourceRebind(): prog(build_ir()), state(testutil::open_state(prog)) {
-        channels::Module module(this->channels, nullptr);
+        channels::Module module(this->channels, nullptr, nullptr);
         auto state_node = ASSERT_NIL_P(this->state->node("source"));
         this->source = ASSERT_NIL_P(module.create(
             runtime::node::Config(

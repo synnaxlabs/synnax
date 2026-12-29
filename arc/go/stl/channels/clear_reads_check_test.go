@@ -55,7 +55,7 @@ var _ = Describe("ClearReads checks of the time that a late series needs", func(
 			{Key: 11, DataType: telem.Float32T},
 		})
 		progState = MustSucceed(rnode.New(inter))
-		factory := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
+		factory := MustSucceed(channels.NewHost(ctx, nil, channelState, nil, nil))
 		sources = make(map[string]rnode.Node, 2)
 		for node, key := range map[string]uint32{"s0": 10, "s1": 11} {
 			sources[node] = MustSucceed(factory.Create(rnode.Config{

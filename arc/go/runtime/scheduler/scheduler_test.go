@@ -47,6 +47,7 @@ type MockNode struct {
 	ElapsedValues    []telem.TimeSpan
 	NextCalled       int
 	ResetCalled      int
+	DeactivateCalled int
 }
 
 func NewMockNode() *MockNode { return &MockNode{} }
@@ -78,6 +79,8 @@ func (m *MockNode) Next(ctx node.Context) {
 }
 
 func (m *MockNode) Reset(node.Context) { m.ResetCalled++ }
+
+func (m *MockNode) Deactivate() { m.DeactivateCalled++ }
 
 func (m *MockNode) IsOutputTruthy(idx int) bool {
 	if idx < 0 || idx >= len(m.OutputTruthy) {
@@ -597,6 +600,8 @@ var _ = Describe("Scheduler", func() {
 				tickAt(ctx, s, 2*telem.Microsecond)
 				Expect(firstNode.NextCalled).To(Equal(2))
 				Expect(secondNode.NextCalled).To(Equal(1))
+				Expect(firstNode.DeactivateCalled).To(Equal(1))
+				Expect(secondNode.DeactivateCalled).To(BeZero())
 				// The transition cascaded within the same cycle: second_node
 				// reset once on activation.
 				Expect(secondNode.ResetCalled).To(Equal(1))

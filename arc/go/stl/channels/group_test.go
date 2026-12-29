@@ -306,7 +306,7 @@ var _ = Describe("Reads by clock", func() {
 			channels.Group{Channels: []uint32{10, 12}, Clock: 99},
 			channels.Group{Channels: []uint32{30}, Clock: 31})
 		progState = MustSucceed(rnode.New(inter))
-		host = MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
+		host = MustSucceed(channels.NewHost(ctx, nil, channelState, nil, nil))
 	})
 	source := func(nodeKey string, key uint32, t types.Type) rnode.Node {
 		GinkgoHelper()

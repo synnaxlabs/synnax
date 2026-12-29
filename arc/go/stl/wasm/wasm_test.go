@@ -164,7 +164,9 @@ func newProgramHarness(
 		channelState,
 		discardReport,
 	))
-	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
+	channelMod := MustSucceed(
+		channels.NewHost(ctx, wasmRT, channelState, seriesState, stringsState),
+	)
 
 	guest := MustSucceed(wasmRT.Instantiate(ctx, prog.WASM))
 	stringsMod.SetMemory(guest.Memory())

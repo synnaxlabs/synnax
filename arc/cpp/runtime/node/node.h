@@ -88,6 +88,10 @@ public:
     /// Default implementation does nothing.
     virtual void reset(Context &) {}
 
+    /// @brief releases what the node holds when a stage containing this node stops. The
+    /// next reset starts the node again.
+    virtual void deactivate() {}
+
     /// @brief reports whether the output at the given 0-based ordinal is truthy. Used
     /// by the scheduler to evaluate conditional edges and sequential-scope
     /// transitions — both fire only when the source output is truthy (non-zero for

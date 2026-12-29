@@ -321,7 +321,7 @@ func bindChannelParam(
 	if err = atypes.Check(
 		aCtx.Constraints,
 		channelSym.Type,
-		param.Type,
+		types.ChanArgument(param.Type, channelSym.Type),
 		nil,
 		"",
 	); err != nil {

@@ -1241,7 +1241,7 @@ TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
     };
     const auto state = ASSERT_NIL_P(state::State::open(prog));
     const auto channels = channel_state_of(digests);
-    stl::channels::Module module(channels, nullptr);
+    stl::channels::Module module(channels, nullptr, nullptr);
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     for (const auto &n: prog.nodes)
         node_impls[n.key] = ASSERT_NIL_P(

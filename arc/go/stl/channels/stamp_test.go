@@ -224,7 +224,7 @@ var _ = Describe("Stamps", func() {
 			inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics).To(HaveNoDiagnostics())
 			progState = MustSucceed(rnode.New(inter))
-			factory = MustSucceed(channels.NewHost(ctx, nil, cs, nil))
+			factory = MustSucceed(channels.NewHost(ctx, nil, cs, nil, nil))
 		})
 		config := func(nodeKey, nodeType string, out types.Type, ch uint32) rnode.Config {
 			return rnode.Config{

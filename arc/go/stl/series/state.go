@@ -23,8 +23,9 @@ const (
 	HandleBytes = 64
 )
 
-// ErrLimit is the panic value of Store, StoreView, Mutable, and SetString when a series
-// would pass MaxBytes. A host function that panics traps the guest call that made it.
+// ErrLimit is the panic value of Store, StoreView, Mutable, SetString, and Charge when
+// a series would pass MaxBytes. A host function that panics traps the guest call that
+// made it.
 var ErrLimit = errors.New("program made too many series in one cycle")
 
 // ProgramState manages transient series handles.
@@ -69,6 +70,11 @@ func (s *ProgramState) store(series telem.Series, cost int64) uint32 {
 	s.series[handle] = series
 	return handle
 }
+
+// Charge counts the bytes of a copy of series, which the caller holds until the end of
+// the cycle, toward MaxBytes. It panics with ErrLimit when the copy would pass
+// MaxBytes.
+func (s *ProgramState) Charge(series telem.Series) { s.charge(int64(series.Size())) }
 
 func (s *ProgramState) charge(cost int64) {
 	s.checkRoom(cost)

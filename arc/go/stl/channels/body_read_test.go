@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/stl/channels"
+	"github.com/synnaxlabs/arc/stl/series"
 	"github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/stl/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -35,7 +36,9 @@ var _ = Describe("Body reads across a type change", func() {
 			{Key: 4, Name: "armed", DataType: telem.BooleanT},
 		})
 		ss = strings.NewProgramState()
-		MustSucceed(channels.NewHost(ctx, rt.Underlying(), cs, ss))
+		MustSucceed(
+			channels.NewHost(ctx, rt.Underlying(), cs, series.NewProgramState(), ss),
+		)
 		rt.Passthrough(ctx, "channels")
 	})
 

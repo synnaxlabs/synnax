@@ -128,7 +128,7 @@ func isSeriesOperand[N antlr.ParserRuleContext](
 			return isSeriesOperand(ctx, rel)
 		})
 	case parser.IRelationalExpressionContext:
-		return ctx.TypeMap[n].Kind == types.KindSeries
+		return ctx.TypeMap[n].UnwrapChan().Kind == types.KindSeries
 	default:
 		return false
 	}

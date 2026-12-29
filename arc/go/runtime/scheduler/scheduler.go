@@ -429,8 +429,8 @@ func (s *Scheduler) activateSequentialStep(ss *scope, idx int) {
 	}
 }
 
-// deactivateMember deactivates the member's nested scope, or clears selfChanged on its
-// node.
+// deactivateMember deactivates the member's nested scope, or its node, whose
+// selfChanged it clears.
 func (s *Scheduler) deactivateMember(m *member) {
 	if m.scope != nil {
 		s.deactivateScope(m.scope)
@@ -438,6 +438,9 @@ func (s *Scheduler) deactivateMember(m *member) {
 	}
 	if n := m.node; n != nil {
 		n.selfChanged = false
+		if d, ok := n.Node.(rnode.Deactivator); ok {
+			d.Deactivate()
+		}
 	}
 }
 

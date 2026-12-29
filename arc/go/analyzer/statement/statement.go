@@ -556,7 +556,7 @@ func analyzeVariableDeclarationType[ASTNode antlr.ParserRuleContext](
 	}
 	// A declaration with no unit takes the unit of its value.
 	if value := varType.Unwrap(); value.IsNumeric() && value.Unit == nil {
-		varType = types.WithUnit(varType, exprType.Unwrap().Unit)
+		varType = types.WithUnit(varType, exprType.UnwrapChan().Unwrap().Unit)
 	}
 	if !checkDeclaredValue(ctx, name, expr, varType, exprType) {
 		return types.Type{}
@@ -604,6 +604,10 @@ func checkValueType[T antlr.ParserRuleContext](
 	reason string,
 	mismatch func() diagnostics.Diagnostic,
 ) bool {
+	// A value takes what a read of the channel gives.
+	if target.Kind != types.KindChan {
+		value = value.UnwrapChan()
+	}
 	if !sameShape(target, value) {
 		ctx.Diagnostics.Add(mismatch())
 		return false
@@ -1072,8 +1076,9 @@ func analyzeForSingleIdent(
 	expression.Analyze(ctx.Child(expr))
 	exprType := atypes.InferFromExpression(ctx.Child(expr))
 
-	if exprType.Kind == types.KindSeries && exprType.Elem != nil {
-		elemType := *exprType.Elem
+	if series := exprType.UnwrapChan(); series.Kind == types.KindSeries &&
+		series.Elem != nil {
+		elemType := *series.Elem
 		_, err := ctx.Scope.Add(ctx, symbol.Symbol{
 			Name: name,
 			Kind: symbol.KindLoopVariable,
@@ -1111,7 +1116,8 @@ func analyzeForTwoIdent(
 	expression.Analyze(ctx.Child(expr))
 	exprType := atypes.InferFromExpression(ctx.Child(expr))
 
-	if exprType.Kind != types.KindSeries || exprType.Elem == nil {
+	series := exprType.UnwrapChan()
+	if series.Kind != types.KindSeries || series.Elem == nil {
 		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
 			ctx.AST,
 			"two-variable for loop requires a series, got %s",
@@ -1120,7 +1126,7 @@ func analyzeForTwoIdent(
 		return
 	}
 
-	elemType := *exprType.Elem
+	elemType := *series.Elem
 
 	_, err := ctx.Scope.Add(ctx, symbol.Symbol{
 		Name: indexName,
@@ -1503,13 +1509,23 @@ func analyzeChannelAssignment(
 		units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 	}
 
+	// The compiler converts the unit of a scalar, but not of a series.
+	name := parser.AssignmentName(ctx.AST).String()
+	if chanValueType.Kind == types.KindSeries && sameShape(chanValueType, exprType) {
+		if _, ok := checkUnits(
+			ctx, name, nil, expr, exprType, chanValueType,
+		); !ok {
+			return
+		}
+	}
+
 	checkValueType(
 		ctx, chanValueType, exprType, expr, "channel write type compatibility",
 		func() diagnostics.Diagnostic {
 			return codes.TypeMismatch.Atf(
 				ctx.AST, "type mismatch: cannot write %s to channel '%s' (type %s)",
 				exprType,
-				parser.AssignmentName(ctx.AST).String(),
+				name,
 				chanValueType,
 			)
 		},

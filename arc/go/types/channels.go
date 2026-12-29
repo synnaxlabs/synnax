@@ -28,3 +28,16 @@ func WriteChan(valueType Type) Type {
 func NewChannels() Channels {
 	return Channels{Read: make(map[uint32]string), Write: make(map[uint32]string)}
 }
+
+// ChanArgument returns the type that a channel of type arg must have to bind to a
+// parameter of type param. A chan series T parameter takes a channel of T, and a chan
+// series T parameter of the caller.
+func ChanArgument(param, arg Type) Type {
+	if param.Kind != KindChan || arg.Kind != KindChan ||
+		param.Unwrap().Kind != KindSeries || arg.Unwrap().Kind == KindSeries {
+		return param
+	}
+	bound := Chan(param.Unwrap().Unwrap())
+	bound.ChanDirection = param.ChanDirection
+	return bound
+}

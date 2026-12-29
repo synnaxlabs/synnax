@@ -50,7 +50,7 @@ var _ = Describe("On source mark checks", func() {
 			{Key: 10, DataType: telem.Float32T},
 		})
 		progState = MustSucceed(rnode.New(inter))
-		factory := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
+		factory := MustSucceed(channels.NewHost(ctx, nil, channelState, nil, nil))
 		src = MustSucceed(factory.Create(rnode.Config{
 			Node: ir.Node{
 				Type: "on",

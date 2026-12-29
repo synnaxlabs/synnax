@@ -35,7 +35,7 @@ std::vector<std::shared_ptr<stl::Module>> host_modules() {
         std::vector<stl::channels::Group>{}
     );
     return {
-        std::make_shared<stl::channels::Module>(channels, strs),
+        std::make_shared<stl::channels::Module>(channels, series, strs),
         std::make_shared<stl::stateful::Module>(
             std::make_shared<stl::stateful::Variables>(),
             series,

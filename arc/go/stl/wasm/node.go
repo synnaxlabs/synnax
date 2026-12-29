@@ -84,6 +84,7 @@ func (n *nodeImpl) call(ctx context.Context) ([]result, error) {
 		n.outputValues[i].Changed = false
 	}
 	copy(n.stack, n.params)
+	n.channels.StartRun()
 	if err := n.fn.CallWithStack(ctx, n.stack); err != nil {
 		n.faultGuard.Check(err)
 		return nil, trapCause(err)
@@ -165,6 +166,7 @@ func (n *nodeImpl) Next(ctx node.Context) {
 		n.nodeKeySetter.SetNodeKey(n.ir.Key)
 	}
 	n.channels.SetReserveStamps(ctx.ReserveStamps)
+	n.channels.SetNode(n.ir.Key)
 	batched := n.batch != nil && maxLength > 1 && n.runBatch(ctx, maxLength, stamps)
 	trapped := !batched && n.runSamples(ctx, maxLength, stamps, stringResults)
 	n.emitOutputs(ctx, stringResults)
@@ -469,6 +471,9 @@ func (n *nodeImpl) Reset(ctx node.Context) {
 		n.nodeKeySetter.ClearNode(n.ir.Key)
 	}
 }
+
+// Deactivate implements node.Deactivator.
+func (n *nodeImpl) Deactivate() { n.channels.ClearNode(n.ir.Key) }
 
 func setValueAt(s telem.Series, i int, v uint64) {
 	density := s.DataType.Density()

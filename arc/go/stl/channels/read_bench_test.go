@@ -83,7 +83,7 @@ func newReadSources(
 	}
 	progState, keys := newReadNodes(b, readers)
 	s := newState(readDigests(readers))
-	host, err := channels.NewHost(context.Background(), nil, s, nil)
+	host, err := channels.NewHost(context.Background(), nil, s, nil, nil)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -255,5 +255,38 @@ func BenchmarkReadLateTimes(b *testing.B) {
 				s.ClearReads()
 			}
 		})
+	}
+}
+
+// BenchmarkReadNew measures a read of a channel as a chan series. The channel gets one
+// series of samples per cycle, and the function that reads it runs once every slower
+// cycles.
+func BenchmarkReadNew(b *testing.B) {
+	for _, samples := range []int{1, 1000} {
+		for _, slower := range []int{1, 100} {
+			b.Run(
+				fmt.Sprintf("samples=%d/slower=%d", samples, slower),
+				func(b *testing.B) {
+					s := newState(readDigests(1))
+					s.SetNode("reader")
+					fr := newReadFrame(1, samples, 0)
+					held := 0
+					b.ReportAllocs()
+					for i := 1; b.Loop(); i++ {
+						s.Ingest(fr)
+						if i%slower == 0 {
+							s.StartRun()
+							ser, err := s.ReadNew(1, telem.Float32T)
+							if err != nil {
+								b.Fatal(err)
+							}
+							held = max(held, len(ser.Data))
+						}
+						s.ClearReads()
+					}
+					b.ReportMetric(float64(held), "held-B")
+				},
+			)
+		}
 	}
 }

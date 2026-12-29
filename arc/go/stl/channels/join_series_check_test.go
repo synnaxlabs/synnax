@@ -72,18 +72,20 @@ var _ = Describe("Check: a join of the series of a frame", func() {
 		s := newState([]channels.Digest{{Key: data, DataType: telem.Int64T}})
 		state := MustSucceed(rnode.New(inter))
 		output := types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}}
-		source := MustSucceed(MustSucceed(channels.NewHost(ctx, nil, s, nil)).Create(
-			rnode.Config{
-				Node: ir.Node{
-					Type:    "on",
-					Outputs: output,
-					Inputs: types.Params{
-						{Name: "channel", Type: types.U32(), Value: data},
+		source := MustSucceed(
+			MustSucceed(channels.NewHost(ctx, nil, s, nil, nil)).Create(
+				rnode.Config{
+					Node: ir.Node{
+						Type:    "on",
+						Outputs: output,
+						Inputs: types.Params{
+							{Name: "channel", Type: types.U32(), Value: data},
+						},
 					},
+					State: state.Node("s0"),
 				},
-				State: state.Node("s0"),
-			},
-		))
+			),
+		)
 		var samples [][2]int64
 		for _, parts := range frames {
 			var fr telem.Frame[uint32]

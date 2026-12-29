@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/synnaxlabs/arc/stl/channels"
+	"github.com/synnaxlabs/arc/stl/series"
 	"github.com/synnaxlabs/arc/stl/strings"
 	stltest "github.com/synnaxlabs/arc/stl/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -34,6 +35,7 @@ func benchmarkHost(b *testing.B, s *channels.ProgramState) *stltest.Runtime {
 		ctx,
 		rt.Underlying(),
 		s,
+		series.NewProgramState(),
 		strings.NewProgramState(),
 	); err != nil {
 		b.Fatal(err)

@@ -77,3 +77,33 @@ var _ = Describe("NewChannels", func() {
 		Expect(channels.Write).To(BeEmpty())
 	})
 })
+
+var _ = Describe("ChanArgument", func() {
+	f64, i32 := types.F64(), types.I32()
+	DescribeTable(
+		"Should return the type that an argument must have",
+		func(param, arg, expected types.Type) {
+			Expect(types.ChanArgument(param, arg)).To(Equal(expected))
+		},
+		Entry("a channel for a chan series",
+			types.Chan(types.Series(f64)), types.Chan(f64), types.Chan(f64)),
+		Entry("a channel of another type for a chan series",
+			types.Chan(types.Series(f64)), types.Chan(i32), types.Chan(f64)),
+		Entry("a chan series for a chan series",
+			types.Chan(types.Series(f64)),
+			types.Chan(types.Series(f64)),
+			types.Chan(types.Series(f64)),
+		),
+		Entry("a value for a chan series",
+			types.Chan(types.Series(f64)), f64, types.Chan(types.Series(f64))),
+		Entry(
+			"a channel for a chan",
+			types.Chan(f64),
+			types.Chan(i32),
+			types.Chan(f64),
+		),
+		Entry("a value for a value", f64, i32, f64),
+		Entry("the direction of the parameter",
+			types.WriteChan(types.Series(f64)), types.Chan(f64), types.WriteChan(f64)),
+	)
+})

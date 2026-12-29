@@ -189,11 +189,12 @@ func checkArgType[T antlr.ParserRuleContext](
 	if param.Type.Kind != types.KindChan {
 		argType = argType.UnwrapChan()
 	}
-	paramType, check := param.Type, atypes.Check
-	// A constraint lets a literal take a series, as in `s + 1`, so it cannot reject a
-	// scalar for a series parameter.
+	paramType, check := types.ChanArgument(param.Type, argType), atypes.Check
+	// A constraint lets a literal take a series, as in `s + 1`, or a channel, so it
+	// cannot reject a scalar for a series or a channel parameter.
 	if argType.IsValid() && paramType.Kind != types.KindVariable &&
-		(paramType.Kind == types.KindSeries) != (argType.Kind == types.KindSeries) {
+		((paramType.Kind == types.KindSeries) != (argType.Kind == types.KindSeries) ||
+			paramType.Kind == types.KindChan && argType.Kind != types.KindChan) {
 		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
 			arg.AST,
 			"type mismatch: expected %s, got %s in argument '%s' of '%s'",
