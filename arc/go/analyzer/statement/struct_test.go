@@ -131,6 +131,25 @@ tank_a.pt > tank_a.limit -> out`)
 		Entry("a call of a function", "f32(len(\"abc\"))"),
 	)
 
+	DescribeTable("Should give one error for a literal that does not fit its field",
+		func(ctx SpecContext, fieldType, value, want string) {
+			aCtx := structProgram(
+				ctx,
+				"struct pump {\n    n "+fieldType+",\n}\npump_a := pump{n = "+value+"}",
+			)
+			analyzer.AnalyzeProgram(aCtx)
+			Expect(aCtx.Diagnostics.Errors()).
+				To(HaveLen(1), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics.String()).To(ContainSubstring(want))
+		},
+		Entry("above the largest value", "i8", "300", "out of range"),
+		Entry("below the smallest value", "i8", "-300", "out of range"),
+		Entry("a negative number for an unsigned field", "u8", "-1", "out of range"),
+		Entry("a cast of a literal", "i8", "i8(300)", "out of range"),
+		Entry("a large float", "f32", "1e40", "out of range"),
+		Entry("a fraction for an integer field", "i8", "1.5", "type mismatch"),
+	)
+
 	DescribeTable("Should give one error for a name that is taken",
 		func(ctx SpecContext, source string) {
 			diags := analyze(ctx, source).Diagnostics

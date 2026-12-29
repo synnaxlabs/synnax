@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/function"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/analyzer/structs"
+	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -61,7 +62,46 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 		substituteTypeMap(ctx)
 	}
 	constant.Check(ctx)
+	checkFieldValues(ctx)
 	checkComputedReads(ctx)
+}
+
+// checkFieldValues rejects a field of a struct variable whose value the compiler does
+// not fold, because a function cannot read it. It runs last, so it can skip a value
+// that
+// already has an error.
+func checkFieldValues(ctx acontext.Context[parser.IProgramContext]) {
+	for _, variable := range ctx.Scope.Children() {
+		if !variable.HoldsStruct() {
+			continue
+		}
+		for _, param := range variable.Struct.Type.Inputs {
+			field := variable.Field(param.Name)
+			if field == nil || !field.IsComputed() || !field.Type.IsValid() {
+				continue
+			}
+			value, ok := field.AST.(parser.IStructFieldValueContext)
+			if !ok || hasError(*ctx.Diagnostics, value) {
+				continue
+			}
+			// A literal that does not fit the field is a constant, with an error of its
+			// own.
+			if _, err := literal.ParseConst(
+				value.Expression(),
+				field.Type,
+			); err != nil {
+				d := diagnostics.Error(err, value.Expression())
+				if d.Code != codes.NotConstant.Code {
+					ctx.Diagnostics.Add(d)
+					continue
+				}
+			}
+			ctx.Diagnostics.Add(codes.StructValue.Atf(
+				value, "the value of field '%s' of struct '%s' must be a constant",
+				param.Name, variable.Struct.Name,
+			))
+		}
+	}
 }
 
 // checkComputedReads rejects a func that reads a computed top-level variable. It runs
