@@ -43,6 +43,7 @@ import (
 // of its task, and deleting the task deletes the record.
 type Store interface {
 	channelReader
+	placer
 	// Type returns the task type whose records the store owns.
 	Type() string
 	// Prepare decodes data into the store's record type under key and validates it
@@ -354,6 +355,11 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry holds no channel that belongs to a place.
 	Points func(E) []Point
+	// Placement moves the entries of a config to other points. The Points of the config
+	// then name the entry of each point.
+	//
+	// [OPTIONAL] - nil when no entry can move.
+	Placement *Placement[E]
 	// Slots returns the slots of an entry that hold a channel, so that a deploy can
 	// make the channels that the entry leaves out.
 	//
@@ -390,6 +396,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.InlineReads = override.Nil(c.InlineReads, other.InlineReads)
 	c.Rates = override.Nil(c.Rates, other.Rates)
 	c.Points = override.Nil(c.Points, other.Points)
+	c.Placement = override.Nil(c.Placement, other.Placement)
 	c.Slots = override.Nil(c.Slots, other.Slots)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c

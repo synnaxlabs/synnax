@@ -79,21 +79,25 @@ var _ = Describe("Points", func() {
 			address string,
 		) {
 			enabled := maps.Clone(ch)
+			enabled["key"] = "a"
 			enabled["device"], enabled["channel"] = dev.Key, channels[0]
 			disabled := maps.Clone(enabled)
+			disabled["key"] = "b"
 			disabled["channel"], disabled["disabled"] = channels[1], true
+			ch["key"] = "c"
 			key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
 				"channels": []any{enabled, disabled, ch},
 			}))
 			Expect(store().Points(ctx, node.DB, key)).To(Equal([]config.Point{
-				{Channel: channels[0], Device: devID, Address: address},
+				{Entry: "a", Channel: channels[0], Device: devID, Address: address},
 				{
+					Entry:    "b",
 					Channel:  channels[1],
 					Device:   devID,
 					Address:  address,
 					Disabled: true,
 				},
-				{Address: address},
+				{Entry: "c", Address: address},
 			}))
 		},
 		Entry(
@@ -129,14 +133,14 @@ var _ = Describe("Points", func() {
 			ch map[string]any,
 			address string,
 		) {
-			ch["device"], ch["channel"] = dev.Key, channels[0]
+			ch["key"], ch["device"], ch["channel"] = "a", dev.Key, channels[0]
 			ch["raw"] = map[string]any{"channel": channels[1]}
 			key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
 				"channels": []any{ch},
 			}))
 			Expect(store().Points(ctx, node.DB, key)).To(Equal([]config.Point{
-				{Channel: channels[0], Device: devID, Address: address},
-				{Channel: channels[1], Device: devID, Address: address},
+				{Entry: "a", Channel: channels[0], Device: devID, Address: address},
+				{Entry: "a", Channel: channels[1], Device: devID, Address: address},
 			}))
 		},
 		Entry(
@@ -168,14 +172,14 @@ var _ = Describe("Points", func() {
 			address string,
 		) {
 			enabled := maps.Clone(ch)
-			enabled["device"] = dev.Key
+			enabled["key"], enabled["device"] = "a", dev.Key
 			enabled["cmd_channel"], enabled["state_channel"] = channels[0], channels[1]
 			key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
 				"channels": []any{enabled},
 			}))
 			Expect(store().Points(ctx, node.DB, key)).To(Equal([]config.Point{
-				{Channel: channels[0], Device: devID, Address: address},
-				{Channel: channels[1], Device: devID, Address: address},
+				{Entry: "a", Channel: channels[0], Device: devID, Address: address},
+				{Entry: "a", Channel: channels[1], Device: devID, Address: address},
 			}))
 			disabled := maps.Clone(ch)
 			disabled["disabled"] = true

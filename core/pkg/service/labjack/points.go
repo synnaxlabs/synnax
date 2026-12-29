@@ -33,6 +33,7 @@ func readPoints(c *ReadConfig) []config.Point {
 		}
 		base := ch.Base()
 		return config.InputPoints(base.Channel, raw, config.Point{
+			Entry:    base.Key,
 			Device:   dev,
 			Address:  base.Port,
 			Disabled: base.Disabled,
@@ -50,6 +51,7 @@ func writePoints(c *WriteConfig) []config.Point {
 		}
 		base := ch.Base()
 		return config.CommandPoints(base.CmdChannel, base.StateChannel, config.Point{
+			Entry:    base.Key,
 			Device:   dev,
 			Address:  base.Port,
 			Disabled: base.Disabled,

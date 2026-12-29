@@ -1,0 +1,131 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package config
+
+import (
+	"context"
+	"uuid"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// Placement says how the entries of a config move to other points.
+type Placement[E any] struct {
+	// Place returns the edits that put the entry of e with the key at.Entry on
+	// at.Address of at.Device, each with a path from the entry. It leaves out the
+	// device when the config names one device for all entries. An entry that is already
+	// there needs no edits. It returns an error wrapping validate.ErrValidation when
+	// the entry cannot use that address. It writes nothing.
+	//
+	// [REQUIRED]
+	Place func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		e E,
+		at Point,
+	) ([]patch.Set, error)
+	// Beside returns whether one task can use both devices.
+	//
+	// [OPTIONAL] - nil when the config names one device for all entries.
+	Beside func(ctx context.Context, snap gorp.Snapshot, a, b resource.ID) (bool, error)
+}
+
+// placer is the part of Store that moves the entries of a stored record.
+type placer interface {
+	// Places returns whether the entries of a record can move to other points.
+	Places() bool
+	// Place returns the edits of Placement.Place for the record stored under key. It
+	// returns an error wrapping query.ErrNotFound when no record exists, or
+	// validate.ErrValidation when the entry cannot use the address or Places is false.
+	Place(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+		at Point,
+	) ([]patch.Set, error)
+	// Beside returns whether one task of the type can use both devices.
+	Beside(ctx context.Context, snap gorp.Snapshot, a, b resource.ID) (bool, error)
+}
+
+// Places implements Store.
+func (s *Service[T, E]) Places() bool { return s.cfg.Placement != nil }
+
+// Place implements Store.
+func (s *Service[T, E]) Place(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+	at Point,
+) ([]patch.Set, error) {
+	if !s.Places() {
+		return nil, errors.Wrapf(
+			validate.ErrValidation,
+			"the channels of a task of type %q have no port to change", s.cfg.Type,
+		)
+	}
+	e, err := s.retrieve(ctx, snap, key)
+	if err != nil {
+		return nil, err
+	}
+	return s.cfg.Placement.Place(ctx, snap, e, at)
+}
+
+// Beside implements Store.
+func (s *Service[T, E]) Beside(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	a, b resource.ID,
+) (bool, error) {
+	if a == b {
+		return true, nil
+	}
+	if !s.Places() || s.cfg.Placement.Beside == nil {
+		return false, nil
+	}
+	return s.cfg.Placement.Beside(ctx, snap, a, b)
+}
+
+// NewTextPlacement returns the Placement of a config that names one device for all
+// entries, where the text in one field of an entry is its address, such as an OPC UA
+// node ID.
+func NewTextPlacement[E, C any](
+	field string,
+	channels func(E) []C,
+	point func(C) (entry, address string),
+) *Placement[E] {
+	return &Placement[E]{Place: func(
+		_ context.Context,
+		_ gorp.Snapshot,
+		e E,
+		at Point,
+	) ([]patch.Set, error) {
+		for _, ch := range channels(e) {
+			entry, held := point(ch)
+			if entry != at.Entry {
+				continue
+			}
+			if at.Address == held {
+				return nil, nil
+			}
+			if at.Address == "" {
+				return nil, errors.Wrap(
+					validate.ErrValidation, "the channel needs an address",
+				)
+			}
+			return []patch.Set{{Path: []string{field}, Value: at.Address}}, nil
+		}
+		return nil, errors.Wrapf(query.ErrNotFound, "no entry with key %q", at.Entry)
+	}}
+}

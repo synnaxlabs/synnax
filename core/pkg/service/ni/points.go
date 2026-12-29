@@ -46,6 +46,7 @@ func analogReadPoints(c *AnalogReadConfig) []config.Point {
 			aiField[channel.Key](ch, "Channel"),
 			aiField[*scale.RawReadings](ch, "Raw"),
 			config.Point{
+				Entry:    aiField[string](ch, "Key"),
 				Device:   deviceID(aiDevice(ch)),
 				Address:  analogReadAddress(ch),
 				Disabled: aiDisabled(ch),
@@ -65,6 +66,7 @@ func analogWritePoints(c *AnalogWriteConfig) []config.Point {
 			commanded.CmdChannel,
 			commanded.StateChannel,
 			config.Point{
+				Entry:    base.Key,
 				Device:   deviceID(base.Device),
 				Address:  fmt.Sprintf("ao%d", base.Port),
 				Disabled: base.Disabled,
@@ -80,6 +82,7 @@ func counterReadPoints(c *CounterReadConfig) []config.Point {
 		}
 		base := ch.Base()
 		return config.InputPoints(base.Channel, base.Raw, config.Point{
+			Entry:    base.Key,
 			Device:   deviceID(base.Device),
 			Address:  fmt.Sprintf("ctr%d", base.Port),
 			Disabled: base.Disabled,
@@ -90,6 +93,7 @@ func counterReadPoints(c *CounterReadConfig) []config.Point {
 func digitalReadPoints(c *DigitalReadConfig) []config.Point {
 	return lo.Map(c.Channels, func(ch DIChannel, _ int) config.Point {
 		return config.Point{
+			Entry:    ch.Key,
 			Channel:  ch.Channel,
 			Device:   deviceID(ch.Device),
 			Address:  lineAddress(ch.Port, ch.Line),
@@ -101,6 +105,7 @@ func digitalReadPoints(c *DigitalReadConfig) []config.Point {
 func digitalWritePoints(c *DigitalWriteConfig) []config.Point {
 	return lo.FlatMap(c.Channels, func(ch DOChannel, _ int) []config.Point {
 		return config.CommandPoints(ch.CmdChannel, ch.StateChannel, config.Point{
+			Entry:    ch.Key,
 			Device:   deviceID(ch.Device),
 			Address:  lineAddress(ch.Port, ch.Line),
 			Disabled: ch.Disabled,
