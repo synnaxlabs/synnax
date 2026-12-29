@@ -12,6 +12,7 @@ package impact_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -489,16 +490,20 @@ var _ = Describe("Restore", func() {
 			})
 			running := createRunningTask(ctx, db, layer, ch.Key())
 			push(ctx)
-			names := repository.Git(
+			file := repository.Git(
 				nil,
-				"ls-tree",
-				"-r",
-				"--name-only",
+				"grep",
+				"--files-with-matches",
+				"pressure",
 				"main",
+				"--",
 				"channels",
 			)
-			Expect(names).ToNot(BeEmpty())
-			repository.Commit(map[string]string{names: "{}"})
+			repository.Commit(map[string]string{
+				strings.TrimPrefix(file, "main:"): strings.ReplaceAll(
+					repository.Git(nil, "show", file), "pressure", "flow",
+				),
+			})
 			MustSucceed(layer.GitRemote.Fetch(ctx))
 			commands := streamCommands(ctx, layer)
 			Expect(apply(ctx, apiimpact.RestorePlanRequest{Commit: old}, "")).Error().
