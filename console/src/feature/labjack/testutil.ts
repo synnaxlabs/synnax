@@ -50,7 +50,6 @@ export const createLabJackDevice = async (
     serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
     connection: "LJM_ctUSB",
     model: typedModel,
-    ports: { model: typedModel },
     identifier: configured ? createIdentifier() : "",
   });
   return await Device.retrieveTarget(client, key);
