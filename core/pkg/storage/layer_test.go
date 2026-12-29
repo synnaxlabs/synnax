@@ -466,14 +466,11 @@ var _ = Describe("storage", func() {
 	DescribeTable("Should compress stored telemetry in the background",
 		func(ctx SpecContext, cfg storage.LayerConfig, compressed bool) {
 			var (
-				tsFS  = xfs.NewMem()
+				// Compression waits for free space.
+				disk  = OnDisk(telem.Terabyte, telem.Terabyte)
 				clock = timetestutil.NewClock(time.Unix(1_000_000, 0))
 			)
-			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname:     "data",
-				Version:     "0.0.0",
-				KVFS:        vfs.NewMem(),
-				TSFS:        tsFS,
+			l := MustOpenContext(storage.OpenLayer(ctx, disk, storage.LayerConfig{
 				Clock:       clock,
 				Random:      rand.NewPCG(1, 2),
 				LogFileSize: 8 << 20,
@@ -513,7 +510,7 @@ var _ = Describe("storage", func() {
 			size := func() (size int64) {
 				clock.Advance(time.Second)
 				for _, e := range MustSucceed(
-					tsFS.List(path.Join("data", "cesium", "2")),
+					disk.TSFS.List(path.Join(disk.Dirname, "cesium", "2")),
 				) {
 					size += e.Size()
 				}
