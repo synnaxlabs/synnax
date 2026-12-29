@@ -162,6 +162,8 @@ arc_go:
   - "**/*.arc"
   # The join specs read the hold vectors that pluto shares.
   - x/testdata/hold/**
+  # The host function specs share a list with arc_cpp.
+  - arc/testdata/**
 
 freighter_integration: &freighter_integration
   - *alamos_go
@@ -274,6 +276,8 @@ manager:
 
 manager_shell:
   - core/testdata/manager/**
+  # A test compares the colors of the frame on Windows with these.
+  - lyra/src/theming/static/theme-*.css
   - manager/src-tauri/**
 
 desktop_shell:
@@ -298,13 +302,6 @@ docs:
   - *x_ts
   - .github/workflows/test.docs.yaml
   - site/docs/**
-
-foundation:
-  - *lyra
-  - *site_common
-  - *ts
-  - .github/workflows/build.site.yaml
-  - site/foundation/**
 
 www:
   - *arc_ts
@@ -331,7 +328,6 @@ knip:
   - scripts/check_exports_ts.py
   - site/common/**
   - site/docs/**
-  - site/foundation/**
   - site/portal/**
   - site/www/**
   - studio/**
@@ -438,6 +434,8 @@ arc_cpp: &arc_cpp
   - vendor/wasmtime/**
   # The join specs read the hold vectors that pluto shares.
   - x/testdata/hold/**
+  # The host function specs share a list with arc_go.
+  - arc/testdata/**
 
 client_cpp: &client_cpp
   - *cpp
@@ -615,7 +613,9 @@ macos_installer:
   - core/pkg/installation/**
   - core/pkg/manager/**
   - core/pkg/service/setup/**
+  - core/pkg/storage/copy.go
   - manager/src-tauri/**
+  - x/go/io/fs/claim*.go
 
 # Like macos_installer.
 windows_installer:
@@ -628,7 +628,9 @@ windows_installer:
   - core/cmd/update/**
   - core/pkg/installation/**
   - core/pkg/manager/**
+  - core/pkg/storage/copy.go
   - manager/src-tauri/**
+  - x/go/io/fs/claim*.go
 
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
 # toolchains and pins that code runs on. Nightly runs the tests on every change.

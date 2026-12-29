@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { math, type xy } from "@synnaxlabs/x";
+import { box, type dimensions, type direction, math, xy } from "@synnaxlabs/x";
 
 /** A row or a column. */
 export interface Sized {
@@ -16,11 +16,27 @@ export interface Sized {
   size: number;
 }
 
-/** The sizes of the rows and columns of a table, in px. */
-export interface Sizes {
-  rowSizes: number[];
-  colSizes: number[];
-}
+/** The widths of the columns (x) and the heights of the rows (y) of a table, in px. */
+export type Sizes = Record<direction.Direction, number[]>;
+
+/** @returns the sizes of the columns and rows of a table. */
+export const sizesOf = ({
+  rows,
+  columns,
+}: Record<"rows" | "columns", { size: number }[]>): Sizes => ({
+  x: columns.map(({ size }) => size),
+  y: rows.map(({ size }) => size),
+});
+
+/** @returns the size of all the cells of a table, in px. */
+export const totalOf = ({ x, y }: Sizes): dimensions.Dimensions => ({
+  width: math.sum(x),
+  height: math.sum(y),
+});
+
+/** @returns the keys of the rows or columns at the indices. */
+export const keysAt = (items: Sized[], indices: number[]): string[] =>
+  indices.map((i) => items[i].key);
 
 /** @returns how far the row or column at an index is from the first one, in px. */
 export const offsetOf = (sizes: number[], index: number): number =>
@@ -28,19 +44,28 @@ export const offsetOf = (sizes: number[], index: number): number =>
 
 /** @returns the place of the cells from start to end, from the first cell, in px. */
 export const rectOf = (
-  { rowSizes, colSizes }: Sizes,
+  sizes: Sizes,
   start: xy.XY,
   end: xy.XY = start,
 ): Record<"left" | "top" | "width" | "height", number> => {
-  const left = offsetOf(colSizes, start.x);
-  const top = offsetOf(rowSizes, start.y);
+  const left = offsetOf(sizes.x, start.x);
+  const top = offsetOf(sizes.y, start.y);
   return {
     left,
     top,
-    width: offsetOf(colSizes, end.x + 1) - left,
-    height: offsetOf(rowSizes, end.y + 1) - top,
+    width: offsetOf(sizes.x, end.x + 1) - left,
+    height: offsetOf(sizes.y, end.y + 1) - top,
   };
 };
+
+/**
+ * @returns where a pointer is, from the first cell of a table, in px.
+ * @param el - The table element. It is measured on each call, so a scroll during a drag
+ * does not matter.
+ * @param inset - The size of the strips with the letters and the numbers, in px.
+ */
+export const pointIn = (el: HTMLElement, inset: number, pointer: xy.Crude): xy.XY =>
+  xy.sub(xy.sub(pointer, box.topLeft(box.construct(el))), inset);
 
 /** The width in px that a cell in a column needs. */
 export interface Need {

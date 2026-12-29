@@ -15,6 +15,7 @@ import { type Extent, planOf, sourcesOf } from "@/table/fill/plan";
 import { byName } from "@/table/fill/useFill";
 import { Preview as Base } from "@/table/preview";
 import { useCurrent } from "@/table/queries";
+import { sizesOf } from "@/table/sizing";
 
 export interface PreviewProps {
   extent: Extent;
@@ -54,12 +55,5 @@ export const Preview = ({
   });
   if (held == null || plan == null) return null;
   const { grown, cells } = plan;
-  return (
-    <Base.Cells
-      cells={cells}
-      rowSizes={grown.rows.map(({ size }) => size)}
-      colSizes={grown.columns.map(({ size }) => size)}
-      origin={origin}
-    />
-  );
+  return <Base.Cells cells={cells} sizes={sizesOf(grown)} origin={origin} />;
 };

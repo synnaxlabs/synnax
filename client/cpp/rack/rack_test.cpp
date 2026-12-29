@@ -102,7 +102,7 @@ TEST(RackTests, testCreateTaskOnCreatedRack) {
     auto r = Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
     task::Task t{
-        .name = "cat",
+        .name = make_unique_channel_name("cat"),
         .type = "pagerduty_alert",
         .internal = false,
     };
@@ -116,7 +116,7 @@ TEST(RackTests, testCreateTaskOnRetrieveRack) {
     ASSERT_NIL(client.racks.create(r));
     auto retrieved = ASSERT_NIL_P(client.racks.retrieve(r.key));
     task::Task t{
-        .name = "cat",
+        .name = make_unique_channel_name("cat"),
         .type = "pagerduty_alert",
         .internal = false,
     };

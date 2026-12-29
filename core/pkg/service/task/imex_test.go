@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -91,6 +92,7 @@ func openStack(ctx context.Context, rackName string, excluded ...string) stack {
 	lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 		DB:     db,
 		Status: statusSvc,
+		Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	}))
 	configs := MustSucceed(config.NewRegistry(slices.Concat(
 		pd.Stores(),
@@ -226,7 +228,9 @@ var _ = Describe("ImEx", Ordered, func() {
 			Expect(json.Unmarshal(raw, &env)).To(Succeed())
 			var id resource.ID
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{})
+				id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{
+					RenameIfTaken: true,
+				})
 				return err
 			})).To(Succeed())
 			var imported task.Task
@@ -261,7 +265,7 @@ var _ = Describe("ImEx", Ordered, func() {
 
 				Expect(imported.Key).ToNot(Equal(t.Key))
 				Expect(imported.Rack).To(BeNil())
-				Expect(imported.Name).To(Equal("Round Trip Task"))
+				Expect(imported.Name).To(Equal("Round Trip Task (1)"))
 				Expect(imported.Type).To(Equal(pagerduty.AlertTaskType))
 				Expect(imported.Config).To(HaveKeyWithValue("routing_key", routingKey1))
 				Expect(imported.Config).To(HaveKeyWithValue("auto_start", true))

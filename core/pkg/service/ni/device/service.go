@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -136,12 +137,22 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		status:     s.cfg.Status.NewWriter(tx),
 		statuses:   s.cfg.Status,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }
 
 // Idempotency returns the idempotency index of NI devices.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
+// NumberDuplicateNames gives a free name to each stored device whose name another
+// device holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
 
 // NewRetrieve opens a query over the stored devices.
 func (s *Service) NewRetrieve() Retrieve {

@@ -11,5 +11,6 @@ export * from "@/platform/panel/tab";
 export * from "@/platform/panel/useFocusedResource";
 export * from "@/platform/panel/useGetIsShown";
 export * from "@/platform/panel/useOpenBeside";
+export * from "@/platform/panel/useOpenPending";
 export * from "@/platform/panel/useOpenResource";
 export * from "@/platform/panel/useOpenTab";

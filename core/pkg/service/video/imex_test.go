@@ -102,7 +102,10 @@ var _ = Describe("ImEx", func() {
 		var id resource.ID
 		err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			id, err = imexSvc.Import(ctx, tx, env,
-				imex.ImportOptions{Parent: proj.ResourceID()})
+				imex.ImportOptions{
+					Parent:        proj.ResourceID(),
+					RenameIfTaken: true,
+				})
 			return err
 		})
 		return id, err
@@ -126,6 +129,7 @@ var _ = Describe("ImEx", func() {
 		Expect(id.Type).To(Equal(resource.TypeVideo))
 		Expect(id.Key).ToNot(Equal(v.Key.String()))
 		v.Key = MustSucceed(uuid.Parse(id.Key))
+		v.Name = "Exported (1)"
 		Expect(retrieveVideo(ctx, v.Key)).To(Equal(v))
 	})
 

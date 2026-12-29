@@ -50,7 +50,11 @@ var _ = Describe("Containers", func() {
 		createSymbol(ctx, &sym)
 	})
 	diagram := func(nodes ...schematic.Node) schematic.Schematic {
-		return schematic.Schematic{Project: &proj.Key, Name: "containers", Nodes: nodes}
+		return schematic.Schematic{
+			Project: &proj.Key,
+			Name:    uuid.New().String(),
+			Nodes:   nodes,
+		}
 	}
 	create := func(ctx SpecContext, s *schematic.Schematic) error {
 		GinkgoHelper()

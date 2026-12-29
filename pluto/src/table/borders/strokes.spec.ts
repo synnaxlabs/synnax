@@ -47,7 +47,7 @@ const createRows = (
 
 const ON = { gridlines: true, indicators: false };
 const OFF = { gridlines: false, indicators: false };
-const SIZES: Borders.Sizes = { columns: [100, 50], rows: [40, 30] };
+const SIZES = { x: [100, 50], y: [40, 30] };
 const SQUARE: Borders.Corners = {
   topLeft: 0,
   topRight: 0,
@@ -137,8 +137,11 @@ describe("Borders", () => {
       expect(Borders.construct(rows, ON).x[1][0]).toEqual({ ...SOLID, grid: false });
     });
 
-    it("should draw nothing for a table with no cells", () => {
-      expect(Borders.construct([], ON)).toEqual({ x: [], y: [] });
+    it.each([
+      ["rows", []],
+      ["columns", [{ key: "r1", cells: [] }]],
+    ])("should draw nothing for a table with no %s", (_, rows) => {
+      expect(Borders.construct(rows, ON)).toEqual({ x: [], y: [] });
     });
   });
 

@@ -125,42 +125,12 @@ func analyzeChannelEntry(
 	names map[uint32]string,
 ) {
 	name := n.String()
-	sym, err := ctx.ResolveName(n)
-	_, undefined := errors.AsType[*symbol.UndefinedSymbolError](err)
-	switch {
-	// A clash and a path that names nothing each report their own error.
-	case err != nil && (!undefined || !n.Bare()):
-		ctx.Diagnostics.Add(diagnostics.Error(err, entry))
-		return
-	case err != nil:
-		ctx.Diagnostics.Add(codes.SymbolUndefined.Atf(
-			entry,
-			"channel '%s' not found",
-			name,
-		))
-		return
-	// The declaration of the variable already reports why it has no type.
-	case sym.IsValueVariable() && !sym.Type.IsValid():
+	key, ok := resolveChannel(ctx, entry, n)
+	if !ok {
 		return
 	}
 	// A bare name, a path, and an alias can name one channel, so entries compare by
 	// key.
-	key, ok, err := sym.ChannelKey(ctx)
-	if err != nil {
-		ctx.Diagnostics.Add(diagnostics.Error(err, entry))
-		return
-	}
-	if !ok {
-		d := codes.ChannelExpected.Atf(entry, "%s is not a channel", name)
-		quoted := parser.Name{Head: name, Quoted: true}
-		if _, err = ctx.Scope.ResolveName(
-			ctx, quoted, symbol.WithoutUsageTracking,
-		); err == nil {
-			d = d.WithNote(parser.QuoteHint(name))
-		}
-		ctx.Diagnostics.Add(d)
-		return
-	}
 	if first, ok := names[key]; ok {
 		message := fmt.Sprintf("duplicate authority: '%s'", name)
 		if name != first {
@@ -183,6 +153,51 @@ func analyzeChannelEntry(
 	}
 	config.Channels[key] = v
 	names[key] = name
+}
+
+// resolveChannel returns the key of the channel that n, the name of entry, names. It
+// reports false when n names none.
+func resolveChannel(
+	ctx acontext.Context[parser.IProgramContext],
+	entry parser.IAuthorityEntryContext,
+	n parser.Name,
+) (uint32, bool) {
+	name := n.String()
+	sym, err := ctx.ResolveName(n)
+	_, undefined := errors.AsType[*symbol.UndefinedSymbolError](err)
+	switch {
+	// A clash and a path that names nothing each report their own error.
+	case err != nil && (!undefined || !n.Bare()):
+		ctx.Diagnostics.Add(diagnostics.Error(err, entry))
+		return 0, false
+	case err != nil:
+		ctx.Diagnostics.Add(codes.SymbolUndefined.Atf(
+			entry,
+			"channel '%s' not found",
+			name,
+		))
+		return 0, false
+	// The declaration of the variable already reports why it has no type.
+	case sym.IsValueVariable() && !sym.Type.IsValid():
+		return 0, false
+	}
+	key, ok, err := sym.ChannelKey(ctx)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, entry))
+		return 0, false
+	}
+	if !ok {
+		d := codes.ChannelExpected.Atf(entry, "%s is not a channel", name)
+		quoted := parser.Name{Head: name, Quoted: true}
+		if _, err = ctx.Scope.ResolveName(
+			ctx, quoted, symbol.WithoutUsageTracking,
+		); err == nil {
+			d = d.WithNote(parser.QuoteHint(name))
+		}
+		ctx.Diagnostics.Add(d)
+		return 0, false
+	}
+	return key, true
 }
 
 func parseAuthorityValue(

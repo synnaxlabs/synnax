@@ -30,7 +30,7 @@
 }
 
 /* New rows and columns show where the add controls sit, and cover the fill handle. */
-.pluto-table-surface:has(.pluto-table-preview__cell) {
+.pluto-table-frame--previewing {
     & .pluto-table-frame__add-row,
     & .pluto-table-frame__add-col,
     & .pluto-table-frame__fill-handle {

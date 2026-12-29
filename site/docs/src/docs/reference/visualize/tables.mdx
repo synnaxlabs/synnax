@@ -160,8 +160,10 @@ a schematic does. See [manual control](/reference/control/manual).
 
 ## Add a label
 
-Double-click a text cell and type the label. To change its size, weight, alignment, or
-colors, select the cell and use the component toolbar. See [text cells](#text-cells).
+Double-click a text cell and type the label. You can also select the cell and press
+**Enter**. In the text, **Enter** saves it and goes to the cell below, and **Tab** to
+the next cell. To change its size, weight, alignment, or colors, select the cell and use
+the component toolbar. See [text cells](#text-cells).
 
 <Divider.Divider x />
 
@@ -187,9 +189,29 @@ the **Properties** tab. Then set **Gridlines** to **Always**, **While editing**,
 
 ## Show limits with a redline
 
-A redline shows a bar under the value of a cell. The bar shows how close the value is to
-each threshold, and it takes the color of the band that the value is in. Select the cell
-and open its **Redline** tab. See [redlines](/reference/alarms/redlines).
+A redline shows a bar under the value of a cell. A pointer on the bar shows how close
+the value is to its limits, and the whole bar takes the color of a limit that the value
+passes. Select the cell and open its **Redline** tab. See
+[redlines](/reference/alarms/redlines).
+
+<Divider.Divider x />
+
+## Find out why data is missing
+
+A cell whose data stopped shows a clock in its top left corner, and a cell with no data
+yet shows two dashes.
+
+1. Move the pointer over the cell. The tooltip gives the reason, such as a task that
+   lost its device, and what to do.
+2. For every problem in the table, move the pointer over <Icon.Warning /> under the
+   controls. The number is how many causes there are. The list names each cause and the
+   number of cells it affects.
+3. Point at a cause to fade the values it does not affect. Click it to open the task,
+   the calculated channel, or the Arc automation to fix.
+
+Click <Icon.Warning /> to keep the list open. Where the button would cover a cell, it
+shows only while the pointer is over the table. The button and the reasons hide while
+editing is on.
 
 <Divider.Divider x />
 
@@ -201,7 +223,9 @@ and open its **Redline** tab. See [redlines](/reference/alarms/redlines).
   it.
 - Click a row or column indicator to select the whole row or column. To select every
   cell, click the corner indicator or press **Ctrl+A** (**Cmd+A** on macOS).
-- Click the empty space around the table to clear the selection.
+- To go to the edge of the table, hold **Ctrl** (**Cmd** on macOS) and press an arrow
+  key.
+- Press **Esc** or click the empty space around the table to clear the selection.
 
 With several cells selected, a change applies to all of them. A field shows **Mixed**
 when the cells differ. When a group applies to only some of the cells, a note such as "2
@@ -351,6 +375,9 @@ These work while editing is on. On macOS, use **Cmd** for **Ctrl**.
 | ---------------------- | ----------------------------------------- |
 | Tab, arrow keys        | Move the selection.                       |
 | Shift+arrow keys       | Extend the selection.                     |
+| Ctrl+arrow keys        | Go to the edge of the table.              |
+| Enter, F2              | Edit the text of the selected cell.       |
+| Esc                    | Clear the selection.                      |
 | Ctrl+A                 | Select every cell.                        |
 | Ctrl+Alt+A             | Select every cell of the selected types.  |
 | Ctrl+C, Ctrl+V         | Copy and paste cells.                     |
@@ -375,7 +402,8 @@ to since the table opened.
 </Problem.Cause>
 <Problem.Fix>
 
-Check that a task or a script writes to the channel.
+Move the pointer over the cell to [read the reason](#find-out-why-data-is-missing). If
+it names no task, check that a task or a script writes to the channel.
 
 </Problem.Fix>
 </Problem.Body>
@@ -391,7 +419,8 @@ stored sample is older than the timeout.
 </Problem.Cause>
 <Problem.Fix>
 
-Check that a task or a script writes to the channel.
+Move the pointer over the cell to [read the reason](#find-out-why-data-is-missing). If
+it names no task, check that a task or a script writes to the channel.
 
 </Problem.Fix>
 </Problem.Body>

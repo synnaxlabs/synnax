@@ -1270,7 +1270,7 @@ var _ = Describe("Resolver", func() {
 		reframed := func(ctx context.Context, framing icd.Framing) icd.Key {
 			GinkgoHelper()
 			other := stored
-			other.Key = uuid.New()
+			other.Key, other.Name = uuid.New(), "Framed plant"
 			other.Framing = &framing
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icdSvc.NewWriter(tx).Create(ctx, &other)

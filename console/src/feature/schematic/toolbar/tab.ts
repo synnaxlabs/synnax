@@ -14,6 +14,12 @@ import { unique } from "@synnaxlabs/x";
 import { Category } from "@/feature/schematic/category";
 import { MultiEdit } from "@/platform/multiedit";
 
+export type Labeled = Schematic.Node.LabeledNodeConfig;
+
+/** @returns whether the config belongs to a symbol that draws a label. */
+export const isLabeled = (config: Schematic.ElementConfig): config is Labeled =>
+  Schematic.Node.isConfig(config) && Schematic.Node.isLabeled(config);
+
 /** @returns whether any of the configs declares a field of the tab. */
 export const declaresTab = (
   configs: Map<string, Schematic.ElementConfig>,
@@ -37,8 +43,7 @@ export interface TabProps {
 
 /** @returns how many elements the selection holds, not counting group boxes. */
 export const totalOf = (configs: Map<string, Schematic.ElementConfig>): number =>
-  [...configs.values()].filter((c) => c.variant !== Schematic.Node.GroupBox.VARIANT)
-    .length;
+  [...configs.values()].filter((c) => !Schematic.Node.GroupBox.isConfig(c)).length;
 
 /** @returns the specs of the custom symbols that the configs draw, by key. */
 export const useSpecOf = (

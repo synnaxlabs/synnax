@@ -155,6 +155,20 @@ var _ = Describe("Member", func() {
 		)
 	})
 
+	Describe("InProject", func() {
+		DescribeTable(
+			"Should report a type whose records each belong to one project",
+			func(t resource.Type, inProject bool) {
+				Expect(group.InProject(t)).To(Equal(inProject))
+			},
+			Entry("a schematic", resource.TypeSchematic, true),
+			Entry("a log", resource.TypeLog, true),
+			Entry("a color", resource.TypeColor, false),
+			Entry("a rack", resource.TypeRack, false),
+			Entry("a type that sits in no group", resource.TypeArc, false),
+		)
+	})
+
 	Describe("KeptOnMove", func() {
 		a := resource.ID{Type: resource.TypeRack, Key: "1"}
 		b := resource.ID{Type: resource.TypeRack, Key: "2"}

@@ -15,8 +15,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -26,6 +28,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
@@ -570,6 +575,54 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Control", func() {
+		It("Should return each state, and report each transfer until it disconnects",
+			func(ctx SpecContext) {
+				key := createStored(ctx).Key()
+				held := func() []framer.ControlState {
+					return lo.Filter(
+						framerSvc.ControlStates(),
+						func(s framer.ControlState, _ int) bool {
+							return s.Resource == key
+						},
+					)
+				}
+				open := func() *framer.Writer {
+					GinkgoHelper()
+					return MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						ControlSubject: testSubject,
+						Keys:           channel.Keys{key},
+						Start:          telem.SecondTS,
+						Authorities:    []control.Authority{10},
+					}))
+				}
+				var updates []framer.ControlUpdate
+				disconnect := framerSvc.OnControlUpdate(
+					func(_ context.Context, u framer.ControlUpdate) {
+						updates = append(updates, u)
+					},
+				)
+				w := open()
+				Expect(held()).To(HaveExactElements(SatisfyAll(
+					HaveField("Subject.Name", testSubject.Name),
+					HaveField("Authority", control.Authority(10)),
+				)))
+				state := held()[0]
+				Expect(w.Close()).To(Succeed())
+				Expect(held()).To(BeEmpty())
+				disconnect()
+				Expect(open().Close()).To(Succeed())
+				Expect(updates).To(HaveExactElements(
+					HaveField("Transfers", HaveExactElements(
+						control.Transfer[channel.Key]{To: &state},
+					)),
+					HaveField("Transfers", HaveExactElements(
+						control.Transfer[channel.Key]{From: &state},
+					)),
+				))
+			})
+	})
+
 	Describe("OnHistoryChange", func() {
 		It("Should report a write before the newest samples until it disconnects",
 			func(ctx SpecContext) {
@@ -656,13 +709,13 @@ var _ = Describe("Service", func() {
 				[]float32{1, 2, 3, 1, 2, 3}),
 		)
 
-		It("Should delete nothing older when a recording refuses the newest part", func(
-			ctx SpecContext,
-		) {
+		It("Should delete nothing when a recording refuses one of the times between "+
+			"those to keep", func(ctx SpecContext) {
 			ch := createStored(ctx)
 			keys := channel.Keys{ch.Key()}
 			write(ctx, ch, 1)
 			write(ctx, ch, 20)
+			write(ctx, ch, 40)
 			w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Start:          10 * telem.SecondTS,
 				Keys:           keys,
@@ -676,10 +729,11 @@ var _ = Describe("Service", func() {
 				},
 			))).To(BeTrue())
 			MustCommit(w)
-			keep := telem.NewRangeSeconds(5, 6)
+			keep := telem.NewRangeSeconds(35, 36)
 			Expect(framerSvc.DeleteTimeRange(ctx, keys, telem.TimeRangeMax, keep)).
 				To(MatchError(validate.ErrValidation))
-			Expect(stored(ctx, ch)).To(ContainElements(float32(1), float32(2)))
+			Expect(stored(ctx, ch)).
+				To(Equal([]float32{1, 2, 3, 4, 5, 6, 1, 2, 3, 1, 2, 3}))
 		})
 
 		It("Should refuse a time range that ends before it starts", func(
@@ -720,6 +774,30 @@ var _ = Describe("Service", func() {
 			Expect(usage.TimeRanges).To(Equal(
 				[]telem.Size{all.Size + usage.Clocks.Size, 0},
 			))
+		})
+	})
+
+	Describe("DiskSpace", func() {
+		It("Should return the space of the disk of the samples", func(ctx SpecContext) {
+			store := DeferClose(storagetestutil.OpenLayer(
+				GinkgoT().Context(),
+				storagetestutil.OnDisk(10*telem.Gigabyte, 4*telem.Gigabyte),
+			))
+			node := testutil.NewNode(
+				ctx,
+				distribution.LayerConfig{Storage: store.Layer},
+			)
+			l := MustOpenContext(layer.Open(ctx, node))
+			Expect(MustBeOK(l.Framer.DiskSpace())).To(Equal(storage.DiskSpace{
+				Size:    10 * telem.Gigabyte,
+				Free:    4 * telem.Gigabyte,
+				Reserve: 500 * telem.Megabyte,
+			}))
+		})
+
+		It("Should know no disk for samples in memory", func() {
+			_, ok := framerSvc.DiskSpace()
+			Expect(ok).To(BeFalse())
 		})
 	})
 })

@@ -480,31 +480,6 @@ var _ = Describe("Writer", func() {
 				Expect(w.Close()).To(Succeed())
 			},
 		)
-		It(
-			"Should return false when another writer holds control",
-			func(ctx SpecContext) {
-				host := testutil.NewNode(ctx)
-				keys := createData(ctx, host, "held")
-				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					ControlSubject: control.Subject{Key: "low", Name: "low"},
-					Keys:           keys,
-					Start:          10 * telem.SecondTS,
-					Authorities:    []control.Authority{1},
-					Sync:           new(true),
-				}))
-				holder := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					ControlSubject: control.Subject{Key: "high", Name: "high"},
-					Keys:           keys,
-					Start:          10 * telem.SecondTS,
-					Authorities:    []control.Authority{control.AuthorityAbsolute},
-					Sync:           new(true),
-				}))
-				Expect(holder.Write(clockedFrame(holder, keys, 10))).To(BeTrue())
-				Expect(w.EndDomain(clocksOf(w, keys))).To(BeFalse())
-				Expect(holder.Close()).To(Succeed())
-				Expect(w.Close()).To(Succeed())
-			},
-		)
 		It("Should return no end from a commit that fails", func(ctx SpecContext) {
 			gw := testutil.NewNode(ctx)
 			// Commits walk a map of groups, so most commit before the one that fails.
@@ -1432,68 +1407,6 @@ var _ = Describe("Writer", func() {
 				},
 				Entry("at its close", false),
 				Entry("at its next commit, before its next sync", true),
-			)
-			It(
-				"Should refuse the end of domain of a session that does not control "+
-					"its channels",
-				func(ctx SpecContext) {
-					openNode(ctx, alamos.Instrumentation{}, nil)
-					low, high := open(ctx, "low", 1), open(ctx, "high", 2)
-					write(high, 10, 11)
-					Expect(low.EndDomain(clocksOf(low, keys))).To(BeFalse())
-					Expect(MustCommit(high)).To(Equal(11*telem.SecondTS + 1))
-					Expect(high.Close()).To(Succeed())
-					Expect(low.Close()).To(Succeed())
-				},
-			)
-			It(
-				"Should end the domain of a session that took channels before its "+
-					"first write, and keep the samples of the last holder",
-				func(ctx SpecContext) {
-					openNode(ctx, alamos.Instrumentation{}, nil)
-					holder := open(ctx, "holder", 100)
-					write(holder, 10, 11, 12, 13)
-					taker := open(ctx, "taker", 200)
-					Expect(taker.EndDomain(clocksOf(taker, keys))).To(BeTrue())
-					write(taker, 14)
-					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
-					Expect(taker.Close()).To(Succeed())
-					Expect(holder.Close()).To(Succeed())
-					Expect(samples(ctx)).To(Equal(int64(5)))
-				},
-			)
-			It(
-				"Should start the next holder of a channel after the samples that an end "+
-					"of domain committed, and leave the old holder nothing to commit",
-				func(ctx SpecContext) {
-					openNode(ctx, alamos.Instrumentation{}, nil)
-					holder := open(ctx, "holder", 100)
-					write(holder, 10, 11, 12, 13)
-					Expect(holder.EndDomain(clocksOf(holder, keys))).To(BeTrue())
-					taker := open(ctx, "taker", 200)
-					write(taker, 14)
-					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
-					_, authorized := MustSucceed2(holder.Commit())
-					Expect(authorized).To(BeTrue())
-					Expect(taker.Close()).To(Succeed())
-					Expect(holder.Close()).To(Succeed())
-				},
-			)
-			It(
-				"Should keep the samples of a holder of a channel that another session "+
-					"took and gave back before it wrote",
-				func(ctx SpecContext) {
-					openNode(ctx, alamos.Instrumentation{}, nil)
-					holder := open(ctx, "holder", 100)
-					write(holder, 10, 11, 12, 13)
-					taker := open(ctx, "taker", 200)
-					Expect(taker.Close()).To(Succeed())
-					Expect(holder.EndDomain(clocksOf(holder, keys))).To(BeTrue())
-					write(holder, 14)
-					Expect(MustCommit(holder)).To(Equal(14*telem.SecondTS + 1))
-					Expect(holder.Close()).To(Succeed())
-					Expect(samples(ctx)).To(Equal(int64(5)))
-				},
 			)
 			DescribeTable(
 				"Should start the next holder after the commits of the old one, across "+

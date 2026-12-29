@@ -54,7 +54,7 @@ var _ = Describe("Signals", Ordered, func() {
 	newDevice := func() device.Device {
 		return device.Device{
 			Rack:         env.Rack.EmbeddedKey,
-			Name:         "PXI-6255",
+			Name:         "PXI-6255 " + uuid.New().String(),
 			ResourceName: "Mod2",
 			Model:        "PXI-6255",
 		}
@@ -80,10 +80,10 @@ var _ = Describe("Signals", Ordered, func() {
 	It("Should publish the project that a device takes from its chassis", func(
 		ctx SpecContext,
 	) {
-		p := project.Project{Name: "stand_3"}
+		p := project.Project{Name: uuid.New().String()}
 		c := chassis.Chassis{
 			Rack:         env.Rack.EmbeddedKey,
-			Name:         "PXIe-1071",
+			Name:         "PXIe-1071 " + uuid.New().String(),
 			Serial:       "01A2B3C4",
 			ResourceName: "Chassis1",
 			Model:        "PXIe-1071",
@@ -134,10 +134,10 @@ var _ = Describe("Signals", Ordered, func() {
 	It("Should publish the project of a device that moves with its chassis", func(
 		ctx SpecContext,
 	) {
-		p := project.Project{Name: "stand_3"}
+		p := project.Project{Name: uuid.New().String()}
 		c := chassis.Chassis{
 			Rack:         env.Rack.EmbeddedKey,
-			Name:         "PXIe-1071",
+			Name:         "PXIe-1071 " + uuid.New().String(),
 			Serial:       "01A2B3C4",
 			ResourceName: "Chassis1",
 			Model:        "PXIe-1071",

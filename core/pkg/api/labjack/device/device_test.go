@@ -10,6 +10,7 @@
 package device_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -46,11 +47,10 @@ var _ = Describe("Service", func() {
 		serial++
 		b := device.Device{
 			Rack:       svc.Rack.EmbeddedKey,
-			Name:       "T7-0001",
+			Name:       "T7 " + uuid.New().String(),
 			Serial:     serial,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,
-			Ports:      device.Ports{Variant: device.T7Ports{}},
 		}
 		for _, override := range overrides {
 			override(&b)
@@ -123,6 +123,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, deviceType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := newDevice()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apidevice.CreateRequest{
+				Devices:       []device.Device{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Devices[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
@@ -371,15 +389,15 @@ var _ = Describe("Service", func() {
 			Expect(got.Serial).To(Equal(d.Serial))
 		})
 
-		It("Should refuse ports for another model", func(ctx SpecContext) {
+		It("Should refuse another model", func(ctx SpecContext) {
 			d := createDevice(ctx)
 			grantWrites(ctx, d.Rack)
 			Expect(update(
 				testutil.AuthedCtx(ctx, u),
-				dispatch(d.Key, set("ports", device.Ports{Variant: device.T4Ports{}})),
+				dispatch(d.Key, set("model", device.ModelT4)),
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("ports: are for t4, not t7")),
+				MatchError(ContainSubstring("model: cannot change from t7 to t4")),
 			))
 			Expect(retrieveDevice(ctx, d.Key).Model).To(Equal(device.ModelT7))
 		})

@@ -11,7 +11,7 @@ import { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { color, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { ClipboardEvent as ReactClipboardEvent, PropsWithChildren } from "react";
+import type { ClipboardEvent, PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Table } from "@/table";
@@ -23,7 +23,7 @@ const client = createTestClient();
 // preventDefault is captured so tests can assert handlers actually claimed the event.
 const makeClipboardEvent = (
   initialData: Record<string, string> = {},
-): ReactClipboardEvent<HTMLElement> & { _data: Record<string, string> } => {
+): ClipboardEvent<HTMLElement> & { _data: Record<string, string> } => {
   const data: Record<string, string> = { ...initialData };
   let prevented = false;
   return {
@@ -40,7 +40,7 @@ const makeClipboardEvent = (
       getData: (type: string) => data[type] ?? "",
     },
     _data: data,
-  } as unknown as ReactClipboardEvent<HTMLElement> & {
+  } as unknown as ClipboardEvent<HTMLElement> & {
     _data: Record<string, string>;
   };
 };
@@ -539,6 +539,30 @@ describe("table clipboard", () => {
         80,
       ]),
     );
+  });
+
+  it("keeps the width of a column whose cell keeps its type", async () => {
+    const result = await renderClipboard(["b"]);
+    const { minWidth = 0 } = Table.Cell.REGISTRY.setpoint;
+    const paste = async (units: string) => {
+      const config = table.cellConfigZ.parse({ variant: "setpoint", units });
+      const ev = pasteEvent([{ row: 0, col: 0, config, borders: {} }]);
+      await act(async () => result.current.clipboard.onPaste(ev));
+      await waitFor(() =>
+        expect(configOf(result.current.retrieve, "b")).toMatchObject({ units }),
+      );
+    };
+    const width = () => result.current.retrieve?.columns[1].size;
+    await paste("psi");
+    expect(width()).toBe(minWidth);
+    const { key = "", columns = [] } = result.current.retrieve ?? {};
+    await client.tables.dispatch(
+      key,
+      table.resizeCol({ key: columns[1].key, size: 60 }),
+    );
+    await waitFor(() => expect(width()).toBe(60));
+    await paste("bar");
+    expect(width()).toBe(60);
   });
 
   describe("round-trip", () => {

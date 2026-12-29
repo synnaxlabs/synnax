@@ -27,139 +27,40 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// logSpaceFS stands for a disk with no space for a new log while full is true: it
+// noLogSpace returns mem as a disk with no space for a new log while full is true: it
 // refuses to create a log file, and each write past offset 0 of a log file other than
-// log 1, so a header keeps its first copy alone. When freed holds a path, the removal
-// of the file at that path clears full.
-type logSpaceFS struct {
-	xfs.FS
-	dir   string
-	full  *atomic.Bool
-	freed *atomic.Value
-}
-
-func (f logSpaceFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return logSpaceFS{
-		FS:    sub,
-		dir:   path.Join(f.dir, name),
-		full:  f.full,
-		freed: f.freed,
-	}, nil
-}
-
-func (f logSpaceFS) Open(name string, flag int) (xfs.File, error) {
-	if !strings.HasSuffix(name, ".log") || path.Base(name) == log.Name(1) {
-		return f.FS.Open(name, flag)
-	}
-	if f.full.Load() && flag&os.O_CREATE != 0 {
-		exists, err := f.Exists(name)
-		if err != nil {
-			return nil, err
+// log 1, so a header keeps its first copy alone.
+func noLogSpace(mem xfs.FS, full *atomic.Bool) *fstestutil.Interceptor {
+	GinkgoHelper()
+	disk := fstestutil.Intercept(mem)
+	disk.Add(func(c *fstestutil.Call) bool {
+		if !strings.HasSuffix(c.Path, ".log") || path.Base(c.Path) == log.Name(1) {
+			return false
 		}
-		if !exists {
-			return nil, syscall.ENOSPC
+		return c.Op == fstestutil.OpOpen && c.Flag&os.O_CREATE != 0 ||
+			c.Op == fstestutil.OpWriteAt && c.Offset > 0
+	}, func(c *fstestutil.Call, next func() error) error {
+		if !full.Load() {
+			return next()
 		}
-	}
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	return logSpaceFile{File: file, full: f.full}, nil
-}
-
-func (f logSpaceFS) Remove(name string) error {
-	if err := f.FS.Remove(name); err != nil {
-		return err
-	}
-	if f.freed != nil && f.freed.Load() == path.Join(f.dir, name) {
-		f.full.Store(false)
-	}
-	return nil
-}
-
-type logSpaceFile struct {
-	xfs.File
-	full *atomic.Bool
-}
-
-func (f logSpaceFile) WriteAt(p []byte, off int64) (int, error) {
-	if f.full.Load() && off > 0 {
-		return 0, syscall.ENOSPC
-	}
-	return f.File.WriteAt(p, off)
-}
-
-// cowFS stands for a copy-on-write disk with no free block while full is true: it
-// refuses each write to a log file, in the delete reserve too.
-type cowFS struct {
-	xfs.FS
-	full *atomic.Bool
-}
-
-func (f cowFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return cowFS{FS: sub, full: f.full}, nil
-}
-
-func (f cowFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".log") {
-		return file, err
-	}
-	return cowFile{File: file, full: f.full}, nil
-}
-
-type cowFile struct {
-	xfs.File
-	full *atomic.Bool
-}
-
-func (f cowFile) WriteAt(p []byte, off int64) (int, error) {
-	if f.full.Load() {
-		return 0, syscall.ENOSPC
-	}
-	return f.File.WriteAt(p, off)
-}
-
-// rootFS calls onRemove before each removal in the root of a database, and onSync in
-// place of each sync of the root, when they are set.
-type rootFS struct {
-	xfs.FS
-	onRemove func(name string)
-	onSync   func() error
-}
-
-func (f rootFS) Sub(name string) (xfs.FS, error) {
-	if name == "" {
-		return f, nil
-	}
-	return f.FS.Sub(name)
-}
-
-func (f rootFS) Remove(name string) error {
-	if f.onRemove != nil {
-		f.onRemove(name)
-	}
-	return f.FS.Remove(name)
-}
-
-func (f rootFS) SyncDir(name string) error {
-	if name == "" && f.onSync != nil {
-		return f.onSync()
-	}
-	return f.FS.SyncDir(name)
+		if c.Op == fstestutil.OpOpen {
+			exists, err := mem.Exists(c.Path)
+			if err != nil {
+				return err
+			}
+			if exists {
+				return next()
+			}
+		}
+		return syscall.ENOSPC
+	})
+	return disk
 }
 
 var _ = Describe("A full log", func() {
@@ -228,10 +129,7 @@ var _ = Describe("A full log", func() {
 		var full atomic.Bool
 		full.Store(true)
 		mem := xfs.NewMem()
-		db := mustOpenDBOnFS(
-			ctx,
-			logSpaceFS{FS: mem, full: &full},
-		)
+		db := mustOpenDBOnFS(ctx, noLogSpace(mem, &full))
 		key := GenerateChannelKey()
 		refused := fill(ctx, db, key)
 		full.Store(false)
@@ -241,9 +139,11 @@ var _ = Describe("A full log", func() {
 	It("Should keep a channel whose delete a full copy-on-write disk refuses, and "+
 		"delete it with no restart once the disk has space", func(ctx SpecContext) {
 		var full atomic.Bool
+		// A copy-on-write disk with no free block refuses each write to a log file, in
+		// the delete reserve too.
 		db := mustOpenDBOnFS(
 			ctx,
-			cowFS{FS: xfs.NewMem(), full: &full},
+			failWhile(xfs.NewMem(), logWrite, &full, syscall.ENOSPC),
 		)
 		key := GenerateChannelKey()
 		w := MustSucceed(open(ctx, db, key, 1))
@@ -269,10 +169,7 @@ var _ = Describe("A full log", func() {
 		"next log, and keep them through a crash", func(ctx SpecContext) {
 		var full atomic.Bool
 		mem := xfs.NewMem()
-		db := mustOpenDBOnFS(
-			ctx,
-			logSpaceFS{FS: mem, full: &full},
-		)
+		db := mustOpenDBOnFS(ctx, noLogSpace(mem, &full))
 		key := GenerateChannelKey()
 		live := MustSucceed(mem.Stat(log.Name(1)))
 		Eventually(func(g Gomega) {
@@ -292,6 +189,71 @@ var _ = Describe("A full log", func() {
 		heals(ctx, db, key, refused)
 	})
 
+	It(
+		"Should take writes in the live log while another program holds the file of "+
+			"the next log, keep them through a crash, and then switch",
+		func(ctx SpecContext) {
+			var (
+				held  atomic.Bool
+				opens atomic.Int64
+				mem   = xfs.NewMem()
+				next  = log.Name(2)
+			)
+			disk := fstestutil.Intercept(mem)
+			disk.Add(func(c *fstestutil.Call) bool {
+				return c.Path == next && (c.Op == fstestutil.OpOpen ||
+					c.Op == fstestutil.OpRemove || c.Op == fstestutil.OpRename)
+			}, func(c *fstestutil.Call, do func() error) error {
+				if !held.Load() {
+					return do()
+				}
+				if c.Op == fstestutil.OpOpen {
+					opens.Add(1)
+				}
+				return errors.New("another program holds the file")
+			})
+			db := mustOpenDBOnFS(ctx, disk)
+			key := GenerateChannelKey()
+			live := MustSucceed(mem.Stat(log.Name(1)))
+			Eventually(func(g Gomega) {
+				info, err := mem.Stat(next)
+				g.Expect(err).ToNot(HaveOccurred())
+				g.Expect(info.Size()).To(Equal(live.Size()))
+			}).Should(Succeed())
+			held.Store(true)
+			w := DeferCloseContext(MustSucceed(open(ctx, db, key, 1)))
+			var i int
+			// until writes samples, one each interval, until done returns true.
+			until := func(interval time.Duration, done func() bool) {
+				GinkgoHelper()
+				Eventually(func(g Gomega) {
+					i++
+					g.Expect(write(ctx, w, key, i)).To(Succeed())
+					g.Expect(done()).To(BeTrue())
+				}).WithTimeout(time.Minute).
+					WithPolling(interval).
+					Should(Succeed())
+			}
+			until(time.Microsecond, func() bool { return opens.Load() >= 1 })
+			// The log asks for the file again after a second, and has room for about
+			// 256 more writes.
+			const slow = 20 * time.Millisecond
+			until(slow, func() bool { return opens.Load() >= 2 })
+			until(slow, func() bool { return true })
+			Expect(mem.Exists(next)).To(BeTrue())
+			image := xfs.NewMem()
+			Expect(xfs.CopyDir(mem, image, "")).To(Succeed())
+			crashed := mustOpenDBOnFS(ctx, image)
+			fr := MustSucceed(crashed.Read(ctx, telem.TimeRangeMax, key))
+			Expect(fr.Get(key).Len()).To(BeEquivalentTo(i))
+			held.Store(false)
+			until(slow, func() bool {
+				id, _ := log.HeaderDB(MustSucceed(xfs.ReadFile(mem, next)))
+				return id != 0
+			})
+		},
+	)
+
 	It("Should open after a crash cuts short the removal of a next log whose header "+
 		"failed, and a later power loss", func(ctx SpecContext) {
 		var (
@@ -301,14 +263,12 @@ var _ = Describe("A full log", func() {
 			removal    sync.Once
 			copied     = make(chan error, 1)
 		)
-		db := mustOpenDBOnFS(
-			ctx,
-			logSpaceFS{FS: rootFS{FS: mem, onRemove: func(name string) {
-				if name == next {
-					removal.Do(func() { copied <- xfs.CopyDir(mem, image, "") })
-				}
-			}}, full: &full},
-		)
+		disk := noLogSpace(mem, &full)
+		disk.Add(removeOf(next), func(_ *fstestutil.Call, remove func() error) error {
+			removal.Do(func() { copied <- xfs.CopyDir(mem, image, "") })
+			return remove()
+		})
+		db := mustOpenDBOnFS(ctx, disk)
 		key := GenerateChannelKey()
 		live := MustSucceed(mem.Stat(log.Name(1)))
 		Eventually(func(g Gomega) {
@@ -328,13 +288,12 @@ var _ = Describe("A full log", func() {
 			lost = xfs.NewMem()
 			loss sync.Once
 		)
-		restarted := mustOpenDBOnFS(
-			ctx,
-			logSpaceFS{FS: rootFS{FS: image, onSync: func() error {
-				loss.Do(func() { copied <- xfs.CopyDir(image, lost, "") })
-				return nil
-			}}, full: &full},
-		)
+		disk = noLogSpace(image, &full)
+		disk.Add(rootSync, func(*fstestutil.Call, func() error) error {
+			loss.Do(func() { copied <- xfs.CopyDir(image, lost, "") })
+			return nil
+		})
+		restarted := mustOpenDBOnFS(ctx, disk)
 		Eventually(copied).Should(Receive(BeNil()))
 		Expect(xfs.WriteFile(lost, next, removed)).To(Succeed())
 		after := mustOpenDBOnFS(ctx, lost)
@@ -351,10 +310,12 @@ var _ = Describe("A full log", func() {
 		StartRun(db.Run)()
 		Expect(db.Close(ctx)).To(Succeed())
 		refused := errors.New("the root does not sync")
+		disk := fstestutil.Intercept(mem)
+		failEach(disk, rootSync, refused)
 		Expect(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(rootFS{FS: mem, onSync: func() error { return refused }}),
+			cesium.WithFS(disk),
 			heldIdentity(mem),
 			cesium.WithLogFileSize(minLogFileSize),
 		)).Error().To(MatchError(refused))
@@ -365,29 +326,28 @@ var _ = Describe("A full log", func() {
 		"it, and take writes again with no restart once that file goes", func(
 		ctx SpecContext,
 	) {
-		var (
-			full  atomic.Bool
-			freed atomic.Value
-		)
+		var full atomic.Bool
 		full.Store(true)
 		mem := xfs.NewMem()
-		db := mustOpenDBOnFS(
-			ctx,
-			logSpaceFS{FS: mem, full: &full, freed: &freed},
-		)
+		disk := noLogSpace(mem, &full)
+		db := mustOpenDBOnFS(ctx, disk)
 		idx, filler := GenerateChannelKey(), GenerateChannelKey()
 		first := MustSucceed(open(ctx, db, idx, 1))
 		Expect(write(ctx, first, idx, 1)).To(Succeed())
 		Expect(first.Close(ctx)).To(Succeed())
 		refused := fill(ctx, db, filler)
-		var segments []string
-		for _, info := range MustSucceed(mem.List(channelKeyToPath(idx))) {
-			if strings.HasSuffix(info.Name(), ".seg") {
-				segments = append(segments, info.Name())
-			}
-		}
-		Expect(segments).To(HaveLen(1))
-		freed.Store(path.Join(channelKeyToPath(idx), segments[0]))
+		files := segments(mem, idx)
+		Expect(files).To(HaveLen(1))
+		disk.Add(
+			removeOf(files[0]),
+			func(_ *fstestutil.Call, remove func() error) error {
+				if err := remove(); err != nil {
+					return err
+				}
+				full.Store(false)
+				return nil
+			},
+		)
 		// next takes over the segment of first, which the delete then empties.
 		next := MustSucceed(open(ctx, db, idx, 2))
 		Expect(db.DeleteTimeRange(
@@ -407,7 +367,7 @@ var _ = Describe("A full log", func() {
 		var full atomic.Bool
 		full.Store(true)
 		mem, errs := xfs.NewMem(), &errorLog{}
-		db := mustOpenDBOnFS(ctx, logSpaceFS{FS: mem, full: &full}, errs.handler())
+		db := mustOpenDBOnFS(ctx, noLogSpace(mem, &full), errs.handler())
 		idx, filler := GenerateChannelKey(), GenerateChannelKey()
 		// The stamps fill 3 blocks of their file, and the delete takes 2 of them.
 		const n, cut = 3 << 13, 2 << 13

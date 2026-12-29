@@ -167,6 +167,21 @@ TEST(Trim, ViewIntoArgument) {
     EXPECT_EQ(trimmed.size(), 3);
 }
 
+/// @brief it should remove each Unicode whitespace character from both ends.
+TEST(TrimUnicode, RemovesWhitespaceAtTheEnds) {
+    for (const auto c: x::strings::UNICODE_WHITESPACE) {
+        const std::string pad(c);
+        EXPECT_EQ(x::strings::trim_unicode(pad + pad + "a b" + pad + "\t"), "a b");
+        EXPECT_EQ(x::strings::trim_unicode(pad), "");
+    }
+}
+
+/// @brief it should keep inner whitespace and other characters of more than one byte.
+TEST(TrimUnicode, KeepsOtherCharacters) {
+    for (const std::string s: {"", "a", "a\xC2\xA0z", "\xC3\xA0", "\xE2\x80\x8B"})
+        EXPECT_EQ(x::strings::trim_unicode(s), s);
+}
+
 /// @brief it should remove a trailing line feed.
 TEST(TrimTrailingLineBreaks, RemovesLineFeed) {
     EXPECT_EQ(x::strings::trim_trailing_line_breaks("value\n"), "value");

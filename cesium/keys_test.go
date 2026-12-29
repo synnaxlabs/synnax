@@ -258,7 +258,7 @@ var _ = Describe("Keys", func() {
 			}},
 			Files: map[uint16][]byte{1: stamps.Data},
 		})).To(Succeed())
-		size := sizeAfter(ctx, unsteadyFS{FS: mem, name: "1/" + unread})
+		size := sizeAfter(ctx, unsteady(mem, "1/"+unread))
 		Expect(size).To(BeNumerically(">=", len(stamps.Data)))
 	},
 		Entry("when it is the index file of an index", index, "index.domain"),
@@ -283,10 +283,11 @@ var _ = Describe("Keys", func() {
 				Files:    map[uint16][]byte{1: stamps.Data},
 			})).To(Succeed())
 		}
+		disk := unsteady(mem, unread)
 		for range 2 {
 			db, closeDB := openConverted(
 				ctx,
-				unsteadyFS{FS: mem, name: unread},
+				disk,
 				cesium.WithErrorHandler(func(error) {}),
 			)
 			keys := MustSucceed(db.Keys())

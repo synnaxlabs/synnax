@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore deesc perchan sauthority
+
 package task_test
 
 import (
@@ -38,7 +40,6 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	dcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -131,9 +132,8 @@ var (
 	taskSvc    *task.Service
 	// storageTS stores the samples of the channels in faultyFS, so a spec can drop
 	// a channel from storage alone or fail its writes.
-	storageTS  *cesium.DB
-	faultyFS   *fstestutil.FaultyFS
-	controlSvc *dcontrol.Service
+	storageTS *cesium.DB
+	faultyFS  *fstestutil.FaultyFS
 	// hookedKV stores every key of db, so a spec can fail the commit of one key.
 	hookedKV *hookkv.DB
 )
@@ -170,7 +170,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		},
 	})
 	db = node.DB
-	controlSvc = node.Control
 	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		NameRules: channeltestutil.NameRules(),
 		DB:        node.DB,
@@ -193,7 +192,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channelSvc,
-		Framer:  node.Framer,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:          node.DB,
@@ -295,7 +293,6 @@ var _ = Describe("Task", func() {
 			DB:         db,
 			Channel:    channelSvc,
 			Framer:     framerSvc,
-			Control:    controlSvc,
 			Status:     statusSvc,
 			GetProgram: getModule,
 			Ranger:     rangerSvc,
@@ -310,7 +307,7 @@ var _ = Describe("Task", func() {
 				key uuid.UUID,
 				_ rack.Key,
 			) (svcarc.AutomationArc, error) {
-				symbols := resolver.New(channelSvc, db)
+				symbols := resolver.New(channelSvc, db, nil)
 				root := symbol.NewRoot(
 					symbols,
 					slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols()),
@@ -341,7 +338,7 @@ var _ = Describe("Task", func() {
 				_ uuid.UUID,
 				_ rack.Key,
 			) (svcarc.AutomationArc, error) {
-				symbols := resolver.New(channelSvc, db)
+				symbols := resolver.New(channelSvc, db, nil)
 				root := symbol.NewRoot(symbols, slices.Concat(
 					stl.NewSymbols(),
 					arcstatus.NewSymbols(),
@@ -595,7 +592,6 @@ var _ = Describe("Task", func() {
 					DB:      db,
 					Channel: channelSvc,
 					Framer:  framerSvc,
-					Control: controlSvc,
 					Status:  statusSvc,
 					Ranger:  rangerSvc,
 					GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
@@ -631,7 +627,6 @@ var _ = Describe("Task", func() {
 				DB:      db,
 				Channel: channelSvc,
 				Framer:  framerSvc,
-				Control: controlSvc,
 				Status:  statusSvc,
 				GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
 					return svcarc.AutomationArc{}, nil
@@ -654,7 +649,6 @@ var _ = Describe("Task", func() {
 				DB:         db,
 				Channel:    channelSvc,
 				Framer:     framerSvc,
-				Control:    controlSvc,
 				Status:     statusSvc,
 				GetProgram: moduleNotFoundGetter,
 				Ranger:     rangerSvc,
@@ -697,7 +691,6 @@ var _ = Describe("Task", func() {
 				DB:      db,
 				Channel: channelSvc,
 				Framer:  framerSvc,
-				Control: controlSvc,
 				Status:  statusSvc,
 				GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
 					return svcarc.AutomationArc{}, nil
@@ -729,7 +722,6 @@ var _ = Describe("Task", func() {
 				DB:         db,
 				Channel:    channelSvc,
 				Framer:     framerSvc,
-				Control:    controlSvc,
 				Status:     statusSvc,
 				GetProgram: moduleNotFoundGetter,
 				Ranger:     rangerSvc,
@@ -930,6 +922,35 @@ var _ = Describe("Task", func() {
 			},
 		)
 
+		It("Should fail a start when the WASM of the program does not load", func(
+			ctx SpecContext,
+		) {
+			factory := newFactoryWith(func(
+				_ context.Context,
+				key uuid.UUID,
+				_ rack.Key,
+			) (svcarc.AutomationArc, error) {
+				return svcarc.AutomationArc{
+					Key:     key,
+					Name:    "test-arc",
+					Program: &arc.Program{WASM: []byte("not a module")},
+				}, nil
+			})
+			svcTask := task.Task{
+				Key:  uuid.New(),
+				Name: "test-broken-wasm",
+				Type: arctask.Type,
+				Rack: new(testRack),
+				Config: configToMap(arctask.Config{
+					AutoStart: true,
+					ArcKey:    uuid.New(),
+				}),
+			}
+			createTask(ctx, svcTask)
+			Expect(factory.ConfigureTask(ctx, svcTask, driver.NoCommand)).Error().
+				To(MatchError(ContainSubstring("invalid magic number")))
+		})
+
 		It(
 			"Should leave the start to the start command of a deploy",
 			func(ctx SpecContext) {
@@ -999,7 +1020,6 @@ var _ = Describe("Task", func() {
 					DB:      db,
 					Channel: channelSvc,
 					Framer:  framerSvc,
-					Control: controlSvc,
 					Status:  statusSvc,
 					GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
 						return svcarc.AutomationArc{}, nil
@@ -1033,7 +1053,6 @@ var _ = Describe("Task", func() {
 					DB:         db,
 					Channel:    channelSvc,
 					Framer:     framerSvc,
-					Control:    controlSvc,
 					Status:     statusSvc,
 					GetProgram: moduleNotFoundGetter,
 					Ranger:     rangerSvc,
@@ -1065,7 +1084,6 @@ var _ = Describe("Task", func() {
 					DB:         db,
 					Channel:    channelSvc,
 					Framer:     framerSvc,
-					Control:    controlSvc,
 					Status:     statusSvc,
 					GetProgram: moduleNotFoundGetter,
 					Ranger:     rangerSvc,
@@ -1168,7 +1186,6 @@ var _ = Describe("Task", func() {
 				DB:      db,
 				Channel: channelSvc,
 				Framer:  framerSvc,
-				Control: controlSvc,
 				Status:  statusSvc,
 				GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
 					return svcarc.AutomationArc{}, nil
@@ -1209,11 +1226,6 @@ var _ = Describe("Task", func() {
 					"framer",
 				),
 				Entry(
-					"control",
-					func(c *arctask.FactoryConfig) { c.Control = nil },
-					"control",
-				),
-				Entry(
 					"status",
 					func(c *arctask.FactoryConfig) { c.Status = nil },
 					"status",
@@ -1247,7 +1259,6 @@ var _ = Describe("Task", func() {
 				merged := arctask.FactoryConfig{}.Override(src)
 				Expect(merged.Channel).To(BeIdenticalTo(src.Channel))
 				Expect(merged.Framer).To(BeIdenticalTo(src.Framer))
-				Expect(merged.Control).To(BeIdenticalTo(src.Control))
 				Expect(merged.Status).To(BeIdenticalTo(src.Status))
 				Expect(merged.Ranger).To(BeIdenticalTo(src.Ranger))
 				Expect(merged.GetProgram).ToNot(BeNil())
@@ -2071,7 +2082,7 @@ var _ = Describe("Task", func() {
 			fromName := "graph_" + uuid.New().String()[:8]
 			textName := "text_" + uuid.New().String()[:8]
 			root := symbol.NewRoot(
-				resolver.New(channelSvc, db),
+				resolver.New(channelSvc, db, nil),
 				slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols()),
 			)
 			text := MustSucceed(graph.ToText(ctx, alarm(textName), root))
@@ -3237,13 +3248,12 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext) {
 				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
 				first, _ := startIdle(ctx, 100, "", "", ch)
-				Eventually(func(g Gomega) {
-					states, err := controlSvc.Retrieve(ctx, ch.Key())
-					g.Expect(err).ToNot(HaveOccurred())
-					g.Expect(states).To(HaveLen(1))
-					g.Expect(states[0].Subject.Source).
-						To(HaveValue(Equal(control.Reference{Type: "task", Key: first.String()})))
-				}).Should(Succeed())
+				Eventually(framerSvc.ControlStates).Should(ContainElement(SatisfyAll(
+					HaveField("Resource", ch.Key()),
+					HaveField("Subject.Source", HaveValue(Equal(
+						control.Reference{Type: "task", Key: first.String()},
+					))),
+				)))
 				second, _ := startIdle(ctx, 100, "", "", ch)
 				Eventually(matchClear(ctx, second)).Should(Succeed())
 				Consistently(matchClear(ctx, second), 200*time.Millisecond).
@@ -3623,12 +3633,13 @@ var _ = Describe("Task", func() {
 			return data, w
 		}
 
-		holders := func(ctx SpecContext, ch channel.Channel) func() []string {
+		holders := func(ch channel.Channel) func() []string {
 			return func() []string {
-				states := MustSucceed(controlSvc.Retrieve(ctx, ch.Key()))
-				names := make([]string, len(states))
-				for i, s := range states {
-					names[i] = s.Subject.Name
+				var names []string
+				for _, s := range framerSvc.ControlStates() {
+					if s.Resource == ch.Key() {
+						names = append(names, s.Subject.Name)
+					}
 				}
 				return names
 			}
@@ -3686,7 +3697,7 @@ var _ = Describe("Task", func() {
 				key, t, fail := startFailing(ctx, data)
 				Eventually(matchClear(ctx, key)).Should(Succeed())
 				fail()
-				Eventually(holders(ctx, data)).Should(Equal([]string{"Schematic 1"}))
+				Eventually(holders(data)).Should(Equal([]string{"Schematic 1"}))
 				Consistently(matchClear(ctx, key), 300*time.Millisecond).
 					Should(Succeed())
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
@@ -3708,7 +3719,7 @@ var _ = Describe("Task", func() {
 				}
 				Eventually(message).Should(Equal("Writes blocked"))
 				fail()
-				Eventually(holders(ctx, heldCh)).Should(Equal([]string{"Schematic 2"}))
+				Eventually(holders(heldCh)).Should(Equal([]string{"Schematic 2"}))
 				Expect(message()).To(Equal("Writes blocked"))
 				Expect(above.Close()).To(Succeed())
 				Expect(below.Close()).To(Succeed())
@@ -5167,7 +5178,9 @@ var _ = Describe("Task", func() {
 					sensor := createStored(ctx, "old_sensor")
 					repeat := createStored(ctx, "old_repeat")
 					receive := streamValves(ctx, valve)
-					click := telem.Now()
+					// The Core counts a command from the future at its arrival, and its
+					// clock can be behind telem.Now on Windows.
+					click := telem.Now().Add(-telem.Second)
 					person, keys := openTimed(ctx, framer.WriterConfig{
 						Keys: channel.Keys{valve.Key()}, Start: click,
 					})
@@ -7399,6 +7412,39 @@ START => main()
 				}).Should(Succeed())
 			},
 		)
+	})
+
+	It("Should run a program that uses a str series", func(ctx SpecContext) {
+		out := createVirtualCh(ctx, "str_series_out", telem.StringT)
+		responses, stop := openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
+		DeferCleanup(stop)
+		prog := arc.Text{Raw: fmt.Sprintf(`
+			func unused(s series str) series str {
+				t series str $= []
+				t = s[1:]
+				t[0] += "x"
+				return t
+			}
+			func output() {
+				names := ["a", "b"] + "c"
+				names[0] = "d"
+				same := names != ["d", "d"]
+				r := f"{same[1]}"
+				for name := names {
+					r = r + " " + name
+				}
+				%s = r
+			}
+			interval(period=50ms) -> output()
+		`, out.Name)}
+		startText(ctx, prog, "test-str-series")
+		Eventually(func(g Gomega) {
+			var res framer.StreamerResponse
+			g.Expect(responses).To(Receive(&res))
+			g.Expect(res.Frame.Get(out.Key()).Series).To(HaveLen(1))
+			g.Expect(res.Frame.Get(out.Key()).Series[0].Unmarshal[string]()).
+				To(Equal([]string{"true d bc"}))
+		}).Should(Succeed())
 	})
 
 	Describe("Flows into a channel of another data type", func() {

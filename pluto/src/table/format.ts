@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { color, table } from "@synnaxlabs/client";
+import { type color, table } from "@synnaxlabs/client";
 import { deep, type location } from "@synnaxlabs/x";
 
 /** The fill and the lines of a cell. */
@@ -19,7 +19,7 @@ export interface RowFormat extends Pick<table.Row, "key"> {
 }
 
 /** @returns the format of each cell, without the cell configs. */
-export const formatOf = (rows: table.Row[]): RowFormat[] =>
+export const formatOf = ({ rows }: Pick<table.Table, "rows">): RowFormat[] =>
   rows.map(({ key, cells }) => ({
     key,
     cells: cells.map(({ key, fillColor, borders }) => ({ key, fillColor, borders })),
@@ -27,8 +27,8 @@ export const formatOf = (rows: table.Row[]): RowFormat[] =>
 
 const write = (path: string[], key: string, value: unknown): table.Action =>
   value === undefined
-    ? { type: "remove", remove: { path, key, guards: [] } }
-    : { type: "set", set: { path: [...path, key], value, guards: [] } };
+    ? table.remove({ path, key })
+    : table.set({ path: [...path, key], value });
 
 /** @returns the actions that give a cell a fill. Undefined clears it. */
 export const setCellFillColor = (

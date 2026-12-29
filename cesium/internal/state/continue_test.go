@@ -285,7 +285,7 @@ var _ = Describe("Clock continuation", func() {
 		Expect(pick(1)).To(BeZero())
 		release := func() {
 			GinkgoHelper()
-			d := MustSucceed(s.BeginDelete([]uint32{10}, s.Drops(), 50, 80))
+			d := MustSucceed(beginDelete(s, []uint32{10}, s.Drops(), 50, 80))
 			Expect(d.Release()).To(Succeed())
 		}
 		release()

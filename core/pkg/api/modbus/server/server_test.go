@@ -10,6 +10,7 @@
 package server_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,6 +20,7 @@ import (
 	apiserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -248,6 +250,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, serverType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := newServer()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apiserver.CreateRequest{
+				Servers:       []server.Server{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Servers[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
@@ -384,7 +404,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should set the writes and keep the name", func(ctx SpecContext) {
-			ch := createChannels(ctx, 1)
+			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))
 			s := createServer(ctx)
 			grantWrites(ctx, s.Rack)
 			testutil.GrantRetrieve(ctx, db, svc, u, channelType)

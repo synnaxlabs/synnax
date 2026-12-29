@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
+import { id, type patch } from "@synnaxlabs/x";
 import { expect } from "vitest";
 
 import type Synnax from "@/client";
@@ -34,7 +34,9 @@ export const expectProjectMove = async <K>({
   records,
   key,
 }: ProjectMoveParams<K>): Promise<void> => {
-  const { key: project } = await client.projects.create({ name: "stand_3" });
+  const { key: project } = await client.projects.create({
+    name: `stand_3 ${id.create()}`,
+  });
   const inProject = async () =>
     (await records.retrieve({ where: { projects: [project] } })).map((r) => r.key);
   expect(await inProject()).toEqual([]);

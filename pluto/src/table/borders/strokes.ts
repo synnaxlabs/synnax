@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import type { color, table } from "@synnaxlabs/client";
-import { color as xcolor, deep, type direction, math } from "@synnaxlabs/x";
+import { color as xcolor, deep, type direction } from "@synnaxlabs/x";
 
 import { type Edge, edges, isDrawn, lineOf } from "@/table/borders/borders";
 import type { RowFormat } from "@/table/format";
+import { type Sizes, totalOf } from "@/table/sizing";
 
 /** What the overlay draws on one edge. */
 export interface Stroke extends table.Line {
@@ -146,11 +147,6 @@ export interface Segment {
   end: number;
 }
 
-export interface Sizes {
-  columns: number[];
-  rows: number[];
-}
-
 const offsets = (sizes: number[]): number[] => {
   const all = [0];
   for (const size of sizes) all.push(all[all.length - 1] + size);
@@ -167,7 +163,7 @@ export const segments = (
   sizes: Sizes,
   { topLeft, topRight, bottomLeft, bottomRight }: Corners,
 ): Segment[] => {
-  const positions = { x: offsets(sizes.columns), y: offsets(sizes.rows) };
+  const positions = { x: offsets(sizes.x), y: offsets(sizes.y) };
   const all: Segment[] = [];
   const lane = (direction: direction.Direction, index: number): void => {
     const across = direction === "x" ? "y" : "x";
@@ -229,8 +225,7 @@ export interface Arc {
 
 /** @returns the round corners that have a line to join. */
 export const arcs = (strokes: Strokes, sizes: Sizes, corners: Corners): Arc[] => {
-  const width = math.sum(sizes.columns);
-  const height = math.sum(sizes.rows);
+  const { width, height } = totalOf(sizes);
   const arc = (top: boolean, left: boolean, radius: number): Arc[] => {
     const stroke = strokes.x.at(top ? 0 : -1)?.at(left ? 0 : -1);
     if (stroke == null || radius === 0) return [];

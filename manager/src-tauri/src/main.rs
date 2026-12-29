@@ -13,9 +13,13 @@
 
 mod copy;
 mod export;
+#[cfg(windows)]
+mod frame;
+mod network;
 mod panel;
 mod release;
 mod service;
+mod settings;
 mod setup;
 mod snapshot;
 mod tray;
@@ -32,7 +36,7 @@ use panel::Panel;
 use snapshot::{Change, Snapshot};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-use watch::Watcher;
+use watch::{Notices, Watcher};
 
 /// Starts the tool with its icon only, as the login entry does.
 const BACKGROUND: &str = "--background";
@@ -42,6 +46,8 @@ const QUESTION: &str = "question";
 
 /// The question before an update to a file.
 const UPDATE_FILE: &str = "update_file";
+/// The question before the data moves to the folder that a person chose.
+const MOVE: &str = "move";
 
 /// The question that waits for a window that opens.
 #[derive(Default)]
@@ -69,12 +75,14 @@ fn main() -> ExitCode {
 }
 
 fn open(background: bool) {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(copy::Successor::default());
     // macOS opens a program only once by itself.
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
         if !args.iter().any(|arg| arg == BACKGROUND) {
-            show_window(app);
+            show_window_for_another(app);
         }
     }));
     builder
@@ -84,10 +92,16 @@ fn open(background: bool) {
             check,
             check_release,
             choose_file,
+            choose_folder,
             dismiss_update,
+            dismiss_move,
             question,
             save_certificate,
             open_console,
+            networks,
+            show_data,
+            show_old_data,
+            show_settings,
             open_window,
             close_panel,
             resize_panel,
@@ -98,7 +112,6 @@ fn open(background: bool) {
             let app = app.handle();
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory)?;
-            app.manage(copy::Successor::default());
             app.manage(Question::default());
             #[cfg(windows)]
             app.manage(webview::Notice::default());
@@ -107,7 +120,11 @@ fn open(background: bool) {
                 app.manage(Panel::new(app)?);
             }
             tray::open(app)?;
-            Watcher::start(app, hidden_path(app)?.exists(), read_dismissed(app)?);
+            let dismissed = Notices {
+                update: read_dismissed(app, UPDATE_DISMISSED)?,
+                data_move: read_dismissed(app, MOVE_DISMISSED)?,
+            };
+            Watcher::start(app, hidden_path(app)?.exists(), dismissed);
             if !background {
                 window::open(app)?;
             }
@@ -120,7 +137,13 @@ fn open(background: bool) {
             RunEvent::ExitRequested {
                 api, code: None, ..
             } => api.prevent_exit(),
-            RunEvent::Exit => app.state::<copy::Successor>().start(),
+            RunEvent::Exit => {
+                // A copy that finds another one gives it its arguments and ends. This one
+                // can take a while to end, and must not look like one that goes on.
+                #[cfg(windows)]
+                tauri_plugin_single_instance::destroy(app);
+                app.state::<copy::Successor>().start();
+            }
             // A second start from Finder or Spotlight reaches the tool that runs.
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => show_window(app),
@@ -134,20 +157,46 @@ fn show_window(app: &AppHandle) {
     }
 }
 
+/// Shows the window for a second copy of the tool, which waits until this returns. That
+/// can be before this copy is ready, or while it ends.
+#[cfg(windows)]
+fn show_window_for_another(app: &AppHandle) {
+    if app.state::<copy::Successor>().open_window() {
+        return;
+    }
+    let app = app.clone();
+    // The main thread takes a task of another thread only once the tool is ready.
+    std::thread::spawn(move || {
+        let ready = app.clone();
+        if let Err(e) = ready.run_on_main_thread(move || show_window(&app)) {
+            eprintln!("failed to open the window: {e}");
+        }
+    });
+}
+
 /// Returns the path of the file that exists while the user hides the icon.
 fn hidden_path(app: &AppHandle) -> tauri::Result<PathBuf> {
     Ok(app.path().app_local_data_dir()?.join("icon-hidden"))
 }
 
-/// Returns the path of the file that names the failed update that the user dismissed.
-fn dismissed_path(app: &AppHandle) -> tauri::Result<PathBuf> {
-    Ok(app.path().app_local_data_dir()?.join("update-dismissed"))
+/// The file that names the failed update that the user dismissed.
+const UPDATE_DISMISSED: &str = "update-dismissed";
+/// The file that names the result of a move of the data that the user dismissed.
+const MOVE_DISMISSED: &str = "move-dismissed";
+
+fn read_dismissed(app: &AppHandle, name: &str) -> tauri::Result<Option<i64>> {
+    // Without the file, or with a broken one, the tool shows the notice again.
+    let path = app.path().app_local_data_dir()?.join(name);
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    Ok(text.parse().ok())
 }
 
-fn read_dismissed(app: &AppHandle) -> tauri::Result<Option<i64>> {
-    // Without the file, or with a broken one, the tool shows the failure again.
-    let text = std::fs::read_to_string(dismissed_path(app)?).unwrap_or_default();
-    Ok(text.parse().ok())
+fn keep_dismissed(app: &AppHandle, name: &str, notice: Option<i64>) -> Result<(), String> {
+    let Some(notice) = notice else {
+        return Ok(());
+    };
+    let folder = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    write_file(&folder.join(name), &notice.to_string()).map_err(|e| e.to_string())
 }
 
 /// Writes a file of this tool, and its folder when there is none.
@@ -212,13 +261,38 @@ fn choose_file(
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-fn dismiss_update(app: AppHandle, watcher: State<'_, Watcher>) -> Result<(), String> {
-    let Some(failure) = watcher.dismiss_update() else {
+/// Lets the person choose a new folder for the data, then asks in the window whether to
+/// move it there.
+#[tauri::command(async)]
+fn choose_folder(
+    app: AppHandle,
+    watcher: State<'_, Watcher>,
+    window: WebviewWindow,
+) -> Result<(), String> {
+    let folder = app
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Choose where to keep the data")
+        .set_can_create_directories(true)
+        .blocking_pick_folder();
+    let Some(folder) = folder else {
         return Ok(());
     };
-    let path = dismissed_path(&app).map_err(|e| e.to_string())?;
-    write_file(&path, &failure.to_string()).map_err(|e| e.to_string())
+    watcher.set_folder(&app, folder.into_path().map_err(|e| e.to_string())?)?;
+    window
+        .emit_to(window::LABEL, QUESTION, MOVE)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn dismiss_update(app: AppHandle, watcher: State<'_, Watcher>) -> Result<(), String> {
+    keep_dismissed(&app, UPDATE_DISMISSED, watcher.dismiss_update())
+}
+
+#[tauri::command]
+fn dismiss_move(app: AppHandle, watcher: State<'_, Watcher>) -> Result<(), String> {
+    keep_dismissed(&app, MOVE_DISMISSED, watcher.dismiss_move())
 }
 
 #[tauri::command]
@@ -267,6 +341,27 @@ fn save_certificate(
 #[tauri::command(async)]
 fn open_console(watcher: State<'_, Watcher>) -> Result<(), String> {
     watcher.open_console()
+}
+
+/// Returns the networks that this computer is on.
+#[tauri::command(async)]
+fn networks() -> Result<Vec<network::Entry>, String> {
+    network::read().map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn show_data(watcher: State<'_, Watcher>) -> Result<(), String> {
+    watcher.show_data()
+}
+
+#[tauri::command(async)]
+fn show_old_data(watcher: State<'_, Watcher>) -> Result<(), String> {
+    watcher.show_old_data()
+}
+
+#[tauri::command(async)]
+fn show_settings(watcher: State<'_, Watcher>) -> Result<(), String> {
+    watcher.show_settings()
 }
 
 // Windows blocks forever when a command that is not async makes a window.

@@ -10,11 +10,14 @@
 package enumeration_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -141,6 +144,24 @@ var _ = Describe("Built-in enumerations", func() {
 		Expect(all).To(HaveLen(6))
 		Expect(byName(all, "Pump")).To(Equal(pump))
 		Expect(byName(all, "Gate").Key).To(Equal(valve.Key))
+	})
+
+	It("Should keep the name of a built-in when it numbers duplicates", func(
+		ctx SpecContext,
+	) {
+		svc := open(ctx)
+		// A lower key than that of each built-in.
+		key := uuid.MustParse("00000000-0000-4000-8000-000000000001")
+		mine := enumeration.Enumeration{Key: key, Name: "Light"}
+		Expect(gorp.WrapWriter[enumeration.Key, *enumeration.Enumeration](db).
+			Set(ctx, &mine)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			Expect(svc.NumberDuplicateNames(ctx, tx)).To(Equal([]group.Rename{
+				{ID: enumeration.ResourceID(key), From: "Light", To: "Light (1)"},
+			}))
+			return nil
+		})).To(Succeed())
+		Expect(byName(stored(ctx, svc), "Light").Key).To(Equal(enumeration.LightKey))
 	})
 
 	It("Should refuse to delete a built-in", func(ctx SpecContext) {

@@ -158,6 +158,41 @@ var _ = Describe("ImEx", func() {
 			Expect(res.Lines).To(HaveLen(1))
 		})
 
+		It("Should raise a small tick spacing in an older file", func(
+			ctx SpecContext,
+		) {
+			res := importAndRetrieve(ctx, envelope(`{
+				"version": 10,
+				"type": "lineplot",
+				"name": "Dense",
+				"axes": {
+					"x1": {"key": "x1", "tick_spacing": 10},
+					"y1": {"key": "y1", "tick_spacing": 1}
+				}
+			}`), imex.ImportOptions{Parent: proj.ResourceID()})
+			Expect(res.Axes.X1.TickSpacing).To(Equal(50.0))
+			Expect(res.Axes.Y1.TickSpacing).To(Equal(15.0))
+		})
+
+		It("Should refuse a small tick spacing in a current file", func(
+			ctx SpecContext,
+		) {
+			env := envelope(fmt.Sprintf(`{
+				"version": %d,
+				"type": "lineplot",
+				"name": "Dense",
+				"axes": {"y1": {"key": "y1", "tick_spacing": 1}}
+			}`, versions.Latest))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := imexSvc.Import(ctx, tx, env, imex.ImportOptions{
+					Parent: proj.ResourceID(),
+				})
+				return err
+			})).To(MatchError(ContainSubstring(
+				"axes.y1.tick_spacing: must be greater than or equal to 15",
+			)))
+		})
+
 		It(
 			"Should import a v0 Console state through the legacy chain",
 			func(ctx SpecContext) {
@@ -274,7 +309,10 @@ var _ = Describe("ImEx", func() {
 				var id resource.ID
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-						imex.ImportOptions{Parent: proj.ResourceID()})
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
 					return err
 				})).To(Succeed())
 				key := MustSucceed(uuid.Parse(id.Key))
@@ -284,7 +322,7 @@ var _ = Describe("ImEx", func() {
 					Where(lineplot.MatchKeys(key)).
 					Entry(&res).
 					Exec(ctx, db)).To(Succeed())
-				Expect(res.Name).To(Equal("round-trip"))
+				Expect(res.Name).To(Equal("round-trip (1)"))
 				// A required collection always serializes, so an axis left nil comes
 				// back allocated and empty rather than nil.
 				Expect(res.Channels).To(Equal(lineplot.Channels{
@@ -301,8 +339,9 @@ var _ = Describe("ImEx", func() {
 			"Should give a line whose named color is missing a series color",
 			func(ctx SpecContext) {
 				custom := color.Named{
-					Name:  "Custom",
-					Light: MustSucceed(xcolor.Parse("#123456")),
+					Name:    "Custom",
+					Project: &proj.Key,
+					Light:   MustSucceed(xcolor.Parse("#123456")),
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return colorSvc.NewWriter(tx).Create(ctx, &custom)
@@ -329,7 +368,10 @@ var _ = Describe("ImEx", func() {
 				var id resource.ID
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-						imex.ImportOptions{Parent: proj.ResourceID()})
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
 					return err
 				})).To(Succeed())
 				var res lineplot.LinePlot

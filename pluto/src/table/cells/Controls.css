@@ -9,7 +9,7 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-table__cell--control > .pluto-table__cell--content {
+.pluto-table__cell--control {
     display: flex;
     align-items: center;
     justify-content: center;

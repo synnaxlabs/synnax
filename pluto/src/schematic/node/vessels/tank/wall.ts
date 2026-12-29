@@ -10,9 +10,9 @@
 import type { schematic } from "@synnaxlabs/client";
 import { type border, type dimensions, type location, xy } from "@synnaxlabs/x";
 
-import { JACKET_GAP } from "@/schematic/assembly/geometry";
 import { Sketch } from "@/schematic/node/common/sketch";
 import { Nozzle } from "@/schematic/node/vessels/nozzle";
+import { JACKET_GAP } from "@/schematic/node/vessels/tank/jacket";
 
 /**
  * Corner is a corner of a vessel's outline, in pixels: x is how far it runs along the

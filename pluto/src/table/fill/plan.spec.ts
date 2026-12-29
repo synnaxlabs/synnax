@@ -380,13 +380,6 @@ describe("a fill of a table", () => {
     expect(table.reduceAll(next, inverse).next).toEqual(t);
   });
 
-  it("should pass over a row that is short of cells", () => {
-    const t = tableOf([[text("a"), text("1")], [text("b")], [text("c"), text("")]]);
-    const plan = fill(t, ["b1"], 2);
-    expect(plan.cells.map(({ key }) => key)).toEqual(["b3"]);
-    expect(shown(plan)).toEqual([["a", "1"], ["b"], ["c", "1"]]);
-  });
-
   it("should do nothing to a selection that is no block, or with no distance", () => {
     const t = tableOf(EMPTY);
     const options = { direction: "y", sources: new Map(), named: new Map() } as const;

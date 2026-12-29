@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { box } from "@synnaxlabs/x";
+import { box, record } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
@@ -16,7 +16,7 @@ import { Table } from "@/table";
 
 const { Preview, REGISTRY } = Table.Cell;
 
-const VARIANTS = Object.values(REGISTRY).map(({ key }) => key);
+const VARIANTS = record.keys(REGISTRY);
 
 describe("Cell.Preview", () => {
   const renderPreviews = async (): Promise<HTMLElement[]> => {

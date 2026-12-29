@@ -74,7 +74,7 @@ var _ = Describe("Enumeration", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		valve = create(ctx, enumeration.Enumeration{
-			Name: "Valve",
+			Name: "Vent",
 			Entries: []enumeration.Entry{
 				{Key: "closed", Value: 0, Name: "Closed"},
 				{Key: "open", Value: 1, Name: "Open"},
@@ -101,7 +101,7 @@ var _ = Describe("Enumeration", func() {
 		Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(`messages.0.payload.fields.0.states.words.1.entry: enumeration `+
-				`"Valve" has no entry "stuck": validation error`),
+				`"Vent" has no entry "stuck": validation error`),
 		))
 	})
 
@@ -164,7 +164,7 @@ var _ = Describe("Enumeration", func() {
 		)
 		Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(MatchError(
 			`messages.0.payload.fields.1.states.words.0.entry: enumeration ` +
-				`"Valve" has no entry "stuck": validation error`,
+				`"Vent" has no entry "stuck": validation error`,
 		))
 	})
 
@@ -176,11 +176,11 @@ var _ = Describe("Enumeration", func() {
 		err := svc.NewWriter(tx).Create(ctx, &ic)
 		Expect(err).To(MatchError(ContainSubstring(
 			`messages.0.payload.fields.0.states.words.0.entry: enumeration ` +
-				`"Valve" has no entry "stuck"`,
+				`"Vent" has no entry "stuck"`,
 		)))
 		Expect(err).To(MatchError(ContainSubstring(
 			`messages.0.payload.fields.1.states.words.1.entry: enumeration ` +
-				`"Valve" has no entry "jammed"`,
+				`"Vent" has no entry "jammed"`,
 		)))
 	})
 
@@ -188,7 +188,7 @@ var _ = Describe("Enumeration", func() {
 		ctx SpecContext,
 	) {
 		pump := create(ctx, enumeration.Enumeration{
-			Name:    "Pump",
+			Name:    "Fan",
 			Entries: []enumeration.Entry{{Key: "on", Value: 1, Name: "On"}},
 		})
 		ic := plant(float(states(valve.Key, "open")), float(states(pump.Key, "on")))
@@ -209,7 +209,7 @@ var _ = Describe("Enumeration", func() {
 		ctx SpecContext,
 	) {
 		pump := create(ctx, enumeration.Enumeration{
-			Name:    "Pump",
+			Name:    "Fan",
 			Entries: []enumeration.Entry{{Key: "on", Value: 1, Name: "On"}},
 		})
 		ic := linked(pump.Key, "on")
@@ -252,7 +252,7 @@ var _ = Describe("Enumeration", func() {
 			Entries: []enumeration.Entry{{Key: "shut", Value: 0, Name: "Shut"}},
 		})
 		pump := create(ctx, enumeration.Enumeration{
-			Name:    "Pump",
+			Name:    "Fan",
 			Entries: []enumeration.Entry{{Key: "on", Value: 1, Name: "On"}},
 		})
 		ic := plant(
@@ -275,7 +275,7 @@ var _ = Describe("Enumeration", func() {
 		db := openDB()
 		icds, enumerations := openService(ctx, db, imex.NewService())
 		from := enumeration.Enumeration{
-			Name:    "Valve",
+			Name:    "Vent",
 			Entries: []enumeration.Entry{{Key: "open", Value: 1, Name: "Open"}},
 		}
 		to := enumeration.Enumeration{
@@ -314,7 +314,7 @@ var _ = Describe("Enumeration", func() {
 		ctx SpecContext,
 	) {
 		pump := create(ctx, enumeration.Enumeration{
-			Name:    "Pump",
+			Name:    "Fan",
 			Entries: []enumeration.Entry{{Key: "on", Value: 1, Name: "On"}},
 		})
 		ic := plant(float(states(valve.Key, "open")), float(states(pump.Key, "on")))
@@ -437,7 +437,7 @@ var _ = Describe("Enumeration", func() {
 				Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(
-					ContainSubstring(`enumeration "Valve" has no entry "stuck"`),
+					ContainSubstring(`enumeration "Vent" has no entry "stuck"`),
 				),
 			))
 		})
@@ -447,7 +447,7 @@ var _ = Describe("Enumeration", func() {
 		It("Should return each enumeration that a field of the ICDs links, by key",
 			func(ctx SpecContext) {
 				pump := create(ctx, enumeration.Enumeration{
-					Name:    "Pump",
+					Name:    "Fan",
 					Entries: []enumeration.Entry{{Key: "on", Value: 1, Name: "On"}},
 				})
 				found := MustSucceed(svc.Enumerations(
@@ -460,7 +460,7 @@ var _ = Describe("Enumeration", func() {
 					linked(valve.Key, "closed"),
 				))
 				Expect(found).To(HaveLen(2))
-				Expect(found[valve.Key].Name).To(Equal("Valve"))
+				Expect(found[valve.Key].Name).To(Equal("Vent"))
 				Expect(found[pump.Key].Entries).To(HaveExactElements(
 					HaveField("Key", "on"),
 				))

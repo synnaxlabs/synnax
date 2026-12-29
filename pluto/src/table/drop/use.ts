@@ -15,7 +15,8 @@ import { Channel } from "@/channel";
 import { Cell } from "@/table/cells";
 import type { ConfirmLosses } from "@/table/change";
 import { useChannels } from "@/table/drop/useChannels";
-import { findCellPosition, type RowLayout } from "@/table/layout";
+import type { RowLayout } from "@/table/layout";
+import { cellAt } from "@/table/select";
 
 export interface UseProps {
   rows: RowLayout[];
@@ -72,11 +73,6 @@ export const use = ({
   const dragging = Haul.useDraggingState();
   const droppable = canDrop(dragging);
 
-  const cellAt = (event?: React.DragEvent): string | null => {
-    const target = event?.target;
-    const id = target instanceof Element ? target.closest("td")?.id : undefined;
-    return id != null && findCellPosition(rows, id) != null ? id : null;
-  };
   const targetsOf = (cell: string | null): string[] => {
     if (cell == null) return NONE;
     return selected.includes(cell) ? selected : [cell];
@@ -85,9 +81,9 @@ export const use = ({
   const { onDragOver, onDrop } = Haul.useDrop({
     type: "Table",
     canDrop,
-    onDragOver: ({ event }) => setPointed(cellAt(event)),
+    onDragOver: ({ event }) => setPointed(cellAt(rows, event?.target)),
     onDrop: ({ items, event }) => {
-      const target = cellAt(event);
+      const target = cellAt(rows, event?.target);
       const channels = channelsIn(items);
       if (channels.length > 0) {
         dropChannels(channels, { target, selected });

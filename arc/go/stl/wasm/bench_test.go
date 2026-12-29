@@ -152,7 +152,7 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 	if err != nil {
 		b.Fatalf("Failed to create stateful module: %v", err)
 	}
-	if _, err := series.NewHost(ctx, wasmRT, seriesState); err != nil {
+	if _, err := series.NewHost(ctx, wasmRT, seriesState, stringsState); err != nil {
 		b.Fatal(err)
 	}
 	stringsMod, err := stlstrings.NewHost(ctx, wasmRT, stringsState, nil)

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { context } from "@synnaxlabs/lyra/context";
+import type { direction } from "@synnaxlabs/x";
 
 import type { InsertOptions } from "@/table/insert";
 
@@ -22,15 +23,17 @@ export interface ContextValue {
   selectAll: () => void;
   /** Adds every cell of the types in the selection to it. */
   selectVariant: () => void;
+  /** Edits the text of the selected cell in place. */
+  editText: () => void;
   cut: () => void;
   copy: () => void;
   paste: () => void;
   /** Erases the content of the cells. */
   erase: () => void;
-  addRows: (options: InsertOptions) => void;
-  addColumns: (options: InsertOptions) => void;
-  removeRows: (keys: string[]) => void;
-  removeColumns: (keys: string[]) => void;
+  /** Adds columns (x) or rows (y). */
+  insert: (direction: direction.Direction, options: InsertOptions) => void;
+  /** Removes the columns (x) or rows (y) with the keys. */
+  remove: (direction: direction.Direction, keys: string[]) => void;
 }
 
 const [Context, useContextBase] = context.create<ContextValue>({

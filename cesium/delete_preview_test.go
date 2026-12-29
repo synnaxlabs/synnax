@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -31,7 +32,12 @@ import (
 var _ = Describe("PreviewDelete", func() {
 	const blockSize = 8 * blockSamples
 	var r *usageRoot
-	BeforeEach(func(ctx SpecContext) { r = createUsageRoot(ctx, xfs.NewMem()) })
+	BeforeEach(func(ctx SpecContext) {
+		// The preview cannot know what packing saves, so with no room to encode, and
+		// with samples that no method shrinks, each copy is raw.
+		r = createUsageRoot(ctx, xfs.NewMem(),
+			cesium.WithRewriteRoom(func() telem.Size { return 0 }))
+	})
 
 	stored := func(ctx context.Context) (size telem.Size) {
 		GinkgoHelper()
@@ -72,9 +78,8 @@ var _ = Describe("PreviewDelete", func() {
 			in += n
 		}
 		Expect(in).To(Equal(p.Size))
-		for _, s := range spans {
-			r.delete(ctx, s.first, s.end, keys...)
-		}
+		// With a delete for each span, a rewrite between two of them can free less.
+		Expect(r.db.DeleteTimeRange(ctx, keys, clocks, trs...)).To(Succeed())
 		Expect(stored(ctx)).To(BeNumerically("~", size-p.Size, 100))
 		freed := Equal(files - p.Freed)
 		Eventually(func() telem.Size { return r.fileSize() }).Should(freed)
@@ -208,7 +213,7 @@ var _ = Describe("PreviewDelete", func() {
 					cesium.WithClock(clock),
 					cesium.WithPartSize(telem.Byte),
 					// A rewrite that has to wait for its rate waits for clock.
-					cesium.WithGCConfig(cesium.GCConfig{Rate: math.MaxInt64}),
+					cesium.WithGCConfig(rewrite.GCConfig{Rate: math.MaxInt64}),
 				)
 				expectAgreement(ctx, key, func() { switchTwice(clock, head) })
 			})
@@ -217,6 +222,7 @@ var _ = Describe("PreviewDelete", func() {
 	It("Should free the packed file of a clock only with its last stamp", func(
 		ctx SpecContext,
 	) {
+		r = createUsageRoot(ctx, xfs.NewMem())
 		r.write(ctx, 0, 4*blockSamples, usageIndex)
 		r.write(ctx, farAhead, 1, usageIndex)
 		Eventually(func() telem.Size { return r.fileSize() }).

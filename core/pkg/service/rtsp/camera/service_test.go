@@ -105,7 +105,7 @@ var _ = Describe("Service", func() {
 		var c camera.Camera
 		c.SetDefaults()
 		c.Rack = rackSvc.EmbeddedKey
-		c.Name = "Test Stand Camera"
+		c.Name = "Test Stand Camera " + uuid.New().String()
 		c.Address = net.Address{Host: "camera.example.com"}
 		return c
 	}
@@ -115,7 +115,7 @@ var _ = Describe("Service", func() {
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Camera password"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
@@ -123,7 +123,7 @@ var _ = Describe("Service", func() {
 	createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.FileSecret{
-			Base:     secret.Base{Name: "Camera password file"},
+			Base:     secret.Base{Name: uuid.New().String()},
 			Filename: "password.txt",
 			Rack:     r,
 		}}
@@ -143,7 +143,7 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name: "Camera CA",
+			Name: uuid.New().String(),
 			Path: "/certs/ca.pem",
 			Rack: r,
 		}
@@ -427,7 +427,7 @@ var _ = Describe("Service", func() {
 			c.Transport = transport(new(uuid.New()), nil)
 			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("transport.certificates")),
+				MatchError(ContainSubstring("transport.server_trust.certificate")),
 			))
 		})
 

@@ -13,16 +13,12 @@ import (
 	"context"
 	"fmt"
 	"path"
-	"strings"
 	"uuid"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -40,97 +36,11 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// writeIndex writes the samples of an index channel key to ts alone, as a v0.62 Core
-// did, which gives key storage.
-func writeIndex(ctx context.Context, ts *cesium.DB, key channel.Key) {
-	GinkgoHelper()
-	w := MustSucceed(ts.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: []cesium.ChannelKey{uint32(key)},
-		Types: cesiumtestutil.Types(cesiumtestutil.Channel{
-			Key:      uint32(key),
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}),
-		Clock: uint32(key),
-		Start: telem.SecondTS,
-	}))
-	MustSucceed2(w.Write(ctx, telem.UnaryFrame(
-		uint32(key),
-		telem.NewSeriesSecondsTSV(1, 2, 3),
-	), nil))
-	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close(ctx)).To(Succeed())
-}
-
-// specClock is the clock that clockKeys gives in most specs. It names no channel.
-const specClock channel.Key = 7<<20 | 9
-
-// clockKeys returns a source of clock keys that gives clock alone.
-func clockKeys(
-	clock channel.Key,
-) func(context.Context, int) ([]cesium.ChannelKey, error) {
-	return func(context.Context, int) ([]cesium.ChannelKey, error) {
-		return []cesium.ChannelKey{uint32(clock)}, nil
-	}
-}
-
-// writeSamples writes the values 1 to 3 of the Float64 channel key to ts, from 1 s and
-// 1 s apart, on a clock that ts picks. It returns that clock.
-func writeSamples(ctx context.Context, ts *cesium.DB, key channel.Key) channel.Key {
-	GinkgoHelper()
-	w := MustSucceed(ts.OpenWriter(ctx, cesium.WriterConfig{
-		Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(key)}}},
-		Types:  map[cesium.ChannelKey]telem.DataType{uint32(key): telem.Float64T},
-		Start:  telem.SecondTS,
-	}))
-	clock := w.Clocks()[0]
-	MustSucceed2(w.Write(ctx, telem.MultiFrame(
-		[]cesium.ChannelKey{clock, uint32(key)},
-		[]telem.Series{
-			telem.NewSeriesSecondsTSV(1, 2, 3),
-			telem.NewSeriesV(1.0, 2.0, 3.0),
-		},
-	), nil))
-	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close(ctx)).To(Succeed())
-	return channel.Key(clock)
-}
-
-// liveKey matches a stored key of storage that is key and has no delete in progress.
-func liveKey(key channel.Key) types.GomegaMatcher {
-	return SatisfyAll(HaveField("Key", uint32(key)), HaveField("Deleted", BeFalse()))
-}
-
 var _ = Describe("Storage", func() {
 	var node testutil.Node
 	BeforeEach(func(ctx SpecContext) { node = testutil.NewNode(ctx) })
-	pendingDrops := func(ctx context.Context, r gorp.Snapshot) []channel.PendingDrop {
-		GinkgoHelper()
-		var found []channel.PendingDrop
-		Expect(
-			gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](), &found).
-				Exec(ctx, r),
-		).To(Succeed())
-		return found
-	}
-	createChannel := func(ctx SpecContext, svc *channel.Service) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.Float64T,
-		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
 	keptData := func(ctx context.Context) (status.Status[any], error) {
-		var st status.Status[any]
-		err := gorp.BindValue(gorp.NewRetrieve[status.Key, *status.Status[any]]().
-			Where(gorp.MatchKeys[status.Key, *status.Status[any]]("channel_kept_data")),
-			&st).
-			Exec(ctx, node.DB)
-		return st, err
+		return storedStatus(ctx, node.DB, "channel_kept_data")
 	}
 
 	Describe("Run", func() {
@@ -153,7 +63,7 @@ var _ = Describe("Storage", func() {
 		) {
 			cfg, _ := serviceConfig(ctx, node, node.DB)
 			stopped := MustSucceed(channel.OpenService(ctx, cfg))
-			ch := createChannel(ctx, stopped)
+			ch := createTyped(ctx, node.DB, stopped, telem.Float64T)
 			writeSamples(ctx, node.Storage.TS, ch.Key())
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return stopped.NewWriter(tx).Delete(ctx, ch.Key(), false)
@@ -171,31 +81,42 @@ var _ = Describe("Storage", func() {
 		It("Should save a pending drop with the delete's records, and clear it once "+
 			"the storage is gone", func(ctx SpecContext) {
 			svc := openService(ctx, node)
-			ch := createChannel(ctx, svc)
-			writeSamples(ctx, node.Storage.TS, ch.Key())
+			chs := make([]channel.Channel, 2)
+			for i := range chs {
+				chs[i] = createTyped(ctx, node.DB, svc, telem.Float64T)
+				writeSamples(ctx, node.Storage.TS, chs[i].Key())
+			}
+			names := channeltestutil.Names(chs)
+			stored := ContainElements(liveKey(chs[0].Key()), liveKey(chs[1].Key()))
+			neither := Not(ContainElement(
+				SatisfyAny(liveKey(chs[0].Key()), liveKey(chs[1].Key())),
+			))
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				Expect(svc.NewWriter(tx).Delete(ctx, ch.Key(), false)).To(Succeed())
+				Expect(svc.NewWriter(tx).DeleteManyByNames(ctx, names, false)).
+					To(Succeed())
 				saved := pendingDrops(ctx, tx)
 				Expect(saved).To(HaveLen(1))
-				Expect(saved[0].Keys).To(ConsistOf(ch.Key()))
+				Expect(saved[0].Keys).To(ConsistOf(channel.KeysFromChannels(chs)))
+				Expect(node.Storage.TS.Keys()).To(stored)
 				return nil
 			})).To(Succeed())
 			Eventually(pendingDrops).WithArguments(ctx, node.DB).Should(BeEmpty())
-			Expect(node.Storage.TS.Keys()).ToNot(ContainElement(liveKey(ch.Key())))
+			Expect(node.Storage.TS.Keys()).To(neither)
 		})
 
 		It("Should save no pending drop when the delete's transaction does not commit",
 			func(ctx SpecContext) {
 				svc := openService(ctx, node)
-				ch := createChannel(ctx, svc)
+				ch := createTyped(ctx, node.DB, svc, telem.Float64T)
 				writeSamples(ctx, node.Storage.TS, ch.Key())
 				aborted := errors.New("aborted")
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					Expect(svc.NewWriter(tx).Delete(ctx, ch.Key(), false)).To(Succeed())
 					return aborted
 				})).To(MatchError(aborted))
+				Consistently(node.Storage.TS.Keys).
+					Should(ContainElement(liveKey(ch.Key())))
 				Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
-				Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(ch.Key())))
 			})
 	})
 
@@ -254,7 +175,26 @@ var _ = Describe("Storage", func() {
 				key := distchannel.NewKey(node.Identity.HostKey+2, 900)
 				writeIndex(ctx, node.Storage.TS, key)
 				svc := openService(ctx, node)
-				Expect(createChannel(ctx, svc).Key()).To(Equal(key + 1))
+				Expect(
+					createTyped(ctx, node.DB, svc, telem.Float64T).Key(),
+				).To(Equal(key + 1))
+			})
+
+		It("Should give a new channel no key of a deleted index that kept data uses",
+			func(ctx SpecContext) {
+				// New keys start above the keys of the host, so only a key of another
+				// node can clash. The index has the higher key, so the key of the data
+				// channel alone does not protect it.
+				data := distchannel.NewKey(node.Identity.HostKey+2, 60_000)
+				index := distchannel.NewKey(node.Identity.HostKey+2, 60_001)
+				writeTimed(ctx, node.Storage.TS, index, data, telem.SecondTS)
+				// The data channel uses index as its clock, so Cesium keeps it.
+				Expect(node.Storage.TS.Delete([]cesium.ChannelKey{uint32(index)})).
+					To(Succeed())
+				cfg, _ := serviceConfig(ctx, node, node.DB)
+				svc := MustOpen(channel.OpenService(ctx, cfg))
+				Expect(createTyped(ctx, node.DB, svc, telem.Int64T).Key()).
+					To(BeNumerically(">", index))
 			})
 
 		DescribeTable("Should start the clock keys of a store with no clock counter "+
@@ -296,7 +236,7 @@ var _ = Describe("Storage", func() {
 				Expect(MustSucceed(channel.OpenService(ctx, cfg)).Close()).To(Succeed())
 			}
 			svc := MustSucceed(channel.OpenService(ctx, cfg))
-			recorded := createChannel(ctx, svc)
+			recorded := createTyped(ctx, node.DB, svc, telem.Float64T)
 			Expect(svc.Close()).To(Succeed())
 			key := distchannel.NewKey(node.Identity.HostKey, 900)
 			writeIndex(ctx, node.Storage.TS, key)
@@ -366,33 +306,6 @@ var _ = Describe("Storage", func() {
 		})
 	})
 
-	// failingStorage returns a node whose time-series engine runs on a file system that
-	// can fail, and that file system.
-	failingStorage := func(ctx SpecContext) (testutil.Node, *FaultyFS) {
-		GinkgoHelper()
-		tsFS := WrapFaultyFS(xfs.NewMem())
-		store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:   "data",
-			Version:   "0.0.0",
-			KVFS:      vfs.NewMem(),
-			TSFS:      tsFS,
-			ClockKeys: clockKeys(specClock),
-		}))
-		StartRun(store.Run)
-		return testutil.NewNode(ctx, distribution.LayerConfig{Storage: store}), tsFS
-	}
-	failedDrops := func(ctx SpecContext, node testutil.Node) []status.Status[any] {
-		GinkgoHelper()
-		var raised []status.Status[any]
-		Expect(
-			gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &raised).
-				Exec(ctx, node.DB),
-		).To(Succeed())
-		return lo.Filter(raised, func(st status.Status[any], _ int) bool {
-			return strings.HasPrefix(st.Key, "channel_drop_failed/")
-		})
-	}
-
 	It("Should keep a pending drop whose storage delete fails at open, raise one "+
 		"status for it at each start, and leave its keys out of the warning", func(
 		ctx SpecContext,
@@ -412,7 +325,7 @@ var _ = Describe("Storage", func() {
 		}
 		tsFS.SetOptions()
 		Expect(pendingDrops(ctx, node.DB)).To(HaveLen(1))
-		Expect(failedDrops(ctx, node)).To(ConsistOf(SatisfyAll(
+		Expect(failedDrops(ctx, node.DB)).To(ConsistOf(SatisfyAll(
 			HaveField("Key", "channel_drop_failed/"+drop.Key.String()),
 			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Failed to delete the data of deleted channels"),
@@ -441,32 +354,99 @@ var _ = Describe("Storage", func() {
 			)).To(Succeed())
 			openService(ctx, node)
 			Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
-			Expect(failedDrops(ctx, node)).To(BeEmpty())
+			Expect(failedDrops(ctx, node.DB)).To(BeEmpty())
 		})
 
-	It("Should keep a pending drop whose storage delete fails at runtime, and raise "+
-		"its status", func(ctx SpecContext) {
+	It("Should keep a pending drop whose storage delete fails at runtime, raise its "+
+		"status, and finish a later commit", func(ctx SpecContext) {
 		node, tsFS := failingStorage(ctx)
 		svc := openService(ctx, node)
-		ch := channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.Float64T,
-		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		ch := createTyped(ctx, node.DB, svc, telem.Float64T)
 		writeSamples(ctx, node.Storage.TS, ch.Key())
+		// A Core always has readers of the commits, which order their delivery.
+		DeferCleanup(node.DB.Observe().OnChange(func(context.Context, gorp.Commit) {}))
 		tsFS.SetOptions(WithFailWriteAt())
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
-		})).To(Succeed())
-		Eventually(failedDrops).WithArguments(ctx, node).
-			Should(ConsistOf(HaveField(
-				"Description",
-				ContainSubstring(fmt.Sprintf("channels %d.", ch.Key())),
+		Eventually(async(func() error {
+			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+			})
+		})).Should(Receive(BeNil()))
+		Eventually(failedDrops).WithArguments(ctx, node.DB).
+			Should(ConsistOf(SatisfyAll(
+				HaveField("Variant", status.VariantError),
+				HaveField("Message", "Failed to delete the data of deleted channels"),
+				HaveField("Description", SatisfyAll(
+					ContainSubstring(fmt.Sprintf("channels %d.", ch.Key())),
+					ContainSubstring(ErrFault.Error()),
+				)),
 			)))
 		tsFS.SetOptions()
+		Eventually(async(func() channel.Channel {
+			return createTyped(ctx, node.DB, svc, telem.Float64T)
+		})).Should(Receive())
 		Expect(pendingDrops(ctx, node.DB)).To(HaveLen(1))
 		Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(ch.Key())))
+	})
+})
+
+var _ = Describe("Stored samples", func() {
+	var (
+		node testutil.Node
+		svc  *channel.Service
+		data channel.Channel
+	)
+	// write commits series to data at timestamps, in the type of series.
+	write := func(ctx SpecContext, timestamps, series telem.Series) {
+		GinkgoHelper()
+		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(data.Key())}}},
+			Types: map[cesium.ChannelKey]telem.DataType{
+				uint32(data.Key()): series.DataType,
+			},
+			Start: timestamps.ValueAt[telem.TimeStamp](0),
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{w.Clocks()[0], uint32(data.Key())},
+			[]telem.Series{timestamps, series},
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+	}
+	BeforeEach(func(ctx SpecContext) {
+		node = testutil.NewNode(ctx)
+		svc = openService(ctx, node)
+		data = createTyped(ctx, node.DB, svc, telem.Float32T)
+	})
+
+	It("Should return the types of the stored samples of a channel in a time range",
+		func(ctx SpecContext) {
+			write(ctx, telem.NewSeriesSecondsTSV(1, 2), telem.NewSeriesV[float32](1, 2))
+			write(ctx, telem.NewSeriesSecondsTSV(3, 4), telem.NewSeriesV("a", "b"))
+			Expect(svc.DataTypes(ctx, data.Key(), telem.TimeRangeMax)).
+				To(Equal([]telem.DataType{telem.Float32T, telem.StringT}))
+			Expect(svc.DataTypes(
+				ctx,
+				data.Key(),
+				(3 * telem.SecondTS).Range(5*telem.SecondTS),
+			)).To(Equal([]telem.DataType{telem.StringT}))
+		},
+	)
+
+	It("Should return the time ranges of the stored samples of a channel", func(
+		ctx SpecContext,
+	) {
+		const s = telem.SecondTS
+		Expect(svc.TimesWithData(ctx, data.Key(), telem.TimeRangeMax)).To(BeEmpty())
+		write(ctx, telem.NewSeriesSecondsTSV(1, 2), telem.NewSeriesV[float32](1, 2))
+		write(ctx, telem.NewSeriesSecondsTSV(5, 6), telem.NewSeriesV[float32](3, 4))
+		Expect(svc.TimesWithData(ctx, data.Key(), (2 * s).Range(10*s))).To(
+			Equal([]telem.TimeRange{(2 * s).Range(2*s + 1), (5 * s).Range(6*s + 1)}),
+		)
+	})
+
+	It("Should return no types for a channel with no stored samples", func(
+		ctx SpecContext,
+	) {
+		Expect(svc.DataTypes(ctx, data.Key(), telem.TimeRangeMax)).To(BeEmpty())
 	})
 })

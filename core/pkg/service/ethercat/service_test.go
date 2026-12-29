@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
@@ -167,9 +168,11 @@ var _ = Describe("Service", func() {
 			Group:   groupSvc,
 		}))
 		svc = MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-			DB:     node.DB,
-			Legacy: devices,
-			Status: tasksCfg.Status,
+			DB:      node.DB,
+			Legacy:  devices,
+			Channel: channelSvc,
+			Status:  tasksCfg.Status,
+			Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB})),
 		}))
 		tasksCfg.Stores = svc.Stores()
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasksCfg))
@@ -222,7 +225,14 @@ var _ = Describe("Service", func() {
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,
 				Legacy: devices,
+				Channel: openChannels(
+					ctx,
+					db,
+					cfg.Status,
+					channeltestutil.OpenGroups(ctx, db),
+				),
 				Status: cfg.Status,
+				Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 			}))
 			readData := MustSucceed(svc.Read.Read(ctx, db, read.Key))
 			Expect(readData["channels"]).To(Equal([]any{
@@ -237,7 +247,6 @@ var _ = Describe("Service", func() {
 					"sub_index":  float64(1),
 					"data_type":  "int16",
 					"calibrated": false,
-					"scale":      map[string]any{"type": "none"},
 				},
 				map[string]any{
 					"type":     "unresolved",
@@ -274,7 +283,14 @@ var _ = Describe("Service", func() {
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,
 				Legacy: devices,
+				Channel: openChannels(
+					ctx,
+					db,
+					cfg.Status,
+					channeltestutil.OpenGroups(ctx, db),
+				),
 				Status: cfg.Status,
+				Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 			}))
 			writeData := MustSucceed(svc.Write.Read(ctx, db, write.Key))
 			channels, ok := writeData["channels"].([]any)
@@ -328,7 +344,14 @@ var _ = Describe("Service", func() {
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,
 				Legacy: devices,
+				Channel: openChannels(
+					ctx,
+					db,
+					cfg.Status,
+					channeltestutil.OpenGroups(ctx, db),
+				),
 				Status: cfg.Status,
+				Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 			}))
 			readData := MustSucceed(svc.Read.Read(ctx, db, read.Key))
 			channels, ok := readData["channels"].([]any)
@@ -711,4 +734,109 @@ var _ = Describe("Service", func() {
 			"execution_rate",
 		),
 	)
+
+	Describe("Points", func() {
+		var channels channel.Keys
+		BeforeEach(func(ctx SpecContext) {
+			channels = MustSucceed(
+				channeltestutil.CreateVirtual(ctx, db, channelSvc, 4),
+			)
+		})
+
+		It("Should return the entry that a read task reads each channel from", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"channels": []any{
+					map[string]any{
+						"type":      "entry",
+						"key":       "a",
+						"index":     0x6000,
+						"sub_index": 1,
+						"data_type": "int16",
+						"device":    typed("slave"),
+						"channel":   channels[0],
+						"raw":       map[string]any{"channel": channels[3]},
+					},
+					map[string]any{
+						"type":      "entry",
+						"key":       "b",
+						"index":     0x1A,
+						"sub_index": 0x1F,
+						"data_type": "int16",
+						"device":    typed("el1008"),
+						"channel":   channels[1],
+						"disabled":  true,
+					},
+					map[string]any{
+						"type":     "unresolved",
+						"key":      "c",
+						"pdo":      "Input",
+						"channel":  channels[2],
+						"disabled": true,
+					},
+					map[string]any{
+						"type":      "entry",
+						"key":       "d",
+						"index":     0x6010,
+						"sub_index": 1,
+						"data_type": "int16",
+					},
+				},
+			}))
+			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
+				{
+					Channel: channels[0],
+					Device:  slave.ResourceID(device.TypedKey("slave")),
+					Address: "0x6000:01",
+				},
+				{
+					Channel: channels[3],
+					Device:  slave.ResourceID(device.TypedKey("slave")),
+					Address: "0x6000:01",
+				},
+				{
+					Channel:  channels[1],
+					Device:   slave.ResourceID(device.TypedKey("el1008")),
+					Address:  "0x001A:1F",
+					Disabled: true,
+				},
+				{Channel: channels[2], Address: "Input", Disabled: true},
+				{Address: "0x6010:01"},
+			}))
+		})
+
+		It("Should return the entry that a write task drives for the command channel "+
+			"and the state channel", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"channels": []any{
+					map[string]any{
+						"type":          "entry",
+						"key":           "a",
+						"index":         0x7000,
+						"sub_index":     1,
+						"data_type":     "int16",
+						"device":        typed("slave"),
+						"cmd_channel":   channels[0],
+						"state_channel": channels[1],
+					},
+					map[string]any{
+						"type":          "unresolved",
+						"key":           "b",
+						"pdo":           "Output",
+						"cmd_channel":   channels[2],
+						"state_channel": channels[3],
+						"disabled":      true,
+					},
+				},
+			}))
+			id := slave.ResourceID(device.TypedKey("slave"))
+			Expect(svc.Write.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: channels[0], Device: id, Address: "0x7000:01"},
+				{Channel: channels[1], Device: id, Address: "0x7000:01"},
+				{Channel: channels[2], Address: "Output", Disabled: true},
+				{Channel: channels[3], Address: "Output", Disabled: true},
+			}))
+		})
+	})
 })

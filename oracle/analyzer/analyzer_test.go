@@ -3245,6 +3245,37 @@ Node union on variant {
 			`, `enum More: member c is an integer, but member b is a string`),
 		)
 
+		It("Should collect a member that has a keyword as its name", func() {
+			table, diag := Analyze(`
+				Kind enum {
+					chan = 1
+					struct = 2 {
+						@doc value "is a struct."
+					}
+				}
+			`, "e", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.Error())
+			form, ok := table.MustGet("e.Kind").Form.(resolution.EnumForm)
+			Expect(ok).To(BeTrue())
+			Expect(form.Values).To(HaveLen(2))
+			Expect(form.Values[1].Name).To(Equal("struct"))
+			Expect(form.Values[1].IntValue()).To(BeEquivalentTo(2))
+			Expect(form.Values[1].Domains).To(HaveKey("doc"))
+		})
+
+		It("Should name a keyword member in a mixed kind error", func() {
+			_, diag := Analyze(`
+				Kind enum {
+					chan = 1
+					struct = "struct"
+				}
+			`, "e", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.Error()).To(ContainSubstring(
+				"enum Kind: member struct is a string, but member chan is an integer",
+			))
+		})
+
 		It("Should collect enum value domains", func() {
 			source := `
 				TaskState enum {
@@ -5782,6 +5813,37 @@ Node union on variant {
 				Expect(form.TypeParams[0].Constraint.Name).To(Equal("numeric"))
 				Expect(form.TypeParams[0].Default).NotTo(BeNil())
 				Expect(form.TypeParams[0].Default.Name).To(Equal("float64"))
+			},
+		)
+
+		It("Should resolve the default of an alias type parameter", func() {
+			source := `
+				Bar struct {
+					x int32
+				}
+				Box struct<T> {
+					value T
+				}
+				Holder<T = Bar> = Box<T>
+			`
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+			form, ok := table.MustGet("test.Holder").Form.(resolution.AliasForm)
+			Expect(ok).To(BeTrue())
+			Expect(form.TypeParams[0].Default.Name).To(Equal("test.Bar"))
+		})
+
+		It(
+			"Should reject an alias type parameter default that does not resolve",
+			func() {
+				source := `
+				Box struct<T> {
+					value T
+				}
+				Holder<T = Missing> = Box<T>
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.String()).To(ContainSubstring("unresolved type: Missing"))
 			},
 		)
 

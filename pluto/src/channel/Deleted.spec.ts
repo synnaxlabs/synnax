@@ -12,7 +12,7 @@ import {
   channel,
   DataType,
   framer,
-  type Synnax as Client,
+  type Synnax,
   user,
 } from "@synnaxlabs/client";
 import {
@@ -35,12 +35,12 @@ const createChannel = async (): Promise<channel.Channel> =>
     virtual: true,
   });
 
-const renderDeleted = async (as: Client, key: channel.Key) => {
+const renderDeleted = async (as: Synnax, key: channel.Key) => {
   const wrapper = await createAsyncSynnaxWrapper({ client: as });
   return renderHook(() => Channel.useDeleted(key), { wrapper });
 };
 
-const createViewer = async (readable: channel.Key): Promise<Client> =>
+const createViewer = async (readable: channel.Key): Promise<Synnax> =>
   await createTestClientWithPolicy(client, {
     name: id.create(),
     objects: [
@@ -53,7 +53,7 @@ const createViewer = async (readable: channel.Key): Promise<Client> =>
     actions: ["retrieve"],
   });
 
-const renderAnyDeleted = async (as: Client, keys: channel.Key[]) => {
+const renderAnyDeleted = async (as: Synnax, keys: channel.Key[]) => {
   const wrapper = await createAsyncSynnaxWrapper({ client: as });
   return renderHook(({ keys }) => Channel.useAnyDeleted(keys), {
     wrapper,
@@ -72,19 +72,6 @@ describe("Channel.useDeleted", () => {
   it("should not report a channel that exists", async () => {
     const ch = await createChannel();
     const { result } = await renderDeleted(client, ch.key);
-    await sleep.sleep(TimeSpan.milliseconds(300));
-    expect(result.current).toBe(false);
-  });
-
-  it("should not report the zero key", async () => {
-    const { result } = await renderDeleted(client, 0);
-    expect(result.current).toBe(false);
-  });
-
-  it("should not report a channel the user cannot read", async () => {
-    const [readable, hidden] = await Promise.all([createChannel(), createChannel()]);
-    const viewer = await createViewer(readable.key);
-    const { result } = await renderDeleted(viewer, hidden.key);
     await sleep.sleep(TimeSpan.milliseconds(300));
     expect(result.current).toBe(false);
   });
@@ -144,16 +131,30 @@ describe("Channel.useAnyDeleted", () => {
     rerender({ keys: [kept.key] });
     await waitFor(() => expect(result.current).toBe(false));
   });
+});
 
+describe.each([
+  [
+    "Channel.useDeleted",
+    async (as: Synnax, _: channel.Key[], key: channel.Key) =>
+      await renderDeleted(as, key),
+  ],
+  [
+    "Channel.useAnyDeleted",
+    async (as: Synnax, others: channel.Key[], key: channel.Key) =>
+      await renderAnyDeleted(as, [...others, key]),
+  ],
+])("%s without an answer", (_, renderHookFor) => {
   it("should not report the zero key", async () => {
-    const { result } = await renderAnyDeleted(client, [0]);
+    const { result } = await renderHookFor(client, [], 0);
+    await sleep.sleep(TimeSpan.milliseconds(300));
     expect(result.current).toBe(false);
   });
 
   it("should not report a channel the user cannot read", async () => {
     const [readable, hidden] = await Promise.all([createChannel(), createChannel()]);
     const viewer = await createViewer(readable.key);
-    const { result } = await renderAnyDeleted(viewer, [readable.key, hidden.key]);
+    const { result } = await renderHookFor(viewer, [readable.key], hidden.key);
     await sleep.sleep(TimeSpan.milliseconds(300));
     expect(result.current).toBe(false);
   });

@@ -4138,6 +4138,92 @@ var _ = Describe("Text", func() {
 		})
 
 		Context("Input Values", func() {
+			DescribeTable("Should reject a number for a series or string input",
+				func(ctx SpecContext, source, target string) {
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					_, diagnostics := text.Analyze(
+						ctx, parsedText, symbol.NewRoot(nil, stl.NewSymbols()),
+					)
+					Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+					Expect(diagnostics.String()).To(SatisfyAll(
+						ContainSubstring("type mismatch"),
+						ContainSubstring("integer"),
+						ContainSubstring(target),
+					))
+				},
+				Entry("an argument", `
+				func count(s series i64) i64 { return len(s) }
+				func print() {}
+				count(s=5) -> print()`, "series i64"),
+				Entry("a negated argument", `
+				func count(s series i64) i64 { return len(s) }
+				func print() {}
+				count(s=-5) -> print()`, "series i64"),
+				Entry("a default", `
+				func count(s series i64 = 5) i64 { return len(s) }
+				func print() {}
+				count() -> print()`, "series i64"),
+				Entry("an argument of a stage", `
+				stage count(s series i64) {}
+				interval(1s) => count(5)`, "series i64"),
+				Entry("an argument of a sequence", `
+				sequence count(s series i64) {
+					stage first {}
+				}
+				interval(1s) => count(5)`, "series i64"),
+				Entry("a string argument", `
+				func count(s str) i64 { return len(s) }
+				func print() {}
+				count(s=5) -> print()`, "str"),
+				Entry("a string argument of a stage", `
+				stage count(s str) {}
+				interval(1s) => count(5)`, "str"),
+			)
+
+			DescribeTable("Should reject a number as a bool default",
+				func(ctx SpecContext, source, message string) {
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					_, diagnostics := text.Analyze(
+						ctx, parsedText, symbol.NewRoot(nil, stl.NewSymbols()),
+					)
+					Expect(diagnostics.String()).To(ContainSubstring(message))
+				},
+				Entry("a func in a flow", `
+				func check(e bool = 1) bool { return e }
+				func print() {}
+				check() -> print()`, "cannot assign integer to bool"),
+				Entry("a stage", `
+				stage hold(e bool = -0.5) {}
+				interval(1s) => hold()`, "cannot assign float to bool"),
+				Entry("a sequence", `
+				sequence hold(e bool = 5ms) {
+					stage first {}
+				}
+				interval(1s) => hold()`, "cannot assign integer to bool"),
+			)
+
+			DescribeTable("Should accept a bool literal as a bool default",
+				func(ctx SpecContext, source string) {
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					_, diagnostics := text.Analyze(
+						ctx, parsedText, symbol.NewRoot(nil, stl.NewSymbols()),
+					)
+					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				},
+				Entry("true in a func", `
+				func check(e bool = true) bool { return e }
+				func print() {}
+				check() -> print()`),
+				Entry("false in a stage", `
+				stage hold(e bool = false) {}
+				interval(1s) => hold()`),
+				Entry("true in a sequence", `
+				sequence hold(e bool = true) {
+					stage first {}
+				}
+				interval(1s) => hold()`),
+			)
+
 			It("Should extract named input values", func(ctx SpecContext) {
 				source := `
 				func processor(threshold i64, scale f64) i64 {
@@ -5543,11 +5629,81 @@ time.wait(duration=500ms) -> output`
 				func mix() {a f64, b f64} {}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: doubler(): nosuch
+				    high: doubler(): missing
 				} -> mix()`
 					diagnostics := mustFailAnalyze(ctx, source, resolver...)
 					Expect(diagnostics.String()).To(
-						ContainSubstring("does not have parameter 'nosuch'"),
+						ContainSubstring("does not have parameter 'missing'"),
+					)
+				},
+			)
+
+			It(
+				"Should reject a target param that the last func of the entry does not have",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "signal",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   10108,
+						},
+					}
+					source := `
+				func demux() {value f64} (high f64, low f64) {
+				    high = value
+				    low = value
+				}
+
+				func doubler() {v f64 = 0.0} f64 {
+				    return v * 2.0
+				}
+
+				func mix() {a f64} {}
+
+				signal -> demux() -> {
+				    high: doubler(): a
+				} -> mix()`
+					diagnostics := mustFailAnalyze(ctx, source, resolver...)
+					Expect(diagnostics.String()).To(
+						ContainSubstring("node 'doubler_0' does not have input 'a'"),
+					)
+				},
+			)
+
+			It(
+				"Should reject a write to a channel-read variable before a target param",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "signal",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   10109,
+						},
+						{
+							Name: "sensor",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   10110,
+						},
+					}
+					source := `
+				rv := sensor * 2.0
+
+				func demux() {value f64} (high f64, low f64) {
+				    high = value
+				    low = value
+				}
+
+				func mix() {a f64} {}
+
+				signal -> demux() -> {
+				    high: rv: a
+				} -> mix()`
+					diagnostics := mustFailAnalyze(ctx, source, resolver...)
+					Expect(diagnostics.String()).To(
+						ContainSubstring("cannot write to channel-read variable 'rv'"),
 					)
 				},
 			)
@@ -7317,6 +7473,43 @@ time.wait(duration=500ms) -> output`
 					Expect(lo.Uniq(keys)).To(Equal(keys))
 					back := main.Transitions[len(main.Transitions)-1]
 					Expect(back.Target.Variant).To(Equal(ir.StepTarget{Key: keys[0]}))
+				},
+			)
+
+			It(
+				"Should give a step with no name a key apart from a step variable's copy",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "input",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   10082,
+						},
+					}
+					inter := mustAnalyze(ctx, `
+				sequence first() {
+				    stage s {
+				        1 -> input
+				    }
+				}
+				sequence main() {
+				    input == 1 => next
+				    stage step_0 {
+				        input == 2 => next
+				    }
+				    step := first()
+				}`+runMain, resolver...)
+					main := findTopLevelScope(inter, "main")
+					keys := lo.Map(main.Steps, func(m ir.Member, _ int) string {
+						return m.Key()
+					})
+					Expect(keys).To(HaveLen(3))
+					Expect(lo.Uniq(keys)).To(Equal(keys))
+					Expect(main.Transitions).To(ContainElement(HaveField(
+						"Target.Variant",
+						Equal(ir.StepTarget{Key: keys[2]}),
+					)))
 				},
 			)
 		})

@@ -85,6 +85,19 @@ describe("createShortIdentifiers", () => {
     expect(
       strings.createShortIdentifiers("IOLITE GATE LATCH v2.00 BUS1"),
     ).not.toContainEqual(expect.stringMatching(/[^\w]/)));
+
+  it("should create identifiers for a name with a number in parentheses", () =>
+    expect(strings.createShortIdentifiers("IOLITEr 6xSTG (1)")).toEqual([
+      "i61",
+      "i_6_1",
+      "i6xstg1",
+      "i_6xstg_1",
+      "iol6xs1",
+      "iol_6xs_1",
+    ]));
+
+  it("should create no identifiers for a name with only symbols", () =>
+    expect(strings.createShortIdentifiers("(#) !")).toEqual([]));
 });
 
 describe("trimPrefix", () => {

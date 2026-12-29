@@ -32,7 +32,7 @@ import (
 
 var _ = Describe("Time groups", func() {
 	var db *testDB
-	BeforeEach(func(ctx SpecContext) { db = mustOpenLogDBOnFS(ctx, fs.NewMem()) })
+	BeforeEach(func(ctx SpecContext) { db = mustOpenDBOnFS(ctx, fs.NewMem()) })
 
 	data := func(ctx SpecContext) channel.Key {
 		GinkgoHelper()

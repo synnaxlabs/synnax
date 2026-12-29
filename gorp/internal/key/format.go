@@ -13,7 +13,7 @@ import (
 	"encoding/hex"
 	"reflect"
 	"strconv"
-	"strings"
+	"uuid"
 
 	"github.com/synnaxlabs/x/errors"
 )
@@ -47,7 +47,8 @@ func Format[K primitive](k K) string {
 	}
 }
 
-// Parse returns the key whose text form, as Format writes it, is s.
+// Parse returns the key that s names. s is the text that Format writes or, for a
+// 16-byte key, any form that uuid.Parse takes.
 func Parse[K primitive](s string) (K, error) {
 	var k K
 	v := reflect.ValueOf(&k).Elem()
@@ -80,18 +81,33 @@ func Parse[K primitive](s string) (K, error) {
 		}
 		v.SetBool(b)
 	case reflect.Array:
-		b, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
+		b, err := parseArray(s, v.Len())
 		if err != nil {
 			return k, parseErr(s, err)
-		}
-		if len(b) != v.Len() {
-			return k, parseErr(s, errors.Newf("expected %d bytes", v.Len()))
 		}
 		reflect.Copy(v, reflect.ValueOf(b))
 	default:
 		panic("[gorp] - unsupported key kind " + v.Kind().String())
 	}
 	return k, nil
+}
+
+func parseArray(s string, size int) ([]byte, error) {
+	if size == len(uuid.UUID{}) {
+		u, err := uuid.Parse(s)
+		if err != nil {
+			return nil, err
+		}
+		return u[:], nil
+	}
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		return nil, err
+	}
+	if len(b) != size {
+		return nil, errors.Newf("expected %d bytes", size)
+	}
+	return b, nil
 }
 
 func parseErr(s string, err error) error {

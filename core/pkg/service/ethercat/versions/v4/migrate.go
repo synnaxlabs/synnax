@@ -17,10 +17,11 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp/migrate"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 )
 
-// MigrateReadChannel lifts a v3 read channel to v4. An entry channel with an empty data
-// type gets none.
+// MigrateReadChannel lifts a v3 read channel to v4, without its scale. An entry channel
+// with an empty data type gets none.
 func MigrateReadChannel(ctx context.Context, old v3.ReadChannel) (ReadChannel, error) {
 	ch, err := autoMigrateReadChannel(ctx, old)
 	if err != nil {
@@ -34,10 +35,39 @@ func MigrateReadChannel(ctx context.Context, old v3.ReadChannel) (ReadChannel, e
 	return ch, nil
 }
 
-// MigrateReadConfig lifts a v3 read config to v4.
+// MigrateReadConfig lifts a v3 read config to v4. It moves the scale of each channel to
+// Inline.
 func MigrateReadConfig(ctx context.Context, old v3.ReadConfig) (ReadConfig, error) {
-	return autoMigrateReadConfig(ctx, old)
+	cfg, err := autoMigrateReadConfig(ctx, old)
+	if err != nil {
+		return ReadConfig{}, err
+	}
+	cfg.Inline = inlineScales(old)
+	return cfg, nil
 }
+
+// inlineScales returns the scales of the channels of old, or nil when it has none.
+func inlineScales(old v3.ReadConfig) *scale.InlineList {
+	var l scale.InlineList
+	for _, ch := range old.Channels {
+		if e, ok := ch.Variant.(v3.EntryReadChannel); ok {
+			l.Add(e.Key, e.Scale)
+		}
+	}
+	return l.OrNil()
+}
+
+// StagedScalesKVPrefix is the KV key prefix under which StageScalesMigration stages the
+// scales of each read config. The rest of the key is the config key as a string.
+const StagedScalesKVPrefix = "sy_ethercat_read_staged_scales/"
+
+// StageScalesMigration stages the scales of stored v3 read configs, which ReadMigration
+// drops. It must run before ReadMigration.
+var StageScalesMigration = scale.NewStageMigration[v3.ReadConfig](
+	"v63_ethercat_read_stage_scales",
+	StagedScalesKVPrefix,
+	inlineScales,
+)
 
 // ReadMigration lifts stored read configs to v4.
 var ReadMigration = migrate.NewEntry("v63_ethercat_read_data_type", MigrateReadConfig)

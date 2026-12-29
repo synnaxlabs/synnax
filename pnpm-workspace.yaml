@@ -22,7 +22,6 @@ packages:
   - pluto
   - site/common
   - site/docs
-  - site/foundation
   - site/portal
   - site/www
   - studio
@@ -175,8 +174,6 @@ catalog:
   astro: ^7.5.2
   # Pinned: a compiler upgrade can change what gets memoized.
   babel-plugin-react-compiler: 1.0.0
-  compromise: ^14.22.0
-  compromise-dates: ^3.13.0
   cspell: ^9.8.0
   d3-scale: ^4.0.3
   d3-time: ^3.1.1
@@ -259,8 +256,6 @@ catalogs:
 # Dependencies do not install agent skills into the repository.
 permissions:
   '@reduxjs/toolkit':
-    skills: false
-  compromise:
     skills: false
   posthog-js:
     skills: false

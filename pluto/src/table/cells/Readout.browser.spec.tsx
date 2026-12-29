@@ -20,7 +20,7 @@ import type { z } from "zod";
 
 import { aether } from "@/aether/aether";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
-import { Cell } from "@/table/cells";
+import { TestCell } from "@/table/cells/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
@@ -73,17 +73,10 @@ describe("Cell.Readout redline", () => {
         <table className="pluto-table">
           <tbody>
             <tr className="pluto-table__row">
-              <Cell.Readout
-                {...table.readoutCellConfigZ.parse({
-                  variant: "readout",
-                  redline: REDLINE,
-                })}
-                cellKey="c1"
+              <TestCell
+                config={{ variant: "readout", redline: REDLINE }}
                 box={box.construct(xy.ZERO, width, 36)}
                 selected={selected}
-                editable={false}
-                onSelect={vi.fn()}
-                onChange={vi.fn()}
               />
             </tr>
           </tbody>
@@ -201,16 +194,11 @@ describe("Cell.Readout kinds", () => {
           <tbody>
             <tr className="pluto-table__row">
               <Counted id="c1">
-                <Cell.Readout
-                  {...table.readoutCellConfigZ.parse({ variant: "readout", ...config })}
-                  cellKey="c1"
+                <TestCell
+                  config={{ variant: "readout", ...config }}
                   box={cell}
                   fill={fill}
                   borderRadius={borderRadius}
-                  selected={false}
-                  editable={false}
-                  onSelect={vi.fn()}
-                  onChange={vi.fn()}
                 />
               </Counted>
             </tr>
@@ -508,19 +496,29 @@ describe("Cell.Readout kinds", () => {
       expect(look()).toEqual(live);
     });
 
-    it("should show the badge in the corner, above the text of a small cell", async () => {
-      const cell = box.construct(xy.ZERO, 72, 36);
+    it("should show the badge in the rounded corner of the cell", async () => {
       const channel = await createChannel();
-      const s = await setup({ channel, ...STALE }, { cell, borderRadius: 4 });
+      const s = await setup({ channel, ...STALE }, { borderRadius: 4 });
       await s.send(1);
       const badge = box.construct(await waitForBadge(s));
       const clock = box.construct(s.find(".pluto-stale-badge__icon"));
       const { borderTopLeftRadius } = getComputedStyle(s.find(".pluto-table__stale"));
       expect(box.topLeft(badge)).toEqual(box.topLeft(s.find("td")));
       expect(borderTopLeftRadius).toBe("4px");
-      expect(box.height(clock)).toBeLessThan(box.height(badge));
-      const digits = THEME.typography.h5.size * THEME.sizes.base * 0.73;
-      expect(box.height(badge)).toBeLessThan((box.height(cell) - digits) / 2);
+      expect(box.dims(badge)).toEqual({ width: 14, height: 14 });
+      expect(box.dims(clock)).toEqual({ width: 12, height: 12 });
+    });
+
+    it("should cover no part of a number that fills its cell", async () => {
+      const cell = box.construct(xy.ZERO, 110, 36);
+      const channel = await createChannel();
+      const s = await setup({ channel, units: "°C", precision: 1, ...STALE }, { cell });
+      await s.send(-183);
+      await expectShown(s, { number: "183.0", page: "°C" });
+      const badge = box.construct(await waitForBadge(s));
+      // The box of the number holds its sign. The recording canvas measures it wider
+      // than its real glyphs, so the real number keeps more room.
+      expect(box.right(badge)).toBeLessThanOrEqual(box.left(s.drawn()));
     });
 
     it("should let no fill through the badge", async () => {

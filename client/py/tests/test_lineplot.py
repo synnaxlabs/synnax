@@ -98,6 +98,14 @@ class TestLinePlot:
                 {"key": "a", "label": "A", "axis": "z1", "position": 0}
             )
 
+    def test_small_tick_spacing(self) -> None:
+        """Should reject a tick spacing below the least of the axis."""
+        with pytest.raises(ValidationError):
+            lineplot.XAxis(key="x1", tick_spacing=49)
+        with pytest.raises(ValidationError):
+            lineplot.YAxis(key="y1", tick_spacing=14)
+        assert lineplot.YAxis(key="y1", tick_spacing=15).tick_spacing == 15
+
     def test_resource_id(self) -> None:
         """Should build the resource ID of a line plot."""
         key = uuid4()
@@ -109,7 +117,7 @@ class TestLinePlot:
 
 @pytest.fixture
 def project(client: sy.Synnax) -> sy.Project:
-    return client.projects.create(name="Line Plot Project")
+    return client.projects.create(name=f"Line Plot Project {uuid4()}")
 
 
 @pytest.mark.lineplot

@@ -353,8 +353,10 @@ export const iconSideOf = (config: Config): location.Outer | undefined => {
 };
 
 /** @returns whether the config draws a junction, where lines meet at the center. */
-export const isJunction = (config: Config): config is schematic.SymbolNodeConfig =>
-  config.variant === SYMBOL_VARIANT && definitionOf(config.spec)?.junction != null;
+export const isJunction = (
+  config?: schematic.ElementConfig,
+): config is schematic.SymbolNodeConfig =>
+  config?.variant === SYMBOL_VARIANT && definitionOf(config.spec)?.junction != null;
 
 /** @returns whether the junction that the config draws joins its last two pipes into
  * one when the rest go, as a T, a cross, or an olet tee does. A block tee is a body, so
@@ -489,6 +491,11 @@ export const withReadoutShown = (
   if (state == null) return config;
   return { ...config, readout: showReadout(state, config.readout, shown) };
 };
+
+/** @returns whether a pipe runs on through the symbol that the config draws, such as a
+ * meter or a check valve. */
+export const isInline = (config: Config): boolean =>
+  config.variant === SYMBOL_VARIANT && definitionOf(config.spec)?.inline === true;
 
 /** @returns how lines treat the symbol that the config draws. */
 export const routingOf = (config: Config): Routing => {

@@ -145,7 +145,7 @@ func directoryEntry(d directory.Directory) entry {
 }
 
 // placement is the place of an entry: the directory that holds it, and its project, nil
-// for a Core-wide entry.
+// for a global entry.
 type placement struct {
 	directory directory.Key
 	project   *project.Key
@@ -200,8 +200,8 @@ func (w Writer) placeEntry(
 
 // validateEntry checks name for the entry id placed at. The name of an identifier entry
 // must be an identifier. Directly below the root, the entries of another project may
-// hold name, and the Core-wide entries may not. When quoted is true, the error for a
-// used name holds the name, for an edit of several entries or with no name field.
+// hold name, and the global entries may not. When quoted is true, the error for a used
+// name holds the name, for an edit of several entries or with no name field.
 func (w Writer) validateEntry(
 	ctx context.Context,
 	at placement,

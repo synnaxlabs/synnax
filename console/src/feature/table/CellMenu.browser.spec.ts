@@ -14,6 +14,7 @@ import {
   project as clientProject,
   table,
 } from "@synnaxlabs/client";
+import { createPanelProject } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { clickInPage } from "@synnaxlabs/lyra/testutil";
@@ -92,7 +93,7 @@ const Tab = (): ReactElement =>
 const EDIT_ITEMS = [
   ["Cut", "Copy", "Paste", "Copy properties", "Select all"],
   ["Add row above", "Add row below", "Add column left", "Add column right"],
-  ["Arrange", "Change cell type", "Select same type"],
+  ["Arrange", "Edit text", "Change cell type", "Select same type"],
   ["Undo", "Redo"],
   ["Delete row 1", "Delete column A", "Erase cell"],
   ["Disable editing", "Align table to top left"],
@@ -201,6 +202,29 @@ describe("Table cell menu", () => {
     await waitFor(() => expect(state().editable).toBe(false));
   });
 
+  it("should edit the text of a cell in place", async () => {
+    const { open, choose, elOf, cells } = await renderMenu(["a"]);
+    await open("a");
+    await choose("Edit text");
+    await waitFor(() => expect(elOf("a").contains(document.activeElement)).toBe(true));
+    await userEvent.keyboard("Tank{Enter}");
+    await waitFor(async () =>
+      expect((await cells("a"))[0].config).toMatchObject({ value: "Tank" }),
+    );
+  });
+
+  it("should offer to edit text only for one text cell", async () => {
+    const readout = { config: PTable.Cell.defaultConfig("readout") };
+    const { open, select } = await renderMenu(["a"], createGrid({ a: readout }));
+    await open("a");
+    expect(await screen.findByText("Change cell type")).toBeDefined();
+    expect(screen.queryByText("Edit text")).toBeNull();
+    select(["b", "c"]);
+    await open("b");
+    expect(await screen.findByText("Change cell type")).toBeDefined();
+    expect(screen.queryByText("Edit text")).toBeNull();
+  });
+
   it("should open the cell types in the toolbar to change the cells", async () => {
     const { open, choose, state, store } = await renderMenu(["a", "b"]);
     await open("a");
@@ -235,9 +259,35 @@ describe("Table cell menu", () => {
       await open("a");
       await choose("Open line plot");
       await waitFor(async () => {
-        const [plot] = await client.lineplots.retrieve({ searchTerm: name });
+        const [plot] = await client.linePlots.retrieve({ searchTerm: name });
         expect(plot?.name).toBe(name);
         expect(plot?.channels.y1).toEqual([number.key]);
+      });
+    });
+
+    it("should plot a channel of another project in that project", async () => {
+      const name = uniqueName("Heaters");
+      const other = await createPanelProject(client);
+      const { key: channel } = await client.channels.create({
+        name: uniqueName("table_menu"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        project: other,
+      });
+      const { open, choose, store } = await renderMenu(["a"], {
+        project: other,
+        ...createGrid({
+          a: { config: { ...PTable.Cell.defaultConfig("readout"), channel } },
+        }),
+        name,
+      });
+      store.dispatch(Session.Project.select(await project()));
+      await open("a");
+      await choose("Open line plot");
+      await waitFor(async () => {
+        const [plot] = await client.linePlots.retrieve({ searchTerm: name });
+        expect(plot?.project).toBe(other);
+        expect(plot?.channels.y1).toEqual([channel]);
       });
     });
 
@@ -266,7 +316,7 @@ describe("Table cell menu", () => {
       await open("a");
       await choose("Open line plot");
       await waitFor(async () => {
-        const [plot] = await client.lineplots.retrieve({ searchTerm: name });
+        const [plot] = await client.linePlots.retrieve({ searchTerm: name });
         expect(plot?.channels.y1).toEqual([read.key, drawn[0].key]);
       });
     });

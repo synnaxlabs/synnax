@@ -14,7 +14,6 @@ package framer
 
 import (
 	"context"
-	"slices"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -22,11 +21,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	calcruntime "github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	live "github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
@@ -58,6 +58,11 @@ type (
 	Streamer                = streamer.Streamer
 	HistoryChange           = framer.HistoryChange
 	Usage                   = framer.Usage
+	// ControlState is the control state of a channel: the subject that controls it, and
+	// the authority of the subject.
+	ControlState = control.State[channel.Key]
+	// ControlUpdate is a batch of transfers of control that occurred atomically.
+	ControlUpdate = control.Update[channel.Key]
 )
 
 const StreamerResponseBufferSize = streamer.ResponseBufferSize
@@ -152,7 +157,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // services behind a single handle.
 type Service struct {
 	closer      io.MultiCloser
-	calculation *calcruntime.Service
+	calculation *live.Service
 	streamer    *streamer.Service
 	iterator    *iterator.Service
 	writer      *writer.Service
@@ -187,7 +192,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	if s.calculation, err = calcruntime.OpenService(ctx, calcruntime.ServiceConfig{
+	if s.calculation, err = live.OpenService(live.ServiceConfig{
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.DB,
 		Channel:         cfg.Channel,
@@ -212,8 +217,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 }
 
 // OpenWriter opens a buffered Writer for the channels in cfg starting at cfg.Start. The
-// caller must Close the returned Writer to release its control over the written region.
-// It returns an error if cfg is invalid, any channel in cfg.Keys cannot be resolved, or
+// caller must Close the returned Writer to release its control over its channels. It
+// returns an error if cfg is invalid, any channel in cfg.Keys cannot be resolved, or
 // any channel in cfg.Keys is reserved.
 func (s *Service) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
 	return s.writer.Open(ctx, cfg)
@@ -293,8 +298,9 @@ func (s *Service) NewStreamer(
 // that a writer records and stored samples that are newer than them. It also fails as
 // channel.Service.CheckOwedTimes does.
 //
-// It deletes the times between keep one by one, from the newest to the oldest, and
-// stops at the first that fails. The same call again deletes the rest.
+// It deletes the times between keep in as few steps as storage can, from the newest to
+// the oldest. A step deletes all of its times or none, and a step that fails ends the
+// call. The same call again deletes the rest.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,
@@ -304,12 +310,7 @@ func (s *Service) DeleteTimeRange(
 	if err := s.cfg.Channel.CheckOwedTimes(keys...); err != nil {
 		return err
 	}
-	for _, part := range slices.Backward(deleted(tr, keep)) {
-		if err := s.cfg.Framer.DeleteTimeRange(ctx, keys, part); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.cfg.Framer.DeleteTimeRange(ctx, keys, deleted(tr, keep)...)
 }
 
 // PreviewDelete returns what a DeleteTimeRange of keys over tr that keeps each of keep
@@ -344,6 +345,22 @@ func (s *Service) DiskUsage(
 	timeRanges ...telem.TimeRange,
 ) (framer.DiskUsage, error) {
 	return s.cfg.Framer.DiskUsage(ctx, keys, timeRanges...)
+}
+
+// DiskSpace returns the space of the disk that holds the samples, or false when it is
+// not known, as for samples in memory.
+func (s *Service) DiskSpace() (framer.DiskSpace, bool) { return s.cfg.Framer.DiskSpace() }
+
+// ControlStates returns the state of control over each channel that a writer controls.
+func (s *Service) ControlStates() []ControlState { return s.cfg.Framer.ControlStates() }
+
+// OnControlUpdate registers handler to receive every transfer of control between
+// writers. A writer waits for the handler, so the handler must be fast. The returned
+// function unregisters the handler.
+func (s *Service) OnControlUpdate(
+	handler func(context.Context, ControlUpdate),
+) observe.Disconnect {
+	return s.cfg.Framer.OnControlUpdate(handler)
 }
 
 // OnHistoryChange registers handler to receive every HistoryChange to channels stored

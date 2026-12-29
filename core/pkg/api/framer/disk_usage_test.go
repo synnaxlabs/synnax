@@ -16,14 +16,18 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -66,6 +70,52 @@ var _ = Describe("DiskUsage", func() {
 		Expect(usage.Clocks.Size).To(BeNumerically(">", 0))
 		Expect(usage.TimeRanges).To(BeEmpty())
 		Expect(usage.Unread).To(BeEmpty())
+	})
+
+	It("Should return the space of the disk that holds the samples", func(
+		ctx SpecContext,
+	) {
+		store := DeferClose(storagetestutil.OpenLayer(
+			GinkgoT().Context(),
+			storagetestutil.OnDisk(10*telem.Gigabyte, 4*telem.Gigabyte),
+		))
+		node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
+		l := MustOpenContext(layer.Open(ctx, node))
+		usage := MustSucceed(openService(l, node.DB).
+			DiskUsage(rootCtx(ctx), apiframer.DiskUsageRequest{}))
+		Expect(usage.Disk).To(HaveValue(Equal(apiframer.DiskSpace{
+			Size:    10 * telem.Gigabyte,
+			Free:    4 * telem.Gigabyte,
+			Reserve: 500 * telem.Megabyte,
+		})))
+	})
+
+	It("Should return no disk for samples in memory", func(ctx SpecContext) {
+		usage := MustSucceed(apiSvc.DiskUsage(
+			rootCtx(ctx), apiframer.DiskUsageRequest{},
+		))
+		Expect(usage.Disk).To(BeNil())
+	})
+
+	It("Should return the space that deleted samples leave in files", func(
+		ctx SpecContext,
+	) {
+		ch := written(ctx)
+		usageOf := func() apiframer.Usage {
+			GinkgoHelper()
+			return MustSucceed(apiSvc.DiskUsage(
+				rootCtx(ctx),
+				apiframer.DiskUsageRequest{Keys: channel.Keys{ch.Key()}},
+			)).Channels[0].Usage
+		}
+		full := usageOf()
+		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
+			Keys:   channel.Keys{ch.Key()},
+			Bounds: telem.NewRangeSeconds(1, 3),
+		})).Error().ToNot(HaveOccurred())
+		left := usageOf()
+		Expect(left.Size).To(BeNumerically("<", full.Size))
+		Expect(left.Deleted).To(Equal(full.Size - left.Size))
 	})
 
 	It("Should return the size in each time range", func(ctx SpecContext) {

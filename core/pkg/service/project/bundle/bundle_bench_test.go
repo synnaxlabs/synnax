@@ -215,7 +215,6 @@ func (w benchWorkspace) createPanel(
 			Serial:     470010001,
 			Connection: ljdevice.ConnectionUSB,
 			Model:      ljdevice.ModelT7,
-			Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
 		}
 		if err := w.layer.LabJack.Devices.NewWriter(tx).
 			Create(ctx, &dev); err != nil {
@@ -418,6 +417,7 @@ func BenchmarkImport(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		decoded := w.decodeBundle(ctx, files)
+		decoded.RenameIfTaken = true
 		tx := w.db.OpenTx()
 		MustSucceed(w.layer.Bundle.Import(ctx, tx, decoded))
 		gomega.Expect(tx.Close()).To(gomega.Succeed())

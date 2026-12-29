@@ -18,6 +18,7 @@ import {
   type DimensionKey,
   dimensionsOf,
 } from "@/schematic/node/symbol/dimensions";
+import { Tank } from "@/schematic/node/vessels/tank";
 
 type Field = Custom.Setting | "jacketCoverage";
 
@@ -54,7 +55,7 @@ export const measurementsOf = (
 ): Measurement[] => {
   const result: Measurement[] = [];
   for (const [key, config] of configs) {
-    if (config.variant === "tank" && config.jacketCoverage != null)
+    if (Tank.isJacket(config))
       result.push({
         key,
         config,

@@ -19,6 +19,7 @@ import {
   dispatchReqZ,
   dispatchResZ,
   scopedActionZ,
+  set,
 } from "@/enumeration/actions.gen";
 import {
   type Enumeration,
@@ -50,6 +51,7 @@ export const DELETE_CHANNEL_NAME = "sy_enumeration_delete";
 const createReqZ = z.object({
   enumerations: enumerationZ.array(),
   dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
 });
 const createResZ = z.object({ enumerations: enumerationZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
@@ -152,39 +154,41 @@ export class Client extends query.Retriever<
 
   async create(
     enumeration: New,
-    opts?: query.WriteOptions<Enumeration[]>,
+    opts?: query.CreateOptions<Enumeration[]>,
   ): Promise<Enumeration>;
   async create(
     enumerations: New[],
-    opts?: query.WriteOptions<Enumeration[]>,
+    opts?: query.CreateOptions<Enumeration[]>,
   ): Promise<Enumeration[]>;
   async create(
     enumerations: New | New[],
-    opts: query.WriteOptions<Enumeration[]> = {},
+    opts: query.CreateOptions<Enumeration[]> = {},
   ): Promise<Enumeration | Enumeration[]> {
     const isMany = Array.isArray(enumerations);
     const optimistic = array
       .toArray(enumerations)
       .map((e) => zod.parse(enumerationZ, e, { label: "enumeration" }));
     const keys = optimistic.map(({ key }) => key);
-    const res = await query.optimistic({
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.unary.send(
+            "/enumeration/create",
+            {
+              enumerations: optimistic,
+              dispatchKey,
+              renameIfTaken: opts.renameIfTaken,
+            },
+            createReqZ,
+            createResZ,
+          )
+        ).enumerations,
       // The uses land first, so a query that asks for them lists each new record.
-      rollbacks: [this.uses.created(keys), this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          keys,
-          async (dispatchKey) =>
-            await this.unary.send(
-              "/enumeration/create",
-              { enumerations: optimistic, dispatchKey },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.enumerations);
-    return isMany ? res.enumerations : res.enumerations[0];
+      [this.uses.created(keys)],
+    );
+    return isMany ? created : created[0];
   }
 
   /**
@@ -192,7 +196,10 @@ export class Client extends query.Retriever<
    * `client.batch.send`. Its cache write holds the enumerations.
    * @throws {ValidationError} if an enumeration has a bad shape.
    */
-  createRequest(enumerations: New | New[]): batch.Request<z.infer<typeof createReqZ>> {
+  createRequest(
+    enumerations: New | New[],
+    { renameIfTaken }: query.NameOptions = {},
+  ): batch.Request<z.infer<typeof createReqZ>> {
     const parsed = array
       .toArray(enumerations)
       .map((e) => zod.parse(enumerationZ, e, { label: "enumeration" }));
@@ -200,7 +207,7 @@ export class Client extends query.Retriever<
     const req = this.dispatcher.createRequest(
       "/enumeration/create",
       keys,
-      (dispatchKey) => ({ enumerations: parsed, dispatchKey }),
+      (dispatchKey) => ({ enumerations: parsed, dispatchKey, renameIfTaken }),
     );
     return {
       ...req,
@@ -222,6 +229,10 @@ export class Client extends query.Retriever<
         );
       },
     };
+  }
+
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
 
   /**

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -41,10 +42,7 @@ type request struct {
 // and checks against its Ed25519 and ML-DSA signatures. See File for the update.
 func (u Updater) Release(ctx context.Context, to string, whenIdle bool) error {
 	if !version.Valid(to) {
-		return errors.Mark(
-			errors.Newf("%s is not a Core version, such as 0.61.0.", to),
-			validate.ErrValidation,
-		)
+		return validate.Errorf("%s is not a Core version, such as 0.61.0.", to)
 	}
 	return u.update(ctx, request{to: to, whenIdle: whenIdle, stage: func(
 		ctx context.Context,
@@ -99,11 +97,8 @@ func (u Updater) File(ctx context.Context, f File, whenIdle bool) error {
 
 func (u Updater) update(ctx context.Context, r request) (err error) {
 	if r.whenIdle && u.cfg.StateDir == "" {
-		return errors.Mark(
-			errors.New(
-				"Only the Core service of Windows and macOS can wait with an update.",
-			),
-			validate.ErrValidation,
+		return validate.Errorf(
+			"Only the Core service of Windows and macOS can wait with an update.",
 		)
 	}
 	lock, err := u.lock()
@@ -173,7 +168,7 @@ func (c *change) do(ctx context.Context, r request, waits bool) (err error) {
 		c.step(installation.UpdateStepDownload)
 	}
 	defer func() {
-		err = errors.Combine(err, removeBinary(inst.New()))
+		err = errors.Combine(err, xfs.RemoveFile(inst.New()))
 		if waits {
 			err = c.errors(err)
 		} else {
@@ -181,7 +176,7 @@ func (c *change) do(ctx context.Context, r request, waits bool) (err error) {
 		}
 	}()
 	if !waits {
-		if err = removeBinary(inst.Waiting()); err != nil {
+		if err = xfs.RemoveFile(inst.Waiting()); err != nil {
 			return err
 		}
 	}
@@ -196,7 +191,7 @@ func (c *change) do(ctx context.Context, r request, waits bool) (err error) {
 		waits = false
 		return c.wait(to)
 	}
-	if err = removeBinary(inst.Waiting()); err != nil {
+	if err = xfs.RemoveFile(inst.Waiting()); err != nil {
 		return err
 	}
 	waits = false
@@ -262,11 +257,15 @@ func hostPlatform() release.Platform {
 func (c *change) check(ctx context.Context, to string) (bool, error) {
 	from := c.update.From
 	if version.Compare(to, from) < 0 {
+		undo := "run `synnax update undo`"
+		if c.StateDir != "" {
+			undo = "use Synnax Core Manager or " + undo
+		}
 		return false, errors.Newf(
-			"Core %s is older than the installed Core %s. To go back, run `synnax "+
-				"update undo`.",
+			"Core %s is older than the installed Core %s. To go back, %s.",
 			to,
 			from,
+			undo,
 		)
 	}
 	if c.Installation.Data == "" {

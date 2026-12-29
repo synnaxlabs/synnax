@@ -32,13 +32,13 @@ export const OpenInEditor = ({
   field,
   iconOnly = false,
 }: OpenInEditorProps): ReactElement => {
-  const openTab = Panel.useOpenTab();
+  const openResource = Panel.useOpenResource();
   const dispatch = Session.useDispatch();
   const handleClick = () => {
     dispatch(
       Session.ICD.setSelected({ key: icdKey, selected: [message], focused: field }),
     );
-    openTab({ variant: "resource", resource: icd.resourceID(icdKey) });
+    openResource({ id: icd.resourceID(icdKey) });
   };
   return (
     <Button.Button

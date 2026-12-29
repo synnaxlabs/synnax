@@ -251,6 +251,11 @@ var _ = Describe("Format", func() {
 			Expect(result).To(ContainSubstring("LONG_NAME = 2"))
 		})
 
+		It("should format a member that has a keyword as its name", func() {
+			Expect(format("Kind enum {\n  chan = 1\n  struct = 2\n}\n")).
+				To(Equal("Kind enum {\n    chan   = 1\n    struct = 2\n}\n"))
+		})
+
 		It("should format an enum that extends others", func() {
 			result := format("AxisKey enum extends XAxisKey, YAxisKey {}\n")
 			Expect(

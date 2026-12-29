@@ -539,7 +539,7 @@ var _ = Describe("Symbol node bindings", func() {
 		Entry(
 			"the overrides that a number state lacks",
 			func(ctx SpecContext) schematic.SymbolNodeConfig {
-				enums := []enumeration.Enumeration{{Name: "Level"}}
+				enums := []enumeration.Enumeration{{Name: "Level", Project: &proj.Key}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return enumSvc.NewWriter(tx).CreateMany(ctx, enums)
 				})).To(Succeed())

@@ -23,26 +23,22 @@ export interface Label {
   empty?: boolean;
 }
 
-export interface CellsProps extends Sizes {
+export interface CellsProps {
   /** The cells that change, by their place in the table. */
   cells: (xy.XY & { labels: Label[] })[];
+  sizes: Sizes;
   /** Where the cells start in the space that holds the table. */
   origin: xy.XY;
 }
 
 /** Draws cells as they will be, over the table as it is. */
-export const Cells = ({
-  cells,
-  rowSizes,
-  colSizes,
-  origin,
-}: CellsProps): ReactElement => (
+export const Cells = ({ cells, sizes, origin }: CellsProps): ReactElement => (
   <div className={CSS.B("table-preview")} style={{ left: origin.x, top: origin.y }}>
     {cells.map(({ x, y, labels }) => (
       <div
         key={`${x}-${y}`}
         className={CSS.BE("table-preview", "cell")}
-        style={rectOf({ rowSizes, colSizes }, { x, y })}
+        style={rectOf(sizes, { x, y })}
       >
         {labels.map(({ text, empty = false }, i) => (
           <Text.Text

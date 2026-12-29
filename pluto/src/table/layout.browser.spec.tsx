@@ -12,9 +12,9 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, color, id, notation, text } from "@synnaxlabs/x";
+import { box, color, id, notation, text, type xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
-import { type ReactElement, Suspense } from "react";
+import { type ReactElement, Suspense, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { cleanup } from "vitest-browser-react";
@@ -69,7 +69,7 @@ const REGION = { width: 600, height: 400 };
 const setup = async (options: TableOptions = {}) =>
   await layoutOf(await createTable(options));
 
-const layoutOf = async (key: table.Key) => {
+const layoutOf = async (key: table.Key, recorder = canvasTest.record()) => {
   const Synnax = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
@@ -81,9 +81,9 @@ const layoutOf = async (key: table.Key) => {
     },
     telemFactories: [],
     controlled: true,
-    renderContext: canvasTest.record(),
+    renderContext: recorder,
   });
-  const Layout = (props: Omit<Table.TableProps, "visible">): ReactElement => (
+  const Layout = (props: Partial<Table.TableProps>): ReactElement => (
     <Synnax>
       <Suspense>
         <div className="region" style={REGION}>
@@ -166,17 +166,156 @@ describe("Table layout", () => {
     });
   });
 
+  describe("the free space beside the cells", () => {
+    const measure = async (props: Partial<Table.TableProps>) => {
+      const key = await createTable({});
+      const Layout = await layoutOf(key);
+      const onFreeSpaceChange = vi.fn();
+      const view = (next: Partial<Table.TableProps> = {}): ReactElement => (
+        <Layout
+          showIndicators={false}
+          {...props}
+          {...next}
+          onFreeSpaceChange={onFreeSpaceChange}
+        />
+      );
+      const { rerender } = await renderThemed(view());
+      await expect.element(page.getByText("top left")).toBeInTheDocument();
+      return {
+        key,
+        onFreeSpaceChange,
+        show: async (p = {}) => await rerender(view(p)),
+      };
+    };
+
+    it.each<[string, Partial<Table.TableProps>, Table.FreeSpace]>([
+      ["in the center", {}, { top: 160, right: 200, bottom: 160 }],
+      ["at the top left", { centered: false }, { top: 0, right: 400, bottom: 320 }],
+    ])("should tell the space of a table %s, once", async (_, props, space) => {
+      const { onFreeSpaceChange, show } = await measure(props);
+      await expect.poll(() => onFreeSpaceChange.mock.lastCall).toEqual([space]);
+      onFreeSpaceChange.mockClear();
+      await show({ selected: ["top-left"] });
+      expect(onFreeSpaceChange).not.toHaveBeenCalled();
+    });
+
+    it("should follow the labels, the place, and the columns", async () => {
+      const { key, onFreeSpaceChange, show } = await measure({ centered: false });
+      const last = () => onFreeSpaceChange.mock.lastCall?.[0];
+      await expect.poll(last).toEqual({ top: 0, right: 400, bottom: 320 });
+      await show({ showIndicators: true });
+      await expect.poll(() => last().top).toBeGreaterThan(0);
+      const { top, right, bottom } = last();
+      expect({ right, bottom }).toEqual({ right: 400 - top, bottom: 320 - top });
+      const { columns } = await client.tables.retrieve(key);
+      await client.tables.dispatch(
+        key,
+        table.resizeCol({ key: columns[0].key, size: 700 }),
+      );
+      await expect.poll(last).toEqual({ top, right: right - 600, bottom });
+    });
+
+    it("should tell nothing while the table is hidden", async () => {
+      const { onFreeSpaceChange, show } = await measure({ visible: false });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(onFreeSpaceChange).not.toHaveBeenCalled();
+      await show({ visible: true });
+      await expect
+        .poll(() => onFreeSpaceChange.mock.lastCall)
+        .toEqual([{ top: 160, right: 200, bottom: 160 }]);
+    });
+  });
+
+  describe("the values that the canvas draws", () => {
+    const CELLS = ["top-left", "top-right", "bottom-left", "bottom-right"];
+
+    const renderReadouts = async (props: Partial<Table.TableProps>) => {
+      const project = await client.projects.create({ name: id.create() });
+      const { key } = await client.tables.create({
+        project: project.key,
+        name: "values",
+        rows: ["top", "bottom"].map((row, y) => ({
+          key: row,
+          size: 40 + 10 * y,
+          cells: ["left", "right"].map((col) => ({
+            key: `${row}-${col}`,
+            config: { variant: "readout" },
+          })),
+        })),
+        columns: [{ size: 50 }, { size: 100 }],
+      });
+      const recorder = canvasTest.record();
+      const Layout = await layoutOf(key, recorder);
+      const { rerender } = await renderThemed(<Layout {...props} />);
+      // Each readout has no channel, so it draws dashes at the place of its cell.
+      const drawn = (): xy.XY[] => {
+        const { calls } = recorder.upper2d.raw;
+        const from = calls.length;
+        const request = recorder.loopCalls.at(-1)?.args[0];
+        request?.render([request.region]);
+        return calls
+          .slice(from)
+          .filter(({ op }) => op === "setTransform")
+          .map(({ args }) => ({ x: Number(args[4]), y: Number(args[5]) }));
+      };
+      const cells = (): xy.XY[] =>
+        CELLS.map((cell) => box.topLeft(box.construct(get(`#${cell}`))));
+      return {
+        cells,
+        // The page lays out and the worker draws at their own times, so each try reads
+        // both.
+        expectOverCells: async () =>
+          await vi.waitFor(
+            () => {
+              const at = cells();
+              expect(at[0].x).toBeGreaterThan(0);
+              expect(drawn()).toEqual(at);
+            },
+            { timeout: 5000 },
+          ),
+        rerender: (p: typeof props) => rerender(<Layout {...p} />),
+      };
+    };
+
+    it("should be over their cells when the labels show and when they hide", async () => {
+      const { expectOverCells, rerender } = await renderReadouts({
+        showIndicators: false,
+      });
+      await expectOverCells();
+      await rerender({ showIndicators: true, editable: true });
+      await expect.element(page.getByLabelText("Resize column A")).toBeInTheDocument();
+      await expectOverCells();
+    });
+
+    it("should follow their cells when a column before them grows", async () => {
+      const { cells, expectOverCells } = await renderReadouts({
+        showIndicators: true,
+        editable: true,
+        centered: false,
+      });
+      const [, before] = cells();
+      await userEvent.dblClick(page.getByLabelText("Resize column A"));
+      await expect.poll(() => cells()[1].x).toBeGreaterThan(before.x);
+      await expectOverCells();
+    });
+  });
+
   describe("blank space", () => {
     const renderSelected = async (editable = true) => {
       const Layout = await setup();
       const onSelectionChange = vi.fn();
-      await renderThemed(
-        <Layout
-          editable={editable}
-          selected={["top-left"]}
-          onSelectionChange={onSelectionChange}
-        />,
-      );
+      const Stateful = (): ReactElement => {
+        const [selected, setSelected] = useState(["top-left"]);
+        onSelectionChange.mockImplementation(setSelected);
+        return (
+          <Layout
+            editable={editable}
+            selected={selected}
+            onSelectionChange={onSelectionChange}
+          />
+        );
+      };
+      await renderThemed(<Stateful />);
       await expect.poll(() => box.center(cellsBox())).toEqual(CENTER);
       return { onSelectionChange, blank: get(".pluto-table-surface__scroll") };
     };
@@ -223,6 +362,22 @@ describe("Table layout", () => {
         "bottom-left",
         "bottom-right",
       ]);
+    });
+
+    it("should keep the selection when a drag in text under edit ends there", async () => {
+      const { onSelectionChange, blank } = await renderSelected();
+      await userEvent.dblClick(page.getByText("top left"));
+      await expect.poll(() => document.activeElement?.textContent).toBe("top left");
+      // The browser drags selected text itself, and sends no click at the end.
+      window.getSelection()?.collapseToEnd();
+      onSelectionChange.mockClear();
+      const clicked = vi.fn();
+      window.addEventListener("click", clicked, { once: true });
+      await userEvent.dragAndDrop(page.getByText("top left"), blank, {
+        targetPosition: { x: 10, y: 10 },
+      });
+      await expect.poll(() => clicked).toHaveBeenCalled();
+      expect(onSelectionChange).not.toHaveBeenCalled();
     });
   });
 
@@ -561,6 +716,31 @@ describe("Table layout", () => {
       await expect.poll(() => width("c0")).toBeGreaterThan(100);
       expect(width("c1")).toBe(width("c0"));
       expect(width("c2")).toBe(50);
+    });
+  });
+
+  describe("the labels of a selected cell", () => {
+    const labelOf = (text: string): Element => {
+      const label = page.getByText(text, { exact: true }).element();
+      const labels = label.closest(".pluto-table__resizer");
+      assertDefined(labels, `${text} is no row or column label`);
+      return labels;
+    };
+    const fillOf = (text: string) => computed(labelOf(text), "background-color");
+    const colorOf = (text: string) =>
+      computed(page.getByText(text, { exact: true }).element(), "color");
+
+    it("should light its row and its column, and no other", async () => {
+      const Layout = await setup();
+      await renderThemed(
+        <Layout editable showIndicators selected={["bottom-right"]} />,
+      );
+      await expect.element(page.getByText("A", { exact: true })).toBeVisible();
+      const lit = resolve("var(--pluto-primary-z-15)", "background-color");
+      const plain = resolve("var(--pluto-gray-l2)", "background-color");
+      expect(["1", "2", "A", "B"].map(fillOf)).toEqual([plain, lit, plain, lit]);
+      expect(colorOf("2")).toBe(resolve("var(--pluto-gray-l11)"));
+      expect(colorOf("1")).not.toBe(colorOf("2"));
     });
   });
 

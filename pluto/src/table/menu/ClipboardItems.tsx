@@ -16,5 +16,5 @@ import { useContext } from "@/table/menu/context";
 export const ClipboardItems = (): ReactElement | null => {
   const { editable, cells, cut, copy, paste } = useContext();
   if (!editable || cells.length === 0) return null;
-  return <Menu.ClipboardItems cut={cut} copy={copy} paste={paste} hasSelection />;
+  return <Menu.ClipboardItems cut={cut} copy={copy} paste={paste} />;
 };

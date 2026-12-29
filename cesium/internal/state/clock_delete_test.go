@@ -29,7 +29,7 @@ var _ = Describe("The free parts of a clock delete", func() {
 	spans := func(d *state.Delete) []telem.TimeRange {
 		out := make([]telem.TimeRange, 0, len(d.Free))
 		for _, f := range d.Free {
-			out = append(out, telem.TimeRange{Start: f.Start, End: f.End})
+			out = append(out, f.TimeRange)
 		}
 		return out
 	}
@@ -48,7 +48,7 @@ var _ = Describe("The free parts of a clock delete", func() {
 				Idle:    idle,
 			}))
 			d := MustSucceed(
-				s.BeginDelete([]uint32{6}, s.Drops(), 0, 100, 5),
+				beginDelete(s, []uint32{6}, s.Drops(), 0, 100, 5),
 			)
 			Expect(spans(d)).To(ConsistOf(free))
 			Expect(d.Release()).To(Succeed())
@@ -88,7 +88,7 @@ var _ = Describe("The free parts of a clock delete", func() {
 	It("Should free all of the range when no key outside the delete uses the clock",
 		func() {
 			d := MustSucceed(
-				s.BeginDelete([]uint32{6}, s.Drops(), 0, 100, 5),
+				beginDelete(s, []uint32{6}, s.Drops(), 0, 100, 5),
 			)
 			Expect(spans(d)).To(Equal([]telem.TimeRange{{Start: 0, End: 100}}))
 			Expect(d.Release()).To(Succeed())
@@ -106,9 +106,9 @@ var _ = Describe("The free parts of a clock delete", func() {
 			s = MustSucceed(state.Open(config(&appended{}), snap))
 			run(s)
 			d := MustSucceed(
-				s.BeginDelete([]uint32{6}, s.Drops(), 0, 100, 5, 9),
+				beginDelete(s, []uint32{6}, s.Drops(), 0, 100, 5, 9),
 			)
-			Expect(d.Free).To(HaveEach(HaveField("Ends.Key", uint32(5))))
+			Expect(d.Free).To(HaveEach(HaveField("Key", uint32(5))))
 			Expect(spans(d)).To(Equal([]telem.TimeRange{{Start: 0, End: 100}}))
 			Expect(d.Release()).To(Succeed())
 		})
@@ -124,18 +124,18 @@ var _ = Describe("The free parts of a clock delete", func() {
 		}))
 		s = MustSucceed(state.Open(config(&appended{}), snap))
 		run(s)
-		d := MustSucceed(s.BeginDelete(nil, s.Drops(), 0, 100, 5, 9))
+		d := MustSucceed(beginDelete(s, nil, s.Drops(), 0, 100, 5, 9))
 		// Key 6 keeps the stamps of clock 5 from 10 to 30.
 		Expect(d.Free).To(ConsistOf(
 			SatisfyAll(
-				HaveField("Ends.Key", uint32(5)),
-				HaveField("Start", telem.TimeStamp(31)),
-				HaveField("End", telem.TimeStamp(100)),
+				HaveField("Key", uint32(5)),
+				HaveField("TimeRange.Start", telem.TimeStamp(31)),
+				HaveField("TimeRange.End", telem.TimeStamp(100)),
 			),
 			SatisfyAll(
-				HaveField("Ends.Key", uint32(9)),
-				HaveField("Start", telem.TimeStamp(0)),
-				HaveField("End", telem.TimeStamp(100)),
+				HaveField("Key", uint32(9)),
+				HaveField("TimeRange.Start", telem.TimeStamp(0)),
+				HaveField("TimeRange.End", telem.TimeStamp(100)),
 			),
 		))
 		Expect(d.Release()).To(Succeed())

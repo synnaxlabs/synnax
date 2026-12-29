@@ -15,7 +15,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { Synnax } from "@synnaxlabs/pluto";
 import { deep, id, type json, payload, unique } from "@synnaxlabs/x";
 import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 
@@ -30,7 +30,7 @@ import {
   type WriteTarget,
 } from "@/feature/kafka/task/types";
 import { CSS } from "@/platform/css";
-import type { Device as PlatformDevice } from "@/platform/device";
+import type { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
@@ -230,7 +230,7 @@ interface TargetsProps {
 
 /** The targets of the task as a tree of topics, beside the selected item's details. */
 const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProps) => {
-  const client = PSynnax.use();
+  const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const formats = ICD.useFormats();
   const targets = PForm.useFieldListUtils(root.config.targets);
@@ -394,9 +394,7 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
   );
 };
 
-const Content = ({
-  device,
-}: PlatformDevice.TaskFormContentProps<kafka.cluster.Cluster>) => {
+const Content = ({ device }: Device.TaskFormContentProps<kafka.cluster.Cluster>) => {
   const targets = PForm.useFieldValue(root.config.targets);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>(() =>

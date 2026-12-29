@@ -201,6 +201,15 @@ class TestCalculationClient:
                 output=out.key, expression="return 2", description="Twice one"
             )
 
+    def test_create_rejects_output_and_project(self, client: sy.Synnax) -> None:
+        """Should reject a keyword create that names an output and a project."""
+        out = _virtual(client)
+        project = client.projects.create(name=f"stand_{uuid4().hex[:8]}")
+        with pytest.raises(sy.ValidationError, match="project"):
+            untyped(client.calculations.create)(
+                output=out.key, expression="return 2", project=project.key
+            )
+
     def test_create_rejects_output_and_name(self, client: sy.Synnax) -> None:
         """Should reject a keyword create that names an output and a name, and make no
         channel."""

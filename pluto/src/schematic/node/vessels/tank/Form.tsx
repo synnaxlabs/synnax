@@ -22,12 +22,11 @@ import { bounds, deep, type location, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
-import { useHasCoil } from "@/schematic/assembly/coilHosts";
-import { COIL_MIN_HEIGHT, coilMinWidth } from "@/schematic/assembly/geometry";
 import { Ends } from "@/schematic/ends";
 import { Form } from "@/schematic/node/common/form";
 import { Scale } from "@/schematic/node/common/scale";
 import type { FormProps } from "@/schematic/node/spec";
+import { Coil } from "@/schematic/node/vessels/coil";
 import { turned, vesselBox } from "@/schematic/node/vessels/tank/shape";
 import { fit, offered } from "@/schematic/node/vessels/tank/supports";
 import { Properties } from "@/vis/properties";
@@ -298,7 +297,7 @@ export const TankForm = ({
   tab,
   onTabChange,
 }: FormProps): ReactElement => {
-  const hasCoil = useHasCoil(nodeKey);
+  const hasCoil = Coil.useIsHost(nodeKey);
   const shape = Base.useFieldValue(path.shape, { optional: true }) ?? undefined;
   const sizeProps = (lower: number) =>
     hasCoil
@@ -342,12 +341,12 @@ export const TankForm = ({
               <Base.NumericField
                 path={path.dimensions.width}
                 label="Width"
-                inputProps={sizeProps(coilMinWidth(shape))}
+                inputProps={sizeProps(Coil.minTankWidth(shape))}
               />
               <Base.NumericField
                 path={path.dimensions.height}
                 label="Height"
-                inputProps={sizeProps(COIL_MIN_HEIGHT)}
+                inputProps={sizeProps(Coil.MIN_TANK_HEIGHT)}
               />
             </Base.Section>
           )}

@@ -37,7 +37,7 @@ var _ = Describe("Project of an enumeration", func() {
 		projects = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 		svc = MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
 		tx = DeferClose(db.OpenTx())
-		proj = project.Project{Name: "stand_3"}
+		proj = project.Project{Name: uuid.New().String()}
 		Expect(projects.NewWriter(tx).Create(ctx, &proj)).To(Succeed())
 		w = svc.NewWriter(tx)
 		relief = enumeration.Enumeration{Name: "Relief valve", Project: &proj.Key}

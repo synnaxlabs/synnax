@@ -50,11 +50,6 @@ var _ = Describe("Siblings under a bad parent", func() {
 				"a channel group cannot sit under a " + parentScope + " parent",
 			)))
 		},
-		Entry(
-			"a project",
-			resource.ID{Type: resource.TypeProject, Key: "p"},
-			"project",
-		),
 		Entry("a rack", resource.ID{Type: resource.TypeRack, Key: "1"}, "device"),
 	)
 

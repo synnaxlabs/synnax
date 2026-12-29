@@ -113,6 +113,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key"`
+		// RenameIfTaken gives a project whose name is taken the first free number, such
+		// as "Overview (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken"`
 	}
 	CreateResponse struct {
 		Projects []project.Project `json:"projects"`
@@ -164,6 +167,7 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	if err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken).
 		CreateMany(ctx, &req.Projects); err != nil {
 		return CreateResponse{}, err
 	}
@@ -279,7 +283,7 @@ func (s *Service) PrepareImport(
 	ctx context.Context,
 	req ImportRequest,
 ) (bundle.Bundle, error) {
-	filename, err := parseImportParams(ctx)
+	params, err := parseImportParams(ctx)
 	if err != nil {
 		return bundle.Bundle{}, err
 	}
@@ -287,9 +291,18 @@ func (s *Service) PrepareImport(
 	if err != nil {
 		return bundle.Bundle{}, err
 	}
-	return s.bundle.Decode(
-		ctx, req, filename, rights.Allowed(access.ActionRetrieve), rights.Allows,
+	b, err := s.bundle.Decode(
+		ctx,
+		req,
+		params.Filename,
+		rights.Allowed(access.ActionRetrieve),
+		rights.Allows,
 	)
+	if err != nil {
+		return bundle.Bundle{}, err
+	}
+	b.RenameIfTaken = params.RenameIfTaken
+	return b, nil
 }
 
 // Import imports the bundle that PrepareImport decoded into a new project.
@@ -315,29 +328,32 @@ type importParams struct {
 	//
 	// Deprecated: remove in v0.64.
 	LegacyFilename string `json:"file_name"`
+	// RenameIfTaken gives the project the first free number, such as "Stand 4 (1)",
+	// when another project holds its name. Without it, a taken name fails the import.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 // parseImportParams decodes the required "params" request param — a JSON object
 // carrying the out-of-band import options. A missing param, malformed JSON, or a
 // missing filename returns a validation error scoped to the offending field.
-func parseImportParams(ctx context.Context) (string, error) {
+func parseImportParams(ctx context.Context) (importParams, error) {
 	v, ok := freighter.MDFromContext(ctx).Get("params")
 	s, isStr := v.(string)
 	if !ok || !isStr || s == "" {
-		return "", validate.PathedError(validate.ErrRequired, "params")
+		return importParams{}, validate.PathedError(validate.ErrRequired, "params")
 	}
 	var params importParams
 	if err := json.Unmarshal([]byte(s), &params); err != nil {
-		return "", validate.PathedError(
+		return importParams{}, validate.PathedError(
 			errors.Wrapf(validate.ErrValidation, "invalid params: %v", err),
 			"params",
 		)
 	}
-	filename := cmp.Or(params.Filename, params.LegacyFilename)
-	if filename == "" {
-		return "", validate.PathedError(validate.ErrRequired, "filename")
+	params.Filename = cmp.Or(params.Filename, params.LegacyFilename)
+	if params.Filename == "" {
+		return importParams{}, validate.PathedError(validate.ErrRequired, "filename")
 	}
-	return filename, nil
+	return params, nil
 }
 
 // DeleteRequest deletes the projects with Keys, and the records that each one holds.

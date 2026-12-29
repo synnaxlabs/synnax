@@ -59,13 +59,14 @@ var _ = Describe("DeviceMigration", func() {
 		props map[string]any,
 	) device.Device {
 		GinkgoHelper()
+		key := uuid.New().String()
 		dev := device.Device{
-			Key:        uuid.New().String(),
+			Key:        key,
 			Rack:       racks.EmbeddedKey,
 			Location:   location,
 			Make:       mk,
 			Model:      "HTTP server",
-			Name:       "Weather API",
+			Name:       "Weather API " + device.TypedKey(key).String(),
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -110,7 +111,7 @@ var _ = Describe("DeviceMigration", func() {
 			"max_response_size":       1024,
 			"auth":                    map[string]any{"type": "bearer", "token": "tok"},
 		})
-		Expect(s.Name).To(Equal("Weather API"))
+		Expect(s.Name).To(Equal("Weather API " + s.Key.String()))
 		Expect(s.Rack).To(Equal(racks.EmbeddedKey))
 		Expect(s.Address).To(Equal(net.Address{
 			Host: "api.example.com",
@@ -167,6 +168,11 @@ var _ = Describe("DeviceMigration", func() {
 		Entry("missing", map[string]any{}, 100*telem.Millisecond),
 		Entry("too short", map[string]any{"timeout_ms": 1}, 10*telem.Millisecond),
 		Entry("too long", map[string]any{"timeout_ms": 7_200_000}, telem.Hour),
+		Entry(
+			"longer than a time span holds",
+			map[string]any{"timeout_ms": 1e16},
+			telem.Hour,
+		),
 	)
 
 	It("Should cap the concurrent requests at 64", func(ctx SpecContext) {

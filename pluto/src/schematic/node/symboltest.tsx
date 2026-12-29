@@ -199,6 +199,18 @@ export const drawWalls = async (
   };
 };
 
+const SHAPES = "path, circle, ellipse, rect, text";
+
+/** shown returns whether every shape of el shows: el itself, or each shape in it when
+ * it is a group, since looks hide shapes and never groups. */
+export const shown = (el: Element): boolean => {
+  const shapes = el.matches(SHAPES) ? [el] : [...el.querySelectorAll(SHAPES)];
+  if (shapes.length === 0) throw new Error("expected shapes to show");
+  const showing = shapes.map((s) => computed(s, "display") !== "none");
+  if (new Set(showing).size > 1) throw new Error("expected the shapes to show as one");
+  return showing[0];
+};
+
 /** Waits for the first element of container that matches selector. */
 export const find = async (container: Element, selector: string): Promise<SVGElement> =>
   await vi.waitUntil(() => container.querySelector<SVGElement>(selector));

@@ -33,6 +33,7 @@ import {
   deployAnalogReadConfigZ,
 } from "@/feature/ni/task/types";
 import { useChannelDevice } from "@/feature/ni/task/usePort";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<AnalogReadSchemas>>();
@@ -179,13 +180,19 @@ const onConfigure: Task.OnConfigure<typeof analogReadConfigZ> = async (
   config,
 ) => [
   config,
-  await configureRead(client, config.channels, {
+  await configureRead(client, config, {
+    hardwareZ: analogReadHardwareZ,
     kind: "analogInput",
     dataType: "float32",
     keyOf: getAIChannelDeviceKey,
     name: ANALOG_INPUT.name,
   }),
 ];
+
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)), {
+    deploysDevice: true,
+  });
 
 export const AnalogRead = Task.wrapForm({
   Properties,
@@ -194,5 +201,6 @@ export const AnalogRead = Task.wrapForm({
   deployConfigZ: deployAnalogReadConfigZ,
   type: "ni_analog_read",
   onConfigure,
-  useRedeployTooltip: Task.useDeviceRedeployTooltip,
+  inputs: ({ channels }) => Task.readInputs(channels),
+  useRedeployTooltip,
 });

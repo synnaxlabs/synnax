@@ -11,7 +11,7 @@ import {
   access,
   framer,
   type resource,
-  type Synnax as Client,
+  type Synnax,
   type SynnaxParams,
   user,
 } from "@synnaxlabs/client";
@@ -40,10 +40,10 @@ export type Grants = Partial<Record<access.Action, resource.ID[]>>;
  * @param params - Further parameters of the new client.
  */
 export const createTestClientWithGrants = async (
-  client: Client,
+  client: Synnax,
   grants: Grants = {},
   params?: Partial<SynnaxParams>,
-): Promise<Client> => {
+): Promise<Synnax> => {
   const { retrieve = [], ...rest } = grants;
   return await createTestClientWithPolicy(
     client,
@@ -65,7 +65,7 @@ export const createTestClientWithGrants = async (
 };
 
 export interface HeldGrants {
-  client: Client;
+  client: Synnax;
   /** Sends the held policy reads on to the Core. */
   release: () => void;
 }
@@ -75,7 +75,7 @@ export interface HeldGrants {
  * until release is called. The reads that create the client are not held.
  */
 export const createTestClientWithHeldGrants = async (
-  client: Client,
+  client: Synnax,
   grants: Grants = {},
 ): Promise<HeldGrants> => {
   const hold = createRequestHold((target) =>

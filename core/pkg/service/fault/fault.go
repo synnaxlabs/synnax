@@ -249,15 +249,7 @@ func (r *Reporter) Run(ctx context.Context) error {
 					return err
 				}
 			}
-			for _, st := range pending {
-				if shown && st.Key == diskFullKey {
-					continue
-				}
-				if err := w.Set(ctx, &st); err != nil {
-					return err
-				}
-			}
-			return nil
+			return raise(ctx, w, pending, shown)
 		}); err != nil {
 			r.cfg.L.Error(
 				"failed to raise the statuses of storage faults",
@@ -269,6 +261,25 @@ func (r *Reporter) Run(ctx context.Context) error {
 		}
 		cleared = true
 	}
+}
+
+// raise writes the statuses in pending through w. When fullShown is true, a status of
+// the full disk shows already, so raise leaves it out.
+func raise(
+	ctx context.Context,
+	w status.Writer,
+	pending map[string]status.Status[any],
+	fullShown bool,
+) error {
+	for _, st := range pending {
+		if fullShown && st.Key == diskFullKey {
+			continue
+		}
+		if err := w.Set(ctx, &st); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // requeue puts the statuses and the cleared keys of a pass whose write failed back for
@@ -331,6 +342,16 @@ func build(err error) status.Status[any] {
 		st.Description = repairedDescription(repaired.Report)
 		return st
 	}
+	if !describeDisk(&st, err) && !describeUpkeep(&st, err) &&
+		!describeSamples(&st, err) {
+		describeConversion(&st, err)
+	}
+	return st
+}
+
+// describeDisk makes st the status of err when err is about the free space of the disk,
+// and reports whether it is.
+func describeDisk(st *status.Status[any], err error) bool {
 	switch {
 	case errors.Is(err, storage.ErrDiskFull):
 		st.Key, st.Message = diskFullKey, "Data is not being saved"
@@ -341,6 +362,16 @@ func build(err error) status.Status[any] {
 	case errors.Is(err, storage.ErrDiskLow):
 		st.Key, st.Variant = diskLowKey, status.VariantWarning
 		st.Message, st.Description = "Disk almost full", diskLowDescription(err)
+	default:
+		return false
+	}
+	return true
+}
+
+// describeUpkeep makes st the status of err when err is about a delete, a clean, or a
+// checkpoint of the storage, and reports whether it is.
+func describeUpkeep(st *status.Status[any], err error) bool {
+	switch {
 	case errors.Is(err, cesium.ErrRemoveFailed):
 		st.Key, st.Message = removeKey, "Failed to delete the data of deleted channels"
 	case errors.Is(err, cesium.ErrCleanFailed):
@@ -364,6 +395,16 @@ func build(err error) status.Status[any] {
 				"A later checkpoint that succeeds clears this status. %s",
 			err.Error(),
 		)
+	default:
+		return false
+	}
+	return true
+}
+
+// describeSamples makes st the status of err when err is about samples or channels that
+// the storage lost or cannot read, or writes that it failed, and reports whether it is.
+func describeSamples(st *status.Status[any], err error) bool {
+	switch {
 	case errors.Is(err, cesium.ErrSamplesTakenBack):
 		// A take back after a failed log sync also matches ErrLogSyncFailed, so this
 		// case comes first and the status names each channel.
@@ -419,6 +460,16 @@ func build(err error) status.Status[any] {
 			key,
 			err.Error(),
 		)
+	default:
+		return false
+	}
+	return true
+}
+
+// describeConversion makes st the status of err when err is about the conversion of the
+// telemetry files to a new storage layout.
+func describeConversion(st *status.Status[any], err error) {
+	switch {
 	case errors.Is(err, storage.ErrConverted):
 		st.Key, st.Variant = convertedKey, status.VariantWarning
 		st.Message = "An undo loses the telemetry of the new storage layout"
@@ -449,7 +500,6 @@ func build(err error) status.Status[any] {
 			err.Error(),
 		)
 	}
-	return st
 }
 
 // isCondition reports whether key is the status of a fault that storage reports again

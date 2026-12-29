@@ -71,15 +71,11 @@ const shiftsOf = (
 
   for (const group of groups) {
     // Inside a group, its direct members move, and all that is outside it stays.
-    const memberOf = (node: string): string | undefined => {
-      for (let k: string | undefined = node; k != null; k = parentOf.get(k))
-        if ((parentOf.get(k) ?? null) === group) return k;
-      return undefined;
-    };
-    const moverOf = (node: string): string =>
-      memberOf(node) ?? Group.rootOf(parentOf, node);
+    const isWithin = (node: string): boolean =>
+      group == null || Group.isInside(node, group, parentOf);
+    const moverOf = (node: string): string => Group.itemOf(node, group, parentOf);
     const fixed = new Set(pinned);
-    for (const { key } of doc.nodes) if (memberOf(key) == null) fixed.add(moverOf(key));
+    for (const { key } of doc.nodes) if (!isWithin(key)) fixed.add(moverOf(key));
     const degree = new Map<string, number>();
     for (const { source, target } of doc.edges)
       for (const { node } of [source, target]) map.increment(degree, moverOf(node));
@@ -99,8 +95,7 @@ const shiftsOf = (
     };
     const ended = doc.edges.flatMap((edge) => {
       // A line that is all outside the group has no end that can move.
-      if (memberOf(edge.source.node) == null && memberOf(edge.target.node) == null)
-        return [];
+      if (!isWithin(edge.source.node) && !isWithin(edge.target.node)) return [];
       const source = endOf(edge.source);
       const target = endOf(edge.target);
       return source == null || target == null ? [] : [{ edge, source, target }];

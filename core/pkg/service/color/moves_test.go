@@ -11,6 +11,7 @@ package color_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -45,7 +46,7 @@ var _ = Describe("Moves", func() {
 		svc = MustOpen(
 			color.OpenService(ctx, color.ServiceConfig{DB: db, Group: groups}),
 		)
-		proj = project.Project{Name: "stand_3"}
+		proj = project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return projects.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())

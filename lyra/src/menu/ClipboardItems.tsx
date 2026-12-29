@@ -13,13 +13,11 @@ import { Icon } from "@/icon";
 import { Item } from "@/menu/Item";
 import { Shortcut } from "@/shortcut";
 
-/** Props for {@link ClipboardItems}. */
+/** Props for {@link ClipboardItems}. The menu leaves out an entry with no handler. */
 export interface ClipboardItemsProps {
-  cut: () => void;
-  copy: () => void;
-  paste: () => void;
-  /** Whether there is something to cut and copy. */
-  hasSelection: boolean;
+  cut?: () => void;
+  copy?: () => void;
+  paste?: () => void;
 }
 
 /**
@@ -30,30 +28,25 @@ export const ClipboardItems = ({
   cut,
   copy,
   paste,
-  hasSelection,
 }: ClipboardItemsProps): ReactElement => (
   <>
-    <Item
-      itemKey="cut"
-      onClick={cut}
-      disabled={!hasSelection}
-      shortcut={Shortcut.CUT_COMMAND}
-    >
-      <Icon.Cut />
-      Cut
-    </Item>
-    <Item
-      itemKey="copy"
-      onClick={copy}
-      disabled={!hasSelection}
-      shortcut={Shortcut.COPY_COMMAND}
-    >
-      <Icon.Copy />
-      Copy
-    </Item>
-    <Item itemKey="paste" onClick={paste} shortcut={Shortcut.PASTE_COMMAND}>
-      <Icon.Paste />
-      Paste
-    </Item>
+    {cut != null && (
+      <Item itemKey="cut" onClick={cut} shortcut={Shortcut.CUT_COMMAND}>
+        <Icon.Cut />
+        Cut
+      </Item>
+    )}
+    {copy != null && (
+      <Item itemKey="copy" onClick={copy} shortcut={Shortcut.COPY_COMMAND}>
+        <Icon.Copy />
+        Copy
+      </Item>
+    )}
+    {paste != null && (
+      <Item itemKey="paste" onClick={paste} shortcut={Shortcut.PASTE_COMMAND}>
+        <Icon.Paste />
+        Paste
+      </Item>
+    )}
   </>
 );

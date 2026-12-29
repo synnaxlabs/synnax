@@ -47,6 +47,10 @@ std::uint64_t byte_size(const x::telem::Frame &fr) {
 /// @brief the authority of a drain writer. Any live writer takes control from it.
 constexpr x::control::Authority DRAIN_AUTHORITY = 0;
 
+/// @brief the samples of variable types that one step of a read of stored times reads,
+/// summed over the channels. The step also carries the samples, and one can be long.
+constexpr std::int64_t VARIABLE_CHUNK = 1000;
+
 /// @returns false when the Core refuses the frames for good, so the drainer drops
 /// them. A refusal for control that an old live writer still holds, a login or access
 /// refusal that an operator can fix, and every error that is not a refusal, send the
@@ -91,38 +95,95 @@ keep_channels(const Header &header, const Reader &reader, x::telem::Frame &fr) {
     return removed;
 }
 
-}
-
-std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_times(
+/// @brief adds to times the times that the Core stores on each channel of left, within
+/// its range. Ends once half of the channels or fewer have more samples, so the caller
+/// can read those in larger chunks, or once none has.
+/// @param chunk the samples of each channel that one step reads.
+/// @param left set to the channels that can have more samples, with the ranges to read.
+x::errors::Error read_part(
     const synnax::framer::Client &client,
-    const std::uint32_t channel,
-    const x::telem::DataType &type,
-    const x::telem::TimeRange bounds,
-    const std::shared_ptr<freighter::Canceler> &canceler
+    const std::int64_t chunk,
+    const std::shared_ptr<freighter::Canceler> &canceler,
+    ChannelBounds &left,
+    StoredTimes &times
 ) {
-    synnax::framer::IteratorConfig config{.channels = {channel}, .bounds = bounds};
-    // A gRPC message holds at most 4 MiB, and one text can be long.
-    if (type.is_variable()) config.chunk_size = 1;
+    synnax::framer::IteratorConfig config{
+        .bounds = left.begin()->second,
+        .chunk_size = chunk,
+    };
+    for (const auto &[channel, range]: left) {
+        config.channels.push_back(channel);
+        config.bounds.start = std::min(config.bounds.start, range.start);
+        config.bounds.end = std::max(config.bounds.end, range.end);
+    }
     auto [iter, err] = client.open_iterator(config, canceler);
-    if (err) return {{}, err};
-    std::vector<x::telem::Timestamp> times;
-    auto [ok, s_err] = iter.seek_ge(bounds.start);
-    while (!s_err && ok) {
+    if (err) return err;
+    auto [ok, s_err] = iter.seek_ge(config.bounds.start);
+    if (!ok) left.clear();
+    while (!s_err && !left.empty()) {
         auto [read, n_err] = iter.next();
         s_err = n_err;
-        if (!read || s_err) break;
-        for (const auto &[key, series]: iter.value) {
-            if (key != channel) continue;
+        if (s_err) break;
+        std::set<std::uint32_t> found;
+        for (const auto &[channel, series]: iter.value) {
+            const auto range = left.find(channel);
+            if (range == left.end()) continue;
+            found.insert(channel);
             const auto stamps = common::stamps_of(iter.value, channel, series);
             if (!stamps) continue;
+            auto &stored = times[channel];
+            const auto &[start, end] = range->second;
             for (const auto t: stamps->values<std::int64_t>())
-                times.emplace_back(t);
+                if (const x::telem::Timestamp at(t); at >= start && at < end)
+                    stored.push_back(at);
         }
+        if (read && found.size() * 2 > config.channels.size()) continue;
+        std::erase_if(left, [&found](const auto &l) {
+            return !found.contains(l.first);
+        });
+        // The Core never splits a run of equal times between two steps.
+        for (auto &[channel, range]: left)
+            if (const auto at = times.find(channel);
+                at != times.end() && !at->second.empty())
+                range.start = std::ranges::max(at->second) + x::telem::TimeSpan(1);
+        std::erase_if(left, [](const auto &l) {
+            return l.second.start >= l.second.end;
+        });
+        break;
     }
     const auto c_err = iter.close();
-    if (s_err) return {{}, s_err};
-    if (c_err) return {{}, c_err};
-    std::ranges::sort(times);
+    return s_err ? s_err : c_err;
+}
+
+}
+
+std::pair<StoredTimes, x::errors::Error> read_times(
+    const synnax::framer::Client &client,
+    const ChannelBounds &bounds,
+    const std::unordered_map<std::uint32_t, x::telem::DataType> &types,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) {
+    StoredTimes times;
+    ChannelBounds fixed, variable;
+    for (const auto &[channel, range]: bounds)
+        (types.at(channel).is_variable() ? variable : fixed).emplace(channel, range);
+    // One iterator reads all channels of a kind, as each iterator costs round trips.
+    // The channels share the samples of a step, so the message stays as small as for
+    // one channel.
+    const auto read = [&](ChannelBounds &left, const std::int64_t shared) {
+        while (!left.empty()) {
+            const auto count = static_cast<std::int64_t>(left.size());
+            const auto chunk = std::max<std::int64_t>(1, shared / count);
+            if (const auto err = read_part(client, chunk, canceler, left, times))
+                return err;
+        }
+        return x::errors::NIL;
+    };
+    if (const auto err = read(variable, VARIABLE_CHUNK)) return {{}, err};
+    if (const auto err = read(fixed, synnax::framer::IteratorConfig{}.chunk_size))
+        return {{}, err};
+    for (auto &[_, stamps]: times)
+        std::ranges::sort(stamps);
     return {std::move(times), x::errors::NIL};
 }
 
@@ -365,21 +426,14 @@ class Drainer::Delivery {
     /// @returns what the Core stores at times, from times_of.
     [[nodiscard]] std::pair<HeldTimes, x::errors::Error>
     held_times(const std::vector<std::vector<ChannelTime>> &times) const {
-        return HeldTimes::read(
-            times,
-            [this, types = types_of(this->header)](
-                const std::uint32_t channel,
-                const x::telem::TimeRange bounds
-            ) {
-                return read_times(
-                    this->drainer.cfg.client->telem,
-                    channel,
-                    types.at(channel),
-                    bounds,
-                    this->drainer.canceler
-                );
-            }
-        );
+        return HeldTimes::read(times, [this](const ChannelBounds &bounds) {
+            return read_times(
+                this->drainer.cfg.client->telem,
+                bounds,
+                types_of(this->header),
+                this->drainer.canceler
+            );
+        });
     }
 
     /// @brief removes the samples of deleted channels from frame i.

@@ -11,7 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { Schematic } from "@synnaxlabs/pluto";
 import { deep, id } from "@synnaxlabs/x";
 
-import { isKind } from "@/feature/schematic/symbol/spec/shapes";
+import { isKind, parseDrawing } from "@/feature/schematic/symbol/spec/shapes";
 
 type Spec = schematic.symbol.Spec;
 type Look = schematic.symbol.Look;
@@ -232,11 +232,11 @@ export const levelIssues = (
     ),
   );
   if (levels.size === 0) return issues;
-  const doc = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+  const root = parseDrawing(spec.drawing.markup);
   for (const p of spec.parts) {
     if (!levels.has(p.key)) continue;
     const matched = [
-      ...new Set(p.selectors.flatMap((s) => [...doc.querySelectorAll(s)])),
+      ...new Set(p.selectors.flatMap((s) => [...root.querySelectorAll(s)])),
     ];
     // The renderer moves only the outermost elements of a part.
     const shapes = matched.filter(
@@ -430,6 +430,15 @@ export const holding = (
   return undefined;
 };
 
+const holdingOf = (
+  root: Element,
+  parts: schematic.symbol.Part[],
+  selector: string,
+): Holding | undefined => {
+  const shape = root.querySelector(selector);
+  return shape == null ? undefined : holding(parts, shape);
+};
+
 /**
  * @returns how a part holds the shape of each selector, as {@link holding} finds it, or
  * undefined for a shape that no part holds. It reads the drawing once.
@@ -438,11 +447,8 @@ export const holdings = (
   spec: Pick<Spec, "drawing" | "parts">,
   selectors: string[],
 ): (Holding | undefined)[] => {
-  const doc = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
-  return selectors.map((s) => {
-    const shape = doc.querySelector(s);
-    return shape == null ? undefined : holding(spec.parts, shape);
-  });
+  const root = parseDrawing(spec.drawing.markup);
+  return selectors.map((s) => holdingOf(root, spec.parts, s));
 };
 
 /** @returns the part that holds the shape of selector, as {@link holding} finds it. */
@@ -472,35 +478,36 @@ export const moveInto = (
   const from = spec.parts.filter((p) => p.key !== part && parts.includes(p.key));
   // A part never holds a shape inside another part's shape, so selectors join as is.
   const joined = from.flatMap((p) => p.selectors);
-  const merged: Spec = {
-    ...spec,
-    parts: spec.parts.map((p) =>
-      p.key === part
-        ? { ...p, selectors: [...p.selectors, ...joined] }
-        : from.includes(p)
-          ? { ...p, selectors: [] }
-          : p,
-    ),
-  };
+  const merged = spec.parts.map((p) =>
+    p.key === part
+      ? { ...p, selectors: [...p.selectors, ...joined] }
+      : from.includes(p)
+        ? { ...p, selectors: [] }
+        : p,
+  );
+  const root = parseDrawing(spec.drawing.markup);
   const moved = shapes.reduce(
     (next, s) =>
-      owner(next, s)?.key === part
+      holdingOf(root, next, s)?.part.key === part
         ? next
-        : { ...next, parts: toggleSelector(next, part, s) },
+        : toggleSelector(root, next, part, s),
     merged,
   );
-  return from.reduce((next, p) => removePart(next, p.key), moved);
+  return from.reduce((next, p) => removePart(next, p.key), { ...spec, parts: moved });
 };
 
 /**
  * @returns spec in which no part holds the shapes of selectors. A shape in a group of a
  * part leaves the other shapes of the group in the part.
  */
-export const release = (spec: Spec, selectors: string[]): Spec =>
-  selectors.reduce((next, s) => {
-    const held = owner(next, s);
-    return held == null ? next : { ...next, parts: toggleSelector(next, held.key, s) };
-  }, spec);
+export const release = (spec: Spec, selectors: string[]): Spec => {
+  const root = parseDrawing(spec.drawing.markup);
+  const parts = selectors.reduce((next, s) => {
+    const held = holdingOf(root, next, s);
+    return held == null ? next : toggleSelector(root, next, held.part.key, s);
+  }, spec.parts);
+  return { ...spec, parts };
+};
 
 /**
  * @returns spec in which each of parts has copies of looks, and none of its own. The
@@ -521,9 +528,9 @@ export const pasteLooks = (spec: Spec, looks: Look[], parts: string[]): Spec => 
 };
 
 // holds returns whether every shape of inner sits inside a shape of outer.
-const holds = (doc: Document, outer: string, inner: string): boolean => {
-  const groups = [...doc.querySelectorAll(outer)];
-  const shapes = [...doc.querySelectorAll(inner)];
+const holds = (root: Element, outer: string, inner: string): boolean => {
+  const groups = [...root.querySelectorAll(outer)];
+  const shapes = [...root.querySelectorAll(inner)];
   return (
     shapes.length > 0 &&
     shapes.every((s) => groups.some((g) => g !== s && g.contains(s)))
@@ -532,14 +539,13 @@ const holds = (doc: Document, outer: string, inner: string): boolean => {
 
 /**
  * @returns the nearest group around every shape of selectors, in a copy of the drawing
- * that Region.parseSVG parses. Null when no group holds them all.
+ * that never mounts. Null when no group holds them all.
  */
 export const parentGroup = (
   spec: Pick<Spec, "drawing">,
   selectors: string[],
 ): Element | null => {
-  const root = Schematic.Node.Region.parseSVG(spec.drawing.markup);
-  if (root == null) throw new Error("the markup of the drawing does not parse");
+  const root = parseDrawing(spec.drawing.markup);
   const shapes = [...new Set(selectors.flatMap((s) => [...root.querySelectorAll(s)]))];
   for (
     let el: Element | null | undefined = shapes[0]?.parentElement;
@@ -562,11 +568,11 @@ export const parentGroup = (
 // in the part. A group paints each shape inside it, so a child that is no shape or
 // group gives way to the shapes inside it.
 const expose = (
-  doc: Document,
+  root: Element,
   parts: schematic.symbol.Part[],
   selector: string,
 ): schematic.symbol.Part[] => {
-  const shape = doc.querySelector(selector);
+  const shape = root.querySelector(selector);
   const held = shape == null ? undefined : holding(parts, shape);
   const group = held == null ? null : shape?.parentElement?.closest(held.selector);
   if (shape == null || held == null || group == null) return parts;
@@ -592,21 +598,21 @@ const expose = (
 // already did. Every part drops the shapes inside it, and the other parts drop it. A
 // shape in a group of a part first comes out of the group, as expose takes it.
 const toggleSelector = (
-  spec: Pick<Spec, "drawing" | "parts">,
+  root: Element,
+  current: schematic.symbol.Part[],
   part: string,
   selector: string,
 ): schematic.symbol.Part[] => {
-  const doc = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
-  const parts = expose(doc, spec.parts, selector);
+  const parts = expose(root, current, selector);
   const target = parts.find((p) => p.key === part);
-  if (target == null) return spec.parts;
-  const covered = (s: string): boolean => s === selector || holds(doc, selector, s);
+  if (target == null) return current;
+  const covered = (s: string): boolean => s === selector || holds(root, selector, s);
   const rest = parts.map((p) => ({
     ...p,
     selectors: p.selectors.filter((s) => !covered(s)),
   }));
   // The spans of a text are part of its shape, so a part that holds one holds the text.
-  const text = doc.querySelector(selector)?.tagName === "text";
+  const text = root.querySelector(selector)?.tagName === "text";
   if (text ? target.selectors.some(covered) : target.selectors.includes(selector))
     return rest;
   return rest.map((p) =>

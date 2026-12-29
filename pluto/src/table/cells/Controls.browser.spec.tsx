@@ -22,6 +22,7 @@ import { userEvent } from "vitest/browser";
 import type { aether } from "@/aether/aether";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Cell } from "@/table/cells";
+import { TestCell } from "@/table/cells/testutil";
 import {
   click,
   createControl,
@@ -88,7 +89,7 @@ const setup = async (
     client = null,
   }: Options = {},
 ) => {
-  const onSelect = vi.fn();
+  const onClick = vi.fn();
   const control = createControl();
   const { factory, sources, sinks } = TelemTest.createChannels(values);
   const { Counted, counts, reset } = createRenderCounter();
@@ -116,25 +117,20 @@ const setup = async (
     telemFactories: [factory],
     renderContext: canvasTest.record(),
   });
-  const { Cell: Component, schema } = Cell.resolveSpec(config.variant);
   const { container, unmount } = await renderThemed(
     <Wrapper>
       <TestProvider>
         <div className="pluto-table-frame">
-          <table className="pluto-table">
+          <table className="pluto-table" onClick={onClick}>
             <tbody>
               <tr className="pluto-table__row">
                 <Counted id="c1">
-                  <Component
-                    {...schema.parse({ commandChannel: COMMAND, ...config })}
-                    cellKey="c1"
+                  <TestCell
+                    config={{ commandChannel: COMMAND, ...config }}
                     box={box.construct(0, 0, width, 36)}
                     fill={fill}
                     borderRadius={borderRadius}
-                    selected={false}
                     editable={editable}
-                    onSelect={onSelect}
-                    onChange={vi.fn()}
                   />
                 </Counted>
               </tr>
@@ -151,7 +147,7 @@ const setup = async (
     container,
     unmount,
     control,
-    onSelect,
+    onClick,
     find: (selector: string): Element => {
       const el = container.querySelector(selector);
       if (el == null) throw new Error(`expected ${selector}`);
@@ -217,6 +213,43 @@ describe("Cell.Switch", () => {
     await click(s.getByRole("checkbox"));
     expect(s.sent()).toEqual([]);
     expect(choices(s)).toEqual(["Off", "On"]);
+  });
+
+  it("should ask on a second press before the first command comes back", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 } });
+    await click(s.getByRole("checkbox"));
+    expect(shown(s)).toBe("off");
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1]);
+    expect(choices(s)).toEqual(["Off", "On"]);
+  });
+
+  it("should not render for a sent command", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 } });
+    s.resetRenders();
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1]);
+    expect(s.renders()).toBe(0);
+  });
+
+  it("should send the other value once the device follows the command", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 } });
+    await click(s.getByRole("checkbox"));
+    await s.receive(COMMAND, 1);
+    await s.receive(STATE, 1);
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1, 0]);
+    expect(choices(s)).toEqual([]);
+  });
+
+  it("should not remember a press that another's control blocked", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 }, held: [SEQUENCE] });
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([]);
+    await s.control.hold({ channel: COMMAND, key: SELF });
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1]);
+    expect(choices(s)).toEqual([]);
   });
 
   it.each([240, 100])(
@@ -622,7 +655,7 @@ describe("control cells", () => {
   );
 
   it.each(["button", "switch", "setpoint", "select"] as const)(
-    "should select a %s in edit mode, and send nothing",
+    "should pass a click on a %s to the table in edit mode, and send nothing",
     async (variant) => {
       const s = await setup({ variant }, { values, editable: true });
       const control = box.construct(s.find(".pluto-table__control"));
@@ -633,7 +666,7 @@ describe("control cells", () => {
           y: box.center(control).y - box.top(cell),
         },
       });
-      expect(s.onSelect).toHaveBeenCalledOnce();
+      expect(s.onClick).toHaveBeenCalledOnce();
       expect(s.sent()).toEqual([]);
       expect(s.queryByRole("menuitem")).toBeNull();
     },

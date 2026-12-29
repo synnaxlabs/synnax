@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { UnknownAction } from "@reduxjs/toolkit";
 import { schematic } from "@synnaxlabs/client";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
-import { color } from "@synnaxlabs/x";
+import { color, type sticky } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { Provider } from "react-redux";
@@ -171,54 +172,99 @@ describe("Schematic Slice", () => {
     });
   });
 
-  describe("setControlAuthority", () => {
-    it("should set the control authority", () => {
-      store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(Schematic.setControlAuthority({ key: KEY, authority: 200 }));
-      expect(read(Schematic.useGet).control.authority).toBe(200);
-    });
-  });
+  describe("setters", () => {
+    const position: sticky.XY = {
+      x: 5,
+      y: 6,
+      root: { x: "left", y: "top" },
+      units: { x: "px", y: "px" },
+    };
+    const colors = { a: color.TRANSPARENT };
 
-  describe("legend", () => {
-    it("should move the legend", () => {
-      const position = {
-        x: 5,
-        y: 6,
-        root: { x: "left", y: "top" },
-        units: { x: "px", y: "px" },
-      } as const;
+    it.each<[string, UnknownAction, object]>([
+      [
+        "the control authority",
+        Schematic.setControlAuthority({ key: KEY, authority: 200 }),
+        { control: { authority: 200 } },
+      ],
+      [
+        "the place of the legend",
+        Schematic.moveLegend({ key: KEY, position }),
+        { legend: { position } },
+      ],
+      [
+        "the legend colors",
+        Schematic.setLegendColors({ key: KEY, colors }),
+        { legend: { colors } },
+      ],
+      [
+        "the legend visibility",
+        Schematic.setLegendVisible({ key: KEY, visible: false }),
+        { legend: { visible: false } },
+      ],
+      [
+        "the active toolbar tab",
+        Schematic.selectToolbarTab({ key: KEY, tab: "properties" }),
+        { toolbar: { selectedTab: "properties" } },
+      ],
+      [
+        "the selected symbol group",
+        Schematic.setSelectedSymbolGroup({ key: KEY, group: "valves" }),
+        { toolbar: { selectedSymbolGroup: "valves" } },
+      ],
+      [
+        "the properties tab",
+        Schematic.setPropertiesTab({ key: KEY, tab: "style" }),
+        { toolbar: { propertiesTab: "style" } },
+      ],
+      [
+        "the edit mode",
+        Schematic.setEditable({ key: KEY, editable: false }),
+        { editable: false },
+      ],
+      [
+        "the tooltips",
+        Schematic.setTooltipsDisabled({ key: KEY, tooltipsDisabled: true }),
+        { tooltipsDisabled: true },
+      ],
+      [
+        "the lens",
+        Schematic.setLens({ key: KEY, lens: "controls" }),
+        { lens: "controls" },
+      ],
+      [
+        "the snap state",
+        Schematic.setSnap({ key: KEY, snap: { disabled: true, mode: "box" } }),
+        { snap: { disabled: true, mode: "box" } },
+      ],
+      [
+        "the layers panel",
+        Schematic.setLayers({ key: KEY, layers: { hidden: true, width: 320 } }),
+        { layers: { hidden: true, width: 320 } },
+      ],
+    ])("should set %s of only the keyed schematic", (_, action, expected) => {
       store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(Schematic.moveLegend({ key: KEY, position }));
-      expect(read(Schematic.useGet).legend.position).toEqual(position);
+      store.dispatch(Schematic.create({ key: "other" }));
+      const before = read(Schematic.useGet);
+      expect(before).not.toMatchObject(expected);
+      store.dispatch(action);
+      expect(read(Schematic.useGet)).toMatchObject(expected);
+      expect(read(Schematic.useGet, "other")).toEqual(before);
     });
 
-    it("should set the legend colors", () => {
-      const colors = { a: color.TRANSPARENT };
+    it("should show the tooltips again", () => {
       store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(Schematic.setLegendColors({ key: KEY, colors }));
-      expect(read(Schematic.useGet).legend.colors).toEqual(colors);
-    });
-
-    it("should set the legend visibility", () => {
-      store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(Schematic.setLegendVisible({ key: KEY, visible: false }));
-      expect(read(Schematic.useGet).legend.visible).toBe(false);
+      store.dispatch(
+        Schematic.setTooltipsDisabled({ key: KEY, tooltipsDisabled: true }),
+      );
+      store.dispatch(
+        Schematic.setTooltipsDisabled({ key: KEY, tooltipsDisabled: false }),
+      );
+      expect(read(Schematic.useGet).tooltipsDisabled).toBe(false);
     });
   });
 
   describe("toolbar", () => {
-    it("should set the active toolbar tab", () => {
-      store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(Schematic.selectToolbarTab({ key: KEY, tab: "properties" }));
-      expect(read(Schematic.useGet).toolbar.selectedTab).toBe("properties");
-    });
-
-    it("should set the selected symbol group", () => {
-      store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(Schematic.setSelectedSymbolGroup({ key: KEY, group: "valves" }));
-      expect(read(Schematic.useGet).toolbar.selectedSymbolGroup).toBe("valves");
-    });
-
     it("should offer the full set of symbols by default", () => {
       store.dispatch(Schematic.create({ key: KEY }));
       expect(read(Schematic.useGet).toolbar.symbolSet).toBe("full");
@@ -259,12 +305,6 @@ describe("Schematic Slice", () => {
     it("should leave the properties tab unset by default", () => {
       store.dispatch(Schematic.create({ key: KEY }));
       expect(read(Schematic.useGet).toolbar.propertiesTab).toBeUndefined();
-    });
-
-    it("should set the properties tab", () => {
-      store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(Schematic.setPropertiesTab({ key: KEY, tab: "style" }));
-      expect(read(Schematic.useGet).toolbar.propertiesTab).toBe("style");
     });
 
     it("should open the symbols tab to change the selected symbols", () => {
@@ -322,12 +362,6 @@ describe("Schematic Slice", () => {
   });
 
   describe("setEditable", () => {
-    it("should enable editing", () => {
-      store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(Schematic.setEditable({ key: KEY, editable: true }));
-      expect(read(Schematic.useGet).editable).toBe(true);
-    });
-
     it("should clear the selection when editing is disabled", () => {
       store.dispatch(Schematic.create({ key: KEY }));
       store.dispatch(Schematic.setSelected({ key: KEY, selected: ["a"] }));
@@ -343,78 +377,10 @@ describe("Schematic Slice", () => {
     });
   });
 
-  describe("setTooltipsDisabled", () => {
-    it("should disable and re-enable tooltips for only the keyed schematic", () => {
-      store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(Schematic.create({ key: "other" }));
-      store.dispatch(
-        Schematic.setTooltipsDisabled({ key: KEY, tooltipsDisabled: true }),
-      );
-      expect(read(Schematic.useGet).tooltipsDisabled).toBe(true);
-      expect(read(Schematic.useGet, "other").tooltipsDisabled).toBe(false);
-      store.dispatch(
-        Schematic.setTooltipsDisabled({ key: KEY, tooltipsDisabled: false }),
-      );
-      expect(read(Schematic.useGet).tooltipsDisabled).toBe(false);
-    });
-  });
-
-  describe("setLens", () => {
-    it("should keep a lens for only the keyed schematic", () => {
-      store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(Schematic.create({ key: "other" }));
-      store.dispatch(Schematic.setLens({ key: KEY, lens: "controls" }));
-      expect(read(Schematic.useGet).lens).toBe("controls");
-      expect(read(Schematic.useGet, "other").lens).toBe("all");
-    });
-  });
-
-  describe("setSnap", () => {
-    it("should set the snap state of only the keyed schematic", () => {
-      store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(Schematic.create({ key: "other" }));
-      const snap = { disabled: true, mode: "box" } as const;
-      store.dispatch(Schematic.setSnap({ key: KEY, snap }));
-      expect(read(Schematic.useGet).snap).toEqual(snap);
-      expect(read(Schematic.useGet, "other").snap).toEqual(Schematic.ZERO_STATE.snap);
-    });
-  });
-
-  describe("setLayers", () => {
-    it("should set the layers panel of only the keyed schematic", () => {
-      store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(Schematic.create({ key: "other" }));
-      const layers = { hidden: true, width: 320 };
-      store.dispatch(Schematic.setLayers({ key: KEY, layers }));
-      expect(read(Schematic.useGet).layers).toEqual(layers);
-      expect(read(Schematic.useGet, "other").layers).toEqual(
-        Schematic.ZERO_STATE.layers,
-      );
-    });
-  });
-
-  describe("viewport", () => {
-    it("should merge the viewport over the existing one", () => {
-      store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(
-        Schematic.setViewport({
-          key: KEY,
-          viewport: { position: { x: 10, y: 20 }, zoom: 3 },
-        }),
-      );
-      const viewport = read(Schematic.useGetViewport);
-      expect(viewport.position).toEqual({ x: 10, y: 20 });
-      expect(viewport.zoom).toBe(3);
-      expect(viewport.mode).toBe(Schematic.ZERO_STATE.viewport.mode);
-    });
-
-    it("should set the viewport mode without touching position or zoom", () => {
-      store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(Schematic.setViewportMode({ key: KEY, mode: "pan" }));
-      const viewport = read(Schematic.useGetViewport);
-      expect(viewport.mode).toBe("pan");
-      expect(viewport.position).toEqual(Schematic.ZERO_STATE.viewport.position);
-    });
+  it("should set the viewport mode", () => {
+    store.dispatch(Schematic.create({ key: KEY }));
+    store.dispatch(Schematic.setViewportMode({ key: KEY, mode: "pan" }));
+    expect(read(Schematic.useGet).viewport).toEqual({ mode: "pan" });
   });
 
   describe("remove", () => {
@@ -503,7 +469,7 @@ describe("Schematic Slice", () => {
       expect(zero.control.status).toBe("released");
       expect(zero.legend.visible).toBe(true);
       expect(zero.toolbar.selectedTab).toBe("symbols");
-      expect(zero.viewport.zoom).toBe(1);
+      expect(zero.viewport.mode).toBe("select");
       expect(zero.editable).toBe(true);
       expect(zero.tooltipsDisabled).toBe(false);
       expect(zero.lens).toBe("all");
@@ -633,10 +599,14 @@ describe("sliceStateZ", () => {
       },
       editable: false,
       tooltipsDisabled: true,
-      viewport: { position: { x: 5, y: 10 }, zoom: 2, mode: "select" },
+      viewport: { mode: "pan" },
     };
-    // The slice no longer has this key, so the parse drops it and keeps the rest.
-    const s1 = { ...stored, fitViewOnResize: true };
+    // The slice no longer has these keys, so the parse drops them and keeps the rest.
+    const s1 = {
+      ...stored,
+      fitViewOnResize: true,
+      viewport: { ...stored.viewport, position: { x: 5, y: 10 }, zoom: 2 },
+    };
     const parsed = Schematic.sliceStateZ.parse({ windows: { main: { s1 } } });
     expect(parsed.version).toBe(1);
     expect(parsed.windows.main.s1).toEqual({

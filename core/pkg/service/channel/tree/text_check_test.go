@@ -132,7 +132,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			}
 			value.Channel = ch.Key()
 			return layer.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
-				Name:    "pid",
+				Name:    UniqueChannelName(),
 				Project: &proj.Key,
 				Nodes: []schematic.Node{{
 					Key:    "value",
@@ -174,13 +174,13 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		GinkgoHelper()
 		src, ok := MustSucceed2(layer.Arc.ReadText(ctx, db, arcKey(id)))
 		Expect(ok).To(BeTrue())
-		return src
+		return src.Source
 	}
 	expression := func(ctx SpecContext, k calculation.Key) string {
 		GinkgoHelper()
 		src, ok := MustSucceed2(layer.Calculation.ReadText(ctx, db, k))
 		Expect(ok).To(BeTrue())
-		return src
+		return src.Source
 	}
 	retrieveChannel := func(ctx SpecContext, k channel.Key) channel.Channel {
 		GinkgoHelper()
@@ -842,7 +842,7 @@ var _ = Describe("Check: text index after a restart", func() {
 		for _, a := range []arc.Arc{before, after} {
 			src, ok := MustSucceed2(second.Arc.ReadText(ctx, node.DB, a.Base().Key))
 			Expect(ok).To(BeTrue())
-			Expect(src).To(Equal(fn(name + "." + ch.Name)))
+			Expect(src.Source).To(Equal(fn(name + "." + ch.Name)))
 		}
 	})
 })

@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
-	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logix "github.com/synnaxlabs/synnax/pkg/service/logix/controller"
@@ -67,7 +66,7 @@ var _ = Describe("References", Ordered, func() {
 
 	createTask := func(ctx SpecContext, typ string, cfg msgpack.EncodedJSON) task.Task {
 		GinkgoHelper()
-		t := task.Task{Name: typ, Type: typ, Config: cfg}
+		t := task.Task{Name: typ + "_" + uuid.New().String(), Type: typ, Config: cfg}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Task.NewWriter(tx).Create(ctx, &t)
 		})).To(Succeed())
@@ -334,7 +333,7 @@ var _ = Describe("References", Ordered, func() {
 			conn.Endpoint = "opc.tcp://boiler:4840"
 			s := server.Server{
 				Rack:       layer.Rack.EmbeddedKey,
-				Name:       "Boiler PLC",
+				Name:       "Boiler PLC " + uuid.New().String(),
 				Connection: conn,
 				Unresolved: []server.Unresolved{
 					{Variant: server.ReadUnresolved{Read: server.Read{
@@ -378,7 +377,7 @@ var _ = Describe("References", Ordered, func() {
 			conn.Endpoint = "opc.tcp://boiler:4840"
 			s := server.Server{
 				Rack:       layer.Rack.EmbeddedKey,
-				Name:       "Boiler PLC",
+				Name:       "Boiler PLC " + uuid.New().String(),
 				Connection: conn,
 				Reads: []server.Read{{
 					Key:     state.Key().String(),
@@ -537,34 +536,6 @@ var _ = Describe("References", Ordered, func() {
 					Exec(ctx, tx)
 				return gorp.FormatKey(c.Key), err
 			}, false, false),
-			Entry("LabJack device", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				b bindings,
-			) (string, error) {
-				outputs := map[labjack.T7DigitalPort]channel.CommandStatePair{
-					labjack.T7DigitalPortDio1: {Command: b.cmd},
-				}
-				d := labjack.Device{
-					Key:        uuid.New(),
-					Rack:       layer.Rack.EmbeddedKey,
-					Name:       "T7",
-					Serial:     470010001,
-					Connection: labjack.ConnectionWifi,
-					Identifier: "lj",
-					Model:      labjack.ModelT7,
-					Ports: labjack.Ports{Variant: labjack.T7Ports{
-						AnalogInput: map[labjack.T7AnalogInputPort]channel.Key{
-							labjack.T7AnalogInputPortAin0: b.state,
-						},
-						DigitalOutput: outputs,
-					}},
-				}
-				err := gorp.NewCreate[labjack.Key, *labjack.Device]().
-					Entry(&d).
-					Exec(ctx, tx)
-				return gorp.FormatKey(d.Key), err
-			}, false, true),
 			Entry("Logix controller", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -592,7 +563,7 @@ var _ = Describe("References", Ordered, func() {
 				s := modbus.Server{
 					Key:  uuid.New(),
 					Rack: layer.Rack.EmbeddedKey,
-					Name: "Boiler PLC",
+					Name: "Boiler PLC " + uuid.New().String(),
 					Connection: modbus.Connection{Variant: modbus.TCPConnection{
 						Timeout: telem.Second,
 						Retries: 1,
@@ -745,7 +716,7 @@ var _ = Describe("References", Ordered, func() {
 			proj project.Project
 		)
 		BeforeEach(func(ctx SpecContext) {
-			proj = project.Project{Name: "Visuals"}
+			proj = project.Project{Name: uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Project.NewWriter(tx).Create(ctx, &proj)
 			})).To(Succeed())

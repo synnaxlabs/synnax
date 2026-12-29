@@ -11,6 +11,7 @@ import type { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Menu as Base } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { id } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -55,10 +56,12 @@ describe("Table.Menu", () => {
 
   beforeEach(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
-    const project = await client.projects.create({ name: "menu_project" });
+    const project = await client.projects.create({
+      name: `menu_project ${id.create()}`,
+    });
     const created = await client.tables.create({
       project: project.key,
-      name: "menu_table",
+      name: `menu_table ${id.create()}`,
       rows: [
         { key: "row-0", size: 36, cells: ["a", "b", "c"].map(textCell) },
         { key: "row-1", size: 36, cells: ["d", "e", "f"].map(textCell) },
@@ -74,14 +77,13 @@ describe("Table.Menu", () => {
     cells: [],
     selectAll: vi.fn(),
     selectVariant: vi.fn(),
+    editText: vi.fn(),
     cut: vi.fn(),
     copy: vi.fn(),
     paste: vi.fn(),
     erase: vi.fn(),
-    addRows: vi.fn(),
-    addColumns: vi.fn(),
-    removeRows: vi.fn(),
-    removeColumns: vi.fn(),
+    insert: vi.fn(),
+    remove: vi.fn(),
     ...props,
   });
 
@@ -162,7 +164,7 @@ describe("Table.Menu", () => {
     const { project } = await client.tables.retrieve({ key });
     const created = await client.tables.create({
       project,
-      name: "menu_table",
+      name: `menu_table ${id.create()}`,
       rows: rows.map((cells) => ({ size: 36, cells: cells.map(textCell) })),
       columns: rows[0].map(() => ({ size: 72 })),
     });
@@ -195,26 +197,26 @@ describe("Table.Menu", () => {
     ["Add 2 rows above", { index: 0, count: 2, like: 0 }],
     ["Add 2 rows below", { index: 2, count: 2, like: 1 }],
   ])("should add rows like the nearest one: %s", (name, options) => {
-    const { addRows } = renderMenu({ cells: ["a", "e"] });
+    const { insert } = renderMenu({ cells: ["a", "e"] });
     fireEvent.click(screen.getByText(name));
-    expect(addRows).toHaveBeenCalledExactlyOnceWith(options);
+    expect(insert).toHaveBeenCalledExactlyOnceWith("y", options);
   });
 
   it.each([
     ["Add 2 columns left", { index: 1, count: 2, like: 1 }],
     ["Add 2 columns right", { index: 3, count: 2, like: 2 }],
   ])("should add columns like the nearest one: %s", (name, options) => {
-    const { addColumns } = renderMenu({ cells: ["b", "f"] });
+    const { insert } = renderMenu({ cells: ["b", "f"] });
     fireEvent.click(screen.getByText(name));
-    expect(addColumns).toHaveBeenCalledExactlyOnceWith(options);
+    expect(insert).toHaveBeenCalledExactlyOnceWith("x", options);
   });
 
   it("should delete rows and columns by their keys", () => {
-    const { removeRows, removeColumns } = renderMenu({ cells: ["a", "f"] });
+    const { remove } = renderMenu({ cells: ["a", "f"] });
     fireEvent.click(screen.getByText("Delete 2 rows"));
-    expect(removeRows).toHaveBeenCalledExactlyOnceWith(["row-0", "row-1"]);
+    expect(remove).toHaveBeenLastCalledWith("y", ["row-0", "row-1"]);
     fireEvent.click(screen.getByText("Delete 2 columns"));
-    expect(removeColumns).toHaveBeenCalledExactlyOnceWith(["col-0", "col-2"]);
+    expect(remove).toHaveBeenLastCalledWith("x", ["col-0", "col-2"]);
   });
 
   it("should show the keys of the commands", () => {

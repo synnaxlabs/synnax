@@ -86,7 +86,8 @@ export const Number = ({
     <Frame
       {...rest}
       stale={stale}
-      unknown={unreadable}
+      missing={!received && !unreadable}
+      unreadable={unreadable}
       width={groupWidth == null ? undefined : width}
       minWidth={groupWidth ?? inlineSize}
       units={units}

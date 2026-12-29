@@ -9,7 +9,7 @@
 
 import "@/table/cells/Readout.css";
 
-import { table } from "@synnaxlabs/client";
+import type { table } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -19,28 +19,26 @@ import type { CSSProperties, FC, ReactElement, ReactNode } from "react";
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
-import { Cell as Base } from "@/table/cells/Cell";
-import type { CellProps } from "@/table/cells/Cells";
-import { StaleBadge } from "@/table/cells/StaleBadge";
+import { Content } from "@/table/cells/Cell";
+import type { VariantProps } from "@/table/cells/Cells";
+import { Problems, type ProblemsProps } from "@/table/cells/Problems";
 import { telem } from "@/telem/aether";
 import { BandStrip } from "@/vis/bandStrip";
 import { Options } from "@/vis/options";
+import { Problem } from "@/vis/problem";
 import { Readout as BaseReadout } from "@/vis/readout";
 import { staleness } from "@/vis/staleness/aether";
 import { StringValue } from "@/vis/stringValue";
 import { Value } from "@/vis/value";
 import { value } from "@/vis/value/aether";
 
-export const readoutConfigZ = table.readoutCellConfigZ;
-export type ReadoutConfig = table.ReadoutCellConfig;
-
 interface KindProps
   extends
-    CellProps<ReadoutConfig>,
-    Pick<BaseReadout.UseKindReturn, "loading" | "deleted"> {}
-
-/** @returns the key of the canvas element that draws the redline of a readout. */
-export const redlineKey = (cellKey: string): string => `${cellKey}-redline`;
+    VariantProps<table.ReadoutCellConfig>,
+    Omit<BaseReadout.UseKindReturn, "kind"> {
+  /** Whether the cell fades while a person looks at others. */
+  faded: boolean;
+}
 
 const STATE = CSS.variable("table-state");
 const BAR_ROOM = CSS.variable("table-bar-room");
@@ -59,7 +57,7 @@ const footerOf = (bottomInset: number): number => bottomInset + BAR_BOTTOM + BAR
 const barBox = (cell: box.Box, bottomInset: number): box.Box => {
   const inset = Math.min(BAR_INSET, box.width(cell) / 4);
   return box.construct(
-    { x: box.left(cell) + inset, y: box.bottom(cell) - footerOf(bottomInset) },
+    { x: inset, y: box.height(cell) - footerOf(bottomInset) },
     { width: box.width(cell) - 2 * inset, height: BAR_HEIGHT },
   );
 };
@@ -75,7 +73,7 @@ interface BarProps {
 const Bar = ({ cell, bottomInset, children }: BarProps): ReactElement => {
   const bar = barBox(cell, bottomInset);
   const style: CSSProperties = {
-    left: box.left(bar) - box.left(cell),
+    left: box.left(bar),
     bottom: BAR_BOTTOM + bottomInset,
     width: box.width(bar),
     height: BAR_HEIGHT,
@@ -88,19 +86,20 @@ const Bar = ({ cell, bottomInset, children }: BarProps): ReactElement => {
   );
 };
 
-interface FrameProps extends Pick<
-  KindProps,
-  | "cellKey"
-  | "box"
-  | "borderRadius"
-  | "selected"
-  | "onSelect"
-  | "fill"
-  | "bottomInset"
-  | "level"
-  | "deleted"
-> {
-  stale: boolean;
+interface FrameProps
+  extends
+    Pick<
+      KindProps,
+      | "cellKey"
+      | "channel"
+      | "box"
+      | "bottomInset"
+      | "level"
+      | "unreadable"
+      | "deleted"
+      | "faded"
+    >,
+    Pick<ProblemsProps, "stale" | "received" | "unmatched"> {
   /** What the bar under the content shows. A cell with no bar leaves it out. */
   bar?: ReactNode;
   children?: ReactNode;
@@ -108,15 +107,16 @@ interface FrameProps extends Pick<
 
 const Frame = ({
   cellKey,
+  channel,
   box: b,
-  borderRadius,
-  selected,
-  onSelect,
-  fill,
   bottomInset = 0,
   level,
+  unreadable,
   deleted,
+  faded,
   stale,
+  received,
+  unmatched,
   bar,
   children,
 }: FrameProps): ReactElement => {
@@ -125,29 +125,28 @@ const Frame = ({
   // clear the bar. The text on the page gets the room that moves it the same way.
   const digits = typography[level].size * sizes.base * DIGIT_HEIGHT;
   const room = 2 * (footerOf(bottomInset) + value.FOOTER_GAP) + digits - box.height(b);
-  const cellStyle = {
+  const style = {
     [BAR_ROOM]: bar == null ? undefined : `${Math.max(0, room)}px`,
   };
   return (
-    <Base
-      cellKey={cellKey}
-      box={b}
-      borderRadius={borderRadius}
-      fill={fill}
-      selected={selected}
-      onSelect={onSelect}
-      style={cellStyle}
-      className={CSS.BEM("table", "cell", "readout")}
-    >
+    <Content kind="readout" faded={faded} style={style}>
       {deleted && <Channel.Deleted />}
-      {stale && !deleted && <StaleBadge />}
+      <Problems
+        cellKey={cellKey}
+        channel={channel}
+        stale={stale}
+        received={received}
+        unmatched={unmatched}
+        unreadable={unreadable}
+        deleted={deleted}
+      />
       {children}
       {bar != null && (
         <Bar cell={b} bottomInset={bottomInset}>
           {bar}
         </Bar>
       )}
-    </Base>
+    </Content>
   );
 };
 
@@ -182,6 +181,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     box: b,
     stalenessTimeout,
     deleted,
+    faded,
     textColor,
     fill,
     bottomInset = 0,
@@ -194,6 +194,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
   const showUnits = units !== "" && !sparkline.visible;
   const {
     stale,
+    received,
     groupWidth,
     width: unitsLeft,
   } = Value.use({
@@ -224,20 +225,23 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     borderRadius,
     footer: hasRedline ? footerOf(bottomInset) : 0,
     placeholder: placeholderOf(deleted),
+    faded,
   });
   return (
     <Frame
       {...props}
       stale={stale}
+      received={received}
       bar={
         hasRedline ? (
           <BandStrip.BandStrip
-            aetherKey={redlineKey(cellKey)}
+            aetherKey={`${cellKey}-redline`}
             box={barBox(b, bottomInset)}
             source={source}
             scale={redline}
             stalenessTimeout={stalenessTimeout}
             borderRadius={BAR_RADIUS}
+            faded={faded}
           />
         ) : undefined
       }
@@ -258,14 +262,23 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
 };
 
 const TextReadout = (props: KindProps): ReactElement => {
-  const { cellKey, channel, level, box: b, fill, stalenessTimeout, deleted } = props;
+  const {
+    cellKey,
+    channel,
+    level,
+    box: b,
+    fill,
+    stalenessTimeout,
+    deleted,
+    faded,
+  } = props;
   const color = useTextColor(props);
-  const { stale } = StringValue.use({
+  const { stale, received } = StringValue.use({
     color,
     fill,
     aetherKey: cellKey,
     box: box.construct(
-      { x: box.left(b) + TEXT_INSET, y: box.top(b) },
+      { x: TEXT_INSET, y: 0 },
       { width: Math.max(box.width(b) - 2 * TEXT_INSET, 0), height: box.height(b) },
     ),
     justify: "center",
@@ -273,8 +286,9 @@ const TextReadout = (props: KindProps): ReactElement => {
     level,
     stalenessTimeout,
     placeholder: placeholderOf(deleted),
+    faded,
   });
-  return <Frame {...props} stale={stale} />;
+  return <Frame {...props} stale={stale} received={received} />;
 };
 
 // Unnamed draws the number of a channel that names no entry where its name would show.
@@ -292,13 +306,14 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     box: b,
     stalenessTimeout,
     deleted,
+    faded,
     textColor,
     fill,
     bottomInset = 0,
   } = props;
   const resolve = Color.useResolve();
   const nameColor = useTextColor(props);
-  const { states, ready, entry, unnamed, stale } = BaseReadout.useEntry({
+  const { states, ready, entry, unnamed, stale, received } = BaseReadout.useEntry({
     aetherKey: `${cellKey}-state`,
     loading,
     channel,
@@ -314,6 +329,8 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     <Frame
       {...props}
       stale={stale}
+      received={received}
+      unmatched={ready && received && entry == null}
       bar={
         hasBar ? (
           <div className={CSS.BE("table", "state")} style={stateStyle} />
@@ -346,6 +363,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
           clip
           footer={hasBar ? footerOf(bottomInset) : 0}
           placeholder={placeholderOf(deleted)}
+          faded={faded}
         />
       )}
     </Frame>
@@ -359,8 +377,9 @@ const KINDS: Record<BaseReadout.Kind, FC<KindProps>> = {
 };
 
 /** Readout is a cell that shows the latest sample of any channel. */
-export const Readout = (props: CellProps<ReadoutConfig>): ReactElement => {
-  const { kind, loading, deleted } = BaseReadout.useKind(props);
+export const Readout = (props: VariantProps<table.ReadoutCellConfig>): ReactElement => {
+  const { kind, ...loaded } = BaseReadout.useKind(props);
+  const faded = Problem.useIsFaded(props.cellKey);
   const Kind = KINDS[kind];
-  return <Kind {...props} loading={loading} deleted={deleted} />;
+  return <Kind {...props} {...loaded} faded={faded} />;
 };

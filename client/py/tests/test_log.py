@@ -59,7 +59,7 @@ class TestLog:
 
 @pytest.fixture
 def project(client: sy.Synnax) -> sy.Project:
-    return client.projects.create(name="Log Project")
+    return client.projects.create(name=f"Log Project {uuid4()}")
 
 
 @pytest.mark.log

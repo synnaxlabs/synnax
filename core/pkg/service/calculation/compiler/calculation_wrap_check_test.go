@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -71,12 +72,13 @@ var _ = Describe("Check: the expression of a calculated channel", func() {
 		error,
 	) {
 		GinkgoHelper()
-		return compiler.NewAnalyzer(wrapCheckResolver{}, nil).AnalyzeExpression(
-			ctx,
-			channel.Channel{Name: "calc"},
-			expression,
-			false,
-		)
+		return compiler.NewAnalyzer(resolver.ForEvery(wrapCheckResolver{}), nil).
+			AnalyzeExpression(
+				ctx,
+				channel.Channel{Name: "calc"},
+				expression,
+				false,
+			)
 	}
 
 	DescribeTable("Should analyze an expression whose last line ends in a comment",

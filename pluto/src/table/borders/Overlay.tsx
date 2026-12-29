@@ -19,10 +19,10 @@ import {
   type Corners,
   type Segment,
   segments,
-  type Sizes,
   type Stroke,
   type Strokes,
 } from "@/table/borders/strokes";
+import type { Sizes } from "@/table/sizing";
 
 const LINE = CSS.variable("table-line");
 
@@ -32,8 +32,9 @@ const dashes = ({ style, width }: Stroke): string | undefined => {
   return undefined;
 };
 
-export interface OverlayProps extends Sizes {
+export interface OverlayProps {
   strokes: Strokes;
+  sizes: Sizes;
   corners: Corners;
   /** How far the cells start from the corner of the table. */
   inset: number;
@@ -43,14 +44,12 @@ export interface OverlayProps extends Sizes {
 /** Overlay draws lines over the cells, so a thick line never moves their content. */
 export const Overlay = ({
   strokes,
+  sizes,
   corners,
-  columns,
-  rows,
   inset,
   className,
 }: OverlayProps): ReactElement => {
   const resolve = Color.useResolve();
-  const sizes = { columns, rows };
   const propsOf = (stroke: Stroke, outer: boolean) => {
     const style: CSSProperties = { [LINE]: color.cssString(resolve(stroke.color)) };
     return {

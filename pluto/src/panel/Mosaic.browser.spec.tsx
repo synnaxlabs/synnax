@@ -15,8 +15,11 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { computed, resolve, withMotionAsync } from "@synnaxlabs/lyra/styletest";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { clickInPage } from "@synnaxlabs/lyra/testutil";
+import { Text } from "@synnaxlabs/lyra/text";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { map, TimeSpan, uuid } from "@synnaxlabs/x";
 import {
@@ -26,7 +29,7 @@ import {
   type RenderResult,
   waitFor,
 } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement } from "react";
+import { type FC, type PropsWithChildren, type ReactElement, useState } from "react";
 import { assert, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -71,7 +74,7 @@ const selectorTab = (): panel.Tab => ({
 const createPlots = async (tabs: panel.Tab[]): Promise<void> => {
   for (const tab of tabs)
     if (tab.variant === "resource")
-      await client.lineplots.create({
+      await client.linePlots.create({
         key: tab.resource.key,
         name: `mosaic-${tab.resource.key}`,
         project: defaultProject,
@@ -177,10 +180,12 @@ describe("Panel.Mosaic", () => {
   const renderMosaic = async ({
     panelKey,
     bindings = CREATE_TAB_BINDINGS,
+    Mosaic = Panel.Mosaic,
     ...props
   }: Omit<Panel.MosaicProps, "children"> & {
     panelKey: panel.Key;
     bindings?: Record<string, string[]>;
+    Mosaic?: FC<Panel.MosaicProps>;
   }): Promise<RenderResult> => {
     let bootstrap!: RenderResult;
     await act(async () => {
@@ -201,7 +206,7 @@ describe("Panel.Mosaic", () => {
           <Panel.Suspended panelKey={panelKey}>
             <Shortcut.Provider bindings={bindings}>
               <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
-                <Panel.Mosaic {...props}>{children}</Panel.Mosaic>
+                <Mosaic {...props}>{children}</Mosaic>
               </Tooltip.Config>
             </Shortcut.Provider>
           </Panel.Suspended>
@@ -282,6 +287,146 @@ describe("Panel.Mosaic", () => {
 
   const isTabFocused = (utils: RenderResult, key: string): boolean =>
     tabEl(utils, key).classList.contains("lyra--alt-color");
+
+  describe("tab widths", () => {
+    const LONG_NAME = "Pressurization test with a long plot name ".repeat(4).trim();
+    const PANE_WIDTH = 560;
+
+    // Selects the tab that is clicked, as the Console does.
+    const SelectingMosaic = ({
+      selected: initial,
+      ...rest
+    }: Panel.MosaicProps): ReactElement => {
+      const [selected, setSelected] = useState(initial);
+      return (
+        <Panel.Mosaic
+          {...rest}
+          selected={selected}
+          onSelect={(key) => setSelected([key])}
+        />
+      );
+    };
+
+    // The tab sizes are in rem, and the theme sets the size of a rem.
+    beforeEach(() => {
+      const Synnax = wrapper;
+      wrapper = ({ children }) => (
+        <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
+          <Synnax>{children}</Synnax>
+        </Theming.Provider>
+      );
+    });
+
+    // renderTabs renders count tabs in one leaf. The second has the long name and is
+    // selected, unless overlaid shows it alone.
+    const renderTabs = async (
+      count: number,
+      overlaid: boolean = false,
+    ): Promise<{
+      strip: HTMLElement;
+      name: HTMLElement;
+      tabs: HTMLElement[];
+      widths: () => number[];
+      restWidth: number;
+      minWidth: number;
+    }> => {
+      const tabs = Array.from({ length: count }, viewTab);
+      const long = tabs[1];
+      const p = await createPanel(...tabs);
+      const Name = (): ReactElement => {
+        const isLong = Panel.useTabKey() === long.key;
+        return <Text.Text overflow="fade">{isLong ? LONG_NAME : "Tank"}</Text.Text>;
+      };
+      const utils = await renderMosaic({
+        panelKey: p.key,
+        Mosaic: SelectingMosaic,
+        selected: [long.key],
+        overlaid: overlaid ? long.key : undefined,
+        tabName: () => <Name />,
+        style: { width: PANE_WIDTH, height: 300 },
+      });
+      const name = await utils.findByText(LONG_NAME);
+      const strip = utils.getByRole("tablist");
+      // The create button takes room in the strip once the user's access has loaded.
+      if (!overlaid)
+        await waitFor(() =>
+          expect(strip.querySelector(".pluto-panel-mosaic__create")).not.toBeNull(),
+        );
+      const shown = (overlaid ? [long] : tabs).map(({ key }) => tabEl(utils, key));
+      const widths = (): number[] =>
+        shown.map((tab) => tab.getBoundingClientRect().width);
+      const token = (key: string): number =>
+        parseFloat(resolve(computed(strip, key), "width"));
+      return {
+        strip,
+        name,
+        tabs: shown,
+        widths,
+        restWidth: token("--pluto-tabs-tab-width"),
+        minWidth: token("--pluto-tabs-tab-min-width"),
+      };
+    };
+
+    it("should give tabs with short and long names one width", async () => {
+      const { strip, widths, restWidth } = await renderTabs(3);
+      expect(widths()).toEqual([restWidth, restWidth, restWidth]);
+      expect(strip.scrollWidth).toBe(strip.clientWidth);
+    });
+
+    it("should fade a name longer than its tab", async () => {
+      const { name } = await renderTabs(3);
+      expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+      await withMotionAsync(
+        async () =>
+          await expect.poll(() => computed(name, "mask-image")).toContain("gradient"),
+      );
+    });
+
+    it("should shrink every tab of a full strip together", async () => {
+      const { strip, widths, restWidth, minWidth } = await renderTabs(4);
+      const [first, ...rest] = widths();
+      expect(first).toBeLessThan(restWidth);
+      expect(first).toBeGreaterThan(minWidth);
+      rest.forEach((width) => expect(width).toBeCloseTo(first, 1));
+      expect(strip.scrollWidth).toBe(strip.clientWidth);
+    });
+
+    it("should scroll once the tabs reach their smallest widths", async () => {
+      const { strip, widths, minWidth } = await renderTabs(12);
+      widths().forEach((width) => expect(width).toBe(minWidth));
+      expect(strip.scrollWidth).toBeGreaterThan(strip.clientWidth);
+    });
+
+    it.each([
+      ["with room", 3],
+      ["that is full", 4],
+      ["that scrolls", 12],
+    ])("should change no width on a click in a strip %s", async (_, count) => {
+      const { tabs, widths } = await renderTabs(count);
+      // The box of each name, and the text in it, which can be wider than the box.
+      const names = (): number[] =>
+        tabs.flatMap((tab) => {
+          const name = tab.querySelector(".lyra-text");
+          assert(name != null, "tab name not found");
+          const text = document.createRange();
+          text.selectNodeContents(name);
+          return [name, text].map((el) => el.getBoundingClientRect().width);
+        });
+      const before = [...widths(), ...names()];
+      for (const tab of [tabs[0], tabs[count - 1], tabs[1]]) {
+        await clickInPage(tab);
+        await waitFor(() => expect(tab.getAttribute("aria-selected")).toBe("true"));
+        [...widths(), ...names()].forEach((width, i) =>
+          expect(width).toBeCloseTo(before[i], 1),
+        );
+      }
+    });
+
+    it("should keep the width of a tab in focus mode", async () => {
+      const { widths, restWidth } = await renderTabs(3, true);
+      expect(widths()).toEqual([restWidth]);
+    });
+  });
 
   // splitPanel arranges the four tabs into two leaves: [a1, a2] on the left and
   // [b1, b2] on the right.
@@ -873,7 +1018,7 @@ describe("Panel.Mosaic", () => {
       await waitFor(() => expect(utils.getByText(contentText(tab))).toBeTruthy());
 
       const resource = { type: "lineplot", key: uuid.create() } as const;
-      await client.lineplots.create({
+      await client.linePlots.create({
         key: resource.key,
         name: `mosaic-${resource.key}`,
         project: defaultProject,

@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -96,6 +97,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		status:       s.cfg.Status.NewWriter(tx),
 		statuses:     s.cfg.Status,
 		table:        s.table,
+		named:        s.indexes.named(s.table),
 		dispatcher:   s.state.Dispatcher(),
 		onProjectSet: s.onProjectSet,
 	}
@@ -103,6 +105,15 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 
 // Idempotency returns the idempotency index of NI chassis.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
+// NumberDuplicateNames gives a free name to each stored chassis whose name another
+// device holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
 
 // NewRetrieve opens a query over the stored chassis.
 func (s *Service) NewRetrieve() Retrieve {

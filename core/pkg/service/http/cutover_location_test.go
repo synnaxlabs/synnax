@@ -91,7 +91,11 @@ func (c *locationCutover) upgrade(
 			Parameters: params,
 		},
 	}
-	c.ic = icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{msg}}
+	c.ic = icd.ICD{
+		Key:      uuid.New(),
+		Name:     uuid.New().String(),
+		Messages: []icd.Message{msg},
+	}
 	cfg := http.ReadConfig{
 		Device: new(device.TypedKey(c.dev.Key)),
 		Endpoints: []http.ReadEndpoint{{

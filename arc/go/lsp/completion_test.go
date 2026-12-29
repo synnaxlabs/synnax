@@ -186,6 +186,19 @@ var _ = Describe("Completion", func() {
 			).To(BeFalse(), "Should not show 'next' keyword in expression context")
 		})
 
+		DescribeTable(
+			"Should give the scale of each frequency unit",
+			func(ctx SpecContext, unit, doc string) {
+				OpenArcDocument(server, ctx, docURI, "x := ")
+				completions := Completion(server, ctx, docURI, 0, 5)
+				item := MustBeOK(FindCompletion(completions.Items, unit))
+				Expect(item.Documentation).To(Equal(protocol.String(doc)))
+			},
+			Entry("kilohertz", "khz", "1000 hertz"),
+			Entry("megahertz", "mhz", "1000000 hertz"),
+			Entry("gigahertz", "ghz", "1000000000 hertz"),
+		)
+
 		It(
 			"should show functions and values in expression context",
 			func(ctx SpecContext) {

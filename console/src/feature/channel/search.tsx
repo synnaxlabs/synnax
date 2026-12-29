@@ -31,6 +31,7 @@ import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
 import { UsedBy } from "@/platform/used-by";
+import { Session } from "@/session";
 
 const ICON = <Icon.Channel />;
 
@@ -46,7 +47,7 @@ const VIEW_LABELS: Record<Open.View, string> = {
 /**
  * Enter adds the channel to a focused log the user can edit, or to a focused plot that
  * fits it. Otherwise Enter opens it in a new view, as Cmd+Enter always does, and as
- * both do for a video channel.
+ * both do for a video channel and for a channel of another project.
  */
 const useActions = (item: resource.Resource): Palette.Action[] => {
   const ch = useChannel(item);
@@ -61,10 +62,12 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   const rename = Search.useRenameAction(item, planRename, "Channel", Number);
   const canUpdate = Access.useUpdateGranted(item.id);
   const focusedEditable = Access.useUpdateGranted(focused ?? item.id);
+  const selected = Session.Project.useSelectOptionalSelected();
   const view = ch == null ? "plot" : Open.viewOf(ch.payload);
+  const addable = view !== "video" && (ch?.project == null || ch.project === selected);
   let target: Open.View | undefined;
-  if (view !== "video" && focused?.type === "log" && focusedEditable) target = "log";
-  else if (view === "plot" && focused?.type === "lineplot") target = "plot";
+  if (addable && focused?.type === "log" && focusedEditable) target = "log";
+  else if (addable && view === "plot" && focused?.type === "lineplot") target = "plot";
   const enter: Palette.Action = {
     slot: "enter",
     label: target != null ? `Add to ${target}` : VIEW_LABELS[view],
@@ -191,7 +194,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   );
 };
 
-const REPLACED_ITEMS: MenuItemKey[] = ["openCalculated"];
+const REPLACED_ITEMS: MenuItemKey[] = ["openCalculated", "plot"];
 
 const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
   const actions = useActions(item);
