@@ -66,6 +66,13 @@ var _ = Describe("Units", func() {
 			TimeRange: telem.TimeRange{Start: start * s, End: (end-1)*s + 1},
 		}
 	}
+	// goOn returns a stretch that starts at the end of the one before it, a second
+	// before its first sample.
+	goOn := func(unit uint16, start, end telem.TimeStamp) cesium.UnitRange {
+		u := stretch(unit, start, end)
+		u.TimeRange.Start = (start-1)*s + 1
+		return u
+	}
 
 	Describe("On a small DB", func() {
 		var (
@@ -186,7 +193,7 @@ var _ = Describe("Units", func() {
 
 			DescribeTable("Should give the stretches of a time range in time order",
 				func(ctx SpecContext, tr telem.TimeRange, want ...cesium.UnitRange) {
-					Expect(db.Units(ctx, data, tr)).To(Equal(want))
+					Expect(db.Units(ctx, data, tr)).To(HaveExactElements(want))
 				},
 				Entry("over every sample", telem.TimeRangeMax,
 					stretch(psi, 10, 22),
@@ -259,7 +266,8 @@ var _ = Describe("Units", func() {
 			}
 			for _, u := range want {
 				var values []float64
-				for t := u.TimeRange.Start; t < u.TimeRange.End; t += s {
+				first := (u.TimeRange.Start + s - 1) / s * s
+				for t := first; t < u.TimeRange.End; t += s {
 					values = append(values, float64(t/s-9))
 				}
 				Expect(got[u.Unit]).To(Equal(values))
@@ -267,10 +275,10 @@ var _ = Describe("Units", func() {
 			Expect(got).To(HaveLen(len(want)))
 		}
 		whole := []cesium.UnitRange{
-			stretch(psi, 10, 13), stretch(bar, 13, 16), stretch(0, 16, 19),
+			stretch(psi, 10, 13), goOn(bar, 13, 16), goOn(0, 16, 19),
 		}
 		cut := []cesium.UnitRange{
-			stretch(psi, 10, 12), stretch(bar, 14, 16), stretch(0, 16, 19),
+			stretch(psi, 10, 12), stretch(bar, 14, 16), goOn(0, 16, 19),
 		}
 		park := func(ctx context.Context) {
 			GinkgoHelper()

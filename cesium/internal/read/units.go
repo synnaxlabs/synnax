@@ -22,7 +22,8 @@ import (
 type UnitRange struct {
 	// Unit is the key of the unit, or 0 for samples with no unit.
 	Unit uint16
-	// TimeRange runs from the first sample of the stretch to right after its last. It
+	// TimeRange runs from the first sample of the stretch, or from the end of the
+	// stretch before when the clock goes on there, to right after its last sample. It
 	// can hold time with no samples.
 	TimeRange telem.TimeRange
 }
