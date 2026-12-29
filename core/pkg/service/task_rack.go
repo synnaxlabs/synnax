@@ -13,25 +13,25 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 )
 
 // taskRackOf returns how a Core finds the rack of a task from a record that the config
-// of the task uses. Only the Core works through its links, so a link gives coreRack,
-// its own rack. Any other record gives the rack that it sits on. A deleted one, which a
-// weak reference keeps, gives none.
+// of the task uses. A record of coreTable, which only the Core works with, gives
+// coreRack, its own rack. Any other record gives the rack that it sits on. A deleted
+// one, which a weak reference keeps, gives none.
 func taskRackOf(
 	coreRack rack.Key,
+	coreTable string,
 ) func(context.Context, gorp.Tx, gorp.Target) (rack.Key, bool, error) {
 	return func(
 		ctx context.Context,
 		tx gorp.Tx,
 		target gorp.Target,
 	) (rack.Key, bool, error) {
-		if target.Table == (link.Link{}).CustomTypeName() {
+		if target.Table == coreTable {
 			return coreRack, true, nil
 		}
 		r, ok, err := rack.Of(ctx, tx, target)
