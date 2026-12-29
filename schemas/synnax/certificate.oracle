@@ -62,6 +62,12 @@ Base struct {
         @index sibling
         @search
     }
+    name   string         {
+        @doc value     "is a human-readable name for the certificate."
+        @index sibling
+        @index sorted
+        @search
+    }
     uses   resource.ID[]? {
         @doc value     """
             are the resources that use the certificate and that the caller can read,
@@ -70,12 +76,6 @@ Base struct {
         @go marshal    omit
         @include
         @validate skip
-    }
-    name   string         {
-        @doc value     "is a human-readable name for the certificate."
-        @index sibling
-        @index sorted
-        @search
     }
 
     @doc value  "carries the fields shared by every certificate."

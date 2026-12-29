@@ -92,11 +92,11 @@ struct Base {
     /// @brief handle names the certificate in files, links, and scripts. It is unique
     /// in the Core.
     ::x::handle::Handle handle = "";
+    /// @brief name is a human-readable name for the certificate.
+    std::string name;
     /// @brief uses are the resources that use the certificate and that the caller can
     /// read, filled only when a retrieve request asks for them.
     std::optional<std::vector<::synnax::resource::ID>> uses;
-    /// @brief name is a human-readable name for the certificate.
-    std::string name;
 
     static Base parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -62,10 +62,10 @@ inline Base Base::parse(x::json::Parser parser) {
     Base result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .handle = parser.field<::x::handle::Handle>("handle", ""),
+        .name = parser.required_field<std::string>("name"),
         .uses = parser.field<std::optional<std::vector<::synnax::resource::ID>>>(
             "uses"
         ),
-        .name = parser.required_field<std::string>("name"),
     };
     static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
     if (!parser.field_has_err("handle") &&
@@ -83,8 +83,8 @@ inline x::json::json Base::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
     j["handle"] = this->handle;
-    if (this->uses.has_value()) j["uses"] = x::json::to_array(*this->uses);
     j["name"] = this->name;
+    if (this->uses.has_value()) j["uses"] = x::json::to_array(*this->uses);
     return j;
 }
 

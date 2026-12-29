@@ -45,11 +45,11 @@ message Base {
   // handle names the certificate in files, links, and scripts. It is unique in the
   // Core.
   string handle = 2;
+  // name is a human-readable name for the certificate.
+  string name = 3;
   // uses are the resources that use the certificate and that the caller can read,
   // filled only when a retrieve request asks for them.
-  ResourceIdList uses = 3;
-  // name is a human-readable name for the certificate.
-  string name = 4;
+  ResourceIdList uses = 4;
 }
 message WhereList {
   repeated Where values = 1;

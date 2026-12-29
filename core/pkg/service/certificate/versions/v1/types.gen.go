@@ -40,11 +40,11 @@ type Base struct {
 	// Handle names the certificate in files, links, and scripts. It is unique in the
 	// Core.
 	Handle handle.Handle `json:"handle" msgpack:"handle"`
+	// Name is a human-readable name for the certificate.
+	Name string `json:"name" msgpack:"name"`
 	// Uses are the resources that use the certificate and that the caller can read,
 	// filled only when a retrieve request asks for them.
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
-	// Name is a human-readable name for the certificate.
-	Name string `json:"name" msgpack:"name"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

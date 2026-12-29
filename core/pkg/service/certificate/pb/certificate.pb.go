@@ -178,11 +178,11 @@ type Base struct {
 	// handle names the certificate in files, links, and scripts. It is unique in the
 	// Core.
 	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
+	// name is a human-readable name for the certificate.
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	// uses are the resources that use the certificate and that the caller can read,
 	// filled only when a retrieve request asks for them.
-	Uses *ResourceIdList `protobuf:"bytes,3,opt,name=uses,proto3" json:"uses,omitempty"`
-	// name is a human-readable name for the certificate.
-	Name          string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	Uses          *ResourceIdList `protobuf:"bytes,4,opt,name=uses,proto3" json:"uses,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -231,18 +231,18 @@ func (x *Base) GetHandle() string {
 	return ""
 }
 
-func (x *Base) GetUses() *ResourceIdList {
-	if x != nil {
-		return x.Uses
-	}
-	return nil
-}
-
 func (x *Base) GetName() string {
 	if x != nil {
 		return x.Name
 	}
 	return ""
+}
+
+func (x *Base) GetUses() *ResourceIdList {
+	if x != nil {
+		return x.Uses
+	}
+	return nil
 }
 
 type WhereList struct {
@@ -896,9 +896,9 @@ const file_core_pkg_service_certificate_pb_certificate_proto_rawDesc = "" +
 	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\x80\x01\n" +
 	"\x04Base\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
-	"\x06handle\x18\x02 \x01(\tR\x06handle\x12:\n" +
-	"\x04uses\x18\x03 \x01(\v2&.service.certificate.pb.ResourceIdListR\x04uses\x12\x12\n" +
-	"\x04name\x18\x04 \x01(\tR\x04name\"B\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12:\n" +
+	"\x04uses\x18\x04 \x01(\v2&.service.certificate.pb.ResourceIdListR\x04uses\"B\n" +
 	"\tWhereList\x125\n" +
 	"\x06values\x18\x01 \x03(\v2\x1d.service.certificate.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +

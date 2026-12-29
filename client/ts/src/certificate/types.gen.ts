@@ -58,13 +58,13 @@ const baseZSchema = z.object({
    * Core.
    */
   handle: handle.handleZ.default(""),
+  /** name is a human-readable name for the certificate. */
+  name: z.string().min(1, "Name is required"),
   /**
    * uses are the resources that use the certificate and that the caller can read,
    * filled only when a retrieve request asks for them.
    */
   uses: zod.nullToUndefined(resource.idZ.array()),
-  /** name is a human-readable name for the certificate. */
-  name: z.string().min(1, "Name is required"),
 });
 type BaseZSchema = typeof baseZSchema;
 export interface BaseZ extends BaseZSchema {}

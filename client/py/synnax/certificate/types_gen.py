@@ -68,17 +68,17 @@ class Base(BaseModel):
         key: Is the unique identifier for this certificate.
         handle: Names the certificate in files, links, and scripts. It is unique in the
             Core.
+        name: Is a human-readable name for the certificate.
         uses: Are the resources that use the certificate and that the caller can read,
             filled only when a retrieve request asks for them.
-        name: Is a human-readable name for the certificate.
     """
 
     key: Key = Field(default_factory=uuid4)
     handle: handle_.Handle = Field(
         max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
     )
-    uses: list[resource.ID] | None = None
     name: str = Field(min_length=1)
+    uses: list[resource.ID] | None = None
 
     @_override
     def __hash__(self) -> int:

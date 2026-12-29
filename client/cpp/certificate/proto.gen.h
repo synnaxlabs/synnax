@@ -172,6 +172,7 @@ Base::to_proto() const {
     ::service::certificate::pb::Base pb;
     pb.set_key(this->key.to_string());
     pb.set_handle(this->handle);
+    pb.set_name(this->name);
     if (this->uses.has_value()) {
         auto *wrapper = pb.mutable_uses();
         for (const auto &item: *this->uses) {
@@ -180,7 +181,6 @@ Base::to_proto() const {
             *wrapper->add_values() = v;
         }
     }
-    pb.set_name(this->name);
     return {pb, x::errors::NIL};
 }
 
@@ -193,6 +193,7 @@ Base::from_proto(const ::service::certificate::pb::Base &pb) {
         cpp.key = v;
     }
     cpp.handle = pb.handle();
+    cpp.name = pb.name();
     if (pb.has_uses()) {
         cpp.uses.emplace();
         if (auto err = x::pb::from_proto_repeated<::synnax::resource::ID>(
@@ -201,7 +202,6 @@ Base::from_proto(const ::service::certificate::pb::Base &pb) {
             ))
             return {{}, err};
     }
-    cpp.name = pb.name();
     return {cpp, x::errors::NIL};
 }
 
