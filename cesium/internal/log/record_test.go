@@ -180,7 +180,9 @@ var _ = Describe("Record", func() {
 	It("Should decode every record that an entry holds, in order", func() {
 		records := []log.Record{
 			&log.Reserve{Segments: 17, Alignments: 1 << 20},
-			&log.Create{Segment: 2, Key: 4, Clock: 4, Version: 1, DataType: 6},
+			&log.Create{
+				Segment: 2, Key: 4, Clock: 4, Version: 1, DataType: 6, Unit: 0x0708,
+			},
 			&commit,
 			&log.Seal{Segment: 2, Length: 24, TailCRC: 0xAABBCCDD},
 			&tombstone,
@@ -195,7 +197,9 @@ var _ = Describe("Record", func() {
 		}
 		Expect(decodeAll(entryOf(records...))).To(Equal([]any{
 			log.Reserve{Segments: 17, Alignments: 1 << 20},
-			log.Create{Segment: 2, Key: 4, Clock: 4, Version: 1, DataType: 6},
+			log.Create{
+				Segment: 2, Key: 4, Clock: 4, Version: 1, DataType: 6, Unit: 0x0708,
+			},
 			commit,
 			log.Seal{Segment: 2, Length: 24, TailCRC: 0xAABBCCDD},
 			tombstone,

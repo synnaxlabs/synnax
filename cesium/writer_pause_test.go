@@ -416,6 +416,7 @@ var _ = Describe("Pause moves", func() {
 				step(ctx, w, d1, d2)
 				fr := pause(ctx, w, 64, keys(d1), d2)
 				Expect(clockOf(fr, d1)).ToNot(Equal(clockOf(fr, d2)))
+				mustCommit(ctx, w)
 				Expect(w.Close(ctx)).To(Succeed())
 				for key, unit := range map[cesium.ChannelKey]uint16{d1: 7, d2: 0} {
 					Expect(read(ctx, telem.TimeRangeMax, key).Series).To(And(
