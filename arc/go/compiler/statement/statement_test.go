@@ -1741,6 +1741,38 @@ var _ = Describe("Statement Compiler", func() {
 				},
 			)
 
+			It("Should set each field of a struct variable", func(bCtx SpecContext) {
+				bytecode := compileWithChannels(bCtx, `
+					t := tank{pt = sensor, limit = 1.5}
+					last := 2.5
+				`, []symbol.Symbol{
+					{
+						Name: "sensor",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F64()),
+						ID:   100,
+					},
+					{
+						Name: "tank",
+						Kind: symbol.KindStruct,
+						Type: types.Type{FunctionProperties: types.FunctionProperties{
+							Inputs: types.Params{
+								{Name: "pt", Type: types.Chan(types.F64())},
+								{Name: "limit", Type: types.F64()},
+							},
+						}},
+					},
+				})
+				Expect(bytecode).To(MatchOpcodes(
+					OpI32Const, int32(100),
+					OpLocalSet, 0,
+					OpF64Const, float64(1.5),
+					OpLocalSet, 1,
+					OpF64Const, float64(2.5),
+					OpLocalSet, 2,
+				))
+			})
+
 			It("Should copy the key of a channel that has the name of its alias", func(
 				bCtx SpecContext,
 			) {
