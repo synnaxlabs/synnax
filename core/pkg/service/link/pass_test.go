@@ -10,8 +10,10 @@
 package link_test
 
 import (
+	"cmp"
 	"context"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -46,6 +48,8 @@ type guestSessions struct {
 	sync.Mutex
 	byToken map[string]auth.Session
 	logins  int
+	// next is the token that the next login gets, if any.
+	next string
 	// refusesKey is true for a Core that no longer takes the key of the other one.
 	refusesKey bool
 	// fault is the error of each login and each check of a session, if any.
@@ -108,8 +112,17 @@ func (g *guestSessions) open(scope *auth.Scope) (auth.SessionKey, string) {
 	if g.byToken == nil {
 		g.byToken = make(map[string]auth.Session)
 	}
-	g.byToken["guest-"+s.Key.String()] = s
-	return s.Key, "guest-" + s.Key.String()
+	token := cmp.Or(g.next, "guest-"+s.Key.String())
+	g.next = ""
+	g.byToken[token] = s
+	return s.Key, token
+}
+
+// give makes token the one that the next login gets.
+func (g *guestSessions) give(token string) {
+	g.Lock()
+	defer g.Unlock()
+	g.next = token
 }
 
 func (g *guestSessions) count() int {
@@ -173,7 +186,9 @@ func (g *guestSessions) bind(c *runningCore, mux *http.ServeMux) {
 			Expect(json.Codec.DecodeStream(r.Body, &req)).To(Succeed())
 			Expect(req.Keys).To(Equal([]auth.SessionKey{s.Key}))
 			g.Lock()
-			delete(g.byToken, "guest-"+s.Key.String())
+			maps.DeleteFunc(g.byToken, func(_ string, open auth.Session) bool {
+				return open.Key == s.Key
+			})
 			g.Unlock()
 			c.respond(w, http.StatusOK, struct{}{})
 		},
