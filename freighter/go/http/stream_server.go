@@ -162,11 +162,26 @@ func (s *streamServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Re
 	}
 	if err = s.router.serveStream(r.Context().Done(), func(ctx context.Context) {
 		fCtx := iCtx
-		fCtx.Context = ctx
+		fCtx.Context = streamContext{Context: ctx, request: r.Context()}
 		s.handleSocket(fCtx, newCodec, conn)
 	}); err != nil {
 		s.refuse(r.Context(), newCodec, conn, err)
 	}
+}
+
+// streamContext ends as its Context does. It also has the values of the request that
+// opened the stream, such as those of ConnContext.
+type streamContext struct {
+	context.Context
+	request context.Context
+}
+
+// Value implements context.Context.
+func (c streamContext) Value(key any) any {
+	if v := c.Context.Value(key); v != nil {
+		return v
+	}
+	return c.request.Value(key)
 }
 
 // refuse closes the WebSocket of a stream that Run did not take, and sends err to the

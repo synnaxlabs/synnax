@@ -451,6 +451,49 @@ var _ = Describe("Service", func() {
 			}),
 		)
 	})
+	Describe("WithSubject", func() {
+		It("Should accept a login and a token of the subject", func(ctx SpecContext) {
+			only := auth.WithSubject(ctx, alice)
+			session, token := MustSucceed2(
+				svc.LogIn(only, proof(username, "secret"), nil),
+			)
+			Expect(session.Subject).To(Equal(alice))
+			Expect(svc.Authenticate(only, token)).To(Equal(session))
+		})
+		It("Should refuse a login of someone else", func(ctx SpecContext) {
+			session, token, err := svc.LogIn(
+				auth.WithSubject(ctx, subject()), proof(username, "secret"), nil,
+			)
+			Expect(err).To(MatchError(auth.ErrInvalidCredentials))
+			Expect(session).To(BeZero())
+			Expect(token).To(BeEmpty())
+			By("Saying the same as to a wrong password")
+			Expect(svc.LogIn(ctx, proof(username, "wrong"), nil)).Error().
+				To(MatchError(err.Error()))
+			Expect(svc.NewRetrieve().Where(auth.MatchSubjects(alice)).
+				Exists(ctx, db)).To(BeFalse())
+		})
+		It("Should refuse to open a session of someone else", func(ctx SpecContext) {
+			session, _ := logIn(ctx)
+			other := subject()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, _, err := svc.NewWriter(tx).Open(
+					auth.WithSubject(ctx, other), alice, session.Credential, nil,
+				)
+				return err
+			})).To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should refuse a token of someone else and keep its session",
+			func(ctx SpecContext) {
+				session, token := logIn(ctx)
+				Expect(svc.Authenticate(auth.WithSubject(ctx, subject()), token)).
+					Error().To(SatisfyAll(
+					MatchError(auth.ErrInvalidToken),
+					MatchError(auth.ErrInvalidToken.Error()),
+				))
+				Expect(svc.Authenticate(ctx, token)).To(Equal(session))
+			})
+	})
 	Describe("Methods", func() {
 		BeforeEach(func() { authenticators.APIKey = pw })
 		It("Should list the accepted methods in order", func() {
