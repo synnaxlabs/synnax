@@ -963,14 +963,10 @@ func distinctKey(
 	ref resolution.TypeRef,
 	data *templateData,
 ) (resolution.Type, bool) {
-	resolved, _, ok := resolution.Dealias(ref, data.table)
-	if !ok {
-		return resolution.Type{}, false
-	}
-	if _, isDistinct := resolved.Form.(resolution.DistinctForm); !isDistinct {
-		return resolution.Type{}, false
-	}
-	return resolved, castablePrimitive(key.ResolvePrimitive(ref, data.table))
+	resolved, _, _ := resolution.Dealias(ref, data.table)
+	_, isDistinct := resolved.Form.(resolution.DistinctForm)
+	return resolved, isDistinct &&
+		castablePrimitive(key.ResolvePrimitive(ref, data.table))
 }
 
 // distinctKeyMapConversion returns the conversion data of a Map field whose key is the
