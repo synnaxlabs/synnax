@@ -301,8 +301,8 @@ func (t *copyTask) prepare(
 	if err = there.create(ctx, p); err != nil {
 		return target{}, err
 	}
-	to.placement, p.layout = p, nil
 	to.progress.pair(p.pairs())
+	to.placement, p.layout = p, nil
 	// The copies come first: a channel of the progress with no copy counts as deleted.
 	made := set.New(lo.Map(p.channels, func(ch thereChannel, _ int) channel.Key {
 		return ch.Origin.Channel
