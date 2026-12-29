@@ -6796,6 +6796,12 @@ Node union on variant {
 				`has the number 1.5 for "count", whose type is uint8`,
 			),
 			Entry(
+				"a whole fraction for an integer",
+				"Step struct {\n\tcount uint8\n}\n"+
+					"Item struct {\n\ts Step = { count = 1.0 }\n}",
+				`has the number 1.0 for "count", whose type is uint8`,
+			),
+			Entry(
 				"a number for a text type argument",
 				"Box struct<T> {\n\tvalue T\n}\n\n"+
 					"Item struct {\n\tb Box<string> = { value = 1 }\n}",

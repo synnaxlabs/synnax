@@ -11,6 +11,7 @@ package analyzer
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/samber/lo"
@@ -411,7 +412,11 @@ func describeValue(val resolution.ExpressionValue) string {
 	case resolution.ValueKindInt:
 		return fmt.Sprintf("the number %d", val.IntValue)
 	case resolution.ValueKindFloat:
-		return fmt.Sprintf("the number %v", val.FloatValue)
+		text := strconv.FormatFloat(val.FloatValue, 'f', -1, 64)
+		if !strings.Contains(text, ".") {
+			text += ".0"
+		}
+		return "the number " + text
 	case resolution.ValueKindBool:
 		return fmt.Sprintf("the boolean %t", val.BoolValue)
 	default:
