@@ -279,7 +279,7 @@ const yAxisZSchema = z.object({
   /** manualBounds controls per-edge manual bound override. */
   manualBounds: manualBoundsZ.prefault({}),
   /** tickSpacing is the target pixel distance between adjacent tick marks. */
-  tickSpacing: z.number().default(75),
+  tickSpacing: z.number().min(15).default(75),
 });
 type YAxisZSchema = typeof yAxisZSchema;
 export interface YAxisZ extends YAxisZSchema {}
@@ -345,7 +345,7 @@ const xAxisZSchema = z.object({
   /** manualBounds controls per-edge manual bound override. */
   manualBounds: manualBoundsZ.prefault({}),
   /** tickSpacing is the target pixel distance between adjacent tick marks. */
-  tickSpacing: z.number().default(75),
+  tickSpacing: z.number().min(50).default(75),
   /** kind is what the axis plots against. */
   kind: xAxisKindZ.prefault({ type: "time" }),
 });

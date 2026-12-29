@@ -33,6 +33,7 @@ from freighter import Empty, UnaryClient
 from synnax import (
     channel,
     framer,
+    group,
     project as project_,
     rack as rack_,
     status as status_,
@@ -71,6 +72,18 @@ class _CreateResponse(BaseModel):
     tasks: list[Payload]
 
 
+class _ProvisionRequest(BaseModel):
+    """Deploys the config of a new task, or of the stored task with key."""
+
+    task: Payload | None = None
+    key: Key | None = None
+    actions: list[actions_gen.Action] = []
+
+
+class _ProvisionResponse(BaseModel):
+    task: Payload
+
+
 _RETRIEVE_ENDPOINT = "/task/retrieve"
 
 _TASK_STATE_CHANNEL = "sy_status_set"
@@ -103,12 +116,16 @@ class Task:
     handle: str
     rack: rack_.Key | None
     project: project_.Key | None
+    channel_group: group.Key | None
+    """The channel folder that takes the channels that configure makes. None puts them
+    at the top level."""
     name: str
     type: str
     config: Mapping[str, object]
     config_hash: str
     tares: Sequence[Tare]
     status: Status | None
+    _stored_channel_group: group.Key | None
     _cached_frame_client: framer.Client | None
     _status_client: status_.Client | None
 
@@ -119,6 +136,7 @@ class Task:
         handle: str = "",
         rack: rack_.Key | None = None,
         project: project_.Key | None = None,
+        channel_group: group.Key | None = None,
         name: str = "",
         type: str = "",
         config: Mapping[str, object] | None = None,
@@ -126,6 +144,7 @@ class Task:
         tares: Sequence[Tare] = (),
         status: Status | None = None,
         internal: bool = False,
+        _stored_channel_group: group.Key | None = None,
         _frame_client: framer.Client | None = None,
         _status_client: status_.Client | None = None,
     ):
@@ -133,6 +152,7 @@ class Task:
         self.handle = handle
         self.rack = rack
         self.project = project
+        self.channel_group = channel_group
         self.name = name
         self.type = type
         self.config = config if config is not None else {}
@@ -140,6 +160,7 @@ class Task:
         self.tares = tares
         self.internal = internal
         self.status = status
+        self._stored_channel_group = _stored_channel_group
         self._cached_frame_client = _frame_client
         self._status_client = _status_client
 
@@ -158,6 +179,7 @@ class Task:
             handle=self.handle,
             rack=self.rack,
             project=self.project,
+            channel_group=self.channel_group,
             name=self.name,
             type=self.type,
             config=to_jsonable_python(self.config),
@@ -169,11 +191,13 @@ class Task:
         self.handle = task.handle
         self.rack = task.rack
         self.project = task.project
+        self.channel_group = task.channel_group
         self.name = task.name
         self.type = task.type
         self.config = task.config
         self.config_hash = task.config_hash
         self.tares = task.tares
+        self._stored_channel_group = task._stored_channel_group
         self._cached_frame_client = task._cached_frame_client
         self._status_client = task._status_client
 
@@ -366,6 +390,24 @@ def _execute_commands_sync(
 
 def _is_integration(value: str) -> TypeIs[rack_.Integration]:
     return value in get_args(rack_.Integration)
+
+
+def _edits(task: Protocol, pld: Payload) -> list[actions_gen.Action]:
+    """Returns the actions that save task, as pld, over the stored task with its key."""
+
+    def put(field: str, value: JsonValue) -> actions_gen.Action:
+        if value is None:
+            return actions_gen.remove(actions_gen.RemovePayload(path=[], key=field))
+        return actions_gen.set(actions_gen.SetPayload(path=[field], value=value))
+
+    actions = [put("name", pld.name), put("rack", pld.rack)]
+    # Another user can move or delete the folder, so only a change by the script goes.
+    held = task._internal if isinstance(task, JSONConfigMixin) else task
+    if isinstance(held, Task) and held.channel_group != held._stored_channel_group:
+        folder = held.channel_group
+        actions.append(put("channel_group", None if folder is None else str(folder)))
+    # The config goes last, since it moves the task to the rack of its devices.
+    return [*actions, put("config", pld.config)]
 
 
 def _config_devices(config: Mapping[str, Any]) -> list[str]:
@@ -574,6 +616,10 @@ class JSONConfigMixin[C: BaseModel](Protocol):
     def set_internal(self, task: Task) -> None:
         """Implements the Protocol interface."""
         self._internal = task
+        config = type(self.config).model_validate(task.config)
+        # A script may hold the config, so only a change by the Core replaces it.
+        if config != self.config:
+            self.config = config
 
 
 class Client:
@@ -706,7 +752,9 @@ class Client:
         that names no device goes on its rack, or, when it has none, on the
         embedded rack that runs its integration: the start of its type, before the
         first underscore. Configure creates a task that does not exist yet, and sets
-        the name, rack, and config of a task that does.
+        the name, rack, and config of a task that does, and its channel folder when the
+        script changed it. The Core makes a channel for each enabled entry of the config
+        that has none, in the same step: when one part fails, the Core keeps none of it.
 
         :param task: The task to save.
         :returns: The saved task with its key and rack populated.
@@ -722,23 +770,12 @@ class Client:
         stored = self.retrieve(keys=[pld.key])
         if not _config_devices(pld.config):
             pld = self.maybe_assign_def_rack(pld)
-        if not stored:
-            created = self._exec_create(_CreateRequest(tasks=[pld]))
-            task.set_internal(self.sugar(created)[0])
-            return task
-        rack_action = (
-            actions_gen.remove(actions_gen.RemovePayload(path=[], key="rack"))
-            if pld.rack is None
-            else actions_gen.set(actions_gen.SetPayload(path=["rack"], value=pld.rack))
-        )
-        actions: list[actions_gen.Action] = [
-            actions_gen.set(actions_gen.SetPayload(path=["name"], value=pld.name)),
-            rack_action,
-            actions_gen.set(actions_gen.SetPayload(path=["config"], value=pld.config)),
-        ]
-        req = DispatchRequest[Key, actions_gen.Action](key=pld.key, actions=actions)
-        self._client.send("/task/dispatch", req, Empty)
-        task.set_internal(self.retrieve(key=pld.key))
+        if stored:
+            req = _ProvisionRequest(key=pld.key, actions=_edits(task, pld))
+        else:
+            req = _ProvisionRequest(task=pld)
+        res = self._client.send("/task/provision", req, _ProvisionResponse)
+        task.set_internal(self.sugar([res.task])[0])
         return task
 
     def execute_commands(self, commands: Sequence[NewCommand]) -> list[str]:
@@ -1061,6 +1098,7 @@ class Client:
                 handle=t.handle,
                 rack=t.rack,
                 project=t.project,
+                channel_group=t.channel_group,
                 name=t.name,
                 type=t.type,
                 config=t.config,
@@ -1068,6 +1106,7 @@ class Client:
                 tares=t.tares,
                 internal=t.internal,
                 status=t.status,
+                _stored_channel_group=t.channel_group,
                 _frame_client=self._frame_client,
                 _status_client=self._statuses,
             )

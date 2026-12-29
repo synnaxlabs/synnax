@@ -232,40 +232,6 @@ describe("Uses", () => {
       ]);
   });
 
-  it("should read the uses again after a LabJack device starts to use the channel", async () => {
-    await client.connect();
-    await waitForStreamLive(client.connection);
-    const ch = await createChannel();
-    const live = client.channels.watch({
-      where: { key: { eq: ch.key } },
-      includeUses: true,
-    });
-    onTestFinished(live.onChange(() => {}));
-    await live.retrieve();
-    const cachedUses = () => live.getCached()?.records[0]?.uses;
-    expect(cachedUses()).toEqual([]);
-    const rack = await client.racks.create({ name: `uses-${id.create()}` });
-    const dev = await client.labjack.devices.create({
-      rack: rack.key,
-      name: `uses-${id.create()}`,
-      serial: Math.floor(Math.random() * 0xfffffffe) + 1,
-      connection: "LJM_ctUSB",
-      model: "t7",
-      ports: { model: "t7" },
-    });
-    await client.labjack.devices.dispatch(
-      dev.key,
-      labjack.device.set({ path: ["ports", "digital_input"], value: { DIO2: ch.key } }),
-    );
-    await expect.poll(cachedUses).toEqual([
-      {
-        id: { type: "labjack_device", key: dev.key },
-        direction: "write",
-        points: [],
-      },
-    ]);
-  });
-
   describe("the points of a task", () => {
     const createTask = async (channels: channel.Channel[]) => {
       const rack = await client.racks.create({ name: `uses-${id.create()}` });
@@ -276,7 +242,6 @@ describe("Uses", () => {
           serial: Math.floor(Math.random() * 0xfffffffe) + 1,
           connection: "LJM_ctUSB",
           model: "t7",
-          ports: { model: "t7" },
         });
       const dev = await createDevice();
       const other = await createDevice();

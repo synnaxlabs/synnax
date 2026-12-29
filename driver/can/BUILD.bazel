@@ -248,7 +248,7 @@ cc_library(
         ":port",
         ":status",
         "//client/cpp/can/bus",
-        "//driver/bus:holders",
+        "//driver/common:holders",
         "//driver/transport",
         "//x/cpp/errors",
         "//x/cpp/json",

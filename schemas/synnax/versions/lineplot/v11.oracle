@@ -118,7 +118,8 @@ XAxis struct {
         @doc value "controls per-edge manual bound override."
     }
     tick_spacing    float64 = 75 {
-        @doc value "is the target pixel distance between adjacent tick marks."
+        @doc value    "is the target pixel distance between adjacent tick marks."
+        @validate min 50
     }
     kind            XAxisKind = time {
         @doc value "is what the axis plots against."
@@ -152,7 +153,8 @@ YAxis struct {
         @doc value "controls per-edge manual bound override."
     }
     tick_spacing    float64 = 75 {
-        @doc value "is the target pixel distance between adjacent tick marks."
+        @doc value    "is the target pixel distance between adjacent tick marks."
+        @validate min 15
     }
 
     @doc value  "is the configuration of one y-axis."

@@ -15,6 +15,7 @@ import { rack } from "@/rack";
 import { status } from "@/status";
 import type { task } from "@/task";
 import {
+  type MismatchFinder,
   type RackOf,
   StartHolds,
   StartSupersededError,
@@ -24,13 +25,12 @@ import {
 const RACK = 65537;
 const rackOf: RackOf = () => RACK;
 
-type State = "starting" | "running" | "failing" | "outdated" | "down";
+type State = "starting" | "running" | "failing" | "down";
 
 const VARIANTS: Record<State, status.Variant> = {
   starting: "loading",
   running: "success",
   failing: "error",
-  outdated: "error",
   down: "warning",
 };
 
@@ -39,7 +39,7 @@ const createRackStatus = (state: State, key: rack.Key = RACK): status.Status =>
     owner: rack.resourceID(key),
     name: "Rack Status",
     variant: VARIANTS[state],
-    message: state === "outdated" ? "Driver needs an update" : state,
+    message: state,
     details: { running: state !== "starting" && state !== "down" },
   });
 
@@ -74,12 +74,14 @@ const createHolds = (state?: State) => {
   const retrieveOwned = vi.fn(async () =>
     current == null ? [] : [createRackStatus(current)],
   );
+  const findMismatch = vi.fn<MismatchFinder>(async () => undefined);
   const holds = new StartHolds({
     openStatuses: async (handlers) => {
       open.add(handlers);
       return () => open.delete(handlers);
     },
     retrieveOwned,
+    findMismatch,
     show: (key) => {
       shown.add(key);
       return () => shown.delete(key);
@@ -96,6 +98,7 @@ const createHolds = (state?: State) => {
     shown,
     closing,
     retrieveOwned,
+    findMismatch,
     advance: (span: TimeSpan) => {
       now = now.add(span);
       timers.filter((t) => !t.at.greaterThan(now)).forEach((t) => t.expire());
@@ -186,12 +189,23 @@ describe("StartHolds", () => {
     await wait;
   });
 
-  it("should hold while the Driver needs an update", async () => {
+  it("should end the hold with the error of a Driver on another minor", async () => {
     const h = createHolds("starting");
-    const { wait, hasEnded } = await holdStart(h);
-    h.set("outdated");
-    await sleep.sleep(TimeSpan.milliseconds(1));
-    expect(hasEnded()).toBe(false);
+    const mismatch = new Error("Driver 0.62.1 cannot work with Core 0.63.0");
+    h.findMismatch.mockResolvedValue(mismatch);
+    const { wait } = await holdStart(h);
+    h.set("running");
+    await expect(wait).rejects.toBe(mismatch);
+    expect(h.findMismatch).toHaveBeenCalledExactlyOnceWith(RACK);
+    expect(h.timers).toHaveLength(0);
+    expect(h.open.size).toBe(0);
+  });
+
+  it("should compare no versions until the Driver runs", async () => {
+    const h = createHolds("starting");
+    const { wait } = await holdStart(h);
+    h.set("down");
+    expect(h.findMismatch).not.toHaveBeenCalled();
     h.set("running");
     await wait;
   });

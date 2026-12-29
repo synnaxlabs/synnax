@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/oracle/domain/group"
+	"github.com/synnaxlabs/oracle/domain/validation"
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/imports"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/matcher"
@@ -91,7 +92,11 @@ func placeOf(
 
 // checkSiblingMarks returns an error when a field of fields, the fields of typ, has a
 // sibling mark that it cannot take, or an exempt or space mark with no sibling mark.
-func checkSiblingMarks(typ resolution.Type, fields []resolution.Field) error {
+func checkSiblingMarks(
+	typ resolution.Type,
+	fields []resolution.Field,
+	table *resolution.Table,
+) error {
 	for _, f := range fields {
 		if !plugindomain.HasExprFromField(f, "index", "sibling") {
 			for _, mark := range []string{"exempt", "space"} {
@@ -105,7 +110,7 @@ func checkSiblingMarks(typ resolution.Type, fields []resolution.Field) error {
 			}
 			continue
 		}
-		isName := f.Name == nameField && f.Type.Name == "string"
+		isName := f.Name == nameField && isString(f.Type, table)
 		if f.Optional || (!isName && f.Name != handleField) {
 			return errors.Newf(
 				"%s: @index sibling goes on a required string called name or on a "+
@@ -128,7 +133,7 @@ func newSiblingPlace(
 	table *resolution.Table,
 ) (*siblingPlace, error) {
 	fields, _ := resolution.RecordFields(typ, table)
-	if err := checkSiblingMarks(typ, fields); err != nil {
+	if err := checkSiblingMarks(typ, fields, table); err != nil {
 		return nil, err
 	}
 	i := slices.IndexFunc(fields, func(f resolution.Field) bool {
@@ -177,6 +182,17 @@ func newSiblingPlace(
 		}
 	}
 	return place, nil
+}
+
+// isString reports whether ref is string or an alias of it. A distinct string type is
+// not one, since Go does not assign a string to it.
+func isString(ref resolution.TypeRef, table *resolution.Table) bool {
+	for _, t := range validation.TypeChain(ref, table) {
+		if _, ok := t.Form.(resolution.AliasForm); !ok {
+			return false
+		}
+	}
+	return resolution.PrimitiveBase(ref, table) == "string"
 }
 
 // add sets the part of p that the field of typ called name holds.

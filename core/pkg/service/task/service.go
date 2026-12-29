@@ -177,6 +177,7 @@ func OpenService(
 			Status:  cfg.Status,
 			Configs: cfg.Configs,
 		}),
+		OnRewrite:       s.sendRewrite,
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
@@ -213,6 +214,22 @@ func OpenService(
 		}
 	}
 	return s, nil
+}
+
+// sendRewrite attaches to tx the fields of t that the delete of a folder or a channel
+// can change, because that delete rewrites t outside any task write.
+func (s *Service) sendRewrite(_ context.Context, tx gorp.Tx, t *Task) error {
+	folder := NewRemoveAction(RemovePayload{Key: "channel_group"})
+	if t.ChannelGroup != nil {
+		folder = NewSetAction(SetPayload{
+			Path:  []string{"channel_group"},
+			Value: *t.ChannelGroup,
+		})
+	}
+	s.state.Dispatcher().Attach(tx, t.Key, folder, NewSetAction(
+		SetPayload{Path: []string{"tares"}, Value: t.Tares},
+	))
+	return nil
 }
 
 // SyncConfigs brings the config of each task in step with the records that it

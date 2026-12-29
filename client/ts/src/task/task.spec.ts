@@ -9,6 +9,7 @@
 
 import {
   binary,
+  DataType,
   errors,
   id,
   type MultiSeries,
@@ -349,6 +350,65 @@ describe("Task", async () => {
       await client.tasks.configure({ key, name, config, type, rack: other.key });
       expect((await createTestClient().tasks.retrieve(m.key)).rack).toBe(other.key);
     });
+    describe("channel folder", () => {
+      const createFolder = async () =>
+        await client.groups.create({ name: `Folder ${id.create()}`, scope: "channel" });
+      const base = () => ({
+        name: `task-configure-folder ${id.create()}`,
+        rack: testRack.key,
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      const storedFolder = async (key: task.Key) =>
+        (await createTestClient().tasks.retrieve(key)).channelGroup;
+
+      it("should set each folder that the caller gives", async () => {
+        const [first, second] = [await createFolder(), await createFolder()];
+        const { key } = await client.tasks.configure({
+          ...base(),
+          channelGroup: first.key,
+        });
+        expect(await storedFolder(key)).toBe(first.key);
+        await client.tasks.configure({ ...base(), key, channelGroup: second.key });
+        expect(await storedFolder(key)).toBe(second.key);
+      });
+      it("should keep a folder that another user set after the read", async () => {
+        const [first, second] = [await createFolder(), await createFolder()];
+        const held = await client.tasks.configure({
+          ...base(),
+          channelGroup: first.key,
+        });
+        await writer.tasks.configure({
+          ...base(),
+          key: held.key,
+          channelGroup: second.key,
+        });
+        await client.tasks.configure(held);
+        expect(await storedFolder(held.key)).toBe(second.key);
+      });
+      it("should create a task that was deleted after the read in its folder", async () => {
+        const folder = await createFolder();
+        const held = await client.tasks.configure({
+          ...base(),
+          channelGroup: folder.key,
+        });
+        await client.tasks.delete(held.key);
+        await client.tasks.configure(held);
+        expect(await storedFolder(held.key)).toBe(folder.key);
+      });
+      it("should save a task whose folder was deleted after the read", async () => {
+        const folder = await createFolder();
+        const held = await client.tasks.configure({
+          ...base(),
+          channelGroup: folder.key,
+        });
+        await writer.groups.delete(folder.key);
+        held.config = { routingKey: OTHER_ROUTING_KEY };
+        const { config } = await client.tasks.configure(held);
+        expect(config).toMatchObject({ routingKey: OTHER_ROUTING_KEY });
+        expect(await storedFolder(held.key)).toBeUndefined();
+      });
+    });
     describe("with schemas", () => {
       const schemas = {
         type: z.literal("pagerduty_alert"),
@@ -451,6 +511,170 @@ describe("Task", async () => {
       ).rejects.toThrow();
       const retrieved = await createTestClient().tasks.retrieve(m.key);
       expect(retrieved.config).toMatchObject({ routingKey: ROUTING_KEY });
+    });
+    describe("channels", () => {
+      const createDevice = async () =>
+        await client.labjack.devices.create({
+          rack: testRack.key,
+          name: `LabJack ${id.create()}`,
+          serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+          connection: "LJM_ctUSB",
+          model: "t7",
+          identifier: `lj_${id.create().slice(0, 8)}`,
+        });
+      const analog = (key: string, port: string, extra: object = {}) => ({
+        type: "analog",
+        key,
+        port,
+        ...extra,
+      });
+      const channelsOf = (t: task.Task) =>
+        (t.config as { channels: { channel: number }[] }).channels.map(
+          ({ channel }) => channel,
+        );
+
+      it("should make a channel for each entry of a new task that has none", async () => {
+        const dev = await createDevice();
+        const configured = await client.tasks.configure({
+          name: `task-provision-new ${id.create()}`,
+          type: "labjack_read",
+          config: {
+            device: dev.key,
+            channels: [analog("a", "AIN0"), analog("b", "AIN1", { disabled: true })],
+          },
+        });
+        const [made, skipped] = channelsOf(configured);
+        expect(skipped).toBe(0);
+        const ch = await client.channels.retrieve(made);
+        expect(ch.name).toBe(`${dev.identifier}_AIN0`);
+        expect(configured.rack).toBe(testRack.key);
+      });
+
+      it("should keep the channels of a stored task and make the missing ones", async () => {
+        const dev = await createDevice();
+        const base = {
+          name: `task-provision-stored ${id.create()}`,
+          type: "labjack_read",
+        };
+        const first = await client.tasks.configure({
+          ...base,
+          config: { device: dev.key, channels: [analog("a", "AIN0")] },
+        });
+        const [kept] = channelsOf(first);
+        const second = await client.tasks.configure({
+          ...base,
+          key: first.key,
+          config: {
+            device: dev.key,
+            channels: [analog("a", "AIN0", { channel: kept }), analog("b", "AIN1")],
+          },
+        });
+        const [a, b] = channelsOf(second);
+        expect(a).toBe(kept);
+        expect((await client.channels.retrieve(b)).name).toBe(`${dev.identifier}_AIN1`);
+      });
+
+      it("should make new channels in the folder of the task", async () => {
+        const dev = await createDevice();
+        const folder = await client.groups.create({
+          name: `task-folder ${id.create()}`,
+          scope: "channel",
+        });
+        const configured = await client.tasks.configure({
+          name: `task-provision-folder ${id.create()}`,
+          type: "labjack_read",
+          channelGroup: folder.key,
+          config: { device: dev.key, channels: [analog("a", "AIN0")] },
+        });
+        expect(configured.channelGroup).toBe(folder.key);
+        const [made] = channelsOf(configured);
+        expect((await client.channels.retrieve(made)).group).toBe(folder.key);
+      });
+
+      it("should keep neither the edit nor a channel when a provision fails", async () => {
+        const dev = await createDevice();
+        const first = await client.tasks.configure({
+          name: `task-provision-refused ${id.create()}`,
+          type: "labjack_read",
+          config: { device: dev.key, channels: [analog("a", "AIN0")] },
+        });
+        const [kept] = channelsOf(first);
+        const missing = `missing_${id.create()}`;
+        await expect(
+          client.tasks.provision(
+            first.key,
+            task.set({
+              path: ["config", "channels"],
+              value: [
+                analog("a", "AIN0", { channel: kept }),
+                analog("b", "AIN1", { channel: kept }),
+                analog("c", "AIN2", { name: missing }),
+              ],
+            }),
+          ),
+        ).rejects.toThrow("both use channel");
+        const stored = await createTestClient().tasks.retrieve(first.key);
+        expect(channelsOf(stored)).toEqual([kept]);
+        await expect(client.channels.retrieve(missing)).rejects.toThrow(NotFoundError);
+      });
+
+      it("should throw a NotFoundError when a provision names no task", async () => {
+        await expect(client.tasks.provision(uuid.create())).rejects.toThrow(
+          NotFoundError,
+        );
+      });
+
+      it("should name the channels that the next deploy makes", async () => {
+        const dev = await createDevice();
+        const { key } = await testRack.createTask({
+          name: `task-slots ${id.create()}`,
+          type: "labjack_read",
+          config: { device: dev.key, channels: [analog("a", "AIN0", { raw: {} })] },
+        });
+        const slots = await client.tasks.retrieveChannelSlots(key);
+        expect(slots.map(({ path, name }) => ({ path, name }))).toEqual([
+          {
+            path: ["config", "channels", "a", "channel"],
+            name: `${dev.identifier}_AIN0`,
+          },
+          {
+            path: ["config", "channels", "a", "raw", "channel"],
+            name: `${dev.identifier}_AIN0_raw`,
+          },
+        ]);
+        expect(slots[0].dataTypes.some((t) => t.equals(DataType.FLOAT32))).toBe(true);
+      });
+
+      it("should give the path of a slot in the form that a dispatch takes", async () => {
+        const dev = await createDevice();
+        const { key } = await testRack.createTask({
+          name: `task-slots-output ${id.create()}`,
+          type: "labjack_write",
+          config: {
+            device: dev.key,
+            channels: [{ type: "analog", key: "a", port: "DAC0" }],
+          },
+        });
+        const slots = await client.tasks.retrieveChannelSlots(key);
+        expect(slots.map(({ path }) => path.at(-1))).toEqual(
+          expect.arrayContaining(["cmdChannel", "stateChannel"]),
+        );
+      });
+
+      it("should return no slots for a config that cannot deploy", async () => {
+        const { key } = await testRack.createTask({
+          name: `task-slots-draft ${id.create()}`,
+          type: "labjack_read",
+          config: { channels: [analog("a", "AIN0")] },
+        });
+        expect(await client.tasks.retrieveChannelSlots(key)).toEqual([]);
+      });
+
+      it("should throw a NotFoundError for the slots of no task", async () => {
+        await expect(client.tasks.retrieveChannelSlots(uuid.create())).rejects.toThrow(
+          NotFoundError,
+        );
+      });
     });
   });
   describe("retrieve", () => {
@@ -559,7 +783,6 @@ describe("Task", async () => {
           serial: Math.floor(Math.random() * 0xfffffffe) + 1,
           connection: "LJM_ctUSB",
           model: "t7",
-          ports: { model: "t7" },
         });
       const createReading = async ({ key }: labjack.device.Device) =>
         await testRack.createTask({
@@ -1686,28 +1909,6 @@ describe("Task", async () => {
       expect(await wait).toMatchObject({ message: "Scanned" });
     });
 
-    it("should end the wait when the Driver needs an update", async () => {
-      const outdated = await createRunningRack(client);
-      const { t } = await createAlert(outdated, "outdated");
-      const streamer = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
-      onTestFinished(() => streamer.close());
-      const wait = t.executeCommandSync({ type: "scan", timeout: TimeSpan.seconds(3) });
-      const ended = expect(wait).rejects.toMatchObject({
-        message: "Driver needs an update",
-      });
-      await readCommand(streamer, t.key);
-      // The tasks of this Driver run on, so its status says that it runs.
-      await writer.statuses.set({
-        owner: rack.resourceID(outdated.key),
-        name: "Rack Status",
-        variant: "error",
-        message: "Driver needs an update",
-        time: TimeStamp.now(),
-        details: { running: true },
-      });
-      await ended;
-    });
-
     it("should return no replies for an empty batch", async () => {
       const wait = client.tasks.executeCommandSync({
         commands: [],
@@ -2085,6 +2286,81 @@ describe("Task", async () => {
         return { r, t, openWriter };
       };
 
+      // The test Core has one version, so the client reports another one for it.
+      const setCoreVersion = (nodeVersion: string) => {
+        const { status: held } = sender.connection;
+        if (held.variant === "error") throw held.details.error ?? new Error("offline");
+        const spy = vi.spyOn(sender.connection, "status", "get").mockReturnValue({
+          ...held,
+          details: { ...held.details, nodeVersion, checking: false },
+        });
+        onTestFinished(() => spy.mockRestore());
+      };
+
+      const setDriverVersion = async (key: rack.Key, version: string) =>
+        await sender.racks.dispatch(
+          key,
+          rack.set({ path: ["version"], value: version }),
+        );
+
+      const createVersionedTask = async (version?: string) => {
+        const r = await createRunningRack(sender);
+        if (version != null) await setDriverVersion(r.key, version);
+        const t = await r.createTask({
+          name: `versions-${id.create()}`,
+          config: {},
+          type: "pagerduty_alert",
+        });
+        return { r, t };
+      };
+
+      // A client with no live cache reads that the Driver is starting before it holds
+      // the start, and then opens a streamer.
+      const holdStart = async (send: () => Promise<unknown>) => {
+        const openStreamer = vi.spyOn(sender, "openStreamer");
+        onTestFinished(() => openStreamer.mockRestore());
+        const sent = send();
+        sent.catch(() => {});
+        if (!cache) await expect.poll(() => openStreamer.mock.calls.length).toBe(1);
+        return { sent };
+      };
+
+      const mismatch = { message: "Driver 0.61.2 cannot work with Core 0.62.0" };
+
+      it("should end the wait on a Driver of another minor", async () => {
+        setCoreVersion("0.62.0");
+        const { t } = await createVersionedTask("0.61.2");
+        await expect(
+          t.executeCommandSync({ type: "scan", timeout: TimeSpan.minutes(1) }),
+        ).rejects.toMatchObject(mismatch);
+      });
+
+      it.each([
+        ["of the same minor", "0.62.7"],
+        ["of a development build", "0.0.0"],
+        ["with no version", undefined],
+      ])("should wait on a Driver %s, whatever its status says", async (_, version) => {
+        setCoreVersion("0.62.0");
+        const { r, t } = await createVersionedTask(version);
+        const commands = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+        onTestFinished(() => commands.close());
+        const send = spyOnSend(sender);
+        onTestFinished(() => send.mockRestore());
+        const wait = t.executeCommandSync({ type: "scan" });
+        const cmd = await readCommand(commands, t.key);
+        await writer.statuses.set({
+          owner: rack.resourceID(r.key),
+          name: "Rack Status",
+          variant: "error",
+          message: "Driver needs an update",
+          time: TimeStamp.now(),
+          details: { running: true },
+        });
+        await setReply(t, cmd, "success", "Scan complete");
+        expect(await wait).toMatchObject({ message: "Scan complete" });
+        if (cache) expect(requestsTo(send, "/rack/retrieve")).toHaveLength(0);
+      });
+
       it("should fail a command that is no start while the Driver starts", async () => {
         const { t, openWriter } = await createStartingTask();
         await expect(
@@ -2132,6 +2408,35 @@ describe("Task", async () => {
           expect(cmd.type).toBe("start");
           if (name.includes("Sync")) await setReply(t, cmd, "success", "Started task");
           await wait;
+          expect(openWriter).toHaveBeenCalledOnce();
+        });
+
+        it("should fail once a Driver of another minor runs", async () => {
+          setCoreVersion("0.62.0");
+          const { r, t, openWriter } = await createStartingTask();
+          await setDriverVersion(r.key, "0.61.2");
+          const { sent } = await holdStart(async () => await send(sender, t));
+          const failed = expect(sent).rejects.toMatchObject(mismatch);
+          await setRack(r.key, false);
+          await failed;
+          expect(openWriter).not.toHaveBeenCalled();
+        });
+
+        it("should be sent to a Driver that restarts on the minor of the Core", async () => {
+          setCoreVersion("0.62.0");
+          const { r, t, openWriter } = await createStartingTask();
+          await setDriverVersion(r.key, "0.61.2");
+          const commands = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+          onTestFinished(() => commands.close());
+          const { sent } = await holdStart(async () => await send(sender, t));
+          await writer.racks.dispatch(
+            r.key,
+            rack.set({ path: ["version"], value: "0.62.0" }),
+          );
+          await setRack(r.key, false);
+          const cmd = await readCommand(commands, t.key);
+          if (name.includes("Sync")) await setReply(t, cmd, "success", "Started task");
+          await sent;
           expect(openWriter).toHaveBeenCalledOnce();
         });
 

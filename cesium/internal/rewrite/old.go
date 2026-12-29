@@ -29,16 +29,13 @@ import (
 // compactor takes whole files only. They are no candidates of the state, which would
 // hold each of their records in memory until the last copy.
 type oldFiles struct {
-	// room returns the free space of the disk that a copy which frees nothing may use.
-	// It is nil without WithVersion0Rewritable, and then files stays empty.
-	room func() telem.Size
+	// copies is true with WithVersion0Rewritable. Without it, files stays empty.
+	copies bool
 	// threshold is the share of dead bytes from which a file goes first.
 	threshold float32
 	// files holds the files in rising order of key, then of number. Only the start and
 	// Run of the compactor use it.
 	files []*oldData
-	// short is true once a pass ended for want of room.
-	short bool
 }
 
 // oldData is an old data file with its live version 0 segments. Its size is zero until
@@ -74,7 +71,7 @@ func oldSegmentOf(e *store.Engine, key channel.Key, seg state.Segment) oldSegmen
 
 // AddOld gives c a live version 0 segment of key. Call it only before Run.
 func (c *Compactor) AddOld(key channel.Key, seg state.Segment) {
-	if c.olds.room == nil || seg.File == 0 {
+	if !c.olds.copies || seg.File == 0 {
 		return
 	}
 	// A delete can change the records from the end of the orphan pass on.

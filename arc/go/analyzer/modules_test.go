@@ -225,5 +225,47 @@ var _ = Describe("Modules", func() {
 				"stateful variables cannot be declared at the top level",
 			))
 		})
+
+		It("Should mark an exported struct", func(bCtx SpecContext) {
+			ctx := analyze(
+				bCtx,
+				"export struct tank { level chan u8 }\nstruct pump { level chan u8 }",
+				true,
+			)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			Expect(ctx.Scope.FindChild("tank").Exported).To(BeTrue())
+			Expect(ctx.Scope.FindChild("pump").Exported).To(BeFalse())
+		})
+
+		It("Should mark each field of an exported struct variable", func(
+			bCtx SpecContext,
+		) {
+			ctx := analyze(
+				bCtx,
+				"struct tank { level chan u8, limit u8 }\n"+
+					"export a := tank{level = in, limit = 3}\n"+
+					"b := tank{level = in, limit = 3}",
+				true,
+			)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			Expect(ctx.Scope.FindChild("a").Exported).To(BeTrue())
+			Expect(ctx.Scope.FindChild("a.level").Exported).To(BeTrue())
+			Expect(ctx.Scope.FindChild("a.limit").Exported).To(BeTrue())
+			Expect(ctx.Scope.FindChild("b.level").Exported).To(BeFalse())
+		})
+
+		It("Should give a fix that removes export from a struct outside a module", func(
+			bCtx SpecContext,
+		) {
+			source := "export struct tank { level chan u8 }"
+			ctx := analyze(bCtx, source, false)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.ExportOutsideModule.Code))
+			Expect(d.Fixes).To(HaveLen(1))
+			Expect(d.Fixes[0].Title).To(Equal("Remove export"))
+			Expect(testutil.ApplyFix(source, d.Fixes[0])).
+				To(Equal("struct tank { level chan u8 }"))
+		})
 	})
 })
