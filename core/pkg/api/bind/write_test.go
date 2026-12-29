@@ -1860,7 +1860,7 @@ var _ = Describe("Vouched records", func() {
 		}
 		moveServer := func(key opcua.Key) apply {
 			return func(ctx context.Context, tx gorp.Tx) error {
-				_, err := svc.OPCUA.Servers.NewWriter(tx).Apply(
+				return svc.OPCUA.Servers.NewWriter(tx).Apply(
 					ctx,
 					key,
 					opcua.NewSetAction(opcua.SetPayload{
@@ -1868,7 +1868,6 @@ var _ = Describe("Vouched records", func() {
 						Value: other.Key,
 					}),
 				)
-				return err
 			}
 		}
 		deniedMove := func() OmegaMatcher {

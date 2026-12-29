@@ -78,17 +78,16 @@ The **Device** list ends with **Connect EtherCAT network**, which opens the list
 modules that the Driver found and selects the module that you pick. When you select a
 module that is not configured, its Configure dialog opens.
 
-The Console creates a command channel and a state channel for each output. It names them
+The Core creates a command channel and a state channel for each output. It names them
 after the identifier of the module and the name of the entry. If the module has more
-than one entry with that name, the Console adds the PDO name, or the address when the
+than one entry with that name, the Core adds the PDO name, or the address when the
 module gives no PDO name. For a module with the identifier `do1` and no PDO names, the
 `Output` entry at `0x7000:01` gives `do1_Output_7000_01_cmd` and
 `do1_Output_7000_01_state`.
 
-When you start the task, the Console uses channels that already exist where it can. It
-uses a channel with the default name that a deleted device left, when no other module
-writes to it. It never reuses a command channel with a name that you chose. Otherwise, a
-channel name that is in use stops the deploy with an [error](#troubleshooting).
+When you start the task, each output with no channel gets a new one. If another channel
+has the name, the Core adds a number to the new name. To use a channel that exists,
+select it.
 
 Under the channels, the task shows how many channels **Start** creates and how many are
 in use, such as "Start creates 6 channels, 12 of 100 channels in use." When the new
@@ -110,7 +109,8 @@ seconds fails.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -146,7 +146,8 @@ select one of them, also pass `pdo_name`, the name of the PDO that holds the ent
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose the name of a channel, create it first.
 
 ```typescript
 import { ethercat } from "@synnaxlabs/client";
@@ -385,21 +386,6 @@ Two channels of the task use the same entry.
 <Problem.Fix>
 
 Select a different entry for one of them.
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={["A channel named ... already exists. Give the channel another name.", "Channel ... holds ... data, not ..."]}>
-<Problem.Cause>
-
-The name of a new channel is in use by a channel that the Console cannot use for this
-entry or by a channel with another data type.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Set another name for the channel, or delete the old channel so that the task can create
-it again.
 
 </Problem.Fix>
 </Problem.Item>

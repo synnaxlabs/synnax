@@ -279,6 +279,9 @@ var _ = Describe("Service", func() {
 			Entry("no camera", func(c *rtsp.ReadConfig) {
 				c.Device = nil
 			}, "device: choose a camera"),
+			Entry("a camera that does not exist", func(c *rtsp.ReadConfig) {
+				c.Device = new(uuid.MustParse("11111111-1111-4111-8111-111111111111"))
+			}, "device: camera 11111111-1111-4111-8111-111111111111 does not exist"),
 			Entry("no path", func(c *rtsp.ReadConfig) {
 				c.Path = ""
 			}, "path: enter the path of a stream"),

@@ -352,9 +352,6 @@ var _ = Describe("Service", func() {
 			GinkgoHelper()
 			s := newServer()
 			s.Connection.Security = sec
-			s.Reads = []server.Read{
-				{Key: "5", Node: "nsu=urn:plc;s=Temp", Channel: 5},
-			}
 			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			return s
 		}
@@ -369,7 +366,7 @@ var _ = Describe("Service", func() {
 			ctx context.Context,
 			key server.Key,
 			p server.PinPayload,
-		) ([]server.Action, error) {
+		) error {
 			return e.svc.NewWriter(tx).Apply(ctx, key, server.NewPinAction(p))
 		}
 
@@ -377,7 +374,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext, secure func(server.Trust) server.Security) {
 				s := createSecured(ctx, secure(firstUse))
 				cert := createCertificate(ctx, false)
-				Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
+				Expect(pin(ctx, s.Key, pinOf(s, cert))).To(Succeed())
 				want := s
 				want.Connection.Security = secure(pinned(cert))
 				Expect(retrieve(ctx, s.Key)).To(Equal(want))
@@ -391,8 +388,8 @@ var _ = Describe("Service", func() {
 		) {
 			s := createSecured(ctx, encrypted(firstUse))
 			cert := createCertificate(ctx, false)
-			Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
-			Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
+			Expect(pin(ctx, s.Key, pinOf(s, cert))).To(Succeed())
+			Expect(pin(ctx, s.Key, pinOf(s, cert))).To(Succeed())
 			Expect(retrieve(ctx, s.Key).Connection.Security).
 				To(Equal(encrypted(pinned(cert))))
 		})
@@ -407,7 +404,7 @@ var _ = Describe("Service", func() {
 				s := createSecured(ctx, encrypted(trust(createCertificate(ctx, false))))
 				p := pinOf(s, createCertificate(ctx, false))
 				change(&p)
-				Expect(pin(ctx, s.Key, p)).Error().To(And(
+				Expect(pin(ctx, s.Key, p)).To(And(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(msg)),
 				))
@@ -443,18 +440,18 @@ var _ = Describe("Service", func() {
 
 		It("Should refuse a connection without security", func(ctx SpecContext) {
 			s := create(ctx)
-			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).Error().
+			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).
 				To(MatchError(ContainSubstring("is not secured")))
 		})
 
 		It("Should refuse a certificate that does not exist", func(ctx SpecContext) {
 			s := createSecured(ctx, signed(firstUse))
-			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).Error().
+			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).
 				To(MatchError(validate.ErrValidation))
 		})
 
 		It("Should return not found for a missing server", func(ctx SpecContext) {
-			Expect(pin(ctx, uuid.New(), server.PinPayload{})).Error().
+			Expect(pin(ctx, uuid.New(), server.PinPayload{})).
 				To(MatchError(query.ErrNotFound))
 		})
 	})
@@ -670,14 +667,7 @@ var _ = Describe("Service", func() {
 					}
 					return s.Key, s.Rack, nil
 				},
-				Apply: func(
-					ctx context.Context,
-					key server.Key,
-					acts ...server.Action,
-				) error {
-					_, err := e.svc.NewWriter(tx).Apply(ctx, key, acts...)
-					return err
-				},
+				Apply: e.svc.NewWriter(tx).Apply,
 				Set: func(path string, value any) server.Action {
 					return server.NewSetAction(
 						server.SetPayload{Path: []string{path}, Value: value},
