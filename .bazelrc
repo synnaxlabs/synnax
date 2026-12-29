@@ -102,7 +102,7 @@ build:windows --host_cxxopt=/std:c++latest
 build:windows --copt=/Zc:preprocessor      # Enable C++20 conformant preprocessor (for __VA_OPT__)
 build:windows --copt=/W3  # warning level 3; -Wall on MSVC is /W4 plus extras
 # Warnings are errors for C and C++ only. MASM would apply /WX to the option warnings it
-# emits for every cl flag it does not recognise, failing on assembly with no diagnostic.
+# emits for every cl flag it does not recognize, failing on assembly with no diagnostic.
 build:windows --cxxopt=/WX
 build:windows --conlyopt=/WX
 # Level 4 warnings raised to level 3 so /W3 reports them.

@@ -76,8 +76,8 @@ type Segment struct {
 	// Part is the identity of a part that holds the record of the sealed segment as it
 	// is, or 0. A reader may read the pointers of the segment from that part.
 	Part uint64
-	// Kept is true for a clock segment whose stamps a try did not encode as
-	// progressions in half of its live bytes. It is then no candidate of encoding.
+	// Kept is true for a sealed raw segment that a try did not encode in few enough
+	// bytes. It is then no candidate of encoding.
 	Kept bool
 }
 
