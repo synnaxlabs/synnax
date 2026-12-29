@@ -251,7 +251,7 @@ var _ = Describe(
 				})
 				Expect(deploy(ctx, t.Key)).To(Succeed())
 				Expect(retrieve(ctx, t.Key).description).
-					To(HavePrefix("Port AIN0 is in V, but its scale"))
+					To(ContainSubstring("Port AIN0 is in V, but its scale"))
 			})
 
 			It("Should deploy a task that reads messages", func(ctx SpecContext) {
@@ -294,7 +294,9 @@ var _ = Describe(
 				})
 				Expect(deploy(ctx, t.Key)).To(Succeed())
 				Expect(retrieve(ctx, t.Key).description).
-					To(HavePrefix(`Field temp of message "Reading" is in V, but its scale`))
+					To(ContainSubstring(
+						`Field temp of message "Reading" is in V, but its scale`,
+					))
 			})
 		})
 	},

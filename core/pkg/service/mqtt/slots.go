@@ -127,7 +127,7 @@ func (s *Service) writeSlots(
 // on the broker with the given name.
 func commandSlot(i int, t SparkplugWriteTarget, brokerName string) config.Slot {
 	name := levelsName(brokerName, t.Group, t.EdgeNode, t.Device, t.Tag) + "_cmd"
-	if create, ok := t.Command.Variant.(CreateWriteCommand); ok && create.Name != "" {
+	if create, ok := t.Command.Variant.(CreateWriteCommand); ok {
 		name = create.Name
 	}
 	key, _ := commandChannel(t)
@@ -155,9 +155,7 @@ func edgeSlots(
 		case ChannelEdgeCommand:
 			key = c.Channel
 		case CreateEdgeCommand:
-			if c.Name != "" {
-				name = c.Name
-			}
+			name = c.Name
 		default:
 			continue
 		}
