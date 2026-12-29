@@ -206,7 +206,7 @@ eject() {
         users=$(sudo lsof -n +f -- "$1" | awk 'NR > 1 { print $1 }' | sort -u | xargs) \
             || true
         echo "$output In use by: $users"
-        [[ " $users" != *" "[Ss]ynnax* ]] || fail "Synnax still uses $1: $users"
+        ! grep -qiE "(^| )synnax" <<< "$users" || fail "Synnax still uses $1: $users"
         [ $SECONDS -lt $deadline ] || fail "after 60 s, $1 is still in use by '$users'"
         sleep 1
     done
