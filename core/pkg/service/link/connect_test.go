@@ -750,6 +750,52 @@ func (c identityCaller) send(req *http.Request, token string) (verdict error) {
 	return verdict
 }
 
+// linkCaller calls the routes of identities over a link.
+type linkCaller struct {
+	*identities
+	link *link.Service
+	key  link.Key
+}
+
+// session opens a session that sends token with each call.
+func (c linkCaller) session(ctx context.Context, token string) *link.Session {
+	GinkgoHelper()
+	c.core.guests.give(token)
+	return MustSucceed(c.link.Session(ctx, c.key))
+}
+
+// logIn returns the token of a login with key.
+func (c linkCaller) logIn(ctx context.Context, key string) (string, error) {
+	GinkgoHelper()
+	s := c.session(ctx, "none")
+	defer s.Close()
+	return s.Send[string, string](ctx, "/identity/login", key)
+}
+
+// call returns the error of a unary call with token.
+func (c linkCaller) call(ctx context.Context, token string) error {
+	GinkgoHelper()
+	s := c.session(ctx, token)
+	defer s.Close()
+	_, err := s.Send[string, string](ctx, "/identity/unary", "hi")
+	Eventually(c.verdicts).Should(Receive())
+	return err
+}
+
+// stream returns the error of a stream with token.
+func (c linkCaller) stream(ctx context.Context, token string) error {
+	GinkgoHelper()
+	s := c.session(ctx, token)
+	defer s.Close()
+	stream, err := s.Stream[string, string](ctx, "/identity/stream", json.Codec)
+	Eventually(c.verdicts).Should(Receive())
+	if err != nil {
+		return err
+	}
+	Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+	return nil
+}
+
 // closeSilently ends the link service of c and its connections, as a Core that fails
 // does.
 func closeSilently(c *runningCore) {
@@ -836,11 +882,7 @@ var _ = Describe("Connections", func() {
 					Should(beConnected())
 				direct := &http.Transport{}
 				DeferCleanup(direct.CloseIdleConnections)
-				onLink := identityCaller{
-					identities: people,
-					t:          calling.link.Transport(key),
-					url:        "http://core",
-				}
+				onLink := linkCaller{identities: people, link: calling.link, key: key}
 				nearby := identityCaller{
 					identities: people, t: direct, url: called.server.URL,
 				}
