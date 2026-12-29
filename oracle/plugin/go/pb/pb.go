@@ -933,6 +933,9 @@ func (p *Plugin) buildMapValueConversion(
 	if isUUID(keyRef, data) {
 		return p.uuidKeyMapConversion(typeRef, data)
 	}
+	if resolved, ok := distinctKey(keyRef, data); ok {
+		return p.distinctKeyMapConversion(typeRef, resolved, data)
+	}
 	keyName := dealiasPrimitive(keyRef, data.table).Name
 	mvc := p.buildMapElementConversion(typeRef, data)
 	if !narrowPrimitive(keyName) {
@@ -950,6 +953,59 @@ func (p *Plugin) buildMapValueConversion(
 	)
 	mvc.ForwardKeyExpr = keyType + "(k)"
 	mvc.BackwardKeyExpr = narrowBackward(goKeyType, "k", data)
+	mvc.BackwardKeyHasError = true
+	return mvc
+}
+
+// distinctKey returns the distinct type that ref resolves to when it is a distinct type
+// over a primitive that converts to its proto type by a cast.
+func distinctKey(
+	ref resolution.TypeRef,
+	data *templateData,
+) (resolution.Type, bool) {
+	resolved, _, ok := resolution.Dealias(ref, data.table)
+	if !ok {
+		return resolution.Type{}, false
+	}
+	if _, isDistinct := resolved.Form.(resolution.DistinctForm); !isDistinct {
+		return resolution.Type{}, false
+	}
+	return resolved, castablePrimitive(key.ResolvePrimitive(ref, data.table))
+}
+
+// distinctKeyMapConversion returns the conversion data of a Map field whose key is the
+// distinct type resolved, which proto holds as the key's base primitive.
+func (p *Plugin) distinctKeyMapConversion(
+	typeRef resolution.TypeRef,
+	resolved resolution.Type,
+	data *templateData,
+) *mapValueConversionData {
+	base := key.ResolvePrimitive(typeRef.TypeArgs[0], data.table)
+	keyType := primitiveToProtoType(base)
+	mvc := directMapConversion(
+		p.buildMapElementConversion(typeRef, data),
+		keyType,
+		typeRef,
+		data,
+	)
+	if mvc == nil {
+		return nil
+	}
+	goKeyType, ok := p.qualifiedDistinctGoName(resolved, data)
+	if !ok {
+		return nil
+	}
+	mvc.GoMapType = "map[" + goKeyType + strings.TrimPrefix(
+		mvc.GoMapType,
+		"map["+keyType,
+	)
+	mvc.ForwardKeyExpr = keyType + "(k)"
+	if narrowPrimitive(base) {
+		mvc.BackwardKeyExpr = narrowBackward(goKeyType, "k", data)
+		mvc.BackwardKeyHasError = true
+	} else {
+		mvc.BackwardKeyExpr = goKeyType + "(k)"
+	}
 	return mvc
 }
 
@@ -977,6 +1033,7 @@ func (p *Plugin) enumKeyMapConversion(
 	)
 	mvc.ForwardKeyExpr = keyType + "(k)"
 	mvc.BackwardKeyExpr = "xpb.Enum[" + goKeyType + "](k)"
+	mvc.BackwardKeyHasError = true
 	return mvc
 }
 
@@ -1006,6 +1063,7 @@ func (p *Plugin) uuidKeyMapConversion(
 	)
 	mvc.ForwardKeyExpr = "uuid.UUID(k).String()"
 	mvc.BackwardKeyExpr = uuidBackward(goKeyType, "k")
+	mvc.BackwardKeyHasError = true
 	return mvc
 }
 
@@ -1122,11 +1180,12 @@ func castablePrimitive(name string) bool {
 func (p *Plugin) buildMapElementConversion(
 	typeRef resolution.TypeRef, data *templateData,
 ) *mapValueConversionData {
+	keyRef := typeRef.TypeArgs[0]
 	keyType := "string"
-	if !isStringEnum(typeRef.TypeArgs[0], data) && !isUUID(typeRef.TypeArgs[0], data) {
-		keyType = primitiveToProtoType(
-			dealiasPrimitive(typeRef.TypeArgs[0], data.table).Name,
-		)
+	if _, ok := distinctKey(keyRef, data); ok {
+		keyType = primitiveToProtoType(key.ResolvePrimitive(keyRef, data.table))
+	} else if !isStringEnum(keyRef, data) && !isUUID(keyRef, data) {
+		keyType = primitiveToProtoType(dealiasPrimitive(keyRef, data.table).Name)
 	}
 	valArg := dealiasPrimitive(typeRef.TypeArgs[1], data.table)
 
@@ -3100,9 +3159,11 @@ type mapValueConversionData struct {
 	// ForwardKeyExpr converts a Go key to a proto key, using "k" as placeholder. Empty
 	// when the key types match.
 	ForwardKeyExpr string // e.g., "uint32(k)"
-	// BackwardKeyExpr converts a proto key to a Go key and returns (K, error), using
-	// "k" as placeholder. Empty when the key types match.
+	// BackwardKeyExpr converts a proto key to a Go key, using "k" as placeholder. Empty
+	// when the key types match.
 	BackwardKeyExpr string // e.g., "xpb.Narrow[uint16](k)"
+	// BackwardKeyHasError is true when BackwardKeyExpr returns (K, error).
+	BackwardKeyHasError bool
 	// ForwardValueExpr is the conversion for a single value, using "v" as placeholder.
 	ForwardValueExpr string // e.g., "uint32(v)"
 	// BackwardValueExpr is the conversion for a single value, using "v" as placeholder.

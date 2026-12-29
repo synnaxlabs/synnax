@@ -3014,6 +3014,8 @@ var _ = Describe("Go PB Plugin", func() {
 					@pb
 
 					Key uint32
+					Small uint8
+					Name string
 					Port = uint16
 					Doc record
 
@@ -3073,6 +3075,34 @@ var _ = Describe("Go PB Plugin", func() {
 				"pb.Items = make(map[uint32]uint32",
 				"pb.Items[k] = uint32(v)",
 				"r.Items[k] = test.Key(v)",
+			),
+			Entry("a distinct key with a direct value", "items map<Key, string>",
+				"pb.Items = make(map[uint32]string",
+				"pb.Items[uint32(k)] = v",
+				"r.Items = make(map[test.Key]string",
+				"key := test.Key(k)",
+				"r.Items[key] = v",
+			),
+			Entry("a narrow distinct key", "items map<Small, uint32>",
+				"pb.Items = make(map[uint32]uint32",
+				"pb.Items[uint32(k)] = v",
+				"r.Items = make(map[test.Small]uint32",
+				"key, err := xpb.Narrow[test.Small](k)",
+				"r.Items[key] = v",
+			),
+			Entry("a distinct key with a struct value", "items map<Key, Pair>",
+				"pb.Items = make(map[uint32]*Pair",
+				"pb.Items[uint32(k)] = converted",
+				"r.Items = make(map[test.Key]test.Pair",
+				"key := test.Key(k)",
+				"r.Items[key] = converted",
+			),
+			Entry("a distinct string key", "items map<Name, Key>",
+				"pb.Items = make(map[string]uint32",
+				"pb.Items[string(k)] = uint32(v)",
+				"r.Items = make(map[test.Name]test.Key",
+				"key := test.Name(k)",
+				"r.Items[key] = test.Key(v)",
 			),
 		)
 
