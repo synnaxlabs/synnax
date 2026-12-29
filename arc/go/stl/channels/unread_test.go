@@ -142,6 +142,7 @@ var _ = Describe("Reads of new samples", func() {
 		read(ctx, "a", 1)
 		read(ctx, "b", 1)
 		cycle(1, telem.NewSeriesV(1.0))
+		cycle(2, telem.NewSeriesV(1.0))
 		cs.ClearNode("a")
 		cycle(1, telem.NewSeriesV(2.0))
 		Expect(read(ctx, "a", 1).Len()).To(BeZero())

@@ -1275,3 +1275,12 @@ var _ = Describe("Series operand inference", func() {
 		),
 	)
 })
+
+var _ = Describe("InferAdditive", func() {
+	It("Should give no type for a sum without operands", func(bCtx SpecContext) {
+		ctx := acontext.NewRoot[parser.IAdditiveExpressionContext](
+			bCtx, parser.NewEmptyAdditiveExpressionContext(), NewRoot(nil),
+		)
+		Expect(atypes.InferAdditive(ctx)).To(BeZero())
+	})
+})

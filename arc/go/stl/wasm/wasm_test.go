@@ -5749,3 +5749,54 @@ var _ = Describe("Graph function variable parity", func() {
 			To(MatchError(ContainSubstring("undefined")))
 	})
 })
+
+var _ = Describe("Deactivate", func() {
+	It("Should forget what the node read from a channel", func(ctx SpecContext) {
+		h := newTextHarness(ctx, `
+			func count(from chan series f64) f64 { return f64(len(from)) }
+			start -> count(sensor) -> total`,
+			[]symbol.Symbol{
+				{
+					Name: "start",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.U8()),
+					ID:   1,
+				},
+				{
+					Name: "sensor",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   2,
+				},
+				{
+					Name: "total",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   3,
+				},
+			},
+			channels.Digest{Key: 1, DataType: telem.Uint8T},
+			channels.Digest{Key: 2, DataType: telem.Float64T},
+			channels.Digest{Key: 3, DataType: telem.Float64T},
+		)
+		DeferCleanup(h.Close)
+		n := h.CreateNode(ctx, "count_0")
+		// run returns how many samples the node reads after a cycle that brings two.
+		run := func() telem.Series {
+			GinkgoHelper()
+			h.channelState.Ingest(
+				telem.UnaryFrame[uint32](2, telem.NewSeriesV(1.0, 2.0)),
+			)
+			h.channelState.ClearReads()
+			h.SetInput("on_start_0", 0,
+				telem.NewSeriesV[uint8](1), telem.NewSeriesSecondsTSV(1))
+			h.NextChanged(ctx, n, "count_0")
+			Expect(h.Errors()).To(BeEmpty())
+			return h.Output("count_0", 0)
+		}
+		Expect(run()).To(MatchSeriesDataV(0.0))
+		Expect(run()).To(MatchSeriesDataV(2.0))
+		n.(node.Deactivator).Deactivate()
+		Expect(run()).To(MatchSeriesDataV(0.0))
+	})
+})

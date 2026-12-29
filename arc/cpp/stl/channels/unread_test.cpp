@@ -137,6 +137,7 @@ TEST_F(UnreadTest, FailsOnceForSamplesThatDoNotConvert) {
     read("a", 1);
     cycle(1, x::telem::Series(1.0));
     cycle(1, x::telem::Series(std::string("a")));
+    state.set_node("a");
     state.start_run();
     ASSERT_OCCURRED_AS_P(
         state.read_new(1, x::telem::FLOAT64_T),

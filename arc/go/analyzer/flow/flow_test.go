@@ -4373,3 +4373,26 @@ x => press(target=1) -> {
 } => press(target=1)`, protocol.Position{Line: 3, Character: 0}),
 	)
 })
+
+var _ = Describe("Chan series parameters", func() {
+	DescribeTable("Should reject a flow that uses one",
+		func(ctx SpecContext, flow string) {
+			ast := MustSucceed(parser.Parse(`
+sequence main(from chan series f64) {
+    stage run {
+        ` + flow + `
+    }
+}`))
+			aCtx := context.NewRoot(ctx, ast, symbol.NewRoot(nil, stl.NewSymbols()))
+			analyzer.AnalyzeProgram(aCtx)
+			Expect(aCtx.Diagnostics.Errors()).To(ContainElement(And(
+				HaveField("Code", codes.TypeMismatch.Code),
+				HaveField("Message", ContainSubstring(
+					"a flow cannot use parameter 'from' of type chan series f64",
+				)),
+			)), aCtx.Diagnostics.String())
+		},
+		Entry("as a node", "from -> avg()"),
+		Entry("in an expression", "from * 2.0 -> avg()"),
+	)
+})
