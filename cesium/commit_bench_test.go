@@ -54,9 +54,9 @@ func benchmarkWrite(b *testing.B, mem, contended bool) {
 	// Ends the retries before the deferred close, also after a failed iteration.
 	defer stop()
 	b.ReportAllocs()
-	start := telem.SecondTS
+	start, data := telem.SecondTS, floats(samples)
 	for b.Loop() {
-		fr := benchFrame(benchKeys, benchStamps(samples, start, 1), floats(samples))
+		fr := benchFrame(benchKeys, benchStamps(samples, start, 1), data)
 		if _, _, err := w.Write(b.Context(), fr, nil); err != nil {
 			b.Fatal(err)
 		}

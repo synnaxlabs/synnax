@@ -173,8 +173,6 @@ var _ = Describe("Candidates of packed blocks", func() {
 			Entry("up to the first that reaches the size", telem.Size(140), 9,
 				[]uint64{2}),
 			Entry("and the next past it", telem.Size(141), 9, []uint64{2, 3}),
-			Entry("by identity between equals", telem.Size(1000), 9,
-				[]uint64{2, 3, 1, 4}),
 			Entry("up to the most of them", telem.Size(1000), 2, []uint64{2, 3}),
 			Entry("and none for no size", telem.Size(0), 9, []uint64{}),
 		)

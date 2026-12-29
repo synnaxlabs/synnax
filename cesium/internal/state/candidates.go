@@ -10,7 +10,6 @@
 package state
 
 import (
-	"cmp"
 	"maps"
 	"slices"
 
@@ -58,12 +57,18 @@ type candidateSet struct {
 	// queue holds the encodable ones, the next one to try first. One that stops being
 	// encodable stays in it until it comes first.
 	queue []uint64
+	// byPointers holds the encodable ones by their number of pointers.
+	byPointers map[int]set.Set[uint64]
 	// waiting adds up the encodable ones.
 	waiting Waiting
 }
 
 func newCandidateSet() candidateSet {
-	return candidateSet{byID: map[uint64]candidacy{}, reclaims: set.New[uint64]()}
+	return candidateSet{
+		byID:       map[uint64]candidacy{},
+		reclaims:   set.New[uint64](),
+		byPointers: map[int]set.Set[uint64]{},
+	}
 }
 
 // put gives segment id the candidacy to, or takes it out when to is zero.
@@ -71,9 +76,19 @@ func (s *candidateSet) put(id uint64, to candidacy) {
 	was := s.byID[id]
 	if was.encodable {
 		s.waiting.add(was, -1)
+		same := s.byPointers[was.pointers].Remove(id)
+		if len(same) == 0 {
+			delete(s.byPointers, was.pointers)
+		}
 	}
 	if to.encodable {
 		s.waiting.add(to, 1)
+		same, ok := s.byPointers[to.pointers]
+		if !ok {
+			same = set.New[uint64]()
+			s.byPointers[to.pointers] = same
+		}
+		same.Add(id)
 	}
 	// Live bytes only fall and a Kept mark stays, so no segment becomes encodable again
 	// and the queue holds each one once.
@@ -180,32 +195,17 @@ func (s *State) Waiting() (Waiting, error) {
 func (s *State) Excess(over telem.Size, n int) ([]Candidate, error) {
 	var found []Candidate
 	err := s.ask(func() error {
-		type big struct {
-			id   uint64
-			cand candidacy
-		}
-		var most []big
-		for id, cand := range s.core.candidates.byID {
-			if !cand.encodable || s.core.intended(id) {
-				continue
+		c := &s.core.candidates
+		for _, count := range slices.Backward(slices.Sorted(maps.Keys(c.byPointers))) {
+			for id := range c.byPointers[count] {
+				if over <= 0 || len(found) == n {
+					return nil
+				}
+				if !s.core.intended(id) {
+					over -= telem.Size(c.byID[id].records())
+					found = append(found, s.core.candidateOf(id))
+				}
 			}
-			b := big{id: id, cand: cand}
-			i, _ := slices.BinarySearchFunc(most, b, func(a, b big) int {
-				return cmp.Or(
-					cmp.Compare(b.cand.pointers, a.cand.pointers),
-					cmp.Compare(a.id, b.id),
-				)
-			})
-			if i < n {
-				most = slices.Insert(most[:min(len(most), n-1)], i, b)
-			}
-		}
-		for _, b := range most {
-			if over <= 0 {
-				break
-			}
-			over -= telem.Size(b.cand.records())
-			found = append(found, s.core.candidateOf(b.id))
 		}
 		return nil
 	})

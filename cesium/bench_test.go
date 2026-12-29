@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"sync"
 	"testing"
@@ -252,8 +253,12 @@ func storeBench(
 	closeWriters(b, w)
 }
 
-// floats returns n zeros.
-func floats(n int) telem.Series { return telem.NewSeries(make([]float32, n)) }
+// floats returns n samples of noise, which no method shrinks, so they stay raw.
+func floats(n int) telem.Series {
+	return packedSamples(n, func(i int) float32 {
+		return math.Float32frombits(uint32(i) * 2_654_435_761)
+	})
+}
 
 // createIndexedChannels returns the given number of index channels, each with perIndex
 // float32 data channels that it indexes, each index followed by its data channels.

@@ -126,7 +126,8 @@ Replace can name it. The limit is about 100,000 pointers, and a segment seals at
   Core that stores more than that would fall behind for good. So that limit grows with
   the raw bytes that wait and have room: `16 MiB/s × (1 + waiting / 16 GiB)`, and at
   most 64 MiB/s, which 48 GiB reach. A second limit lets about 4 new files through each
-  second. A copy that frees space does not wait for it, and a packed copy counts as one.
+  second, and grows by the same factor, to 16. A copy that frees space does not wait for
+  it. A packed copy does, since each one syncs a file beside the live writes.
   There, on the Mac of §4, the p99 of a live write did not rise, with 1 channel or
   with 32. The median write of 1 channel rose from 18.5 to 22.8 µs, and that of 32
   channels from 138 to 141 µs. Phase 2 checks both against `main` and the target of RFC
@@ -147,9 +148,10 @@ Replace can name it. The limit is about 100,000 pointers, and a segment seals at
   the log, so a replay finds the same candidates. The bound does not reach a key that a
   delete removes while other data uses its clock: the state refuses each Kept and
   Replace of it, and it stops growing.
-- **A short list**: Today the job asks the state for every candidate at once, and
-  commits wait for that answer. With 240,000 segments that wait, the job asks for the
-  next few instead.
+- **One at a time**: Today the job asks the state for every candidate at once, and
+  commits wait for that answer. Now it asks for the segment that waits longest, and the
+  state keeps the ones that wait by their number of pointers. With 240,000 of them, the
+  next one takes 2.5 µs, and the 1,024 with the most pointers 0.3 ms.
 - **What the bound costs**: A recording without a break has one pointer a segment, which
   is 68 bytes of records, so 16 MiB hold about 240,000 segments. Only two stores meet
   the bound: one that takes in more than 64 MiB/s for good, and one whose disk stays too
@@ -161,7 +163,9 @@ A delete cuts pointers, as today. The job then unpacks the live samples and pack
 again when one of two tests passes the threshold of RFC 0121 §5.6:
 
 - the dead share of the raw bytes up to the end of the last live sample;
-- the share of the file that the live samples would free, even raw.
+- the share of the file that the live samples would free where packing saves nothing.
+  Their raw size alone would name a small packed file for good, since the padding and
+  the table of its copy take more.
 
 Only the footer holds the raw length, and the state reads no file, so a cut at the end
 alone waits for the second test. The copy stays at version 5, also when it no longer
@@ -170,8 +174,9 @@ still follows rule 4 of §2. This differs from version 2, which is never compact
 packed segment can hold four fifths of its raw size, too much to leave until the whole
 segment is dead. Today the state rewrites only segments of the version that new ones
 get, so version 5 gets a test of its own there. The preview of a delete uses it too. The
-preview and the sizes in the Console take the live share of the first test from the
-bytes on disk, so they are estimates.
+preview and the sizes in the Console take the live share of the raw bytes from the bytes
+on disk, so they are estimates. A raw segment that still waits counts at its raw size,
+so there the preview shows less than the delete frees in the end.
 
 ### 3.5 Checks and repair
 
