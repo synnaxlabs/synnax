@@ -106,6 +106,37 @@ var _ = Describe("Retrieve", func() {
 		Entry("for every key", nil),
 		Entry("for the given keys", []string{"k"}),
 	)
+	It("Should return the pairs of several ranges in one call", func(ctx SpecContext) {
+		other := createRange(ctx)
+		second := kv.Pair{Range: other.Key, Key: "k", Value: "w"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.KV.NewWriter(tx).Create(ctx, second)
+		})).To(Succeed())
+		req := apikv.RetrieveRequest{Ranges: []ranger.Key{r.Key, other.Key}}
+		grant(ctx, u, access.ActionRetrieve, r.ResourceID())
+		Expect(retrieve(AuthedCtx(ctx, u), req)).
+			Error().To(Denied(u, access.ActionRetrieve, other.ResourceID()))
+		grant(ctx, u, access.ActionRetrieve, other.ResourceID())
+		Expect(retrieve(AuthedCtx(ctx, u), req)).
+			To(Equal(apikv.RetrieveResponse{Pairs: []kv.Pair{pair, second}}))
+	})
+	DescribeTable("Should refuse a request", func(
+		ctx SpecContext,
+		req func() apikv.RetrieveRequest,
+	) {
+		grant(ctx, u, access.ActionRetrieve, r.ResourceID())
+		Expect(retrieve(AuthedCtx(ctx, u), req())).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("[ranges]: must have either range or ranges")),
+		))
+	},
+		Entry("with both a range and ranges", func() apikv.RetrieveRequest {
+			return apikv.RetrieveRequest{Range: r.Key, Ranges: []ranger.Key{r.Key}}
+		}),
+		Entry("with none", func() apikv.RetrieveRequest {
+			return apikv.RetrieveRequest{}
+		}),
+	)
 	It("Should return a not-found error for a key with no pair", func(
 		ctx SpecContext,
 	) {

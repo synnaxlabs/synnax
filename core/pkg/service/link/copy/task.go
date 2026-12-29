@@ -22,6 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/ranges"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
@@ -82,6 +84,7 @@ type copyTask struct {
 	task       task.Task
 	cfg        Config
 	progress   *registry
+	ranges     *ranges.Registry
 	// changed is set while the task has not looked at the last change of a channel, a
 	// folder, or a project.
 	changed atomic.Bool
@@ -92,8 +95,15 @@ func newCopyTask(
 	t task.Task,
 	cfg Config,
 	progress *registry,
+	ranges *ranges.Registry,
 ) (ct *copyTask, err error) {
-	ct = &copyTask{factoryCfg: factoryCfg, task: t, cfg: cfg, progress: progress}
+	ct = &copyTask{
+		factoryCfg: factoryCfg,
+		task:       t,
+		cfg:        cfg,
+		progress:   progress,
+		ranges:     ranges,
+	}
 	ct.Runner, err = driver.NewRunner(driver.RunnerConfig{
 		DB:              factoryCfg.DB,
 		Status:          factoryCfg.Status,
@@ -180,6 +190,12 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	core := remote.NewCore(t.factoryCfg.Link, t.cfg.Link)
+	defer core.Close()
+	defer t.ranges.Start(ctx, ranges.Target{
+		Core: core, ClusterKey: to.cluster, Name: name, Task: t.task,
+		Link: t.cfg.Link, From: t.cfg.From,
+	})()
 	e, err := engine.New(engine.Config{
 		Instrumentation: t.factoryCfg.Instrumentation,
 		Remote:          there,
