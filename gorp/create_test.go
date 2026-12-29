@@ -120,7 +120,7 @@ var _ = Describe("Create", Ordered, func() {
 		})
 		It("Should name the entry that exists as the cause", func(ctx SpecContext) {
 			Expect(create(ctx, "first")).To(Succeed())
-			clash := MustBeOk(errors.AsType[gorp.ExistsError](create(ctx, "second")))
+			clash := MustBeOK(errors.AsType[gorp.ExistsError](create(ctx, "second")))
 			Expect(
 				clash.Holder,
 			).To(Equal(gorp.NewTarget(types.Name[*entry](), int32(7))))
@@ -131,7 +131,7 @@ var _ = Describe("Create", Ordered, func() {
 				Exclusive().
 				Entries(&entries).
 				Exec(ctx, tx)
-			Expect(MustBeOk(errors.AsType[gorp.ExistsError](err)).Index).To(Equal(2))
+			Expect(MustBeOK(errors.AsType[gorp.ExistsError](err)).Index).To(Equal(2))
 		})
 		It("Should refuse an entry that a committed write created", func(
 			ctx SpecContext,
