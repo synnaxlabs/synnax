@@ -38,7 +38,7 @@ func (c routedConn) LocalAddr() net.Addr { return c.local }
 func (c routedConn) RemoteAddr() net.Addr { return c.remote }
 
 // route is the two addresses of a connection.
-type route struct{ local, remote string }
+type route struct{ local, remote net.Addr }
 
 // routedListener gives each connection the addresses of route.
 type routedListener struct {
@@ -52,18 +52,18 @@ func (l routedListener) Accept() (net.Conn, error) {
 		return nil, err
 	}
 	r := l.route.Load()
-	return routedConn{
-		Conn:   conn,
-		local:  MustSucceed(net.ResolveTCPAddr("tcp", r.local)),
-		remote: MustSucceed(net.ResolveTCPAddr("tcp", r.remote)),
-	}, nil
+	return routedConn{Conn: conn, local: r.local, remote: r.remote}, nil
 }
 
 var _ = Describe("Networks", func() {
 	var current atomic.Pointer[route]
 	// setRoute sets the addresses of each connection from now on.
 	setRoute := func(local, remote string) {
-		current.Store(&route{local: local, remote: remote})
+		GinkgoHelper()
+		current.Store(&route{
+			local:  MustSucceed(net.ResolveTCPAddr("tcp", local)),
+			remote: MustSucceed(net.ResolveTCPAddr("tcp", remote)),
+		})
 	}
 	// serve starts a Core that serves only networks, and returns its address.
 	serve := func(networks ...string) string {
