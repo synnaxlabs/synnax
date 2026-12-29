@@ -277,7 +277,7 @@ describe("range/overview", () => {
       const key = await screen.findByPlaceholderText("Key");
       const controls = [
         key,
-        screen.getByPlaceholderText("Value"),
+        ...screen.getAllByPlaceholderText("Value").slice(-1),
         screen.getByRole("button", { name: "Save" }),
       ];
       const centers = (): number[] =>
