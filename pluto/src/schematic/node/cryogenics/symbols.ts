@@ -17,6 +17,7 @@ export const DEFINITIONS: Record<string, Custom.Definition> = {
     name: "Vacuum chamber",
     ...sized("chamber", "still"),
     ownEnds: true,
+    vessel: true,
   },
   vacuum_gauge: { name: "Vacuum gauge", ...sized("gauge", "reading"), ownEnds: true },
   cryopump: { name: "Cryopump", ...sized("cryopump", "machine"), ownEnds: ["1"] },
@@ -51,6 +52,10 @@ export const DEFINITIONS: Record<string, Custom.Definition> = {
     label: "Radiation shield",
     ...sized("shield", "still"),
   },
-  dewar: { name: "Dewar", spec: drawFixed("dewar", "still") },
-  phase_separator: { name: "Phase separator", ...sized("separator", "still") },
+  dewar: { name: "Dewar", spec: drawFixed("dewar", "still"), vessel: true },
+  phase_separator: {
+    name: "Phase separator",
+    ...sized("separator", "still"),
+    vessel: true,
+  },
 };

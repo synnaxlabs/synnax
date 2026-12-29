@@ -81,6 +81,42 @@ describe("Schematic.Node.teeLookOf", () => {
   });
 });
 
+describe("Schematic.Node.isInline", () => {
+  it.each(["check_valve", "flowmeter_general"])("should be true for %s", (name) => {
+    expect(Node.isInline(createBuiltin(name))).toBe(true);
+  });
+
+  it.each(["valve", "pump"])(
+    "should be false for %s, which takes a command",
+    (name) => {
+      expect(Node.isInline(createBuiltin(name))).toBe(false);
+    },
+  );
+
+  const VESSELS = Object.values(Node.SET_GROUPS)
+    .flat()
+    .filter(({ name }) => name === "Vessels")
+    .flatMap(({ symbols }) => symbols)
+    .filter((name) => Node.BUILTINS.has(name));
+
+  it.each([...VESSELS, "dewar", "phase_separator"])(
+    "should be false for %s, which is a vessel",
+    (name) => {
+      expect(Node.isInline(createBuiltin(name))).toBe(false);
+    },
+  );
+
+  it("should be false for a custom symbol", () => {
+    const spec = { type: "custom", key: uuid.create() };
+    const config = schematic.symbolNodeConfigZ.parse({ variant: "symbol", spec });
+    expect(Node.isInline(config)).toBe(false);
+  });
+
+  it("should be false for a tank", () => {
+    expect(Node.isInline(Node.createConfig({ variant: "tank" }))).toBe(false);
+  });
+});
+
 describe("Schematic.Node.takesReadout", () => {
   const VALVE = uuid.create();
   const PUMP = uuid.create();

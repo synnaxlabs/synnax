@@ -782,15 +782,18 @@ export const DEFINITIONS: Record<string, Custom.Definition> = {
   iso_tank: {
     name: "Tank",
     spec: createVessel({ width: 128, height: 168, rx: 12, ry: 12 }),
+    vessel: true,
   },
   iso_cylinder: {
     name: "Cylinder",
     spec: createVessel({ width: 128, height: 168, rx: 64, ry: 32 }),
+    vessel: true,
   },
   iso_horizontal_cylinder: {
     name: "Horizontal cylinder",
     label: "Cylinder",
     spec: createVessel({ width: 240, height: 112, rx: 28, ry: 56 }),
+    vessel: true,
   },
   ...record.map(DRAWN, ({ name, label, handles, ...rest }) => ({
     name,

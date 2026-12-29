@@ -25,12 +25,14 @@ export interface Problems {
   unreadable: channel.Key[];
 }
 
-/** Report is what is wrong with one symbol. */
+/** Report is what is wrong with one symbol, or with one line. */
 export interface Report extends Problems {
   /** The name that the schematic draws for the symbol, or empty when it draws none. */
   name: string;
   /** Whether a channel of the symbol no longer exists. */
   deleted: boolean;
+  /** The pipe that a line is part of. The lines of one pipe share it. */
+  pipe?: string;
 }
 
 /** Store holds what is wrong with the symbols of one schematic, by their node keys. */

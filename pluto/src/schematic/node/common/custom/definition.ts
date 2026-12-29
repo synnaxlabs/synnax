@@ -109,6 +109,9 @@ export interface Definition {
   /** flangeFaced is true when the ends of the drawing are flange faces, so a flanged
    * pipe adds only its own ring there. */
   flangeFaced?: boolean;
+  /** vessel is true for a tank or another symbol that holds a fluid, where a pipe
+   * ends. */
+  vessel?: boolean;
   /** mounted is true for a symbol that stands on the nozzle of a vessel. Its one handle
    * joins the nozzle through a short pipe. */
   mounted?: boolean;

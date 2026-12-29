@@ -467,5 +467,59 @@ describe("Problem.resolve", () => {
       );
       expect(cause.symbols[0].name).toEqual("channel_1");
     });
+
+    it("should list the symbols of a cause before its pipes", () => {
+      const [cause] = resolve({
+        line: report({ name: "", pipe: "p", stale: [1] }),
+        a: report({ stale: [1] }),
+      });
+      expect(cause.symbols.map(({ key }) => key)).toEqual(["a", "line"]);
+    });
+  });
+
+  describe("pipes", () => {
+    const line = (pipe: string, ch: channel.Key): Node.Indicator.Report =>
+      report({ name: "", pipe, stale: [ch] });
+
+    it("should count the lines of one pipe as one symbol", () => {
+      const [cause] = resolve({
+        a: report({ stale: [1] }),
+        x: line("p", 1),
+        y: line("p", 1),
+        z: line("q", 1),
+      });
+      expect(cause.symbols).toHaveLength(4);
+      expect(Problem.countSymbols(cause)).toBe(3);
+    });
+
+    it("should put a cause of two symbols before one of a pipe with three lines", () => {
+      const causes = resolve(
+        {
+          x: line("p", 1),
+          y: line("p", 1),
+          z: line("p", 1),
+          a: report({ stale: [2] }),
+          b: report({ stale: [2] }),
+        },
+        {
+          channels: [
+            fromTask(1),
+            newChannel(2, writtenBy(task.resourceID(OTHER_TASK))),
+          ],
+          tasks: [
+            newTask({ status: taskStatus(false, { variant: "error" }) }),
+            newTask({
+              key: OTHER_TASK,
+              name: "LOX sensors",
+              status: taskStatus(false, { variant: "error" }),
+            }),
+          ],
+        },
+      );
+      expect(causes.map(({ source }) => source)).toEqual([
+        "LOX sensors",
+        "Fuel sensors",
+      ]);
+    });
   });
 });

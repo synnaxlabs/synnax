@@ -96,8 +96,8 @@
   fitting, a valve, or a pump does not read its line's contents, so its 10% tint stays
   on an empty line and on a line with no data.
 - A line keeps the color its user picked in every state: with no flow, empty, stale, or
-  with no data. A missing reading or a deleted channel clears the tint and the marks. A
-  badge at the middle of the line says why: stale, unknown, or "Deleted channel".
+  with no data. A missing reading or a deleted channel clears the tint and the marks,
+  and the badge of its pipe says why ("Why data is lost").
 - The nominal rate defaults to 100. A negative rate reverses motion. Bands move at 66
   px/s at nominal and follow the square root of the fraction of nominal. Motion stops
   below 5% and caps at 150%. Ease changes over 250 ms. Data sends more packets at a
@@ -265,8 +265,20 @@
 - A line of the list names one cause and the number of symbols it touches. One failed
   task is one line, and so is one lost Driver. A click on a line opens what to fix.
 - Pointing at a line fades every symbol that its cause does not touch.
-- A channel that has sent nothing counts as lost one second after a symbol starts to
-  read it, so a first sample on its way shows no badge.
+- A channel that has sent nothing counts as lost one second after a symbol or a line
+  starts to read it, so a first sample on its way shows no badge.
+- A pipe that lost data shows one badge, however many lines and tees make it: stale,
+  unknown, or "Deleted channel". It sits in the middle of the longest straight stretch
+  of the lines that lost data, on a solid ground, and its hover panel gives the reason.
+  Where no stretch is 60 px long, it shows none when a symbol at the end of a line has a
+  problem.
+- A pipe runs on through a tee, a part on the line, and a symbol that takes no command
+  where two lines meet, such as a meter or a check valve. It ends at every other symbol,
+  and at each vessel. A line that a person still draws changes no pipe. The list of
+  causes counts a pipe as one symbol.
+- Rejected for pipes: a badge on each line, which puts three around a tee, a see-through
+  badge, and no badge on a pipe with a lost symbol on it, which leaves most lost pipes
+  without one.
 - Rejected: a fixed box at the top of the schematic, which hides what is under it, the
   count inside the toolbar, a list that is always open, and the icon with no count.
 
