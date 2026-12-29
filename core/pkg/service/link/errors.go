@@ -113,7 +113,7 @@ func describe(cause error, l Link) string {
 				xnet.HostPort(route.Address, defaultPort) + ". Check the address, " +
 				"and that " + name + " is on."
 		}
-		return name + " does not answer. Check its address, and that it is on."
+		return name + " did not answer in time. This link opens again on its own."
 	case isEnd(cause):
 		return "The connection to " + name + " ended. It opens again on its own."
 	default:
