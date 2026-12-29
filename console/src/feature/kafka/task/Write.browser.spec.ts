@@ -675,7 +675,12 @@ describe("Kafka Write form", () => {
   it("should keep the command channels of the same pointers under another message format", async () => {
     const [speed, spare, mode] = [
       createField("speed", "integer"),
-      createField("spare", "integer"),
+      icd.jsonFieldZ.parse({
+        name: "spare",
+        pointer: "/spare",
+        type: "float",
+        default: 0,
+      }),
       createField("mode", "string"),
     ];
     const [speedChannel, spareChannel] = await Promise.all([
@@ -685,7 +690,7 @@ describe("Kafka Write form", () => {
     const { message, target } = await createTarget([speed, spare, mode]);
     const next = [
       createField("speed", "integer"),
-      createField("spare", "integer"),
+      createField("spare", "float"),
       createField("mode", "string"),
     ];
     const other = await createTarget(next);

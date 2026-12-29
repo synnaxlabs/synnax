@@ -4806,6 +4806,7 @@ describe("Kafka read form", () => {
         expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
           message: expect.any(String),
           bindings: [{ field: temperature.key, channel: 0 }],
+          disabledBindings: [],
         }),
       );
     });
