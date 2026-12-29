@@ -95,14 +95,17 @@ var _ = Describe("Label", Ordered, func() {
 				Name: "Tank  1", Color: fixed("#000000"),
 			})).To(Succeed())
 		})
-		It("Should refuse the whitespace that resource.CleanName removes", func() {
-			for r := range rune(0x3100) {
-				err := label.Label{
-					Name: "a" + string(r), Color: fixed("#000000"),
-				}.Validate()
-				Expect(err != nil).To(Equal(unicode.IsSpace(r)), "%U", r)
-			}
-		})
+		It(
+			"Should refuse every whitespace character that strings.TrimSpace removes",
+			func() {
+				for r := range rune(0x3100) {
+					err := label.Label{
+						Name: "a" + string(r), Color: fixed("#000000"),
+					}.Validate()
+					Expect(err != nil).To(Equal(unicode.IsSpace(r)), "%U", r)
+				}
+			},
+		)
 		It("Should refuse a label whose key exists", func(ctx SpecContext) {
 			l := &label.Label{
 				Name:  "Label",
