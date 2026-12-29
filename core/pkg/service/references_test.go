@@ -22,7 +22,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
-	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
@@ -44,7 +43,6 @@ import (
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -428,19 +426,9 @@ var _ = Describe("References", Ordered, func() {
 			))
 		})
 
-		// createBindingChannels creates a timestamp channel, a data channel, and a
-		// virtual command channel.
-		createBindingChannels := func(
-			ctx SpecContext,
-		) (idx, state, cmd channel.Channel) {
+		// createBindingChannels creates a data channel and a virtual command channel.
+		createBindingChannels := func(ctx SpecContext) (state, cmd channel.Channel) {
 			GinkgoHelper()
-			idx = channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &idx)
-			})).To(Succeed())
 			state = channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
@@ -457,12 +445,12 @@ var _ = Describe("References", Ordered, func() {
 				}
 				return w.Create(ctx, &cmd)
 			})).To(Succeed())
-			return idx, state, cmd
+			return state, cmd
 		}
 
 		It("Should give an unresolved OPC UA read binding a write use and a write "+
 			"binding a read use", func(ctx SpecContext) {
-			_, state, cmd := createBindingChannels(ctx)
+			state, cmd := createBindingChannels(ctx)
 			var conn server.Connection
 			conn.SetDefaults()
 			conn.Endpoint = "opc.tcp://boiler:4840"
@@ -506,7 +494,7 @@ var _ = Describe("References", Ordered, func() {
 		It("Should drop the OPC UA server read of a deleted channel", func(
 			ctx SpecContext,
 		) {
-			_, state, _ := createBindingChannels(ctx)
+			state, _ := createBindingChannels(ctx)
 			var conn server.Connection
 			conn.SetDefaults()
 			conn.Endpoint = "opc.tcp://boiler:4840"
@@ -534,18 +522,17 @@ var _ = Describe("References", Ordered, func() {
 			Expect(got.Reads).To(BeEmpty())
 		})
 
-		// bindings is the index, read, and command channel of a record.
-		type bindings struct{ idx, state, cmd channel.Key }
+		// bindings is the read channel and the command channel of a record.
+		type bindings struct{ state, cmd channel.Key }
 
-		DescribeTable("Should give a record's read channels and any index it holds a "+
-			"write use and its command channel a read use",
+		DescribeTable("Should give a record's read channel a write use and its "+
+			"command channel a read use",
 			func(
 				ctx SpecContext,
 				create func(ctx SpecContext, tx gorp.Tx, b bindings) (string, error),
-				holdsIndex, commands bool,
 			) {
-				idx, state, cmd := createBindingChannels(ctx)
-				b := bindings{idx: idx.Key(), state: state.Key(), cmd: cmd.Key()}
+				state, cmd := createBindingChannels(ctx)
+				b := bindings{state: state.Key(), cmd: cmd.Key()}
 				var key string
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					key, err = create(ctx, tx, b)
@@ -557,24 +544,11 @@ var _ = Describe("References", Ordered, func() {
 						HaveField("Direction", d),
 					)
 				}
-				keys := []channel.Key{b.idx, b.state}
-				var idxUses []any
-				if holdsIndex {
-					idxUses = append(idxUses, use(channel.DirectionWrite))
-				}
-				expected := []any{
-					ConsistOf(idxUses...),
-					HaveExactElements(use(channel.DirectionWrite)),
-				}
-				if commands {
-					keys = append(keys, b.cmd)
-					expected = append(
-						expected,
+				Expect(layer.Channel.Uses(ctx, db, []channel.Key{b.state, b.cmd})).
+					To(HaveExactElements(
+						HaveExactElements(use(channel.DirectionWrite)),
 						HaveExactElements(use(channel.DirectionRead)),
-					)
-				}
-				Expect(layer.Channel.Uses(ctx, db, keys)).
-					To(HaveExactElements(expected...))
+					))
 			},
 			Entry("EtherCAT slave", func(
 				ctx SpecContext,
@@ -612,42 +586,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&s).
 					Exec(ctx, tx)
 				return gorp.FormatKey(s.Key), err
-			}, false, true),
-			Entry("HTTP server", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				b bindings,
-			) (string, error) {
-				var s httpserver.Server
-				s.SetDefaults()
-				s.Key = uuid.New()
-				s.Rack = layer.Rack.EmbeddedKey
-				s.Name = "Weather API"
-				s.Address.Host = "weather.example.com"
-				s.Reads = []httpserver.Read{{
-					Key: "temp",
-					Request: httpserver.ReadRequest{
-						Method: xhttp.MethodGet,
-						Path:   "/temp",
-						Query:  []xhttp.QueryParam{},
-					},
-					Pointer: "/value",
-					Channel: b.state,
-				}}
-				s.Writes = []httpserver.Write{{
-					Key: "valve",
-					Request: httpserver.Request{
-						Method: xhttp.MethodPost,
-						Path:   "/valve",
-						Query:  []xhttp.QueryParam{},
-					},
-					Channel: b.cmd,
-				}}
-				err := gorp.NewCreate[httpserver.Key, *httpserver.Server]().
-					Entry(&s).
-					Exec(ctx, tx)
-				return gorp.FormatKey(s.Key), err
-			}, false, true),
+			}),
 			Entry("Logix controller", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -666,7 +605,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&c).
 					Exec(ctx, tx)
 				return gorp.FormatKey(c.Key), err
-			}, false, true),
+			}),
 			Entry("Modbus server", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -704,7 +643,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&s).
 					Exec(ctx, tx)
 				return gorp.FormatKey(s.Key), err
-			}, false, true),
+			}),
 		)
 
 		DescribeTable("Should refuse deleting the channel of a record's read",
@@ -716,7 +655,7 @@ var _ = Describe("References", Ordered, func() {
 					state channel.Key,
 				) (gorp.Target, error),
 			) {
-				_, state, _ := createBindingChannels(ctx)
+				state, _ := createBindingChannels(ctx)
 				var holder gorp.Target
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					holder, err = create(ctx, tx, state.Key())

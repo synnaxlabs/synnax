@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -70,14 +69,14 @@ type legacyHealthCheck struct {
 // legacyProperties is a frozen copy of the properties of an HTTP device in the legacy
 // device table, in both the v0 and the v1 shapes that the Console writes.
 type legacyProperties struct {
-	Secure                *bool                  `json:"secure"`
-	VerifySSL             *bool                  `json:"verify_ssl"`
-	TimeoutMs             *float64               `json:"timeout_ms"`
-	Auth                  legacyAuth             `json:"auth"`
-	MaxConcurrentRequests *float64               `json:"max_concurrent_requests"`
-	HealthCheck           *legacyHealthCheck     `json:"health_check"`
-	QueryParams           map[string]string      `json:"query_params"`
-	Version               int                    `json:"version"`
+	Secure                *bool              `json:"secure"`
+	VerifySSL             *bool              `json:"verify_ssl"`
+	TimeoutMs             *float64           `json:"timeout_ms"`
+	Auth                  legacyAuth         `json:"auth"`
+	MaxConcurrentRequests *float64           `json:"max_concurrent_requests"`
+	HealthCheck           *legacyHealthCheck `json:"health_check"`
+	QueryParams           map[string]string  `json:"query_params"`
+	Version               int                `json:"version"`
 }
 
 const (
@@ -89,10 +88,12 @@ const (
 )
 
 // DeviceMigration returns the migration that moves each HTTP device of legacy into the
-// server table, under device.TypedKey of its key. Its credentials become secrets, and it
+// server table, under device.TypedKey of its key. Its credentials become secrets, and
+// it
 // keeps its status. The query of its location becomes its API key, or goes to its
 // health check and to each request of its tasks. It must run after the ICD migrations,
-// which read the channels that the device stores, and since it writes requests to ICDs. A device whose properties do not
+// which read the channels that the device stores, and since it writes requests to ICDs.
+// A device whose properties do not
 // decode, whose location does not parse, or whose server is invalid is dropped. A
 // device that already has a server is skipped. Every HTTP device leaves legacy, and a
 // task config whose server did not move loses its server.

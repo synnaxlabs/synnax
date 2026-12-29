@@ -20,6 +20,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/http"
+	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
@@ -29,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -324,5 +327,153 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 			Expect(ch.DataType).To(Equal(telem.Float32T))
 			return ch.Name
 		})).To(Equal([]string{"level_blank_cmd", "level_setpoint"}))
+	})
+
+	Describe("HTTP endpoints", func() {
+		var (
+			api     server.Server
+			get     icd.Message
+			put     icd.Message
+			base    icd.Message
+			unit    icd.HTTPParameter
+			service icd.ICD
+		)
+		BeforeAll(func(ctx SpecContext) {
+			payload := icd.Payload{Variant: icd.TextPayload{Delimiter: ","}}
+			unit = icd.HTTPParameter{
+				Key: uuid.New(), Name: "unit", Location: icd.HTTPParameterLocationPath,
+			}
+			get = icd.Message{
+				Key: uuid.New(), Name: "Read unit", Payload: payload,
+				HTTP: &icd.HTTPRequest{
+					Method:     xhttp.MethodGet,
+					Path:       "/units/{unit}",
+					Parameters: []icd.HTTPParameter{unit},
+				},
+			}
+			base = icd.Message{
+				Key: uuid.New(), Name: "Read all", Payload: payload,
+				HTTP: &icd.HTTPRequest{Method: xhttp.MethodGet},
+			}
+			status := icd.Message{
+				Key: uuid.New(), Name: "Unit", Payload: ic.Messages[0].Payload,
+			}
+			put = icd.Message{
+				Key: uuid.New(), Name: "Set unit", Payload: ic.Messages[0].Payload,
+				HTTP: &icd.HTTPRequest{Method: xhttp.MethodPut, Path: "/setpoint"},
+			}
+			service = icd.ICD{
+				Name: "Weather", Messages: []icd.Message{status, get, put, base},
+			}
+			api.SetDefaults()
+			api.Rack, api.Name = plant.Rack, "Weather API"
+			api.Address.Host = "weather.example.com"
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := layer.ICD.NewWriter(tx).Create(ctx, &service); err != nil {
+					return err
+				}
+				return layer.HTTP.Servers.NewWriter(tx).Create(ctx, &api)
+			})).To(Succeed())
+		})
+
+		// read returns an endpoint that sends request and reads the number of the reply.
+		read := func(request icd.WriteMessage) http.ReadEndpoint {
+			return http.ReadEndpoint{
+				Key: uuid.New().String(),
+				ICD: &service.Key,
+				Request: &request,
+				Messages: []icd.ReadMessage{{
+					Message:  service.Messages[0].Key,
+					Bindings: []icd.ReadBinding{{Field: temp}},
+				}},
+			}
+		}
+
+		It("Should name the channels of a read after the server and the path", func(
+			ctx SpecContext,
+		) {
+			at := read(icd.WriteMessage{
+				Message: get.Key,
+				Bindings: []icd.WriteBinding{{Variant: icd.ValueWriteBinding{
+					WriteBaseBinding: icd.WriteBaseBinding{Field: unit.Key},
+					Value: icd.WriteValue{
+						Variant: icd.StringWriteValue{Value: "3"},
+					},
+				}}},
+			})
+			off := read(icd.WriteMessage{Message: base.Key})
+			off.Disabled = true
+			var stored http.ReadConfig
+			create(ctx, http.ReadTaskType, http.ReadConfig{
+				Rate:   1,
+				Device: &api.Key,
+				Endpoints: []http.ReadEndpoint{
+					at, read(icd.WriteMessage{Message: base.Key}), off,
+				},
+			}, &stored)
+			keys := lo.Map(stored.Endpoints, func(
+				ep http.ReadEndpoint, _ int,
+			) channel.Key {
+				return ep.Messages[0].Bindings[0].Channel
+			})
+			Expect(retrieve(ctx, keys[0]).Name).To(Equal("Weather_API_units_3_temp"))
+			Expect(retrieve(ctx, keys[1]).Name).To(Equal("Weather_API_temp"))
+			Expect(keys[2]).To(BeZero())
+		})
+
+		It("Should name the command channels of a write after the server and the path",
+			func(ctx SpecContext) {
+				var stored http.WriteConfig
+				create(ctx, http.WriteTaskType, http.WriteConfig{
+					Device: &api.Key,
+					Endpoints: []http.WriteEndpoint{{
+						Key: uuid.New().String(),
+						ICD: &service.Key,
+						Message: &icd.WriteMessage{
+							Message: put.Key,
+							Bindings: lo.Map(
+								[]icd.FieldKey{temp, mode, text},
+								func(key icd.FieldKey, _ int) icd.WriteBinding {
+									return icd.WriteBinding{
+										Variant: icd.ChannelWriteBinding{
+											WriteBaseBinding: icd.WriteBaseBinding{
+												Field: key,
+											},
+										},
+									}
+								},
+							),
+						},
+					}},
+				}, &stored)
+				Expect(lo.Map(stored.Endpoints[0].Message.Bindings, func(
+					b icd.WriteBinding, _ int,
+				) string {
+					bound, ok := b.Variant.(icd.ChannelWriteBinding)
+					Expect(ok).To(BeTrue())
+					return retrieve(ctx, bound.Channel).Name
+				})).To(Equal([]string{
+					"Weather_API_setpoint_temp_cmd",
+					"Weather_API_setpoint_mode_cmd",
+					"Weather_API_setpoint_text_cmd",
+				}))
+			},
+		)
+
+		It("Should refuse a task with no server at its device", func(ctx SpecContext) {
+			t := task.Task{
+				Name: uuid.New().String(),
+				Rack: new(plant.Rack),
+				Type: http.ReadTaskType,
+				Config: MustSucceed(msgpack.NewEncodedJSON(http.ReadConfig{
+					Rate: 1, Endpoints: []http.ReadEndpoint{
+						read(icd.WriteMessage{Message: base.Key}),
+					},
+				})),
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.TaskProvision.NewWriter(tx).Create(ctx, &t)
+			})).To(MatchError(ContainSubstring("device: choose a server")))
+		})
 	})
 })

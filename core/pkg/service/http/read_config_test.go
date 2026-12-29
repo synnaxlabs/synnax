@@ -11,10 +11,13 @@ package http_test
 
 import (
 	"context"
+	"encoding/json/v2"
+	"os"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
@@ -144,6 +147,39 @@ func removeMessage(ctx context.Context, ic icd.ICD, key icd.Key) {
 			icd.RemovePayload{Path: []string{"messages"}, Key: key.String()},
 		))
 	})).To(Succeed())
+}
+
+// requestVectorsPath holds the HTTP requests that the Driver and the Console also
+// fill.
+const requestVectorsPath = "../../../testdata/httprequest/vectors.json"
+
+// requestCase is one request of requestVectorsPath: its path, its parameters, and the
+// path that it sends.
+type requestCase struct {
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	Parameters []struct {
+		Name     string                    `json:"name"`
+		Location icd.HTTPParameterLocation `json:"location"`
+		Value    *string                   `json:"value"`
+		Default  *string                   `json:"default"`
+	} `json:"parameters"`
+	Expected struct {
+		Path string `json:"path"`
+	} `json:"expected"`
+}
+
+// requestEntries returns an entry for each case of requestVectorsPath.
+func requestEntries() []TableEntry {
+	GinkgoHelper()
+	var vectors struct {
+		Cases []requestCase `json:"cases"`
+	}
+	Expect(json.Unmarshal(MustSucceed(os.ReadFile(requestVectorsPath)), &vectors)).
+		To(Succeed())
+	return lo.Map(vectors.Cases, func(c requestCase, _ int) TableEntry {
+		return Entry(c.Name, c)
+	})
 }
 
 var _ = Describe("Read config", func() {
@@ -554,6 +590,60 @@ var _ = Describe("Read config", func() {
 			"endpoint GET /units/3/readings: the ICD Plant does not have the message"),
 		Entry("unit 7", 1, "endpoints.1.messages.0.message: "+
 			"endpoint GET /units/7/readings: the ICD Plant does not have the message"),
+	)
+
+	DescribeTable(
+		"Should fill the path that it names an endpoint by as the Driver and "+
+			"the Console fill it",
+		func(ctx SpecContext, c requestCase) {
+			m := jsonMessage("Reading", jsonField("v", "/v", icd.FloatJSONField{}))
+			request := httpMessage(xhttp.MethodGet, c.Path, m)
+			var bindings []any
+			for _, p := range c.Parameters {
+				param := icd.HTTPParameter{
+					Key:      uuid.New(),
+					Name:     p.Name,
+					Location: p.Location,
+					Default:  p.Default,
+				}
+				request.HTTP.Parameters = append(request.HTTP.Parameters, param)
+				if p.Value != nil {
+					bindings = append(bindings, map[string]any{
+						"type":  "value",
+						"field": param.Key,
+						"value": map[string]any{"type": "string", "value": *p.Value},
+					})
+				}
+			}
+			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{request, m}}
+			createICD(ctx, &ic)
+			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
+			ch := createChannel(ctx, telem.Float64T)
+			name := "endpoint GET " + c.Expected.Path
+			if c.Expected.Path == "" {
+				name = "new GET endpoint"
+			}
+			Expect(svc.Read.Prepare(
+				ctx,
+				db,
+				uuid.New(),
+				"Pump",
+				msgpack.EncodedJSON{"endpoints": []any{map[string]any{
+					"key": uuid.New().String(),
+					"icd": ic.Key,
+					"request": map[string]any{
+						"message": request.Key, "bindings": bindings,
+					},
+					"messages": []any{readMessage(lacked, binding(lacked, 0, ch))},
+				}}},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"messages.0.message: "+name+": the ICD Plant does not have the message",
+				)),
+			))
+		},
+		requestEntries(),
 	)
 
 	Describe("A save after an ICD edit removes the message of an endpoint", func() {
