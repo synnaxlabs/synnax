@@ -131,6 +131,22 @@ tank_a.pt > tank_a.limit -> out`)
 		Entry("a call of a function", "f32(len(\"abc\"))"),
 	)
 
+	DescribeTable("Should accept a value that is no constant below the top level",
+		func(ctx SpecContext, value string) {
+			for _, head := range []string{"func f", "stage s", "sequence s"} {
+				diags := analyze(ctx, "base f32 := 300\n"+head+"() {\n    y f32 := 2\n"+
+					"    x := tank{log = a_log, pt = a_pt, limit = "+value+"}\n}",
+				).Diagnostics
+				Expect(diags.Ok()).To(BeTrue(), head+": "+diags.String())
+			}
+		},
+		Entry("a calculation", "2 * 150"),
+		Entry("a local variable", "y"),
+		Entry("a top-level variable", "base"),
+		Entry("a calculation that reads a channel", "b_pt * 2"),
+		Entry("a call of a function", "f32(len(\"abc\"))"),
+	)
+
 	DescribeTable("Should give one error for a name that is taken",
 		func(ctx SpecContext, source string) {
 			diags := analyze(ctx, source).Diagnostics
@@ -261,16 +277,6 @@ tank_a.pt > tank_a.limit -> out`)
 			"a channel of another type for a chan field",
 			`tank_a := tank{log = a_pt, pt = a_pt, limit = 300}`,
 			"type mismatch",
-		),
-		Entry(
-			"a value that is no constant in a function",
-			`func f() { x := tank{log = a_log, pt = a_pt, limit = 2 * 150} }`,
-			"the value of field 'limit' of struct 'tank' must be a constant",
-		),
-		Entry(
-			"a value that is no constant in a stage",
-			`stage s() { x := tank{log = a_log, pt = a_pt, limit = 2 * 150} }`,
-			"the value of field 'limit' of struct 'tank' must be a constant",
 		),
 		Entry(
 			"a type on a struct variable",

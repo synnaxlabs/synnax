@@ -827,7 +827,9 @@ start_b => b_run
   each place where a `:=` variable is valid, with the same [scope](#variables), and it
   cannot be reassigned.
 - A field has a channel type or a value type, and it has no default. A `chan` field can
-  be read and written. A value field can only be read, and in a struct variable its
+  be read and written. A value field can only be read.
+- In a struct variable, a value field takes each value that a `:=` variable of its type
+  takes there, such as `limit = base * 2`, but not a bare channel. At the top level its
   value is a constant.
 - A struct value gives each field one time, by name, and its `{` touches the struct
   name. It is the whole value of a `:=` variable or the argument for a struct parameter.

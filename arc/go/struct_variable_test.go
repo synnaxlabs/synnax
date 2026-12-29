@@ -250,6 +250,107 @@ trig => main()
 `),
 	)
 
+	DescribeTable("Should take the value of a field in a function",
+		func(ctx SpecContext, value string) {
+			Expect(lastI64(run(ctx, `
+base f32 := 6
+
+func six() f32 {
+    return 6
+}
+
+func f(input f32) {
+    x f32 := 6
+    other := tank{pt = b_pt, out = b_out, limit = x}
+    t := tank{pt = a_pt, out = a_out, limit = `+value+`}
+    x = 100
+    t.out = i64(t.pt + t.limit)
+}
+
+trig -> f(input=6)
+`), aOut)).To(Equal(int64(11)))
+		},
+		Entry("from a calculation", "2 * 3"),
+		Entry("from a local variable", "x"),
+		Entry("from a field of another struct", "other.limit"),
+		Entry("from a parameter", "input"),
+		Entry("from a top-level constant", "base"),
+		Entry("from a call", "six()"),
+		Entry("from a calculation that reads a channel", "b_pt - 1"),
+	)
+
+	DescribeTable("Should take the value of a field in a stage",
+		func(ctx SpecContext, value string) {
+			for _, use := range []string{
+				"i64(t.pt + t.limit) -> t.out", "report(t)", "fill(t)",
+			} {
+				Expect(lastI64(run(ctx, `
+base f32 := 6
+
+func six() f32 {
+    return 6
+}
+
+stage hold() {
+    x f32 := 6
+    other := tank{pt = b_pt, out = b_out, limit = x}
+    t := tank{pt = a_pt, out = a_out, limit = `+value+`}
+    `+use+`
+}
+
+trig > 0 => hold()
+`), aOut)).To(Equal(int64(11)), use)
+			}
+		},
+		Entry("from a calculation", "2 * 3"),
+		Entry("from a local variable", "x"),
+		Entry("from a field of another struct", "other.limit"),
+		Entry("from a top-level constant", "base"),
+		Entry("from a call", "six()"),
+	)
+
+	It("Should take the value of a field in a sequence", func(ctx SpecContext) {
+		Expect(lastI64(run(ctx, `
+sequence main(start f32) {
+    t := tank{pt = a_pt, out = a_out, limit = start * 2}
+    stage hold {
+        i64(t.pt + t.limit) -> t.out
+    }
+}
+
+trig > 0 => main(3)
+`), aOut)).To(Equal(int64(11)))
+	})
+
+	DescribeTable("Should follow a channel that the value of a field reads",
+		func(ctx SpecContext, value string) {
+			h := newRuntimeHarness(ctx, program+`
+func double() f32 {
+    return b_pt * 2
+}
+
+stage hold() {
+    t := tank{pt = a_pt, out = a_out, limit = `+value+`}
+    i64(t.pt + t.limit) -> t.out
+}
+
+trig > 0 => hold()
+`, resolver, digests...)
+			defer h.Close(ctx)
+			h.Ingest(trig, telem.NewSeriesV[uint8](1))
+			for i, pressure := range []float32{1, 2, 3} {
+				h.Ingest(aPt, telem.NewSeriesV[float32](5))
+				h.Ingest(bPt, telem.NewSeriesV(pressure))
+				h.Tick(ctx, telem.TimeSpan(i+1)*telem.Millisecond)
+				h.channelState.ClearReads()
+			}
+			out, _ := h.Flush()
+			Expect(lastI64(out, aOut)).To(Equal(int64(11)))
+		},
+		Entry("in a calculation", "b_pt * 2"),
+		Entry("in a function that it calls", "double()"),
+	)
+
 	It("Should make a value of the struct that a module exports", func(
 		ctx SpecContext,
 	) {
