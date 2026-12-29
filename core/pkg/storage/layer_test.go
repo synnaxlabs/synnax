@@ -508,6 +508,7 @@ var _ = Describe("storage", func() {
 			write(telem.SecondTS.Add(365*telem.Day), 1)
 			// The background work waits for its turn on the clock.
 			size := func() (size int64) {
+				GinkgoHelper()
 				clock.Advance(time.Second)
 				for _, e := range MustSucceed(
 					disk.TSFS.List(path.Join(disk.Dirname, "cesium", "2")),
