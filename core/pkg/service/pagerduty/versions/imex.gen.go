@@ -32,9 +32,9 @@ var TaskConfigLadder = imex.Ladder[TaskConfig]{
 	First:      v1.Version,
 	Latest:     Latest,
 	Definition: "pagerduty.TaskConfig",
-	Omit:       []string{"alerts.*.status"},
 	Links: []imex.Link{
 		{Path: "routing_key", Type: "secret"},
+		{Path: "alerts.*.status", Type: "status"},
 	},
 	Decode: decodeTaskConfig,
 }
