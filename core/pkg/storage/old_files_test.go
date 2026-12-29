@@ -66,9 +66,8 @@ var _ = Describe("Old time-series files", func() {
 			return list()
 		}
 	}
-	// start opens dir with cfgs and runs the layer until the returned stop. The clock
-	// of
-	// the layer stands still until paced moves it.
+	// start opens dir with cfgs and runs the layer until the returned stop. Only paced
+	// moves the clock of the layer.
 	start := func(
 		ctx context.Context,
 		cfgs ...storage.LayerConfig,
