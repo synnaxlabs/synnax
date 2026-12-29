@@ -44,6 +44,14 @@ export interface LinePlotAxisControlsProps {
 
 const AXES_BOUNDS_DRAG_SCALE = { x: 0.1, y: 0.1 };
 
+const tickSpacingBounds = ({ shape }: lineplot.XAxisZ | lineplot.YAxisZ) => ({
+  lower: shape.tickSpacing.unwrap().minValue ?? -Infinity,
+  upper: 200,
+});
+
+const X_TICK_SPACING_BOUNDS = tickSpacingBounds(lineplot.xAxisZ);
+const Y_TICK_SPACING_BOUNDS = tickSpacingBounds(lineplot.yAxisZ);
+
 type Edge = keyof closedBounds.ClosedBounds;
 
 /**
@@ -186,7 +194,7 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
           <Input.Numeric
             resetValue={75}
             dragScale={AXES_BOUNDS_DRAG_SCALE}
-            bounds={{ lower: 1, upper: 200 }}
+            bounds={axisKey === "x1" ? X_TICK_SPACING_BOUNDS : Y_TICK_SPACING_BOUNDS}
             integer
             value={axis.tickSpacing}
             onChange={handleTickSpacingChange}

@@ -76,6 +76,7 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 	if err := emitUnitScale(ctx, wide, to.Unit); err != nil {
 		return err
 	}
+	ctx.Writer.WriteNarrow(wide)
 	return emitKindCast(ctx, wide, to)
 }
 

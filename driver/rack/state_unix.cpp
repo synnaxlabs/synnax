@@ -27,7 +27,12 @@ namespace driver::rack::state {
 namespace {
 /// @brief a descriptor that closes itself.
 struct FD {
-    int fd = -1;
+    int fd;
+
+    explicit FD(const int fd): fd(fd) {}
+    FD(const FD &) = delete;
+    FD &operator=(const FD &) = delete;
+
     ~FD() {
         if (this->fd >= 0) close(this->fd);
     }
