@@ -872,24 +872,44 @@ describe("Dialog", () => {
         expect(document.activeElement).toBe(field("Before"));
       });
 
-      it("should close only on a click outside with openOnFocusOutside", async () => {
-        await renderThemed(
-          <Shortcut.Provider>
-            <input aria-label="Before" />
-            <Dialog.Frame initialVisible openOnFocusOutside>
-              <input aria-label="Count" />
-              <Dialog.Dialog>Message</Dialog.Dialog>
-            </Dialog.Frame>
-          </Shortcut.Provider>,
-        );
+      describe("openOnFocusOutside", () => {
         const dialog = page.getByRole("dialog");
-        await expect.element(dialog).toBeVisible();
-        field("Count").focus();
-        field("Before").focus();
-        await scheduler.nextFrame();
-        await expect.element(dialog).toBeVisible();
-        await userEvent.click(page.getByLabelText("Before"));
-        await expect.element(dialog).not.toBeInTheDocument();
+
+        beforeEach(async () => {
+          await renderThemed(
+            <Shortcut.Provider>
+              <input aria-label="Before" />
+              <Dialog.Frame initialVisible openOnFocusOutside>
+                <input aria-label="Count" />
+                <Dialog.Dialog>Message</Dialog.Dialog>
+              </Dialog.Frame>
+            </Shortcut.Provider>,
+          );
+          await expect.element(dialog).toBeVisible();
+          field("Count").focus();
+        });
+
+        it("should stay open on a focus outside until a click outside", async () => {
+          field("Before").focus();
+          await scheduler.nextFrame();
+          await expect.element(dialog).toBeVisible();
+          await userEvent.click(page.getByLabelText("Before"));
+          await expect.element(dialog).not.toBeInTheDocument();
+        });
+
+        it("should close on a key press outside, which still types", async () => {
+          await userEvent.keyboard("1");
+          await expect.element(dialog).toBeVisible();
+          field("Before").focus();
+          await userEvent.keyboard("2");
+          await expect.element(dialog).not.toBeInTheDocument();
+          await expect.element(page.getByLabelText("Before")).toHaveValue("2");
+        });
+
+        it("should close on Escape inside", async () => {
+          await userEvent.keyboard("{Escape}");
+          await expect.element(dialog).not.toBeInTheDocument();
+        });
       });
     });
   });

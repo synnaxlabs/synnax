@@ -81,8 +81,9 @@ export interface FrameProps extends Omit<
   anchor?: HTMLElement | null;
   /**
    * Whether the dialog stays open when the focus lands outside it, for a message that
-   * opens as its field loses the focus. A click outside still closes it. Defaults to
-   * false.
+   * opens as its field loses the focus. The dialog then takes no key from the page. A
+   * click or a key press outside, or Escape, closes it and still acts where it lands.
+   * Defaults to false.
    */
   openOnFocusOutside?: boolean;
 }
@@ -146,6 +147,7 @@ interface InternalContextValue extends Pick<
   "targetCorner" | "dialogCorner" | "style" | "modalPosition"
 > {
   pending: boolean;
+  openOnFocusOutside: boolean;
   ref: RefCallback<HTMLDivElement>;
   /** Ties the portaled dialog back to this frame for click-outside checks. */
   id: string;
@@ -517,6 +519,18 @@ export const Frame = ({
     return () => document.removeEventListener("focusin", handleFocusIn);
   }, [visible, variant, anchor, openOnFocusOutside, close]);
 
+  useEffect(() => {
+    if (!visible || !openOnFocusOutside) return;
+    const handleKeyDown = ({ key, target }: KeyboardEvent): void => {
+      const frame = targetRef.current;
+      if (key !== "Escape" && frame != null && contains(frame, target as Node)) return;
+      close();
+    };
+    // Captured, since a field stops the Escape that it takes.
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
+  }, [visible, openOnFocusOutside, close]);
+
   const internalContextValue: InternalContextValue = {
     ref: combinedDialogRef,
     id,
@@ -526,6 +540,7 @@ export const Frame = ({
     style,
     modalPosition,
     pending,
+    openOnFocusOutside,
   };
 
   const ctxValue = {

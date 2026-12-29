@@ -1124,6 +1124,28 @@ describe("Table editing", () => {
       await expect.element(field("row")).toHaveValue("50");
     });
 
+    it("should leave Escape to the table after a blur", async () => {
+      const { onSelectionChange } = await setup();
+      const alert = page.getByRole("alert");
+      await userEvent.fill(field("row"), "500");
+      await userEvent.click(cellOf("a1"));
+      await expect.element(alert).toBeVisible();
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a1"]);
+      await userEvent.keyboard("{Escape}");
+      await expect.poll(() => onSelectionChange).toHaveBeenLastCalledWith([]);
+      await expect.element(alert).not.toBeInTheDocument();
+    });
+
+    it("should close the message on Escape in the field", async () => {
+      await setup();
+      const alert = page.getByRole("alert");
+      await userEvent.fill(field("row"), "500");
+      await userEvent.keyboard("{Enter}");
+      await expect.element(alert).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(alert).not.toBeInTheDocument();
+    });
+
     it("should show a dismissed message again on a focus of the field", async () => {
       await setup();
       const alert = page.getByRole("alert");
