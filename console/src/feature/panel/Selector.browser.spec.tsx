@@ -569,7 +569,10 @@ describe("Panel.Selector", () => {
     const renderDraft = async (width: number) => {
       const proj = await client.projects.create({ name: uniqueName("project") });
       const owner = (await client.users.current.retrieve()).key;
-      const draft = await createProjectPanel(proj.key, { name: "draft", owner });
+      const draft = await createProjectPanel(proj.key, {
+        name: "draft with a name wider than its tab",
+        owner,
+      });
       await renderStrip([draft], proj.key, width);
       return { name: screen.getByText(draft.name), badge: screen.getByText("Draft") };
     };
@@ -585,6 +588,7 @@ describe("Panel.Selector", () => {
     it("should give the room of the Draft badge to the name in a narrow tab", async () => {
       const { name, badge } = await renderDraft(140);
       expect(badge.checkVisibility()).toBe(false);
+      expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
       const tab = screen.getByRole("tab");
       const { paddingRight, borderRightWidth } = getComputedStyle(tab);
       const inset = parseFloat(paddingRight) + parseFloat(borderRightWidth);
