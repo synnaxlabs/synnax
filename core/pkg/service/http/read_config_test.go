@@ -73,19 +73,19 @@ func readMessage(m icd.Message, bindings ...map[string]any) map[string]any {
 	return map[string]any{"message": m.Key, "bindings": list}
 }
 
-// httpMessage returns a message of an ICD that sends an HTTP request of method to path
-// with no body, and names replies as its replies.
-func httpMessage(method xhttp.Method, path string, replies ...icd.Message) icd.Message {
+// httpMessage returns a message of an ICD that sends a GET request to path, and names
+// replies as its replies.
+func httpMessage(path string, replies ...icd.Message) icd.Message {
 	keys := make([]icd.MessageKey, len(replies))
 	for i, r := range replies {
 		keys[i] = r.Key
 	}
 	return icd.Message{
 		Key:     uuid.New(),
-		Name:    string(method) + " " + path,
+		Name:    "GET " + path,
 		Payload: icd.Payload{Variant: icd.TextPayload{Delimiter: ","}},
 		Replies: keys,
-		HTTP:    &icd.HTTPRequest{Method: method, Path: path},
+		HTTP:    &icd.HTTPRequest{Method: xhttp.MethodGet, Path: path},
 	}
 }
 
@@ -214,7 +214,7 @@ var _ = Describe("Read config", func() {
 		)
 		other := jsonMessage("Other", jsonField("v", "/v", icd.FloatJSONField{}))
 		ic := icd.ICD{Name: "Plant", Messages: []icd.Message{
-			httpMessage(xhttp.MethodGet, path, m), m, other,
+			httpMessage(path, m), m, other,
 		}}
 		createICD(ctx, &ic)
 		idx := createChannel(ctx, telem.TimestampT)
@@ -549,7 +549,7 @@ var _ = Describe("Read config", func() {
 				Location: icd.HTTPParameterLocationPath,
 			}
 			m := jsonMessage("Reading", jsonField("v", "/v", icd.FloatJSONField{}))
-			request := httpMessage(xhttp.MethodGet, "/units/{unit}/readings", m)
+			request := httpMessage("/units/{unit}/readings", m)
 			request.HTTP.Parameters = []icd.HTTPParameter{unit}
 			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{request, m}}
 			createICD(ctx, &ic)
@@ -597,7 +597,7 @@ var _ = Describe("Read config", func() {
 			"the Console fill it",
 		func(ctx SpecContext, c requestCase) {
 			m := jsonMessage("Reading", jsonField("v", "/v", icd.FloatJSONField{}))
-			request := httpMessage(xhttp.MethodGet, c.Path, m)
+			request := httpMessage(c.Path, m)
 			var bindings []any
 			for _, p := range c.Parameters {
 				param := icd.HTTPParameter{

@@ -721,7 +721,7 @@ var _ = Describe("Service", func() {
 			)
 			ic := icd.ICD{
 				Name:     uuid.New().String(),
-				Messages: []icd.Message{httpMessage(xhttp.MethodGet, "/wind", m), m},
+				Messages: []icd.Message{httpMessage("/wind", m), m},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icdSvc.NewWriter(tx).Create(ctx, &ic)
