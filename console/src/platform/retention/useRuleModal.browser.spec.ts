@@ -225,6 +225,46 @@ describe("useRuleModal", () => {
     expect(screen.getByText('No times match "30 minutes"')).toBeTruthy();
   });
 
+  describe("Enter in the list of times", () => {
+    /** Types in the open list and pushes Enter, as a user does. */
+    const enter = async (text: string): Promise<void> => {
+      openList(AGE, 0);
+      await typeTime(text);
+      const field = screen.getByPlaceholderText("Search times...");
+      fireEvent.keyDown(field, { key: "Enter" });
+      fireEvent.keyUp(field, { key: "Enter" });
+    };
+
+    it.each([
+      ["0 days", "a time of zero"],
+      ["0", "a bare zero"],
+      ["0 da", "a zero with half a unit"],
+      ["80 da", "the end of another time"],
+      ["0.5 hours", "less than an hour"],
+      ["-30 days", "a negative time"],
+      ["days", "a unit with no number"],
+      ["soon", "text that is not a time"],
+    ])("should keep the time for %s, %s", async (text) => {
+      const { ch } = await createTestSavedData(client);
+      await open(targetOf(ch));
+      await enter(text);
+      // The list stays open, so the user sees that nothing was picked.
+      expect(screen.getByPlaceholderText("Search times...")).toBeTruthy();
+      expect(triggers(AGE)[0].textContent).toContain("Never");
+    });
+
+    it.each([
+      ["45", "45 days"],
+      ["30 da", "30 days"],
+      ["1 hour", "1 hour"],
+    ])("should set the time for %s to %s", async (text, name) => {
+      const { ch } = await createTestSavedData(client);
+      await open(targetOf(ch));
+      await enter(text);
+      await waitFor(() => expect(triggers(AGE)[0].textContent).toContain(name));
+    });
+  });
+
   it("should name the ranges that lose data without an exception", async () => {
     const { ch, between } = await createTestSavedData(client);
     const { name } = await createTestRange(client, { timeRange: between(3, 5) });

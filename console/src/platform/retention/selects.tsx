@@ -96,14 +96,13 @@ export const KeepSelect = ({
   const text = term.trim().toLowerCase();
   const typed = parseKeep(text);
   const tooShort = typed?.lessThan(MIN_KEEP) === true;
+  const valid = typed != null && !tooShort;
+  // A match starts a word, so "0 days" does not find "30 days".
   const presets = (above == null ? PRESETS : [ABOVE, ...PRESETS])
     .map(createEntry)
-    .filter(({ name }) => name.toLowerCase().includes(text));
+    .filter(({ name }) => ` ${name.toLowerCase()}`.includes(` ${text}`));
   const shown = [
-    ...new Set([
-      ...(typed == null || tooShort ? [] : [keyOf(typed)]),
-      ...presets.map(({ key }) => key),
-    ]),
+    ...new Set([...(valid ? [keyOf(typed)] : []), ...presets.map(({ key }) => key)]),
   ];
   const selected = above?.selected === true ? ABOVE : keyOf(value);
   const entries = new Map([selected, ...shown].map((key) => [key, createEntry(key)]));
@@ -124,8 +123,9 @@ export const KeepSelect = ({
       onSearch={setTerm}
       onVisibleChange={() => setTerm("")}
       virtual={false}
-      // A typed time comes first, so Enter picks it.
-      initialHover={text === "" ? -1 : 0}
+      // Enter picks the typed time, which comes first, or the only match. With more
+      // matches, the user picks one, because a wrong time deletes data.
+      initialHover={valid || (text !== "" && shown.length === 1) ? 0 : -1}
       variant="floating"
       disabled={disabled}
       preview={preview}
