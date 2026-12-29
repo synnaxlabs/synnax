@@ -84,7 +84,7 @@ export const Overview = ({
           </Text.Text>
         )}
       </div>
-      {stored != null && tops.length > 0 && (
+      {stored != null && tops.length > 0 ? (
         <Stack
           tops={tops}
           stored={stored}
@@ -93,6 +93,12 @@ export const Overview = ({
           lit={lit}
           onLight={onLight}
         />
+      ) : (
+        error != null && (
+          <Flex.Box x align="center" gap="large">
+            <SavedData.Caption timeline={{ error, retry }} />
+          </Flex.Box>
+        )
       )}
     </Flex.Box>
   );

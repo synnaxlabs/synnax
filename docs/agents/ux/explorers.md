@@ -135,4 +135,4 @@
 - Once the Core says that the disk is full or almost full, its words replace the
   forecast.
 - When the sizes do not load again, the page keeps the last ones, and the caption of the
-  chart says so and offers "Try again".
+  chart says so and offers "Try again". With no chart, that line shows in its place.

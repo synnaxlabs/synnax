@@ -576,6 +576,29 @@ describe("Disk.Settings", () => {
     expect(await screen.findByText(/^Saved data per/)).toBeTruthy();
   });
 
+  it("should say so with no chart too", async () => {
+    const channels = await createChannels(1, {});
+    const reads = READS.filter((id) => id !== channel.TYPE_RESOURCE_ID);
+    const user = await createReader(channels, { reads });
+    let broken = false;
+    failRequests(
+      user,
+      (target) => broken && target.endsWith("/frame/disk-usage"),
+      new Error("The disk did not answer."),
+    );
+    hurry();
+    await renderDisk(user);
+    await screen.findByText("160 B of saved data");
+    expect(screen.queryByText("Failed to read the saved data")).toBeNull();
+    broken = true;
+    expect(await screen.findByText("Failed to read the saved data")).toBeTruthy();
+    expect(screen.getByText("160 B of saved data")).toBeTruthy();
+    broken = false;
+    await waitFor(() =>
+      expect(screen.queryByText("Failed to read the saved data")).toBeNull(),
+    );
+  });
+
   it("should keep the page while the sizes do not load again", async () => {
     const [from, to] = [await createFolder(), await createFolder()];
     const channels = await createWrittenTogether([[from.key, 2]]);
