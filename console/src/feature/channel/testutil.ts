@@ -11,14 +11,15 @@ import {
   type arc,
   channel,
   DataType,
-  type modbus,
   NotFoundError,
   type project,
   query,
   type resource,
+  type status,
   type Synnax,
   type task,
 } from "@synnaxlabs/client";
+import { TimeStamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -130,26 +131,20 @@ export const createReadTask = async (
   });
 };
 
-/**
- * Creates a Modbus server, on a rack of its own, that stores channels. The delete of
- * one of them removes it from the server.
- */
-export const createServer = async (
+/** Creates a status that the channel with key owns, which goes with the channel. */
+export const createAlarm = async (
   client: Synnax,
-  channels: channel.Key[],
-  name: string = uniqueName("server"),
-): Promise<modbus.server.Server> => {
-  const rack = await client.racks.create({ name: uniqueName("rack") });
-  return await client.modbus.servers.create({
-    rack: rack.key,
+  key: channel.Key,
+  name: string = uniqueName("alarm"),
+): Promise<status.Status> =>
+  await client.statuses.set({
+    key: uniqueName("status"),
     name,
-    connection: { transport: "tcp", address: { host: "127.0.0.1" } },
-    reads: channels.map((channel, address) => ({
-      location: { table: "coil", address },
-      channel,
-    })),
+    variant: "warning",
+    message: "Near its limit",
+    time: TimeStamp.now(),
+    owner: channel.resourceID(key),
   });
-};
 
 /** The spinner that the delete dialog shows while its first plan is slow. */
 const LISTING = "Listing the records that this delete touches";

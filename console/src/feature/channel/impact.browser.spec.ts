@@ -11,8 +11,8 @@ import {
   channel,
   DataType,
   impact,
-  modbus,
   type resource,
+  status,
   type Synnax,
   task as taskClient,
 } from "@synnaxlabs/client";
@@ -37,8 +37,8 @@ import * as z from "zod";
 import { Channel } from "@/feature/channel";
 import {
   boxOf,
+  createAlarm,
   createReadTask,
-  createServer,
   createVirtualChannel,
   expectGone,
   findChoiceOf,
@@ -149,15 +149,7 @@ describe("impact dialog", () => {
   describe("records", () => {
     it("lists a status that the channel owns under Deleted with it", async () => {
       const ch = await createVirtualChannel(client);
-      const name = uniqueName("alarm");
-      await client.statuses.set({
-        key: uniqueName("status"),
-        name,
-        variant: "warning",
-        message: "Near its limit",
-        time: TimeStamp.now(),
-        owner: channel.resourceID(ch.key),
-      });
+      const { name } = await createAlarm(client, ch.key);
       await openDelete(client, [ch]);
       const group = await screen.findByRole("region", { name: "Deleted with it" });
       await within(group).findByText(name);
@@ -206,18 +198,9 @@ describe("impact dialog", () => {
         await createReadTask(client, [ch.key]);
         await createTable(ch);
       }
-      await createServer(client, [a.key, b.key]);
-      await client.statuses.set({
-        key: uniqueName("status"),
-        name: uniqueName("alarm"),
-        variant: "warning",
-        message: "Near its limit",
-        time: TimeStamp.now(),
-        owner: channel.resourceID(a.key),
-      });
+      await createAlarm(client, a.key);
       await openDelete(client, [a, b]);
       await screen.findByRole("region", { name: "Deleted with them" });
-      screen.getByRole("region", { name: "Loses a channel" });
       screen.getByText("2 more records keep a link and show a channel as deleted.");
       await clickDelete();
       await screen.findByText("2 records block the delete");
@@ -229,16 +212,16 @@ describe("impact dialog", () => {
     it("starts every group but the first closed past 100 records", async () => {
       const ch = await createVirtualChannel(client);
       const task = await createReadTask(client, [ch.key]);
-      const servers = await Promise.all(
-        Array.from({ length: 101 }, async () => await createServer(client, [ch.key])),
+      const alarms = await Promise.all(
+        Array.from({ length: 101 }, async () => await createAlarm(client, ch.key)),
       );
       await openDelete(client, [ch]);
       const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
       await within(blocks).findByText(task.name);
-      const loses = screen.getByRole("region", { name: "Loses the channel" });
-      expect(within(loses).getByText("101")).toBeTruthy();
-      for (const { name } of servers.slice(0, 8))
-        expect(within(loses).queryByText(name)).toBeNull();
+      const owned = screen.getByRole("region", { name: "Deleted with it" });
+      expect(within(owned).getByText("101")).toBeTruthy();
+      for (const { name } of alarms.slice(0, 8))
+        expect(within(owned).queryByText(name)).toBeNull();
     });
 
     it.each([
@@ -246,12 +229,12 @@ describe("impact dialog", () => {
       ["the value of a number", ["10", "2", "1"], ["1", "2", "10"]],
     ])("orders the records of a group by %s", async (_, created, sorted) => {
       const ch = await createVirtualChannel(client);
-      const prefix = uniqueName("server");
-      for (const n of created) await createServer(client, [ch.key], `${prefix}-${n}`);
+      const prefix = uniqueName("alarm");
+      for (const n of created) await createAlarm(client, ch.key, `${prefix}-${n}`);
       await openDelete(client, [ch]);
-      const loses = await screen.findByRole("region", { name: "Loses the channel" });
-      await within(loses).findByText(`${prefix}-${created[0]}`);
-      const shown = within(loses)
+      const owned = await screen.findByRole("region", { name: "Deleted with it" });
+      await within(owned).findByText(`${prefix}-${created[0]}`);
+      const shown = within(owned)
         .getAllByText(new RegExp(`^${prefix}-`))
         .map((el) => el.textContent);
       expect(shown).toEqual(sorted.map((n) => `${prefix}-${n}`));
@@ -260,11 +243,11 @@ describe("impact dialog", () => {
     it("passes the scroll of a long list on to the dialog at its end", async () => {
       const ch = await createVirtualChannel(client);
       await Promise.all(
-        Array.from({ length: 9 }, async () => await createServer(client, [ch.key])),
+        Array.from({ length: 9 }, async () => await createAlarm(client, ch.key)),
       );
       await openDelete(client, [ch]);
       const list = await screen.findByRole("region", {
-        name: "Loses the channel, 9 records",
+        name: "Deleted with it, 9 records",
       });
       expect(getComputedStyle(list).overscrollBehaviorY).toBe("auto");
       const scrolls = (el: HTMLElement) =>
@@ -314,13 +297,13 @@ describe("impact dialog", () => {
     // A "Delete task" pick also deletes, but it adds no channel to the delete.
     it("titles a group by the one channel when a pick deletes a task", async () => {
       const ch = await createVirtualChannel(client);
-      const server = await createServer(client, [ch.key]);
+      const alarm = await createAlarm(client, ch.key);
       const task = await createReadTask(client, [ch.key]);
       await openDelete(client, [ch]);
       await pickChoice(task.name, DELETE_TASK);
       await waitForDelete();
-      const loses = screen.getByRole("region", { name: "Loses the channel" });
-      expect(within(loses).getByText(server.name)).toBeTruthy();
+      const owned = screen.getByRole("region", { name: "Deleted with it" });
+      expect(within(owned).getByText(alarm.name)).toBeTruthy();
     });
   });
 
@@ -491,19 +474,16 @@ describe("impact dialog", () => {
   describe("changed records", () => {
     it("shows the current name of a listed record after a later plan", async () => {
       const ch = await createVirtualChannel(client);
-      const server = await createServer(client, [ch.key]);
+      const alarm = await createAlarm(client, ch.key);
       const task = await createReadTask(client, [ch.key]);
       await openDelete(client, [ch]);
-      await screen.findByText(server.name);
+      await screen.findByText(alarm.name);
       await waitForDelete();
-      const renamed = uniqueName("server");
-      await client.modbus.servers.dispatch(
-        server.key,
-        modbus.server.set({ path: ["name"], value: renamed }),
-      );
+      const renamed = uniqueName("alarm");
+      await client.statuses.set({ ...alarm, name: renamed });
       await waitFor(async () =>
         expect(
-          (await client.resources.retrieve(modbus.server.resourceID(server.key))).name,
+          (await client.resources.retrieve(status.resourceID(alarm.key))).name,
         ).toBe(renamed),
       );
       await pickChoice(task.name, DELETE_TASK);
@@ -533,12 +513,12 @@ describe("impact dialog", () => {
       const ch = await createVirtualChannel(client);
       await openDelete(client, [ch]);
       await screen.findByText(NOTHING_ELSE);
-      const server = await createServer(client, [ch.key]);
+      const alarm = await createAlarm(client, ch.key);
       await clickDelete();
       await screen.findByText(CHANGED);
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
-      const loses = await screen.findByRole("region", { name: "Loses the channel" });
-      const name = await within(loses).findByText(server.name);
+      const owned = await screen.findByRole("region", { name: "Deleted with it" });
+      const name = await within(owned).findByText(alarm.name);
       const item = name.parentElement;
       assertDefined(item);
       expect(within(item).getByText("New")).toBeTruthy();
@@ -546,7 +526,7 @@ describe("impact dialog", () => {
 
     it("keeps the opened name of a channel that another viewer deleted", async () => {
       const ch = await createVirtualChannel(client);
-      await createServer(client, [ch.key]);
+      await createAlarm(client, ch.key);
       await openDelete(client, [ch]);
       await waitForDelete();
       const change = impact.deleteChannels([ch.key]);
@@ -560,15 +540,13 @@ describe("impact dialog", () => {
 
     it("plans again on Delete after a listed record is deleted elsewhere", async () => {
       const ch = await createVirtualChannel(client);
-      const kept = await createServer(client, [ch.key]);
-      const gone = await createServer(client, [ch.key]);
+      const kept = await createAlarm(client, ch.key);
+      const gone = await createAlarm(client, ch.key);
       await openDelete(client, [ch]);
       await screen.findByText(gone.name);
-      await client.modbus.servers.delete(gone.key);
+      await client.statuses.delete(gone.key);
       // The client's cache drops the record, and the dialog keeps the plan's name.
-      await expectGone(() =>
-        client.resources.retrieve(modbus.server.resourceID(gone.key)),
-      );
+      await expectGone(() => client.resources.retrieve(status.resourceID(gone.key)));
       expect(screen.getByText(gone.name)).toBeVisible();
       expect(screen.queryByText(gone.key)).toBeNull();
       await clickDelete();
@@ -656,7 +634,7 @@ describe("impact dialog", () => {
       const ch = await createVirtualChannel(client);
       const userClient = await createDeleter(
         channel.resourceID(ch.key),
-        modbus.server.TYPE_RESOURCE_ID,
+        status.TYPE_RESOURCE_ID,
       );
       await openDelete(userClient, [ch]);
       await waitForDelete();
@@ -664,7 +642,7 @@ describe("impact dialog", () => {
       const rename = impact.renameChannel(ch.key, renamed);
       const { token } = await client.impact.plan(rename);
       await client.impact.apply(rename, { token });
-      await createServer(client, [ch.key]);
+      await createAlarm(client, ch.key);
       fireEvent.click(findLastButton("Delete"));
       await screen.findByText(CHANGED);
       // The dialog plans again after the refusal. A task made during that plan fails
@@ -759,7 +737,7 @@ describe("impact dialog", () => {
 
     it("keeps the focus off Delete when nothing blocks the delete", async () => {
       const ch = await createVirtualChannel(client);
-      await createServer(client, [ch.key]);
+      await createAlarm(client, ch.key);
       await openDelete(client, [ch]);
       await waitForDelete();
       const del = findLastButton("Delete");
