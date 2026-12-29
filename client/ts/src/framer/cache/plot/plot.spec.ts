@@ -692,7 +692,7 @@ describe("Plot", () => {
         tile: cacheBlock.rawTile(START.add(TimeSpan.minutes(10))),
       }).start;
 
-      // The commit point passes the edge 1 s in, and the writer 3 s in. Each event comes
+      // The commit point passes the edge 1 s in, and the writer 3 s in. Each event is
       // between the two.
       it.each<[string, (core: SyntheticCore) => void]>([
         ["", () => {}],
