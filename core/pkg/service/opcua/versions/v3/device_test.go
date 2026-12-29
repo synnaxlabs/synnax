@@ -55,7 +55,7 @@ var _ = Describe("Server keys", func() {
 		Expect(cfg.Device).To(HaveValue(Equal(typed)))
 		Expect(cfg.Key).To(Equal(old.Key))
 		Expect(cfg.AutoStart).To(BeTrue())
-		Expect(cfg.Channels).To(Equal(old.Channels))
+		Expect(cfg.Channels).To(Equal([]v3.WriteChannel{{CmdChannel: 7}}))
 	})
 
 	It("Should drop the data saving setting of a write task", func(ctx SpecContext) {

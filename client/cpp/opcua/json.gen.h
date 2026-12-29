@@ -37,7 +37,7 @@ inline BaseChannel BaseChannel::parse(x::json::Parser parser) {
         .node_name = parser.field<std::string>("node_name", ""),
         .data_type = parser.field<::x::telem::DataType>(
             "data_type",
-            ::x::telem::DataType("float32")
+            ::x::telem::DataType("")
         ),
     };
 }

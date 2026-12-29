@@ -58,22 +58,22 @@ func MigrateReadConfig(ctx context.Context, old v2.ReadConfig) (ReadConfig, erro
 	return cfg, nil
 }
 
-// MigrateBaseChannel lifts the shared fields of a v2 channel to v3. The clients stored
-// float32 when a script named no data type, and the Driver then used the type of the
-// channel. An entry with no node name comes from a script, as the Console always stores
-// the name, so its float32 becomes no type.
-func MigrateBaseChannel(ctx context.Context, old v2.BaseChannel) (BaseChannel, error) {
-	next, err := autoMigrateBaseChannel(ctx, old)
-	if next.NodeName == "" && next.DataType == telem.Float32T {
-		next.DataType = ""
+// clearDefaultType takes the data type off ch when a script named none. The clients
+// then stored float32, and the Driver used the type of the channel. Such an entry has
+// no node
+// name, which the Console always stores.
+func clearDefaultType(ch *BaseChannel) {
+	if ch.NodeName == "" && ch.DataType == telem.Float32T {
+		ch.DataType = ""
 	}
-	return next, err
 }
 
 // MigrateReadChannel lifts a v2 read channel to v3. It drops the index flag, which
 // MigrateReadConfig reads.
 func MigrateReadChannel(ctx context.Context, old v2.ReadChannel) (ReadChannel, error) {
-	return autoMigrateReadChannel(ctx, old)
+	ch, err := autoMigrateReadChannel(ctx, old)
+	clearDefaultType(&ch.BaseChannel)
+	return ch, err
 }
 
 // MigrateWriteConfig lifts a v2 write config to v3. It keys the server by the key that
@@ -82,6 +82,9 @@ func MigrateWriteConfig(ctx context.Context, old v2.WriteConfig) (WriteConfig, e
 	cfg, err := autoMigrateWriteConfig(ctx, old)
 	if err != nil {
 		return WriteConfig{}, err
+	}
+	for i := range cfg.Channels {
+		clearDefaultType(&cfg.Channels[i].BaseChannel)
 	}
 	cfg.StartConfig = old.StartConfig
 	cfg.Device = typedKey(old.Device)
