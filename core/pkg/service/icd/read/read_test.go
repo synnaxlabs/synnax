@@ -407,8 +407,11 @@ var _ = Describe("Read", func() {
 				ctx, db, []read.Read{readAt(0, plant.Key, rm)}, icds, nil, nil,
 			)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError("reads.0.messages.0.bindings.1.channel: channel 1 is also "+
-					"written by reads.0.messages.0.bindings.0.channel"),
+				MatchError(
+					"reads.0.messages.0.bindings.1.channel: field ts of message "+
+						"Status and field sent of message Status both use channel time. "+
+						"Give each its own channel",
+				),
 			))
 		})
 	})
@@ -815,8 +818,8 @@ var _ = Describe("Read", func() {
 				Expect(check(
 					ctx, readAt(0, plant.Key, rm), readAt(1, plant.Key, rm),
 				)).To(MatchError(
-					"reads.1.messages.0.bindings.0.channel: channel 2 is also " +
-						"written by reads.0.messages.0.bindings.0.channel",
+					"reads.1.messages.0.bindings.0.channel: field temp of message " +
+						"Status uses channel value twice. Give each its own channel",
 				))
 			})
 		})
