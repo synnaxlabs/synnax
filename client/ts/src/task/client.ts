@@ -806,9 +806,9 @@ export class Client extends query.Retriever<
    * Saves the task to the cluster, and makes each channel that its config leaves out,
    * as {@link provision} does. Creates the task when no task has its key. Otherwise it
    * sets the name, the config, and, when given, the rack and the channel folder. A
-   * {@link Task} gives no folder, since it only holds the one it was read with. The
-   * Driver gets the config on the next start command. A task whose config names devices
-   * goes on their rack.
+   * {@link Task} that the client returned keeps the folder that the Core has now; to
+   * change it, give a plain object with the folder. The Driver gets the config on the
+   * next start command. A task whose config names devices goes on their rack.
    * @returns the saved task.
    * @throws {ValidationError} if the config names a device that does not exist, if the
    * devices are on different racks, if the config does not fit the task's type, or if
