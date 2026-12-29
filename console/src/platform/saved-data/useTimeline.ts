@@ -11,7 +11,7 @@ import type { channel } from "@synnaxlabs/client";
 import { useResize, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Synnax } from "@synnaxlabs/pluto";
 import { dimensions } from "@synnaxlabs/x";
-import { type RefCallback, useEffect, useRef, useState } from "react";
+import { type RefCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type Bar, loadBars, type Piece, useLoaded } from "@/platform/saved-data/data";
 import {
@@ -74,7 +74,7 @@ export interface TimelineState {
   zoomTo: (view: View) => void;
   /** Shows all the time, or goes home when it shows that already. */
   toggleZoom: () => void;
-  /** Keeps the view in place when home goes back to all the time. */
+  /** Stops a zoom, and keeps the view in place when home goes back to all the time. */
   hold: () => void;
   rangeAt: (point: Point) => PlacedRange | undefined;
   /** @returns the bar whose time is at the point, however high the bar is. */
@@ -130,14 +130,17 @@ export const useTimeline = ({
   useEffect(() => () => cancelAnimationFrame(motion.current), []);
 
   const homeKey = keyOf(home);
-  const lastHome = useRef(homeKey);
-  useEffect(() => {
-    if (lastHome.current === homeKey) return;
-    lastHome.current = homeKey;
+  // State, and not a ref, so that a hold lands in the same render as the change of home
+  // that comes with it. A layout effect leaves no time for a hold before it runs.
+  const [lastHome, setLastHome] = useState(homeKey);
+  useLayoutEffect(() => {
+    if (lastHome === homeKey) return;
+    setLastHome(homeKey);
     zoomTo(home);
   });
   const hold = (): void => {
-    lastHome.current = keyOf(all);
+    cancelAnimationFrame(motion.current);
+    setLastHome(keyOf(all));
   };
 
   const wheelRef = useSyncedRef((e: WheelEvent, el: HTMLDivElement) => {

@@ -10,6 +10,7 @@
 import { channel, DataType, type framer } from "@synnaxlabs/client";
 import { createTestClient, failRequests } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { disableActEnvironment } from "@synnaxlabs/lyra/testutil";
 import { sleep, TimeRange, type TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -31,7 +32,12 @@ import {
   createTestSavedData,
   type TestSavedData,
 } from "@/platform/saved-data/testutil";
-import { CaptureStatuses, createTestClientWithGrants, resizePage } from "@/testutil";
+import {
+  CaptureStatuses,
+  createTestClientWithGrants,
+  getIconButton,
+  resizePage,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -520,6 +526,77 @@ describe("useDeleteDataModal", () => {
       click(surface, { ...at(0), ...middle });
       await pressDelete();
       await expectSamples(ch, [1, 8, 9, 10]);
+    });
+
+    describe("with no pause between events", () => {
+      // React applies the updates of an event in act before the next event. A browser can
+      // send the next event sooner, so these specs start each drag with no act.
+      disableActEnvironment();
+
+      const send = (surface: HTMLElement, type: string, at: At): void => {
+        surface.dispatchEvent(new PointerEvent(type, { ...at, bubbles: true }));
+      };
+
+      interface RangeDrag extends Surface {
+        ch: channel.Channel;
+      }
+
+      /** Opens the dialog on seconds 4 to 6 of data that goes on to second 1000. */
+      const openInRange = async (): Promise<RangeDrag> => {
+        const { ch, at, between } = await createWritten();
+        await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
+        const range = await createTestRange(client, { timeRange: between(4, 6) });
+        await open({ channels: [ch.key], range: range.key });
+        await screen.findByText("Saved data per second");
+        return { ch, ...(await findSurface()) };
+      };
+
+      /** Ends the drag in the range, and expects the samples after the range to stay. */
+      const expectHeld = async ({ ch, surface, at }: RangeDrag): Promise<void> => {
+        for (const part of [0.45, 0.6]) {
+          fireEvent.pointerMove(surface, at(part));
+          await findSizedDelete();
+        }
+        fireEvent.pointerUp(surface, at(0.6));
+        await pressDelete();
+        await waitFor(async () => {
+          const samples = await samplesOf(ch);
+          expect(samples).not.toContain(4);
+          expect(samples).toEqual(expect.arrayContaining([8, 9, 10, 11]));
+        });
+      };
+
+      it("should hold the view still when a drag starts before the effects of a render", async () => {
+        const drag = await openInRange();
+        const { surface, at } = drag;
+        send(surface, "pointerdown", at(0.2));
+        await new Promise<void>((resolve) => {
+          // It runs right after the render of the first move, before its effects.
+          const observer = new MutationObserver(() => {
+            observer.disconnect();
+            send(surface, "pointermove", at(0.3));
+            resolve();
+          });
+          observer.observe(document.body, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+          });
+          const start = at(0.2);
+          // Too short to start the drag.
+          send(surface, "pointermove", { ...start, clientX: start.clientX + 1 });
+        });
+        await expectHeld(drag);
+      });
+
+      it("should stop a zoom when a drag starts", async () => {
+        const drag = await openInRange();
+        const { surface, at } = drag;
+        getIconButton(document, "expand").click();
+        send(surface, "pointerdown", at(0.2));
+        send(surface, "pointermove", at(0.3));
+        await expectHeld(drag);
+      });
     });
   });
 
