@@ -175,7 +175,7 @@ var _ = Describe("Task", func() {
 		Expect(a.open.Load()).To(BeZero())
 	})
 
-	It("Should show no warning for a link that opens soon after its start",
+	It("Should show no warning for a link that is down for a moment",
 		func(ctx SpecContext) {
 			a.refused.Store(true)
 			begin(ctx, true)
@@ -184,9 +184,24 @@ var _ = Describe("Task", func() {
 			a.refused.Store(false)
 			clock.Advance(time.Second)
 			settle()
-			Expect(times()).To(HaveExactElements(start.Add(time.Second)))
-			Expect(statusOf(ctx)).To(haveStatus(
+			first := start.Add(time.Second)
+			Expect(times()).To(HaveExactElements(first))
+			backedUp := haveStatus(
 				status.VariantSuccess, "Backed up Core A", "", &list()[0].Time,
+			)
+			Expect(statusOf(ctx)).To(backedUp)
+
+			By("Losing the link for a moment when the next backup is due")
+			pass(interval - time.Minute)
+			a.refused.Store(true)
+			clock.Advance(time.Minute)
+			settle()
+			Expect(statusOf(ctx)).To(backedUp)
+			a.refused.Store(false)
+			clock.Advance(time.Second)
+			settle()
+			Expect(times()).To(HaveExactElements(
+				first, first.Add(interval+time.Second),
 			))
 		},
 	)
@@ -273,8 +288,9 @@ var _ = Describe("Task", func() {
 				last := list()[0].Time
 				clock.Advance(interval)
 				begin(ctx, connected)
-				look := func(shown OmegaMatcher, next time.Duration) {
+				look := func(shown OmegaMatcher, seconds int) {
 					GinkgoHelper()
+					next := time.Duration(seconds) * time.Second
 					settle()
 					Expect(statusOf(ctx)).To(shown)
 					Expect(clock.Deadlines()).To(HaveExactElements(
@@ -282,13 +298,13 @@ var _ = Describe("Task", func() {
 					))
 					clock.Advance(next)
 				}
-				for _, next := range []time.Duration{1, 2, 4} {
-					look(HaveField("Message", "Started task"), next*time.Second)
+				for _, seconds := range []int{1, 2, 4} {
+					look(HaveField("Message", "Started task"), seconds)
 				}
-				for _, next := range []time.Duration{8, 16, 32, 60, 60} {
+				for _, seconds := range []int{8, 16, 32, 60, 60} {
 					look(haveStatus(
 						status.VariantWarning, "Not backed up", reason, &last,
-					), next*time.Second)
+					), seconds)
 				}
 				Expect(times()).To(HaveExactElements(start))
 			},
@@ -391,6 +407,28 @@ var _ = Describe("Task", func() {
 			}, status.VariantError, "Not allowed to back up Core A",
 				"The user Backup of Core B of Core A may not create backups. Ask an "+
 					"admin of Core A to give this user a role with `create` on backups."),
+		)
+
+		It("Should start its waits over after the link was down",
+			func(ctx SpecContext) {
+				a.refuseWith(errors.Wrap(storage.ErrDiskFull, "a backup needs 9 MB"))
+				begin(ctx, true)
+				settle()
+				clock.Advance(time.Minute)
+				settle()
+				Expect(clock.Deadlines()).To(HaveExactElements(
+					clock.Now().Add(2 * time.Minute),
+				))
+				a.refused.Store(true)
+				clock.Advance(2 * time.Minute)
+				settle()
+				a.refused.Store(false)
+				clock.Advance(time.Second)
+				settle()
+				Expect(clock.Deadlines()).To(HaveExactElements(
+					clock.Now().Add(time.Minute),
+				))
+			},
 		)
 
 		It("Should ask for no backup that has no room", func(ctx SpecContext) {

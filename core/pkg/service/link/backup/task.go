@@ -122,16 +122,15 @@ func (r *backupRun) run(ctx context.Context) error {
 	r.since = telem.NewTimeStamp(r.factoryCfg.Clock.Now())
 	for {
 		err := r.look(ctx)
-		waits := &r.waits
-		if errors.Is(err, link.ErrDown) {
-			waits = &r.linkWaits
-		} else {
-			r.linkWaits.Reset()
-			r.downSince = time.Time{}
-		}
-		// A link that comes back gets its backup within a minute, not after an hour.
-		if err == nil || waits == &r.linkWaits {
+		down := errors.Is(err, link.ErrDown)
+		// What failed on the other Core before a cut can work after it.
+		if err == nil || down {
 			r.waits.Reset()
+		}
+		waits := &r.linkWaits
+		if !down {
+			r.linkWaits.Reset()
+			waits = &r.waits
 		}
 		if !waits.Wait(ctx) {
 			return nil
@@ -160,23 +159,20 @@ func (r *backupRun) look(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err != nil {
-		if !errors.Is(err, link.ErrDown) || r.downFor() >= linkGrace {
-			r.show(ctx, l.Name, newest, err)
-		}
-		return err
-	}
-	r.show(ctx, l.Name, newest, r.pruneErr)
-	return nil
-}
-
-// downFor returns how long the looks have found the link down, this one included.
-func (r *backupRun) downFor() time.Duration {
-	now := r.factoryCfg.Clock.Now()
-	if r.downSince.IsZero() {
+	now, down := r.factoryCfg.Clock.Now(), errors.Is(err, link.ErrDown)
+	if !down {
+		r.downSince = time.Time{}
+	} else if r.downSince.IsZero() {
 		r.downSince = now
 	}
-	return now.Sub(r.downSince)
+	if err == nil {
+		r.show(ctx, l.Name, newest, r.pruneErr)
+		return nil
+	}
+	if !down || now.Sub(r.downSince) >= linkGrace {
+		r.show(ctx, l.Name, newest, err)
+	}
+	return err
 }
 
 // due reports whether the next backup is due, with newest as the newest one. The clock
@@ -276,7 +272,7 @@ func describe(name string, err error) (_ status.Variant, message, description st
 	switch {
 	case errors.Is(err, link.ErrDown):
 		return status.VariantWarning, "Not backed up", "The link to " + name +
-			" does not work: " + err.Error() + ". This Core tries again each minute."
+			" does not work: " + err.Error() + ". This Core tries again within a minute."
 	case errors.Is(err, freighter.ErrInterrupted):
 		return status.VariantWarning, "Not backed up", "The download from " + name +
 			" was cut short. This Core tries again soon."
