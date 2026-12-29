@@ -1714,17 +1714,15 @@ func (p *Plugin) processTypeParam(
 			tpd.DefaultValue = defaultValueToTS(tp.Default.Name)
 		}
 		if tpd.IsPrimitiveConstrained {
-			tpd.BareDefault = primitiveToBareTS(tp.Default.Name)
+			tpd.BareDefault = Primitive(tp.Default.Name)
 		}
 	}
 	return tpd
 }
 
-// primitiveToBareTS maps an Oracle primitive name to its bare TypeScript type
-// (e.g. number, bigint, string, boolean) for use in interface signatures of
-// primitive-constrained generics. Returns the empty string for primitives with
-// no bare-TS mapping.
-func primitiveToBareTS(name string) string {
+// Primitive returns the TypeScript type of the values of the Oracle primitive name,
+// such as number for uint8, or "" for a primitive with no plain TypeScript type.
+func Primitive(name string) string {
 	switch name {
 	case "string", "uuid":
 		return "string"

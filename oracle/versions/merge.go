@@ -745,10 +745,6 @@ func (x *liveExtractor) definition(def parser.IDefinitionContext) {
 			}
 			x.liveOwnedAll(body.AllDomain(), name, addType)
 		}
-	case def.ConstDef() != nil:
-		if body := def.ConstDef().AliasBody(); body != nil {
-			x.liveOwnedAll(body.AllDomain(), name, addType)
-		}
 	}
 }
 

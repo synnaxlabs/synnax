@@ -134,14 +134,7 @@ func (w writer) typeName(ref resolution.TypeRef) string {
 		w.AddImport(w.types, name)
 		return name
 	}
-	switch primitive.Name {
-	case "string":
-		return "string"
-	case "bool":
-		return "boolean"
-	default:
-		return "number"
-	}
+	return types.Primitive(primitive.Name)
 }
 
 // literal renders v as a TypeScript expression of the type of ref.
