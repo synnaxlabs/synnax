@@ -756,7 +756,8 @@
         {
           "type": "remove",
           "remove": {
-            "path": ["frozen_row"]
+            "path": [],
+            "key": "frozen_row"
           }
         }
       ],
@@ -1788,7 +1789,8 @@
         {
           "type": "remove",
           "remove": {
-            "path": ["frozen_column"]
+            "path": [],
+            "key": "frozen_column"
           }
         }
       ],
