@@ -17,6 +17,7 @@ import type { channel } from "@/channel";
 import {
   AccessDeniedError,
   InvalidTokenError,
+  LinkDownError,
   NotFoundError,
   type Synnax,
   type SynnaxParams,
@@ -163,6 +164,20 @@ describe("Link", () => {
 
     it("should refuse a link that does not exist", async () => {
       await expect(client.links.open(uuid.create())).rejects.toThrow(NotFoundError);
+    });
+
+    it("should name the linked Core when it is off", async () => {
+      const off = await client.links.create({
+        name: uniqueName("Core A"),
+        route: { type: "dial", address: { host: "127.0.0.1", port: 1 } },
+        secret,
+      });
+      onTestFinished(async () => await client.links.delete(off.key));
+      const linked = await client.links.open(off.key);
+      onTestFinished(async () => await linked.close());
+      const err: unknown = await call(linked).catch((e: unknown) => e);
+      expect(LinkDownError.matchExact(err)).toBe(true);
+      expect(err).toHaveProperty("message", expect.stringContaining(off.name));
     });
 
     describe("backups", () => {

@@ -19,6 +19,7 @@ import pytest
 import freighter
 import synnax as sy
 from synnax import link, secret, tls
+from synnax.exceptions import create_registry
 from x import net
 
 
@@ -212,6 +213,37 @@ class TestOpenLink:
         """Should refuse a link that does not exist."""
         with pytest.raises(sy.NotFoundError):
             client.links.open(uuid4())
+
+    def test_open_down(self, client: sy.Synnax, api_key: secret.Secret) -> None:
+        """Should name the linked Core when it is off."""
+        off = client.links.create(
+            link.Link(
+                name=f"Core A {uuid4()}",
+                route=link.DialRoute(address=net.Address(host="127.0.0.1", port=1)),
+                secret=api_key.key,
+            )
+        )
+        try:
+            with pytest.raises(sy.LinkDown, match=off.name):
+                client.links.open(off.key)
+        finally:
+            client.links.delete(off.key)
+
+    @pytest.mark.parametrize(
+        ("type_", "exc"),
+        [
+            ("sy.link.down", sy.LinkDown),
+            ("sy.link.release", sy.LinkReleaseMismatch),
+            ("sy.link.unknown", sy.LinkError),
+        ],
+    )
+    def test_decode(self, type_: str, exc: type[sy.LinkError]) -> None:
+        """Should decode each link error type the Core sends."""
+        err = create_registry().decode(
+            freighter.ExceptionPayload(type=type_, data="refused")
+        )
+        assert type(err) is exc
+        assert str(err) == "refused"
 
     def test_write_and_stream(
         self, client: sy.Synnax, linked: sy.Synnax, virtual_channel: sy.Channel
