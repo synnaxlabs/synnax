@@ -318,6 +318,7 @@ endable
 endgroup
 enumerationv
 errgroup
+errln
 errmatch
 errort
 errvar
@@ -967,6 +968,7 @@ svcretention
 svcs
 svcscale
 svcserver
+svcsetup
 svctestutil
 swaggo
 swiftshader

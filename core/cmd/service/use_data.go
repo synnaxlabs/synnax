@@ -190,15 +190,15 @@ func useFolder(
 			"%w. Add --%s to stop it, or stop it yourself", older.ErrInUse, flagStop,
 		)
 	}
-	c.PrintErrln("Copying the data. `synnax service status` shows the progress.")
+	c.Println("Copying the data. `synnax service status` shows the progress.")
 	if err = receiveFolder(ctx, c.ErrOrStderr(), cfg); err == nil {
-		c.PrintErrf("The Core works with a copy of %s now.\n", cfg.Folder)
+		c.Printf("The Core works with a copy of %s now.\n", cfg.Folder)
 		return nil
 	}
 	if found.Running {
 		now, lookErr := older.Look(c.Context(), cfg.Config, cfg.Folder)
 		if lookErr == nil && !now.Running {
-			c.PrintErrln("The older Core is stopped now. You can start it again.")
+			c.Println("The older Core is stopped now. You can start it again.")
 		}
 	}
 	return err
