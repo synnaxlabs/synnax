@@ -113,7 +113,7 @@ var _ = Describe("Resolver.Slots", func() {
 		Entry("for a channel that the binding holds",
 			bind(temp, valueKey), telem.Float32T, telem.Float32T),
 		Entry("but not for a held channel that the field no longer fits",
-			scaled(bind(ticks, totalKey)), telem.Int64T, telem.Float64T),
+			bind(state, valueKey), telem.Float64T, telem.StringT),
 	)
 
 	DescribeTable("Should stream a new channel only when no field is stored",

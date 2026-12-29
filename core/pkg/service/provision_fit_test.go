@@ -49,8 +49,7 @@ var _ = Describe(
 		})
 
 		// store stores a task on a device of the embedded rack, with the status of a
-		// task
-		// that runs.
+		// task that runs.
 		store := func(ctx SpecContext, taskType string, cfg msgpack.EncodedJSON) task.Task {
 			GinkgoHelper()
 			t := task.Task{
@@ -69,7 +68,7 @@ var _ = Describe(
 					Variant: status.VariantSuccess,
 					Message: "Task running",
 					Time:    telem.Now(),
-					Details: task.StatusDetails{Task: t.Key, Running: true},
+					Details: task.StatusDetails{Running: true},
 				})
 			})).To(Succeed())
 			return t
@@ -188,7 +187,6 @@ var _ = Describe(
 						Rack:  layer.Rack.EmbeddedKey,
 						Local: net.BindAddress{Port: new(uint16(4000))},
 					}
-					s.SetDefaults()
 					err := layer.UDP.Sockets.NewWriter(tx).Create(ctx, &s)
 					return s.Key, err
 				},
@@ -215,7 +213,6 @@ var _ = Describe(
 					Connection: device.ConnectionUSB,
 					Model:      device.ModelT7,
 				}
-				dev.SetDefaults()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
 				})).To(Succeed())
@@ -250,7 +247,6 @@ var _ = Describe(
 					Rack:  layer.Rack.EmbeddedKey,
 					Local: net.BindAddress{Port: new(uint16(4001))},
 				}
-				s.SetDefaults()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := layer.ICD.NewWriter(tx).Create(ctx, &ic); err != nil {
 						return err
