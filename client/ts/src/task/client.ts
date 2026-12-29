@@ -771,7 +771,8 @@ export class Client extends query.Retriever<
   /**
    * Saves the task to the cluster, and makes each channel that its config leaves out,
    * as {@link provision} does. Creates the task when no task has its key. Otherwise it
-   * sets the name, the config, and, when given, the rack and the channel folder. The
+   * sets the name, the config, and, when given, the rack and the channel folder. A
+   * {@link Task} gives no folder, since it only holds the one it was read with. The
    * Driver gets the config on the next start command. A task whose config names devices
    * goes on their rack.
    * @returns the saved task.
@@ -814,7 +815,8 @@ export class Client extends query.Retriever<
       set({ path: ["config"], value: config }),
     ];
     if (rack != null) actions.push(set({ path: ["rack"], value: rack }));
-    if (channelGroup != null)
+    // A Task holds the folder it was read with, which a user can have changed since.
+    if (channelGroup != null && !(task instanceof Task))
       actions.push(set({ path: ["channelGroup"], value: channelGroup }));
     return (await this.provision(stored.key, actions)).key;
   }

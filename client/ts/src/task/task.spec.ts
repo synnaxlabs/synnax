@@ -350,6 +350,55 @@ describe("Task", async () => {
       await client.tasks.configure({ key, name, config, type, rack: other.key });
       expect((await createTestClient().tasks.retrieve(m.key)).rack).toBe(other.key);
     });
+    describe("channel folder", () => {
+      const createFolder = async () =>
+        await client.groups.create({ name: `Folder ${id.create()}`, scope: "channel" });
+      const base = () => ({
+        name: `task-configure-folder ${id.create()}`,
+        rack: testRack.key,
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      const storedFolder = async (key: task.Key) =>
+        (await createTestClient().tasks.retrieve(key)).channelGroup;
+
+      it("should set each folder that the caller gives", async () => {
+        const [first, second] = [await createFolder(), await createFolder()];
+        const { key } = await client.tasks.configure({
+          ...base(),
+          channelGroup: first.key,
+        });
+        expect(await storedFolder(key)).toBe(first.key);
+        await client.tasks.configure({ ...base(), key, channelGroup: second.key });
+        expect(await storedFolder(key)).toBe(second.key);
+      });
+      it("should keep a folder that another user set after the read", async () => {
+        const [first, second] = [await createFolder(), await createFolder()];
+        const held = await client.tasks.configure({
+          ...base(),
+          channelGroup: first.key,
+        });
+        await writer.tasks.configure({
+          ...base(),
+          key: held.key,
+          channelGroup: second.key,
+        });
+        await client.tasks.configure(held);
+        expect(await storedFolder(held.key)).toBe(second.key);
+      });
+      it("should save a task whose folder was deleted after the read", async () => {
+        const folder = await createFolder();
+        const held = await client.tasks.configure({
+          ...base(),
+          channelGroup: folder.key,
+        });
+        await writer.groups.delete(folder.key);
+        held.config = { routingKey: OTHER_ROUTING_KEY };
+        const { config } = await client.tasks.configure(held);
+        expect(config).toMatchObject({ routingKey: OTHER_ROUTING_KEY });
+        expect(await storedFolder(held.key)).toBeUndefined();
+      });
+    });
     describe("with schemas", () => {
       const schemas = {
         type: z.literal("pagerduty_alert"),
