@@ -151,12 +151,16 @@ describe("Older", () => {
     });
 
     it("should show while the older Core holds the port, also in a restart", async () => {
-      const { setCore } = await renderOlder(BLOCKED, [pretendOlder(), STOPPED]);
+      const { setCore, findData } = await renderOlder(BLOCKED, [
+        pretendOlder(),
+        STOPPED,
+      ]);
       await click(options()[1]);
       setCore(pretendSnapshot("starting", { state: PRETEND_NEW }));
       expect(selected()[0]).toContain("~/synnax-data");
       setCore(BLOCKED);
       expect(selected()[0]).toContain("~/synnax-data");
+      expect(findData).toHaveBeenCalledOnce();
       await click(button("Start empty"));
       expect(screen.getAllByText(/port 9090/i).length).toBeGreaterThan(0);
     });
@@ -176,6 +180,16 @@ describe("Older", () => {
       });
       expect(screen.queryByText("Running now")).toBeNull();
       expect(selected()[0]).toContain("~/Desktop/synnax-data");
+    });
+
+    it("should stay when what it found is gone", async () => {
+      const { findData } = await renderOlder(NEW, [STOPPED]);
+      findData.mockResolvedValue([]);
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      expect(screen.getByText("No data of an older Core found")).toBeTruthy();
+      expect(button("Start empty")).toBeTruthy();
     });
   });
 
@@ -251,6 +265,13 @@ describe("Older", () => {
     expect(isDisabled(USE)).toBe(false);
   });
 
+  it("should say why the Core did not move to another disk", async () => {
+    const request = { change: { type: "move" }, error: "the disk is gone" } as const;
+    await renderOlder({ ...NEW, request }, [pretendOlder()]);
+    expect(screen.getByText("Failed to move the data")).toBeTruthy();
+    expect(screen.getByText("The disk is gone.")).toBeTruthy();
+  });
+
   describe("the copy", () => {
     const withCopy = (
       overrides: Partial<installation.Move>,
@@ -262,7 +283,7 @@ describe("Older", () => {
       const { setCore, change } = await renderOlder(NEW, [pretendOlder()]);
       setCore(withCopy({}));
       expect(screen.getByText("Copying the data")).toBeTruthy();
-      expect(screen.getByText(`From ${PATH}`)).toBeTruthy();
+      expect(screen.getByText(/^To .*synnax-core\/data 2$/)).toBeTruthy();
       expect(screen.getByText("Stay logged in until it is done.")).toBeTruthy();
       expect(screen.queryByLabelText("New password")).toBeNull();
       expect(screen.queryByText("Address")).toBeNull();
@@ -302,6 +323,9 @@ describe("Older", () => {
         withCopy({ phase: "done" }, PRETEND_ENCRYPTED),
       );
       expect(screen.getByText("The data is copied")).toBeTruthy();
+      expect(screen.getByText(/^The older folder is still there\./)).toBeTruthy();
+      // It would open the folder that this Core had before.
+      expect(screen.queryByRole("button", { name: "Show" })).toBeNull();
       expect(screen.getByText("Only this computer can connect")).toBeTruthy();
       setCore(withCopy({ phase: "done" }, PRETEND_SHARED));
       expect(screen.getByText("The data is copied")).toBeTruthy();

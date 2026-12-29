@@ -184,8 +184,7 @@ export const pretendCopy = (
   overrides: Partial<installation.Move> = {},
 ): installation.Move =>
   pretendMove({
-    from: `${PRETEND_HOME}/Desktop/synnax-data`,
-    to: "/Library/Application Support/synnax-core/data-2",
+    to: `${DATA} 2`,
     older: true,
     ...overrides,
   });
@@ -198,7 +197,6 @@ export const pretendOlder = (
   size: Size.gigabytes(48),
   written: TimeStamp.now(),
   running: true,
-  process: 3141,
   listen: "0.0.0.0:9090",
   ...overrides,
 });
@@ -587,9 +585,9 @@ const SCENES: Record<string, () => Core.Snapshot> = {
     }),
 };
 
-/** @returns the snapshot with the paths and the names of programs that Windows has. */
 const toWindowsPath = (path: string): string => `C:${path.replaceAll("/", "\\")}`;
 
+/** @returns the snapshot with the paths and the names of programs that Windows has. */
 const toWindows = ({ state, move, ...other }: Core.Snapshot): Core.Snapshot => {
   const from = "C:\\ProgramData\\Synnax\\data";
   const to = "D:\\Synnax Core";
@@ -597,12 +595,7 @@ const toWindows = ({ state, move, ...other }: Core.Snapshot): Core.Snapshot => {
     ...other,
     ...(other.folder != null && { folder: to }),
     ...(move != null && {
-      move: {
-        ...move,
-        ...(Core.isOlder(move)
-          ? { from: toWindowsPath(move.from), to: `${from}-2` }
-          : { from, to }),
-      },
+      move: { ...move, from, to: move.older ? `${from} 2` : to },
     }),
   };
   if (state == null) return rest;

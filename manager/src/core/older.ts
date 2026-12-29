@@ -14,23 +14,13 @@ import { describeFailure } from "@/core/change";
 import { isMoving } from "@/core/move";
 import type { Snapshot } from "@/core/snapshot";
 
-/**
- * @returns whether the move brings the data of an older Core, so the Core never used
- * the folder that it comes from.
- */
-export const isOlder = (move: installation.Move): boolean => move.older;
-
 /** @returns whether an administrator canceled the copy of the data of an older Core. */
 export const isCopyCanceled = (move: installation.Move): boolean =>
-  isOlder(move) && move.phase === "failed" && move.error == null;
+  move.older && move.phase === "failed" && move.error == null;
 
 /** @returns that the move, or the copy of older data, failed, in one line. */
-export const describeMoveFailure = (move: installation.Move): string =>
-  describeFailure(
-    isOlder(move)
-      ? { type: "use_data", path: move.from, stop: false }
-      : { type: "move" },
-  );
+export const describeMoveFailure = ({ older }: installation.Move): string =>
+  describeFailure({ type: older ? "use_data" : "move" });
 
 /**
  * @returns whether the Core has the data of an older one, with the password that each
@@ -50,7 +40,7 @@ export const isNew = (snapshot: Snapshot): boolean =>
 export const offersOlder = (snapshot: Snapshot): boolean => {
   const { condition, state, move } = snapshot;
   // The state can be a moment behind the copy that ended the setup.
-  if (move?.phase === "done" && isOlder(move)) return false;
+  if (move?.phase === "done" && move.older) return false;
   const blocked = condition === "failed" && state?.cause?.type === "port_in_use";
   return isNew(snapshot) && !isMoving(snapshot) && (condition === "running" || blocked);
 };
@@ -58,7 +48,7 @@ export const offersOlder = (snapshot: Snapshot): boolean => {
 /** @returns whether the Core only waits for the data of an older one. */
 export const awaitsOlder = (snapshot: Snapshot): boolean => {
   const { condition, move } = snapshot;
-  if (move == null || !isOlder(move) || !isMoving(snapshot)) return false;
+  if (move?.older !== true || !isMoving(snapshot)) return false;
   return condition === "moving" || isNew(snapshot);
 };
 

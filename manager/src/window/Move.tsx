@@ -29,7 +29,6 @@ export interface MovingProps {
 
 /** How far a move of the data is, with a button that gives it up during the copy. */
 export const Moving = ({ move }: MovingProps): ReactElement => {
-  const older = Core.isOlder(move);
   const copying = move.phase !== "switching";
   return (
     <Card>
@@ -37,7 +36,7 @@ export const Moving = ({ move }: MovingProps): ReactElement => {
         <Flex.Box x align="center" justify="between" gap="medium">
           <Text.Text color={11} weight={500} gap="medium">
             <Status.Indicator variant="loading" />
-            {older ? "Copying the data" : "Moving the data"}
+            {move.older ? "Copying the data" : "Moving the data"}
           </Text.Text>
           {copying && (
             <Change.Button size="small" change={{ type: "cancel_move" }}>
@@ -46,10 +45,10 @@ export const Moving = ({ move }: MovingProps): ReactElement => {
           )}
         </Flex.Box>
         <Text.Text level="small" color={9} overflow="fade">
-          {older ? `From ${move.from}` : `To ${move.to}`}
+          {`To ${move.to}`}
         </Text.Text>
         <Change.Progress {...Core.measureMove(move)} />
-        {older && copying && (
+        {move.older && copying && (
           <Text.Text level="small" color={9}>
             Stay logged in until it is done.
           </Text.Text>
@@ -65,7 +64,7 @@ export const Moved = (): ReactElement | null => {
   const core = Native.useCore();
   const { move, state } = core;
   if (move == null || Core.isMoving(core)) return null;
-  const older = Core.isOlder(move);
+  const { older } = move;
   const dismiss = (
     <Button.Button size="small" onClick={dismissMove}>
       Dismiss
@@ -76,16 +75,19 @@ export const Moved = (): ReactElement | null => {
       <Notice
         icon={<Icon.Check className={CSS.BE("page", "notice-icon")} />}
         title={older ? "The data is copied" : "The data moved"}
-        detail="The old folder is still there. Delete it when you no longer need it."
+        detail={`The ${older ? "older" : "old"} folder is still there. Delete it when you no longer need it.`}
       >
-        <Button.Button
-          size="small"
-          tooltip="Show the old folder"
-          tooltipLocation="bottom"
-          onClick={showOldData}
-        >
-          Show
-        </Button.Button>
+        {/* The record of a copy does not have the folder of the older Core. */}
+        {!older && (
+          <Button.Button
+            size="small"
+            tooltip="Show the old folder"
+            tooltipLocation="bottom"
+            onClick={showOldData}
+          >
+            Show
+          </Button.Button>
+        )}
         {dismiss}
       </Notice>
     );
@@ -129,7 +131,7 @@ export interface ReachProps {
  */
 export const Reach = ({ onSettings }: ReachProps): ReactElement | null => {
   const { move, state } = Native.useCore();
-  if (move?.phase !== "done" || !Core.isOlder(move)) return null;
+  if (move?.phase !== "done" || !move.older) return null;
   if (state?.settings?.listener?.networks !== "none") return null;
   return (
     <Notice

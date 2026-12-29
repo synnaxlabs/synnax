@@ -85,4 +85,5 @@ const FAILURES: Record<Change["type"], string> = {
 };
 
 /** @returns one short line that says that the change failed. */
-export const describeFailure = ({ type }: Change): string => FAILURES[type];
+export const describeFailure = ({ type }: Pick<Change, "type">): string =>
+  FAILURES[type];

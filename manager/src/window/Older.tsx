@@ -27,7 +27,7 @@ import { Native } from "@/native";
 import { Card, Cards } from "@/window/Card";
 import { Hero } from "@/window/Hero";
 import { Moved } from "@/window/Move";
-import { Notice } from "@/window/Notice";
+import { Notice, type NoticeProps } from "@/window/Notice";
 import { Prompt } from "@/window/Prompt";
 
 interface Found {
@@ -62,18 +62,24 @@ const search = async (bridge: Native.Bridge): Promise<Found> => {
   }
 };
 
-/** Looks for older data now, and each time that the person comes back to the window. */
-const useFound = (): Found | null => {
+/**
+ * Looks for older data now, and each time that the person comes back to the window.
+ * When the first search finds nothing, the hook calls `onNone` and returns null.
+ */
+const useFound = (onNone?: () => void): Found | null => {
   const bridge = Native.useBridge();
   const [found, setFound] = useState<Found | null>(null);
   useEffect(() => {
     let ended = false;
+    let shown = false;
     const handleFocus = (): void => {
       search(bridge)
         .then((next) => {
-          if (ended) return;
           // A later search that fails leaves what the person looks at.
-          setFound((last) => (last != null && next.error != null ? last : next));
+          if (ended || (shown && next.error != null)) return;
+          if (!shown && next.folders.length === 0 && onNone != null) return onNone();
+          shown = true;
+          setFound(next);
         })
         .catch(console.error);
     };
@@ -83,7 +89,7 @@ const useFound = (): Found | null => {
       ended = true;
       window.removeEventListener("focus", handleFocus);
     };
-  }, [bridge]);
+  }, [bridge, onNone]);
   return found;
 };
 
@@ -140,6 +146,10 @@ const Folder = ({ data, home, time }: FolderProps): ReactElement => (
   </Select.Item>
 );
 
+const Problem = (props: Pick<NoticeProps, "title" | "detail">): ReactElement => (
+  <Notice icon={<Status.Indicator variant="error" />} status="error" {...props} />
+);
+
 interface ShortageProps {
   data: installation.OlderData;
 }
@@ -180,23 +190,19 @@ export interface OlderProps {
 export const Older = ({ first, close }: OlderProps): ReactElement => {
   const { chooseData } = Native.useBridge();
   const core = Native.useCore();
-  const found = useFound();
+  // The setup goes on when there is nothing to choose from.
+  const found = useFound(first ? close : undefined);
   const [chosen, setChosen] = useState<installation.OlderData | null>(null);
   const [path, setPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-  // The setup goes on when there is nothing to choose from.
-  const pointless = first && chosen == null && found?.folders.length === 0;
-  useEffect(() => {
-    if (pointless) close();
-  }, [pointless, close]);
 
   const leave = (
     <Button.Button disabled={Core.isWaiting(core)} onClick={close}>
       {first ? "Start empty" : "Cancel"}
     </Button.Button>
   );
-  if (found == null || pointless)
+  if (found == null)
     return (
       <div className={CSS.B("older")}>
         <Head title={Core.formatName(core.state)}>
@@ -209,19 +215,15 @@ export const Older = ({ first, close }: OlderProps): ReactElement => {
       </div>
     );
 
-  const handleChoose = async (): Promise<void> => {
-    setError(null);
-    try {
-      const next = await chooseData();
-      if (next == null) return;
-      setChosen(next);
-      setPath(next.path);
-    } catch (err) {
-      setError(describeError(err));
-    }
-  };
   const choose = (): void => {
-    handleChoose().catch(console.error);
+    setError(null);
+    chooseData()
+      .then((next) => {
+        if (next == null) return;
+        setChosen(next);
+        setPath(next.path);
+      })
+      .catch((err: unknown) => setError(describeError(err)));
   };
 
   const { home, time } = found;
@@ -232,12 +234,7 @@ export const Older = ({ first, close }: OlderProps): ReactElement => {
   // The selection stays when a later search finds another order.
   if (path == null && selected != null) setPath(selected.path);
   const failed = error != null && (
-    <Notice
-      icon={<Status.Indicator variant="error" />}
-      status="error"
-      title="Can't use the folder"
-      detail={error}
-    />
+    <Problem title="Can't use the folder" detail={error} />
   );
   if (selected == null)
     return (
@@ -294,10 +291,10 @@ export const Older = ({ first, close }: OlderProps): ReactElement => {
 
   const short = Core.findShortage(selected, core) != null;
   const { request } = core;
-  const refused = request?.change.type === "use_data" && request.error != null && (
-    <Notice
-      icon={<Status.Indicator variant="error" />}
-      status="error"
+  // A move to another disk starts on this page too.
+  const mine = request?.change.type === "use_data" || request?.change.type === "move";
+  const refused = mine && request.error != null && (
+    <Problem
       title={Core.describeFailure(request.change)}
       detail={strings.completeSentence(request.error)}
     />
