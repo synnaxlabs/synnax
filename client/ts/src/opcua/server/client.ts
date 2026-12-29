@@ -126,11 +126,11 @@ export class Client extends statused.GroupedClient<
    */
   async browse(
     server: ServerRef,
-    { nodeId = "", field = "", timeout = TimeSpan.seconds(10) }: BrowseParams = {},
+    { nodeID = "", field = "", timeout = TimeSpan.seconds(10) }: BrowseParams = {},
   ): Promise<BrowseResult> {
     const reply = await this.executeScanCommand(server, {
       type: BROWSE_COMMAND_TYPE,
-      args: { node_id: nodeId, field },
+      args: { node_id: nodeID, field },
       timeout,
     });
     const result: BrowseResult = browseResultZ.parse(reply.details.data);

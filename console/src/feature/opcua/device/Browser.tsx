@@ -70,7 +70,7 @@ export const Browser = ({ target }: BrowserProps) => {
       truncated,
       warning,
     } = await client.opcua.servers.browse(target, {
-      nodeId: parent?.nodeId,
+      nodeID: parent?.nodeId,
       field: parent?.field,
     });
     // A member's name carries its structure's name, so channels made from members of

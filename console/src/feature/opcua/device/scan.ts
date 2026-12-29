@@ -82,11 +82,13 @@ export interface CertificateInfo extends z.infer<typeof certificateInfoZ> {}
 
 /** @returns the node that a browse found, as the browser and the task forms hold it. */
 export const toScannedNode = ({
+  nodeID,
   dataType,
   ...rest
 }: opcua.server.Node): ScannedNode => ({
   ...rest,
-  key: rest.nodeId,
+  key: nodeID,
+  nodeId: nodeID,
   dataType: dataType?.toString() ?? "",
 });
 

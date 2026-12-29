@@ -96,12 +96,16 @@ describe("OPC UA server browse", () => {
       message: "Browsed nodes",
       data: { channels: [TANK, FOLDER], truncated: true },
     });
-    const result = await client.opcua.servers.browse(server, { nodeId: "ns=2;s=L" });
+    const result = await client.opcua.servers.browse(server, { nodeID: "ns=2;s=L" });
     const cmd = await answered;
     expect(cmd.type).toBe("browse");
     expect(cmd.args).toEqual({ device: server.key, nodeId: "ns=2;s=L", field: "" });
     expect(result.truncated).toBe(true);
     expect(result.warning).toBeUndefined();
+    expect(result.nodes.map(({ nodeID }) => nodeID)).toEqual([
+      "ns=2;s=Tank",
+      "ns=2;s=Folder",
+    ]);
     expect(result.nodes[0].dataType).toEqual(DataType.FLOAT32);
     expect(result.nodes[0].field).toBe("");
     expect(result.nodes[1].dataType).toBeUndefined();

@@ -30,8 +30,13 @@ const nodeFieldsZ = z.object({
   field: z.string().default(""),
 });
 
-const toNode = <N extends z.infer<typeof nodeFieldsZ>>({ dataType, ...rest }: N) => ({
+const toNode = <N extends z.infer<typeof nodeFieldsZ>>({
+  nodeId,
+  dataType,
+  ...rest
+}: N) => ({
   ...rest,
+  nodeID: nodeId,
   dataType: dataType === "" ? undefined : new DataType(dataType),
 });
 
@@ -40,7 +45,7 @@ const nodeZ = nodeFieldsZ.transform(toNode);
 
 export interface Node {
   /** The ID of the node, such as ns=2;s=Tank1. */
-  nodeId: string;
+  nodeID: string;
   /** The display name of the node. */
   name: string;
   /** The OPC UA class of the node, such as Object or Variable. */
@@ -71,7 +76,7 @@ export interface BrowseResult {
 
 export interface BrowseParams {
   /** The ID of the node to browse. Defaults to the Objects folder of the server. */
-  nodeId?: string;
+  nodeID?: string;
   /** The member of the structure value of the node whose members to list. */
   field?: string;
   /** How long to wait for the Driver to answer. Defaults to 10 seconds. */

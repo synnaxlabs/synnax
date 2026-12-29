@@ -43,10 +43,18 @@ describe("Scanned Nodes", () => {
       isArray: false,
       name: "Node A",
       nodeClass: "Variable",
-      nodeId: "ns=2;s=A",
+      nodeID: "ns=2;s=A",
       field: "",
     });
-    expect(node).toMatchObject({ key: "ns=2;s=A", dataType: "float32", field: "" });
+    expect(node).toEqual({
+      key: "ns=2;s=A",
+      nodeId: "ns=2;s=A",
+      name: "Node A",
+      nodeClass: "Variable",
+      dataType: "float32",
+      isArray: false,
+      field: "",
+    });
   });
 
   it("should give a browsed node with no data type an empty data type", () => {
@@ -54,7 +62,7 @@ describe("Scanned Nodes", () => {
       isArray: false,
       name: "Folder",
       nodeClass: "Object",
-      nodeId: "ns=2;s=F",
+      nodeID: "ns=2;s=F",
       field: "",
     });
     expect(node.dataType).toBe("");

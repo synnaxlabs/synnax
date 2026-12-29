@@ -171,9 +171,9 @@ the server. The scan task on the rack of the server must run.
 ```typescript
 const server = await client.opcua.servers.retrieve({ name: "Line 1 PLC" });
 const root = await client.opcua.servers.browse(server);
-for (const node of root.nodes) console.log(node.name, node.nodeId, node.nodeClass);
+for (const node of root.nodes) console.log(node.name, node.nodeID, node.nodeClass);
 
-const tank = await client.opcua.servers.browse(server, { nodeId: "ns=2;s=Tank1" });
+const tank = await client.opcua.servers.browse(server, { nodeID: "ns=2;s=Tank1" });
 for (const node of tank.nodes) console.log(node.name, node.dataType?.toString());
 if (tank.truncated) console.log("The Driver stopped before it found every child.");
 ```
