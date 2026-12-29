@@ -196,7 +196,7 @@ export class Channel {
     this.description = description;
     this.project = projectKey;
     this.unit = unit;
-    this.units = units;
+    this.units = units ?? undefined;
     this.frameClient = frameClient ?? null;
     this.channelClient = channelClient ?? null;
   }
