@@ -196,6 +196,7 @@ var _ = Describe("License", func() {
 				c.Grace = time.Hour
 				c.Rollback = time.Hour
 				c.Loopback = new(false)
+				c.FIPS = new(false)
 				unset(&c)
 				Expect(c.Validate()).To(MatchError(ContainSubstring(field)))
 			},
@@ -217,6 +218,7 @@ var _ = Describe("License", func() {
 				func(c *license.ServiceConfig) { c.Rollback = 0 }),
 			Entry("loopback", "loopback",
 				func(c *license.ServiceConfig) { c.Loopback = nil }),
+			Entry("fips", "fips", func(c *license.ServiceConfig) { c.FIPS = nil }),
 		)
 		It("should keep the values the override leaves zero", func() {
 			base := license.ServiceConfig{Grace: time.Hour, Rollback: time.Minute}
@@ -1000,6 +1002,61 @@ var _ = Describe("License", func() {
 			lic.Fingerprints = []string{fingerprint[0]}
 			Expect(svc.Activate(ctx, sign(lic))).Error().
 				To(MatchError(license.ErrFingerprint))
+		})
+		Context("In FIPS mode", func() {
+			fingerprint := license.Fingerprint{"2:b2"}
+			refused := And(
+				MatchError(license.ErrLicense),
+				MatchError(And(
+					ContainSubstring("FIPS mode refuses a license key"),
+					ContainSubstring(fingerprint.ActivationURL("")),
+				)),
+			)
+			bound := func(scheme uint8, hash string) license.License {
+				lic := newLicense()
+				lic.FingerprintScheme = scheme
+				lic.Fingerprints = []string{hash}
+				return lic
+			}
+			fipsCfg := license.ServiceConfig{
+				Fingerprint: fingerprint,
+				FIPS:        new(true),
+			}
+
+			It("Should refuse a scheme 1 key and name the activation link", func(
+				ctx SpecContext,
+			) {
+				svc := open(ctx, fipsCfg)
+				Expect(svc.Activate(ctx, sign(bound(1, "a1")))).Error().To(refused)
+				Expect(svc.Retrieve().State).To(Equal(license.StateMissing))
+			})
+
+			It("Should not apply a stored scheme 1 key", func(ctx SpecContext) {
+				store(ctx, bound(1, "a1"))
+				info := open(ctx, fipsCfg).Retrieve()
+				Expect(info.State).To(Equal(license.StateMissing))
+				Expect(info.Fingerprint).To(Equal(fingerprint))
+			})
+
+			It("Should accept a scheme 2 key", func(ctx SpecContext) {
+				svc := open(ctx, fipsCfg)
+				Expect(MustSucceed(svc.Activate(ctx, sign(bound(2, "b2")))).State).
+					To(Equal(license.StateOk))
+			})
+
+			It("Should accept a key with no fingerprint", func(ctx SpecContext) {
+				svc := open(ctx, fipsCfg)
+				Expect(MustSucceed(svc.Activate(ctx, sign(newLicense()))).State).
+					To(Equal(license.StateOk))
+			})
+
+			It("Should leave Argon2id out of the fingerprint of the machine", func(
+				ctx SpecContext,
+			) {
+				both := svc.Retrieve().Fingerprint
+				fips := open(ctx, license.ServiceConfig{FIPS: new(true)})
+				Expect(fips.Retrieve().Fingerprint).To(Equal(both[len(both)/2:]))
+			})
 		})
 		It("should reject an invalid license key", func(ctx SpecContext) {
 			Expect(svc.Activate(ctx, "nope")).Error().

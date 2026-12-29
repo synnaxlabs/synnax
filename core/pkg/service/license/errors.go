@@ -35,6 +35,12 @@ var (
 		ErrLicense,
 		"the license was not issued for this machine",
 	)
+	// errFIPS is returned in FIPS mode when the license is bound with Argon2id
+	// fingerprints.
+	errFIPS = errors.Wrap(
+		ErrLicense,
+		"FIPS mode refuses a license key that is bound with Argon2id fingerprints",
+	)
 	// ErrTooMany is returned when a channel would exceed the license's cap.
 	ErrTooMany = errors.Wrap(
 		ErrLicense,

@@ -186,7 +186,8 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL]
 	ReportRootPassword func(password string) error
-	// FIPS refuses password hashes that NIST does not approve: bcrypt and Argon2id.
+	// FIPS refuses what NIST does not approve: bcrypt and Argon2id password hashes, and
+	// license keys that are bound with Argon2id fingerprints.
 	//
 	// [OPTIONAL] - Defaults to false.
 	FIPS *bool
@@ -775,6 +776,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if l.License, err = license.OpenService(ctx, cfg.License, license.ServiceConfig{
 		Instrumentation: cfg.Child("license"),
+		FIPS:            cfg.FIPS,
 		DB:              cfg.Distribution.DB.KV(),
 	}); !ok(err, l.License) {
 		return nil, err

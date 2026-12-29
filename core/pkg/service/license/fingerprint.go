@@ -44,8 +44,9 @@ const activateURL = "https://portal.synnaxlabs.com/licenses/activate"
 
 // readFingerprint hashes the hardware addresses of the machine's interfaces, skipping
 // loopback and point-to-point interfaces and those without an address. The result is
-// empty on a machine with no such interface.
-func readFingerprint() (Fingerprint, error) {
+// empty on a machine with no such interface. With fips, it holds only the hashes of
+// schemePBKDF2.
+func readFingerprint(fips bool) (Fingerprint, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil, err
@@ -60,29 +61,32 @@ func readFingerprint() (Fingerprint, error) {
 		addrs = append(addrs, iface.HardwareAddr.String())
 	}
 	slices.Sort(addrs)
-	return hashAddresses(slices.Compact(addrs))
+	return hashAddresses(slices.Compact(addrs), fips)
 }
 
 // hashAddresses returns the fingerprint of the given hardware addresses: their hashes
 // under the first scheme, then under the second, both in the order of addrs. The
 // portal pairs the two schemes of an adapter by this order. Both schemes make
-// recovering an address from its hash slow, since the space of addresses is small.
-func hashAddresses(addrs []string) (Fingerprint, error) {
+// recovering an address from its hash slow, since the space of addresses is small. With
+// fips, the first scheme does not run, since NIST does not approve Argon2id.
+func hashAddresses(addrs []string, fips bool) (Fingerprint, error) {
 	var (
 		wg      sync.WaitGroup
-		argon   = make([]string, len(addrs))
+		argon   []string
 		derived = make([]string, len(addrs))
 		errs    = make([]error, len(addrs))
 	)
 	for i, addr := range addrs {
-		argon[i] = hex.EncodeToString(argon2.IDKey(
-			[]byte(addr),
-			[]byte(fingerprintSalt),
-			1,
-			4*1024,
-			1,
-			32,
-		))
+		if !fips {
+			argon = append(argon, hex.EncodeToString(argon2.IDKey(
+				[]byte(addr),
+				[]byte(fingerprintSalt),
+				1,
+				4*1024,
+				1,
+				32,
+			)))
+		}
 		wg.Go(func() {
 			sum, err := pbkdf2.Key(
 				sha512.New,

@@ -93,6 +93,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false
 	Loopback *bool
+	// FIPS refuses a license key that is bound with Argon2id fingerprints, and leaves
+	// those fingerprints out of the default Fingerprint.
+	//
+	// [OPTIONAL] - Defaults to false
+	FIPS *bool
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -108,6 +113,7 @@ func (c ServiceConfig) Validate() error {
 	v.NonZero("grace", c.Grace)
 	v.NonZero("rollback", c.Rollback)
 	v.NotNil("loopback", c.Loopback)
+	v.NotNil("fips", c.FIPS)
 	return v.Error()
 }
 
@@ -125,6 +131,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Grace = override.Numeric(c.Grace, other.Grace)
 	c.Rollback = override.Numeric(c.Rollback, other.Rollback)
 	c.Loopback = override.Nil(c.Loopback, other.Loopback)
+	c.FIPS = override.Nil(c.FIPS, other.FIPS)
 	return c
 }
 
@@ -137,6 +144,7 @@ func defaultServiceConfig() ServiceConfig {
 		Grace:         14 * 24 * time.Hour,
 		Rollback:      24 * time.Hour,
 		Loopback:      new(false),
+		FIPS:          new(false),
 	}
 }
 
@@ -192,7 +200,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	if cfg.Fingerprint == nil {
-		if cfg.Fingerprint, err = readFingerprint(); err != nil {
+		if cfg.Fingerprint, err = readFingerprint(*cfg.FIPS); err != nil {
 			return nil, errors.Wrap(err, "failed to read the machine fingerprint")
 		}
 	}
@@ -274,9 +282,17 @@ func (i Info) err() error {
 	}
 }
 
-// checkFit returns ErrFingerprint when lic is bound to other machines, and ErrEdition
-// when it is a Desktop license and this Core is not loopback.
+// checkFit returns errFIPS with the activation link when FIPS mode refuses lic,
+// ErrFingerprint when lic is bound to other machines, and ErrEdition when it is a
+// Desktop license and this Core is not loopback.
 func (s *Service) checkFit(lic License) error {
+	if *s.cfg.FIPS && !lic.FIPSApproved() {
+		return errors.Wrapf(
+			errFIPS,
+			"get a new key at %s",
+			s.cfg.Fingerprint.ActivationURL(""),
+		)
+	}
 	if !s.cfg.Fingerprint.Covers(lic.FingerprintScheme, lic.Fingerprints) {
 		return ErrFingerprint
 	}
@@ -289,7 +305,8 @@ func (s *Service) checkFit(lic License) error {
 // Activate verifies key, checks that it fits this Core and still covers it, and stores
 // it. The service then applies the stored key open would pick, which is key unless a
 // newer one is stored, and returns its info. Returns ErrInvalid, ErrFingerprint,
-// ErrEdition, or ErrExpired when the key is refused.
+// ErrEdition, or ErrExpired when the key is refused, and an ErrLicense that names the
+// activation link when FIPS mode refuses it.
 func (s *Service) Activate(ctx context.Context, key string) (Info, error) {
 	lic, err := Verify(s.cfg.Anchors, key)
 	if err != nil {
