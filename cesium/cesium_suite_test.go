@@ -234,6 +234,15 @@ func int64s(fr cesium.Frame, key cesium.ChannelKey) []int64 {
 	return out
 }
 
+// secondsOf returns the stamps of the index key in fr, in seconds.
+func secondsOf(fr cesium.Frame, key cesium.ChannelKey) []int64 {
+	stamps := int64s(fr, key)
+	for i := range stamps {
+		stamps[i] /= int64(telem.SecondTS)
+	}
+	return stamps
+}
+
 // skipping returns a filter that skips keys, or nil when keys is empty.
 func skipping(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
 	if len(keys) == 0 {

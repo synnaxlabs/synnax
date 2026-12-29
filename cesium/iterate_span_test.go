@@ -12,10 +12,12 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -60,6 +62,28 @@ var _ = Describe("Spans of an iterator", func() {
 			i.SetBounds(bounds)
 			return i.Valid()
 		}}
+	}
+
+	// play plays steps on i, and checks the values of data and, when stamped is true,
+	// their stamps.
+	play := func(
+		ctx context.Context,
+		i *cesium.Iterator,
+		stamped bool,
+		steps ...step,
+	) {
+		GinkgoHelper()
+		for n, st := range steps {
+			Expect(st.call(ctx, i)).To(Equal(len(st.want) > 0), "step %d", n)
+			fr := i.Value()
+			Expect(int64s(fr, data)).To(HaveExactElements(st.want), "step %d", n)
+			if stamped {
+				Expect(secondsOf(fr, index)).To(
+					HaveExactElements(st.want), "step %d", n,
+				)
+			}
+		}
+		Expect(i.Error()).To(Succeed())
 	}
 
 	var (
@@ -140,23 +164,7 @@ var _ = Describe("Spans of an iterator", func() {
 		}
 		i := MustOpen(db.OpenIterator(cfg))
 		Expect(seek(i, ctx)).To(BeTrue())
-		for n, st := range steps {
-			Expect(st.call(ctx, i)).To(Equal(len(st.want) > 0), "step %d", n)
-			Expect(int64s(i.Value(), data)).To(HaveExactElements(st.want), "step %d", n)
-			if !timed {
-				continue
-			}
-			var stamps []telem.TimeStamp
-			for _, held := range i.Value().Get(index).Series {
-				stamps = append(stamps, held.Unmarshal[telem.TimeStamp]()...)
-			}
-			want := make([]telem.TimeStamp, len(st.want))
-			for j, second := range st.want {
-				want[j] = telem.TimeStamp(second) * s
-			}
-			Expect(stamps).To(HaveExactElements(want), "step %d", n)
-		}
-		Expect(i.Error()).To(Succeed())
+		play(ctx, i, timed, steps...)
 	}, turns)
 
 	DescribeTable("Should turn on a channel that ends before another one",
@@ -481,4 +489,211 @@ var _ = Describe("Spans of an iterator", func() {
 		Entry("in memory, timed", FileSystems["memFS"], true),
 		Entry("on disk", FileSystems["osFS"], false),
 	)
+
+	// storeSparse stores 1 to 6 s on data, and 2, 4, and 6 s on sparse, which has a
+	// clock of its own.
+	const sparseIndex, sparse cesium.ChannelKey = 963, 964
+	storeSparse := func(ctx context.Context, db *cesium.DB) {
+		GinkgoHelper()
+		store(ctx, db, index, 1, 6, data)
+		Expect(write(ctx, db, 2*s, telem.MultiFrame(
+			[]cesium.ChannelKey{sparseIndex, sparse},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(2, 4, 6),
+				telem.NewSeriesV[int64](2, 4, 6),
+			},
+		), withIndex(sparseIndex, sparse, telem.Int64T)...)).To(Succeed())
+	}
+	// chunks reads 10 s forward from the first sample, or back from the last one when
+	// back is true, and returns the values of keys in each chunk.
+	chunks := func(
+		ctx context.Context,
+		i *cesium.Iterator,
+		back bool,
+		keys ...cesium.ChannelKey,
+	) (out [][]int64) {
+		GinkgoHelper()
+		seek, read := i.SeekFirst, i.NextChunks
+		if back {
+			seek, read = i.SeekLast, i.PrevChunks
+		}
+		Expect(seek(ctx)).To(BeTrue())
+		Expect(read(ctx, ten, func(fr cesium.Frame) error {
+			// A read that never moves on would not end.
+			if len(out) == 20 {
+				return errors.New("the read sent over 20 chunks")
+			}
+			Expect(secondsOf(fr, index)).To(HaveExactElements(int64s(fr, data)))
+			var chunk []int64
+			for _, key := range keys {
+				chunk = append(chunk, int64s(fr, key)...)
+			}
+			out = append(out, chunk)
+			return nil
+		})).To(BeTrue())
+		return out
+	}
+	stride := func(factor uint32) telem.Reduction {
+		return telem.Reduction{Variant: telem.StrideReduction{Factor: factor}}
+	}
+
+	for _, back := range []bool{false, true} {
+		name := "Next"
+		if back {
+			name = "Prev"
+		}
+		DescribeTable("Should send a fixed span in chunks in time order, with "+name,
+			func(
+				ctx SpecContext,
+				size int64,
+				reduction telem.Reduction,
+				keys []cesium.ChannelKey,
+				want [][]int64,
+			) {
+				db := mustOpenDBOnFS(ctx, fs.NewMem(), cesium.WithChunkSize(size))
+				storeSparse(ctx, db)
+				i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+					Bounds:    telem.TimeRangeMax,
+					Channels:  keys,
+					Reduction: reduction,
+				}))
+				Expect(chunks(ctx, i, back, data, sparse)).To(Equal(want))
+			},
+			Entry("of 8 samples over four channels", int64(8), telem.Reduction{},
+				[]cesium.ChannelKey{index, data, sparseIndex, sparse},
+				[][]int64{{1, 2, 2}, {3, 4, 4}, {5, 6, 6}}),
+			Entry("of 100 samples, every second one", int64(100), stride(2),
+				[]cesium.ChannelKey{index, data}, [][]int64{{1, 3, 5}}),
+			Entry("of 100 samples, every third one", int64(100), stride(3),
+				[]cesium.ChannelKey{index, data}, [][]int64{{1, 4}}),
+			Entry("of 4 samples, every second one", int64(4), stride(2),
+				[]cesium.ChannelKey{index, data}, [][]int64{{1}, {3}, {5}}),
+		)
+
+		It("Should read on after a chunk that holds no sample of a channel, with "+name,
+			func(ctx SpecContext) {
+				db := mustOpenDBOnFS(ctx, fs.NewMem(), cesium.WithChunkSize(4))
+				storeSparse(ctx, db)
+				i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+					Bounds:   telem.TimeRangeMax,
+					Channels: []cesium.ChannelKey{index, data, sparseIndex, sparse},
+				}))
+				Expect(slices.Concat(chunks(ctx, i, back, data)...)).To(
+					Equal([]int64{1, 2, 3, 4, 5, 6}),
+				)
+				Expect(slices.Concat(chunks(ctx, i, back, sparse)...)).To(
+					Equal([]int64{2, 4, 6}),
+				)
+			})
+
+		DescribeTable("Should emit nothing after an error of emit, with "+name,
+			func(ctx SpecContext, span telem.TimeSpan) {
+				db := mustOpenDBOnFS(ctx, fs.NewMem(), cesium.WithChunkSize(8))
+				storeSparse(ctx, db)
+				i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+					Bounds:   telem.TimeRangeMax,
+					Channels: []cesium.ChannelKey{index, data, sparseIndex, sparse},
+				}))
+				seek, read := i.SeekFirst, i.NextChunks
+				if back {
+					seek, read = i.SeekLast, i.PrevChunks
+				}
+				Expect(seek(ctx)).To(BeTrue())
+				var (
+					errEmit = errors.New("emit failed")
+					emitted int
+				)
+				Expect(read(ctx, span, func(cesium.Frame) error {
+					emitted++
+					return errEmit
+				})).Error().To(MatchError(errEmit))
+				Expect(emitted).To(Equal(1))
+			},
+			Entry("in a fixed span", ten),
+			Entry("in an automatic span", cesium.AutoSpan),
+		)
+	}
+
+	It("Should go on from a chunked Prev across segments", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, fs.NewMem(), cesium.WithChunkSize(2))
+		store(ctx, db, index, 1, 3, data)
+		store(ctx, db, index, 10, 12, data)
+		i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:        telem.TimeRangeMax,
+			Channels:      []cesium.ChannelKey{index, data},
+			AutoChunkSize: 1,
+		}))
+		Expect(i.SeekLast(ctx)).To(BeTrue())
+		play(ctx, i, true,
+			prev(5*telem.Second, 10, 11, 12), prev(ten, 1, 2, 3),
+			next(4*telem.Second, 10, 11), prev(cesium.AutoSpan, 3))
+	})
+
+	It("Should keep the start of the view through a chunked Next", func(
+		ctx SpecContext,
+	) {
+		db := mustOpenDBOnFS(ctx, fs.NewMem(), cesium.WithChunkSize(4))
+		store(ctx, db, index, 1, 6, data)
+		i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{index, data},
+		}))
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
+		Expect(i.Next(ctx, ten)).To(BeTrue())
+		Expect(i.Value().Get(data).Series).To(HaveLen(3))
+		Expect(i.Prev(ctx, 5*telem.Second)).To(BeFalse())
+	})
+
+	It("Should return false for a fixed span with no channels", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, fs.NewMem())
+		i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds: telem.TimeRangeMax,
+		}))
+		Expect(i.Next(ctx, ten)).To(BeFalse())
+	})
+
+	It("Should reduce the channels of each index over the groups of that index", func(
+		ctx SpecContext,
+	) {
+		db := mustOpenDBOnFS(ctx, fs.NewMem())
+		// Both indexes span the same 100 seconds, at 100 and 20 samples.
+		for _, clock := range []struct {
+			index, data cesium.ChannelKey
+			count       int
+			step        telem.TimeSpan
+		}{
+			{index, data, 100, telem.Second},
+			{sparseIndex, sparse, 20, 5 * telem.Second},
+		} {
+			stamps := make([]telem.TimeStamp, clock.count)
+			values := make([]float32, clock.count)
+			for j := range stamps {
+				stamps[j] = s.Add(telem.TimeSpan(j) * clock.step)
+				values[j] = float32(j)
+			}
+			Expect(write(ctx, db, s, telem.MultiFrame(
+				[]cesium.ChannelKey{clock.index, clock.data},
+				[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
+			), withIndex(clock.index, clock.data, telem.Float32T)...)).To(Succeed())
+		}
+		i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:    telem.TimeRangeMax,
+			Channels:  []cesium.ChannelKey{index, data, sparseIndex, sparse},
+			Reduction: limitTo(10, telem.AggregationMinMax),
+		}))
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
+		Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+		fr := i.Value()
+		for _, want := range []struct {
+			index, data cesium.ChannelKey
+			multiple    uint32
+		}{{index, data, 10}, {sparseIndex, sparse, 2}} {
+			points := fr.Get(want.data).Series[0]
+			Expect(points.Len()).To(BeEquivalentTo(10))
+			Expect(points.AlignmentMultiple).To(Equal(want.multiple))
+			Expect(fr.Get(want.index).Series[0].AlignmentBounds()).To(
+				Equal(points.AlignmentBounds()),
+			)
+		}
+	})
 })

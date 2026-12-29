@@ -141,20 +141,14 @@ var _ = Describe("Seeks of an iterator", func() {
 		Expect(seek(iter, ctx, at)).To(Equal(found))
 		Expect(move(iter, ctx, span)).To(Equal(len(want) > 0))
 		Expect(iter.Error()).To(Succeed())
-		var stamps []telem.TimeStamp
-		for _, held := range iter.Value().Get(index).Series {
-			stamps = append(stamps, held.Unmarshal[telem.TimeStamp]()...)
-		}
-		wantStamps := make([]telem.TimeStamp, len(want))
+		Expect(int64s(iter.Value(), data)).To(HaveExactElements(want))
+		Expect(secondsOf(iter.Value(), index)).To(HaveExactElements(want))
 		var stretches int
 		for i, value := range want {
-			wantStamps[i] = telem.TimeStamp(value) * s
 			if i == 0 || value != want[i-1]+1 {
 				stretches++
 			}
 		}
-		Expect(int64s(iter.Value(), data)).To(HaveExactElements(want))
-		Expect(stamps).To(HaveExactElements(wantStamps))
 		if writes == 1 {
 			Expect(iter.Value().Get(data).Series).To(HaveLen(stretches))
 			Expect(iter.Value().Get(index).Series).To(HaveLen(stretches))
