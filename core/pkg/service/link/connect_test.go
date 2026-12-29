@@ -32,10 +32,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
+	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -161,6 +163,8 @@ type runningCore struct {
 	// api answers the calls of a guest. Set it before the first call.
 	api    http.HandlerFunc
 	guests guestSessions
+	// identity answers below /identity/. Set it before the first call.
+	identity http.Handler
 	// half is the part of an answer that the route /half sends.
 	half atomic.Pointer[string]
 }
@@ -212,13 +216,23 @@ func openCore(
 		createUser(ctx, tx, c.user)
 		return c.core.NewWriter(tx).Rename(ctx, name)
 	})).To(Succeed())
-	mux := c.routes(name)
-	c.server = httptest.NewUnstartedServer(mux)
+	c.serve(c.routes(name))
+	return c
+}
+
+// serve serves handler on a port, and over the links to c, until the spec ends.
+func (c *runningCore) serve(handler http.Handler) {
+	GinkgoHelper()
+	c.server = httptest.NewUnstartedServer(handler)
 	c.line = &cuttable{Listener: c.server.Listener}
 	c.server.Listener = c.line
 	c.server.Start()
 	DeferCleanup(c.server.Close)
-	linked := &http.Server{Handler: mux, ReadHeaderTimeout: time.Minute}
+	linked := &http.Server{
+		Handler:           handler,
+		ConnContext:       fhttp.ConnContext,
+		ReadHeaderTimeout: time.Minute,
+	}
 	served := make(chan error, 1)
 	go func() { served <- linked.Serve(c.link.Listener()) }()
 	DeferCleanup(func() {
@@ -227,7 +241,6 @@ func openCore(
 			MatchError(http.ErrServerClosed), MatchError(net.ErrClosed),
 		)))
 	})
-	return c
 }
 
 // routes returns the routes of c, the Core with the given name.
@@ -262,6 +275,9 @@ func (c *runningCore) routes(name string) http.Handler {
 		}
 	})
 	mux.HandleFunc("POST /half", c.sendHalf)
+	mux.HandleFunc("/identity/", func(w http.ResponseWriter, r *http.Request) {
+		c.identity.ServeHTTP(w, r)
+	})
 	return mux
 }
 
@@ -608,6 +624,132 @@ func haveCluster(c *runningCore) OmegaMatcher {
 	return HaveField("Details.Cluster", HaveValue(Equal(c.cluster)))
 }
 
+// identities are the logins of a Core that checks them as a real one does.
+type identities struct {
+	core *runningCore
+	keys *apikey.Service
+	// verdicts gets what the Core says to each caller of a route that needs a login.
+	verdicts chan error
+}
+
+// openIdentities lets people log in to c. Call it before the first call to c.
+func openIdentities(ctx SpecContext, c *runningCore) *identities {
+	GinkgoHelper()
+	i := &identities{
+		core:     c,
+		keys:     MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{DB: c.db})),
+		verdicts: make(chan error, 1),
+	}
+	sessions := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+		DB: c.db, Authenticators: auth.Authenticators{APIKey: i.keys},
+	}))
+	router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
+		Errors: errors.NewCodec(auth.ErrorProvider(), freighter.ErrorProvider()),
+	}))
+	router.NewUnaryServer[string, string]("/identity/login").BindHandler(
+		func(ctx context.Context, key string) (string, error) {
+			_, token, err := sessions.LogIn(ctx, auth.Proof{Variant: auth.APIKeyProof{
+				APIKeyCredentials: auth.APIKeyCredentials{Key: key},
+			}}, nil)
+			return token, err
+		},
+	)
+	check := freighter.MiddlewareFunc(func(
+		ctx freighter.Context,
+		next freighter.Next,
+	) (freighter.Context, error) {
+		header, _ := ctx.Get("Authorization")
+		token := strings.TrimPrefix(fmt.Sprint(header), "Bearer ")
+		_, err := sessions.Authenticate(ctx, token)
+		i.verdicts <- err
+		if err != nil {
+			return ctx, err
+		}
+		return next(ctx)
+	})
+	unary := router.NewUnaryServer[string, string]("/identity/unary")
+	unary.Use(check)
+	unary.BindHandler(func(_ context.Context, req string) (string, error) {
+		return req, nil
+	})
+	stream := router.NewStreamServer[string, string]("/identity/stream")
+	stream.Use(check)
+	stream.BindHandler(
+		func(context.Context, freighter.ServerStream[string, string]) error {
+			return nil
+		},
+	)
+	StartRun(router.Run)
+	c.identity = router
+	return i
+}
+
+// key returns a new API key of u.
+func (i *identities) key(ctx context.Context, u user.Key) string {
+	GinkgoHelper()
+	var key string
+	Expect(i.core.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		_, key, err = i.keys.NewWriter(tx).Create(
+			ctx, user.ResourceID(u), "script", apikey.Expiry{},
+		)
+		return err
+	})).To(Succeed())
+	return key
+}
+
+// identityCaller calls the routes of identities over t.
+type identityCaller struct {
+	*identities
+	t   http.RoundTripper
+	url string
+}
+
+// logIn returns the token of a login with key.
+func (c identityCaller) logIn(ctx context.Context, key string) (string, error) {
+	GinkgoHelper()
+	client := MustSucceed(fhttp.NewClient(fhttp.ClientConfig{
+		Transport: c.t, URL: c.url,
+		Errors: errors.NewCodec(auth.ErrorProvider(), freighter.ErrorProvider()),
+	}))
+	return client.Send[string, string](ctx, "/identity/login", "", key)
+}
+
+// call returns what the Core says to a unary call with token.
+func (c identityCaller) call(ctx context.Context, token string) error {
+	GinkgoHelper()
+	req := MustSucceed(http.NewRequestWithContext(
+		ctx, http.MethodPost, c.url+"/identity/unary", strings.NewReader(`"hi"`),
+	))
+	req.Header.Set("Content-Type", json.Codec.ContentType())
+	return c.send(req, token)
+}
+
+// stream returns what the Core says to a stream with token.
+func (c identityCaller) stream(ctx context.Context, token string) error {
+	GinkgoHelper()
+	req := MustSucceed(http.NewRequestWithContext(
+		ctx, http.MethodGet, c.url+"/identity/stream", http.NoBody,
+	))
+	for name, value := range map[string]string{
+		"Connection":            "Upgrade",
+		"Upgrade":               "websocket",
+		"Sec-WebSocket-Version": "13",
+		"Sec-WebSocket-Key":     "dGhlIHNhbXBsZSBub25jZQ==",
+		"Content-Type":          json.Codec.ContentType(),
+	} {
+		req.Header.Set(name, value)
+	}
+	return c.send(req, token)
+}
+
+func (c identityCaller) send(req *http.Request, token string) (verdict error) {
+	GinkgoHelper()
+	req.Header.Set("Authorization", "Bearer "+token)
+	Expect(copyAnswer(c.t, req, io.Discard)).To(Succeed())
+	Eventually(c.verdicts).Should(Receive(&verdict))
+	return verdict
+}
+
 // closeSilently ends the link service of c and its connections, as a Core that fails
 // does.
 func closeSilently(c *runningCore) {
@@ -674,6 +816,62 @@ var _ = Describe("Connections", func() {
 				Expect(a.get(ctx, toB, "/name")).To(Equal("Core B"))
 				Expect(b.get(ctx, toA, "/name")).To(Equal("Core A"))
 			})
+
+		DescribeTable("Should let the other Core act as the user of the link only",
+			func(ctx SpecContext, isDialed bool) {
+				toB := a.keepAnswering(ctx)
+				toA := b.dial(ctx, a, "Core A", true)
+				var dialing link.Link
+				Expect(b.link.NewRetrieve().Where(link.MatchKeys(toA)).Entry(&dialing).
+					Exec(ctx, b.db)).To(Succeed())
+				route, ok := dialing.Route.Variant.(link.DialRoute)
+				Expect(ok).To(BeTrue())
+				called, calling, key, own := b, a, toB, *route.User
+				if isDialed {
+					called, calling, key, own = a, b, toA, a.user
+				}
+				people := openIdentities(ctx, called)
+				b.keep()
+				Eventually(calling.statusOf).WithArguments(ctx, key).
+					Should(beConnected())
+				direct := &http.Transport{}
+				DeferCleanup(direct.CloseIdleConnections)
+				onLink := identityCaller{
+					identities: people,
+					t:          calling.link.Transport(key),
+					url:        "http://core",
+				}
+				nearby := identityCaller{
+					identities: people, t: direct, url: called.server.URL,
+				}
+
+				By("Taking the logins and the calls of the user of the link")
+				token := MustSucceed(onLink.logIn(ctx, people.key(ctx, own)))
+				Expect(onLink.call(ctx, token)).To(Succeed())
+				Expect(onLink.stream(ctx, token)).To(Succeed())
+
+				By("Refusing a login of someone else")
+				other := uuid.New()
+				Expect(called.db.WithTx(ctx, func(tx gorp.Tx) error {
+					createUser(ctx, tx, other)
+					return nil
+				})).To(Succeed())
+				otherKey := people.key(ctx, other)
+				Expect(onLink.logIn(ctx, otherKey)).Error().
+					To(MatchError(auth.ErrInvalidCredentials))
+
+				By(
+					"Refusing a token of someone else that is good on another connection",
+				)
+				token = MustSucceed(nearby.logIn(ctx, otherKey))
+				Expect(onLink.call(ctx, token)).To(MatchError(auth.ErrInvalidToken))
+				Expect(onLink.stream(ctx, token)).To(MatchError(auth.ErrInvalidToken))
+				Expect(nearby.call(ctx, token)).To(Succeed())
+				Expect(nearby.stream(ctx, token)).To(Succeed())
+			},
+			Entry("when it dialed", true),
+			Entry("when it was dialed", false),
+		)
 
 		It("Should log in with its name and no permission", func(ctx SpecContext) {
 			key := b.dial(ctx, a, "Core A", false)

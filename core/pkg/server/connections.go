@@ -14,6 +14,7 @@ import (
 	"net"
 	"sync"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/x/errors"
@@ -21,10 +22,10 @@ import (
 	"go.uber.org/zap"
 )
 
-// serveConnections serves the connections of Connections on the Branches that a
-// connection of a Listener can reach after its handshake. The multiplexer waits for
-// each connection that has sent no request yet, and only Close of Connections ends one,
-// so the run does not wait for the multiplexer. closeConnections does.
+// serveConnections serves the connections of Connections on the Branches that set
+// ServesConnections. The multiplexer waits for each connection that has sent no request
+// yet, and only Close of Connections ends one, so the run does not wait for the
+// multiplexer. closeConnections does.
 func (s *Server) serveConnections(sCtx signal.Context) {
 	lis := &drainedListener{
 		Listener: s.Connections,
@@ -37,7 +38,10 @@ func (s *Server) serveConnections(sCtx signal.Context) {
 		mux = newMux(tlsOnlyListener{Listener: lis, ins: s.Instrumentation})
 		kind = connKindNoHandshake
 	}
-	s.startBranches(sCtx, s.Listeners[0], mux, kind)
+	branches := lo.Filter(s.Branches, func(b Branch, _ int) bool {
+		return b.Routing().ServesConnections
+	})
+	s.startBranches(sCtx, branches, s.Listeners[0], mux, kind)
 	given, cancel := signal.WithCancel(
 		context.WithoutCancel(sCtx),
 		signal.WithInstrumentation(s.Instrumentation),

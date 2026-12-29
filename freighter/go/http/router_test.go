@@ -927,7 +927,24 @@ type netConn struct{ net.Conn }
 
 func (c netConn) NetConn() net.Conn { return c.Conn }
 
+type userKey struct{}
+
+// userConn names a user to each request on it.
+type userConn struct{ net.Conn }
+
+func (userConn) ConnContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, userKey{}, "Core A")
+}
+
 var _ = Describe("ConnContext", func() {
+	It("should let a wrapped connection add to the context", func(ctx SpecContext) {
+		plain, far := net.Pipe()
+		DeferCleanup(plain.Close)
+		DeferCleanup(far.Close)
+		conn := netConn{Conn: &cmux.MuxConn{Conn: userConn{Conn: plain}}}
+		Expect(fhttp.ConnContext(ctx, conn).Value(userKey{})).To(Equal("Core A"))
+		Expect(fhttp.ConnContext(ctx, plain).Value(userKey{})).To(BeNil())
+	})
 	DescribeTable(
 		"should carry the TLS state of a connection that a cmux listener accepts",
 		func(ctx SpecContext, wrap func(net.Listener) net.Listener) {
@@ -1109,6 +1126,23 @@ var _ = Describe("Router.Run", func() {
 		Eventually(opened).Should(Receive(&stream))
 		Eventually(handled).Should(Receive())
 		echo(stream)
+		Expect(stream.CloseSend()).To(Succeed())
+		Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+	})
+
+	It("should give a stream the values of its request", func(ctx SpecContext) {
+		handled := make(chan context.Context, 1)
+		router := newEchoRouter(handled)
+		StartRun(router.Run)
+		_, addr := serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			router.ServeHTTP(w, r.WithContext(
+				context.WithValue(r.Context(), userKey{}, "Core A"),
+			))
+		}), true)
+		stream := MustSucceed((&plainStreamClient{}).Stream(ctx, addr+"/stream"))
+		var streamCtx context.Context
+		Eventually(handled).Should(Receive(&streamCtx))
+		Expect(streamCtx.Value(userKey{})).To(Equal("Core A"))
 		Expect(stream.CloseSend()).To(Succeed())
 		Expect(stream.Receive()).Error().To(MatchError(io.EOF))
 	})
