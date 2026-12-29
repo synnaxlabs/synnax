@@ -131,6 +131,8 @@ func f() {
 			Expect(diags[0].Code).To(Equal(codes.SeriesLengthMismatch.Code))
 		},
 		Entry("a flow", "ch -> ([1, 2] + [1])[0] > 1 -> f()\nfunc f() {}"),
+		Entry("a typed declaration", "func f() {\n    s series i64 := [1, 2] + [1]\n}"),
+		Entry("a return", "func f() series i64 {\n    return [1, 2] + [1]\n}"),
 		Entry("a format string", "func f() {\n    s := f\"{([1, 2] + [1])[0]}\"\n}"),
 	)
 
