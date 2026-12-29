@@ -18,7 +18,7 @@ import { Task } from "@/platform/task";
 /**
  * Checks the devices that the channels of a task use before it deploys.
  *
- * @param hardwareZ returns the check of the config against the ports of the devices.
+ * @param hardwareZ - Returns the check of the config against the ports of the devices.
  */
 export const checkDevices = async (
   client: Synnax,

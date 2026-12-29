@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type rtsp } from "@synnaxlabs/client";
+import type { rtsp } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { type Flux, Synnax } from "@synnaxlabs/pluto";
+import type { Flux } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import {
   formPath,
@@ -26,7 +26,7 @@ import {
 import { SCANNER } from "@/feature/rtsp/camera/scan";
 import { PREFIX } from "@/feature/rtsp/types";
 import { Address } from "@/platform/address";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
 
@@ -63,7 +63,7 @@ const ConnectionFields = (): ReactElement => {
           path={formPath.address}
           defaultPort={transport === "tls" ? TLS_PORT : PLAINTEXT_PORT}
         />
-        <PlatformDevice.RackField integration={PREFIX} />
+        <Device.RackField integration={PREFIX} />
       </Form.Section>
       <Form.Section title="Security">
         <TLS.TransportField path={formPath.transport} rack={rack} name={name} />
@@ -97,7 +97,7 @@ const beforeValidate = ({
   set(formPath.address.host, get(formPath.address.host).value.trim());
 };
 
-const useConnectForm = PlatformDevice.createUseConnectForm({
+const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: PREFIX,
   name: "RTSP",
@@ -106,10 +106,10 @@ const useConnectForm = PlatformDevice.createUseConnectForm({
 });
 
 /** The connect form of an RTSP camera. Closes with the key of the camera. */
-const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+const Connect = (props: Device.ConnectProps): ReactElement => {
   const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectForm
+    <Device.ConnectForm
       {...result}
       icon={<Icon.Video />}
       header={HEADER}
@@ -118,15 +118,15 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
       onBack={props.onBack}
     >
       <ConnectionFields />
-    </PlatformDevice.ConnectForm>
+    </Device.ConnectForm>
   );
 };
 
 const HEADER = ["Device", "Connect", TITLE];
 
-export const useConnectModal = PlatformDevice.createConnectModal(Connect, PREFIX);
+export const useConnectModal = Device.createConnectModal(Connect, PREFIX);
 
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: PREFIX,
   name: "RTSP",
   title: TITLE,
