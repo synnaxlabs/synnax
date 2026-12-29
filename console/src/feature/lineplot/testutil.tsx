@@ -13,7 +13,7 @@ import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { LinePlot, Panel } from "@synnaxlabs/pluto";
 import { aether, lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
-import { type bounds, type box, deep, id, TimeStamp } from "@synnaxlabs/x";
+import { type bounds, box, deep, id, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {

@@ -137,9 +137,8 @@ export const next = (prev: View | undefined, props: NextProps): View => {
   if (prev.opening === true)
     return openOn(moved ? shown.reverseHomeBounds(x) : prev.values);
   let current: Motion = prev;
-  if (moved) {
-    current = motionOf(shown, x, prev.newest, prev.motion === "home");
-  } else if (prev.motion === "stay" && !isAhead(prev.coordinates, x, newest))
+  if (moved) current = motionOf(shown, x, prev.newest, prev.motion === "home");
+  else if (prev.motion === "stay" && !isAhead(prev.coordinates, x, newest))
     current = motionOf(prev.coordinates, x, newest, false);
   const { motion, lead } = current;
   let { values } = current;

@@ -34,6 +34,8 @@
   the zoom or moves back to the newest data. There is no pixel allowance near the edge,
   only slack for float rounding. A view that follows keeps its span and the place of the
   newest sample. A view of the future waits until the data fills it, then follows.
+- The Session stores a view that keeps its times, or a zoom made in a pause, as exact
+  times, and any other view as a position, so a reload shows the same data.
 
 ## Plot breaks
 

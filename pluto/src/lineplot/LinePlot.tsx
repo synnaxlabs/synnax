@@ -20,7 +20,6 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import {
-  box,
   color,
   type location,
   resolveWindow,

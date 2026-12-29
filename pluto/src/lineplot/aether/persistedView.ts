@@ -50,7 +50,7 @@ export const HOME_VIEW: PersistedView = persistedViewZ.parse({});
 export const timesOf = (x: PersistedX): Times | null =>
   x.variant === "position" ? null : x;
 
-/** @returns the times that shows values on an axis of type, or null for no times. */
+/** @returns the times of values on an axis of type, or null when it shows no times. */
 export const toTimes = (
   type: string,
   { lower, upper }: bounds.Bounds,
@@ -61,7 +61,7 @@ export const toTimes = (
   return null;
 };
 
-/** @returns the values of times on an axis of type, or null for times of another type. */
+/** @returns the values of times, or null on an axis of a type that they do not fit. */
 export const valuesOf = (type: string, times: Times | null): bounds.Bounds | null => {
   if (times?.variant !== type) return null;
   if (times.variant === "relative") return { lower: times.lower, upper: times.upper };

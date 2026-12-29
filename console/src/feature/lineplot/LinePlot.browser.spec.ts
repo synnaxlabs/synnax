@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, lineplot } from "@synnaxlabs/client";
+import type { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import { box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -150,11 +151,11 @@ describe("LinePlot context menu", () => {
 
 describe("LinePlot view", () => {
   const y = { lower: 0, upper: 1 };
-  const POSITION: lineplot.PersistedView = {
+  const POSITION: pLineplot.PersistedView = {
     x: { variant: "position", lower: 0.5, upper: 1 },
     y,
   };
-  const TIMES: lineplot.PersistedView = {
+  const TIMES: pLineplot.PersistedView = {
     x: { variant: "time", timeRange: { start: 100, end: 200 } },
     y,
   };

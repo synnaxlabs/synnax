@@ -17,7 +17,6 @@ import {
   type PropsWithChildren,
   type ReactElement,
   useLayoutEffect,
-  useMemo,
   useRef,
 } from "react";
 
@@ -70,7 +69,7 @@ export const Viewport = ({
     initialRef.current = initial;
     openView(initial);
   }, [openView, initial]);
-  const initialBox = useMemo(() => lineplot.viewportOf(initial), [initial]);
+  const initialBox = lineplot.viewportOf(initial);
 
   const handleChange = (e: Base.UseEvent): void => {
     setViewport(e);

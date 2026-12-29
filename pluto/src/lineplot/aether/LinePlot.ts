@@ -17,8 +17,8 @@ import { AXES, type AxisLayoutContext, BREAKS } from "@/lineplot/aether/axis";
 import { place, type Placement, type Tracks, tracksZ } from "@/lineplot/aether/frame";
 import {
   openTimesZ,
-  persistedViewZ,
   type PersistedView,
+  persistedViewZ,
 } from "@/lineplot/aether/persistedView";
 import {
   type BreaksChange,
