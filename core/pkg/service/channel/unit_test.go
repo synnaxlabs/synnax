@@ -66,7 +66,10 @@ var _ = Describe("Unit", func() {
 				units{0: "V", 1: ""}, "V",
 				channel.UnitKey(0), units{0: "V", 1: ""}),
 			Entry("no unit, when old data has none", channel.UnitKey(1),
-				units{1: "psi"}, "", channel.UnitKey(0), units{1: "psi"}),
+				units{1: "psi"}, "", channel.UnitKey(2), units{1: "psi", 2: ""}),
+			Entry("no unit a second time", channel.UnitKey(1),
+				units{1: "psi", 2: ""}, "",
+				channel.UnitKey(3), units{1: "psi", 2: "", 3: ""}),
 			Entry("no unit, when old data has one", channel.UnitKey(1),
 				units{0: "V", 1: "psi"}, "",
 				channel.UnitKey(2), units{0: "V", 1: "psi", 2: ""}),
@@ -194,7 +197,7 @@ var _ = Describe("Unit", func() {
 			Expect(apply(ctx, ch.Key(), set(""))).To(BeEmpty())
 			stored := retrieveChannel(ctx, svc, db, ch.Key())
 			Expect(stored.UnitText()).To(BeEmpty())
-			Expect(stored.Units).To(Equal(units{1: "psi"}))
+			Expect(stored.Units).To(Equal(units{1: "psi", 2: ""}))
 		})
 
 		It("Should correct a wrong label in place", func(ctx SpecContext) {
@@ -258,8 +261,23 @@ var _ = Describe("Unit", func() {
 			Expect(apply(ctx, ch.Key(), text)).To(Equal([]channel.Action{set("")}))
 			stored := retrieveChannel(ctx, svc, db, ch.Key())
 			Expect(stored.UnitText()).To(BeEmpty())
-			Expect(stored.Units).To(Equal(units{1: "psi"}))
+			Expect(stored.Units).To(Equal(units{1: "psi", 2: ""}))
 			Expect(last()).To(Equal([]channel.Action{text, set("")}))
+		})
+
+		It("Should never label newer samples with a label of the oldest ones", func(
+			ctx SpecContext,
+		) {
+			ch := create(ctx)
+			Expect(apply(ctx, ch.Key(), set("psi"))).Error().ToNot(HaveOccurred())
+			Expect(apply(ctx, ch.Key(), setType("string"))).Error().
+				ToNot(HaveOccurred())
+			Expect(apply(ctx, ch.Key(), setType("float32"))).To(BeEmpty())
+			Expect(apply(ctx, ch.Key(), label(channel.UnlabeledUnit, "psi"))).
+				To(BeEmpty())
+			stored := retrieveChannel(ctx, svc, db, ch.Key())
+			Expect(stored.UnitText()).To(BeEmpty())
+			Expect(stored.Units).To(Equal(units{0: "psi", 1: "psi", 2: ""}))
 		})
 
 		It("Should keep the unit through a change to another number type", func(

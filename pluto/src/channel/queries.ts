@@ -550,6 +550,10 @@ export interface EditParams {
   description?: string;
   /** The new data type. Absent, the data type stays. Stored samples keep theirs. */
   dataType?: string;
+  /** The unit of new samples, empty for none. Absent, the unit stays. */
+  unit?: string;
+  /** The right text of units that the channel has had, for every sample in them. */
+  unitLabels?: channel.LabelUnitPayload[];
 }
 
 /** Edits the properties of one channel together, so a refused edit changes none. */
@@ -557,7 +561,7 @@ export const { useUpdate: useEdit } = Flux.createUpdate<EditParams>({
   name: RESOURCE_NAME,
   verbs: verbs.UPDATE,
   update: async ({ client, data }) => {
-    const { key, description, dataType } = data;
+    const { key, description, dataType, unit, unitLabels } = data;
     const edits: channel.Action[] = [];
     if (description != null)
       edits.push(
@@ -565,6 +569,8 @@ export const { useUpdate: useEdit } = Flux.createUpdate<EditParams>({
       );
     if (dataType != null)
       edits.push(channel.set({ path: ["data_type"], value: dataType }));
+    if (unit != null) edits.push(channel.setUnit({ unit }));
+    if (unitLabels != null) edits.push(...unitLabels.map(channel.labelUnit));
     if (edits.length > 0) await client.channels.dispatch(key, edits);
     return data;
   },

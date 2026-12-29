@@ -97,7 +97,8 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
       const { unit } = action.setUnit;
       if (prev === unit) return actions.NO_OP_RESULT;
       state.unit = unit;
-      if (findUnit(units, unit) == null)
+      // Each stretch of samples with no unit gets its own entry.
+      if (unit === "" || findUnit(units, unit) == null)
         state.units = { ...units, [nextUnit(units)]: unit };
       return { inverse: [setUnit({ unit: prev })], targets: ["unit"] };
     }

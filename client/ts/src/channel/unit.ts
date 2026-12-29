@@ -16,10 +16,18 @@ export const UNLABELED_UNIT: UnitKey = 0;
 /** The entry of a channel's units for the samples whose unit a repair lost. */
 export const LOST_UNIT: UnitKey = math.MAX_UINT16;
 
-const entries = (units: Record<UnitKey, string>): [UnitKey, string][] =>
-  Object.entries({ [UNLABELED_UNIT]: "", ...units })
-    .map(([key, unit]): [UnitKey, string] => [Number(key), unit])
-    .filter(([key]) => key !== LOST_UNIT);
+const keysOf = (units: Record<UnitKey, string>): UnitKey[] =>
+  Object.keys({ [UNLABELED_UNIT]: "", ...units }).map(Number);
+
+/**
+ * @param units - The units that a channel has had.
+ * @returns every entry with the unit. With no unit, it leaves out the entry of the
+ * samples with a lost unit, since they had one.
+ */
+export const findUnits = (units: Record<UnitKey, string>, unit: string): UnitKey[] =>
+  keysOf(units).filter(
+    (key) => (units[key] ?? "") === unit && (unit !== "" || key !== LOST_UNIT),
+  );
 
 /**
  * @param units - The units that a channel has had.
@@ -30,10 +38,10 @@ export const findUnit = (
   units: Record<UnitKey, string>,
   unit: string,
 ): UnitKey | null => {
-  const keys = entries(units).filter(([, text]) => text === unit);
-  return keys.length === 0 ? null : Math.max(...keys.map(([key]) => key));
+  const keys = findUnits(units, unit).filter((key) => key !== LOST_UNIT);
+  return keys.length === 0 ? null : Math.max(...keys);
 };
 
 /** @returns the entry that a new unit of a channel takes. */
 export const nextUnit = (units: Record<UnitKey, string>): UnitKey =>
-  Math.max(...entries(units).map(([key]) => key)) + 1;
+  Math.max(...keysOf(units).filter((key) => key !== LOST_UNIT)) + 1;

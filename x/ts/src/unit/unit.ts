@@ -32,7 +32,8 @@ for (const unit of TABLE) {
 }
 shared.forEach((text) => CAPITALS.delete(text));
 
-const find = (text: string): Entry | undefined => {
+/** @returns the unit that text names, or undefined when Synnax knows no such unit. */
+export const find = (text: string): Entry | undefined => {
   text = text
     .trim()
     // The Greek letter and the ohm sign look the same as the characters in the table.

@@ -685,6 +685,178 @@ describe("Channel.Overview", () => {
     });
   });
 
+  describe("unit", () => {
+    const createWithUnit = async (
+      props: Partial<channel.New> = {},
+    ): Promise<channel.Channel> =>
+      await client.channels.create({
+        name: uniqueName("ch"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        ...props,
+      });
+
+    const findUnit = async (): Promise<HTMLInputElement> =>
+      await screen.findByRole<HTMLInputElement>("textbox", { name: "Unit" });
+
+    const choose = async (name: string): Promise<void> => {
+      await userEvent.click(await screen.findByRole("button", { name }));
+    };
+
+    it.each<
+      [string, { unit?: string; virtual: boolean }, string, string, string, object]
+    >([
+      [
+        "the first unit of a virtual channel",
+        { virtual: true },
+        "PSI",
+        "The numbers stay the same.",
+        "Set unit",
+        { unit: "psi", units: { 0: "psi" } },
+      ],
+      [
+        "a first unit for every sample",
+        { virtual: false },
+        "psi",
+        "The numbers stay the same. Are the stored samples in psi too?",
+        "Stored samples too",
+        { unit: "psi", units: { 0: "psi" } },
+      ],
+      [
+        "a first unit for new samples only",
+        { virtual: false },
+        "psi",
+        "The numbers stay the same. Are the stored samples in psi too?",
+        "Only new samples",
+        { unit: "psi", units: { 1: "psi" } },
+      ],
+      [
+        "a correction",
+        { unit: "psi", virtual: false },
+        "bar",
+        "This corrects a wrong unit. Samples in psi become bar, and their numbers stay the same.",
+        "Correct unit",
+        { unit: "bar", units: { 0: "bar" } },
+      ],
+      [
+        "no unit, which leaves the stored samples theirs",
+        { unit: "psi", virtual: false },
+        "",
+        "New samples will have no unit. Stored samples stay in psi.",
+        "Remove unit",
+        { unit: "", units: { 0: "psi", 1: "" } },
+      ],
+    ])("should save %s on confirm", async (_, props, text, note, button, expected) => {
+      const ch = await createWithUnit(props);
+      await renderOverview(ch.key);
+      await fill(await findUnit(), text);
+      await screen.findByText(note);
+      expect((await read(ch.key)).unit).toEqual(ch.unit);
+      await choose(button);
+      await waitFor(async () => {
+        const { unit, units } = await read(ch.key);
+        expect({ unit, units }).toEqual(expected);
+      });
+      await waitFor(() => expect(screen.queryByText(note)).toBeNull());
+      expect(await findUnit()).toHaveValue(text.toLowerCase());
+    });
+
+    it("should correct every sample in the unit, the labeled old ones too", async () => {
+      const ch = await createWithUnit();
+      await client.channels.dispatch(ch.key, [
+        channel.setUnit({ unit: "psi" }),
+        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "psi" }),
+      ]);
+      await renderOverview(ch.key);
+      await fill(await findUnit(), "bar");
+      await choose("Correct unit");
+      await waitFor(async () =>
+        expect((await read(ch.key)).units).toEqual({ 0: "bar", 1: "bar" }),
+      );
+    });
+
+    it("should leave samples in another unit out of a first unit", async () => {
+      const ch = await createWithUnit({ unit: "psi", virtual: false });
+      await client.channels.dispatch(ch.key, channel.setUnit({ unit: "" }));
+      await renderOverview(ch.key);
+      await fill(await findUnit(), "bar");
+      await screen.findByText(
+        "The numbers stay the same. Are the stored samples with no unit in bar too?",
+      );
+      await choose("Stored samples too");
+      await waitFor(async () =>
+        expect((await read(ch.key)).units).toEqual({ 0: "psi", 1: "bar" }),
+      );
+    });
+
+    it("should take a unit that Synnax does not know, and say so", async () => {
+      const ch = await createWithUnit();
+      await renderOverview(ch.key);
+      await fill(await findUnit(), "widgets");
+      await screen.findByText(/Synnax does not know this unit/);
+      await choose("Set unit");
+      await waitFor(async () => expect((await read(ch.key)).unit).toEqual("widgets"));
+    });
+
+    it("should say that a change to text takes the unit away", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      await renderOverview(ch.key);
+      await findSection("Details");
+      await pickType("float32", "float64");
+      await screen.findByText(RUNNING_NOTE);
+      await pickType("float64", "String");
+      await screen.findByText(`The channel loses its unit. ${RUNNING_NOTE}`);
+      await choose("Change data type");
+      await waitFor(async () => expect((await read(ch.key)).unit).toEqual(""));
+      await waitFor(() =>
+        expect(screen.queryByRole("textbox", { name: "Unit" })).toBeNull(),
+      );
+    });
+
+    it("should keep the unit when the change is cancelled", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      await renderOverview(ch.key);
+      await fill(await findUnit(), "bar");
+      await choose("Cancel");
+      await waitFor(async () => expect(await findUnit()).toHaveValue("psi"));
+      expect((await read(ch.key)).unit).toEqual("psi");
+    });
+
+    it("should ask nothing for another way to write the same unit", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      await renderOverview(ch.key);
+      await fill(await findUnit(), "PSI ");
+      await waitFor(async () => expect(await findUnit()).toHaveValue("psi"));
+      expect(screen.queryByRole("button", { name: "Correct unit" })).toBeNull();
+    });
+
+    it.each([
+      ["text", DataType.STRING],
+      ["true and false", DataType.BOOLEAN],
+      ["times", DataType.TIMESTAMP],
+    ])("should have no unit for a channel of %s", async (_, dataType) => {
+      const ch = await createWithUnit({ dataType });
+      await renderOverview(ch.key);
+      await findSection("Details");
+      expect(screen.queryByRole("textbox", { name: "Unit" })).toBeNull();
+    });
+
+    it("should show the unit to a user who may not edit it", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      await renderOverview(ch.key, { as: await createChannelUser("retrieve") });
+      const input = await findUnit();
+      expect(input).toBeDisabled();
+      expect(input).toHaveValue("psi");
+    });
+
+    it("should show no empty field to a user who may not edit it", async () => {
+      const ch = await createWithUnit();
+      await renderOverview(ch.key, { as: await createChannelUser("retrieve") });
+      await findSection("Details");
+      expect(screen.queryByRole("textbox", { name: "Unit" })).toBeNull();
+    });
+  });
+
   describe("folder", () => {
     it("should name the project of a channel in no folder", async () => {
       const { project, setTabResource } = await renderOverview(

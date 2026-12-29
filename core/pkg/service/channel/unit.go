@@ -39,7 +39,9 @@ func setUnit(c Channel, text string) (Channel, error) {
 		return Channel{}, err
 	}
 	key, ok := findUnit(c.Units, text)
-	if !ok {
+	// Each stretch of samples with no unit gets its own entry, so that a later label of
+	// one never covers another.
+	if !ok || text == "" {
 		if key = nextUnit(c.Units); key == lostUnit {
 			return Channel{}, validate.PathedError(
 				validate.Errorf("channel %q has had too many units", c.Name),

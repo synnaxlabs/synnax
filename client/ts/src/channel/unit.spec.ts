@@ -53,6 +53,15 @@ describe("unit", () => {
     ["a first unit", undefined, [channel.setUnit({ unit: "psi" })]],
     ["a unit taken off", "psi", [channel.setUnit({ unit: "" })]],
     [
+      "a unit taken off a channel with samples from before units",
+      undefined,
+      [
+        channel.setUnit({ unit: "psi" }),
+        channel.setUnit({ unit: "" }),
+        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "psi" }),
+      ],
+    ],
+    [
       "a wrong label of the unit it was created in",
       "psi",
       [channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "bar" })],
