@@ -200,9 +200,6 @@ func (r *receiver) adopt(ctx context.Context, old []byte) ([]byte, error) {
 			return nil, err
 		}
 		certs, r.made = dir, append(r.made, dir)
-		if err = mark(certs); err != nil {
-			return nil, err
-		}
 		if err = r.settings.WriteCertificates(xfs.Default, certs); err != nil {
 			return nil, err
 		}
@@ -256,16 +253,24 @@ var numbered = regexp.MustCompile(` [0-9]+$`)
 
 func baseName(name string) string { return numbered.ReplaceAllString(name, "") }
 
-// claimNext makes a new folder beside dir with the name of dir and a number, such as
-// "data 2" for "data".
+// claimNext makes a new folder with the marker beside dir. Its name is the one of dir
+// and a number, such as "data 2" for "data".
 func claimNext(dir string) (string, error) {
 	base := filepath.Join(filepath.Dir(dir), baseName(filepath.Base(dir)))
 	for i := 2; ; i++ {
 		next := base + " " + strconv.Itoa(i)
-		if _, err := os.Lstat(next); errors.Is(err, os.ErrNotExist) {
-			return xfs.ClaimDir(next)
-		} else if err != nil {
+		if _, err := os.Lstat(next); err == nil {
+			continue
+		} else if !errors.Is(err, os.ErrNotExist) {
 			return "", err
 		}
+		next, err := xfs.ClaimDir(next)
+		if err != nil {
+			return "", err
+		}
+		if err = mark(next); err != nil {
+			return "", errors.Combine(err, remove(next))
+		}
+		return next, nil
 	}
 }

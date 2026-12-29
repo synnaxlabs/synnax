@@ -318,6 +318,8 @@ var _ = Describe("Receive", func() {
 					Should(HaveValue(And(
 						HaveField("Phase", phase), HaveField("Older", BeTrue()),
 					)))
+				// After a power cut, the next change removes a folder with this file.
+				Expect(filepath.Join(to, "MOVING")).To(BeAnExistingFile())
 				Expect(move.Cancel(ctx, c.Config)).To(Succeed())
 				Eventually(received).
 					Should(Receive(MatchError("an administrator canceled it")))
