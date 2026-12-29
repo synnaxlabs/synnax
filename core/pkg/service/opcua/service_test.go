@@ -447,9 +447,7 @@ var _ = Describe("Service", func() {
 				},
 			}))
 			Expect(found).To(HaveLen(3))
-			Expect(found[0].Accepts).To(ContainElement(telem.Int16T))
-			Expect(found[0].Accepts).ToNot(ContainElement(telem.Uint8T))
-			Expect(found[0].Accepts).ToNot(ContainElement(telem.BooleanT))
+			Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
 			Expect(found[2].Accepts).To(Equal(config.SwitchTypes()))
 			found[0].Accepts, found[2].Accepts = nil, nil
 			Expect(found).To(Equal([]config.Slot{
@@ -457,7 +455,6 @@ var _ = Describe("Service", func() {
 					Name:      "Pump_temp",
 					Entry:     "Pump temp (NS=2;S=T)",
 					DataType:  telem.Float64T,
-					Converts:  true,
 					Path:      []string{"channels", "a", "channel"},
 					Position:  []string{"channels", "0", "channel"},
 					Exclusive: true,
@@ -492,15 +489,56 @@ var _ = Describe("Service", func() {
 				}},
 			}))
 			Expect(found).To(Equal([]config.Slot{{
-				Name:     "_2nd_valve_cmd",
-				Entry:    "2nd valve (NS=2;S=V)",
-				DataType: telem.StringT,
-				Accepts:  []telem.DataType{telem.StringT},
-				AnyKind:  true,
-				Path:     []string{"channels", "a", "cmd_channel"},
-				Position: []string{"channels", "0", "cmd_channel"},
+				Name:      "_2nd_valve_cmd",
+				Entry:     "2nd valve (NS=2;S=V)",
+				DataType:  telem.StringT,
+				Accepts:   []telem.DataType{telem.StringT},
+				Exclusive: true,
+				Path:      []string{"channels", "a", "cmd_channel"},
+				Position:  []string{"channels", "0", "cmd_channel"},
 			}}))
 		})
+
+		// Each case is a channel of type held in an entry of type stored. A client
+		// stores float32 for a script that names no type.
+		DescribeTable("Should take a held channel of any type",
+			func(ctx SpecContext, stored, held, expected telem.DataType) {
+				ch := channel.Channel{
+					Name:     channeltestutil.UniqueChannelName(),
+					DataType: held,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				for field, store := range map[string]config.Store{
+					"channel": svc.Read, "cmd_channel": svc.Write,
+				} {
+					found := MustSucceed(slots(ctx, store, msgpack.EncodedJSON{
+						"device": srv.Key,
+						"channels": []any{map[string]any{
+							"key": "a", "node_id": "NS=2;S=V", "name": "valve",
+							"data_type": stored, field: ch.Key(),
+						}},
+					}))
+					Expect(found).To(HaveLen(1))
+					Expect(found[0].DataType).To(Equal(expected))
+					Expect(found[0].Accepts).To(ContainElement(held))
+				}
+			},
+			Entry("boolean", telem.Float32T, telem.BooleanT, telem.BooleanT),
+			Entry("uint8", telem.Float32T, telem.Uint8T, telem.Uint8T),
+			Entry("string", telem.Float32T, telem.StringT, telem.StringT),
+			Entry("timestamp", telem.Float32T, telem.TimestampT, telem.TimestampT),
+			Entry("UUID", telem.Float32T, telem.UUIDT, telem.UUIDT),
+			Entry("JSON", telem.Float32T, telem.JSONT, telem.JSONT),
+			Entry("a number that the type accepts",
+				telem.Float32T, telem.Int64T, telem.Float32T),
+			Entry("a float for an integer node",
+				telem.Int16T, telem.Float64T, telem.Int16T),
+			Entry("a string for a UUID node",
+				telem.UUIDT, telem.StringT, telem.UUIDT),
+		)
 
 		It("Should ask for a name when an entry and its node have none", func(
 			ctx SpecContext,

@@ -871,7 +871,7 @@ var _ = Describe("Service", func() {
 			Expect(found[5].Channel).To(Equal(channels[1]))
 		})
 
-		It("Should convert the readings of a calibrated input that has a scale", func(
+		It("Should take only a float for a calibrated input that has a scale", func(
 			ctx SpecContext,
 		) {
 			identify(ctx, "slave", "s1")
@@ -890,8 +890,9 @@ var _ = Describe("Service", func() {
 			found := MustSucceed(svc.Read.Slots(ctx, db, key))
 			Expect(found).To(HaveLen(1))
 			Expect(found[0].Name).To(Equal("s1_Value_scaled"))
-			Expect(found[0].Accepts).To(Equal(config.AnalogTypes()))
-			Expect(found[0].Converts).To(BeTrue())
+			Expect(found[0].DataType).To(Equal(telem.Float64T))
+			Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
+			Expect(found[0].Converts).To(BeFalse())
 		})
 
 		It("Should return the slots of a write task", func(ctx SpecContext) {

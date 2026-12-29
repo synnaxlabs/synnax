@@ -74,6 +74,7 @@ type entry struct {
 	port      string
 	dataType  telem.DataType
 	dataTypes []telem.DataType
+	scaled    bool
 }
 
 // slot returns the slot of the channel key ch in field of e. A deploy calls its channel
@@ -95,6 +96,9 @@ func (d slotDevices) slot(
 		Accepts:  e.dataTypes,
 		Converts: true,
 		Disabled: e.disabled,
+	}
+	if e.scaled {
+		s = s.Scaled()
 	}
 	// A deploy makes nothing for a disabled entry, so its device can be missing.
 	if e.disabled {
@@ -154,7 +158,7 @@ func (d slotDevices) output(
 	if err != nil {
 		return nil, err
 	}
-	st.Exclusive = true
+	cmd.Exclusive, st.Exclusive = true, true
 	// The Driver skips a command that it cannot convert, and casts a state to the type
 	// of its channel.
 	cmd.AnyKind, st.AnyKind = true, true
@@ -181,6 +185,7 @@ func (s *Service) analogReadSlots(
 			port:      "ai_temp",
 			dataType:  telem.Float32T,
 			dataTypes: config.AnalogTypes(),
+			scaled:    aiField[*scale.Key](ch, "Scale") != nil,
 		}
 		if address := analogReadAddress(ch); address != "" {
 			e.address = address
@@ -222,6 +227,7 @@ func (s *Service) counterReadSlots(
 			port:      fmt.Sprintf("ctr_%d", base.Port),
 			dataType:  telem.Float64T,
 			dataTypes: config.AnalogTypes(),
+			scaled:    base.Scale != nil,
 		}, base.Channel, base.Name, base.Raw)
 		if err != nil {
 			return nil, err
@@ -281,6 +287,7 @@ func (s *Service) analogWriteSlots(
 			port:      fmt.Sprintf("ao_%d", base.Port),
 			dataType:  telem.Float32T,
 			dataTypes: config.AnalogTypes(),
+			scaled:    commanded.Scale != nil,
 		},
 			commanded.CmdChannel, commanded.StateChannel,
 			commanded.CmdChannelName, commanded.StateChannelName,

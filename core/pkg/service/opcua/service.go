@@ -68,8 +68,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
-	// Channel reads the channels of read configs and of the read bindings that open
-	// moves from Legacy, to find which entry gives the time of a task.
+	// Channel reads the channels of configs and of the read bindings that open moves
+	// from Legacy, to find the data types of the slots and which entry gives the time
+	// of a task.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
@@ -195,7 +196,7 @@ func writeServiceConfig(
 		DB:              cfg.DB,
 		References:      writeConfigReferences(),
 		Points:          writePoints,
-		Slots:           writeSlots,
+		Slots:           writeSlots(cfg.Channel),
 		Instrumentation: cfg.Instrumentation,
 		Type:            "opc_write",
 		Migrations: []gorp.Migration{
@@ -218,7 +219,7 @@ func readServiceConfig(
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
 		Points:          readPoints,
-		Slots:           readSlots,
+		Slots:           readSlots(cfg.Channel),
 		Instrumentation: cfg.Instrumentation,
 		Type:            "opc_read",
 		Rates:           readRates,

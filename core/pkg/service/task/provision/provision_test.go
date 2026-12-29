@@ -579,18 +579,34 @@ var _ = Describe("Service", func() {
 				))
 			})
 
-			It("Should allow a channel in two slots that are not exclusive", func(
+			It("Should refuse two enabled outputs on one command channel", func(
+				ctx SpecContext,
+			) {
+				ch := createChannel(ctx, channel.Channel{DataType: telem.Uint8T})
+				on := entry{"cmd_channel": ch.Key()}
+				t := writeTask(dev, digital("a", "DIO4", on), digital("b", "DIO5", on))
+				Expect(create(ctx, &t)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("config.channels.0.cmd_channel")),
+					MatchError(ContainSubstring("config.channels.1.cmd_channel")),
+					MatchError(ContainSubstring(
+						"DIO4 and DIO5 both use channel "+ch.Name,
+					)),
+				))
+			})
+
+			It("Should allow one channel as a command and as a state", func(
 				ctx SpecContext,
 			) {
 				key := createChannel(ctx, channel.Channel{DataType: telem.Uint8T}).Key()
 				t := writeTask(
 					dev,
 					digital("a", "DIO4", entry{"cmd_channel": key}),
-					digital("b", "DIO5", entry{"cmd_channel": key}),
+					digital("b", "DIO5", entry{"state_channel": key}),
 				)
 				Expect(create(ctx, &t)).To(Succeed())
 				Expect(keyAt(t, "a", "cmd_channel")).To(Equal(key))
-				Expect(keyAt(t, "b", "cmd_channel")).To(Equal(key))
+				Expect(keyAt(t, "b", "state_channel")).To(Equal(key))
 			})
 		})
 

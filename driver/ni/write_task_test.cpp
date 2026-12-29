@@ -1829,7 +1829,7 @@ TEST(WriteTaskSinkTest, testSinkRefusesAnOutputOfAnotherTask) {
     auto cfg = create_two_output_config("ni_digital_write", x::telem::UINT8_T);
     const auto &out = *cfg.channels.at(2);
     const auto device = out.dev_key.value().to_string();
-    const auto location = out.location();
+    const auto location = out.port_name();
     const auto expected = "The task 'press' controls " + location + " on '" +
                           out.dev_loc + "'. Stop that task first.";
     common::OutputClaims outputs;
@@ -1839,7 +1839,7 @@ TEST(WriteTaskSinkTest, testSinkRefusesAnOutputOfAnotherTask) {
     );
     const auto &free = *cfg.channels.at(1);
     const auto free_device = free.dev_key.value().to_string();
-    const auto free_location = free.location();
+    const auto free_location = free.port_name();
     const auto sink = create_sink(
         std::move(cfg),
         std::make_shared<hardware::mock::Writer<uint8_t>>(),
@@ -1864,7 +1864,7 @@ TEST(WriteTaskSinkTest, testSinkRefusesAnOutputOfAnotherTask) {
 TEST(WriteTaskSinkTest, testSinkHoldsItsOutputsUntilItStops) {
     auto cfg = create_two_output_config("ni_analog_write", x::telem::FLOAT64_T);
     const auto device = cfg.channels.at(1)->dev_key.value().to_string();
-    const auto location = cfg.channels.at(1)->location();
+    const auto location = cfg.channels.at(1)->port_name();
     common::OutputClaims outputs;
     const synnax::task::Task oven{.key = x::uuid::create(), .name = "oven"};
     const synnax::task::Task press{.key = x::uuid::create(), .name = "press"};
@@ -1889,14 +1889,14 @@ TEST(WriteTaskSinkTest, testSinkHoldsItsOutputsUntilItStops) {
 
 /// @brief it should name an analog output by its port, and a digital output by its port
 /// and line.
-TEST(WriteTaskConfigTest, testOutputLocation) {
+TEST(WriteTaskConfigTest, testOutputPortName) {
     channel::Output out;
     synnax::ni::AOVoltageChannel ao;
     ao.port = 3;
     out.channel = synnax::ni::AOChannel(ao);
-    EXPECT_EQ(out.location(), "ao3");
+    EXPECT_EQ(out.port_name(), "ao3");
     out.channel = synnax::ni::DOChannel{.port = 1, .line = 7};
-    EXPECT_EQ(out.location(), "port1/line7");
+    EXPECT_EQ(out.port_name(), "port1/line7");
 }
 
 namespace {

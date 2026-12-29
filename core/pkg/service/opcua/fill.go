@@ -15,11 +15,13 @@ import (
 	"slices"
 	"uuid"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -84,6 +86,27 @@ func fillFromNodes(
 	return config.RewriteStored(ctx, tx, f.fillWrite)
 }
 
+// disableReplaced calls taskversions.DisableReplaced for the stored write tasks.
+func disableReplaced(
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+) error {
+	return taskversions.DisableReplaced(
+		ctx, tx, ins,
+		func(c *v2.WriteConfig) []taskversions.Output {
+			outputs := make([]taskversions.Output, len(c.Channels))
+			for i, ch := range c.Channels {
+				outputs[i] = taskversions.Output{
+					Name: ch.NodeID, Command: ch.CmdChannel, Disabled: ch.Disabled,
+				}
+			}
+			return outputs
+		},
+		func(c *v2.WriteConfig, i int) { c.Channels[i].Disabled = true },
+	)
+}
+
 // readNodes collects the node IDs that the stored tasks name.
 func (f nodeFiller) readNodes(ctx context.Context, tx gorp.Tx) error {
 	var reads []v2.ReadConfig
@@ -139,7 +162,7 @@ func (f nodeFiller) fillRead(c *v2.ReadConfig) bool {
 				}
 			}
 		}
-		if f.Take(&ch.Channel, key, nodeTypes(ch.DataType, false), ch.Disabled, used) {
+		if f.Take(&ch.Channel, key, nodeTypes(ch.DataType), ch.Disabled, used) {
 			filled = true
 		}
 	}
@@ -160,7 +183,7 @@ func (f nodeFiller) fillWrite(c *v2.WriteConfig) bool {
 		if f.Take(
 			&ch.CmdChannel,
 			mapped(ch.NodeID),
-			nodeTypes(ch.DataType, false),
+			nodeTypes(ch.DataType),
 			ch.Disabled,
 			used,
 		) {

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -31,10 +32,11 @@ import (
 
 var _ = Describe("Slots", func() {
 	var (
-		env   *racktestutil.Services
-		svc   *ni.Service
-		tasks *tasktestutil.Tasks
-		stand device.Device
+		env    *racktestutil.Services
+		svc    *ni.Service
+		tasks  *tasktestutil.Tasks
+		scales *scale.Service
+		stand  device.Device
 	)
 	createDevice := func(
 		ctx context.Context,
@@ -57,10 +59,11 @@ var _ = Describe("Slots", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		env = racktestutil.OpenServices(ctx)
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: env.DB}))
 		svc = MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     env.DB,
 			Status: env.Status,
-			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: env.DB})),
+			Scale:  scales,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     env.DB,
@@ -145,6 +148,31 @@ var _ = Describe("Slots", func() {
 			"stand_di_1_2", "port1/line2", telem.Uint8T, false),
 	)
 
+	DescribeTable("Should take only a float for a port with a scale",
+		func(
+			ctx SpecContext,
+			store func() config.Store,
+			ch map[string]any,
+			count int,
+		) {
+			ch["key"] = "a"
+			ch["scale"] = MustSucceed(scaletestutil.Create(ctx, env.DB, scales, "V"))
+			found := MustSucceed(slots(ctx, store(), ch))
+			Expect(found).To(HaveLen(count))
+			for _, s := range found {
+				Expect(s.DataType).To(Equal(telem.Float64T))
+				Expect(s.Accepts).To(Equal(config.FloatTypes()))
+				Expect(s.Converts).To(BeFalse())
+			}
+		},
+		Entry("analog input", func() config.Store { return svc.AnalogRead },
+			map[string]any{"type": "ai_voltage", "port": 3}, 1),
+		Entry("counter", func() config.Store { return svc.CounterRead },
+			map[string]any{"type": "ci_frequency", "port": 1}, 1),
+		Entry("analog output", func() config.Store { return svc.AnalogWrite },
+			map[string]any{"type": "ao_voltage", "port": 0}, 2),
+	)
+
 	DescribeTable("Should return the command and the state of an output",
 		func(
 			ctx SpecContext,
@@ -167,8 +195,7 @@ var _ = Describe("Slots", func() {
 			}))
 			Expect(found[0].Path).To(Equal([]string{"channels", "a", "cmd_channel"}))
 			Expect(found[1].Path).To(Equal([]string{"channels", "a", "state_channel"}))
-			Expect(found[0].Exclusive).To(BeFalse())
-			Expect(found[1].Exclusive).To(BeTrue())
+			Expect(found).To(HaveEach(HaveField("Exclusive", BeTrue())))
 			Expect(found[0].DataType).To(Equal(dataType))
 			Expect(found[1].DataType).To(Equal(dataType))
 			for _, s := range found {

@@ -106,7 +106,8 @@ func (s *Service) readSlots(
 			scaled, raw = v.Scale, v.Raw
 		}
 		if scaled != nil {
-			in.DataType, in.Accepts = telem.Float64T, config.AnalogTypes()
+			in.DataType = telem.Float64T
+			in = in.Scaled()
 		}
 		slots = append(slots, in)
 		if raw != nil {

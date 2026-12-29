@@ -827,6 +827,26 @@ var _ = Describe("Service", func() {
 			}))
 		})
 
+		DescribeTable("Should take only a float for a register with a scale",
+			func(ctx SpecContext, variant string) {
+				slope := MustSucceed(scaletestutil.Create(ctx, db, scales, ""))
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": srv,
+					"channels": []any{map[string]any{
+						"type": variant, "key": "a", "address": 3,
+						"data_type": "int16", "scale": slope,
+					}},
+				}))
+				found := MustSucceed(svc.Read.Slots(ctx, db, key))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(telem.Float64T))
+				Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
+				Expect(found[0].Converts).To(BeFalse())
+			},
+			Entry("holding", "holding_register"),
+			Entry("input", "input_register"),
+		)
+
 		DescribeTable("Should accept a boolean channel only for an output of one bit",
 			func(
 				ctx SpecContext,

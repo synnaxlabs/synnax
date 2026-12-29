@@ -14,6 +14,7 @@ import (
 	"slices"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/telem"
@@ -56,14 +57,20 @@ type Slot struct {
 	Disabled bool
 	// Entry is what an error calls the entry that has the slot, such as its port.
 	Entry string
-	// Exclusive is whether the Driver refuses a task in which another enabled slot
-	// that is Exclusive holds the same channel. The deploy then refuses it too.
+	// Exclusive is whether the Driver refuses a task in which the same field of another
+	// enabled entry holds the same channel. The deploy then refuses it too. A command
+	// and a state may share a channel.
 	Exclusive bool
 	// RawOf is whether the slot saves the readings of the slot before it in the list,
 	// before the scale and the tare. The deploy then takes Name, DataType, Accepts, and
 	// Virtual from the channel of that slot, and leaves out the slot when that channel
 	// holds no numbers.
 	RawOf bool
+}
+
+// FloatTypes returns the data types that the channel of a scaled entry may have.
+func FloatTypes() []telem.DataType {
+	return []telem.DataType{telem.Float32T, telem.Float64T}
 }
 
 // AnalogTypes returns the data types that the channel of an analog entry may have. It
@@ -95,6 +102,18 @@ func NumberTypes(dt telem.DataType) []telem.DataType {
 		return DigitalTypes()
 	}
 	return AnalogTypes()
+}
+
+// Scaled returns s for an entry with a scale, whose numbers keep their fraction only in
+// a float. It takes each other type out of Accepts, and sets the DataType of a slot of
+// numbers to float64.
+func (s Slot) Scaled() Slot {
+	s.Accepts = lo.Intersect(FloatTypes(), s.Accepts)
+	s.Converts = false
+	if IsNumber(s.DataType) {
+		s.DataType = telem.Float64T
+	}
+	return s
 }
 
 // Raw returns the slot of the channel key held, which saves the readings of the input

@@ -744,6 +744,62 @@ var _ = Describe("Cutover", func() {
 			))
 		})
 
+		It("Should leave on only the last analog output of a command", func(
+			ctx SpecContext,
+		) {
+			volts := func(port uint32, disabled bool) v3.AOChannel {
+				return v3.AOChannel{Variant: v3.AOVoltageChannel{
+					BaseAOChannel: v3.BaseAOChannel{
+						Key: uuid.New().String(), Port: port, Disabled: disabled,
+					},
+					CommandedAOChannel: v3.CommandedAOChannel{CmdChannel: float[2]},
+					MinMaxVal:          v3.MinMaxVal{MaxVal: 5},
+					CustomScale: v3.CustomScale{
+						CustomScale: v3.Scale{Variant: v3.NoneScale{}},
+					},
+				}}
+			}
+			wave := v3.AOChannel{Variant: v3.AOFuncGenChannel{
+				BaseAOChannel: v3.BaseAOChannel{Key: "wave", Port: 3},
+				WaveType:      v3.WaveTypeSine, Frequency: 10, Amplitude: 1,
+			}}
+			cfg := v3.AnalogWriteConfig{
+				Key:    uuid.New(),
+				Device: serial,
+				Channels: []v3.AOChannel{
+					volts(4, false), wave, volts(5, false), volts(6, true),
+				},
+			}
+			putConfig(ctx, node.DB, &cfg, v3.AnalogWriteMigration)
+			openNI(ctx)
+			got := getConfig[ni.AnalogWriteConfig](ctx, node.DB, cfg.Key)
+			Expect(lo.Map(got.Channels, func(ch ni.AOChannel, _ int) bool {
+				return ch.Base().Disabled
+			})).To(Equal([]bool{true, false, false, true}))
+			Expect(got.Channels[0].Variant).To(HaveField("CmdChannel", float[2]))
+			Expect(got.Channels[2].Variant).To(HaveField("CmdChannel", float[2]))
+		})
+
+		It("Should leave on only the last digital output of a command", func(
+			ctx SpecContext,
+		) {
+			cfg := v3.DigitalWriteConfig{
+				Key:    uuid.New(),
+				Device: serial,
+				Channels: []v3.DOChannel{
+					{Key: "a", Port: 2, Line: 1, CmdChannel: bit[2]},
+					{Key: "b", Port: 2, Line: 2, CmdChannel: bit[3]},
+					{Key: "c", Port: 2, Line: 3, CmdChannel: bit[2]},
+				},
+			}
+			putConfig(ctx, node.DB, &cfg, v3.DigitalWriteMigration)
+			openNI(ctx)
+			got := getConfig[ni.DigitalWriteConfig](ctx, node.DB, cfg.Key)
+			Expect(lo.Map(got.Channels, func(ch ni.DOChannel, _ int) bool {
+				return ch.Disabled
+			})).To(Equal([]bool{true, false, false}))
+		})
+
 		It("Should give a digital output its command, with no state that is gone", func(
 			ctx SpecContext,
 		) {

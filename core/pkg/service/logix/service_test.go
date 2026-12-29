@@ -364,6 +364,21 @@ var _ = Describe("Service", func() {
 			}))
 		})
 
+		It("Should take only a float for a tag with a scale", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": plc.Key,
+				"channels": []any{map[string]any{
+					"key": "a", "tag": "Level", "data_type": "int16",
+					"scale": MustSucceed(scaletestutil.Create(ctx, db, scales, "")),
+				}},
+			}))
+			found := MustSucceed(svc.Read.Slots(ctx, db, key))
+			Expect(found).To(HaveLen(1))
+			Expect(found[0].DataType).To(Equal(telem.Float64T))
+			Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
+			Expect(found[0].Converts).To(BeFalse())
+		})
+
 		It("Should return the slots of a write task", func(ctx SpecContext) {
 			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
 				"device": plc.Key,
@@ -372,13 +387,14 @@ var _ = Describe("Service", func() {
 				}},
 			}))
 			Expect(svc.Write.Slots(ctx, db, key)).To(Equal([]config.Slot{{
-				Name:     "Valves_3__Open_cmd",
-				Entry:    "Valves[3].Open",
-				DataType: telem.Int32T,
-				Accepts:  config.SwitchTypes(),
-				Converts: true,
-				Path:     []string{"channels", "a", "cmd_channel"},
-				Position: []string{"channels", "0", "cmd_channel"},
+				Name:      "Valves_3__Open_cmd",
+				Entry:     "Valves[3].Open",
+				DataType:  telem.Int32T,
+				Accepts:   config.SwitchTypes(),
+				Converts:  true,
+				Path:      []string{"channels", "a", "cmd_channel"},
+				Position:  []string{"channels", "0", "cmd_channel"},
+				Exclusive: true,
 			}}))
 		})
 

@@ -17,11 +17,13 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/types"
 )
@@ -94,6 +96,58 @@ func fillFromPorts(
 
 func legacyLine(port uint32, line uint8) string {
 	return fmt.Sprintf("%dl%d", port, line)
+}
+
+// disableReplaced calls taskversions.DisableReplaced for the stored write tasks. An
+// analog output that generates its own signal has no command.
+func disableReplaced(
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+) error {
+	if err := taskversions.DisableReplaced(
+		ctx, tx, ins,
+		func(c *v3.AnalogWriteConfig) []taskversions.Output {
+			outputs := make([]taskversions.Output, len(c.Channels))
+			for i, ch := range c.Channels {
+				if ch.Variant == nil {
+					continue
+				}
+				if _, base, out := commandedFields(ch.Variant); out != nil {
+					outputs[i] = taskversions.Output{
+						Name:     fmt.Sprintf("ao%d", base.Port),
+						Command:  out.CmdChannel,
+						Disabled: base.Disabled,
+					}
+				}
+			}
+			return outputs
+		},
+		func(c *v3.AnalogWriteConfig, i int) {
+			v, base, _ := commandedFields(c.Channels[i].Variant)
+			base.Disabled = true
+			if variant, ok := reflect.TypeAssert[v3.AOChannelVariant](v); ok {
+				c.Channels[i].Variant = variant
+			}
+		},
+	); err != nil {
+		return err
+	}
+	return taskversions.DisableReplaced(
+		ctx, tx, ins,
+		func(c *v3.DigitalWriteConfig) []taskversions.Output {
+			outputs := make([]taskversions.Output, len(c.Channels))
+			for i, ch := range c.Channels {
+				outputs[i] = taskversions.Output{
+					Name:     fmt.Sprintf("port%d/line%d", ch.Port, ch.Line),
+					Command:  ch.CmdChannel,
+					Disabled: ch.Disabled,
+				}
+			}
+			return outputs
+		},
+		func(c *v3.DigitalWriteConfig, i int) { c.Channels[i].Disabled = true },
+	)
 }
 
 // fieldsOf returns a copy of the struct in variant whose fields can be set.

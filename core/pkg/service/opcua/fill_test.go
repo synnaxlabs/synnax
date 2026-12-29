@@ -223,20 +223,15 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 			To(Equal([]channel.Key{float[0], float[0], 0}))
 	})
 
-	It("Should give an output its command", func(ctx SpecContext) {
-		dev := store(ctx, nodes(map[string]any{"NS=2;S=fan": float[2]}), nodes(
-			map[string]any{"NS=2;S=Valve_open": float[0], "NS=2;S=heat": float[1]},
-		))
-		out := func(node string) v2.WriteChannel {
-			return v2.WriteChannel{
-				Key: uuid.New().String(), NodeID: node, DataType: telem.Uint8T,
-			}
-		}
+	// write upgrades a write task on dev, and returns its entries.
+	write := func(
+		ctx SpecContext,
+		dev device.Key,
+		channels ...v2.WriteChannel,
+	) []opcua.WriteChannel {
+		GinkgoHelper()
 		var c v2.WriteConfig
-		c.Key, c.Device = uuid.New(), dev
-		c.Channels = []v2.WriteChannel{
-			out("NS=2;S=ValveOpen"), out("NS=2;S=heat"), out("NS=2;S=fan"),
-		}
+		c.Key, c.Device, c.Channels = uuid.New(), dev, channels
 		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[uuid.UUID, *v2.WriteConfig]().
 				Entry(&c).
@@ -249,8 +244,41 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 				Where(gorp.MatchKeys[uuid.UUID, *opcua.WriteConfig](c.Key)),
 			&got,
 		).Exec(ctx, e.db)).To(Succeed())
-		Expect(lo.Map(got.Channels, func(ch opcua.WriteChannel, _ int) channel.Key {
+		return got.Channels
+	}
+	out := func(node string, command channel.Key) v2.WriteChannel {
+		return v2.WriteChannel{
+			Key:        uuid.New().String(),
+			NodeID:     node,
+			DataType:   telem.Uint8T,
+			CmdChannel: command,
+		}
+	}
+
+	It("Should give an output its command", func(ctx SpecContext) {
+		dev := store(ctx, nodes(map[string]any{"NS=2;S=fan": float[2]}), nodes(
+			map[string]any{"NS=2;S=Valve_open": float[0], "NS=2;S=heat": float[1]},
+		))
+		got := write(
+			ctx, dev,
+			out("NS=2;S=ValveOpen", 0), out("NS=2;S=heat", 0), out("NS=2;S=fan", 0),
+		)
+		Expect(lo.Map(got, func(ch opcua.WriteChannel, _ int) channel.Key {
 			return ch.CmdChannel
 		})).To(Equal([]channel.Key{float[0], float[1], 0}))
+	})
+
+	It("Should leave on only the last output of a command", func(ctx SpecContext) {
+		off := out("NS=2;S=d", float[0])
+		off.Disabled = true
+		got := write(
+			ctx, store(ctx, nil, nil),
+			out("NS=2;S=a", float[0]), out("NS=2;S=b", float[1]),
+			out("NS=2;S=c", float[0]), off,
+		)
+		Expect(lo.Map(got, func(ch opcua.WriteChannel, _ int) bool {
+			return ch.Disabled
+		})).To(Equal([]bool{true, false, false, true}))
+		Expect(got[0].CmdChannel).To(Equal(float[0]))
 	})
 })

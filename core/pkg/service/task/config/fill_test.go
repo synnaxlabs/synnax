@@ -12,6 +12,7 @@ package config_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -26,6 +27,8 @@ import (
 var _ = Describe("Filler", Ordered, func() {
 	const gone channel.Key = 999999
 	var (
+		db                     *gorp.DB
+		channels               *channel.Service
 		filler                 config.Filler
 		first, second, digital channel.Key
 		accepts                = config.AnalogTypes()
@@ -35,7 +38,8 @@ var _ = Describe("Filler", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		env := racktestutil.OpenServicesOn(ctx, node.DB, node.Identity.HostKey)
-		channels := channeltestutil.OpenService(ctx, node, env.Status, env.Group)
+		db = node.DB
+		channels = channeltestutil.OpenService(ctx, node, env.Status, env.Group)
 		create := func(dt telem.DataType) channel.Key {
 			GinkgoHelper()
 			ch := channel.Channel{
@@ -55,6 +59,21 @@ var _ = Describe("Filler", Ordered, func() {
 		))
 	})
 	BeforeEach(func() { used = make(set.Set[channel.Key]) })
+
+	Describe("ChannelTypes", func() {
+		It("Should return the type of each channel that exists", func(ctx SpecContext) {
+			Expect(config.ChannelTypes(
+				ctx, db, channels, set.New(0, first, digital, gone),
+			)).To(Equal(map[channel.Key]telem.DataType{
+				first: telem.Float32T, digital: telem.Uint8T,
+			}))
+		})
+
+		It("Should return no types for no channel", func(ctx SpecContext) {
+			Expect(config.ChannelTypes(ctx, db, channels, set.New[channel.Key](0))).
+				To(BeEmpty())
+		})
+	})
 
 	Describe("Take", func() {
 		It("Should give an entry the channel, and mark it as used", func() {
@@ -179,6 +198,41 @@ var _ = Describe("Slot", func() {
 		}))
 		Expect(s.Path).To(Equal([]string{"channels", "a", "channel"}))
 	})
+
+	It("Should take only a float for the numbers of a scale", func() {
+		s := config.Slot{
+			Name:     "pressure",
+			DataType: telem.Float64T,
+			Accepts:  config.AnalogTypes(),
+			Converts: true,
+		}
+		Expect(s.Scaled()).To(Equal(config.Slot{
+			Name:     "pressure",
+			DataType: telem.Float64T,
+			Accepts:  []telem.DataType{telem.Float32T, telem.Float64T},
+		}))
+		Expect(s.Scaled().Accepts).To(Equal(config.FloatTypes()))
+	})
+
+	DescribeTable(
+		"Should make a scaled channel a float64 only when it holds numbers",
+		func(dt telem.DataType, accepts []telem.DataType, expected telem.DataType) {
+			s := config.Slot{DataType: dt, Accepts: accepts}.Scaled()
+			Expect(s.DataType).To(Equal(expected))
+			Expect(
+				s.Accepts,
+			).To(HaveLen(len(lo.Intersect(accepts, config.FloatTypes()))))
+		},
+		Entry("an integer", telem.Int16T, config.AnalogTypes(), telem.Float64T),
+		Entry("a float", telem.Float32T, config.AnalogTypes(), telem.Float64T),
+		Entry("a text", telem.StringT, []telem.DataType{telem.StringT}, telem.StringT),
+		Entry(
+			"an entry that takes no channel",
+			telem.TimestampT,
+			nil,
+			telem.TimestampT,
+		),
+	)
 
 	It("Should accept uint8 only for a digital entry or a uint8 value", func() {
 		Expect(config.AnalogTypes()).ToNot(ContainElement(telem.Uint8T))

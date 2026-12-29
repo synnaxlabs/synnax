@@ -295,6 +295,32 @@ var _ = Describe("Service", func() {
 			return store.Slots(ctx, db, key)
 		}
 
+		DescribeTable("Should take only a float for a port with a scale",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				variant, port string,
+				count int,
+			) {
+				found := MustSucceed(slots(ctx, store(), stand, map[string]any{
+					"type": variant, "key": "a", "port": port,
+					"scale": MustSucceed(scaletestutil.Create(ctx, db, scales, "V")),
+				}))
+				Expect(found).To(HaveLen(count))
+				for _, s := range found {
+					Expect(s.DataType).To(Equal(telem.Float64T))
+					Expect(s.Accepts).To(Equal(config.FloatTypes()))
+					Expect(s.Converts).To(BeFalse())
+				}
+			},
+			Entry("analog input", func() config.Store { return svc.Read },
+				"analog", "AIN0", 1),
+			Entry("thermocouple", func() config.Store { return svc.Read },
+				"thermocouple", "AIN0", 1),
+			Entry("analog output", func() config.Store { return svc.Write },
+				"analog", "DAC0", 2),
+		)
+
 		It("Should return the channel of each input, then its raw readings", func(
 			ctx SpecContext,
 		) {
@@ -388,8 +414,7 @@ var _ = Describe("Service", func() {
 			Expect(found[0].Path).To(Equal([]string{"channels", "a", "cmd_channel"}))
 			Expect(found[1].Path).To(Equal([]string{"channels", "a", "state_channel"}))
 			Expect(found[1].Entry).To(Equal("DIO4"))
-			Expect(found[0].Exclusive).To(BeFalse())
-			Expect(found[1].Exclusive).To(BeTrue())
+			Expect(found).To(HaveEach(HaveField("Exclusive", BeTrue())))
 			Expect(found[0].DataType).To(Equal(telem.Uint8T))
 			Expect(found[2].DataType).To(Equal(telem.Float32T))
 		})

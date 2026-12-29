@@ -85,8 +85,8 @@ func readSlots(
 		}
 		s.Exclusive = true
 		if ch.Scale != nil {
-			// A scaled number keeps its fraction only in a float.
-			s.DataType, s.Accepts = telem.Float64T, config.AnalogTypes()
+			s.DataType = telem.Float64T
+			s = s.Scaled()
 		}
 		slots = append(slots, s)
 		if ch.Raw != nil {
@@ -113,6 +113,7 @@ func writeSlots(
 		); err != nil {
 			return nil, err
 		}
+		slots[i].Exclusive = true
 	}
 	return slots, nil
 }

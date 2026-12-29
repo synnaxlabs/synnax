@@ -87,13 +87,14 @@ func (s *Service) readSlots(
 		}
 		var (
 			raw     *scale.RawReadings
+			scaled  *scale.Key
 			digital bool
 		)
 		switch v := ch.Variant.(type) {
 		case AnalogReadChannel:
-			raw = v.Raw
+			scaled, raw = v.Scale, v.Raw
 		case ThermocoupleReadChannel:
-			raw = v.Raw
+			scaled, raw = v.Scale, v.Raw
 		case DigitalReadChannel:
 			digital = true
 		}
@@ -106,6 +107,9 @@ func (s *Service) readSlots(
 			Disabled:  base.Disabled,
 			Exclusive: true,
 		}, digital), base.Name, dev, "")
+		if scaled != nil {
+			slot = slot.Scaled()
+		}
 		slots = append(slots, slot)
 		if raw != nil {
 			slots = append(slots, slot.Raw(raw.Channel))
@@ -130,6 +134,7 @@ func (s *Service) writeSlots(
 			continue
 		}
 		_, digital := ch.Variant.(DigitalWriteChannel)
+		analog, _ := ch.Variant.(AnalogWriteChannel)
 		base := ch.Base()
 		slot := func(field, name, suffix string) config.Slot {
 			s := named(typed(config.Slot{
@@ -143,10 +148,13 @@ func (s *Service) writeSlots(
 			if digital {
 				s.Accepts = config.SwitchTypes()
 			}
+			if analog.Scale != nil {
+				s = s.Scaled()
+			}
 			return s
 		}
 		command := slot("cmd_channel", base.CmdChannelName, "_cmd")
-		command.Channel = base.CmdChannel
+		command.Channel, command.Exclusive = base.CmdChannel, true
 		state := slot("state_channel", base.StateChannelName, "_state")
 		state.Channel, state.Exclusive = base.StateChannel, true
 		slots = append(slots, command, state)

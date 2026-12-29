@@ -170,14 +170,13 @@ func (s *Service) readSlots(
 			dataTypes: config.NumberTypes(lo.FromPtr(v.DataType)),
 		}
 		suffix := ""
-		if v.DataType != nil && (v.Scale != nil || v.Calibrated) {
+		// The Driver refuses a calibrated channel that is no float.
+		scaled := v.Scale != nil || v.Calibrated
+		if scaled && v.DataType != nil {
 			e.dataType = new(telem.Float64T)
-			e.dataTypes = config.AnalogTypes()
 		}
 		if v.Scale != nil {
 			suffix = "_scaled"
-		} else if v.Calibrated {
-			e.dataTypes = []telem.DataType{telem.Float64T, telem.Float32T}
 		}
 		slot, err := slaves.slot(
 			ctx, e, "channel", base.Channel, base.Name,
@@ -199,8 +198,10 @@ func (s *Service) readSlots(
 			return nil, err
 		}
 		slot.Exclusive = true
-		// The Driver refuses a calibrated channel that is no float.
-		slot.Converts = !v.Calibrated || v.Scale != nil
+		slot.Converts = true
+		if scaled {
+			slot = slot.Scaled()
+		}
 		slots = append(slots, slot)
 		if v.Raw != nil {
 			slots = append(slots, slot.Raw(v.Raw.Channel))
