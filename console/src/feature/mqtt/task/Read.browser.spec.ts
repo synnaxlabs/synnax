@@ -8,18 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { icd, mqtt, type rack, type Synnax } from "@synnaxlabs/client";
-import {
-  createTestClient,
-  createTestClientWithRole,
-  holdRequests,
-  rejectRequests,
-} from "@synnaxlabs/client/testutil";
+import { createTestClient, createTestClientWithRole, holdRequests } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { DataType, id, type payload, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
 import {
@@ -30,42 +25,14 @@ import {
   type ScannerReply,
 } from "@/feature/mqtt/testutil";
 import { ICD } from "@/platform/icd";
-import {
-  createFirstKey,
-  createICDClient,
-  createICDReaderClient,
-  focusedIn,
-  holdBatches,
-  pickMessage,
-  pickMessageFormat,
-  pickNewMessage,
-  removeField,
-  retrieveNames,
-  retrieveStoredStates,
-  retype,
-  searchMessageFormats,
-  selectedIn,
-} from "@/platform/icd/testutil";
+import { createICDReaderClient, focusedIn, holdBatches, pickMessage, pickMessageFormat, pickNewMessage, removeField, retrieveNames, retrieveStoredStates, retype, searchMessageFormats, selectedIn } from "@/platform/icd/testutil";
 import {
   createScale,
   expectRawChannel,
   pickScale,
   saveRawReading,
 } from "@/platform/scale/testutil";
-import {
-  clickDeploy,
-  clickFailedDeploy,
-  deployAndAwaitTask,
-  expectRedeployTooltip,
-  findDetailsButton,
-  findDetailsPane,
-  findListButton,
-  preloadForms,
-  renderTaskFormTab,
-  reportTaskRunning,
-  reportTaskStopped,
-  START_FAILURE,
-} from "@/platform/task/testutil";
+import { clickDeploy, clickFailedDeploy, deployAndAwaitTask, expectRedeployTooltip, findDetailsButton, findDetailsPane, findListButton, preloadForms, renderTaskFormTab, reportTaskRunning } from "@/platform/task/testutil";
 import { createKeyEndingIn, findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
