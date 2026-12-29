@@ -25,6 +25,8 @@ describe("queries", () => {
   const secrets: secret.Key[] = [];
 
   beforeAll(async () => {
+    // A Core with no name holds no link.
+    await client.core.rename("Core B");
     wrapper = await createAsyncSynnaxWrapper({ client });
   });
 

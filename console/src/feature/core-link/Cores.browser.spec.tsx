@@ -33,7 +33,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { CoreLink } from "@/feature/core-link";
 import { Task } from "@/feature/task";
@@ -118,6 +118,11 @@ const rename = async (name: string, id: string, next: string): Promise<void> => 
 };
 
 describe("CoreLink.Cores", () => {
+  beforeAll(async () => {
+    // A Core with no name holds no link.
+    await client.core.rename("Core B");
+  });
+
   afterEach(async () => {
     // Unmount first, or the table would watch the deletions below.
     cleanup();
@@ -187,7 +192,7 @@ describe("CoreLink.Cores", () => {
     expect((await client.links.retrieve({ key })).name).toBe(name);
   });
 
-  it("should lead a link to a new address", async () => {
+  it("should try a new address of a link and keep the old one when no Core answers", async () => {
     const { key, name } = await createLink();
     await renderCores();
     await findLine(name);
@@ -199,15 +204,12 @@ describe("CoreLink.Cores", () => {
       target: { value: "1" },
     });
     fireEvent.click(findButton("Connect"));
-    await vi.waitUntil(
-      async () => {
-        const { route } = await client.links.retrieve({ key });
-        return route.type === "dial" && route.address.host === "127.0.0.1";
-      },
+    // No Core answers there, so the dialog stays and the old address comes back.
+    await screen.findByText(
+      new RegExp(`cannot reach ${name} at 127.0.0.1:1`),
+      {},
       { timeout: 10_000 },
     );
-    // No Core answers there, so the dialog stays and the old address comes back.
-    await screen.findByText(/cannot reach/, {}, { timeout: 20_000 });
     await expect(client.links.retrieve({ key })).resolves.toMatchObject({
       route: { address: { host: "central.example.com" } },
     });
@@ -553,7 +555,12 @@ describe("CoreLink.Cores", () => {
         },
         {
           name: "delete",
-          objects: [link.TYPE_RESOURCE_ID, secret.TYPE_RESOURCE_ID],
+          // The delete of a link also deletes its status.
+          objects: [
+            link.TYPE_RESOURCE_ID,
+            secret.TYPE_RESOURCE_ID,
+            status.TYPE_RESOURCE_ID,
+          ],
           actions: ["delete"],
         },
       ]);
@@ -576,7 +583,8 @@ describe("CoreLink.Cores", () => {
         retrieve: everything,
         // The delete of a user also takes it out of its role.
         update: [access.role.TYPE_RESOURCE_ID],
-        delete: [link.TYPE_RESOURCE_ID, user.TYPE_RESOURCE_ID],
+        // The delete of a link also deletes its status.
+        delete: [link.TYPE_RESOURCE_ID, status.TYPE_RESOURCE_ID, user.TYPE_RESOURCE_ID],
       });
       const { dialog } = await openDelete(l.name, as);
       expect(within(dialog).queryByText(/the secret/)).toBeNull();
