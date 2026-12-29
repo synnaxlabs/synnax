@@ -63,15 +63,16 @@ func slot(
 	}
 	tag := programPrefix.ReplaceAllString(ch.Tag, "")
 	return config.Slot{
-		Path:     []string{"channels", ch.Key, field},
-		Position: []string{"channels", strconv.Itoa(i), field},
-		Channel:  held,
-		Entry:    ch.Tag,
-		Name:     cmp.Or(ch.Name, channel.EscapeName(tag)+suffix),
-		DataType: config.EntryType(ch.DataType, heldType),
-		Accepts:  accepts,
-		Converts: true,
-		Disabled: ch.Disabled,
+		Path:      []string{"channels", ch.Key, field},
+		Position:  []string{"channels", strconv.Itoa(i), field},
+		Channel:   held,
+		Entry:     ch.Tag,
+		Name:      cmp.Or(ch.Name, channel.EscapeName(tag)+suffix),
+		NameField: "name",
+		DataType:  config.EntryType(ch.DataType, heldType),
+		Accepts:   accepts,
+		Converts:  true,
+		Disabled:  ch.Disabled,
 	}, nil
 }
 

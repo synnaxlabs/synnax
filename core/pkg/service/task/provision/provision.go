@@ -204,7 +204,7 @@ func (w Writer) makeChannels(
 }
 
 // createError puts the path of a slot on err, the error of a create of one channel for
-// each of slots.
+// each of slots. An error about a name gets the path of the field that stores it.
 func createError(err error, slots []config.Slot) error {
 	pathed, ok := errors.AsType[validate.PathError](err)
 	if !ok || len(pathed.Path) == 0 {
@@ -214,7 +214,11 @@ func createError(err error, slots []config.Slot) error {
 	if atoiErr != nil || i < 0 || i >= len(slots) {
 		return err
 	}
-	return slotError(pathed.Err, slots[i])
+	s := slots[i]
+	if s.NameField != "" && slices.Equal(pathed.Path[1:], []string{"name"}) {
+		s.Position = append(slices.Clone(s.Position[:len(s.Position)-1]), s.NameField)
+	}
+	return slotError(pathed.Err, s)
 }
 
 func slotError(err error, s config.Slot) error {

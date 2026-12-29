@@ -873,6 +873,7 @@ var _ = Describe("Service", func() {
 				Converts:  true,
 				Path:      []string{"channels", "a", "channel"},
 				Position:  []string{"channels", "0", "channel"},
+				NameField: "name",
 				Exclusive: true,
 			}))
 			Expect(found[1]).To(Equal(config.Slot{
@@ -923,14 +924,15 @@ var _ = Describe("Service", func() {
 			}))
 			slot := func(field, name string) config.Slot {
 				return config.Slot{
-					Name:     name,
-					Entry:    "0x7000:01 of slave",
-					DataType: telem.Int16T,
-					Accepts:  config.AnalogTypes(),
-					Converts: true,
-					AnyKind:  true,
-					Path:     []string{"channels", "a", field},
-					Position: []string{"channels", "0", field},
+					Name:      name,
+					Entry:     "0x7000:01 of slave",
+					DataType:  telem.Int16T,
+					Accepts:   config.AnalogTypes(),
+					Converts:  true,
+					AnyKind:   true,
+					Path:      []string{"channels", "a", field},
+					Position:  []string{"channels", "0", field},
+					NameField: field + "_name",
 				}
 			}
 			Expect(svc.Write.Slots(ctx, db, key)).To(Equal([]config.Slot{

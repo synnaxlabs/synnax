@@ -116,14 +116,15 @@ func (r slotSlaves) slot(
 	defaultName func(slave.Slave) string,
 ) (config.Slot, error) {
 	s := config.Slot{
-		Path:     []string{"channels", e.key, field},
-		Position: []string{"channels", strconv.Itoa(e.position), field},
-		Channel:  held,
-		Name:     name,
-		DataType: lo.FromPtr(e.dataType),
-		Accepts:  e.dataTypes,
-		Converts: true,
-		Disabled: e.disabled,
+		Path:      []string{"channels", e.key, field},
+		Position:  []string{"channels", strconv.Itoa(e.position), field},
+		Channel:   held,
+		Name:      name,
+		NameField: config.NameField(field),
+		DataType:  lo.FromPtr(e.dataType),
+		Accepts:   e.dataTypes,
+		Converts:  true,
+		Disabled:  e.disabled,
 	}
 	// A deploy makes nothing for a disabled entry, so its slave can be missing.
 	if e.disabled {

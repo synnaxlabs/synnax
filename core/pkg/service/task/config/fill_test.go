@@ -177,6 +177,15 @@ var _ = Describe("Mapped", func() {
 })
 
 var _ = Describe("Slot", func() {
+	DescribeTable("NameField",
+		func(field, expected string) {
+			Expect(config.NameField(field)).To(Equal(expected))
+		},
+		Entry("the channel of an input", "channel", "name"),
+		Entry("the command of an output", "cmd_channel", "cmd_channel_name"),
+		Entry("the state of an output", "state_channel", "state_channel_name"),
+	)
+
 	DescribeTable("EntryType",
 		func(stored *telem.DataType, held, expected telem.DataType) {
 			Expect(config.EntryType(stored, held)).To(Equal(expected))

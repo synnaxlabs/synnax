@@ -458,6 +458,7 @@ var _ = Describe("Service", func() {
 					DataType:  telem.Float64T,
 					Path:      []string{"channels", "a", "channel"},
 					Position:  []string{"channels", "0", "channel"},
+					NameField: "name",
 					Exclusive: true,
 				},
 				{
@@ -474,6 +475,7 @@ var _ = Describe("Service", func() {
 					Converts:  true,
 					Path:      []string{"channels", "b", "channel"},
 					Position:  []string{"channels", "1", "channel"},
+					NameField: "name",
 					Channel:   channels[0],
 					Disabled:  true,
 					Exclusive: true,
@@ -498,6 +500,7 @@ var _ = Describe("Service", func() {
 				Exclusive: true,
 				Path:      []string{"channels", "a", "cmd_channel"},
 				Position:  []string{"channels", "0", "cmd_channel"},
+				NameField: "name",
 			}}))
 		})
 

@@ -27,6 +27,9 @@ type Slot struct {
 	// Name is the name of a channel made for the slot, before a number is added to a
 	// name that is taken.
 	Name string
+	// NameField is the field of the entry that stores Name, which takes an error about
+	// the name. It is empty when the config stores no name.
+	NameField string
 	// Unnamed is the error of a deploy that must make a channel for the slot while the
 	// integration has no name for it. It is nil when Name is set.
 	Unnamed error
@@ -158,6 +161,17 @@ func (s *Service[T, E]) Slots(
 		return nil, err
 	}
 	return s.cfg.Slots(ctx, snap, e)
+}
+
+// NameField returns the field that stores the name of a new channel, for an entry with
+// a
+// name beside each channel field: "name" for "channel", and "cmd_channel_name" for
+// "cmd_channel".
+func NameField(field string) string {
+	if field == "channel" {
+		return "name"
+	}
+	return field + "_name"
 }
 
 // EntryType returns the data type of an entry that stores dt and holds a channel of

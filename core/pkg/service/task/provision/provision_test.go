@@ -315,7 +315,7 @@ var _ = Describe("Service", func() {
 			)
 			Expect(create(ctx, &t)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("config.channels.1.channel")),
+				MatchError(ContainSubstring("config.channels.1.name")),
 			))
 			Expect(countNamed(ctx, id+"_AIN0")).To(BeZero())
 			Expect(tasks.NewRetrieve().Where(task.MatchNames(t.Name)).Exists(ctx, db)).

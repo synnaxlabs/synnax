@@ -123,6 +123,7 @@ var _ = Describe("Slots", func() {
 				Converts:  !decimals,
 				Path:      []string{"channels", "a", "channel"},
 				Position:  []string{"channels", "0", "channel"},
+				NameField: "name",
 				Exclusive: true,
 			}}
 			if saveRaw {
