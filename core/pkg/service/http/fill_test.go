@@ -80,6 +80,8 @@ var _ = Describe("Channels that a v0.62.1 device stores", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return mig.Run(ctx, tx, ins)
 		})).To(Succeed())
+		// A later run of the device migration would report the device.
+		Expect(devices.Delete(ctx, db, dev.Key)).To(Succeed())
 	}
 	names := func(
 		_ context.Context, _ gorp.Tx, keys []uuid.UUID,

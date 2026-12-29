@@ -8,7 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { icd, kafka, type Synnax, task } from "@synnaxlabs/client";
-import { createTestClient, createTestClientWithRole } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  createTestClientWithRole,
+} from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { DataType, type json, payload, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
@@ -27,9 +30,34 @@ import {
   sampleOfTopic,
 } from "@/feature/kafka/testutil";
 import { ICD } from "@/platform/icd";
-import { createICDReaderClient, holdBatches, pickMessage as pickNamedMessage, pickMessageFormat, pickNewMessage, retrieveNames, retrieveStoredStates, retype, searchMessageFormats } from "@/platform/icd/testutil";
+import {
+  createICDReaderClient,
+  holdBatches,
+  pickMessage as pickNamedMessage,
+  pickMessageFormat,
+  pickNewMessage,
+  retrieveNames,
+  retrieveStoredStates,
+  retype,
+  searchMessageFormats,
+} from "@/platform/icd/testutil";
 import { expectRawChannel, saveRawReading } from "@/platform/scale/testutil";
-import { answerCommand, answerCommandsUntil, awaitCommand, clickDeploy, clickListButton, type CommandAnswer, deployAndAwaitTask, expectRedeployTooltip, findDetailsButton, findDetailsPane, findListButton, preloadForms, renderTaskFormTab, reportTaskRunning } from "@/platform/task/testutil";
+import {
+  answerCommand,
+  answerCommandsUntil,
+  awaitCommand,
+  clickDeploy,
+  clickListButton,
+  type CommandAnswer,
+  deployAndAwaitTask,
+  expectRedeployTooltip,
+  findDetailsButton,
+  findDetailsPane,
+  findListButton,
+  preloadForms,
+  renderTaskFormTab,
+  reportTaskRunning,
+} from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
@@ -4711,7 +4739,7 @@ describe("Kafka read form", () => {
         recordKey: "pump",
       });
       await selectField("temperature");
-      await screen.findByPlaceholderText(`${dev.name}_oven_pump_temperature`);
+      await screen.findByDisplayValue(`${dev.name}_oven_pump_temperature`);
       const item = screen.getByRole("treeitem", { name: /^temperature/ });
       expect(within(item).getByRole("img", { name: "New channel" })).toBeTruthy();
     });
@@ -4783,7 +4811,7 @@ describe("Kafka read form", () => {
           bindings: [{ field: temperature.key, channel: 0 }],
         }),
       );
-      expect(screen.queryByPlaceholderText(`${dev.name}_oven_time`)).toBeNull();
+      expect(screen.queryByDisplayValue(`${dev.name}_oven_time`)).toBeNull();
       expect(screen.queryByRole("treeitem", { name: /^time/ })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Kafka timestamp" }));
       await waitFor(async () =>
@@ -5158,7 +5186,7 @@ describe("Kafka read form", () => {
           }),
       });
       await selectField("temperature");
-      await screen.findByPlaceholderText(`${dev.name}_oven_temperature_2`);
+      await screen.findByDisplayValue(`${dev.name}_oven_temperature_2`);
     });
 
     it("should preview a name for each record that reads one message", async () => {
@@ -5175,10 +5203,10 @@ describe("Kafka read form", () => {
       expect(items).toHaveLength(2);
       const name = `${dev.name}_oven_temperature`;
       fireEvent.click(items[1]);
-      await screen.findByPlaceholderText(`${name}_2`);
+      await screen.findByDisplayValue(`${name}_2`);
       fireEvent.click(items[0]);
-      await screen.findByPlaceholderText(name);
-      expect(screen.queryByPlaceholderText(`${name}_2`)).toBeNull();
+      await screen.findByDisplayValue(name);
+      expect(screen.queryByDisplayValue(`${name}_2`)).toBeNull();
     });
 
     it("should preview a numbered name for a new channel of a text field whose name is taken", async () => {
@@ -5211,7 +5239,7 @@ describe("Kafka read form", () => {
           }),
       });
       await selectField("level");
-      await screen.findByPlaceholderText(`${dev.name}_oven_level_2`);
+      await screen.findByDisplayValue(`${dev.name}_oven_level_2`);
     });
   });
 

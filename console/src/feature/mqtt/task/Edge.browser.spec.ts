@@ -215,7 +215,7 @@ describe("MQTT Edge form", () => {
       createTag("t1", {
         name: "setpoint",
         channel: ch.key,
-        command: { type: "create", name: "" },
+        command: { type: "create", name: "setpoint_cmd" },
       }),
     ]);
     const pick = async (option: string): Promise<void> => {

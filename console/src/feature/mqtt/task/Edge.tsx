@@ -141,6 +141,7 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
             />
             <Task.Views.CellSelect
               path={commandPath}
+              fieldPath={path.command}
               onPick={handleCommandPick}
               aria-label="Command channel"
             />

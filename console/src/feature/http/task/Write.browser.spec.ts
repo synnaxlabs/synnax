@@ -453,7 +453,7 @@ describe("Write", () => {
       }),
     );
     await selectField("value");
-    await screen.findByPlaceholderText(
+    await screen.findByDisplayValue(
       `${channel.escapeInvalidName(httpServer.name)}_valves_3_value_cmd`,
     );
   });
@@ -465,7 +465,7 @@ describe("Write", () => {
       createEndpoint("ep1", ic, message, [value]),
     ]);
     const source = await selectField("value");
-    await screen.findByPlaceholderText(
+    await screen.findByDisplayValue(
       `${channel.escapeInvalidName(httpServer.name)}_setpoint_value_cmd`,
     );
     expect(source.getByText("New channel")).toBeTruthy();
@@ -482,7 +482,7 @@ describe("Write", () => {
     const name = `${channel.escapeInvalidName(httpServer.name)}_valve_1_value_cmd`;
     const fields = await screen.findAllByRole("treeitem", { name: /^value/ });
     fireEvent.click(fields[1]);
-    expect(await screen.findByPlaceholderText(`${name}_2`)).toBeTruthy();
+    expect(await screen.findByDisplayValue(`${name}_2`)).toBeTruthy();
   });
 
   it("should give two endpoints of one method and path command channels of their own", async () => {

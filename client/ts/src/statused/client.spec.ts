@@ -11,6 +11,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { http } from "@/http";
+import type { modbus } from "@/modbus";
 import type { query } from "@/query";
 import { serial } from "@/serial";
 import { createTestClient, waitForStreamLive } from "@/testutil";
@@ -55,73 +56,68 @@ describe("statused.Client", async () => {
     });
   });
 
-  describe("a deleted group", () => {
-    const createGroup = async (rackKey = rack.key) =>
-      await client.groups.create({
-        name: uniqueName("group"),
-        parent: { type: "rack", key: rackKey.toString() },
-      });
-    const newPort = (): serial.port.New => ({
+  describe("a deleted channel", () => {
+    const newServer = (): modbus.server.New => ({
       rack: rack.key,
-      name: uniqueName("port"),
-      path: `/dev/${uniqueName("tty")}`,
-      line: { baudRate: 9600 },
+      name: uniqueName("plc"),
+      connection: { transport: "tcp", address: { host: "127.0.0.1" } },
     });
 
-    it("should leave a cached MQTT broker", async () => {
-      const { key: rack } = await client.racks.create({
-        name: uniqueName("detach"),
-        integrations: ["mqtt"],
+    /** Creates a server that reads coil 0 into a new channel. */
+    const createHolder = async (group?: string) => {
+      const ch = await client.channels.create({
+        name: uniqueName("detached"),
+        dataType: "float64",
+        virtual: true,
       });
-      const group = await createGroup(rack);
-      const { key } = await client.mqtt.brokers.create({
-        rack,
-        name: uniqueName("broker"),
-        address: { host: "mqtt.example.com" },
-        group: group.key,
+      const server = await client.modbus.servers.create({
+        ...newServer(),
+        group,
+        reads: [{ location: { table: "coil", address: 0 }, channel: ch.key }],
       });
-      expect((await client.mqtt.brokers.retrieve({ key })).group).toBe(group.key);
-      await client.groups.delete(group.key);
+      return { ch, key: server.key };
+    };
+
+    it("should leave a cached device", async () => {
+      const { ch, key } = await createHolder();
+      expect((await client.modbus.servers.retrieve({ key })).reads).toHaveLength(1);
+      await client.channels.delete(ch.key);
       await expect
-        .poll(async () => (await client.mqtt.brokers.retrieve({ key })).group)
-        .toBeUndefined();
+        .poll(async () => (await client.modbus.servers.retrieve({ key })).reads)
+        .toEqual([]);
     });
 
-    it("should keep the status and the fields of a cached device", async () => {
-      const group = await createGroup();
-      const { key } = await client.serial.ports.create({
-        ...newPort(),
-        group: group.key,
+    it("should keep the status and the group of a cached device", async () => {
+      const group = await client.groups.create({
+        name: uniqueName("group"),
+        parent: { type: "rack", key: rack.key.toString() },
       });
+      const { ch, key } = await createHolder(group.key);
       // A live query answers from the cache, as an open Console does.
-      const live = client.serial.ports.watch({ key, includeStatus: true });
+      const live = client.modbus.servers.watch({ key, includeStatus: true });
       onTestFinished(live.onChange(() => {}));
       const before = await live.retrieve();
       expect(before.status).toBeDefined();
       expect(before.group).toBe(group.key);
-      await client.groups.delete(group.key);
-      await expect
-        .poll(() => live.getCached())
-        .toEqual({ ...before, group: undefined });
+      await client.channels.delete(ch.key);
+      await expect.poll(() => live.getCached()).toEqual({ ...before, reads: [] });
     });
 
     it("should give the changed device to a client that never read it", async () => {
-      const group = await createGroup();
-      const { key } = await client.serial.ports.create({
-        ...newPort(),
-        group: group.key,
-      });
-      const read = await client.serial.ports.create(newPort());
+      const { ch, key } = await createHolder();
+      const read = await client.modbus.servers.create(newServer());
       const other = createTestClient();
       const seen: [string, boolean][] = [];
       onTestFinished(
-        other.serial.ports.onSet((port, _, added) => seen.push([port.key, added])),
+        other.modbus.servers.onSet((server, _, added) =>
+          seen.push([server.key, added]),
+        ),
       );
-      await other.serial.ports.retrieve({ key: read.key });
+      await other.modbus.servers.retrieve({ key: read.key });
       await waitForStreamLive(other.connection);
-      await client.groups.delete(group.key);
+      await client.channels.delete(ch.key);
       await expect.poll(() => seen).toContainEqual([key, true]);
-      expect((await other.serial.ports.retrieve({ key })).group).toBeUndefined();
+      expect((await other.modbus.servers.retrieve({ key })).reads).toEqual([]);
     });
   });
 

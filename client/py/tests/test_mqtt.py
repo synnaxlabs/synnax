@@ -593,7 +593,6 @@ class TestMQTTBrokerResource:
             {"keep_alive": 65536 * sy.TimeSpan.SECOND},
             {"auth": {"type": "username", "username": "a", "password": "plain"}},
             {"sparkplug": {"mode": {"type": "primary"}}},
-            {"writes": [{"type": "plain", "topic": "a", "channel": 3}]},
         ],
     )
     def test_rejects_an_invalid_broker(self, change: dict[str, Any]) -> None:

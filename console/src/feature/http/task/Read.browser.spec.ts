@@ -1062,7 +1062,7 @@ describe("Read", () => {
     const draft = await createDraft(client, createReadConfig(httpServer.key, [ep]));
     await renderRead({ client, taskKey: draft.key });
     fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
-    await screen.findByPlaceholderText(`${httpServer.name}_data_level_2`);
+    await screen.findByDisplayValue(`${httpServer.name}_data_level_2`);
   });
 
   it("should name an endpoint with an empty path as a new endpoint when its message is gone", async () => {

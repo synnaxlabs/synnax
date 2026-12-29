@@ -217,7 +217,8 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 
 	It("Should make the channels of an MQTT topic and of a tag", func(ctx SpecContext) {
 		plain := mqtt.PlainReadEntry{
-			Topic: "line/1", ICD: ic.Key, Messages: []icd.ReadMessage{{
+			Topic: "line/1", QoS: mqtt.QoSAtMostOnce, ICD: ic.Key,
+			Messages: []icd.ReadMessage{{
 				Message:  ic.Messages[0].Key,
 				Bindings: []icd.ReadBinding{{Field: temp}},
 			}},

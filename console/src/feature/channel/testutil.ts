@@ -11,6 +11,7 @@ import {
   type arc,
   channel,
   DataType,
+  type modbus,
   NotFoundError,
   type project,
   query,
@@ -126,6 +127,27 @@ export const createReadTask = async (
         channel: ch,
       })),
     },
+  });
+};
+
+/**
+ * Creates a Modbus server, on a rack of its own, that stores channels. The delete of
+ * one of them removes it from the server.
+ */
+export const createServer = async (
+  client: Synnax,
+  channels: channel.Key[],
+  name: string = uniqueName("server"),
+): Promise<modbus.server.Server> => {
+  const rack = await client.racks.create({ name: uniqueName("rack") });
+  return await client.modbus.servers.create({
+    rack: rack.key,
+    name,
+    connection: { transport: "tcp", address: { host: "127.0.0.1" } },
+    reads: channels.map((channel, address) => ({
+      location: { table: "coil", address },
+      channel,
+    })),
   });
 };
 

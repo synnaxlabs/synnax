@@ -2784,7 +2784,7 @@ describe("MQTT read form", () => {
     const ts = createTimeField("ts");
     const entry = await createEntry({ fields: [ts], time: ts.key });
     const { dev } = await renderRead({ entries: [{ ...entry, disabled: true }] });
-    await screen.findByPlaceholderText(`${dev.name}_plant_oven_ts`);
+    await screen.findByDisplayValue(`${dev.name}_plant_oven_ts`);
   });
 
   it("should preview no channel for a time field beside another field", async () => {
@@ -2793,7 +2793,7 @@ describe("MQTT read form", () => {
     const entry = await createEntry({ fields: [temperature, ts], time: ts.key });
     const { dev } = await renderRead({ entries: [entry] });
     await screen.findByRole("button", { name: "Payload value" });
-    expect(screen.queryByPlaceholderText(`${dev.name}_plant_oven_ts`)).toBeNull();
+    expect(screen.queryByDisplayValue(`${dev.name}_plant_oven_ts`)).toBeNull();
   });
 
   it("should read the time from the first timestamp field on payload timing", async () => {
@@ -2811,7 +2811,7 @@ describe("MQTT read form", () => {
         bindings: [{ field: temperature.key, channel: 0 }],
       }),
     );
-    expect(screen.queryByPlaceholderText(`${dev.name}_plant_oven_time`)).toBeNull();
+    expect(screen.queryByDisplayValue(`${dev.name}_plant_oven_time`)).toBeNull();
     expect(screen.queryByRole("treeitem", { name: /^time/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Arrival time" }));
     await waitFor(async () =>
@@ -3172,7 +3172,7 @@ describe("MQTT read form", () => {
         ]),
       );
       await screen.findByRole("treeitem", { name: /^temperature_2/, selected: true });
-      await screen.findByPlaceholderText(`${dev.name}_plant_oven_temperature_2`);
+      await screen.findByDisplayValue(`${dev.name}_plant_oven_temperature_2`);
     });
 
     it("should copy a field once for each topic that reads its message", async () => {
@@ -4579,7 +4579,7 @@ describe("MQTT read form", () => {
         fields: [createField("temperature", "float")],
       });
       await selectField("temperature");
-      await screen.findByPlaceholderText(`${dev.name}_plant_oven_temperature`);
+      await screen.findByDisplayValue(`${dev.name}_plant_oven_temperature`);
       const item = screen.getByRole("treeitem", { name: /^temperature/ });
       expect(within(item).getByRole("img", { name: "New channel" })).toBeTruthy();
     });
@@ -4810,13 +4810,13 @@ describe("MQTT read form", () => {
             virtual: true,
           }),
       );
-      await screen.findByPlaceholderText(`${name}_2`);
+      await screen.findByDisplayValue(`${name}_2`);
     });
 
     it("should preview the plain name for a new channel whose name is free", async () => {
       const name = await renderTemperature();
-      await screen.findByPlaceholderText(name);
-      expect(screen.queryByPlaceholderText(`${name}_2`)).toBeNull();
+      await screen.findByDisplayValue(name);
+      expect(screen.queryByDisplayValue(`${name}_2`)).toBeNull();
     });
 
     it("should show the details of a topic that reads no messages", async () => {
@@ -4885,7 +4885,7 @@ describe("MQTT read form", () => {
           }),
       });
       await selectField("level");
-      await screen.findByPlaceholderText(`${dev.name}_plant_oven_level_2`);
+      await screen.findByDisplayValue(`${dev.name}_plant_oven_level_2`);
     });
   });
 
@@ -4952,7 +4952,7 @@ describe("MQTT read form", () => {
       ],
     });
     fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
-    await screen.findByPlaceholderText(`${dev.name}_plant_oven_temperature`);
+    await screen.findByDisplayValue(`${dev.name}_plant_oven_temperature`);
     const { message } = later.messages[0];
     await client.icds.dispatch(
       later.icd,
@@ -4961,7 +4961,7 @@ describe("MQTT read form", () => {
         value: "pressure",
       }),
     );
-    await screen.findByPlaceholderText(`${dev.name}_plant_oven_pressure_2`);
+    await screen.findByDisplayValue(`${dev.name}_plant_oven_pressure_2`);
   });
 
   it("should preview its own name for each of two entries that read one message", async () => {
@@ -4977,9 +4977,9 @@ describe("MQTT read form", () => {
     });
     const items = await screen.findAllByRole("treeitem", { name: /^temperature/ });
     fireEvent.click(items[1]);
-    await screen.findByPlaceholderText(`${dev.name}_plant_oven_temperature_3`);
+    await screen.findByDisplayValue(`${dev.name}_plant_oven_temperature_3`);
     fireEvent.click(items[0]);
-    await screen.findByPlaceholderText(`${dev.name}_plant_oven_temperature_2`);
+    await screen.findByDisplayValue(`${dev.name}_plant_oven_temperature_2`);
   });
 
   it("should preview a numbered name for a field whose name an earlier topic takes", async () => {
@@ -4992,7 +4992,7 @@ describe("MQTT read form", () => {
     });
     const items = await screen.findAllByRole("treeitem", { name: /^temperature/ });
     fireEvent.click(items[1]);
-    await screen.findByPlaceholderText(`${dev.name}_plant_oven_temperature_2`);
+    await screen.findByDisplayValue(`${dev.name}_plant_oven_temperature_2`);
   });
 
   it("should keep the channels of an entry when it turns on", async () => {

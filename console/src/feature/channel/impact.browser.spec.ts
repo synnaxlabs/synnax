@@ -11,13 +11,13 @@ import {
   channel,
   DataType,
   impact,
+  modbus,
   type resource,
   type Synnax,
   task as taskClient,
 } from "@synnaxlabs/client";
 import {
   createEmptyRole,
-  createTaredTask,
   createTestClient,
   createTestClientAs,
   createTestClientWithPolicy,
@@ -38,6 +38,7 @@ import { Channel } from "@/feature/channel";
 import {
   boxOf,
   createReadTask,
+  createServer,
   createVirtualChannel,
   expectGone,
   findChoiceOf,
@@ -219,7 +220,7 @@ describe("impact dialog", () => {
         await createReadTask(client, [ch.key]);
         await createTable(ch);
       }
-      await createTaredTask(client, [a.key, b.key]);
+      await createServer(client, [a.key, b.key]);
       await client.statuses.set({
         key: uniqueName("status"),
         name: uniqueName("alarm"),
@@ -242,18 +243,15 @@ describe("impact dialog", () => {
     it("starts every group but the first closed past 100 records", async () => {
       const ch = await createVirtualChannel(client);
       const task = await createReadTask(client, [ch.key]);
-      const tared = await Promise.all(
-        Array.from(
-          { length: 101 },
-          async () => await createTaredTask(client, [ch.key]),
-        ),
+      const servers = await Promise.all(
+        Array.from({ length: 101 }, async () => await createServer(client, [ch.key])),
       );
       await openDelete(client, [ch]);
       const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
       await within(blocks).findByText(task.name);
       const loses = screen.getByRole("region", { name: "Loses the channel" });
       expect(within(loses).getByText("101")).toBeTruthy();
-      for (const { name } of tared.slice(0, 8))
+      for (const { name } of servers.slice(0, 8))
         expect(within(loses).queryByText(name)).toBeNull();
     });
 
@@ -262,9 +260,8 @@ describe("impact dialog", () => {
       ["the value of a number", ["10", "2", "1"], ["1", "2", "10"]],
     ])("orders the records of a group by %s", async (_, created, sorted) => {
       const ch = await createVirtualChannel(client);
-      const prefix = uniqueName("tared");
-      for (const n of created)
-        await createTaredTask(client, [ch.key], `${prefix}-${n}`);
+      const prefix = uniqueName("server");
+      for (const n of created) await createServer(client, [ch.key], `${prefix}-${n}`);
       await openDelete(client, [ch]);
       const loses = await screen.findByRole("region", { name: "Loses the channel" });
       await within(loses).findByText(`${prefix}-${created[0]}`);
@@ -277,7 +274,7 @@ describe("impact dialog", () => {
     it("passes the scroll of a long list on to the dialog at its end", async () => {
       const ch = await createVirtualChannel(client);
       await Promise.all(
-        Array.from({ length: 9 }, async () => await createTaredTask(client, [ch.key])),
+        Array.from({ length: 9 }, async () => await createServer(client, [ch.key])),
       );
       await openDelete(client, [ch]);
       const list = await screen.findByRole("region", {
@@ -331,13 +328,13 @@ describe("impact dialog", () => {
     // A "Delete task" pick also deletes, but it adds no channel to the delete.
     it("titles a group by the one channel when a pick deletes a task", async () => {
       const ch = await createVirtualChannel(client);
-      const tared = await createTaredTask(client, [ch.key]);
+      const server = await createServer(client, [ch.key]);
       const task = await createReadTask(client, [ch.key]);
       await openDelete(client, [ch]);
       await pickChoice(task.name, DELETE_TASK);
       await waitForDelete();
       const loses = screen.getByRole("region", { name: "Loses the channel" });
-      expect(within(loses).getByText(tared.name)).toBeTruthy();
+      expect(within(loses).getByText(server.name)).toBeTruthy();
     });
   });
 
@@ -536,16 +533,19 @@ describe("impact dialog", () => {
   describe("changed records", () => {
     it("shows the current name of a listed record after a later plan", async () => {
       const ch = await createVirtualChannel(client);
-      const tared = await createTaredTask(client, [ch.key]);
+      const server = await createServer(client, [ch.key]);
       const task = await createReadTask(client, [ch.key]);
       await openDelete(client, [ch]);
-      await screen.findByText(tared.name);
+      await screen.findByText(server.name);
       await waitForDelete();
-      const renamed = uniqueName("tared");
-      await client.tasks.rename(tared.key, renamed);
+      const renamed = uniqueName("server");
+      await client.modbus.servers.dispatch(
+        server.key,
+        modbus.server.set({ path: ["name"], value: renamed }),
+      );
       await waitFor(async () =>
         expect(
-          (await client.resources.retrieve(taskClient.resourceID(tared.key))).name,
+          (await client.resources.retrieve(modbus.server.resourceID(server.key))).name,
         ).toBe(renamed),
       );
       await pickChoice(task.name, DELETE_TASK);
@@ -575,12 +575,12 @@ describe("impact dialog", () => {
       const ch = await createVirtualChannel(client);
       await openDelete(client, [ch]);
       await screen.findByText(NOTHING_ELSE);
-      const tared = await createTaredTask(client, [ch.key]);
+      const server = await createServer(client, [ch.key]);
       await clickDelete();
       await screen.findByText(CHANGED);
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
       const loses = await screen.findByRole("region", { name: "Loses the channel" });
-      const name = await within(loses).findByText(tared.name);
+      const name = await within(loses).findByText(server.name);
       const item = name.parentElement;
       assertDefined(item);
       expect(within(item).getByText("New")).toBeTruthy();
@@ -588,7 +588,7 @@ describe("impact dialog", () => {
 
     it("keeps the opened name of a channel that another viewer deleted", async () => {
       const ch = await createVirtualChannel(client);
-      await createTaredTask(client, [ch.key]);
+      await createServer(client, [ch.key]);
       await openDelete(client, [ch]);
       await waitForDelete();
       const change = impact.deleteChannels([ch.key]);
@@ -602,14 +602,14 @@ describe("impact dialog", () => {
 
     it("plans again on Delete after a listed record is deleted elsewhere", async () => {
       const ch = await createVirtualChannel(client);
-      const kept = await createTaredTask(client, [ch.key]);
-      const gone = await createTaredTask(client, [ch.key]);
+      const kept = await createServer(client, [ch.key]);
+      const gone = await createServer(client, [ch.key]);
       await openDelete(client, [ch]);
       await screen.findByText(gone.name);
-      await client.tasks.delete(gone.key);
+      await client.modbus.servers.delete(gone.key);
       // The client's cache drops the record, and the dialog keeps the plan's name.
       await expectGone(() =>
-        client.resources.retrieve(taskClient.resourceID(gone.key)),
+        client.resources.retrieve(modbus.server.resourceID(gone.key)),
       );
       expect(screen.getByText(gone.name)).toBeVisible();
       expect(screen.queryByText(gone.key)).toBeNull();
@@ -698,7 +698,7 @@ describe("impact dialog", () => {
       const ch = await createVirtualChannel(client);
       const userClient = await createDeleter(
         channel.resourceID(ch.key),
-        taskClient.TYPE_RESOURCE_ID,
+        modbus.server.TYPE_RESOURCE_ID,
       );
       await openDelete(userClient, [ch]);
       await waitForDelete();
@@ -706,19 +706,13 @@ describe("impact dialog", () => {
       const rename = impact.renameChannel(ch.key, renamed);
       const { token } = await client.impact.plan(rename);
       await client.impact.apply(rename, { token });
-      await createTaredTask(client, [ch.key]);
+      await createServer(client, [ch.key]);
       fireEvent.click(findLastButton("Delete"));
       await screen.findByText(CHANGED);
-      // The dialog plans again after the refusal. A camera made during that plan
-      // fails the plan, so the camera comes after it, and only the next press meets it.
+      // The dialog plans again after the refusal. A task made during that plan fails
+      // the plan, so the task comes after it, and only the next press meets it.
       await waitForDelete();
-      const rack = await client.racks.create({ name: uniqueName("rack") });
-      await client.rtsp.cameras.create({
-        rack: rack.key,
-        name: uniqueName("camera"),
-        address: { host: "127.0.0.1" },
-        reads: [{ path: "/101", channel: ch.key }],
-      });
+      await createReadTask(client, [ch.key]);
       fireEvent.click(findLastButton("Delete"));
       await screen.findByText(`Cannot delete channel ${renamed}`);
     });
@@ -807,7 +801,7 @@ describe("impact dialog", () => {
 
     it("keeps the focus off Delete when nothing blocks the delete", async () => {
       const ch = await createVirtualChannel(client);
-      await createTaredTask(client, [ch.key]);
+      await createServer(client, [ch.key]);
       await openDelete(client, [ch]);
       await waitForDelete();
       const del = findLastButton("Delete");

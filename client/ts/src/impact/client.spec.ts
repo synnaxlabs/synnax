@@ -22,11 +22,11 @@ import {
   TooLargeError,
   ValidationError,
 } from "@/index";
+import { modbus } from "@/modbus";
 import { project } from "@/project";
 import type { query } from "@/query";
 import { task } from "@/task";
 import {
-  createTaredTask,
   createTestClient,
   createTestClientWithPolicy,
   holdChanges,
@@ -43,6 +43,17 @@ const createChannel = async (): Promise<channel.Channel> =>
     virtual: true,
     dataType: DataType.FLOAT32,
   });
+
+/** Creates a Modbus server that stores ch. The delete of ch takes it off the server. */
+const createServer = async (ch: channel.Key): Promise<modbus.server.Server> => {
+  const rack = await client.racks.create({ name: id.create() });
+  return await client.modbus.servers.create({
+    rack: rack.key,
+    name: uniqueName("plc"),
+    connection: { transport: "tcp", address: { host: "127.0.0.1" } },
+    reads: [{ location: { table: "coil", address: 0 }, channel: ch }],
+  });
+};
 
 const createReadTask = async (ch: channel.Key): Promise<task.Task> => {
   const rack = await client.racks.create({ name: id.create() });
@@ -66,11 +77,11 @@ const deleteOf = (...keys: channel.Key[]): impact.Change => impact.deleteChannel
 describe("impact", () => {
   it("should plan a delete and apply it with the plan's token", async () => {
     const ch = await createChannel();
-    const tared = await createTaredTask(client, [ch.key]);
+    const server = await createServer(ch.key);
     const plan = await client.impact.plan(deleteOf(ch.key));
     expect(plan.entries).toEqual([
       {
-        record: task.resourceID(tared.key),
+        record: modbus.server.resourceID(server.key),
         effect: "detach",
         choices: [],
         notes: [],
@@ -85,7 +96,7 @@ describe("impact", () => {
 
   it("should apply a delete with no token and return its records", async () => {
     const ch = await createChannel();
-    await createTaredTask(client, [ch.key]);
+    await createServer(ch.key);
     const applied = await client.impact.apply(deleteOf(ch.key));
     expect(applied.records).toEqual([channel.resourceID(ch.key)]);
     expect(applied.entries).toEqual([]);
@@ -95,7 +106,7 @@ describe("impact", () => {
   it("should refuse a stale token with the plan as it is now", async () => {
     const ch = await createChannel();
     const stale = await client.impact.plan(deleteOf(ch.key));
-    const tared = await createTaredTask(client, [ch.key]);
+    const server = await createServer(ch.key);
     const err = await client.impact
       .apply(deleteOf(ch.key), { token: stale.token })
       .catch((e: unknown) => e);
@@ -103,7 +114,7 @@ describe("impact", () => {
     const now = impact.planOf(err as PlanChangedError);
     expect(now.entries).toEqual([
       {
-        record: task.resourceID(tared.key),
+        record: modbus.server.resourceID(server.key),
         effect: "detach",
         choices: [],
         notes: [],

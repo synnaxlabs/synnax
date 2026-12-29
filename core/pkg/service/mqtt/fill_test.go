@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -52,9 +53,16 @@ var _ = Describe("The channels that a legacy device stores", func() {
 		ic = createICD(ctx, m)
 		data := createChannels(ctx, telem.Float64T, telem.Float64T)
 		speed, ramp = data[0], data[1]
+		r := rack.Rack{
+			Name:         "MQTT",
+			Integrations: []rack.Integration{broker.Integration},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return rackSvc.NewWriter(tx).Create(ctx, &r)
+		})).To(Succeed())
 		dev = device.Device{
 			Key:      uuid.New().String(),
-			Rack:     rackSvc.EmbeddedKey,
+			Rack:     r.Key,
 			Location: "broker.local",
 			Make:     "mqtt",
 			Model:    "MQTT broker",
@@ -261,6 +269,7 @@ var _ = Describe("The channels that a legacy device stores", func() {
 				EdgeNode: "n",
 				Device:   "d",
 				Tag:      "Speed",
+				TagType:  mqtt.SparkplugDataTypeDouble,
 				Command:  mqtt.WriteCommand{Variant: command},
 			}}
 		}
@@ -339,6 +348,7 @@ var _ = Describe("The channels that a legacy device stores", func() {
 					Key:     name,
 					Name:    name,
 					Channel: speed.Key(),
+					TagType: mqtt.SparkplugDataTypeDouble,
 					Command: mqtt.EdgeCommand{Variant: c},
 				}
 			}
@@ -463,6 +473,7 @@ var _ = Describe("The channels that a legacy device stores", func() {
 				Group:    "g",
 				EdgeNode: "n",
 				Tag:      "Speed",
+				TagType:  mqtt.SparkplugDataTypeDouble,
 				Command:  mqtt.WriteCommand{Variant: mqtt.NoneWriteCommand{}},
 			}}}
 			cfg := mqtt.WriteConfig{
@@ -489,6 +500,7 @@ var _ = Describe("The channels that a legacy device stores", func() {
 				Key:     "a",
 				Name:    "a",
 				Channel: speed.Key(),
+				TagType: mqtt.SparkplugDataTypeDouble,
 				Command: mqtt.EdgeCommand{
 					Variant: mqtt.CreateEdgeCommand{Name: "a_cmd"},
 				},

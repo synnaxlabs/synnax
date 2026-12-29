@@ -19,7 +19,11 @@ import { deep } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
-import { type ChannelPaths, ChannelSelect, type ChannelSelectProps } from "@/platform/task/ChannelField";
+import {
+  type ChannelPaths,
+  ChannelSelect,
+  type ChannelSelectProps,
+} from "@/platform/task/ChannelField";
 import { ChannelName } from "@/platform/task/ChannelName";
 import { EnabledCheckbox } from "@/platform/task/EnabledCheckbox";
 import { getChannelNameID } from "@/platform/task/getChannelNameID";
@@ -81,17 +85,28 @@ const ChannelCell = ({ children }: PropsWithChildren) => (
 
 export interface CellSelectProps
   extends Pick<ChannelPaths, "path" | "namePath">, Pick<ChannelSelectProps, "onPick"> {
+  /**
+   * The field that shows an error of the channel. Defaults to path, which a form that
+   * does not keep the bare key can lack.
+   */
+  fieldPath?: deep.Target<unknown>;
   "aria-label": string;
 }
 
 /** Picks the channel that a cell names. The name itself takes a rename. */
 export const CellSelect = ({
   path,
+  fieldPath = path,
   namePath,
   onPick,
   ...rest
 }: CellSelectProps): ReactElement => (
-  <Form.Field path={path} showLabel={false} showHelpText={false} padHelpText={false}>
+  <Form.Field
+    path={fieldPath}
+    showLabel={false}
+    showHelpText={false}
+    padHelpText={false}
+  >
     {({ preview }) => (
       <ChannelSelect
         path={path}

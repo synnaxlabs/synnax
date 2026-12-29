@@ -471,7 +471,7 @@ describe("ICD.Entries", () => {
       key: uuid.create(),
       name: "temperature",
       pointer: "/temperature",
-      type: "number",
+      type: "float",
     });
     const payload = icd.jsonPayloadZ.parse({
       format: "json",
@@ -627,9 +627,9 @@ describe("ICD.Entries", () => {
       ],
     });
     fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
-    await screen.findByPlaceholderText(`${device}_1_temperature`);
+    await screen.findByDisplayValue(`${device}_1_temperature`);
     fireEvent.click(await screen.findByRole("treeitem", { name: /^pressure/ }));
-    await screen.findByPlaceholderText(`${device}_2_pressure`);
+    await screen.findByDisplayValue(`${device}_2_pressure`);
   });
 
   it("should preview the channel name of a time field that a message reads alone", async () => {
@@ -646,7 +646,7 @@ describe("ICD.Entries", () => {
     const { device } = await renderEntries({ entries: [entry] });
     const { name } = await client.icds.retrieve(entry.icd);
     fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
-    await screen.findByPlaceholderText(`${device}_1_time`);
+    await screen.findByDisplayValue(`${device}_1_time`);
   });
 
   describe("requests", () => {
@@ -929,6 +929,7 @@ describe("ICD.Entries", () => {
         expect((await retrieveEntries(key))[0].startRequest).toEqual({
           message: message.key,
           bindings: [],
+          disabledBindings: [],
         }),
       );
       expect(start.value).toBe("SUB temps\\r\\n");

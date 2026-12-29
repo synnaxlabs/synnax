@@ -251,8 +251,8 @@ BaseWriteTarget struct {
 WriteCommand union on type {
     none {
         @doc value """
-            has no command channel. The Console creates one with a default name at
-            configure. The Core sends no command for the target.
+            has no command channel. A deploy creates one with a default name and stores
+            its key in a channel command.
         """
     }
     channel {
@@ -271,9 +271,8 @@ WriteCommand union on type {
         }
 
         @doc value """
-            names a command channel that does not exist yet. The Console creates it at
-            configure and stores its key in a channel command. The Core refuses to
-            configure a target that still holds this command.
+            names a command channel that does not exist yet. A deploy creates it and
+            stores its key in a channel command.
         """
     }
 
@@ -399,9 +398,8 @@ EdgeCommand union on type {
         }
 
         @doc value """
-            names a command channel that does not exist yet. The Console creates it at
-            configure and stores its key in a channel command. The Core refuses to
-            configure a tag that still holds this command.
+            names a command channel that does not exist yet. A deploy creates it and
+            stores its key in a channel command.
         """
     }
 
