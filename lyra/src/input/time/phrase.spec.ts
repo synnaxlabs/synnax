@@ -155,6 +155,11 @@ describe("phrases", () => {
       ["2026-08-17 to 2026-08-18", "2026-08-17 .. 2026-08-19"],
       ["8am to 1h ago", "2026-08-19 08:00 .. 2026-08-19 13:05"],
       ["3h ago to 1pm", "2026-08-19 11:05 .. 2026-08-19 13:00"],
+      ["1pm to yesterday 4pm", "2026-08-18 13:00 .. 2026-08-18 16:00"],
+      ["2 hours before now to now", "2026-08-19 12:05 .. 2026-08-19 14:05"],
+      ["a couple of hours ago to now", "2026-08-19 12:05 .. 2026-08-19 14:05"],
+      ["twenty-five minutes ago to now", "2026-08-19 13:40 .. 2026-08-19 14:05"],
+      ["a hundred minutes ago to now", "2026-08-19 12:25 .. 2026-08-19 14:05"],
       ["start of last week to end of last week", "2026-08-10 .. 2026-08-17"],
       // A start until now
       ["since monday", "2026-08-17 .. 2026-08-19 14:05"],
@@ -198,6 +203,9 @@ describe("phrases", () => {
       "q5",
       "the third week of this week",
       "yesterday morning 9am",
+      "1pm to yesterday",
+      "since feb 30",
+      "2 days before now",
       // Words that the parser does not know
       "monday test",
       "test 1",
