@@ -145,11 +145,11 @@ Column struct {
 }
 
 Table struct {
-    key       Key = create {
+    key           Key = create {
         @doc value "is the unique identifier for this table."
         @key
     }
-    name      string       {
+    name          string       {
         @doc value         "is a human-readable name for the table."
         @index sibling     group project
         @index sorted
@@ -157,29 +157,44 @@ Table struct {
         @search
         @validate required
     }
-    rows      Row[] = [] {
+    rows          Row[] = [] {
         @doc value "are the table rows in display order, top to bottom."
         @patch
     }
-    columns   Column[] = [] {
+    columns       Column[] = [] {
         @doc value "are the table columns in display order, left to right."
     }
-    group     group.Key?   {
+    group         group.Key?   {
         @doc value     "is the group the table sits in, if any."
         @group scope   project
         @patch
         @ref kind      place
         @ref on_delete detach
     }
-    project   project.Key? {
+    project       project.Key? {
         @doc value     "is the project that holds the table."
         @patch
         @ref kind      place
         @ref on_delete cascade
         @ref owner
     }
-    gridlines Gridlines = GridlinesAlways {
+    gridlines     Gridlines = GridlinesAlways {
         @doc value "is when the table shows the thin lines between its cells."
+        @patch
+    }
+    frozen_row    string?      {
+        @doc value """
+            is the key of the last row that stays in view while the other rows scroll.
+            The rows above it stay too. Absent, or the key of no row, keeps none.
+        """
+        @patch
+    }
+    frozen_column string?      {
+        @doc value """
+            is the key of the last column that stays in view while the other columns
+            scroll. The columns to the left of it stay too. Absent, or the key of no
+            column, keeps none.
+        """
         @patch
     }
 
@@ -216,8 +231,8 @@ Table struct {
         key string
 
         @doc value """
-            removes the row with the given key and its cells. No-op if no row has the
-            key.
+            removes the row with the given key and its cells. When it is the last frozen
+            row, the row above it becomes the last one. No-op if no row has the key.
         """
     }
 
@@ -245,8 +260,9 @@ Table struct {
         key string
 
         @doc value """
-            removes the column with the given key and its cell in every row. No-op if no
-            column has the key.
+            removes the column with the given key and its cell in every row. When it is
+            the last frozen column, the one to its left becomes the last one. No-op if
+            no column has the key.
         """
     }
 
@@ -272,8 +288,9 @@ Table struct {
 
         @doc value """
             moves the row with the given key so that it ends up at index to, shifting
-            the rows in between by one. The row keeps its size and cells. No-op if no
-            row has the key; to clamps to the last row.
+            the rows in between by one. The row keeps its size and cells. A row that
+            moves in among the frozen rows is frozen too, and one that moves out is not.
+            No-op if no row has the key; to clamps to the last row.
         """
     }
 
@@ -284,7 +301,9 @@ Table struct {
         @doc value """
             moves the column with the given key so that it ends up at index to, shifting
             the columns in between by one. The column keeps its size and its cell in
-            every row. No-op if no column has the key; to clamps to the last column.
+            every row. A column that moves in among the frozen columns is frozen too,
+            and one that moves out is not. No-op if no column has the key; to clamps to
+            the last column.
         """
     }
 
@@ -292,8 +311,8 @@ Table struct {
         cell Cell
 
         @doc value """
-            replaces the config of the cell with the key cell.key, and keeps its fill
-            and borders. No-op if no row holds a cell with that key.
+            replaces the config of the cell with the key cell.key, and keeps its format.
+            No-op if no row holds a cell with that key.
         """
     }
 
@@ -305,22 +324,23 @@ Table struct {
             erases the cells whose keys are in cells. Any row whose every cell is in the
             selection is removed entirely; same for columns. Cells that survive that
             row/column removal have their config replaced with the template, keeping
-            their keys, fills, and borders. Keys that no row holds are skipped.
+            their keys and format. Keys that no row holds are skipped.
         """
     }
 
     action Set = patch.Set {
         @doc value """
-            replaces the value at a path in the table's name, group, project, or
-            gridlines, or in the config, fill, or borders of a cell. No-op when no row
-            holds the cell.
+            replaces the value at a path in the table's name, group, project, gridlines,
+            or frozen row or column, or in the config, fill, borders, or alignment of a
+            cell. No-op when no row holds the cell.
         """
     }
 
     action Remove = patch.Remove {
         @doc value """
-            removes the table's group, project, or gridlines, or an entry or field in
-            the config, fill, or borders of a cell. No-op when no row holds the cell.
+            removes the table's group, project, gridlines, or frozen row or column, or
+            an entry or field in the config, fill, borders, or alignment of a cell.
+            No-op when no row holds the cell.
         """
     }
 
