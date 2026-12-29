@@ -27,7 +27,8 @@ const RED_DARK = "var(--pluto-error-z-15)";
 const DIM_BORDER = "var(--pluto-gray-l5)";
 const DIM_FILL = "var(--pluto-gray-l1)";
 const TEXT_BRIGHT = "var(--pluto-gray-l9)";
-const TEXT_DIM = "var(--pluto-gray-l5)";
+const TEXT_DIM = "var(--pluto-gray-l8)";
+const ICON_DIM = "var(--pluto-gray-l5)";
 
 export const NODE_BG = "var(--pluto-gray-l0)";
 export const NODE_BORDER = DIM_BORDER;
@@ -86,9 +87,9 @@ export const resolveNodeColors = (state: NodeState): NodeColors => {
         tabFill: DIM_FILL,
         tabCenter: DIM_BORDER,
         tabBorder: DIM_BORDER,
-        iconColor: TEXT_DIM,
+        iconColor: ICON_DIM,
         iconBg: DIM_FILL,
-        iconBorder: TEXT_DIM,
+        iconBorder: ICON_DIM,
         textColor: TEXT_DIM,
         valueColor: TEXT_DIM,
       };

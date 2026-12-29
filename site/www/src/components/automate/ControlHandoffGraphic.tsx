@@ -333,7 +333,7 @@ export function ControlHandoffGraphic({
           const legendText = legendTextsRef.current[i];
           if (legendText != null)
             legendText.style.color =
-              i === activeIdx ? "var(--pluto-gray-l9)" : "var(--pluto-gray-l4)";
+              i === activeIdx ? "var(--pluto-gray-l11)" : "var(--pluto-gray-l9)";
         }
 
         animRef.current = requestAnimationFrame(tick);

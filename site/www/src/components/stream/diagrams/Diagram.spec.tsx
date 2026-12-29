@@ -17,6 +17,8 @@ import { Diagram, type DiagramDef } from "@/components/stream/diagrams";
 const PRIMARY = "var(--pluto-primary-p1)";
 const ERROR = "var(--pluto-error-z)";
 const DIM = "var(--pluto-gray-l5)";
+// The faintest gray that is readable as text.
+const DIM_TEXT = "var(--pluto-gray-l8)";
 
 type NodeDef = DiagramDef["nodes"][number];
 
@@ -217,6 +219,17 @@ describe("Diagram", () => {
       expect(screen.getByTestId("out").style.color).toBe(ERROR);
     });
 
+    it("should keep the text of an inactive node readable", () => {
+      render(
+        <Diagram
+          def={DEF}
+          state={{ ...ZERO_CALC_STATE, nodeValues: { mid: "42 psi" } }}
+        />,
+      );
+      expect(screen.getByText("mid").style.color).toBe(DIM_TEXT);
+      expect(screen.getByText("42 psi").style.color).toBe(DIM_TEXT);
+    });
+
     it("should color an alarm node in the error color even when it is active", () => {
       render(
         <Diagram
@@ -284,6 +297,7 @@ describe("Diagram", () => {
       );
       expect(screen.getByText("src")).toBeTruthy();
       expect(screen.getByText("NI")).toBeTruthy();
+      expect(screen.getByText("NI").style.color).toBe(DIM_TEXT);
     });
 
     it("should color every pill tab in the primary color", () => {
