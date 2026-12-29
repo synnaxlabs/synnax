@@ -94,6 +94,7 @@ export const Splash = (props: SplashProps): ReactElement => {
         getItem={getItem}
         subscribe={subscribe}
         onFetchMore={more}
+        searchText={searchTerm}
         keysActive
       >
         <Flex.Box

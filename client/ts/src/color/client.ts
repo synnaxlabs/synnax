@@ -138,23 +138,20 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
     const optimistic = array
       .toArray(named)
       .map((n) => zod.parse(namedZ, n, { label: "named color" }));
-    const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          optimistic.map(({ key }) => key),
-          async (dispatchKey) =>
-            await this.unary.send(
-              "/color/create",
-              { colors: optimistic, dispatchKey, renameIfTaken: opts.renameIfTaken },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.colors);
-    return isMany ? res.colors : res.colors[0];
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.unary.send(
+            "/color/create",
+            { colors: optimistic, dispatchKey, renameIfTaken: opts.renameIfTaken },
+            createReqZ,
+            createResZ,
+          )
+        ).colors,
+    );
+    return isMany ? created : created[0];
   }
 
   /**

@@ -153,10 +153,14 @@ class StubLatestSample extends aether.Leaf<typeof looseZ> {
   override schema = looseZ;
 }
 
+const STUB_SAMPLE_REGISTRY: aether.ComponentRegistry = {
+  [StubLatestSample.TYPE]: StubLatestSample,
+};
+
 const STALE_REGISTRY: aether.ComponentRegistry = {
   ...setpoint.REGISTRY,
   ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
-  [StubLatestSample.TYPE]: StubLatestSample,
+  ...STUB_SAMPLE_REGISTRY,
 };
 
 describe("Schematic", () => {
@@ -1423,7 +1427,7 @@ describe("Schematic", () => {
   });
 
   it("should start the tooltip of a symbol with the reason it has no data", async () => {
-    const { key } = await client.channels.create({
+    const { key, name } = await client.channels.create({
       name: `position_${id.create()}`,
       dataType: DataType.UINT8,
       virtual: true,
@@ -1440,7 +1444,10 @@ describe("Schematic", () => {
           },
         },
       ],
-      { editable: false, registry: symbolNode.REGISTRY },
+      {
+        editable: false,
+        registry: { ...symbolNode.REGISTRY, ...STUB_SAMPLE_REGISTRY },
+      },
     );
     await utils.findByRole("img", { name: "Unknown" }, { timeout: 3000 });
     const node = utils.container.querySelector(".react-flow__node");
@@ -1449,6 +1456,7 @@ describe("Schematic", () => {
     // The Core of this spec is not connected, which is the reason for every symbol.
     const tooltip = await utils.findByRole("tooltip", {}, { timeout: 3000 });
     await waitFor(() => expect(tooltip.textContent).toMatch(/^CoreDisconnected/));
+    await waitFor(() => expect(tooltip.textContent).toContain(name));
     expect(tooltip.textContent).toContain("Stale timeout");
   });
 

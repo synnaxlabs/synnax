@@ -169,28 +169,26 @@ export class Client extends query.Retriever<
       .toArray(enumerations)
       .map((e) => zod.parse(enumerationZ, e, { label: "enumeration" }));
     const keys = optimistic.map(({ key }) => key);
-    const res = await query.optimistic({
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.unary.send(
+            "/enumeration/create",
+            {
+              enumerations: optimistic,
+              dispatchKey,
+              renameIfTaken: opts.renameIfTaken,
+            },
+            createReqZ,
+            createResZ,
+          )
+        ).enumerations,
       // The uses land first, so a query that asks for them lists each new record.
-      rollbacks: [this.uses.created(keys), this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          keys,
-          async (dispatchKey) =>
-            await this.unary.send(
-              "/enumeration/create",
-              {
-                enumerations: optimistic,
-                dispatchKey,
-                renameIfTaken: opts.renameIfTaken,
-              },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.enumerations);
-    return isMany ? res.enumerations : res.enumerations[0];
+      [this.uses.created(keys)],
+    );
+    return isMany ? created : created[0];
   }
 
   /**

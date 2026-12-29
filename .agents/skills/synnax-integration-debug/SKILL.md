@@ -106,8 +106,8 @@ Fields:
 ## Inspecting the trace
 
 The Playwright trace CLI is bundled with the Python `playwright` package and is
-invokable via `pnpm dlx` (matches the `@playwright/test` shipped CLI). Stay in shell.
-Don't open the GUI viewer for autonomous triage.
+invocable through `pnpm dlx` (matches the `@playwright/test` shipped CLI). Stay in
+shell. Don't open the GUI viewer for autonomous triage.
 
 ```bash
 # 1. Open the trace
