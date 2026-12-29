@@ -761,17 +761,153 @@ var _ = Describe("Service", func() {
 			),
 		)
 
-		It("Should change the type of a virtual channel and keep it", func(
+		It("Should keep the boolean channels of a digital output", func(
 			ctx SpecContext,
 		) {
-			ch := createChannel(ctx, channel.Channel{
-				DataType: telem.Uint8T, Virtual: true,
-			})
-			t := readTask(dev, analog("a", "AIN0", entry{"channel": ch.Key()}))
+			command := createChannel(ctx, channel.Channel{DataType: telem.BooleanT})
+			state := createChannel(ctx, channel.Channel{DataType: telem.BooleanT})
+			t := writeTask(dev, digital("a", "DIO4", entry{
+				"cmd_channel": command.Key(), "state_channel": state.Key(),
+			}))
 			Expect(create(ctx, &t)).To(Succeed())
-			Expect(keyAt(t, "a", "channel")).To(Equal(ch.Key()))
-			ch.DataType = telem.Float32T
-			Expect(retrieveChannel(ctx, ch.Key())).To(Equal(ch))
+			Expect(retrieveChannel(ctx, command.Key())).To(Equal(command))
+			Expect(retrieveChannel(ctx, state.Key())).To(Equal(state))
+		})
+
+		Describe("A channel that an entry cannot use", func() {
+			input := func(held channel.Key) task.Task {
+				return readTask(dev, analog("a", "AIN0", entry{"channel": held}))
+			}
+			DescribeTable("Should be refused, and stay as it is", func(
+				ctx SpecContext,
+				ch channel.Channel,
+				build func(held channel.Key) task.Task,
+				path, reason string,
+			) {
+				ch = createChannel(ctx, ch)
+				before := MustSucceed(channels.NewRetrieve().Count(ctx, db))
+				t := build(ch.Key())
+				Expect(create(ctx, &t)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("config.channels.0."+path)),
+					MatchError(ContainSubstring(
+						"channel "+ch.Name+" holds "+string(ch.DataType)+", but "+
+							reason+". Pick another channel or New channel, then "+
+							"deploy the task",
+					)),
+				))
+				Expect(retrieveChannel(ctx, ch.Key())).To(Equal(ch))
+				Expect(channels.NewRetrieve().Count(ctx, db)).To(Equal(before))
+			},
+				Entry(
+					"video", channel.Channel{DataType: telem.VideoT},
+					input, "channel", "AIN0 needs float32",
+				),
+				Entry(
+					"string", channel.Channel{DataType: telem.StringT},
+					input, "channel", "AIN0 needs float32",
+				),
+				Entry(
+					"JSON", channel.Channel{DataType: telem.JSONT},
+					input, "channel", "AIN0 needs float32",
+				),
+				Entry(
+					"bytes", channel.Channel{DataType: telem.BytesT},
+					input, "channel", "AIN0 needs float32",
+				),
+				Entry(
+					"UUID", channel.Channel{DataType: telem.UUIDT},
+					input, "channel", "AIN0 needs float32",
+				),
+				Entry(
+					"time", channel.Channel{DataType: telem.TimestampT},
+					input, "channel", "AIN0 needs float32",
+				),
+				Entry(
+					"boolean", channel.Channel{DataType: telem.BooleanT},
+					input, "channel", "AIN0 needs float32",
+				),
+				Entry(
+					"virtual number of another type",
+					channel.Channel{DataType: telem.Uint8T, Virtual: true},
+					input, "channel", "AIN0 needs float32",
+				),
+				Entry(
+					"boolean of a digital input",
+					channel.Channel{DataType: telem.BooleanT},
+					func(held channel.Key) task.Task {
+						return readTask(dev, digital(
+							"a", "DIO4", entry{"channel": held},
+						))
+					},
+					"channel", "DIO4 needs uint8",
+				),
+				Entry(
+					"string of a command", channel.Channel{DataType: telem.StringT},
+					func(held channel.Key) task.Task {
+						return writeTask(dev, digital(
+							"a", "DIO4", entry{"cmd_channel": held},
+						))
+					},
+					"cmd_channel", "DIO4 needs uint8",
+				),
+				Entry(
+					"time of a state", channel.Channel{DataType: telem.TimestampT},
+					func(held channel.Key) task.Task {
+						return writeTask(dev, analog(
+							"a", "DAC0", entry{"state_channel": held},
+						))
+					},
+					"state_channel", "DAC0 needs float32",
+				),
+				Entry(
+					"video of raw readings", channel.Channel{DataType: telem.VideoT},
+					func(held channel.Key) task.Task {
+						return readTask(dev, analog(
+							"a", "AIN0", entry{"raw": entry{"channel": held}},
+						))
+					},
+					"raw.channel", "the raw reading of AIN0 needs float32",
+				),
+			)
+
+			It("Should leave the task and its other channels as they are", func(
+				ctx SpecContext,
+			) {
+				t := readTask(dev, digital("a", "DIO4"))
+				Expect(create(ctx, &t)).To(Succeed())
+				key := keyAt(t, "a", "channel")
+				text := createChannel(ctx, channel.Channel{DataType: telem.StringT})
+				var before, after task.Task
+				Expect(tasks.NewRetrieve().
+					Where(task.MatchKeys(t.Key)).
+					Entry(&before).
+					Exec(ctx, db)).To(Succeed())
+				count := MustSucceed(channels.NewRetrieve().Count(ctx, db))
+				Expect(apply(ctx, t.Key, setAt([]entry{
+					analog("a", "AIN0", entry{"channel": key}),
+					analog("b", "AIN2"),
+					analog("c", "AIN4", entry{"channel": text.Key()}),
+				}, "channels"))).Error().To(MatchError(
+					ContainSubstring("config.channels.2.channel"),
+				))
+				Expect(tasks.NewRetrieve().
+					Where(task.MatchKeys(t.Key)).
+					Entry(&after).
+					Exec(ctx, db)).To(Succeed())
+				Expect(after).To(Equal(before))
+				Expect(retrieveChannel(ctx, key).DataType).To(Equal(telem.Uint8T))
+				Expect(channels.NewRetrieve().Count(ctx, db)).To(Equal(count))
+			})
+
+			It("Should stay in a disabled entry", func(ctx SpecContext) {
+				ch := createChannel(ctx, channel.Channel{DataType: telem.StringT})
+				t := readTask(dev, analog(
+					"a", "AIN0", entry{"channel": ch.Key(), "disabled": true},
+				))
+				Expect(create(ctx, &t)).To(Succeed())
+				Expect(retrieveChannel(ctx, ch.Key())).To(Equal(ch))
+			})
 		})
 	})
 

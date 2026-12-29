@@ -31,6 +31,8 @@ var (
 		telem.Int8T, telem.Int16T, telem.Int32T, telem.Int64T,
 		telem.Uint16T, telem.Uint32T, telem.Uint64T,
 	}
+	// The Driver takes boolean commands and writes boolean states.
+	digitalOutputTypes = append(slices.Clone(digitalTypes), telem.BooleanT)
 )
 
 // typed returns s with the data types of a digital or an analog port.
@@ -149,12 +151,16 @@ func (s *Service) writeSlots(
 		_, digital := ch.Variant.(DigitalWriteChannel)
 		base := ch.Base()
 		slot := func(field, name, suffix string) config.Slot {
-			return named(typed(config.Slot{
+			s := named(typed(config.Slot{
 				Path:     []string{"channels", base.Key, field},
 				Position: []string{"channels", strconv.Itoa(i), field},
 				Entry:    base.Port,
 				Disabled: base.Disabled,
 			}, digital), name, dev, suffix)
+			if digital {
+				s.Accepts = digitalOutputTypes
+			}
+			return s
 		}
 		command := slot("cmd_channel", base.CmdChannelName, "_cmd")
 		command.Channel = base.CmdChannel

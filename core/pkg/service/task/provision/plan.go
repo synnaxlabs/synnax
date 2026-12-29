@@ -220,6 +220,36 @@ func checkShared(steps []step) error {
 	return nil
 }
 
+// fits reports whether the slot of st accepts the data type of its channel.
+func fits(st step) bool { return slices.Contains(st.slot.Accepts, st.channel.DataType) }
+
+// isNumber reports whether samples of dt are numbers. A time is none, and a boolean is
+// none.
+func isNumber(dt telem.DataType) bool {
+	return telem.Reducible(dt) && dt != telem.TimestampT && dt != telem.BooleanT
+}
+
+// checkTypes returns a path error on each enabled slot of steps that keeps a channel
+// with a data type that the slot does not accept.
+func checkTypes(steps []step) error {
+	var errs []error
+	for _, st := range steps {
+		if st.slot.Disabled || fits(st) {
+			continue
+		}
+		errs = append(errs, slotError(errors.Wrapf(
+			validate.ErrValidation,
+			"channel %s holds %s, but %s needs %s. Pick another channel or New channel, "+
+				"then deploy the task",
+			st.channel.Name,
+			st.channel.DataType,
+			st.slot.Entry,
+			st.slot.DataType,
+		), st.slot))
+	}
+	return errors.Join(errs...)
+}
+
 // planner decides the channel of each slot of a task, in order.
 type planner struct {
 	svc  *Service
@@ -242,7 +272,9 @@ func (p planner) settle(
 ) error {
 	if ch, ok := p.stored[st.slot.Channel]; ok {
 		st.channel = ch
-		if !st.slot.Disabled && !slices.Contains(st.slot.Accepts, ch.DataType) {
+		// A virtual channel is never one that a port left behind with its type.
+		if !st.slot.Disabled && !ch.Virtual && !fits(*st) &&
+			isNumber(ch.DataType) && isNumber(st.slot.DataType) {
 			st.channel.DataType, st.change = st.slot.DataType, changeType
 		}
 		return nil
@@ -290,8 +322,7 @@ func (p planner) settle(
 // rawSlot fills the slot of st, which saves the raw readings of input, from input. It
 // returns false when input holds no numbers, or is not made yet and st is disabled.
 func rawSlot(st *step, input channel.Channel) bool {
-	if !telem.Reducible(input.DataType) || input.DataType == telem.TimestampT ||
-		input.DataType == telem.BooleanT {
+	if !isNumber(input.DataType) {
 		return false
 	}
 	st.slot.Name = strings.TrimSuffix(input.Name, "_scaled") + "_raw"
