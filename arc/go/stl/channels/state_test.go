@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	rnode "github.com/synnaxlabs/arc/runtime/node"
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -157,6 +159,19 @@ func readSeries(
 	t types.Type,
 ) (data, time []telem.Series) {
 	GinkgoHelper()
+	return newSource(s, key, t).read()
+}
+
+// testSource is an on node.
+type testSource struct {
+	// read returns the data and time series that the node emits until it has none.
+	read  func() (data, time []telem.Series)
+	reset func()
+}
+
+// newSource creates an on node of output type t for key.
+func newSource(s *channels.ProgramState, key uint32, t types.Type) testSource {
+	GinkgoHelper()
 	ctx := context.Background()
 	g := graph.Graph{
 		Nodes:  []graph.Node{{Key: "source"}},
@@ -179,19 +194,24 @@ func readSeries(
 			State: state,
 		},
 	))
-	for {
-		emitted := false
-		source.Next(rnode.Context{
-			Context:       ctx,
-			ReserveStamps: stltest.ReserveStamps(0),
-			MarkChanged:   func(int) { emitted = true },
-		})
-		if !emitted {
-			return data, time
+	read := func() (data, time []telem.Series) {
+		for {
+			emitted := false
+			source.Next(rnode.Context{
+				Context:       ctx,
+				ReserveStamps: stltest.ReserveStamps(0),
+				MarkChanged:   func(int) { emitted = true },
+			})
+			if !emitted {
+				return data, time
+			}
+			data = append(data, *state.Output(0))
+			time = append(time, *state.OutputTime(0))
 		}
-		data = append(data, *state.Output(0))
-		time = append(time, *state.OutputTime(0))
 	}
+	return testSource{read: read, reset: func() {
+		source.Reset(rnode.Context{Context: ctx})
+	}}
 }
 
 // aligned returns s at alignment a, so that reads tell apart ingested series.
@@ -204,31 +224,22 @@ var _ = Describe("ProgramState", func() {
 	var (
 		s       *channels.ProgramState
 		digests = []channels.Digest{
-			{Key: 1, DataType: telem.Float32T, Index: 2},
+			{Key: 1, DataType: telem.Float32T},
 			{Key: 3, DataType: telem.Int32T, Virtual: true},
-			{Key: 5, DataType: telem.Float64T, Index: 6},
+			{Key: 5, DataType: telem.Float64T},
 		}
+		clocks = map[uint32]uint32{1: 2, 5: 6}
 	)
 
-	BeforeEach(func() { s = newState(digests) })
+	BeforeEach(func() {
+		s = newState(
+			digests,
+			channels.Group{Channels: []uint32{1}, Clock: 2},
+			channels.Group{Channels: []uint32{5}, Clock: 6},
+		)
+	})
 
 	Describe("NewProgramState", func() {
-		It("Should initialize index mappings from digests", func() {
-			cs := newState([]channels.Digest{
-				{Key: 10, DataType: telem.Float32T, Index: 11},
-				{Key: 20, DataType: telem.Float32T, Index: 21},
-			})
-			writeChannel(
-				cs,
-				10,
-				telem.NewSeriesV[float32](1.0),
-				telem.NewSeriesSecondsTSV(100),
-			)
-			fr, _, changed := cs.Flush(telem.Frame[uint32]{}, flushNow)
-			Expect(changed).To(BeTrue())
-			Expect(fr.Get(11).Series).To(HaveLen(1))
-		})
-
 		It("Should handle nil digests", func() {
 			cs := newState(nil)
 			Expect(cs).ToNot(BeNil())
@@ -242,23 +253,407 @@ var _ = Describe("ProgramState", func() {
 			_, ok := cs.ReadValue(1)
 			Expect(ok).To(BeFalse())
 		})
+	})
 
-		It("Should ignore zero-value index in digests", func() {
-			cs := newState([]channels.Digest{
-				{Key: 10, DataType: telem.Int32T, Index: 0},
+	Describe("JoinSeries", func() {
+		type part struct {
+			key       uint32
+			alignment telem.Alignment
+			series    telem.Series
+		}
+		// ingest gives s one frame that holds parts, each on clock 2.
+		ingest := func(s *channels.ProgramState, parts ...part) {
+			var fr telem.Frame[uint32]
+			for _, p := range parts {
+				fr = fr.Append(p.key, onClock(aligned(p.series, p.alignment), 2))
+			}
+			s.Ingest(fr)
+		}
+		floats := func(v ...float32) telem.Series { return telem.NewSeries(v) }
+		seconds := func(v ...telem.TimeStamp) telem.Series {
+			return telem.NewSeriesSecondsTSV(v...)
+		}
+		BeforeEach(func() {
+			s = newState(
+				[]channels.Digest{
+					{Key: 1, DataType: telem.Float32T},
+					{Key: 3, DataType: telem.Float32T},
+					{Key: 5, DataType: telem.Float32T},
+				},
+				channels.Group{Channels: []uint32{1, 3}, Clock: 2},
+				channels.Group{Channels: []uint32{5}, Clock: 6},
+			)
+		})
+
+		It("Should give the samples of all series with their times at once", func() {
+			ingest(
+				s,
+				part{1, 0, floats(11)}, part{2, 0, seconds(1)},
+				part{1, 2, floats(22)}, part{2, 2, seconds(2)},
+				part{1, 4, floats(33)}, part{2, 4, seconds(3)},
+			)
+			s.JoinSeries()
+			data, time := readSeries(s, 1, types.F32())
+			Expect(data).To(HaveLen(1))
+			Expect(data[0]).To(MatchSeriesDataV[float32](11, 22, 33))
+			Expect(time).To(HaveLen(1))
+			Expect(time[0]).To(MatchSeriesData(seconds(1, 2, 3)))
+			Expect(s.ReadStamp(1)).To(Equal(3 * telem.SecondTS))
+		})
+
+		It(
+			"Should give all samples of each channel and of a channel that is its own clock",
+			func() {
+				s = newState([]channels.Digest{
+					{Key: 1, DataType: telem.Float32T},
+					{Key: 2, DataType: telem.TimestampT},
+					{Key: 3, DataType: telem.Float32T},
+				})
+				ingest(
+					s,
+					part{
+						1,
+						0,
+						floats(11),
+					},
+					part{3, 0, floats(1)},
+					part{2, 0, seconds(1)},
+					part{1, 2, floats(22)},
+					part{2, 2, seconds(2)},
+					part{1, 4, floats(33)},
+					part{2, 4, seconds(3)},
+				)
+				s.JoinSeries()
+				data, time := readSeries(s, 1, types.F32())
+				Expect(data).To(HaveLen(1))
+				Expect(data[0]).To(MatchSeriesDataV[float32](11, 22, 33))
+				Expect(time[0]).To(MatchSeriesData(seconds(1, 2, 3)))
+				data, _ = readSeries(s, 2, types.TimeStamp())
+				Expect(data).To(HaveLen(1))
+				Expect(data[0]).To(MatchSeriesData(seconds(1, 2, 3)))
+				data, _ = readSeries(s, 3, types.F32())
+				Expect(data).To(HaveLen(1))
+				Expect(data[0]).To(MatchSeriesDataV[float32](1))
+			},
+		)
+
+		DescribeTable("Should give each sample its own time",
+			func(time telem.Series, parts ...part) {
+				ingest(s, parts...)
+				s.JoinSeries()
+				data, times := readSeries(s, 1, types.F32())
+				Expect(data).To(HaveLen(1))
+				Expect(data[0]).To(MatchSeriesDataV[float32](11, 22))
+				Expect(times).To(HaveLen(1))
+				Expect(times[0]).To(MatchSeriesData(time))
+			},
+			Entry("in one time series over all of them", seconds(1, 3),
+				part{1, 0, floats(11)}, part{1, 2, floats(22)},
+				part{2, 0, seconds(1, 2, 3)},
+			),
+			Entry("in one time series for each", seconds(1, 2),
+				part{1, 0, floats(11)}, part{1, 2, floats(22)},
+				part{2, 0, seconds(1)}, part{2, 2, seconds(2)},
+			),
+			Entry("for series of two data types", seconds(1, 2),
+				part{1, 0, floats(11)}, part{1, 2, telem.NewSeriesV(22.0)},
+				part{2, 0, seconds(1)}, part{2, 2, seconds(2)},
+			),
+		)
+
+		It("Should not write to the bytes of the frame", func() {
+			// The bytes of the first series have room for the second.
+			held := telem.NewSeriesV[float32](11, 22, 33)
+			first := held
+			first.Data = held.Data[:4]
+			ingest(
+				s,
+				part{1, 0, first}, part{2, 0, seconds(1)},
+				part{1, 2, floats(44)}, part{2, 2, seconds(2)},
+			)
+			s.JoinSeries()
+			data, _ := readSeries(s, 1, types.F32())
+			Expect(data[0]).To(MatchSeriesDataV[float32](11, 44))
+			Expect(held).To(MatchSeriesDataV[float32](11, 22, 33))
+		})
+
+		It("Should not give the times of earlier sessions again", func() {
+			s = newState([]channels.Digest{
+				{Key: 1, DataType: telem.Float32T},
+				{Key: 2, DataType: telem.TimestampT},
 			})
-			writeValue(cs, 10, telem.NewSeriesV[int32](42))
-			fr, _, changed := cs.Flush(telem.Frame[uint32]{}, flushNow)
-			Expect(changed).To(BeTrue())
-			Expect(fr.Get(10).Series).To(HaveLen(1))
-			Expect(fr.Get(0).Series).To(BeEmpty())
+			times := newSource(s, 2, types.TimeStamp())
+			at := func(session uint32) telem.Alignment {
+				return telem.NewAlignment(session, 0)
+			}
+			for i := range uint32(3) {
+				ingest(s, part{2, at(3 + i), seconds(telem.TimeStamp(i + 1))})
+				s.JoinSeries()
+				data, _ := times.read()
+				Expect(data).To(HaveLen(1))
+				s.ClearReads()
+			}
+			ingest(
+				s,
+				part{1, at(3), floats(11)}, part{2, at(3), seconds(1)},
+				part{1, at(4), floats(22)}, part{2, at(4), seconds(2)},
+				part{1, at(5), floats(33)}, part{2, at(5), seconds(3)},
+			)
+			s.JoinSeries()
+			data, _ := times.read()
+			Expect(data).To(BeEmpty())
+			data, _ = readSeries(s, 1, types.F32())
+			Expect(data).To(HaveLen(1))
+			Expect(data[0]).To(MatchSeriesDataV[float32](11, 22, 33))
+		})
+
+		It("Should give the next samples of the first stretch of a frame", func() {
+			values := newSource(s, 1, types.F32())
+			next := func(parts ...part) telem.Series {
+				GinkgoHelper()
+				ingest(s, parts...)
+				s.JoinSeries()
+				data, _ := values.read()
+				Expect(data).To(HaveLen(1))
+				s.ClearReads()
+				return data[0]
+			}
+			first, second := telem.NewAlignment(1, 5), telem.NewAlignment(2, 0)
+			Expect(next(
+				part{1, first, floats(1)}, part{2, first, seconds(1)},
+				part{1, second, floats(2, 3, 4)}, part{2, second, seconds(2, 3, 4)},
+			)).To(MatchSeriesDataV[float32](1, 2, 3, 4))
+			Expect(next(
+				part{1, first + 1, floats(5)}, part{2, first + 1, seconds(5)},
+			)).To(MatchSeriesDataV[float32](5))
+		})
+
+		// step is one frame of a live program, the samples of channel 1 that its
+		// source then gives, and their times in seconds.
+		type step struct {
+			parts  []part
+			values []float32
+			times  []telem.TimeStamp
+		}
+		DescribeTable("Should give each sample that waited for its time once",
+			func(steps ...step) {
+				values := newSource(s, 1, types.F32())
+				for i, st := range steps {
+					ingest(s, st.parts...)
+					s.JoinSeries()
+					data, time := values.read()
+					got := lo.FlatMap(data, func(s telem.Series, _ int) []float32 {
+						return s.Unmarshal[float32]()
+					})
+					times := lo.FlatMap(
+						time, func(s telem.Series, _ int) []telem.TimeStamp {
+							return s.Unmarshal[telem.TimeStamp]()
+						},
+					)
+					for j := range times {
+						times[j] /= telem.SecondTS
+					}
+					Expect(
+						got,
+					).To(HaveExactElements(st.values), "values after frame %d", i)
+					Expect(
+						times,
+					).To(HaveExactElements(st.times), "times after frame %d", i)
+					s.ClearReads()
+				}
+			},
+			Entry("when its time comes twice in one frame",
+				step{parts: []part{{1, 0, floats(1)}}},
+				step{
+					parts:  []part{{2, 0, seconds(1)}, {2, 0, seconds(1)}},
+					values: []float32{1}, times: []telem.TimeStamp{1},
+				},
+			),
+			Entry("when its time comes again in later frames",
+				step{parts: []part{{1, 0, floats(1)}}},
+				step{
+					parts:  []part{{2, 0, seconds(1, 2)}},
+					values: []float32{1}, times: []telem.TimeStamp{1},
+				},
+				step{parts: []part{{2, 0, seconds(1)}}},
+				step{
+					parts:  []part{{1, 1, floats(2)}, {2, 1, seconds(2)}},
+					values: []float32{2}, times: []telem.TimeStamp{2},
+				},
+			),
+			Entry("when some of its times come again before the last one",
+				step{parts: []part{{1, 0, floats(1, 2, 3)}}},
+				step{parts: []part{{2, 0, seconds(1, 2)}}},
+				step{parts: []part{{2, 0, seconds(1, 2)}}},
+				step{
+					parts:  []part{{2, 1, seconds(2, 3)}},
+					values: []float32{1, 2, 3}, times: []telem.TimeStamp{1, 2, 3},
+				},
+			),
+			Entry("when one time series holds two that wait",
+				step{parts: []part{{1, 0, floats(1)}}},
+				step{parts: []part{{1, 1, floats(2)}}},
+				step{
+					parts:  []part{{2, 0, seconds(1, 2)}},
+					values: []float32{1, 2}, times: []telem.TimeStamp{1, 2},
+				},
+			),
+			Entry("when each of two that wait has a time series",
+				step{parts: []part{{1, 0, floats(1)}}},
+				step{parts: []part{{1, 1, floats(2)}}},
+				step{
+					parts:  []part{{2, 0, seconds(1)}, {2, 1, seconds(2)}},
+					values: []float32{1, 2}, times: []telem.TimeStamp{1, 2},
+				},
+			),
+			Entry("when the times come one frame for each sample",
+				step{parts: []part{{1, 0, floats(1, 2, 3)}}},
+				step{parts: []part{{2, 0, seconds(1)}}},
+				step{parts: []part{{2, 1, seconds(2)}}},
+				step{
+					parts:  []part{{2, 2, seconds(3)}},
+					values: []float32{1, 2, 3}, times: []telem.TimeStamp{1, 2, 3},
+				},
+			),
+			Entry("when the times come in parts of one frame",
+				step{parts: []part{{1, 0, floats(1, 2, 3)}}},
+				step{
+					parts: []part{
+						{2, 0, seconds(1)}, {2, 1, seconds(2)}, {2, 2, seconds(3)},
+					},
+					values: []float32{1, 2, 3}, times: []telem.TimeStamp{1, 2, 3},
+				},
+			),
+			Entry("when a time series ends inside the second that waits",
+				step{parts: []part{{1, 0, floats(1, 2)}}},
+				step{parts: []part{{1, 2, floats(3, 4)}}},
+				step{
+					parts:  []part{{2, 0, seconds(1, 2, 3)}},
+					values: []float32{1, 2}, times: []telem.TimeStamp{1, 2},
+				},
+				step{
+					parts:  []part{{2, 3, seconds(4)}},
+					values: []float32{3, 4}, times: []telem.TimeStamp{3, 4},
+				},
+			),
+			Entry("when the last time comes beside the next sample",
+				step{parts: []part{{1, 0, floats(1, 2)}}},
+				step{parts: []part{{2, 0, seconds(1)}}},
+				step{
+					parts:  []part{{2, 1, seconds(2, 3)}, {1, 2, floats(3)}},
+					values: []float32{1, 2, 3}, times: []telem.TimeStamp{1, 2, 3},
+				},
+			),
+			Entry("when two time series overlap",
+				step{parts: []part{{1, 0, floats(1, 2, 3)}}},
+				step{parts: []part{{2, 0, seconds(1, 2)}}},
+				step{
+					parts:  []part{{2, 1, seconds(2, 3)}},
+					values: []float32{1, 2, 3}, times: []telem.TimeStamp{1, 2, 3},
+				},
+			),
+			Entry("but not one whose clock is in a later domain",
+				step{parts: []part{{1, 0, floats(1, 2)}}},
+				step{parts: []part{{2, 0, seconds(1)}}},
+				step{
+					parts: []part{
+						{1, telem.NewAlignment(1, 0), floats(3)},
+						{2, telem.NewAlignment(1, 0), seconds(3)},
+					},
+					values: []float32{3}, times: []telem.TimeStamp{3},
+				},
+				step{parts: []part{{2, 1, seconds(2)}}},
+			),
+			Entry("but not one whose time the clock passed",
+				step{parts: []part{{1, 0, floats(1, 2)}}},
+				step{parts: []part{{2, 0, seconds(1)}}},
+				step{parts: []part{{2, 4, seconds(5)}}},
+				step{
+					parts:  []part{{1, 5, floats(6)}, {2, 5, seconds(6)}},
+					values: []float32{6}, times: []telem.TimeStamp{6},
+				},
+			),
+		)
+
+		It(
+			"Should not hold a series with its times for an older one that waits",
+			func() {
+				values := newSource(s, 1, types.F32())
+				next := func(fr telem.Frame[uint32]) []telem.Series {
+					s.Ingest(fr)
+					s.JoinSeries()
+					data, _ := values.read()
+					s.ClearReads()
+					return data
+				}
+				Expect(
+					next(telem.UnaryFrame[uint32](1, onClock(floats(1), 2))),
+				).To(BeEmpty())
+				data := next(
+					telem.UnaryFrame[uint32](1, onClock(aligned(floats(2), 9), 7)).
+						Append(7, onClock(aligned(seconds(2), 9), 7)),
+				)
+				Expect(data).To(HaveLen(1))
+				Expect(data[0]).To(MatchSeriesDataV[float32](2))
+				Expect(
+					next(telem.UnaryFrame[uint32](2, onClock(seconds(1), 2))),
+				).To(BeEmpty())
+			},
+		)
+
+		It("Should not write to the times of a frame that it joins", func() {
+			// The bytes of the first time series have room for the second.
+			held := seconds(1, 7, 7)
+			first := held
+			first.Data = held.Data[:8]
+			values := newSource(s, 1, types.F32())
+			for _, parts := range [][]part{
+				{{1, 0, floats(1, 2)}}, {{2, 0, first}}, {{2, 1, seconds(2)}},
+			} {
+				ingest(s, parts...)
+				s.JoinSeries()
+				values.read()
+				s.ClearReads()
+			}
+			Expect(held).To(MatchSeriesData(seconds(1, 7, 7)))
+		})
+
+		It("Should give nothing of a frame that came before a reset", func() {
+			values := newSource(s, 1, types.F32())
+			ingest(
+				s,
+				part{1, 0, floats(11)}, part{2, 0, seconds(1)},
+				part{1, 2, floats(22)}, part{2, 2, seconds(2)},
+			)
+			s.JoinSeries()
+			values.reset()
+			data, _ := values.read()
+			Expect(data).To(BeEmpty())
+			s.ClearReads()
+			ingest(
+				s,
+				part{1, 4, floats(33)}, part{2, 4, seconds(3)},
+				part{1, 6, floats(44)}, part{2, 6, seconds(4)},
+			)
+			s.JoinSeries()
+			data, _ = values.read()
+			Expect(data).To(HaveLen(1))
+			Expect(data[0]).To(MatchSeriesDataV[float32](33, 44))
+		})
+
+		It("Should leave series with no clock apart", func() {
+			fr := telem.UnaryFrame[uint32](1, floats(1))
+			s.Ingest(fr.Append(1, aligned(floats(2), 5)))
+			s.JoinSeries()
+			data, _ := readSeries(s, 1, types.F32())
+			Expect(data).To(HaveLen(2))
 		})
 	})
 
 	Describe("Ingest", func() {
 		It("Should buffer ingested frame data for later reads", func() {
 			s.Ingest(telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1.5, 2.5)))
-			ser := MustBeOk(s.ReadValue(1))
+			ser := MustBeOK(s.ReadValue(1))
 			Expect(ser).To(MatchSeries(telem.NewSeriesV[float32](1.5, 2.5)))
 		})
 
@@ -271,23 +666,309 @@ var _ = Describe("ProgramState", func() {
 			Expect(data).To(HaveLen(2))
 		})
 
+		It(
+			"Should count the most series added to one channel since ClearReads",
+			func() {
+				Expect(s.MostAdded()).To(BeZero())
+				fr := telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1))
+				for i := range 3 {
+					fr = fr.Append(
+						3,
+						aligned(telem.NewSeriesV(int32(i)), telem.Alignment(i)),
+					)
+				}
+				s.Ingest(fr)
+				Expect(s.MostAdded()).To(Equal(uint64(3)))
+				s.ClearReads()
+				Expect(s.MostAdded()).To(BeZero())
+				s.Ingest(telem.UnaryFrame[uint32](3, telem.NewSeriesV[int32](1)))
+				Expect(s.MostAdded()).To(Equal(uint64(1)))
+			},
+		)
+
+		It("Should not count the series of a channel that no digest names", func() {
+			fr := telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1))
+			for i := range 5 {
+				fr = fr.Append(
+					9,
+					aligned(telem.NewSeriesV(int32(i)), telem.Alignment(i)),
+				)
+			}
+			s.Ingest(fr.KeepKeys(set.New[uint32](9)))
+			Expect(s.MostAdded()).To(BeZero())
+			s.Ingest(fr)
+			Expect(s.MostAdded()).To(Equal(uint64(1)))
+		})
+
+		DescribeTable(
+			"Should count a kept series once its stamps come beside a new one",
+			func(count int, parts ...telem.Series) {
+				put := func(series ...telem.Series) {
+					var fr telem.Frame[uint32]
+					for _, ser := range series {
+						key := uint32(1)
+						if ser.DataType == telem.TimestampT {
+							key = 9
+						}
+						fr = fr.Append(key, onClock(ser, 9))
+					}
+					s.Ingest(fr)
+				}
+				put(aligned(telem.NewSeriesV[float32](1), 5))
+				s.ClearReads()
+				Expect(s.MostAdded()).To(BeZero())
+				put(parts...)
+				Expect(s.MostAdded()).To(Equal(uint64(count)))
+				put()
+				Expect(s.MostAdded()).To(Equal(uint64(count)))
+			},
+			Entry("one time series over both, first", 2,
+				aligned(telem.NewSeriesSecondsTSV(1, 2), 5),
+				aligned(telem.NewSeriesV[float32](2), 6),
+			),
+			Entry("one time series over both, last", 2,
+				aligned(telem.NewSeriesV[float32](2), 6),
+				aligned(telem.NewSeriesSecondsTSV(1, 2), 5),
+			),
+			Entry("a time series for each, first", 2,
+				aligned(telem.NewSeriesSecondsTSV(1), 5),
+				aligned(telem.NewSeriesSecondsTSV(2), 6),
+				aligned(telem.NewSeriesV[float32](2), 6),
+			),
+			Entry("a time series for each, last", 2,
+				aligned(telem.NewSeriesV[float32](2), 6),
+				aligned(telem.NewSeriesSecondsTSV(1), 5),
+				aligned(telem.NewSeriesSecondsTSV(2), 6),
+			),
+			Entry("only the stamps of the new one", 1,
+				aligned(telem.NewSeriesV[float32](2), 6),
+				aligned(telem.NewSeriesSecondsTSV(2), 6),
+			),
+			Entry("only its own stamps", 1, aligned(telem.NewSeriesSecondsTSV(1), 5)),
+		)
+
+		DescribeTable(
+			"Should count the newest series that gave up once its stamps come",
+			func(count int, parts ...telem.Series) {
+				put := func(series ...telem.Series) {
+					var fr telem.Frame[uint32]
+					for _, ser := range series {
+						key := uint32(1)
+						if ser.DataType == telem.TimestampT {
+							key = 9
+						}
+						fr = fr.Append(key, onClock(ser, 9))
+					}
+					s.Ingest(fr)
+				}
+				put(aligned(telem.NewSeriesV[float32](1), 5))
+				s.ClearReads()
+				put(aligned(telem.NewSeriesSecondsTSV(9), 9))
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(HaveLen(1))
+				put()
+				s.ClearReads()
+				Expect(s.MostAdded()).To(BeZero())
+				put(parts...)
+				Expect(s.MostAdded()).To(Equal(uint64(count)))
+				put()
+				Expect(s.MostAdded()).To(Equal(uint64(count)))
+				s.ClearReads()
+				put(aligned(telem.NewSeriesSecondsTSV(1), 5))
+				Expect(s.MostAdded()).To(BeZero())
+			},
+			Entry("beside a new one", 2,
+				aligned(telem.NewSeriesV[float32](2), 6),
+				aligned(telem.NewSeriesSecondsTSV(1, 2), 5),
+			),
+			Entry("beside a new one that comes last", 2,
+				aligned(telem.NewSeriesSecondsTSV(1), 5),
+				aligned(telem.NewSeriesSecondsTSV(2), 6),
+				aligned(telem.NewSeriesV[float32](2), 6),
+			),
+			Entry("alone", 1, aligned(telem.NewSeriesSecondsTSV(1), 5)),
+			Entry("only the stamps of a new one", 1,
+				aligned(telem.NewSeriesV[float32](2), 6),
+				aligned(telem.NewSeriesSecondsTSV(2), 6),
+			),
+		)
+
+		It("Should keep no times for a series that gave up", func() {
+			put := func(key uint32, ser telem.Series, at telem.Alignment) {
+				s.Ingest(telem.UnaryFrame(key, onClock(aligned(ser, at), 9)))
+			}
+			stamp := telem.NewSeriesSecondsTSV(1)
+			put(1, telem.NewSeriesV[float32](1, 2), 0)
+			s.ClearReads()
+			put(9, stamp, 8)
+			s.ClearReads()
+			put(9, stamp, 0)
+			s.ClearReads()
+			put(9, stamp, 1)
+			Expect(s.MostAdded()).To(BeZero())
+		})
+
 		It("Should handle multiple channels in a single frame", func() {
 			fr := telem.Frame[uint32]{}
 			fr = fr.Append(1, telem.NewSeriesV[float32](10.0))
 			fr = fr.Append(3, telem.NewSeriesV[int32](42))
 			s.Ingest(fr)
-			Expect(MustBeOk(s.ReadValue(1))).To(
+			Expect(MustBeOK(s.ReadValue(1))).To(
 				MatchSeries(telem.NewSeriesV[float32](10.0)),
 			)
-			Expect(MustBeOk(s.ReadValue(3))).To(
+			Expect(MustBeOK(s.ReadValue(3))).To(
 				MatchSeries(telem.NewSeriesV[int32](42)),
 			)
 		})
 
 		It("Should handle ingestion of channels not in digests", func() {
 			s.Ingest(telem.UnaryFrame[uint32](999, telem.NewSeriesV(1.0)))
-			ser := MustBeOk(s.ReadValue(999))
+			ser := MustBeOK(s.ReadValue(999))
 			Expect(ser).To(MatchSeries(telem.NewSeriesV(1.0)))
+		})
+
+		Describe("TakeSkips", func() {
+			// put gives s one frame with ser of the channel key on clock.
+			put := func(key, clock uint32, ser telem.Series, at telem.Alignment) {
+				s.Ingest(telem.UnaryFrame(key, onClock(aligned(ser, at), clock)))
+			}
+			value := telem.NewSeriesV[float32](1)
+			stamp := telem.NewSeriesSecondsTSV(1)
+			skipOf := func(key uint32) OmegaMatcher {
+				return ConsistOf(HaveField("Key", key))
+			}
+
+			It(
+				"Should return nothing for a series that waits and gets its times",
+				func() {
+					put(1, 2, value, 0)
+					s.ClearReads()
+					put(2, 2, stamp, 0)
+					s.ClearReads()
+					Expect(s.TakeSkips()).To(BeEmpty())
+				},
+			)
+
+			It("Should return a channel once when its clock passed a series", func() {
+				put(1, 2, value, 0)
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(BeEmpty())
+				put(2, 2, stamp, 4)
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(skipOf(1))
+				Expect(s.TakeSkips()).To(BeEmpty())
+				put(1, 2, value, 5)
+				s.ClearReads()
+				put(2, 2, stamp, 8)
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(BeEmpty())
+			})
+
+			It(
+				"Should return a channel whose stamps passed before older ones came again",
+				func() {
+					first := telem.NewSeriesSecondsTSV(1, 2, 3)
+					put(1, 2, value, 0)
+					put(2, 2, first, 0)
+					s.ClearReads()
+					put(2, 2, telem.NewSeriesSecondsTSV(4, 5, 6), 3)
+					s.ClearReads()
+					put(2, 2, first, 0)
+					s.ClearReads()
+					Expect(s.TakeSkips()).To(BeEmpty())
+					put(1, 2, telem.NewSeriesV[float32](3, 4), 2)
+					s.ClearReads()
+					Expect(s.TakeSkips()).To(skipOf(1))
+				},
+			)
+
+			It("Should not judge a frame before all of it is in", func() {
+				put(1, 2, telem.NewSeriesV[float32](1, 2), 0)
+				s.ClearReads()
+				put(2, 2, stamp, 0)
+				s.ClearReads()
+				put(2, 2, stamp, 7)
+				put(2, 2, stamp, 1)
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(BeEmpty())
+			})
+
+			It(
+				"Should return a channel whose newer series on another clock has its times",
+				func() {
+					put(1, 2, value, 0)
+					s.ClearReads()
+					put(1, 7, value, 9)
+					put(7, 7, stamp, 9)
+					s.ClearReads()
+					Expect(s.TakeSkips()).To(skipOf(1))
+				},
+			)
+
+			It("Should not return a channel that no digest names", func() {
+				put(9, 2, value, 0)
+				s.ClearReads()
+				put(2, 2, stamp, 4)
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(BeEmpty())
+			})
+
+			It("Should keep the newest series and 1024 older ones", func() {
+				values := newSource(s, 1, types.F32())
+				for i := range 1025 {
+					put(1, 2, value, telem.Alignment(i))
+					s.ClearReads()
+				}
+				Expect(s.TakeSkips()).To(BeEmpty())
+				put(1, 2, value, 1025)
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(skipOf(1))
+				put(2, 2, telem.NewSeries(make([]telem.TimeStamp, 1026)), 0)
+				s.JoinSeries()
+				data, _ := values.read()
+				Expect(data).To(HaveLen(1))
+				Expect(data[0].Len()).To(Equal(int64(1025)))
+				Expect(data[0].Alignment).To(Equal(telem.Alignment(1)))
+			})
+
+			It("Should keep 16 MiB of older series over all channels", func() {
+				// Each series is 4 MiB, and the newest of each channel does not count.
+				large := telem.NewSeries(make([]float32, 1<<20))
+				for i := range 3 {
+					put(1, 2, large, telem.Alignment(i<<20))
+					put(3, 2, large, telem.Alignment(i<<20))
+					s.ClearReads()
+				}
+				Expect(s.TakeSkips()).To(BeEmpty())
+				put(3, 2, large, 3<<20)
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(skipOf(3))
+			})
+		})
+
+		Describe("TakeTruncations", func() {
+			It("Should return a channel once when its samples lose their fraction",
+				func() {
+					fr := telem.UnaryFrame[uint32](3, telem.NewSeriesV[float32](2.5))
+					s.Ingest(telem.UnaryFrame[uint32](3, telem.NewSeriesV[int32](1)))
+					Expect(s.TakeTruncations()).To(BeEmpty())
+					s.Ingest(fr)
+					s.Ingest(fr)
+					Expect(s.TakeTruncations()).To(ConsistOf(And(
+						HaveField("Key", uint32(3)),
+						HaveField("From", telem.Float32T),
+						HaveField("To", telem.Int32T),
+					)))
+					s.Ingest(fr)
+					Expect(s.TakeTruncations()).To(BeEmpty())
+				},
+			)
+
+			It("Should skip a float channel and a channel in no digest", func() {
+				s.Ingest(telem.UnaryFrame[uint32](1, telem.NewSeriesV(1.5)))
+				s.Ingest(telem.UnaryFrame[uint32](999, telem.NewSeriesV(1.5)))
+				Expect(s.TakeTruncations()).To(BeEmpty())
+			})
 		})
 
 		It("Should handle an empty frame without panicking", func() {
@@ -304,13 +985,13 @@ var _ = Describe("ProgramState", func() {
 					math.Inf(-1),
 				),
 			))
-			ser := MustBeOk(s.ReadValue(5))
+			ser := MustBeOK(s.ReadValue(5))
 			Expect(ser.Len()).To(Equal(int64(4)))
 		})
 
 		It("Should handle series with NaN values", func() {
 			s.Ingest(telem.UnaryFrame[uint32](5, telem.NewSeriesV(math.NaN())))
-			ser := MustBeOk(s.ReadValue(5))
+			ser := MustBeOK(s.ReadValue(5))
 			Expect(ser.Len()).To(Equal(int64(1)))
 			Expect(math.IsNaN(ser.ValueAt[float64](0))).To(BeTrue())
 		})
@@ -319,7 +1000,7 @@ var _ = Describe("ProgramState", func() {
 			s.Ingest(telem.UnaryFrame[uint32](
 				3, telem.NewSeriesV[int32](math.MaxInt32, math.MinInt32, 0),
 			))
-			ser := MustBeOk(s.ReadValue(3))
+			ser := MustBeOK(s.ReadValue(3))
 			Expect(ser.ValueAt[int32](0)).To(Equal(int32(math.MaxInt32)))
 			Expect(ser.ValueAt[int32](1)).To(Equal(int32(math.MinInt32)))
 			Expect(ser.ValueAt[int32](2)).To(Equal(int32(0)))
@@ -327,7 +1008,7 @@ var _ = Describe("ProgramState", func() {
 
 		It("Should handle empty series", func() {
 			s.Ingest(telem.UnaryFrame[uint32](3, telem.NewSeriesV[int32]()))
-			ser := MustBeOk(s.ReadValue(3))
+			ser := MustBeOK(s.ReadValue(3))
 			Expect(ser.Len()).To(Equal(int64(0)))
 		})
 	})
@@ -335,13 +1016,13 @@ var _ = Describe("ProgramState", func() {
 	Describe("ReadValue", func() {
 		It("Should return an empty series ingested for a channel", func() {
 			s.Ingest(telem.UnaryFrame[uint32](3, telem.Series{}))
-			Expect(MustBeOk(s.ReadValue(3)).Len()).To(BeZero())
+			Expect(MustBeOK(s.ReadValue(3)).Len()).To(BeZero())
 		})
 
 		It("Should return the last series from the read buffer", func() {
 			s.Ingest(telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1.0)))
 			s.Ingest(telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](2.0)))
-			ser := MustBeOk(s.ReadValue(1))
+			ser := MustBeOK(s.ReadValue(1))
 			Expect(ser).To(MatchSeries(telem.NewSeriesV[float32](2.0)))
 		})
 
@@ -365,7 +1046,7 @@ var _ = Describe("ProgramState", func() {
 			for i := range 100 {
 				s.Ingest(telem.UnaryFrame[uint32](3, telem.NewSeriesV(int32(i))))
 			}
-			ser := MustBeOk(s.ReadValue(3))
+			ser := MustBeOK(s.ReadValue(3))
 			Expect(ser.ValueAt[int32](0)).To(Equal(int32(99)))
 		})
 	})
@@ -391,31 +1072,12 @@ var _ = Describe("ProgramState", func() {
 			}
 			write(8, 1, 2)
 			write(9, 1)
-			MustBeOk(s.ReadValue(8))
+			MustBeOK(s.ReadValue(8))
 			write(9, 2)
 			_, ok := s.ReadValue(8)
 			Expect(ok).To(BeFalse())
-			MustBeOk(s.ReadValue(9))
+			MustBeOK(s.ReadValue(9))
 		})
-
-		DescribeTable("Should keep a clock that the program names and no channel is on",
-			func(digest channels.Digest, groups ...channels.Group) {
-				s := channels.NewProgramState([]channels.Digest{digest}, groups)
-				time := telem.NewSeriesSecondsTSV(1)
-				time.Clock = 2
-				s.Ingest(telem.UnaryFrame[uint32](2, time))
-				s.ClearReads()
-				MustBeOk(s.ReadValue(2))
-			},
-			Entry("in a digest", channels.Digest{
-				Key: 1, DataType: telem.Float32T, Index: 2,
-			}),
-			Entry(
-				"in a group",
-				channels.Digest{Key: 1, DataType: telem.Float32T},
-				channels.Group{Channels: []uint32{1}, Clock: 2},
-			),
-		)
 	})
 
 	Describe("Writes from a function body", func() {
@@ -428,7 +1090,7 @@ var _ = Describe("ProgramState", func() {
 			)
 		})
 
-		It("Should auto-write index channel for indexed channels", func() {
+		It("Should send the time of a write under the clock of its group", func() {
 			writeValue(s, 1, telem.NewSeriesV[float32](5.0))
 			fr, _, changed := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(changed).To(BeTrue())
@@ -437,7 +1099,7 @@ var _ = Describe("ProgramState", func() {
 			Expect(fr.Get(2).Series[0].DataType).To(Equal(telem.TimestampT))
 		})
 
-		It("Should not write to an index for non-indexed channels", func() {
+		It("Should send no time for a virtual channel", func() {
 			writeValue(s, 3, telem.NewSeriesV[int32](50))
 			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(3).Series).To(HaveLen(1))
@@ -473,7 +1135,7 @@ var _ = Describe("ProgramState", func() {
 		})
 	})
 
-	Describe("Index stamping", func() {
+	Describe("Clock stamping", func() {
 		It("Should stamp one sample per data sample, 1ns apart", func() {
 			writeValue(s, 1, telem.NewSeriesV[float32](1, 2, 3))
 			fr, highest, changed := s.Flush(telem.Frame[uint32]{}, flushNow)
@@ -495,9 +1157,10 @@ var _ = Describe("ProgramState", func() {
 
 		It("Should start every member of a group at the same stamp", func() {
 			grouped := newState([]channels.Digest{
-				{Key: 1, DataType: telem.Float32T, Index: 2},
-				{Key: 3, DataType: telem.Float32T, Index: 2},
-			})
+				{Key: 1, DataType: telem.Float32T},
+				{Key: 3, DataType: telem.Float32T},
+			},
+				channels.Group{Channels: []uint32{1, 3}, Clock: 2})
 			writeValue(grouped, 1, telem.NewSeriesV[float32](1, 2))
 			writeValue(grouped, 3, telem.NewSeriesV[float32](3, 4))
 			fr, _, _ := grouped.Flush(telem.Frame[uint32]{}, flushNow)
@@ -508,11 +1171,12 @@ var _ = Describe("ProgramState", func() {
 			)))
 		})
 
-		It("Should start a group after the index's last stamp", func() {
+		It("Should start a group after its last stamp", func() {
 			grouped := newState([]channels.Digest{
-				{Key: 1, DataType: telem.Float32T, Index: 2},
-				{Key: 3, DataType: telem.Float32T, Index: 2},
-			})
+				{Key: 1, DataType: telem.Float32T},
+				{Key: 3, DataType: telem.Float32T},
+			},
+				channels.Group{Channels: []uint32{1, 3}, Clock: 2})
 			later := flushNow + 5*telem.SecondTS
 			writeChannel(
 				grouped,
@@ -537,9 +1201,10 @@ var _ = Describe("ProgramState", func() {
 			)
 			BeforeEach(func() {
 				grouped = newState([]channels.Digest{
-					{Key: 1, DataType: telem.Float32T, Index: 2},
-					{Key: 3, DataType: telem.Float32T, Index: 2},
-				})
+					{Key: 1, DataType: telem.Float32T},
+					{Key: 3, DataType: telem.Float32T},
+				},
+					channels.Group{Channels: []uint32{1, 3}, Clock: 2})
 				later = flushNow + 5*telem.SecondTS
 				writeChannel(
 					grouped,
@@ -588,7 +1253,7 @@ var _ = Describe("ProgramState", func() {
 			Expect(highest).To(Equal(telem.TimeStamp(0)))
 		})
 
-		It("Should not stamp a channel with no index", func() {
+		It("Should not stamp a virtual channel", func() {
 			writeValue(s, 3, telem.NewSeriesV[int32](1))
 			fr, highest, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(0).Series).To(BeEmpty())
@@ -722,9 +1387,10 @@ var _ = Describe("ProgramState", func() {
 		})
 
 		It("Should order a string channel by time, then write order", func() {
-			str := newState([]channels.Digest{
-				{Key: 7, DataType: telem.StringT, Index: 8},
-			})
+			str := newState(
+				[]channels.Digest{{Key: 7, DataType: telem.StringT}},
+				channels.Group{Channels: []uint32{7}, Clock: 8},
+			)
 			writeChannel(
 				str,
 				7,
@@ -979,13 +1645,14 @@ var _ = Describe("ProgramState", func() {
 			},
 		)
 
-		Context("On an index that two channels share", func() {
+		Context("In a group of two channels", func() {
 			var grouped *channels.ProgramState
 			BeforeEach(func() {
 				grouped = newState([]channels.Digest{
-					{Key: 1, DataType: telem.Float32T, Index: 2},
-					{Key: 3, DataType: telem.Float32T, Index: 2},
-				})
+					{Key: 1, DataType: telem.Float32T},
+					{Key: 3, DataType: telem.Float32T},
+				},
+					channels.Group{Channels: []uint32{1, 3}, Clock: 2})
 			})
 
 			It("Should move a repeat from the other channel", func() {
@@ -1161,18 +1828,18 @@ var _ = Describe("ProgramState", func() {
 	})
 
 	Describe("Reads through an on node", func() {
-		It("Should read a channel without an index", func() {
+		It("Should read a channel with no clock", func() {
 			s.Ingest(telem.UnaryFrame[uint32](3, telem.NewSeriesV[int32](1, 2)))
 			data, _ := readSeries(s, 3, types.I32())
 			Expect(data).To(HaveLen(1))
 			Expect(data[0]).To(MatchSeries(telem.NewSeriesV[int32](1, 2)))
 		})
 
-		It("Should read the data and time of an indexed channel", func() {
+		It("Should read the data and time of a channel on a clock", func() {
 			fr := telem.Frame[uint32]{}
 			fr = fr.Append(1, telem.NewSeriesV[float32](1.0, 2.0))
 			fr = fr.Append(2, telem.NewSeriesSecondsTSV(10, 20))
-			s.Ingest(clocked(digests, fr))
+			s.Ingest(clocked(clocks, fr))
 			data, time := readSeries(s, 1, types.F32())
 			Expect(data).To(HaveLen(1))
 			Expect(time).To(HaveLen(1))
@@ -1181,9 +1848,9 @@ var _ = Describe("ProgramState", func() {
 			).To(MatchSeries(onClock(telem.NewSeriesSecondsTSV(10, 20), 2)))
 		})
 
-		It("Should read nothing when index data is missing", func() {
+		It("Should read nothing when the time is missing", func() {
 			s.Ingest(clocked(
-				digests,
+				clocks,
 				telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1.0)),
 			))
 			Expect(readSeries(s, 1, types.F32())).To(BeEmpty())
@@ -1362,7 +2029,7 @@ var _ = Describe("ProgramState", func() {
 		It("Should not cross-contaminate reads and writes", func() {
 			s.Ingest(telem.UnaryFrame[uint32](3, telem.NewSeriesV[int32](10)))
 			writeValue(s, 3, telem.NewSeriesV[int32](20))
-			readSer := MustBeOk(s.ReadValue(3))
+			readSer := MustBeOK(s.ReadValue(3))
 			Expect(readSer.ValueAt[int32](0)).To(Equal(int32(10)))
 			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(3).Series[0].ValueAt[int32](0)).To(Equal(int32(20)))
@@ -1392,30 +2059,15 @@ func writeOrders() []TableEntry {
 	return entries
 }
 
-var _ = Describe("A function that writes the index", func() {
+var _ = Describe("A function that writes a channel", func() {
 	const (
-		data uint32 = 1
-		idx  uint32 = 2
+		data  uint32 = 1
+		clock uint32 = 2
 	)
-	var (
-		later    = flushNow + 5*telem.SecondTS
-		supplied = flushNow - 5*telem.SecondTS
-	)
-	indexState := func(dt telem.DataType) *channels.ProgramState {
-		return newState([]channels.Digest{
-			{Key: data, DataType: dt, Index: idx},
-			{Key: idx, DataType: telem.TimestampT, Index: idx},
-		})
-	}
-	writeIndex := func(s *channels.ProgramState, ts telem.TimeStamp) {
-		GinkgoHelper()
-		rt, _ := openHost(s)
-		rt.CallVoid(
-			context.Background(),
-			channels.Name,
-			"write_i64",
-			stltest.U32(idx),
-			stltest.I64(int64(ts)),
+	bodyState := func(dt telem.DataType) *channels.ProgramState {
+		return newState(
+			[]channels.Digest{{Key: data, DataType: dt}},
+			channels.Group{Channels: []uint32{data}, Clock: clock},
 		)
 	}
 	call := func(s *channels.ProgramState, fn string, arg uint64) {
@@ -1425,10 +2077,9 @@ var _ = Describe("A function that writes the index", func() {
 	}
 
 	DescribeTable(
-		"Should stamp every type's sample with the timestamp written to the index",
+		"Should stamp a sample of every data type",
 		func(dt telem.DataType, fn string, arg uint64, want telem.Series) {
-			s := indexState(dt)
-			writeIndex(s, later)
+			s := bodyState(dt)
 			if dt == telem.StringT {
 				writeValue(s, data, want)
 			} else {
@@ -1436,7 +2087,7 @@ var _ = Describe("A function that writes the index", func() {
 			}
 			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(data).Series[0]).To(MatchSeries(want))
-			Expect(fr.Get(idx).Series[0]).To(MatchSeries(telem.NewSeriesV(later)))
+			Expect(fr.Get(clock).Series[0]).To(MatchSeries(telem.NewSeriesV(flushNow)))
 		},
 		Entry("uint8", telem.Uint8T, "write_u8", uint64(7), telem.NewSeriesV[uint8](7)),
 		Entry(
@@ -1467,165 +2118,24 @@ var _ = Describe("A function that writes the index", func() {
 		Entry("string", telem.StringT, "", uint64(0), telem.NewSeriesV("a")),
 	)
 
-	It(
-		"Should put samples in the order of the timestamps written to the index",
-		func() {
-			s := indexState(telem.Float64T)
-			writeIndex(s, later)
-			writeIndex(s, supplied)
-			writeValue(s, data, telem.NewSeriesV(1.0, 2.0))
-			fr, highest, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-			Expect(fr.Get(data).Series[0]).To(MatchSeries(telem.NewSeriesV(2.0, 1.0)))
-			Expect(fr.Get(idx).Series[0]).To(
-				MatchSeries(telem.NewSeriesV(supplied, later)),
-			)
-			Expect(highest).To(Equal(telem.TimeStamp(0)))
-		},
-	)
-
-	It("Should keep the counts apart when the index gets fewer timestamps", func() {
-		s := indexState(telem.Float64T)
-		writeIndex(s, later)
-		writeValue(s, data, telem.NewSeriesV(1.0, 2.0))
-		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-		Expect(fr.Get(data).Series[0]).To(MatchSeries(telem.NewSeriesV(1.0, 2.0)))
-		Expect(fr.Get(idx).Series[0].Len()).To(BeEquivalentTo(3))
-	})
-
-	It("Should write the index alone when no channel is written", func() {
-		s := indexState(telem.Float64T)
-		writeIndex(s, later)
-		fr, _, changed := s.Flush(telem.Frame[uint32]{}, flushNow)
-		Expect(changed).To(BeTrue())
-		Expect(fr.Get(data).Series).To(BeEmpty())
-		Expect(fr.Get(idx).Series[0]).To(MatchSeries(telem.NewSeriesV(later)))
-	})
-
-	It("Should stamp a later body write after the index that was written alone",
-		func() {
-			s := indexState(telem.Float64T)
-			writeIndex(s, later)
-			s.Flush(telem.Frame[uint32]{}, flushNow)
-			writeValue(s, data, telem.NewSeriesV(1.0))
-			fr, highest, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-			Expect(fr.Get(idx).Series[0]).To(
-				MatchSeries(telem.NewSeriesV(later + 1)),
-			)
-			Expect(highest).To(Equal(later + 1))
-		},
-	)
-
-	It("Should move a timestamp written alone to the index after the last one",
-		func() {
-			s := indexState(telem.Float64T)
-			writeValue(s, data, telem.NewSeriesV(1.0))
-			s.Flush(telem.Frame[uint32]{}, flushNow)
-			writeIndex(s, flushNow)
-			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-			Expect(fr.Get(idx).Series[0]).To(
-				MatchSeries(telem.NewSeriesV(flushNow + 1)),
-			)
-		},
-	)
-
-	It("Should leave two channels on one index with different counts", func() {
-		s := newState([]channels.Digest{
-			{Key: data, DataType: telem.Float64T, Index: idx},
-			{Key: 3, DataType: telem.Float64T, Index: idx},
-			{Key: idx, DataType: telem.TimestampT, Index: idx},
-		})
-		writeIndex(s, later)
-		writeValue(s, data, telem.NewSeriesV(1.0, 2.0))
-		writeValue(s, 3, telem.NewSeriesV(3.0))
-		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-		Expect(fr.Get(data).Series[0]).To(MatchSeries(telem.NewSeriesV(1.0, 2.0)))
-		Expect(fr.Get(3).Series[0]).To(MatchSeries(telem.NewSeriesV(3.0)))
-		Expect(fr.Get(idx).Series[0].Len()).To(BeEquivalentTo(1))
-	})
-
-	It("Should still sort a frame whose counts match", func() {
-		s := indexState(telem.Float64T)
+	It("Should put its sample before a flow's later sample", func() {
+		later := flushNow + 5*telem.SecondTS
+		s := bodyState(telem.Float64T)
 		writeChannel(s, data, telem.NewSeriesV(1.0), telem.NewSeriesV(later))
 		writeValue(s, data, telem.NewSeriesV(2.0))
 		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 		Expect(fr.Get(data).Series[0]).To(MatchSeries(telem.NewSeriesV(2.0, 1.0)))
-		Expect(fr.Get(idx).Series[0]).To(
+		Expect(fr.Get(clock).Series[0]).To(
 			MatchSeries(telem.NewSeriesV(flushNow, later)),
 		)
 	})
-
-	DescribeTable(
-		"Should store the written samples when a flow write and a named write share "+
-			"a cycle",
-		func(steps func(s *channels.ProgramState), samples, stamps telem.Series) {
-			s := indexState(telem.Float64T)
-			steps(s)
-			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-			Expect(fr.Get(data).Series[0]).To(MatchSeries(samples))
-			Expect(fr.Get(idx).Series[0]).To(MatchSeries(stamps))
-		},
-		Entry("flow, then named, then body", func(s *channels.ProgramState) {
-			writeChannel(s, data, telem.NewSeriesV(1.0), telem.NewSeriesV(supplied))
-			writeIndex(s, later)
-			writeValue(s, data, telem.NewSeriesV(2.0))
-		}, telem.NewSeriesV(1.0, 2.0), telem.NewSeriesV(supplied, later)),
-		Entry("named, then flow, then body", func(s *channels.ProgramState) {
-			writeIndex(s, later)
-			writeChannel(s, data, telem.NewSeriesV(1.0), telem.NewSeriesV(supplied))
-			writeValue(s, data, telem.NewSeriesV(2.0))
-		}, telem.NewSeriesV(1.0, 2.0), telem.NewSeriesV(supplied, later)),
-		Entry("body, then flow, then named", func(s *channels.ProgramState) {
-			writeValue(s, data, telem.NewSeriesV(2.0))
-			writeChannel(s, data, telem.NewSeriesV(1.0), telem.NewSeriesV(later))
-			writeIndex(s, supplied)
-		}, telem.NewSeriesV(2.0, 1.0), telem.NewSeriesV(supplied, later)),
-		Entry("flow, then named, with no body write", func(s *channels.ProgramState) {
-			writeChannel(s, data, telem.NewSeriesV(1.0), telem.NewSeriesV(supplied))
-			writeIndex(s, later)
-		}, telem.NewSeriesV(1.0), telem.NewSeriesV(later)),
-	)
-
-	It("Should keep the counts apart when body and flow writes mix with a "+
-		"named write", func() {
-		s := indexState(telem.Float64T)
-		writeValue(s, data, telem.NewSeriesV(1.0))
-		writeChannel(
-			s,
-			data,
-			telem.NewSeriesV(2.0, 3.0, 4.0, 5.0, 6.0),
-			telem.NewSeriesV(supplied, supplied+1, supplied+2, supplied+3, supplied+4),
-		)
-		writeValue(s, data, telem.NewSeriesV(7.0))
-		writeChannel(s, data, telem.NewSeriesV(8.0), telem.NewSeriesV(supplied+5))
-		writeIndex(s, later)
-		var fr telem.Frame[uint32]
-		Expect(func() { fr, _, _ = s.Flush(telem.Frame[uint32]{}, flushNow) }).
-			ToNot(Panic())
-		Expect(fr.Get(idx).Series[0].Len()).To(BeEquivalentTo(9))
-		Expect(fr.Get(data).Series[0].Len()).To(BeEquivalentTo(8))
-	})
 })
 
-var _ = Describe("A write node on an index channel", func() {
-	It("Should write each timestamp once", func() {
-		const idx uint32 = 2
-		s := newState([]channels.Digest{
-			{Key: idx, DataType: telem.TimestampT, Index: idx},
-		})
-		stamps := telem.NewSeriesSecondsTSV(100, 200)
-		writeChannel(s, idx, stamps, stamps)
-		fr, _, changed := s.Flush(telem.Frame[uint32]{}, flushNow)
-		Expect(changed).To(BeTrue())
-		Expect(fr.Get(idx).Series).To(HaveLen(1))
-		Expect(fr.Get(idx).Series[0]).To(MatchSeries(stamps))
-	})
-})
-
-var _ = Describe("Flows into channels that share an index", func() {
+var _ = Describe("Flows into the channels of one group", func() {
 	const (
-		a   uint32 = 1
-		idx uint32 = 2
-		b   uint32 = 3
+		a     uint32 = 1
+		clock uint32 = 2
+		b     uint32 = 3
 	)
 	var (
 		s     *channels.ProgramState
@@ -1634,23 +2144,11 @@ var _ = Describe("Flows into channels that share an index", func() {
 	)
 	BeforeEach(func() {
 		s = newState([]channels.Digest{
-			{Key: a, DataType: telem.Float64T, Index: idx},
-			{Key: b, DataType: telem.Float64T, Index: idx},
-			{Key: idx, DataType: telem.TimestampT, Index: idx},
-		})
+			{Key: a, DataType: telem.Float64T},
+			{Key: b, DataType: telem.Float64T},
+		},
+			channels.Group{Channels: []uint32{a, b}, Clock: clock})
 	})
-	writeIndex := func(ts telem.TimeStamp) {
-		GinkgoHelper()
-		rt, _ := openHost(s)
-		rt.CallVoid(
-			context.Background(),
-			channels.Name,
-			"write_i64",
-			stltest.U32(idx),
-			stltest.I64(int64(ts)),
-		)
-	}
-
 	DescribeTable("Should store one timestamp for each sample, the newest of the flows",
 		func(aTime, bTime, want telem.TimeStamp) {
 			writeChannel(s, a, telem.NewSeriesV(1.0), telem.NewSeriesV(aTime))
@@ -1658,8 +2156,8 @@ var _ = Describe("Flows into channels that share an index", func() {
 			fr, highest, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(a).Series[0]).To(MatchSeries(telem.NewSeriesV(1.0)))
 			Expect(fr.Get(b).Series[0]).To(MatchSeries(telem.NewSeriesV(2.0)))
-			Expect(fr.Get(idx).Series).To(HaveLen(1))
-			Expect(fr.Get(idx).Series[0]).To(MatchSeries(telem.NewSeriesV(want)))
+			Expect(fr.Get(clock).Series).To(HaveLen(1))
+			Expect(fr.Get(clock).Series[0]).To(MatchSeries(telem.NewSeriesV(want)))
 			Expect(highest).To(Equal(telem.TimeStamp(0)))
 		},
 		Entry("the same time", early, early, early),
@@ -1684,7 +2182,7 @@ var _ = Describe("Flows into channels that share an index", func() {
 		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 		Expect(fr.Get(a).Series[0]).To(MatchSeries(telem.NewSeriesV(1.0, 2.0)))
 		Expect(fr.Get(b).Series[0]).To(MatchSeries(telem.NewSeriesV(3.0, 4.0)))
-		Expect(fr.Get(idx).Series[0]).To(
+		Expect(fr.Get(clock).Series[0]).To(
 			MatchSeries(telem.NewSeriesV(early+1, late)),
 		)
 	})
@@ -1693,36 +2191,16 @@ var _ = Describe("Flows into channels that share an index", func() {
 		writeChannel(s, a, telem.NewSeriesV(1.0), telem.NewSeriesV(early))
 		writeChannel(s, b, telem.NewSeriesV(2.0, 3.0), telem.NewSeriesV(early+1, late))
 		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-		Expect(fr.Get(idx).Series[0]).To(
+		Expect(fr.Get(clock).Series[0]).To(
 			MatchSeries(telem.NewSeriesV(early+1, late)),
 		)
 	})
-
-	DescribeTable("Should give the index one timestamp for each sample when a flow "+
-		"writes the index",
-		func(indexFirst bool) {
-			stamp := telem.NewSeriesV(late)
-			if indexFirst {
-				writeChannel(s, idx, stamp, stamp)
-			}
-			writeChannel(s, a, telem.NewSeriesV(1.0), stamp)
-			if !indexFirst {
-				writeChannel(s, idx, stamp, stamp)
-			}
-			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-			Expect(fr.Get(a).Series[0]).To(MatchSeries(telem.NewSeriesV(1.0)))
-			Expect(fr.Get(idx).Series).To(HaveLen(1))
-			Expect(fr.Get(idx).Series[0]).To(MatchSeries(stamp))
-		},
-		Entry("index flow first", true),
-		Entry("index flow last", false),
-	)
 
 	It("Should keep the counts apart when the flows differ in samples", func() {
 		writeChannel(s, a, telem.NewSeriesV(1.0, 2.0), telem.NewSeriesV(early, late))
 		writeChannel(s, b, telem.NewSeriesV(3.0), telem.NewSeriesV(early))
 		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-		Expect(fr.Get(idx).Series[0].Len()).To(BeEquivalentTo(2))
+		Expect(fr.Get(clock).Series[0].Len()).To(BeEquivalentTo(2))
 		Expect(fr.Get(b).Series[0].Len()).To(BeEquivalentTo(1))
 	})
 
@@ -1731,26 +2209,7 @@ var _ = Describe("Flows into channels that share an index", func() {
 		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 		Expect(fr.Get(a).Series[0]).To(MatchSeries(telem.NewSeriesV(1.0)))
 		Expect(fr.Get(b).Series).To(BeEmpty())
-		Expect(fr.Get(idx).Series[0]).To(MatchSeries(telem.NewSeriesV(early)))
+		Expect(fr.Get(clock).Series[0]).To(MatchSeries(telem.NewSeriesV(early)))
 	})
-
-	It("Should keep the timestamp that the program writes to the index", func() {
-		writeChannel(s, a, telem.NewSeriesV(1.0), telem.NewSeriesV(late))
-		writeChannel(s, b, telem.NewSeriesV(2.0), telem.NewSeriesV(late))
-		writeIndex(early)
-		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-		Expect(fr.Get(a).Series[0]).To(MatchSeries(telem.NewSeriesV(1.0)))
-		Expect(fr.Get(b).Series[0]).To(MatchSeries(telem.NewSeriesV(2.0)))
-		Expect(fr.Get(idx).Series[0]).To(MatchSeries(telem.NewSeriesV(early)))
-	})
-
-	It("Should keep the timestamp that the program writes with a body write", func() {
-		writeChannel(s, a, telem.NewSeriesV(1.0), telem.NewSeriesV(late))
-		writeIndex(early)
-		writeValue(s, b, telem.NewSeriesV(2.0))
-		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-		Expect(fr.Get(a).Series[0]).To(MatchSeries(telem.NewSeriesV(1.0)))
-		Expect(fr.Get(b).Series[0]).To(MatchSeries(telem.NewSeriesV(2.0)))
-		Expect(fr.Get(idx).Series[0]).To(MatchSeries(telem.NewSeriesV(early)))
-	})
-})
+},
+)

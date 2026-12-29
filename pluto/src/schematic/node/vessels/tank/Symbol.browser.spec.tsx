@@ -260,11 +260,12 @@ describe("Tank supports", () => {
   it.each([
     ["under its legs", "bottom", "legs"],
     ["under a tank with none", "bottom", undefined],
-  ] as const)("should sit a bottom label %s", async (_, orientation, supports) => {
+  ] as const)("should sit a bottom label %s", async (_, side, supports) => {
     const { container } = await renderTank({
       supports,
       heads: "dished",
-      label: { text: "TK-101", orientation },
+      label: { text: "TK-101" },
+      places: { items: [{ item: "label", side }] },
     });
     const label = rectOf(container, `.${CSS.BE("symbol", "label")}`);
     const node = rectOf(container, ".react-flow__node");
@@ -273,11 +274,12 @@ describe("Tank supports", () => {
 
   it.each([["left"], ["right"]] as const)(
     "should center a %s label on a tank on legs, not on its legs",
-    async (orientation) => {
+    async (side) => {
       const { container } = await renderTank({
         supports: "legs",
         heads: "dished",
-        label: { text: "TK-101", orientation },
+        label: { text: "TK-101" },
+        places: { items: [{ item: "label", side }] },
       });
       const label = rectOf(container, `.${CSS.BE("symbol", "label")}`);
       const tank = rectOf(container, `.${CSS.B("tank")}`);
@@ -452,16 +454,15 @@ describe("Tank supports", () => {
               key: "ab",
               source: end("a", 0, "bottom"),
               target: end("b", 400, "top"),
-              variant: "pipe",
+              draw: "tube",
               bends: [],
               segments: [],
               strokeWidth: 2,
-              tubular: true,
               width: Edge.Lines.tubeWidth(2),
             },
           ],
           cache: Edge.Route.createCache(),
-        }).map((l) => [l.key, l]),
+        }).lines.map((l) => [l.key, l]),
       );
     };
 

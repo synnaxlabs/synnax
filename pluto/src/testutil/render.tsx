@@ -119,6 +119,35 @@ export const renderHookSuspended = async <Result, Props>(
   return rendered;
 };
 
+/** The hooks of a record that {@link expectRename} renames. */
+export interface Renamable<K> {
+  use: (params: { key: K }) => { name: string } | null | undefined;
+  useRename: () => {
+    updateAsync: (params: { key: K; name: string }) => Promise<unknown>;
+  };
+}
+
+/**
+ * Renames the record from the name from to the name to through useRename, and waits
+ * until the record that use reads holds the new name.
+ */
+export const expectRename = async <K,>(
+  { use, useRename }: Renamable<K>,
+  wrapper: FC<PropsWithChildren>,
+  key: K,
+  from: string,
+  to: string,
+): Promise<void> => {
+  const useRenamed = () => ({ retrieve: use({ key }), rename: useRename() });
+  const { result } = await renderHookSuspended(useRenamed, { wrapper });
+  await waitFor(() => expect(result.current.retrieve).not.toBeNull());
+  expect(result.current.retrieve?.name).toEqual(from);
+  await act(async () => {
+    await result.current.rename.updateAsync({ key, name: to });
+  });
+  await waitFor(() => expect(result.current.retrieve?.name).toEqual(to));
+};
+
 /**
  * Render a React component with a Synnax provider stack already mounted on the worker
  * side, so the component's Aether hooks register under the stack without the test
@@ -150,6 +179,31 @@ export const renderSuspendable = async (
     );
   });
   return utils;
+};
+
+/**
+ * Warms the store through use, then expects a new render of use to show the name of
+ * the record at once, without suspending.
+ */
+export const expectCachedRender = async <K,>(
+  use: Renamable<K>["use"],
+  wrapper: FC<PropsWithChildren>,
+  key: K,
+  name: string,
+): Promise<void> => {
+  const useRecord = () => use({ key });
+  const warm = await renderHookSuspended(useRecord, { wrapper });
+  await waitFor(() => expect(warm.result.current).toBeDefined());
+  const Display = (): ReactElement => (
+    <span data-testid="name">{use({ key })?.name}</span>
+  );
+  const utils = await renderSuspendable(
+    <Display />,
+    wrapper,
+    <span data-testid="fallback" />,
+  );
+  expect(utils.queryByTestId("fallback")).toBeNull();
+  expect(utils.queryByTestId("name")?.textContent).toBe(name);
 };
 
 /**

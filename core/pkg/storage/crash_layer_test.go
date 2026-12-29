@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
@@ -116,10 +117,11 @@ type layerEngine struct {
 func openLayerEngine(ctx context.Context, fs xfs.FS, w *writes) (*layerEngine, error) {
 	counted := writesFS{FS: fs, writes: w}
 	layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
-		Dirname: "data",
-		Version: "0.0.0",
-		KVFS:    pebblefs.New(counted),
-		TSFS:    counted,
+		Dirname:     "data",
+		Version:     "0.0.0",
+		KVFS:        pebblefs.New(counted),
+		TSFS:        counted,
+		LogFileSize: LogFileSize,
 	})
 	if err != nil {
 		return nil, err

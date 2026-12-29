@@ -35,6 +35,7 @@ import {
   findDismissButton,
   openModal,
   pressEscape,
+  pressSubmit,
   renderModalOpener,
 } from "@/platform/modals/testutil";
 import { Session } from "@/session";
@@ -481,6 +482,78 @@ describe("useModal", () => {
     await waitFor(() => expect(screen.queryByText(/^syk_/)).toBeNull());
   });
 
+  it("should create one key when the submit keys are pressed in the name", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { user: subject } = await createTestUser(client, { role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText("No API keys");
+    const create = vi.spyOn(client.auth.apiKeys, "create");
+    fireEvent.click(await screen.findByText("Create key"));
+    const name = uniqueName("key");
+    await type("Key name", name);
+    await screen.findByText("Custom");
+    screen.getByLabelText(/^Key name/).focus();
+    pressSubmit();
+    await screen.findByText(`Copy the key for ${name}`);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(await client.auth.apiKeys.retrieve([id])).toHaveLength(1);
+  });
+
+  it("should create one key when Enter is pressed again while it saves", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { user: subject } = await createTestUser(client, { role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText("No API keys");
+    const { promise: pressed, resolve: release } = Promise.withResolvers<void>();
+    const save = client.auth.apiKeys.create.bind(client.auth.apiKeys);
+    const create = vi
+      .spyOn(client.auth.apiKeys, "create")
+      .mockImplementation(async (props) => {
+        await pressed;
+        return await save(props);
+      });
+    fireEvent.click(await screen.findByText("Create key"));
+    const name = uniqueName("key");
+    await type("Key name", name);
+    await screen.findByText("Custom");
+    const field = screen.getByLabelText(/^Key name/);
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    fireEvent.keyDown(field, { key: "Enter" });
+    release();
+    await screen.findByText(`Copy the key for ${name}`);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(await client.auth.apiKeys.retrieve([id])).toHaveLength(1);
+  });
+
+  it("should create a key when Enter is pressed again after a failed create", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { user: subject } = await createTestUser(client, { role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText("No API keys");
+    const create = vi
+      .spyOn(client.auth.apiKeys, "create")
+      .mockRejectedValueOnce(new Error("no connection"));
+    fireEvent.click(await screen.findByText("Create key"));
+    const name = uniqueName("key");
+    await type("Key name", name);
+    await screen.findByText("Custom");
+    const field = screen.getByLabelText(/^Key name/);
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => {
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(create).toHaveBeenCalledTimes(2);
+    });
+    await screen.findByText(`Copy the key for ${name}`);
+    expect(await client.auth.apiKeys.retrieve([id])).toHaveLength(1);
+  });
+
   it("should manage a rack's keys and offer no password", async () => {
     const client = createTestClient();
     const r = await client.racks.create({ name: uniqueName("rack") });
@@ -519,7 +592,20 @@ describe("useModal", () => {
     expect(screen.queryByText("Delete")).toBeNull();
   });
 
-  it("should offer a rack key to a caller who may change the rack", async () => {
+  it("should offer a rack key to a caller who may create and update racks", async () => {
+    const owner = createTestClient();
+    const r = await owner.racks.create({ name: uniqueName("rack") });
+    const id = rack.resourceID(r.key);
+    const changer = await createTestClientWithGrants(owner, {
+      retrieve: [rack.TYPE_RESOURCE_ID],
+      create: [rack.TYPE_RESOURCE_ID],
+      update: [rack.TYPE_RESOURCE_ID],
+    });
+    await openModal(Credential.useModal, { client: changer, params: { subject: id } });
+    expect(await screen.findByText("Create key")).toBeTruthy();
+  });
+
+  it("should offer no rack key to a caller who may only update racks", async () => {
     const owner = createTestClient();
     const r = await owner.racks.create({ name: uniqueName("rack") });
     const id = rack.resourceID(r.key);
@@ -528,7 +614,8 @@ describe("useModal", () => {
       update: [rack.TYPE_RESOURCE_ID],
     });
     await openModal(Credential.useModal, { client: changer, params: { subject: id } });
-    expect(await screen.findByText("Create key")).toBeTruthy();
+    await screen.findByText("No API keys");
+    await expectAlways(() => expect(screen.queryByText("Create key")).toBeNull());
   });
 
   it("should set the caller's own password given the current one", async () => {

@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -51,18 +50,7 @@ func createApplyHolders(
 		if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 			return err
 		}
-		tsk = task.Task{
-			Name: "modbus_read",
-			Type: "modbus_read",
-			Config: msgpack.EncodedJSON{
-				"device": dev.Key,
-				"channels": []any{map[string]any{
-					"type":    "coil",
-					"key":     "coil-1",
-					"channel": ch.Key(),
-				}},
-			},
-		}
+		tsk = modbustestutil.NewReadTask(dev.Key, ch.Key())
 		if err := layer.Task.NewWriter(tx).Create(ctx, &tsk); err != nil {
 			return err
 		}

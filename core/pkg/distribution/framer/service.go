@@ -11,20 +11,32 @@ package framer
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/deleter"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+)
+
+type (
+	// DeletePreview is what a delete takes and frees.
+	DeletePreview = cesium.DeletePreview
+	// DiskUsage is the disk space that the samples of channels use.
+	DiskUsage = cesium.DiskUsage
+	// Usage is the disk space of samples.
+	Usage = cesium.Usage
+	// DiskSpace is the space of the disk that holds the samples.
+	DiskSpace = storage.DiskSpace
 )
 
 // Service is the distribution layer interface for reading, writing, and streaming
@@ -38,8 +50,14 @@ type Service struct {
 	relay    *relay.Relay
 	writer   *writer.Service
 	iterator *iterator.Service
-	deleter  *deleter.Service
-	cfg      ServiceConfig
+	// resolver looks up the records of the channels of a delete. Set once at startup
+	// via SetChannelResolver; a delete of a channel that is not free fails until it is
+	// set.
+	resolver atomic.Pointer[channel.Resolver]
+	// clocks tells which clocks a delete can cut. Set once at startup via SetClocks; a
+	// delete of samples that a clock times fails until it is set.
+	clocks atomic.Pointer[Clocks]
+	cfg    ServiceConfig
 }
 
 // ServiceConfig is the configuration for the Service.
@@ -49,11 +67,15 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
-	// ErrorHandler gets the cesium.ErrSamplesDropped errors of each writer that closes
-	// after its client is gone, so no caller gets them. It must not block.
+	// DiskFull is writer.ServiceConfig.DiskFull.
 	//
-	// [OPTIONAL] - Defaults to a log of the error at the Error level.
-	ErrorHandler func(error)
+	// [OPTIONAL] - Defaults to a disk that is never full.
+	DiskFull func() bool
+	// DiskSpace returns the space of the disk that holds the samples, or false when it
+	// is not known. It must not block.
+	//
+	// [OPTIONAL] - Defaults to a disk that is not known.
+	DiskSpace func() (DiskSpace, bool)
 	// Instrumentation is used for logging, tracing, etc.
 	//
 	// [OPTIONAL]
@@ -73,7 +95,8 @@ func (c ServiceConfig) Validate() error {
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.TS = override.Nil(c.TS, other.TS)
-	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
+	c.DiskFull = override.Nil(c.DiskFull, other.DiskFull)
+	c.DiskSpace = override.Nil(c.DiskSpace, other.DiskSpace)
 	return c
 }
 
@@ -86,7 +109,9 @@ const writePipelineBuffer = 4000
 // Returns the Service and a nil error if opened successfully, and a nil Service and
 // non-nil error if the configuration is invalid or another error occurs.
 func OpenService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{}, cfgs...)
+	cfg, err := config.New(ServiceConfig{
+		DiskSpace: func() (DiskSpace, bool) { return DiskSpace{}, false },
+	}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -109,12 +134,7 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 		TS:              cfg.TS,
 		Writes:          writes,
 		RelayStopped:    s.relay.Stopped(),
-		ErrorHandler:    cfg.ErrorHandler,
-	}); err != nil {
-		return nil, err
-	}
-	if s.deleter, err = deleter.NewService(deleter.ServiceConfig{
-		TS: cfg.TS,
+		DiskFull:        cfg.DiskFull,
 	}); err != nil {
 		return nil, err
 	}
@@ -153,6 +173,28 @@ func (s *Service) NewStreamIterator(
 	return s.iterator.NewStream(ctx, cfg)
 }
 
+// ClockGroups returns keys in groups whose samples in tr are on the same clocks, or in
+// all of the history when tr is zero. One iterator can read a group with chunks of the
+// same time. The keys with no samples there form one group, and the groups are in the
+// order of their first key.
+func (s *Service) ClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+	tr telem.TimeRange,
+) ([]channel.Keys, error) {
+	return s.iterator.ClockGroups(ctx, keys, tr)
+}
+
+// LatestClockGroups returns keys in groups by the clock of the newest sample of each
+// key. The keys with no sample, and those whose newest sample storage cannot read, form
+// the last group. The other groups are in the order of their first key.
+func (s *Service) LatestClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+) ([]channel.Keys, error) {
+	return s.iterator.LatestClockGroups(ctx, keys)
+}
+
 // OpenWriter opens a new writer for writing data to channels. If the returned error is
 // nil, the writer must be closed after use. For information on configuration
 // parameters, see the WriterConfig struct.
@@ -174,7 +216,7 @@ func (s *Service) NewStreamWriter(
 }
 
 // NewTimedStreamWriter returns a writer as NewStreamWriter does, and also the clock
-// that storage picked for each stored channel of the writer with no index channel.
+// that storage picked for each stored channel of the writer.
 func (s *Service) NewTimedStreamWriter(
 	ctx context.Context,
 	cfg WriterConfig,
@@ -190,13 +232,13 @@ func (s *Service) NewStreamer(cfg StreamerConfig) (Streamer, error) {
 	return s.relay.NewStreamer(cfg)
 }
 
-// SetChannelResolver injects the resolver that the iterator, writer, and deleter
-// services use to look up the records of channels. It must be called before opening
-// iterators or writers, or deleting time ranges of channels that are not free.
+// SetChannelResolver injects the resolver that iterators, writers, and deletes use to
+// look up the records of channels. It must be called before opening iterators or
+// writers, or deleting time ranges of channels that are not free.
 func (s *Service) SetChannelResolver(resolver channel.Resolver) {
 	s.iterator.SetChannelResolver(resolver)
 	s.writer.SetChannelResolver(resolver)
-	s.deleter.SetChannelResolver(resolver)
+	s.resolver.Store(&resolver)
 }
 
 // ClaimDelete claims keys, the stored and leased virtual channels of a delete, and
@@ -219,15 +261,20 @@ func (s *Service) OnControlUpdate(
 	return s.writer.OnControlUpdate(handler)
 }
 
-// DeleteTimeRange deletes a time range in the specified channels. It fails with
-// control.ErrUnauthorized, naming the writer, when a writer holds part of tr.
-func (s *Service) DeleteTimeRange(
+// DiskUsage returns the disk space of the samples of keys in timeRanges, or at any time
+// when there is none, by the estimate of cesium.DB.DiskUsage. A channel with no stored
+// data uses nothing.
+func (s *Service) DiskUsage(
 	ctx context.Context,
 	keys channel.Keys,
-	tr telem.TimeRange,
-) error {
-	return s.writer.NameHolder(s.deleter.DeleteTimeRange(ctx, keys, tr))
+	timeRanges ...telem.TimeRange,
+) (DiskUsage, error) {
+	return s.cfg.TS.DiskUsage(ctx, keys.Uint32(), timeRanges...)
 }
+
+// DiskSpace returns the space of the disk that holds the samples, or false when it is
+// not known, as for samples in memory.
+func (s *Service) DiskSpace() (DiskSpace, bool) { return s.cfg.DiskSpace() }
 
 // StreamerBufferSize returns the most frames that the relay holds for each streamer
 // before it drops them.

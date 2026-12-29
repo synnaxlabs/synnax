@@ -51,12 +51,14 @@ var resourceTabTypes = set.New(
 	resource.TypeSchematic,
 	resource.TypeLineplot,
 	resource.TypeLog,
+	resource.TypeVideo,
 	resource.TypeTable,
 	resource.TypeArc,
 	resource.TypeTask,
 	resource.TypeRange,
 	resource.TypeICD,
 	resource.TypeView,
+	resource.TypeChannel,
 )
 
 // validateTree checks the structural invariants every persisted panel tree must uphold:

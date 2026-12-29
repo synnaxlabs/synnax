@@ -9,19 +9,14 @@
 
 import "@/feature/pagerduty/task/Alert.css";
 
-import {
-  pagerduty,
-  type rack,
-  type status,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { pagerduty, type rack, type status, type Synnax } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
-import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status as Base } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -53,7 +48,7 @@ const RoutingKeyField = () => {
       path={deep.present(path.config.routingKey)}
       label="Routing key"
       defaultName={`${name} routing key`}
-      rack={rackKey}
+      rack={rackKey ?? 0}
       grow
       className={CSS.B("pagerduty-routing-key")}
     />
@@ -165,7 +160,7 @@ const AlertListItem = (props: List.ItemProps<string>) => {
 
 const alertListItem = Component.renderProp(AlertListItem);
 
-interface AlertContextMenuProps extends PMenu.ContextMenuMenuProps {
+interface AlertContextMenuProps extends Menu.ContextMenuMenuProps {
   onRemove: (keys: string[]) => void;
   onSetEnabled: (keys: string[], enabled: boolean) => void;
 }
@@ -183,20 +178,20 @@ const AlertContextMenu = ({ keys, onRemove, onSetEnabled }: AlertContextMenuProp
       {!isPreview && (
         <>
           {canEnable && (
-            <PMenu.Item itemKey="enable" onClick={() => onSetEnabled(keys, true)}>
+            <Menu.Item itemKey="enable" onClick={() => onSetEnabled(keys, true)}>
               <Icon.Enable />
               Enable
-            </PMenu.Item>
+            </Menu.Item>
           )}
           {canDisable && (
-            <PMenu.Item itemKey="disable" onClick={() => onSetEnabled(keys, false)}>
+            <Menu.Item itemKey="disable" onClick={() => onSetEnabled(keys, false)}>
               <Icon.Disable />
               Disable
-            </PMenu.Item>
+            </Menu.Item>
           )}
-          <PMenu.Divider />
+          <Menu.Divider />
           {canRemove && <ContextMenu.RemoveItem onClick={() => onRemove(keys)} />}
-          <PMenu.Divider />
+          <Menu.Divider />
         </>
       )}
       <ContextMenu.ReloadConsoleItem />
@@ -209,7 +204,7 @@ const Form: FC = () => {
   const { data, push, remove } = PForm.useFieldList(path.config.alerts);
   const { set } = PForm.useContext();
   const [selected, setSelected] = useState<string[]>([]);
-  const menuProps = PMenu.useContextMenu();
+  const menuProps = Menu.useContextMenu();
 
   const handleAdd = () => {
     const alert: AlertConfig = { ...pagerduty.alertZ.parse({}), key: id.create() };
@@ -226,7 +221,7 @@ const Form: FC = () => {
     for (const key of keys) set(path.config.alerts[key].disabled, !enabled);
   };
 
-  const alertContextMenu = (p: PMenu.ContextMenuMenuProps) => (
+  const alertContextMenu = (p: Menu.ContextMenuMenuProps) => (
     <AlertContextMenu {...p} onRemove={handleRemove} onSetEnabled={handleSetEnabled} />
   );
 
@@ -236,7 +231,7 @@ const Form: FC = () => {
       listTitle="Alerts"
       list={
         <>
-          <PMenu.ContextMenu {...menuProps} menu={alertContextMenu}>
+          <Menu.ContextMenu {...menuProps} menu={alertContextMenu}>
             <Select.Frame<string, AlertConfig>
               multiple
               data={data}
@@ -252,7 +247,7 @@ const Form: FC = () => {
                 </List.Items>
               </List.Scroll>
             </Select.Frame>
-          </PMenu.ContextMenu>
+          </Menu.ContextMenu>
           {!isPreview && (
             <Button.CreateListItem
               size="small"
@@ -277,7 +272,7 @@ const Form: FC = () => {
 };
 
 const onConfigure: Task.OnConfigure<AlertSchemas["config"]> = async (
-  _client: Client,
+  _client: Synnax,
   config,
 ) => [config, 0];
 

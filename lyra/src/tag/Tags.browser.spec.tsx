@@ -633,6 +633,65 @@ describe("Stepped tags", () => {
     expect(count(second)).toBeNull();
   });
 
+  it("should fit its groups when they show after they mount hidden", async () => {
+    const list = (hidden: boolean): ReactElement => (
+      <div style={{ width: "330px", display: hidden ? "none" : "block" }}>
+        <Tag.StepProvider>
+          {renderGroup(LABELS)}
+          {renderGroup(LABELS.slice(0, 3))}
+        </Tag.StepProvider>
+      </div>
+    );
+    const { container, rerender } = await renderThemed(list(true));
+    await fit();
+    await rerender(list(false));
+    await fit();
+    const [all] = container.querySelectorAll<HTMLElement>("[data-testid=group]");
+    expect(stacked(all)).toBe(true);
+    const tags = all.querySelector<HTMLElement>(`.${CSS.B("tags")}`)!;
+    expect(visible(all).at(-1)!.getBoundingClientRect().right).toBeLessThanOrEqual(
+      tags.getBoundingClientRect().right,
+    );
+  });
+
+  it("should not let a hidden group set the step of the others", async () => {
+    const { container } = await renderThemed(
+      <div style={{ width: "330px" }}>
+        <Tag.StepProvider>
+          {renderGroup(LABELS)}
+          <div style={{ display: "none" }}>{renderGroup(LABELS.slice(0, 3))}</div>
+        </Tag.StepProvider>
+      </div>,
+    );
+    await fit();
+    const [all] = container.querySelectorAll<HTMLElement>("[data-testid=group]");
+    expect(named(all)).toEqual(LABELS);
+    expect(count(all)).toBeNull();
+  });
+
+  it("should measure a tag renamed while its group is hidden", async () => {
+    const renamed = ["Hotfire", "Stand 2", "Pressurization sequence check"];
+    const list = (labels: string[], hidden: boolean): ReactElement => (
+      <div style={{ width: "280px", display: hidden ? "none" : "block" }}>
+        <Tag.StepProvider>{renderGroup(labels)}</Tag.StepProvider>
+      </div>
+    );
+    const { container, rerender } = await renderThemed(list(LABELS.slice(0, 3), false));
+    await fit();
+    await rerender(list(renamed, true));
+    await fit();
+    await rerender(list(renamed, false));
+    await fit();
+    const group = container.querySelector<HTMLElement>("[data-testid=group]")!;
+    const tags = group.querySelector<HTMLElement>(`.${CSS.B("tags")}`)!;
+    const inner = tags.getBoundingClientRect();
+    visible(group).forEach((tag) => {
+      const { left, right } = tag.getBoundingClientRect();
+      expect(left).toBeGreaterThanOrEqual(inner.left - 0.5);
+      expect(right).toBeLessThanOrEqual(inner.right + 0.5);
+    });
+  });
+
   it("should keep a pressed group on the shared step", async () => {
     const [all, three] = await renderStepped(150);
     expect(count(all)).toBe(`${LABELS.length} labels`);

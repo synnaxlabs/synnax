@@ -18,6 +18,7 @@ export const createRelease = (tag_name: string): Release => ({
   prerelease: false,
   draft: false,
   published_at: null,
+  assets: [],
 });
 
 /** Two trains of the Core and the Driver, newest first. */

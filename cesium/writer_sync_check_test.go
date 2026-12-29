@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -27,80 +28,6 @@ import (
 
 // errStopped is the error of each write at and after a crash point.
 var errStopped = errors.New("stopped at the crash point")
-
-// stopCount fails the write of number at, counted from 0 while armed, and every later
-// write, as a crash there stops the process. The goroutines of Run write through it
-// too.
-type stopCount struct {
-	armed atomic.Bool
-	n     atomic.Int64
-	at    int64
-}
-
-func (c *stopCount) step() error {
-	if !c.armed.Load() {
-		return nil
-	}
-	if c.n.Add(1) > c.at {
-		return errStopped
-	}
-	return nil
-}
-
-// stopFS fails the writes that its count stops.
-type stopFS struct {
-	xfs.FS
-	count *stopCount
-}
-
-func (f stopFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return stopFS{FS: sub, count: f.count}, nil
-}
-
-func (f stopFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	return stopFile{File: file, count: f.count}, nil
-}
-
-func (f stopFS) Remove(name string) error {
-	if err := f.count.step(); err != nil {
-		return err
-	}
-	return f.FS.Remove(name)
-}
-
-type stopFile struct {
-	xfs.File
-	count *stopCount
-}
-
-func (f stopFile) Write(p []byte) (int, error) {
-	if err := f.count.step(); err != nil {
-		return 0, err
-	}
-	return f.File.Write(p)
-}
-
-func (f stopFile) WriteAt(p []byte, off int64) (int, error) {
-	if err := f.count.step(); err != nil {
-		return 0, err
-	}
-	return f.File.WriteAt(p, off)
-}
-
-func (f stopFile) Truncate(size int64) error {
-	if err := f.count.step(); err != nil {
-		return err
-	}
-	return f.File.Truncate(size)
-}
 
 // persistScenario commits two samples to each channel of keys, and returns the call
 // that persists them and the writers that it opened.
@@ -115,10 +42,14 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 		indexKey = cesium.ChannelKey(1)
 		dataKeys = []cesium.ChannelKey{2, 3}
 		keys     = append([]cesium.ChannelKey{indexKey}, dataKeys...)
-		types    = testutil.Types(
+		// sourceKey is a channel beside the index, whose stamps time a writer that
+		// leaves out the index.
+		sourceKey = cesium.ChannelKey(4)
+		types     = testutil.Types(
 			testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
 			testutil.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
 			testutil.Channel{Key: 3, Index: 1, DataType: telem.Int64T},
+			testutil.Channel{Key: 4, Index: 1, DataType: telem.Int64T},
 		)
 		start = 10 * telem.SecondTS
 	)
@@ -132,21 +63,30 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 		clock *cesium.Writer,
 	) *cesium.Writer {
 		GinkgoHelper()
-		group := cesium.Group{Index: indexKey, Keys: written}
+		cfg := cesium.WriterConfig{Start: start, Types: types}
 		if clock != nil {
-			group.SyncClock = clock.Sync
+			cfg.Groups = []cesium.Group{{
+				TimeOf:    sourceKey,
+				Keys:      written,
+				SyncClock: clock.Sync,
+			}}
+		} else {
+			cfg.Clock, cfg.Channels = indexKey, written
 		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Groups: []cesium.Group{group},
-			Start:  start,
-			Types:  types,
-		}))
+		w := MustSucceed(db.OpenWriter(ctx, cfg))
 		series := make([]telem.Series, len(written))
 		for i, k := range written {
 			series[i] = telem.NewSeriesV[int64](1, 2)
 			if k == indexKey {
 				series[i] = telem.NewSeriesSecondsTSV(10, 11)
 			}
+		}
+		if clock != nil {
+			written = append([]cesium.ChannelKey{w.Clocks()[0]}, written...)
+			series = append(
+				[]telem.Series{telem.NewSeriesSecondsTSV(10, 11)},
+				series...,
+			)
 		}
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(written, series), nil))
 		MustSucceed2(w.Commit(ctx, nil))
@@ -181,15 +121,35 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 		"no data sample without its index sample, at each crash point",
 		func(ctx SpecContext, scenario persistScenario) {
 			var failures []string
-			for at := 0; ; at++ {
+			for at := int64(0); ; at++ {
 				disk := MustSucceed(fault.New(fault.Config{}))
-				count := &stopCount{at: int64(at)}
-				db := openDBOnFS(ctx, stopFS{FS: disk, count: count})
+				// The write of number at, and each later one, fails, as a crash there
+				// stops the process. The goroutines of Run write through the rule too.
+				var (
+					armed  atomic.Bool
+					writes atomic.Int64
+				)
+				stopped := fstestutil.Intercept(disk)
+				stopped.Add(
+					fstestutil.On(
+						fstestutil.OpWrite,
+						fstestutil.OpWriteAt,
+						fstestutil.OpTruncate,
+						fstestutil.OpRemove,
+					),
+					func(_ *fstestutil.Call, next func() error) error {
+						if armed.Load() && writes.Add(1) > at {
+							return errStopped
+						}
+						return next()
+					},
+				)
+				db := openDBOnFS(ctx, stopped)
 				stop := GoRun(ctx, db.Run)
 				persist, writers := scenario(ctx, db, keys)
-				count.armed.Store(true)
+				armed.Store(true)
 				persisted := persist() == nil
-				count.armed.Store(false)
+				armed.Store(false)
 				image := MustSucceed(disk.Crash(fault.CrashConfig{
 					DataSurvivalRate:  1,
 					EntrySurvivalRate: 1,
@@ -256,7 +216,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				db *cesium.DB,
 				keys []cesium.ChannelKey,
 			) (func() error, []*cesium.Writer) {
-				index := write(ctx, db, keys[:1], nil)
+				index := write(ctx, db, []cesium.ChannelKey{indexKey, sourceKey}, nil)
 				data := write(ctx, db, keys[1:], index)
 				return func() error { return data.Sync(ctx) }, []*cesium.Writer{
 					data,
@@ -271,7 +231,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				db *cesium.DB,
 				keys []cesium.ChannelKey,
 			) (func() error, []*cesium.Writer) {
-				index := write(ctx, db, keys[:1], nil)
+				index := write(ctx, db, []cesium.ChannelKey{indexKey, sourceKey}, nil)
 				data := write(ctx, db, keys[1:], index)
 				return func() error { return data.Close(ctx) }, []*cesium.Writer{
 					data,

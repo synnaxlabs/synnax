@@ -44,6 +44,11 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("uploaded variant", v0.Avatar{Variant: v0.UploadedAvatar{Base: fullyPopulatedBase, Image: []byte{1, 2, 3}}}),
+			Entry("provider variant", v0.Avatar{Variant: v0.ProviderAvatar{
+				Base:  fullyPopulatedBase,
+				Image: []byte{1, 2, 3},
+				Link:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+			}}),
 			Entry("removed variant", v0.Avatar{Variant: v0.RemovedAvatar{Base: fullyPopulatedBase}}),
 		)
 		It("should keep the stored name", func() {
@@ -105,6 +110,18 @@ func BenchmarkEncodeDecodeBase(b *testing.B) {
 func FuzzDecodeAvatar(f *testing.F) {
 	{
 		seed := v0.Avatar{Variant: v0.UploadedAvatar{Base: fullyPopulatedBase, Image: []byte{1, 2, 3}}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Avatar{Variant: v0.ProviderAvatar{
+			Base:  fullyPopulatedBase,
+			Image: []byte{1, 2, 3},
+			Link:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

@@ -41,21 +41,30 @@ jobs:
     timeout-minutes: 10
     steps:
       # A failed run posts no Review gate, so the group waits until the queue times
-      # out. A checkout that a network fault fails gets one more try.
+      # out. A checkout that a network fault fails gets two more tries.
       - name: Checkout repository
-        id: checkout
+        id: scripts-checkout
         continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
 
-      - name: Wait before the second checkout
-        if: steps.checkout.outcome == 'failure'
-        run: sleep 30
+      - name: Checkout repository (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
 
-      - name: Checkout repository again
-        if: steps.checkout.outcome == 'failure'
+      - name: Checkout repository (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false

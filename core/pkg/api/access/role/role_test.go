@@ -153,6 +153,7 @@ var _ = Describe("Delete", func() {
 	// createWithPolicy creates a role with one policy, and returns what deleting the
 	// role needs.
 	createWithPolicy := func(ctx SpecContext) (role.Role, policy.Policy, []need) {
+		GinkgoHelper()
 		r := createRole(ctx)
 		p := policy.Policy{
 			Role:    r.Key,

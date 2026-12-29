@@ -34,25 +34,78 @@ Concurrency enum {
     @pb
 }
 
-Subject struct {
-    key   string {
-        @doc value         "is a unique identifier for the subject."
+Reference struct {
+    type string {
+        @doc value         "is the type of the record, such as task or user."
         @validate required
     }
-    name  string {
+    key  string {
+        @doc value         "is the key of the record."
+        @validate required
+    }
+
+    @doc value "names a record that a subject points at, by its type and key."
+    @pb
+}
+
+Subject struct {
+    key    string     {
+        @doc value         """
+            identifies the subject. The Core makes it when a writer opens, and it only
+            tells subjects apart.
+        """
+        @validate required
+    }
+    name   string     {
         @doc value         "is a human-readable name for the subject."
         @validate required
     }
-    group uint32 = 0 {
+    group  uint32 = 0 {
         @doc value """
             is an optional identifier shared by subjects from the same logical group
             (e.g., all writers from the same Driver rack).
         """
     }
+    source Reference? {
+        @doc value """
+            is what opened the writer, such as a schematic or a task, as the writer
+            tells it. A script has none.
+        """
+    }
+    owner  Reference? {
+        @doc value """
+            is the user or rack that logged in to open the writer. The Core fills it in,
+            and leaves it out for a writer of its own.
+        """
+    }
+
+    @doc value "is an entity that can hold control authority over a resource."
+    @pb
+}
+
+WriterSubject struct {
+    name   string = "" {
+        @doc value """
+            is a human-readable name for the subject. When it is empty, the Core names
+            the subject after the login that opens the writer.
+        """
+    }
+    group  uint32 = 0 {
+        @doc value """
+            is an optional identifier shared by subjects from the same logical group
+            (e.g., all writers from the same Driver rack).
+        """
+    }
+    source Reference? {
+        @doc value """
+            is what opens the writer, such as a schematic or a task. A script has none.
+            The Core lets one writer of a task control a channel at a time.
+        """
+    }
 
     @doc value """
-        is an entity that can hold control authority over a resource. Typically
-        represents a user, process, or service.
+        is what a writer tells about its control subject when it opens. The Core adds
+        the key and the owner.
     """
     @pb
 }
@@ -93,7 +146,7 @@ Transfer struct<R extends comparable> {
         the resource is uncontrolled after the transfer.
 
         If both From and To are nil, no transfer occurred. If both From and To are not
-        nil, and From.Subject != To.Subject, a transfer occurred.
+        nil, and their subject keys or authorities differ, a transfer occurred.
     """
     @ts hand
 }

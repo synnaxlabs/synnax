@@ -20,22 +20,22 @@ func (CreatePayload) Handle(Task) (Task, error) {
 	return Task{}, actions.CoreOnlyError("a task create")
 }
 
-// Handle applies the set to the task's name or rack.
+// Handle applies the set to the task's name, rack, or project.
 func (p SetPayload) Handle(t Task) (Task, error) {
 	return patch.Apply(t, patch.Set(p))
 }
 
-// Handle applies the remove to the task's name or rack.
+// Handle applies the remove to the task's name, rack, or project.
 func (p RemovePayload) Handle(t Task) (Task, error) {
 	return patch.Apply(t, patch.Remove(p))
 }
 
-// Handle applies the insert to the task's name or rack.
+// Handle applies the insert to the task's name, rack, or project.
 func (p InsertPayload) Handle(t Task) (Task, error) {
 	return patch.Apply(t, patch.Insert(p))
 }
 
-// Handle applies the move to the task's name or rack.
+// Handle applies the move to the task's name, rack, or project.
 func (p MovePayload) Handle(t Task) (Task, error) {
 	return patch.Apply(t, patch.Move(p))
 }

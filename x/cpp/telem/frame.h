@@ -115,11 +115,11 @@ public:
             out.groups->reserve(n);
         }
         for (size_t i = 0; i < n; i++) {
-            const auto key = this->channels->at(i);
+            const auto key = (*this->channels)[i];
             if (!keep(key)) continue;
             out.channels->push_back(key);
-            out.series->push_back(this->series->at(i).shallow_copy());
-            if (grouped) out.groups->push_back(this->groups->at(i));
+            out.series->push_back((*this->series)[i].shallow_copy());
+            if (grouped) out.groups->push_back((*this->groups)[i]);
         }
         if (this->times == nullptr) return out;
         out.times = std::make_unique<std::vector<GroupTime>>();
@@ -169,6 +169,10 @@ public:
     /// @param series the timestamps of the samples of the group in the frame.
     void emplace_time(std::uint32_t group, Series &&series);
 
+    /// @brief returns true when a series of the frame belongs to t: by group when t
+    /// has one, else by clock.
+    [[nodiscard]] bool timed_by(const GroupTime &t) const;
+
     /// @brief returns the time whose GroupTime::group equals group, or null when the
     /// frame holds no time for the group.
     /// @param group the position of the group in the time groups of the writer. It is
@@ -183,6 +187,11 @@ public:
 
     /// @brief returns true if the frame has no series.
     [[nodiscard]] bool empty() const;
+
+    /// @brief returns true if the frame holds a time. A frame with no series can hold
+    /// one: the Core streams the times of samples that went ahead of their clock in a
+    /// later frame of their own.
+    [[nodiscard]] bool has_times() const;
 
     friend std::ostream &operator<<(std::ostream &os, const Frame &f);
 
@@ -284,10 +293,6 @@ public:
     }
 
 private:
-    /// @brief returns true when a series of the frame belongs to t: by group when t
-    /// has one, else by clock.
-    [[nodiscard]] bool timed_by(const GroupTime &t) const;
-
     static inline std::vector<std::uint32_t> empty_channels{};
     static inline std::vector<Series> empty_series{};
 };

@@ -476,6 +476,11 @@ class LayoutClient:
         )
         return toggle.is_checked()
 
+    def set_toggle(self, toggle_label: str, value: bool) -> None:
+        """Set a toggle by label. Does nothing when it has the value already."""
+        if self.get_toggle(toggle_label) != value:
+            self.click_checkbox(toggle_label)
+
     def _dropdown_button(self, dropdown_label: str) -> Locator:
         return (
             self.page.locator(f"text={dropdown_label}")
@@ -1095,7 +1100,7 @@ class LayoutClient:
             send("dragEnter")
             send("dragOver")
             # The drop is accepted only once React commits the file-drag state,
-            # signalled by the mosaic's drag shield appearing.
+            # signaled by the mosaic's drag shield appearing.
             self.page.locator(".pluto-mosaic__shield").first.wait_for(
                 state="visible", timeout=5000
             )

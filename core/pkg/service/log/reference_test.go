@@ -122,7 +122,10 @@ var _ = Describe("Channel references", func() {
 			var id resource.ID
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-					imex.ImportOptions{Parent: proj.ResourceID()})
+					imex.ImportOptions{
+						Parent:        proj.ResourceID(),
+						RenameIfTaken: true,
+					})
 				return err
 			})).To(Succeed())
 			res := retrieve(ctx, db, MustSucceed(uuid.Parse(id.Key)))

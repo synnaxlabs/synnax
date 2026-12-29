@@ -16,6 +16,7 @@ proto_library(
     visibility = ["//visibility:public"],
     deps = [
         "//core/pkg/service/resource:resource_proto",
+        "//x/go/http:http_proto",
         "//x/go/payload:payload_proto",
     ],
 )
@@ -27,6 +28,7 @@ cpp_grpc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//core/pkg/service/resource:resource_grpc",
+        "//x/go/http:http_grpc",
         "//x/go/payload:payload_grpc",
     ],
 )

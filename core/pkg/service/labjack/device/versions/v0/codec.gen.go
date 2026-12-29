@@ -14,6 +14,7 @@ package v0
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
@@ -34,6 +35,12 @@ func (d Device) EncodeOrc(w *orc.Writer) error {
 	if d.Group != nil {
 		w.Bool(true)
 		w.Write((*d.Group)[:])
+	} else {
+		w.Bool(false)
+	}
+	if d.Project != nil {
+		w.Bool(true)
+		w.Write((*d.Project)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -90,6 +97,19 @@ func (d *Device) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			d.Group = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			d.Project = &hv
 		}
 	}
 	return nil

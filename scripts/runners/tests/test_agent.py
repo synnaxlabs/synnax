@@ -193,14 +193,6 @@ class Loop:
 
 
 @pytest.fixture
-def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[sy.TimeSpan]:
-    """The spans the agent sleeps for, which take no time."""
-    spans: list[sy.TimeSpan] = []
-    monkeypatch.setattr(sy, "sleep", spans.append)
-    return spans
-
-
-@pytest.fixture
 def store() -> Store:
     return Store()
 

@@ -11,10 +11,12 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"time"
 
+	"github.com/synnaxlabs/alamos"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
-	"github.com/synnaxlabs/x/errors"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
@@ -30,10 +32,15 @@ const (
 	// keepaliveMinTime is the shortest ping interval a client may use. A Driver pings
 	// every 10 s to find a silent network loss in seconds, not minutes.
 	keepaliveMinTime = 5 * time.Second
+	// An HTTP device of the Driver takes responses of up to 16 MiB, so a frame with one
+	// of them fits. A task with several endpoints puts all their responses in one
+	// frame, which can be larger. The Driver drops such a frame and goes on.
+	defaultMessageSizeLimit = 32 << 20
 )
 
 // GRPCBranch is a Branch that serves gRPC traffic.
 type GRPCBranch struct {
+	ins    alamos.Instrumentation
 	server *grpc.Server
 	// Transports is a list of bindable transports that the Branch will serve.
 	Transports []fgrpc.BindableTransport
@@ -52,6 +59,15 @@ type GRPCBranch struct {
 	//
 	// [OPTIONAL] - Defaults to 20 seconds.
 	KeepaliveTimeout time.Duration
+	// MessageSizeLimit is the largest message in bytes that the Core reads from a
+	// client. A larger message fails its call.
+	//
+	// [OPTIONAL] - Defaults to 32 MiB.
+	MessageSizeLimit int
+	// ShutdownTimeout bounds how long Stop waits for the calls in flight to return.
+	//
+	// [OPTIONAL] - Defaults to 10 seconds.
+	ShutdownTimeout time.Duration
 }
 
 var _ Branch = (*GRPCBranch)(nil)
@@ -76,11 +92,14 @@ func (g *GRPCBranch) Key() string { return "grpc" }
 
 // Init implements Branch.
 func (g *GRPCBranch) Init(ctx BranchContext) {
+	g.ins = ctx.Instrumentation
 	g.server = grpc.NewServer(
 		g.credentials(ctx),
+		grpc.WaitForHandlers(true),
 		grpc.MaxConcurrentStreams(
 			cmp.Or(g.MaxConcurrentStreams, defaultMaxConcurrentStreams),
 		),
+		grpc.MaxRecvMsgSize(cmp.Or(g.MessageSizeLimit, defaultMessageSizeLimit)),
 		grpc.KeepaliveParams(keepalive.ServerParameters{
 			Time:    cmp.Or(g.KeepaliveTime, defaultKeepaliveTime),
 			Timeout: cmp.Or(g.KeepaliveTimeout, defaultKeepaliveTimeout),
@@ -101,21 +120,35 @@ func (g *GRPCBranch) Init(ctx BranchContext) {
 }
 
 // Serve implements Branch.
-func (g *GRPCBranch) Serve(ctx BranchContext) error {
-	lis := ctx.Lis
-	if *ctx.Security.Insecure {
+func (g *GRPCBranch) Serve(_ context.Context, bc BranchContext) error {
+	lis := bc.Lis
+	if *bc.Security.Insecure {
 		// The secure credentials need the connection of the multiplexer itself.
 		lis = handshakeDrainListener{Listener: lis}
+	} else if bc.PlainLoopback {
+		lis = plainLoopbackListener{Listener: lis}
 	}
-	// Stop can land before this routine reaches Serve. gRPC then refuses to start and
-	// closes the listener itself, which is a clean stop rather than a failure.
-	return errors.Skip(g.server.Serve(lis), grpc.ErrServerStopped)
+	return g.server.Serve(lis)
 }
 
-// Stop implements Branch.
-func (g *GRPCBranch) Stop() {
-	if g.server != nil {
+// Stop implements Branch. It cancels the calls in flight and waits up to
+// ShutdownTimeout for their handlers to return, so that the caller can close what the
+// handlers use, such as the storage that a frame writer syncs as it closes.
+func (g *GRPCBranch) Stop(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(g.ShutdownTimeout, shutdownTimeout))
+	defer cancel()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
 		g.server.Stop()
+	}()
+	select {
+	case <-stopped:
+	case <-ctx.Done():
+		g.ins.L.Warn(
+			"stopped with grpc calls that did not return in time",
+			zap.Error(ctx.Err()),
+		)
 	}
 }
 
@@ -126,5 +159,7 @@ func (g *GRPCBranch) credentials(ctx BranchContext) grpc.ServerOption {
 	// If we're running in secure mode, use mux credentials that pass TLS handshake
 	// information from the TLS multiplexer to the grpc server, which allows
 	// our services that need mTLS to validate against it.
-	return grpc.Creds(&fgrpc.MuxCredentials{Instrumentation: ctx.Instrumentation})
+	return grpc.Creds(plainLoopbackCredentials{
+		MuxCredentials: &fgrpc.MuxCredentials{Instrumentation: ctx.Instrumentation},
+	})
 }

@@ -120,6 +120,25 @@ func createHash(
 	).To(Succeed())
 }
 
+// createCleared plants a password whose hash a reset of the secrets key cleared.
+func createCleared(
+	ctx context.Context,
+	db *gorp.DB,
+	subject resource.ID,
+	username string,
+) {
+	GinkgoHelper()
+	Expect(
+		gorp.WrapWriter[password.Key, *password.Password](
+			db,
+		).Set(ctx, &password.Password{
+			Key:      uuid.New(),
+			Subject:  subject,
+			Username: username,
+		}),
+	).To(Succeed())
+}
+
 var _ = Describe("ServiceConfig", func() {
 	var cfg password.ServiceConfig
 	BeforeEach(func() {
@@ -216,6 +235,26 @@ var _ = Describe("Service", func() {
 			return svc.NewWriter(tx).Set(ctx, alice, username, hash(svc, "secret"))
 		})).To(Succeed())
 	})
+	Describe("Observe", func() {
+		It("Should notify after a committed change", func(ctx SpecContext) {
+			changed := make(chan password.Key, 1)
+			DeferCleanup(svc.Observe().OnChange(func(
+				_ context.Context,
+				r gorp.TxReader[password.Key, *password.Password],
+			) {
+				for c := range r {
+					changed <- c.Key
+				}
+			}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).SetHash(ctx, alice, hash(svc, "other"))
+			})).To(Succeed())
+			var p password.Password
+			Expect(svc.NewRetrieve().Where(password.MatchSubjects(alice)).Entry(&p).
+				Exec(ctx, db)).To(Succeed())
+			Eventually(changed).Should(Receive(Equal(p.Key)))
+		})
+	})
 	Describe("Authenticate", func() {
 		It("Should return the identity the password proves", func(ctx SpecContext) {
 			identity := MustSucceed(svc.Authenticate(ctx, proof(username, "secret")))
@@ -300,7 +339,20 @@ var _ = Describe("Service", func() {
 			Entry("for an unknown username", func(context.Context) string {
 				return "nobody"
 			}),
+			Entry("for a cleared hash", func(ctx context.Context) string {
+				name := uuid.New().String()
+				createCleared(ctx, db, subject(), name)
+				return name
+			}),
 		)
+		It("Should reject each password for a cleared hash", func(ctx SpecContext) {
+			name := uuid.New().String()
+			createCleared(ctx, db, subject(), name)
+			Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			Expect(svc.Authenticate(ctx, proof(name, ""))).Error().
+				To(MatchError(validate.ErrValidation))
+		})
 		DescribeTable(
 			"Should reject a wrong password and keep the hash of each algorithm",
 			func(ctx SpecContext, stored func() []byte) {
@@ -488,6 +540,12 @@ var _ = Describe("Service", func() {
 			Entry("HMAC-SHA-512", func() []byte { return pbkdf2SHA512("p", 1) }),
 			Entry("HMAC-SHA-256", func() []byte { return pbkdf2SHA256("p") }),
 		)
+		It("Should skip a cleared hash without an error", func(ctx SpecContext) {
+			name := uuid.New().String()
+			createHash(ctx, ownDB, owner(), name, argon2idHash(8, 1))
+			createCleared(ctx, ownDB, owner(), uuid.New().String())
+			Expect(ownSvc.Unapproved(ctx, ownDB)).To(ConsistOf(name))
+		})
 		It("Should skip a record it cannot decrypt and name the others", func(
 			ctx SpecContext,
 		) {

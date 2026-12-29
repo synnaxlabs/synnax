@@ -656,13 +656,17 @@ TEST_F(RackConfigTest, PasswordOnly) {
     ASSERT_EQ(cfg.connection.password, "envpass");
 }
 
-/// @brief it should default a missing password when only a username is set.
-TEST_F(RackConfigTest, UsernameOnly) {
+/// @brief it should fail to load without an API key or a password, and name each way to
+/// set the password.
+TEST_F(RackConfigTest, LoadWithoutCredentials) {
     x::env::set("SYNNAX_DRIVER_USERNAME", "envuser");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_USERNAME"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
-    ASSERT_EQ(cfg.connection.username, "envuser");
-    ASSERT_EQ(cfg.connection.password, "seldon");
+    const auto [cfg, err] = Config::load(state_args, brk);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    for (const auto *way:
+         {"--password", "SYNNAX_DRIVER_PASSWORD", "connection.password", "login"})
+        EXPECT_NE(err.data().find(way), std::string::npos) << way;
+    EXPECT_EQ(cfg.connection.username, "envuser");
 }
 
 /// @brief it should prefer a saved API key over a username and password.
@@ -933,18 +937,6 @@ TEST(SpoolLostTest, DescribesLossesAndSetAsideSegments) {
         "Driver dropped 5 spooled samples of channels that were deleted from the Core. "
         "The Driver kept the segments that failed their checks in /data/spool: "
         "4.seg.bad: frame is not valid."
-    );
-}
-
-/// @brief it should report the samples of channels whose index the task did not
-/// control during the outage.
-TEST(SpoolLostTest, DescribesUncontrolledSamples) {
-    const auto health = spool_lost("/data/spool", {.uncontrolled_samples = 4}, {}, 0);
-    EXPECT_EQ(health.message, "Dropped spooled frames");
-    EXPECT_EQ(
-        health.description,
-        "The Driver dropped 4 spooled samples of channels whose index the task did "
-        "not control during the outage."
     );
 }
 

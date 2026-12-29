@@ -61,8 +61,7 @@ export const readoutShown = (
 
 /**
  * @returns readout set to show or hide the readout of state. A choice that is the
- * default of the drawing stores none, so the readout follows the drawing again, as a
- * drop on the start side clears the side.
+ * default of the drawing stores none, so the readout follows the drawing again.
  */
 export const showReadout = (
   state: schematic.symbol.State,

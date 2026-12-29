@@ -2,7 +2,7 @@
 
 # Stage 1: Download dependencies
 # The tag must match the go line in go.mod.
-FROM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS deps
+FROM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS deps
 WORKDIR /workspace
 
 # Copy go.mod and go.sum files from all modules for better caching
@@ -60,7 +60,7 @@ COPY --from=builder /workspace/core/synnax /synnax
 
 # Stage 3: Minimal runtime image with glibc for driver support. The base is Ubuntu 26.04
 # with curl for health checks, so the build installs no packages from an Ubuntu mirror.
-FROM buildpack-deps:26.04-curl@sha256:34c4efba19abf9bdf07ba9c90430a7efeb7b9e1e3c62a8c69a2a40bf8a0ebc70
+FROM buildpack-deps:26.04-curl@sha256:67639ca52d052e9bae8cd9688295d33c11e9ce42c80d1058383da6efa3a70a3b
 
 # Pass build args to final stage
 ARG VERSION=

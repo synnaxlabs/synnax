@@ -199,6 +199,11 @@ func (u Write) EncodeMsgpack(enc *msgpack.Encoder) error {
 			Type WriteType `msgpack:"type"`
 			PlainWrite
 		}{Type: PlainWriteType, PlainWrite: v})
+	case MessageWrite:
+		return enc.Encode(struct {
+			Type WriteType `msgpack:"type"`
+			MessageWrite
+		}{Type: MessageWriteType, MessageWrite: v})
 	case SparkplugWrite:
 		return enc.Encode(struct {
 			Type WriteType `msgpack:"type"`
@@ -225,6 +230,12 @@ func (u *Write) DecodeMsgpack(dec *msgpack.Decoder) error {
 	switch disc.Type {
 	case PlainWriteType:
 		var v PlainWrite
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		u.Variant = v
+	case MessageWriteType:
+		var v MessageWrite
 		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}

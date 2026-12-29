@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { bounds, dimensions } from "@synnaxlabs/x";
-import { type CSSProperties, type FC, memo, type ReactElement } from "react";
+import type { bounds, location } from "@synnaxlabs/x";
+import type { ComponentPropsWithoutRef, CSSProperties, ReactNode } from "react";
 
 import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
@@ -19,8 +20,6 @@ import {
   type TextHandlers,
   writeText,
 } from "@/schematic/node/common/label/text";
-import type { Primitive } from "@/schematic/node/common/primitive";
-import type { NodeProps } from "@/schematic/node/spec";
 
 export const configZ = schematic.labelConfigZ;
 export type Config = schematic.LabelConfig;
@@ -39,54 +38,55 @@ export interface LabelProps extends TextHandlers<Config> {
   config: Config;
   /** The name of the node, which the label draws unless it has its own text. */
   name: string;
+  /** Where the label sits until a person moves it. */
+  location?: location.Location;
+  /** What the label holds beside its text, which places itself. */
+  children?: ReactNode;
 }
 
 interface InternalProps
-  extends LabelProps, Omit<Text.EditableProps, "value" | "onChange"> {
-  style?: CSSProperties;
-}
+  extends
+    Omit<LabelProps, "location">,
+    Omit<ComponentPropsWithoutRef<"div">, "children" | "onChange"> {}
 
 const Internal = ({
   config,
   name,
   onChange,
   onNameChange,
-  style: baseStyle,
+  children,
+  className,
   ...rest
 }: InternalProps) => {
   const { level = "p", direction: dir, align, maxInlineSize } = config;
   const handleTextChange = (value: string) =>
     writeText(config, value, { onChange, onNameChange });
-  const style = {
-    textAlign: TEXT_ALIGNS[align],
-    maxInlineSize,
-    ...baseStyle,
-  };
+  // The text is a field that a person edits, so what is beside it stays out of it.
   return (
-    <Text.Editable
+    <Flex.Box
       {...rest}
-      style={style}
       alignSelf={align}
-      className={CSS.cls(CSS.BE("symbol", "label"), CSS.dir(dir))}
-      level={level}
-      value={drawnText(config, name)}
-      onChange={handleTextChange}
-      allowEmpty
-    />
+      className={CSS.cls(CSS.BE("symbol", "label-item"), CSS.dir(dir), className)}
+    >
+      <Text.Editable
+        style={{ textAlign: TEXT_ALIGNS[align], maxInlineSize }}
+        className={CSS.cls(CSS.BE("symbol", "label"), CSS.dir(dir))}
+        level={level}
+        value={drawnText(config, name)}
+        onChange={handleTextChange}
+        allowEmpty
+      />
+      {children}
+    </Flex.Box>
   );
 };
 
 export const Label = Grid.createItem((props: LabelProps) => {
-  const { config, name, onChange } = props;
-  if (drawnText(config, name) === "") return null;
-  const orientation = config.orientation ?? "top";
+  const { location = "top", ...rest } = props;
+  if (drawnText(rest.config, rest.name) === "") return null;
   return (
-    <Grid.Item
-      itemKey="label"
-      location={orientation}
-      onLocationChange={(loc) => onChange({ label: { ...config, orientation: loc } })}
-    >
-      <Internal {...props} />
+    <Grid.Item itemKey="label" location={location}>
+      <Internal {...rest} />
     </Grid.Item>
   );
 });
@@ -94,53 +94,3 @@ Label.displayName = "Label.GridItem";
 
 export const labeledConfigZ = schematic.labeledConfigZ;
 export type LabeledConfig = schematic.LabeledConfig;
-
-interface LabeledOverrides<C extends LabeledConfig> {
-  grid?: Pick<Grid.GridProps, "allowRotate" | "keepAspectRatio">;
-  resizeValue: (config: C) => Grid.GridProps["resizeValue"];
-  onResize: (dimensions: dimensions.Dimensions, config: C) => Partial<C>;
-}
-
-export const createLabeled = <C extends LabeledConfig>(
-  BaseSymbol: FC<Omit<C, "label"> & Primitive.SVGBasedProps>,
-  { grid, resizeValue, onResize }: LabeledOverrides<C>,
-): FC<NodeProps<C>> => {
-  // BaseSymbol's prop type is derived from C so callers are checked, but the node only
-  // renders it with the shared SVG props; the config's symbol-specific fields reach it
-  // at runtime via the rest spread.
-  const Sym = BaseSymbol as FC<Primitive.SVGBasedProps>;
-  const Inner = ({
-    nodeKey,
-    name,
-    onNameChange,
-    onConfigChange,
-    selected,
-    config,
-  }: NodeProps<LabeledConfig>): ReactElement => {
-    const { label, orientation = "left", ...rest } = config;
-    return (
-      <Grid.Grid
-        {...grid}
-        editable={selected}
-        nodeKey={nodeKey}
-        orientation={orientation}
-        onRotate={onConfigChange}
-        resizeValue={resizeValue(config as C)}
-        onResize={(d: dimensions.Dimensions) =>
-          onConfigChange(onResize(d, config as C))
-        }
-      >
-        <Label
-          config={label}
-          name={name}
-          onChange={onConfigChange}
-          onNameChange={onNameChange}
-        />
-        <Sym orientation={orientation} {...rest} />
-      </Grid.Grid>
-    );
-  };
-  const M = memo(Inner) as unknown as FC<NodeProps<C>>;
-  M.displayName = BaseSymbol.displayName;
-  return M;
-};

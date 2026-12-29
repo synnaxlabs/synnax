@@ -35,6 +35,9 @@ _START_TIMEOUT = 60 * sy.TimeSpan.SECOND
 # the ping goes unanswered for the timeout. These are the Driver defaults.
 KEEPALIVE_TIME = 10 * sy.TimeSpan.SECOND
 KEEPALIVE_TIMEOUT = 20 * sy.TimeSpan.SECOND
+_LOST_SPOOLED = re.compile(
+    rb"^.*(?:Dropped spooled frames|Set aside \d+ spool segments)\. .*$", re.MULTILINE
+)
 # Covers the time to fail the writes of a dropped connection.
 GAP_MARGIN = 5 * sy.TimeSpan.SECOND
 
@@ -159,7 +162,11 @@ def check_gap(
     return length
 
 
-def eventually(check: Callable[[], None], timeout: sy.TimeSpan) -> None:
+def eventually(
+    check: Callable[[], None],
+    timeout: sy.TimeSpan,
+    interval: sy.CrudeTimeSpan = 1 * sy.TimeSpan.SECOND,
+) -> None:
     """Runs check until it passes, as the Driver delivers the outage data to the Core.
 
     :raises AssertionError: The last failure of check, if it does not pass within
@@ -176,7 +183,7 @@ def eventually(check: Callable[[], None], timeout: sy.TimeSpan) -> None:
             return None
         return True
 
-    if sy.poll(passed, timeout=timeout, interval=1) is None:
+    if sy.poll(passed, timeout=timeout, interval=interval) is None:
         assert last is not None
         raise last
 
@@ -186,6 +193,11 @@ def dropped(status: sy.task.Status | None) -> int:
     if status is None or status.message != "Dropped frames":
         return 0
     return sum(int(n) for n in re.findall(r"Dropped (\d+) frame", status.description))
+
+
+def lost_spooled(log: bytes) -> list[str]:
+    """Returns the lines of a Driver log that report spooled frames as lost."""
+    return [line.decode(errors="replace") for line in _LOST_SPOOLED.findall(log)]
 
 
 def hold_outage(
@@ -238,6 +250,11 @@ class OutageCase(TestCase):
         """Returns the Driver binary that setup starts."""
         return self.options.driver_binary
 
+    def samples_dir(self) -> Path | None:
+        """Returns the folder that takes the samples of the Core, or None for its data
+        directory. Setup calls it once, before it starts the Core."""
+        return None
+
     def prepare_link(self, proxy: SeverableProxy) -> None:
         """Runs before the Driver first dials the Core through proxy."""
 
@@ -251,6 +268,7 @@ class OutageCase(TestCase):
             binary=core_binary,
             login=self.synnax_connection,
             log_path=self.results_dir / "core.log",
+            samples=self.samples_dir(),
         )
         connection = self._core.core.connection
         self._proxy = SeverableProxy(target_port=connection.port)
@@ -307,6 +325,21 @@ class OutageCase(TestCase):
         )
         self.log("The Driver reconnected")
         return outage
+
+    def check_spool_delivered(self) -> None:
+        """Stops the Driver, then checks that it exited cleanly and reported no spooled
+        frame as lost since its last restart. The Driver reports the result of a drain
+        before a clean exit, but after the spool is empty. Call it once the Core has the
+        samples of the spool."""
+        assert self._driver is not None
+        code = self._driver.stop()
+        if code is None:
+            self.fail("The Driver did not stop in time")
+        if code != 0:
+            self.fail(f"The Driver exited with code {code}")
+        lines = lost_spooled(self._driver.log())
+        if lines:
+            self.fail(f"The Driver reported spooled frames as lost: {lines[-1]}")
 
     def teardown(self) -> None:
         try:

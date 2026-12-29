@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Literal, TypedDict
+from typing import TypedDict
 
 import synnax as sy
 from console.layout import LayoutClient
@@ -16,16 +16,13 @@ from console.task.channels.utils import (
     FormMixin,
 )
 
-ScaleType = Literal["none", "linear", "map", "table"]
-
 
 class OutputOptions(TypedDict, total=False):
-    """Options that every analog channel type accepts."""
+    """Options that every analog output channel type accepts."""
 
     port: int | None
     min_val: float | None
     max_val: float | None
-    custom_scale: ScaleType | None
 
 
 class Options(OutputOptions, total=False):
@@ -47,7 +44,6 @@ class Analog(FormMixin):
         terminal_config: sy.ni.TerminalConfig | None = None,
         min_val: float | None = None,
         max_val: float | None = None,
-        custom_scale: ScaleType | None = None,
     ) -> None:
         """
         Initialize analog channel with common configuration.
@@ -59,7 +55,6 @@ class Analog(FormMixin):
         :param terminal_config: Terminal configuration
         :param min_val: Minimum value
         :param max_val: Maximum value
-        :param custom_scale: Custom scale type
         """
         self._open_form(layout, name, device, port, exact=True)
         chan_type = self.chan_type
@@ -82,18 +77,6 @@ class Analog(FormMixin):
         has_bounds = chan_type not in no_min_max_types
         self._configure_bound("Minimum value", min_val, read=has_bounds)
         self._configure_bound("Maximum value", max_val, read=has_bounds)
-
-        no_custom_scale_types = ("RTD", "Temperature built-in sensor", "Thermocouple")
-        if custom_scale is not None:
-            layout.click_btn("Custom scaling")
-            scale_label = console_label(custom_scale)
-            layout.select_from_dropdown(
-                scale_label,
-                exact=True,
-            )
-            values["Custom scaling"] = scale_label
-        elif chan_type not in no_custom_scale_types:
-            values["Custom scaling"] = layout.get_dropdown_value("Custom scaling")
 
     def has_terminal_config(self) -> bool:
         try:

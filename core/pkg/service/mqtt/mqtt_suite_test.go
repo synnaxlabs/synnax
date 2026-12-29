@@ -35,19 +35,18 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -64,6 +63,7 @@ var (
 	db             *gorp.DB
 	rackSvc        *rack.Service
 	deviceSvc      *device.Service
+	calcSvc        *calculation.Service
 	channelSvc     *channel.Service
 	framerSvc      *framer.Service
 	statusSvc      *status.Service
@@ -112,12 +112,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	core := testutil.NewNode(ctx)
 	host = core.Identity.HostKey
 	db = core.DB
-	MustOpen(label.OpenService(ctx, label.ServiceConfig{
-		DB: db,
-	}))
-	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB: db,
-	}))
+	svcs := framertestutil.OpenServices(ctx, core)
+	statusSvc = svcs.Status
+	channelSvc = svcs.Channel
+	calcSvc = svcs.Calculation
 	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
 		DB: db,
 	}))
@@ -133,35 +131,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:     db,
 		Status: statusSvc,
 	}))
-	groups := channeltestutil.OpenGroups(ctx, db)
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: core.Channel,
-		TS:      core.Storage.TS,
-		Framer:  core.Framer,
-		DB:      db,
-		HostKey: core.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groups,
-	}))
-	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-		DB:      db,
-		Channel: channelSvc,
-		Framer:  core.Framer,
-	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:          db,
-		Calculation: calcSvc,
-		Channel:     channelSvc,
-		Status:      statusSvc,
-		Group:       groups,
-	}))
-	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-		DB:           db,
-		Framer:       core.Framer,
-		Channel:      channelSvc,
-		Calculation:  calcSvc,
-		ChannelGraph: channelGraph,
-	}))
+	framerSvc = svcs.OpenFramer(ctx, core)
+	StartRun(framerSvc.Run)
 	enumerationSvc = MustOpen(enumeration.OpenService(
 		ctx,
 		enumeration.ServiceConfig{DB: db},
@@ -170,6 +141,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:          db,
 		ImEx:        imex.NewService(),
 		Enumeration: enumerationSvc,
+		Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	}))
 	secretSvc = secrettestutil.OpenService(
 		ctx,
@@ -266,6 +238,8 @@ func (h *subscribeHook) Provides(b byte) bool {
 	return b == mochi.OnSubscribed || b == mochi.OnRetainPublished
 }
 
+// OnSubscribed implements mochi.Hook. The broker calls it, so the offset keeps a
+// failure on this line.
 func (h *subscribeHook) OnSubscribed(
 	cl *mochi.Client,
 	pk packets.Packet,
@@ -274,8 +248,10 @@ func (h *subscribeHook) OnSubscribed(
 	defer GinkgoRecover()
 	b := h.broker
 	if early := b.early.Load(); early != nil {
-		Expect(b.server.Publish(early.topic, []byte(early.payload), false, 0)).
-			To(Succeed())
+		ExpectWithOffset(
+			0,
+			b.server.Publish(early.topic, []byte(early.payload), false, 0),
+		).To(Succeed())
 	}
 	// Mochi sends the retained messages of an inline subscription without
 	// OnRetainPublished.

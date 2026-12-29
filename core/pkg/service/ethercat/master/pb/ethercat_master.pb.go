@@ -686,7 +686,7 @@ const file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc = "
 	"9core/pkg/service/ethercat/master/pb/ethercat_master.proto\x12\x1aservice.ethercat_master.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\";\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
-	"\x06master\x18\x02 \x01(\tR\x06master\"\x83\x02\n" +
+	"\x06master\x18\x02 \x01(\tR\x06master\"\x89\x02\n" +
 	"\x06Master\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -697,7 +697,8 @@ const file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc = "
 	"\x06status\x18\a \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
 	"\x05group\x18\b \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_group\"F\n" +
+	"\x06_groupJ\x04\b\t\x10\n" +
+	"\"F\n" +
 	"\tWhereList\x129\n" +
 	"\x06values\x18\x01 \x03(\v2!.service.ethercat_master.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -714,7 +715,7 @@ const file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc = "
 	"\x02in\x18\x02 \x01(\v2'.service.ethercat_master.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xb1\x04\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xb7\x04\n" +
 	"\x05Where\x127\n" +
 	"\x03and\x18\x01 \x01(\v2%.service.ethercat_master.pb.WhereListR\x03and\x125\n" +
 	"\x02or\x18\x02 \x01(\v2%.service.ethercat_master.pb.WhereListR\x02or\x128\n" +
@@ -732,7 +733,8 @@ const file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc = "
 	"_interfaceB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_grouped\"w\n" +
+	"\b_groupedJ\x04\b\n" +
+	"\x10\v\"w\n" +
 	"\bIdentity\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x1c\n" +
 	"\tinterface\x18\x02 \x01(\tR\tinterface\x12!\n" +

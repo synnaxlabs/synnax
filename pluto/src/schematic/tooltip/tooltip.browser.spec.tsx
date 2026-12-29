@@ -47,18 +47,13 @@ const createAnchor = (): HTMLElement => {
   return el;
 };
 
-const createIndex = async (): Promise<channel.Channel> =>
-  await client.channels.create({
-    name: id.create(),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
+const createTimestamp = async (): Promise<channel.Channel> =>
+  await client.channels.create({ name: id.create(), dataType: DataType.TIMESTAMP });
 
 const createChannel = async (): Promise<channel.Channel> =>
   await client.channels.create({
     name: id.create(),
     dataType: DataType.FLOAT32,
-    index: (await createIndex()).key,
   });
 
 const createVirtual = async (): Promise<channel.Channel> =>
@@ -217,12 +212,15 @@ describe("Tooltip.Panel", () => {
       expect(value.querySelector(".lyra-icon")).toBeNull();
     });
 
-    it("should mark an index channel with the time icon", async () => {
-      const index = await createIndex();
-      renderTooltip(Node.createConfig({ variant: "readout", channel: index.key }));
+    it("should show a timestamp channel without a kind icon", async () => {
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.TIMESTAMP,
+      });
+      renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
-      const value = valueOf(labelOf(tooltip, index.name));
-      expect(value.querySelector(".lyra-icon--time")).not.toBeNull();
+      const value = valueOf(labelOf(tooltip, ch.name));
+      expect(value.querySelector(".lyra-icon")).toBeNull();
     });
 
     it("should mark a calculated channel with the calculation icon", async () => {
@@ -439,7 +437,7 @@ describe("Tooltip.Panel", () => {
     });
 
     it.each<[string, () => Promise<channel.Channel>]>([
-      ["an index", createIndex],
+      ["a timestamp", createTimestamp],
       ["a virtual", createVirtual],
       ["a calculated", createCalculated],
     ])("should show the row for %s channel", async (_, create) => {
@@ -539,6 +537,33 @@ describe("Tooltip.Panel", () => {
         swap(Node.createConfig({ variant: "readout" }));
         expect(within(tooltip).queryByText(LABEL)).toBeNull();
       });
+    });
+  });
+
+  describe("header", () => {
+    const renderHeader = (config: Node.Config) =>
+      render(
+        <Tooltip.Panel
+          anchor={createAnchor()}
+          config={config}
+          header={<p>Lost connection</p>}
+        />,
+        { wrapper: Wrapper },
+      );
+
+    it("should show above the rows with a divider between", async () => {
+      renderHeader(Node.createConfig({ variant: "readout" }));
+      const tooltip = await findTooltip();
+      expect(tooltip.firstElementChild?.textContent).toEqual("Lost connection");
+      expect(dividersOf(tooltip)).toHaveLength(1);
+    });
+
+    it("should wait for no channel", async () => {
+      const ch = await createChannel();
+      renderHeader(Node.createConfig({ variant: "readout", channel: ch.key }));
+      const tooltip = await findTooltip();
+      expect(tooltip.textContent).toContain("Lost connection");
+      await waitFor(() => expect(tooltip.textContent).toContain(ch.name));
     });
   });
 

@@ -21,7 +21,8 @@ import (
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	broker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -151,6 +152,11 @@ type SparkplugReadEntry struct {
 	Name string `json:"name" msgpack:"name"`
 	// DataType is the data type of the channel.
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+	// Raw says where the task saves the readings, if it does.
+	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
 }
 
 func (SparkplugReadEntry) isReadEntryVariant() {}
@@ -285,7 +291,7 @@ func (u *ReadEntry) SetBase(base BaseReadEntry) {
 }
 
 // ReadConfig configures an MQTT read task, which subscribes to topics and Sparkplug B
-// tags on a broker device and writes their values to Synnax channels.
+// tags on a broker and writes their values to Synnax channels.
 type ReadConfig struct {
 	task.PersistConfig
 	// Device is the key of the MQTT broker to read from, if any.

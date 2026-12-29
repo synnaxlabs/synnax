@@ -134,6 +134,34 @@ func (c channelParams) eachNodeParam(
 	}
 }
 
+// NodeInput is an input of a graph node that holds a channel.
+type NodeInput struct {
+	// Type is the function that the node calls.
+	Type string
+	// Param is the name of the input.
+	Param string
+	// Channel is the channel that the input holds.
+	Channel channel.Key
+}
+
+// NodeInputs returns each input of a graph node in src that holds a channel, in the
+// order of the nodes. A text source has none.
+func (s *Service) NodeInputs(src Source) []NodeInput {
+	g, ok := src.Variant.(GraphSource)
+	if !ok {
+		return nil
+	}
+	var inputs []NodeInput
+	s.params().eachNodeKey(
+		g.Graph,
+		func(values msgpack.EncodedJSON, p types.Param, k channel.Key) {
+			called, _ := values["type"].(string)
+			inputs = append(inputs, NodeInput{Type: called, Param: p.Name, Channel: k})
+		},
+	)
+	return inputs
+}
+
 // heldChannels reads and edits the channels that an Arc holds: its reads and writes
 // lists, which cache the channels that its text or the functions of its graph name at
 // each compile, and the channel inputs of its graph nodes. params returns the channel

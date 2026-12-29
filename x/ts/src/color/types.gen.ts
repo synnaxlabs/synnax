@@ -21,6 +21,11 @@ const bandZSchema = z.object({
   color: colorZ,
   /** flashing is true when the fill blinks while the value is in the band. */
   flashing: z.boolean().default(false),
+  /**
+   * normal is true when a value in the band is as it should be. Any other band with a
+   * color marks a value that is off nominal.
+   */
+  normal: z.boolean().default(false),
 });
 type BandZSchema = typeof bandZSchema;
 export interface BandZ extends BandZSchema {}

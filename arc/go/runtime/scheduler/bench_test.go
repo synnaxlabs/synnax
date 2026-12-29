@@ -24,13 +24,14 @@ import (
 // benchNode is a minimal node.Node used in scheduler benchmarks. It avoids
 // the bookkeeping overhead of MockNode (NextCalled tracking, elapsed slice
 // append) so benchmarks measure scheduler cost rather than test harness
-// cost. Output names live in the IR; this node fires MarkChanged for every
-// declared truthy ordinal each cycle.
+// cost. Output names live in the IR; this node asks to run again in the next cycle and
+// fires MarkChanged for every declared truthy ordinal each cycle.
 type benchNode struct {
 	truthy []bool
 }
 
 func (b *benchNode) Next(ctx node.Context) {
+	ctx.MarkSelfChanged()
 	for i, t := range b.truthy {
 		if t {
 			ctx.MarkChanged(i)

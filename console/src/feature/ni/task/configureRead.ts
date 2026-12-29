@@ -7,8 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError, type rack, type Synnax } from "@synnaxlabs/client";
+import {
+  type channel,
+  NotFoundError,
+  type rack,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { deep, errors, primitive, unique } from "@synnaxlabs/x";
+import type { z } from "zod";
 
 import { Device } from "@/feature/ni/device";
 import { Device as PlatformDevice } from "@/platform/device";
@@ -24,15 +30,15 @@ interface ReadChannel extends Task.Channel {
 /** How a read task stores the data channels of its kind on a device. */
 export interface ReadSpec<C extends ReadChannel> {
   kind: Kind;
-  /** The prefix of the index channel's name, such as "ai". */
-  prefix: string;
+  /** Returns the check of the config against the ports of the devices it uses. */
+  hardwareZ: (devices: Device.View[]) => z.ZodType;
   dataType: channel.New["dataType"];
   /** The key of a channel's port or line among the channels of its device. */
   keyOf: (channel: C) => string;
   name: (channel: C, device: Device.View) => string;
 }
 
-const exists = async (client: Synnax, key: channel.Key): Promise<boolean> => {
+export const exists = async (client: Synnax, key: channel.Key): Promise<boolean> => {
   if (primitive.isZero(key)) return false;
   try {
     await client.channels.retrieve(key);
@@ -50,63 +56,39 @@ const configureDevice = async <C extends ReadChannel>(
   spec: ReadSpec<C>,
 ): Promise<void> => {
   const stored = dev.channels;
+  const toCreate: C[] = [];
+  for (const c of Task.firstPerPort(channels, spec.keyOf))
+    if (!(await exists(client, stored.channels[spec.keyOf(c)]))) toCreate.push(c);
+  if (toCreate.length === 0) return;
   const before = deep.copy(stored);
-  const identifier = channel.escapeInvalidName(dev.identifier ?? "");
-  const indexName = `${identifier}_${spec.prefix}_time`;
-  const found = await Task.planChannels(client, (planner) =>
-    Task.retrieveSharedIndex(
-      planner,
-      Object.values(stored.channels).map((key) => planner.retrieveVisible(key)),
-      indexName,
-    ),
+  const created = await client.channels.create(
+    toCreate.map((c) => ({ name: spec.name(c, dev), dataType: spec.dataType })),
   );
-  let created: channel.Key = 0;
-  let modified = false;
-  try {
-    const toCreate: C[] = [];
-    for (const c of Task.firstPerPort(channels, spec.keyOf))
-      if (!(await exists(client, stored.channels[spec.keyOf(c)]))) toCreate.push(c);
-    if (toCreate.length > 0) {
-      modified = true;
-      let index = found;
-      if (primitive.isZero(index)) {
-        created = await Task.createSharedIndex(client, indexName);
-        index = created;
-      }
-      const createdChannels = await client.channels.create(
-        toCreate.map((c) => ({
-          name: spec.name(c, dev),
-          dataType: spec.dataType,
-          index,
-        })),
-      );
-      createdChannels.forEach((c, i) => {
-        stored.channels[spec.keyOf(toCreate[i])] = c.key;
-      });
-    }
-  } finally {
-    if (modified)
-      await Device.writeChannels(client, dev.key, spec.kind, before, stored, created);
-  }
+  created.forEach((c, i) => {
+    stored.channels[spec.keyOf(toCreate[i])] = c.key;
+  });
+  await Device.writeChannels(client, dev.key, spec.kind, before, stored);
 };
 
 /**
- * Creates the index and data channels that the channels of a read task need on their
- * devices, and sets the data channel of each.
+ * Creates the data channels that the channels of a read task need on their devices, and
+ * sets the data channel of each.
  *
  * @returns the rack of the first device.
  */
 export const configureRead = async <C extends ReadChannel>(
   client: Synnax,
-  channels: C[],
+  config: { channels: C[] },
   spec: ReadSpec<C>,
 ): Promise<rack.Key> => {
+  const { channels } = config;
   const keys = unique.unique(
     channels.map((c) => c.device).filter((key) => key != null),
   );
   if (keys.length === 0) throw new Error("No devices selected");
   const targets = await Device.retrieveTargets(client, keys, spec.kind);
   PlatformDevice.checkFound(keys, targets);
+  Task.assertPasses(spec.hardwareZ(targets), config);
   for (const dev of targets) {
     PlatformDevice.checkConfigured(dev);
     await configureDevice(

@@ -23,7 +23,7 @@ from common import (
     command_channels,
 )
 from log import Log
-from publisher import Publisher
+from publisher import Publisher, Stamped
 
 
 class Describe(Protocol):
@@ -65,13 +65,8 @@ class Commander:
 
     def refresh_writer(self, known: set[str]) -> None:
         """Holds the writer open over the current runner set."""
-        self.commands.retarget(
-            [
-                c
-                for name in command_channels(known, commands=(self.command_name,))
-                for c in (f"{name}_time", name)
-            ]
-        )
+        names = command_channels(known, commands=(self.command_name,))
+        self.commands.retarget_timed({f"{name}_time": [name] for name in names})
         self.commands.open()
 
     def close(self) -> None:
@@ -90,11 +85,11 @@ class Commander:
     def command(self, commands: dict[str, bool], *, now: sy.TimeStamp) -> bool:
         """Writes commands, returning whether they landed. A failed write records
         nothing, so the caller sends the same commands again."""
-        frame: dict[str, object] = {}
-        for r, v in commands.items():
-            frame[self.channel(r)] = v
-            frame[f"{self.channel(r)}_time"] = now
-        if not self.commands.write(frame, authority=COMMAND_AUTHORITY):
+        samples = [
+            Stamped(f"{self.channel(r)}_time", at=now, values={self.channel(r): v})
+            for r, v in commands.items()
+        ]
+        if not self.commands.write_stamped(samples, authority=COMMAND_AUTHORITY):
             return False
         again = {
             r: v

@@ -22,8 +22,8 @@ import type { ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
-import { changeVariant, states } from "@/schematic/edge/common/segmented/states";
 import type { Variant } from "@/schematic/edge/registry";
+import { changeVariant, VARIANTS } from "@/schematic/edge/variants";
 import { Flow } from "@/schematic/flow";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
@@ -52,17 +52,11 @@ export const SelectVariant = (props: SelectVariantProps): ReactElement => (
     resourceName="line type"
     className={CSS.BE("schematic-edge-form", "type")}
   >
-    <Select.Item itemKey="pipe">Pipe</Select.Item>
-    <Select.Item itemKey="hose">Hose</Select.Item>
-    <Select.Item itemKey="jacketed">Jacketed</Select.Item>
-    <Select.Item itemKey="connection">Connection</Select.Item>
-    <Select.Item itemKey="capillary">Capillary</Select.Item>
-    <Select.Item itemKey="vacuum">Vacuum</Select.Item>
-    <Select.Item itemKey="power">Power</Select.Item>
-    <Select.Item itemKey="electric">Electric signal</Select.Item>
-    <Select.Item itemKey="pneumatic">Pneumatic signal</Select.Item>
-    <Select.Item itemKey="hydraulic">Hydraulic signal</Select.Item>
-    <Select.Item itemKey="data">Data</Select.Item>
+    {Object.entries(VARIANTS).map(([key, { name }]) => (
+      <Select.Item key={key} itemKey={key}>
+        {name}
+      </Select.Item>
+    ))}
   </Select.Simple>
 );
 
@@ -191,10 +185,10 @@ const EnumerationSource = ({ state }: EnumerationSourceProps): ReactElement => {
 };
 
 const Telemetry = (): ReactElement => {
-  const inputs = states(Base.useFieldValue(path.variant));
+  const { states } = VARIANTS[Base.useFieldValue(path.variant)];
   return (
     <Base.Sections x>
-      {inputs.map((state) =>
+      {states.map((state) =>
         state.type === "number" ? (
           <NumberSource key={state.key} state={state} />
         ) : (

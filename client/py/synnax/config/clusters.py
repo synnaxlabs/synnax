@@ -11,15 +11,15 @@ from typing import Any, Protocol
 from uuid import UUID
 
 from keyring.errors import InitError, KeyringLocked, NoKeyringError, PasswordDeleteError
-from pydantic import BaseModel
 
 from synnax.config.file import File
 from synnax.exceptions import ConfigurationError
 from synnax.options import Options, from_stored
 from x.net import host_port
+from x.sensitive import SensitiveModel
 
 
-class Cluster(BaseModel):
+class Cluster(SensitiveModel):
     """A saved login.
 
     :param options: The connection options, with the API key.

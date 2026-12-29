@@ -591,12 +591,13 @@ With no `ca_cert`, the client on macOS and Windows reads only the store of the o
 system, and ignores `SSL_CERT_FILE` and `SSL_CERT_DIR`. On Linux, the client reads the
 store through OpenSSL, so these variables change the CAs that it trusts.
 
-A Core that you start with `--auto-cert` makes its own CA certificate. Give its path in
-`ca_cert`, or save it with [`sy login`](#log-in-once-with-sy-login). To find the file,
-see
+A Core that you start with `--auto-cert`, or that an installer set up, makes its own CA
+certificate. Give its path in `ca_cert`, or save it with
+[`sy login`](#log-in-once-with-sy-login). To find the file, see
 [Copy the CA certificate](/reference/enterprise/certificates#copy-the-ca-certificate).
 
-For a Core that runs with `--insecure`:
+For a Core that runs with `--insecure`, or for a Core on the same computer that the
+Windows or macOS installer set up:
 
 ```python
 client = sy.Synnax(
@@ -621,7 +622,8 @@ const client = new Synnax({
 });
 ```
 
-For a Core that runs with `--insecure`:
+For a Core that runs with `--insecure`, or for a Core on the same computer that the
+Windows or macOS installer set up:
 
 ```typescript
 const client = new Synnax({
@@ -1115,11 +1117,12 @@ A Node.js script does not exit until you close the client.
   default="three intervals"
 >
   How long after the Core sent its last keep-alive that arrived a stream read raises
-  `Unreachable`. The read fails up to 500 ms after the timeout. The timeout must be
-  longer than the interval. The Core sends a large message in parts of at most
-  `--stream-part-size` (1 MiB), so the timeout must also be long enough to receive one
-  part, and the data that the link buffers, on the slowest link. Use 0 to wait with no
-  limit. A number is seconds.
+  `Unreachable`. A read that waits fails about 500 ms after the timeout, or later on a
+  busy computer. A writer that writes less often than every 100 ms fails at its sixth
+  write after the timeout. The timeout must be longer than the interval. The Core sends
+  a large message in parts of at most `--stream-part-size` (1 MiB), so the timeout must
+  also be long enough to receive one part, and the data that the link buffers, on the
+  slowest link. Use 0 to wait with no limit. A number is seconds.
 </Field.Item>
 
 <Field.Item name="max_retries" id="python-max-retries" type="int" default="3">

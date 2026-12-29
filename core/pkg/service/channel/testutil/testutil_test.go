@@ -13,7 +13,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -79,41 +78,6 @@ var _ = Describe("Service helpers", func() {
 		})
 	})
 
-	Describe("Clock", func() {
-		It("Should set the clock of each series to the index of its channel", func(
-			ctx SpecContext,
-		) {
-			idx := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &idx)
-			})).To(Succeed())
-			data := channel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &data)
-			})).To(Succeed())
-			virtual := MustSucceed(CreateVirtual(ctx, db, svc, 1))[0]
-			fr := MustSucceed(Clock(ctx, db, svc, frame.NewMulti(
-				[]channel.Key{idx.Key(), data.Key(), virtual},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(1),
-					telem.NewSeriesV[float32](1),
-					telem.NewSeriesV[float32](1),
-				},
-			)))
-			Expect(fr.Get(idx.Key()).Series[0].Clock).To(Equal(uint32(idx.Key())))
-			Expect(fr.Get(data.Key()).Series[0].Clock).To(Equal(uint32(idx.Key())))
-			Expect(fr.Get(virtual).Series[0].Clock).To(BeZero())
-		})
-	})
-
 	Describe("Delete", func() {
 		It("Should delete the channels with keys", func(ctx SpecContext) {
 			keys := MustSucceed(CreateVirtual(ctx, db, svc, 2))
@@ -127,10 +91,8 @@ var _ = Describe("Service helpers", func() {
 
 		It("Should refuse a built-in channel", func(ctx SpecContext) {
 			builtin := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Declare(ctx, &builtin)
@@ -138,34 +100,6 @@ var _ = Describe("Service helpers", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return Delete(ctx, svc, tx, builtin.Key())
 			})).To(MatchError(ContainSubstring("can't delete built-in channel")))
-		})
-
-		It("Should refuse a channel that another channel restricts", func(
-			ctx SpecContext,
-		) {
-			idx := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &idx)
-			})).To(Succeed())
-			data := channel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &data)
-			})).To(Succeed())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return Delete(ctx, svc, tx, idx.Key())
-			})).To(MatchError(gorp.RestrictError{
-				Target:    gorp.NewTarget("channel", idx.Key()),
-				Holder:    gorp.NewTarget("channel", data.Key()),
-				Reference: "index",
-			}))
 		})
 	})
 })

@@ -190,11 +190,13 @@ func CompileCall[T antlr.ParserRuleContext](
 	if tail != "" {
 		funcName = head + "." + tail
 	}
-	// len() dispatches on its argument type, so it bypasses symbol resolution.
-	if funcName == "len" || funcName == "series.len" || funcName == "string.len" {
+	scope, err := ctx.Scope.ResolveCallee(ctx, head, tail)
+	// The builtin len dispatches on its argument type and needs no symbol. A declared
+	// function can take its name.
+	if (err != nil || scope.AST == nil) &&
+		(funcName == "len" || funcName == "series.len" || funcName == "string.len") {
 		return compileBuiltinLen(ctx, args, funcName)
 	}
-	scope, err := ctx.Scope.ResolveCallee(ctx, head, tail)
 	if err != nil {
 		return types.Type{}, err
 	}

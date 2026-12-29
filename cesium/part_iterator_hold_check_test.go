@@ -87,9 +87,12 @@ type partWorkload struct {
 	disk    *fault.FS
 	clock   *timetestutil.Clock
 	sizeCap telem.Size
-	db      *cesium.DB
-	stop    func()
-	nudges  int
+	// watch makes each open of the database log to taken.
+	watch  cesium.Option
+	taken  *heads
+	db     *cesium.DB
+	stop   func()
+	nudges int
 }
 
 // openPartWorkload writes the workload of check 2 to a new disk, and moves two switches
@@ -101,29 +104,9 @@ func openPartWorkload(ctx context.Context, sizeCap telem.Size) *partWorkload {
 		clock:   timetestutil.NewClock(time.Unix(1_000_000, 0)),
 		sizeCap: sizeCap,
 	}
+	wl.watch, wl.taken = watchHeads()
 	wl.open(ctx)
-	keys := []cesium.ChannelKey{partDelIndex, partDelData}
-	w := MustSucceed(wl.db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: keys,
-		Clock:    partDelIndex,
-		Start:    100 * telem.SecondTS,
-		Types:    testutil.Types(partDelChannels...),
-	}))
-	for i := range partDelCommits {
-		stamps := make([]telem.TimeStamp, 10)
-		values := make([]float64, 10)
-		for j := range stamps {
-			s := (i+1)*100 + j
-			stamps[j] = telem.TimeStamp(s) * telem.SecondTS
-			values[j] = float64(s)
-		}
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeries(stamps),
-			telem.NewSeries(values),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-	}
-	Expect(w.Close(ctx)).To(Succeed())
+	partDelWrite(ctx, wl.db, testutil.Types(partDelChannels...))
 	wl.switchHead(ctx)
 	wl.switchHead(ctx)
 	_, parts := partedNewest(wl.disk)
@@ -134,7 +117,7 @@ func openPartWorkload(ctx context.Context, sizeCap telem.Size) *partWorkload {
 
 func (wl *partWorkload) open(ctx context.Context) {
 	GinkgoHelper()
-	wl.db = MustSucceed(partDelOpen(ctx, wl.disk, wl.clock, wl.sizeCap))
+	wl.db = MustSucceed(partDelOpen(ctx, wl.disk, wl.clock, wl.sizeCap, wl.watch))
 	wl.stop = StartRun(wl.db.Run)
 }
 
@@ -172,7 +155,7 @@ func (wl *partWorkload) nudge(ctx context.Context) {
 // switchHead moves the workload to its next head.
 func (wl *partWorkload) switchHead(ctx context.Context) {
 	GinkgoHelper()
-	partDelSwitch(wl.disk, wl.clock, func() { wl.nudge(ctx) })
+	partDelSwitch(wl.taken, wl.clock, func() { wl.nudge(ctx) })
 }
 
 // barrier returns once the state applies the part tags of the last switch, since a

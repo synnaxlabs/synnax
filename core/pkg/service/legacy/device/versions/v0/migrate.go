@@ -47,7 +47,7 @@ func newMigration(cfg MigrationConfig) gorp.Migration {
 			var devices []Device
 			for iter.First(); iter.Valid(); iter.Next() {
 				d := iter.Value()
-				if err = iter.Error(); err != nil {
+				if err := iter.Error(); err != nil {
 					return err
 				}
 				devices = append(devices, *d)

@@ -343,6 +343,21 @@ export const over = (fg: Crude, bg: Crude, opacity: number): Color => {
 };
 
 /**
+ * Scales the saturation of a color as the CSS `saturate()` filter does. A gray stays
+ * the same.
+ * @param color - The color to scale. Its opacity stays.
+ * @param amount - The part of the saturation to keep: 0 gives a gray, 1 the same color.
+ * @returns the scaled color.
+ */
+export const saturate = (color: Crude, amount: number): Color => {
+  const [r, g, b, a] = construct(color);
+  const gray = 0.213 * r + 0.715 * g + 0.072 * b;
+  const scale = (c: number): number =>
+    Math.min(255, Math.max(0, Math.round(gray + (c - gray) * amount)));
+  return [scale(r), scale(g), scale(b), a];
+};
+
+/**
  * @returns the WCAG contrast ratio between two colors, from 1 for equal luminance to 21
  * for black and white. The order of the colors does not matter.
  * @see https://www.accessibility-developer-guide.com/knowledge/colours-and-contrast/how-to-calculate/

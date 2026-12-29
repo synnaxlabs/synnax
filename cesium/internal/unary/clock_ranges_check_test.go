@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/unary"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -38,7 +39,7 @@ type ckRange struct {
 	data    []byte
 }
 
-// ckRanges implements domain.Ranges over a fixed list of ranges in time order. Like
+// ckRanges implements domain.Cursor over a fixed list of ranges in time order. Like
 // the domain iterator, a move that fails keeps the last range it reached.
 type ckRanges struct {
 	all, in []ckRange
@@ -46,7 +47,7 @@ type ckRanges struct {
 	valid   bool
 }
 
-var _ domain.Ranges = (*ckRanges)(nil)
+var _ domain.Cursor = (*ckRanges)(nil)
 
 func (r *ckRanges) SetBounds(b telem.TimeRange) {
 	r.in = r.in[:0]
@@ -65,6 +66,10 @@ func (r *ckRanges) load(pos int) bool {
 	}
 	return r.valid
 }
+
+func (r *ckRanges) SeekFirst(context.Context) bool { return r.load(0) }
+
+func (r *ckRanges) SeekLast(context.Context) bool { return r.load(len(r.in) - 1) }
 
 func (r *ckRanges) SeekGE(_ context.Context, stamp telem.TimeStamp) bool {
 	for i, x := range r.in {
@@ -103,6 +108,9 @@ func (r *ckRanges) Size() telem.Size { return telem.Size(len(r.in[r.pos].data)) 
 // Samples returns 0, as the fake stores no count of samples.
 func (r *ckRanges) Samples() int64 { return 0 }
 
+// Seekable returns false, as the fake finds no sample by its position.
+func (r *ckRanges) Seekable() bool { return false }
+
 // DataType returns the empty type, so the iterator takes the type of its channel.
 func (r *ckRanges) DataType() telem.DataType { return "" }
 
@@ -138,6 +146,14 @@ func (b ckReader) ReadAt(p []byte, off int64) (int, error) {
 	return n, nil
 }
 
+func (ckReader) SampleOffset(int64) (int64, error) {
+	return 0, errors.New("a ckReader finds no sample by its position")
+}
+
+func (ckReader) CountWithin(int64, telem.Size) (int64, error) {
+	return 0, errors.New("a ckReader finds no sample by its position")
+}
+
 func (b ckReader) Search(stamp telem.TimeStamp) (lower, upper int64, err error) {
 	return domain.SearchStamps(b, b.Size(), stamp)
 }
@@ -149,8 +165,10 @@ func (ckReader) Close() error { return nil }
 // ckSource implements domain.Source over a fixed list of ranges.
 type ckSource []ckRange
 
-func (s ckSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
-	return domain.NewCursor(&ckRanges{all: s}, cfg.Bounds)
+func (s ckSource) OpenCursor(bounds telem.TimeRange) domain.Cursor {
+	r := &ckRanges{all: s}
+	r.SetBounds(bounds)
+	return r
 }
 
 // ckIndexes gives the index of each clock, and fails the spec on any other clock.
@@ -593,14 +611,5 @@ var _ = Describe("Ranges on two clocks", func() {
 				Expect(multiples()).To(Equal([]uint32{2, 7}))
 			},
 		)
-	})
-
-	Describe("EndAfter", func() {
-		It("Should count the next samples on the index of the current range", func() {
-			it := open(unary.IteratorConfig{})
-			Expect(it.SeekFirst(ctx)).To(BeTrue())
-			Expect(it.Next(ctx, 15*telem.Nanosecond)).To(BeTrue())
-			Expect(it.EndAfter(ctx, 3)).To(Equal(telem.TimeStamp(32)))
-		})
 	})
 })

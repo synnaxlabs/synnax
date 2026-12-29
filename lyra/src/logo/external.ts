@@ -8,4 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/logo/Logo";
+export * from "@/logo/Mark";
 export * from "@/logo/Watermark";

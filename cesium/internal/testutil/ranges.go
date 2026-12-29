@@ -34,6 +34,9 @@ type Range struct {
 	Location domain.Location
 	// Samples is the count of samples.
 	Samples int64
+	// Offsets are the offsets of the samples of a Seekable range of a variable type, or
+	// nil for a range that is not Seekable.
+	Offsets []int64
 	// DataType is the data type of the samples, or empty for the type of the channel.
 	DataType telem.DataType
 	// Data is the bytes of the range.
@@ -71,9 +74,9 @@ var _ domain.Source = (*Source)(nil)
 func (s *Source) Reset() { *s = Source{Ranges: s.Ranges, Lowest: math.MaxInt64} }
 
 // OpenCursor implements domain.Source.
-func (s *Source) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
+func (s *Source) OpenCursor(bounds telem.TimeRange) domain.Cursor {
 	s.Cursors++
-	return domain.NewCursor(&ranges{src: s}, cfg.Bounds)
+	return &ranges{src: s, bounds: bounds}
 }
 
 // ranges moves over the ranges of src. As the cursor of the pointer log does, it is at
@@ -88,7 +91,7 @@ type ranges struct {
 	err    error
 }
 
-var _ domain.Ranges = (*ranges)(nil)
+var _ domain.Cursor = (*ranges)(nil)
 
 func (r *ranges) SetBounds(bounds telem.TimeRange) {
 	r.bounds, r.valid, r.err = bounds, false, nil
@@ -112,6 +115,14 @@ func (r *ranges) seek(pos int) bool {
 		r.at = Range{}
 	}
 	return r.valid
+}
+
+func (r *ranges) SeekFirst(ctx context.Context) bool {
+	return r.SeekGE(ctx, r.bounds.Start)
+}
+
+func (r *ranges) SeekLast(ctx context.Context) bool {
+	return r.SeekLE(ctx, r.bounds.End-1)
 }
 
 func (r *ranges) SeekLE(_ context.Context, stamp telem.TimeStamp) bool {
@@ -150,6 +161,8 @@ func (r *ranges) Clock() uint32 { return r.at.Clock }
 
 func (r *ranges) Samples() int64 { return r.at.Samples }
 
+func (r *ranges) Seekable() bool { return r.at.Offsets != nil }
+
 func (r *ranges) DataType() telem.DataType { return r.at.DataType }
 
 func (r *ranges) Location() domain.Location {
@@ -164,7 +177,7 @@ func (r *ranges) OpenReader(context.Context) (domain.RangeReader, error) {
 	if r.src.Readers == r.src.FailReader {
 		return nil, fstestutil.ErrFault
 	}
-	return &rangeReader{src: r.src, data: r.at.Data}, nil
+	return &rangeReader{src: r.src, data: r.at.Data, offsets: r.at.Offsets}, nil
 }
 
 func (r *ranges) Error() error { return r.err }
@@ -172,8 +185,21 @@ func (r *ranges) Error() error { return r.err }
 func (r *ranges) Close() error { return r.err }
 
 type rangeReader struct {
-	src  *Source
-	data []byte
+	src     *Source
+	data    []byte
+	offsets []int64
+}
+
+func (r *rangeReader) SampleOffset(n int64) (int64, error) { return r.offsets[n], nil }
+
+func (r *rangeReader) CountWithin(off int64, size telem.Size) (int64, error) {
+	var n int64
+	for _, start := range append(slices.Clone(r.offsets), int64(len(r.data))) {
+		if start > off && start <= off+int64(size) {
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (r *rangeReader) ReadAt(p []byte, off int64) (int, error) {

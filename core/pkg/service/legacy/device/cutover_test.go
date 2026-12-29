@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -79,19 +81,31 @@ var _ = Describe("Cutover", func() {
 		).To(Succeed())
 	})
 
+	reports := func(ctx SpecContext) []status.Status[any] {
+		GinkgoHelper()
+		var all []status.Status[any]
+		Expect(stat.NewRetrieve[any]().Entries(&all).Exec(ctx, tx)).To(Succeed())
+		return lo.Filter(all, func(s status.Status[any], _ int) bool {
+			return s.Variant == status.VariantWarning && s.Owner == nil
+		})
+	}
+
 	Describe("Drop", func() {
-		It("Should log a warning that names the device and leave it in place", func(
+		It("Should warn, report the device, and leave it in place", func(
 			ctx SpecContext,
 		) {
 			core, logs := observer.New(zap.WarnLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 				ZapLogger: zap.New(core),
 			}))
-			device.Drop(
+			Expect(device.Drop(
+				ctx,
+				tx,
 				alamos.New("drop", alamos.WithLogger(logger)),
+				stat,
 				dev,
-				"bad properties",
-			)
+				"bad host\nbad port",
+			)).To(Succeed())
 			entries := logs.FilterMessage(
 				"dropped a legacy device that cannot move to its typed table",
 			).All()
@@ -100,13 +114,107 @@ var _ = Describe("Cutover", func() {
 				"key":    dev.Key,
 				"name":   dev.Name,
 				"make":   dev.Make,
-				"reason": "bad properties",
+				"reason": "bad host\nbad port",
 			}))
 			Expect(tx.Get([]byte("sy_device_quarantine/" + dev.Key))).Error().
 				To(MatchError(query.ErrNotFound))
 			Expect(svc.NewRetrieve().
 				Where(gorp.MatchKeys[device.Key, *device.Device](dev.Key)).
 				Exists(ctx, tx)).To(BeTrue())
+			Expect(reports(ctx)).To(HaveExactElements(And(
+				HaveField("Name", dev.Name),
+				HaveField("Owner", BeNil()),
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Deleted device in the update"),
+				HaveField(
+					"Description",
+					"The update could not move this `NI` device: "+
+						"bad host; bad port. Add the device again, and select it in its "+
+						"tasks. A backup from before the update still holds it.",
+				),
+			)))
+		})
+	})
+
+	Describe("Report", func() {
+		It("Should name a device with no name by its key", func(ctx SpecContext) {
+			dev.Name = ""
+			Expect(device.Report(ctx, tx, stat, dev, "Moved", "Look at it.")).
+				To(Succeed())
+			Expect(reports(ctx)).To(HaveExactElements(And(
+				HaveField("Name", dev.Key),
+				HaveField("Message", "Moved"),
+				HaveField("Description", "Look at it."),
+				HaveField("Time", BeNumerically(">", 0)),
+			)))
+		})
+
+		It("Should replace the bytes that are not UTF-8", func(ctx SpecContext) {
+			dev.Name = "a\xff"
+			Expect(device.Report(ctx, tx, stat, dev, "Moved", "b\xff")).To(Succeed())
+			Expect(reports(ctx)).To(HaveExactElements(And(
+				HaveField("Name", "a\uFFFD"),
+				HaveField("Description", "b\uFFFD"),
+			)))
+		})
+	})
+
+	Describe("ReportPorts", func() {
+		It("Should name each port once, in order", func(ctx SpecContext) {
+			Expect(device.ReportPorts(
+				ctx, tx, stat, dev, []string{"DIO1", "AIN9", "DIO1"},
+			)).To(Succeed())
+			Expect(reports(ctx)).To(HaveExactElements(And(
+				HaveField("Name", dev.Name),
+				HaveField("Message", "Removed ports in the update"),
+				HaveField(
+					"Description",
+					"This device does not have these ports, so the "+
+						"update left them out: `AIN9`, `DIO1`.",
+				),
+			)))
+		})
+
+		It("Should do nothing with no ports", func(ctx SpecContext) {
+			Expect(device.ReportPorts(ctx, tx, stat, dev, nil)).To(Succeed())
+			Expect(reports(ctx)).To(BeEmpty())
+		})
+	})
+
+	Describe("Decode", func() {
+		DescribeTable("Should refuse a text that is not UTF-8",
+			func(change func(*device.Device)) {
+				change(&dev)
+				var p struct{}
+				Expect(device.Decode(dev, &p)).To(MatchError(validate.ErrValidation))
+			},
+			Entry("the key", func(d *device.Device) { d.Key = "\xff" }),
+			Entry("the name", func(d *device.Device) { d.Name = "\xff" }),
+			Entry("the location", func(d *device.Device) { d.Location = "\xff" }),
+			Entry("the model", func(d *device.Device) { d.Model = "\xff" }),
+			Entry("a property", func(d *device.Device) {
+				d.Properties = msgpack.EncodedJSON{"a": "\xff"}
+			}),
+		)
+
+		It("Should decode the properties and keep the defaults", func() {
+			p := struct {
+				Identifier string `json:"identifier"`
+				Port       int    `json:"port"`
+			}{Port: 502}
+			Expect(device.Decode(dev, &p)).To(Succeed())
+			Expect(p.Identifier).To(Equal("dev1"))
+			Expect(p.Port).To(Equal(502))
+		})
+
+		It("Should keep a value out of its error", func() {
+			dev.Properties = msgpack.EncodedJSON{"port": "hunter2"}
+			var p struct {
+				Port int `json:"port"`
+			}
+			err := device.Decode(dev, &p)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).ToNot(MatchError(ContainSubstring("hunter2")))
 		})
 	})
 

@@ -10,13 +10,18 @@
 import { readFileSync } from "node:fs";
 
 import type { WebsocketMessage } from "@synnaxlabs/freighter";
-import { DataType, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { type binary, DataType, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import type { channel } from "@/channel";
 import { framer } from "@/framer";
-import { Codec, WSIteratorCodec, WSStreamerCodec, WSWriterCodec } from "@/framer/codec";
+import {
+  Codec,
+  createIteratorCodec,
+  createStreamerCodec,
+  WSWriterCodec,
+} from "@/framer/codec";
 import { ValidationError } from "@/index";
 
 // Wire bytes the Core uses to mark JSON and binary WebSocket messages.
@@ -491,9 +496,14 @@ describe("encoder", () => {
   });
 
   describe("websocket codec JSON fallback", () => {
-    [WSWriterCodec, WSStreamerCodec, WSIteratorCodec].forEach((WSCodec) => {
-      it(`should label parse errors in ${WSCodec.name}`, () => {
-        const codec = new WSCodec(new Codec([1], [DataType.INT32]));
+    const CODECS: Array<[string, (base: Codec) => binary.Codec]> = [
+      ["writer", (base) => new WSWriterCodec(base)],
+      ["streamer", createStreamerCodec],
+      ["iterator", createIteratorCodec],
+    ];
+    CODECS.forEach(([name, createCodec]) => {
+      it(`should label parse errors in the ${name} codec`, () => {
+        const codec = createCodec(new Codec([1], [DataType.INT32]));
         const json = new TextEncoder().encode(JSON.stringify({ id: "a" }));
         const data = new Uint8Array([LOW_PERF_SPECIAL_CHAR, ...json]);
         const schema = z.object({ id: z.number() });
@@ -546,7 +556,7 @@ describe("encoder", () => {
   describe("websocket iterator codec", () => {
     it("should JSON-encode an iterator request without a special char prefix", () => {
       const baseCodec = new Codec([1], [DataType.INT32]);
-      const codec = new WSIteratorCodec(baseCodec);
+      const codec = createIteratorCodec(baseCodec);
       const msg: WebsocketMessage<unknown> = {
         type: "data",
         payload: { command: 1, span: 0 },
@@ -560,7 +570,7 @@ describe("encoder", () => {
     it("should binary-decode a data variant response and synthesize variant=Data", () => {
       const baseCodec = new Codec([1], [DataType.INT32]);
       const fr = new framer.Frame([1], [new Series(new Int32Array([1, 2, 3]))]);
-      const codec = new WSIteratorCodec(baseCodec);
+      const codec = createIteratorCodec(baseCodec);
       const encoded = new Uint8Array(baseCodec.encode(fr.toPayload(), 1));
       encoded[0] = HIGH_PERF_SPECIAL_CHAR;
       const decoded = codec.decode(
@@ -573,7 +583,7 @@ describe("encoder", () => {
 
     it("should JSON-decode an ack variant response prefixed with the low-perf char", () => {
       const baseCodec = new Codec([1], [DataType.INT32]);
-      const codec = new WSIteratorCodec(baseCodec);
+      const codec = createIteratorCodec(baseCodec);
       const ackMsg: WebsocketMessage<framer.IteratorResponse> = {
         type: "data",
         payload: {

@@ -53,6 +53,9 @@ class ConnectOPCUA(OPCUACase):
         server = self.client.opcua.servers.retrieve(name=name)
         self.track_test_opcua_servers([server.key])
         expected = ssl.PEM_cert_to_DER_cert(read_server_certificate())
-        assert pinned_certificate(self.client, server) == expected, (
+        pinned = pinned_certificate(self.client, server)
+        assert pinned is not None, f"'{name}' should pin a certificate"
+        assert ssl.PEM_cert_to_DER_cert(pinned.pem) == expected, (
             f"'{name}' should trust the simulator's certificate"
         )
+        assert pinned.name == f"{name} server certificate"

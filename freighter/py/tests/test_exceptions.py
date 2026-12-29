@@ -118,6 +118,16 @@ class TestRoundTrip:
         assert isinstance(exc, freighter.Interrupted)
         assert str(exc) == "server stopped"
 
+    def test_receive_overflow(self, registry: Registry) -> None:
+        """Should decode an encoded ReceiveOverflow with its message."""
+        pld = registry.encode(freighter.ReceiveOverflow("too many bytes"))
+        assert pld == ExceptionPayload(
+            type="freighter.receive_overflow", data="too many bytes"
+        )
+        exc = registry.decode(pld)
+        assert isinstance(exc, freighter.ReceiveOverflow)
+        assert str(exc) == "too many bytes"
+
 
 _COPIED = [
     freighter.Unreachable(target="http://localhost:9090", message="refused"),
@@ -145,13 +155,16 @@ def _same(got: object, want: Exception) -> None:
     assert vars(got) == vars(want)
 
 
+_COPIERS: list[Callable[[Exception], object]] = [
+    lambda e: pickle.loads(pickle.dumps(e)),
+    copy.copy,
+    copy.deepcopy,
+]
+
+
 @pytest.mark.parametrize("exc", _COPIED, ids=_COPIED_IDS)
 class TestCopy:
-    @pytest.mark.parametrize(
-        "copied",
-        [lambda e: pickle.loads(pickle.dumps(e)), copy.copy, copy.deepcopy],
-        ids=["pickle", "copy", "deepcopy"],
-    )
+    @pytest.mark.parametrize("copied", _COPIERS, ids=["pickle", "copy", "deepcopy"])
     def test_copy(self, exc: Exception, copied: Callable[[Exception], object]) -> None:
         """Should copy the exception with its type, message, and fields."""
         _same(copied(exc), exc)

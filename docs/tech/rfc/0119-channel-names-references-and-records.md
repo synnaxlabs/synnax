@@ -469,8 +469,8 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
   plan that retargets `reset` or `primary` compiles the calculation in the same action,
   so `reads` changes with them; if that compile fails, the calculation stays as it was
   and the plan notes it. `primary` is one of the channels in `reads`, read by RFC 0120
-  §4.7. A save whose text stops reading that channel picks a primary again by the rule
-  of RFC 0120 §4.7 and announces it with a computed `Set`.
+  §4.7. A save whose text stops reading that channel removes the primary and announces
+  it with a computed `Remove`.
 - **Status**: `calculation` joins the owner types
   (`schemas/synnax/status.oracle:98-106`). `channel` stays, since a stored status can
   name any channel. The calculation graph stays the one writer. A rename of the output
@@ -770,10 +770,11 @@ the Core had name validation off.
   each entry of its config that holds a deleted record goes, with no field reset to
   zero. A running task that a pick deletes or drops from stops first and stays stopped.
   The Core names the types whose holders offer `drop` (only a task), and an entry offers
-  it only when each of its links can drop. So a device holder offers only `cancel`, and
-  a delete of a channel that a device binds is refused, as on `main`. A `delete` pick on
-  a record with no entry that offers it fails as an invalid choice (Routes, below). A
-  heal link offers `retarget` (default) or `keep`. A text holder gets `update_text`, or
+  it only when each of its links can drop. A device that binds the channel is a `detach`
+  entry with no choice (RFC 0120, amendments to RFC 0081, item 6). Of the devices, only
+  an RTSP camera is a restrict holder, and it offers only `cancel`. A `delete` pick on a
+  record with no entry that offers it fails as an invalid choice (Routes, below). A heal
+  link offers `retarget` (default) or `keep`. A text holder gets `update_text`, or
   `keep` when it has only notes, with no choice (§4.5). Each entry names its record by
   resource ID. A tombstone entry uses the dead channel's ID and carries its path. An
   entry's `notes` are a closed list of what the plan saw in a text holder: `unparsed`,
@@ -973,10 +974,12 @@ to every lookup.
 - **Phase 27: Used by nothing.** The explorer's "used by nothing" filter reads Phase
   20's Core filter. It lands with the explorer, after Phase 26 fills the Arc's lists,
   since before that a channel that only an Arc reads looks unused.
-- **Outside names**: An output that sends a channel's name, such as the Kafka key mode
-  `channel_name`, sends the local name, as today. Sift channels take the local name, and
-  a Sift flow takes the name stored in its config (RFC 0120 §5). Status details that
-  hold channel keys stay untracked links.
+- **Outside names**: A Kafka write target sends the record key that a person typed. The
+  upgrade fills it with the v0.62 name of the channel where the task sent that name, and
+  a later rename does not change it. A Sift channel takes the local name, and a Sift
+  flow the name of its first channel, so one Sift task cannot send two channels of one
+  local name (RFC 0104 §4.1). Status details that hold channel keys stay untracked
+  links.
 - **Phase 3: The calculation shape.** Each compile of a calculation fills its `reads`
   from Phase 3: a save and the graph's start compile, never the migration, which parses
   no Arc. Phase 26 adds the Arc's lists. `primary` lands with its first reader, RFC 0120
@@ -995,11 +998,11 @@ the issues of these phases take their blockers from this table too.
 | 44    | Phase 29's first PR (SY-6541), the rename plan with its heals, whose hidden entries it takes out                                  |
 
 Other RFCs wait on this one: RFC 0120 Phases 21 and 24 on Phase 3, the calculation
-record, which also stops the Core from reading node bits; RFC 0120 Phase 43 on Phase 29,
-which builds the token form of §4.5; RFC 0120 Phase 44 on Phase 14, which builds the
-retargets; and RFC 0120 Phase 50 on Phases 1 and 31. RFC 0120 Phase 24 gives clocks
-their own key range, and its Phase 50 lifts the channel key cap and builds channel v3.
-RFC 0121 moves the storage half of create, rename, and delete out of the commit hook.
+record, which also stops the Core from reading node bits; RFC 0120 Phase 44 on Phase 14,
+which builds the retargets; and RFC 0120 Phase 50 on Phases 1 and 31. RFC 0120 Phase 24
+gives clocks their own key range, and its Phase 50 lifts the channel key cap and builds
+channel v3. RFC 0121 moves the storage half of create, rename, and delete out of the
+commit hook.
 
 | Phase | Scope                                                       | Touches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Depends on    |
 | ----- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |

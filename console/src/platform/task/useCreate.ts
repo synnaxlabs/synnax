@@ -50,7 +50,7 @@ export interface UseCreate {
 }
 
 /**
- * Creates a draft task row of the given type: rack 0 unless a rack or device rack is
+ * Creates a draft task row of the given type: no rack unless a rack or device rack is
  * given, no start command issued. With no device and no config, the task takes the
  * only device it can run on, if exactly one exists and it is configured. The write is
  * untyped: a draft holds a work-in-progress config, so the type's config schema is
@@ -88,7 +88,11 @@ const create = async <S extends task.Schemas = task.Schemas>({
     deviceKeys: array.toArray(deviceKeys ?? deviceKey),
     config,
   });
-  return await client.tasks.create({ ...initial, rack: rackKey ?? initial.rack ?? 0 });
+  return await client.tasks.create(
+    { ...initial, rack: rackKey ?? initial.rack },
+    undefined,
+    { renameIfTaken: true },
+  );
 };
 
 /**
@@ -104,17 +108,14 @@ export const createUseCreate = <S extends task.Schemas = task.Schemas>({
     const client = PSynnax.use();
     const openTab = Panel.useOpenTab();
     const handleError = Status.useErrorHandler();
-    return ({ deviceKey, deviceKeys, rackKey, config }: CreateParams = {}) => {
+    return (params: CreateParams = {}) => {
       handleError(async () => {
         if (client == null) throw new DisconnectedError();
         const created = await create({
+          ...params,
           client,
           getInitialValues,
           retrieveDevices,
-          deviceKey,
-          deviceKeys,
-          rackKey,
-          config,
         });
         openTab({
           variant: "resource",

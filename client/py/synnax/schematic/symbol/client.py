@@ -12,7 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
-from synnax import group, imex
+from synnax import group, imex, project
 from synnax.exceptions import TooLargeError, _too_large
 from synnax.group import member as group_member
 from synnax.schematic.symbol import actions_gen
@@ -33,6 +33,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     symbols: list[Symbol]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -71,23 +72,41 @@ class Client:
         self._file_transport = file_transport
 
     @overload
-    def create(self, symbols: Symbol) -> Symbol: ...
+    def create(
+        self,
+        symbols: Symbol,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Symbol: ...
 
     @overload
-    def create(self, symbols: list[Symbol]) -> list[Symbol]: ...
+    def create(
+        self,
+        symbols: list[Symbol],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Symbol]: ...
 
-    def create(self, symbols: Symbol | list[Symbol]) -> Symbol | list[Symbol]:
-        """Creates one or more symbols. A symbol's ``group`` places it; a symbol with
-        no group sits in none.
+    def create(
+        self,
+        symbols: Symbol | list[Symbol],
+        *,
+        rename_if_taken: bool = False,
+    ) -> Symbol | list[Symbol]:
+        """Creates one or more symbols. A symbol's ``group`` places it, in the project
+        of that group. A symbol with no group sits in none.
 
         :param symbols: A single symbol or a list of them.
+        :param rename_if_taken: Whether a symbol whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created symbol, or a list of created symbols when ``symbols`` is
             a list.
         """
         is_single = not isinstance(symbols, list)
         res = self._client.send(
             "/schematic/symbol/create",
-            _CreateRequest(symbols=normalize(symbols)),
+            _CreateRequest(symbols=normalize(symbols), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.symbols[0] if is_single else res.symbols
@@ -99,6 +118,7 @@ class Client:
         key: Key,
         groups: group.Key | list[group.Key] = ...,
         grouped: bool = ...,
+        projects: project.Key | list[project.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -115,6 +135,7 @@ class Client:
         key: filter.SetInput[Key] = ...,
         groups: group.Key | list[group.Key] = ...,
         grouped: bool = ...,
+        projects: project.Key | list[project.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -132,6 +153,7 @@ class Client:
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         groups: group.Key | list[group.Key] = ...,
         grouped: bool = ...,
+        projects: project.Key | list[project.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -161,6 +183,7 @@ class Client:
         :param groups: Keeps symbols in any of these groups.
         :param grouped: Keeps only symbols in a group when True, and only symbols in no
             group when False.
+        :param projects: Keeps the symbols of any of these projects.
         :param and_: Keeps symbols that match every filter in the list.
         :param or_: Keeps symbols that match any filter in the list.
         :param not_: Keeps symbols that do not match the filter.

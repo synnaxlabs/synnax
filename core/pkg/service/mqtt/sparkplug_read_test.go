@@ -11,7 +11,6 @@ package mqtt_test
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"time"
 
@@ -24,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -44,6 +44,12 @@ func tagEntry(group, edgeNode, dev, tag string, ch channel.Channel) map[string]a
 		"tag":       tag,
 		"channel":   ch.Key(),
 	}
+}
+
+// saving returns entry with its raw readings saved to ch.
+func saving(entry map[string]any, ch channel.Channel) map[string]any {
+	entry["raw"] = map[string]any{"channel": ch.Key()}
+	return entry
 }
 
 const (
@@ -97,7 +103,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 	Describe("Values", func() {
 		It("Should ask for a rebirth and write the values of the birth",
 			func(ctx SpecContext) {
-				idx, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				node.setTags("", tagValue{
 					name:      "temperature",
 					alias:     1,
@@ -111,14 +117,14 @@ var _ = Describe("Sparkplug B read entries", func() {
 					Should(BeEquivalentTo(1))
 				Expect(stored(ctx, data[0])).
 					To(MatchSeriesData(telem.NewSeriesV(23.5)))
-				Expect(stored(ctx, idx).ValueAt[telem.TimeStamp](0)).
-					To(Equal(1700000000000 * telem.MillisecondTS))
+				Expect(storedTimes(ctx, data[0])).
+					To(Equal([]telem.TimeStamp{1700000000 * telem.SecondTS}))
 				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 			},
 		)
 
 		It("Should resolve the alias of a data message", func(ctx SpecContext) {
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannels(ctx, telem.Float64T)
 			node.setTags("", tagValue{
 				name: "temperature", alias: 7, value: 1.0, timestamp: 1700000000000,
 			})
@@ -133,9 +139,9 @@ var _ = Describe("Sparkplug B read entries", func() {
 				To(MatchSeriesData(telem.NewSeriesV(1.0, 2.0, 3.0)))
 		})
 
-		It("Should give each tag of one message its own index", func(ctx SpecContext) {
-			_, first := createIndexed(ctx, telem.Float64T)
-			_, second := createIndexed(ctx, telem.Int32T)
+		It("Should give each tag of one message its own time", func(ctx SpecContext) {
+			first := createChannels(ctx, telem.Float64T)
+			second := createChannels(ctx, telem.Int32T)
 			node.setTags(
 				"",
 				tagValue{name: "a", alias: 1, value: 1.0, timestamp: 1700000000000},
@@ -151,17 +157,21 @@ var _ = Describe("Sparkplug B read entries", func() {
 				tagEntry("plant", "line1", "", "a", first[0]),
 				tagEntry("plant", "line1", "", "b", second[0]),
 			))
-			// Each index commits on its own, so the two channels can fill in any order.
+			// Each time commits on its own, so the two channels can fill in any order.
 			Eventually(func(g Gomega) {
 				g.Expect(stored(ctx, first[0])).
 					To(MatchSeriesData(telem.NewSeriesV(1.0)))
 				g.Expect(stored(ctx, second[0])).
 					To(MatchSeriesData(telem.NewSeriesV[int32](-4)))
 			}).Should(Succeed())
+			Expect(storedTimes(ctx, first[0])).
+				To(Equal([]telem.TimeStamp{1700000000000 * telem.MillisecondTS}))
+			Expect(storedTimes(ctx, second[0])).
+				To(Equal([]telem.TimeStamp{1700000000500 * telem.MillisecondTS}))
 		})
 
 		It("Should read the tags of a device", func(ctx SpecContext) {
-			_, data := createIndexed(ctx, telem.Uint8T)
+			data := createChannels(ctx, telem.Uint8T)
 			node.setTags("pump", tagValue{
 				name: "running", alias: 3, value: false, timestamp: 1700000000000,
 			})
@@ -188,7 +198,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 
 		It("Should skip a birth value that the task already wrote",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				node.setTags("", tagValue{
 					name: "temperature", alias: 1, value: 5.0, timestamp: 1700000000000,
 				})
@@ -203,32 +213,11 @@ var _ = Describe("Sparkplug B read entries", func() {
 				Consistently(func() status.Variant {
 					return taskStatus(ctx, t).Variant
 				}, 200*time.Millisecond).Should(Equal(status.VariantSuccess))
-				Expect(stored(ctx, data[0]).Len()).To(BeEquivalentTo(1))
+				Expect(storedTimes(ctx, data[0])).
+					To(Equal([]telem.TimeStamp{1700000000 * telem.SecondTS}))
 			},
 		)
 	})
-
-	It("Should skip a birth value that a channel with no index already holds",
-		func(ctx SpecContext) {
-			bare := createBare(ctx)
-			node.setTags("", tagValue{
-				name: "temperature", alias: 1, value: 5.0, timestamp: 1700000000000,
-			})
-			t := start(ctx, readConfig(
-				ctx, dev, tagEntry("plant", "line1", "", "temperature", bare),
-			))
-			Eventually(func() int64 { return stored(ctx, bare).Len() }).
-				Should(BeEquivalentTo(1))
-			before := node.births()
-			node.birth()
-			Expect(node.births()).To(Equal(before + 1))
-			Consistently(func() status.Variant {
-				return taskStatus(ctx, t).Variant
-			}, 200*time.Millisecond).Should(Equal(status.VariantSuccess))
-			Expect(storedTimes(ctx, bare)).
-				To(Equal([]telem.TimeStamp{1700000000 * telem.SecondTS}))
-		},
-	)
 
 	Describe("Historical values", func() {
 		const (
@@ -266,7 +255,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 		// startTemperature starts a read task that has stored the value 1.
 		startTemperature := func(ctx context.Context) (channel.Channel, task.Task) {
 			GinkgoHelper()
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannels(ctx, telem.Float64T)
 			node.setTags("", live(1))
 			t := start(ctx, readConfig(
 				ctx, dev, tagEntry("plant", "line1", "", "temperature", data[0]),
@@ -280,7 +269,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 			ctx context.Context,
 		) (channel.Channel, func(command string)) {
 			GinkgoHelper()
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannels(ctx, telem.Float64T)
 			node.setTags("", live(1))
 			configured := configure(ctx, factory, newTask(
 				ctx,
@@ -309,7 +298,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 
 		It("Should write the values that an edge node stored through an outage",
 			func(ctx SpecContext) {
-				idx, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				node.setTags("", live(1))
 				t := start(ctx, readConfig(
 					ctx, dev, tagEntry("plant", "line1", "", "temperature", data[0]),
@@ -323,43 +312,60 @@ var _ = Describe("Sparkplug B read entries", func() {
 				stamp := func(seconds telem.TimeStamp) telem.TimeStamp {
 					return baseMillis*telem.MillisecondTS + seconds*telem.SecondTS
 				}
-				Expect(stored(ctx, idx)).To(MatchSeriesData(telem.NewSeriesV(
+				Expect(storedTimes(ctx, data[0])).To(Equal([]telem.TimeStamp{
 					stamp(1), stamp(2), stamp(3), stamp(4),
-				)))
+				}))
 				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 			},
 		)
 
-		It("Should fill an outage of a channel with no index", func(ctx SpecContext) {
-			bare := createBare(ctx)
+		It("Should scale the live and the stored values of a tag", func(
+			ctx SpecContext,
+		) {
+			data := createChannels(ctx, telem.Float64T)
+			// The scale has a slope of 125.
+			key := MustSucceed(scaletestutil.Create(ctx, db, icdSvc.Scales(), ""))
+			entry := tagEntry("plant", "line1", "", "temperature", data[0])
+			entry["scale"] = key
 			node.setTags("", live(1))
-			t := start(ctx, readConfig(
-				ctx, dev, tagEntry("plant", "line1", "", "temperature", bare),
-			))
-			expectStored(ctx, bare, 1)
+			t := start(ctx, readConfig(ctx, dev, entry))
+			expectStored(ctx, data[0], 125)
 			node.death()
 			node.setTags("", live(4))
 			node.birth()
 			node.data("", past(2), past(3))
-			expectStored(ctx, bare, 1, 2, 3, 4)
-			base := baseMillis * telem.MillisecondTS
-			Expect(storedTimes(ctx, bare)).To(Equal([]telem.TimeStamp{
-				base + 1*telem.SecondTS,
-				base + 2*telem.SecondTS,
-				base + 3*telem.SecondTS,
-				base + 4*telem.SecondTS,
-			}))
+			expectStored(ctx, data[0], 125, 250, 375, 500)
 			Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 		})
 
-		It("Should fill an outage of several channels with no index beside an index",
+		It("Should save the raw readings of the live and the stored values", func(
+			ctx SpecContext,
+		) {
+			chs := createChannels(ctx, telem.Float64T, telem.Float64T)
+			data, raw := chs[0], chs[1]
+			entry := saving(tagEntry("plant", "line1", "", "temperature", data), raw)
+			// The scale has a slope of 125.
+			entry["scale"] = MustSucceed(
+				scaletestutil.Create(ctx, db, icdSvc.Scales(), ""),
+			)
+			node.setTags("", live(1))
+			t := start(ctx, readConfig(ctx, dev, entry))
+			expectStored(ctx, raw, 1)
+			node.death()
+			node.setTags("", live(4))
+			node.birth()
+			node.data("", past(2), past(3))
+			expectStored(ctx, data, 125, 250, 375, 500)
+			expectStored(ctx, raw, 1, 2, 3, 4)
+			Expect(storedTimes(ctx, raw)).To(Equal(storedTimes(ctx, data)))
+			Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+		})
+
+		It("Should fill an outage of several tags",
 			func(ctx SpecContext) {
-				_, indexed := createIndexed(ctx, telem.Float64T)
-				chs := []channel.Channel{
-					createBare(ctx),
-					createBare(ctx),
-					indexed[0],
-				}
+				chs := createChannels(
+					ctx, telem.Float64T, telem.Float64T, telem.Float64T,
+				)
 				names := []string{"temperature", "pressure", "flow"}
 				entries := make([]map[string]any, len(chs))
 				for i, ch := range chs {
@@ -492,7 +498,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 
 		It("Should fill the outage of a device, and leave its edge node's domains",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				speed := func(value float64) tagValue {
 					v := live(value)
 					v.name = "speed"
@@ -562,7 +568,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 			exec("stop")
 			exec("start")
 			w = MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:           channel.Keys{data.Index(), data.Key()},
+				Keys:           channel.Keys{data.Key()},
 				Start:          baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
 				Mode:           framer.WriterModePersistOnly,
 				ControlSubject: testSubject,
@@ -616,7 +622,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				cfg.BirthGrace = testBirthGrace
 				f := MustOpen(mqtt.OpenFactory(cfg))
 				stopRun := StartRun(f.Run)
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				node.setTags("", live(1))
 				t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
 					ctx, dev, tagEntry("plant", "line1", "", "temperature", data[0]),
@@ -664,7 +670,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 		)
 
 		It("Should warn when a write fails, and keep reading", func(ctx SpecContext) {
-			idx, data := createIndexed(ctx, telem.Float64T)
+			data := createChannels(ctx, telem.Float64T)
 			node.setTags("", live(1))
 			t := start(ctx, readConfig(
 				ctx, dev, tagEntry("plant", "line1", "", "temperature", data[0]),
@@ -674,17 +680,17 @@ var _ = Describe("Sparkplug B read entries", func() {
 			node.setTags("", live(4))
 			node.birth()
 			expectStored(ctx, data[0], 1, 4)
-			keys := channel.Keys{idx.Key(), data[0].Key()}
 			at := baseMillis*telem.MillisecondTS + 2*telem.SecondTS
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:           keys,
+				Keys:           channel.Keys{data[0].Key()},
 				Start:          at,
 				Mode:           framer.WriterModePersistOnly,
 				ControlSubject: testSubject,
 			}))
-			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-				telem.NewSeriesV(at), telem.NewSeriesV(9.0),
-			}))).To(BeTrue())
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[data[0].Key()], data[0].Key()},
+				[]telem.Series{telem.NewSeriesV(at), telem.NewSeriesV(9.0)},
+			))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 			node.data("", past(2))
 			expectWarning(ctx, t, And(
@@ -699,7 +705,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 
 		It("Should write a value into the outage of a writer that waits for its clock",
 			func(ctx SpecContext) {
-				idx, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				node.setTags("", live(1))
 				start(ctx, readConfig(
 					ctx, dev, tagEntry("plant", "line1", "", "temperature", data[0]),
@@ -710,7 +716,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				node.birth()
 				expectStored(ctx, data[0], 1, 4)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           channel.Keys{idx.Key(), data[0].Key()},
+					Keys:           channel.Keys{data[0].Key()},
 					Start:          baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
 					ControlSubject: testSubject,
 				}))
@@ -722,7 +728,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 
 		It("Should write a value once a writer leaves its outage",
 			func(ctx SpecContext) {
-				idx, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				node.setTags("", live(1))
 				t := start(ctx, readConfig(
 					ctx, dev, tagEntry("plant", "line1", "", "temperature", data[0]),
@@ -733,7 +739,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				node.birth()
 				expectStored(ctx, data[0], 1, 4)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           channel.Keys{idx.Key(), data[0].Key()},
+					Keys:           channel.Keys{data[0].Key()},
 					Start:          baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
 					Mode:           framer.WriterModePersistOnly,
 					ControlSubject: testSubject,
@@ -764,7 +770,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 
 		It("Should drop a value of a task that saves no data, with no warning",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				cfg := readConfig(
 					ctx, dev, tagEntry("plant", "line1", "", "temperature", data[0]),
 				)
@@ -788,7 +794,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 		It(
 			"Should ask for a rebirth after a gap in the sequence",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				node.setTags("", tagValue{
 					name: "temperature", alias: 1, value: 1.0, timestamp: 1700000000000,
 				})
@@ -810,7 +816,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 		DescribeTable("Should warn about an edge node that gives no birth after a "+
 			"sequence gap",
 			func(ctx SpecContext, device string) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				node.setTags(device, tagValue{
 					name: "temperature", alias: 1, value: 1.0, timestamp: 1700000000000,
 				})
@@ -842,7 +848,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 		)
 
 		It("Should warn while an edge node is dead", func(ctx SpecContext) {
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannels(ctx, telem.Float64T)
 			node.setTags("", tagValue{
 				name: "temperature", alias: 1, value: 1.0, timestamp: 1700000000000,
 			})
@@ -864,7 +870,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 		})
 
 		It("Should warn while a device is dead", func(ctx SpecContext) {
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannels(ctx, telem.Float64T)
 			node.setTags("pump", tagValue{
 				name: "speed", alias: 1, value: 1.0, timestamp: 1700000000000,
 			})
@@ -886,7 +892,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 		})
 
 		It("Should warn about an edge node that gives no birth", func(ctx SpecContext) {
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannels(ctx, telem.Float64T)
 			node.setSilent(true)
 			t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
 				ctx, dev, tagEntry("plant", "line1", "", "temperature", data[0]),
@@ -907,7 +913,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 		})
 
 		It("Should warn about a device that gives no birth", func(ctx SpecContext) {
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannels(ctx, telem.Float64T)
 			t := start(ctx, readConfig(
 				ctx, dev, tagEntry("plant", "line1", "pump", "speed", data[0]),
 			))
@@ -926,7 +932,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 		It("Should warn about a device that gives no birth after its edge node is "+
 			"born again",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				node.setTags("pump", tagValue{
 					name: "speed", alias: 1, value: 1.0, timestamp: 1700000000000,
 				})
@@ -953,7 +959,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 
 		It("Should warn about a tag that the birth does not declare",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				node.setTags("", tagValue{name: "other", alias: 1, value: 1.0})
 				t := start(ctx, readConfig(
 					ctx, dev, tagEntry("plant", "line1", "", "temperature", data[0]),
@@ -971,7 +977,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 
 		DescribeTable("Should write a NaN or an infinity of a double tag",
 			func(ctx SpecContext, value float64, expected telem.Series) {
-				_, data := createIndexed(ctx, expected.DataType)
+				data := createChannels(ctx, expected.DataType)
 				node.setTags("", tagValue{
 					name:      "temperature",
 					alias:     1,
@@ -997,9 +1003,57 @@ var _ = Describe("Sparkplug B read entries", func() {
 			),
 		)
 
+		It("Should warn about scaled values that do not fit their channel", func(
+			ctx SpecContext,
+		) {
+			data := createChannels(ctx, telem.Int8T)
+			key := MustSucceed(scaletestutil.Create(ctx, db, icdSvc.Scales(), ""))
+			entry := tagEntry("plant", "line1", "", "temperature", data[0])
+			entry["scale"] = key
+			node.setTags("", tagValue{name: "temperature", alias: 1, value: 2.0})
+			t := start(ctx, readConfig(ctx, dev, entry))
+			Eventually(func() telem.Series { return stored(ctx, data[0]) }).
+				Should(MatchSeriesData(telem.NewSeriesV[int8](127)))
+			Eventually(func() task.Status { return taskStatus(ctx, t) }).Should(And(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", Equal("Scaled values do not fit")),
+			))
+		})
+
+		It("Should stream raw readings to a virtual channel", func(ctx SpecContext) {
+			data := createChannels(ctx, telem.Float64T)
+			raw := createVirtual(ctx, telem.Float64T)
+			frames := stream(ctx, channel.Keys{raw.Key()})
+			node.setTags("", tagValue{name: "temperature", alias: 1, value: 1.0})
+			start(ctx, readConfig(ctx, dev, saving(
+				tagEntry("plant", "line1", "", "temperature", data[0]), raw,
+			)))
+			got := frames.receive().Get(raw.Key()).Series
+			Expect(got).To(HaveLen(1))
+			Expect(got[0]).To(MatchSeriesData(telem.NewSeriesV(1.0)))
+		})
+
+		It("Should reject a value whose raw reading does not fit its channel", func(
+			ctx SpecContext,
+		) {
+			chs := createChannels(ctx, telem.Float64T, telem.Int8T)
+			node.setTags("", tagValue{name: "temperature", alias: 1, value: 300.0})
+			t := start(ctx, readConfig(ctx, dev, saving(
+				tagEntry("plant", "line1", "", "temperature", chs[0]), chs[1],
+			)))
+			Eventually(func() task.Status { return taskStatus(ctx, t) }).Should(And(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", Equal("Failed to read some data")),
+				HaveField("Description", ContainSubstring(
+					"rejected a raw reading of tag plant/line1/temperature",
+				)),
+			))
+			Expect(stored(ctx, chs[0]).Len()).To(BeZero())
+		})
+
 		It("Should warn about a value that does not fit its channel",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				node.setTags("", tagValue{name: "mode", alias: 1, value: "auto"})
 				t := start(ctx, readConfig(
 					ctx, dev, tagEntry("plant", "line1", "", "mode", data[0]),
@@ -1032,7 +1086,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 			},
 			Entry("an entry with no edge node",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, data := createIndexed(ctx, telem.Float64T)
+					data := createChannels(ctx, telem.Float64T)
 					return readConfig(
 						ctx, dev, tagEntry("plant", "", "", "temperature", data[0]),
 					), "the edge node ID is empty"
@@ -1040,7 +1094,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 			),
 			Entry("a group with a topic separator",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, data := createIndexed(ctx, telem.Float64T)
+					data := createChannels(ctx, telem.Float64T)
 					return readConfig(
 						ctx,
 						dev,
@@ -1050,7 +1104,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 			),
 			Entry("an entry with no tag",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, data := createIndexed(ctx, telem.Float64T)
+					data := createChannels(ctx, telem.Float64T)
 					return readConfig(
 							ctx,
 							dev,
@@ -1061,8 +1115,8 @@ var _ = Describe("Sparkplug B read entries", func() {
 			),
 			Entry("a tag that appears two times",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, first := createIndexed(ctx, telem.Float64T)
-					_, second := createIndexed(ctx, telem.Float64T)
+					first := createChannels(ctx, telem.Float64T)
+					second := createChannels(ctx, telem.Float64T)
 					entry := tagEntry("plant", "line1", "", "temperature", second[0])
 					entry["key"] = "again"
 					return readConfig(
@@ -1070,29 +1124,6 @@ var _ = Describe("Sparkplug B read entries", func() {
 						tagEntry("plant", "line1", "", "temperature", first[0]),
 						entry,
 					), "tag plant/line1/temperature appears more than once"
-				},
-			),
-			Entry("two tags that share an index",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					idx, data := createIndexed(ctx, telem.Float64T, telem.Float64T)
-					a := tagEntry("plant", "line1", "", "a", data[0])
-					b := tagEntry("plant", "line1", "", "b", data[1])
-					return readConfig(ctx, dev, a, b), fmt.Sprintf(
-						"entries.1.channel: channel %d is also written by "+
-							"entries.0.channel",
-						idx.Key(),
-					)
-				},
-			),
-			Entry("an index channel as the channel of a tag",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					idx, _ := createIndexed(ctx)
-					return readConfig(
-							ctx,
-							dev,
-							tagEntry("plant", "line1", "", "time", idx),
-						),
-						"entries.0.channel: channel " + idx.Name + " is an index channel"
 				},
 			),
 			Entry("a json channel as the channel of a tag",

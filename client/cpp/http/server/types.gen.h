@@ -139,7 +139,7 @@ struct StatusDetails {
     ::synnax::rack::Key rack = 0;
     /// @brief server is the key of the server.
     Key server;
-    /// @brief connected is true when the server passed the last health check.
+    /// @brief connected is true when the server answered the last health check.
     bool connected = false;
 
     static StatusDetails parse(x::json::Parser parser);

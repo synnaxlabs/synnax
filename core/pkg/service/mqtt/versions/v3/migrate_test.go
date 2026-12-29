@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
@@ -153,6 +154,72 @@ var _ = Describe("ResolveReadConfig", func() {
 		Expect(plain.Messages[0].Bindings[0].Channel).To(Equal(channel.Key(7)))
 	})
 
+	DescribeTable("Should bind no channel that the upgrade removed",
+		func(ctx SpecContext, index string, want ...channel.Key) {
+			cfg := v3.ReadConfig{Inline: &v3.InlineRead{Entries: []v3.InlineEntry{{
+				Topic: "plant/a",
+				Index: index,
+				Fields: []v3.ReadField{
+					{
+						Key:        "t",
+						Name:       "time",
+						Channel:    6,
+						Pointer:    "/time",
+						DataType:   telem.TimestampT,
+						TimeFormat: new(payload.TimeFormatUnixSec),
+					},
+					{
+						Key:      "f1",
+						Name:     "level",
+						Channel:  7,
+						Pointer:  "/level",
+						DataType: telem.Float64T,
+					},
+				},
+			}}}}
+			ic, ok := MustSucceed2(v3.ResolveReadConfig(
+				ctx,
+				nil,
+				func(
+					context.Context,
+					gorp.Snapshot,
+					[]channel.Key,
+				) (map[channel.Key]icdv0.Channel, error) {
+					return map[channel.Key]icdv0.Channel{
+						6: {
+							Name:     "time",
+							DataType: telem.TimestampT,
+							Index:    true,
+							IndexKey: 6,
+							Removed:  true,
+						},
+						7: {Name: "level", DataType: telem.Float64T, IndexKey: 6},
+					}, nil
+				},
+				"Plant",
+				&cfg,
+				enumeration.NewPendingInterner().Intern,
+				func(_, _ string) {},
+			))
+			Expect(ok).To(BeTrue())
+			plain, isPlain := cfg.Entries[0].Variant.(v3.PlainReadEntry)
+			Expect(isPlain).To(BeTrue())
+			read := plain.Messages[0]
+			Expect(lo.Map(read.Bindings, func(b icd.ReadBinding, _ int) channel.Key {
+				return b.Channel
+			})).To(Equal(want))
+			if index == "" {
+				Expect(read.Time).To(BeNil())
+				return
+			}
+			p, isJSON := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
+			Expect(isJSON).To(BeTrue())
+			Expect(read.Time).To(HaveValue(Equal(p.Fields[0].Base().Key)))
+		},
+		Entry("when it is the index of the entry", "t", channel.Key(7)),
+		Entry("when the entry has no index", "", channel.Key(0), channel.Key(7)),
+	)
+
 	It("Should make the index field of an inline entry the time field", func(
 		ctx SpecContext,
 	) {
@@ -226,7 +293,7 @@ var _ = Describe("ResolveReadConfig", func() {
 		Expect(pending).To(HaveLen(1))
 		Expect(pending[0].Name).To(Equal("Plant: mode"))
 		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
-		f, isFloat := MustBeOk(p, ok).Fields[0].Variant.(icd.FloatJSONField)
+		f, isFloat := MustBeOK(p, ok).Fields[0].Variant.(icd.FloatJSONField)
 		Expect(isFloat).To(BeTrue())
 		Expect(f.States).To(Equal(&icd.States{
 			Enumeration: pending[0].Key,

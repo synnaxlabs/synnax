@@ -19,9 +19,8 @@ import (
 )
 
 // LastStored returns the latest time of the samples stored in keys, or zero when keys
-// hold no data. The last sample of an index channel is its own time. LastStored reads
-// each key alone, because an iterator over channels on several Cores reports the seek
-// result of only one of them.
+// hold no data. LastStored reads each key alone, because an iterator over channels on
+// several Cores reports the seek result of only one of them.
 func LastStored(
 	ctx context.Context,
 	frm *framer.Service,
@@ -63,7 +62,7 @@ func lastStoredIn(
 			}
 		}
 	}
-	if err = errors.Combine(it.Error(), it.Close()); err != nil {
+	if err := errors.Combine(it.Error(), it.Close()); err != nil {
 		return 0, err
 	}
 	return last, nil

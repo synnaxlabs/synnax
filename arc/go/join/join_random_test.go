@@ -146,18 +146,8 @@ var _ = Describe("Join", func() {
 				var gotChunked join.Output
 				pos := make([]int, 3)
 				for {
-					best := -1
-					for i := range ts {
-						switch {
-						case pos[i] == len(ts[i]):
-						case pos[i] == 0:
-							best = i
-						case best == -1 || pos[best] > 0 &&
-							ts[i][pos[i]-1] < ts[best][pos[best]-1]:
-							best = i
-						}
-					}
-					if best == -1 {
+					best, ok := next(ts, pos)
+					if !ok {
 						break
 					}
 					hi := min(len(ts[best]), pos[best]+1+r.IntN(60))

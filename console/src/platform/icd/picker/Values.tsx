@@ -42,8 +42,8 @@ export interface Lock {
 /** The lock of a value that the task reads already. */
 export const TAKEN: Lock = { checked: true, label: "In task" };
 
-/** The lock of the timestamp that indexes the picked values. */
-export const INDEX: Lock = { checked: true, label: "Index" };
+/** The lock of the timestamp that times the picked values. */
+export const TIME: Lock = { checked: true, label: "Time" };
 
 /** Why a pick cannot take the values of a shape. */
 export interface Block {

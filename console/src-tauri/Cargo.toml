@@ -26,8 +26,7 @@ required-features = ["desktop"]
 # https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [build-dependencies]
-embed-resource = "3.0.12"
-tauri-build = { version = "2.7.6", features = [] }
+tauri-build = { version = "2.8.1", features = [] }
 
 [target."cfg(any(target_os = \"macos\", windows, target_os = \"linux\"))".dependencies]
 tauri-plugin-single-instance = { version = "2.5.5", features = ["deep-link"] }
@@ -41,45 +40,47 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 ] }
 
 [target."cfg(target_os = \"linux\")".dependencies]
-webkit2gtk = "2.0.2"
+webkit2gtk = "3.1.0"
+# webkit2gtk has no feature for the 2.42 bindings.
+webkit2gtk-sys = { version = "3.1.0", features = ["v2_42"] }
 
 [dependencies]
 # prebuilt-nasm: a Windows build needs no NASM.
-aws-lc-rs = { version = "1.19.0", default-features = false, features = [
+aws-lc-rs = { version = "1.20.0", default-features = false, features = [
     "aws-lc-sys",
     "prebuilt-nasm",
 ] }
 base64 = "0.23.1"
 bytes = "1.12.2"
 http-body-util = "0.1.5"
-hyper = { version = "1.12.0", features = ["client", "http1", "server"] }
-hyper-util = { version = "0.1.21", features = ["tokio"] }
+hyper = { version = "1.13.1", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
 keyring = "4.2.0"
-keyring-core = "1.0.1"
+keyring-core = "1.1.0"
 percent-encoding = "2.3.2"
-rustls = { version = "0.23.46", default-features = false, features = [
+rustls = { version = "0.23.49", default-features = false, features = [
     "aws_lc_rs",
     "std",
 ] }
 rustls-platform-verifier = "0.7.1"
-serde = "1.0.229"
-serde_json = "1.0.154"
-tauri = { version = "2.12.7", features = ["devtools"] }
+serde = "1.0.230"
+serde_json = "1.0.157"
+tauri = { version = "2.13.1", features = ["devtools"] }
 tauri-plugin-store = "2.5.1"
 tauri-plugin-deep-link = "2.6.3"
-tauri-plugin-fs = "2.7.1"
+tauri-plugin-fs = "2.8.0"
 tauri-plugin-os = "2.4.0"
 tauri-plugin-shell = "2.6.0"
 tauri-plugin-updater = "2.14.1"
-tauri-plugin-dialog = "2.8.4"
+tauri-plugin-dialog = "2.9.0"
 tauri-plugin-process = "2.4.0"
-tauri-plugin-prevent-default = "6.0.1"
+tauri-plugin-prevent-default = "6.0.2"
 tokio-rustls = { version = "0.26.6", default-features = false }
-getrandom = { version = "0.4.3", optional = true }
-zip = { version = "9.7.3", optional = true, default-features = false, features = [
+getrandom = { version = "0.4.4", optional = true }
+zip = { version = "9.9.0", optional = true, default-features = false, features = [
     "deflate",
 ] }
-tokio = { version = "1.54.1", features = [
+tokio = { version = "1.54.2", features = [
     "io-util",
     "macros",
     "net",
@@ -90,11 +91,16 @@ tokio = { version = "1.54.1", features = [
 ] }
 
 [dev-dependencies]
+# Makes the certificates of the test Cores.
+rcgen = { version = "0.14.12", default-features = false, features = [
+    "aws_lc_rs",
+    "crypto",
+] }
 # The version that tauri-plugin-updater uses, to check that it takes the proxy's TLS.
 reqwest = { version = "0.13.5", default-features = false }
-tauri = { version = "2.12.7", features = ["test"] }
+tauri = { version = "2.13.1", features = ["test"] }
 tempfile = "3.27.0"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "test-util"] }
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "test-util"] }
 
 [features]
 # by default Tauri runs in production mode when `tauri dev` runs it is executed with

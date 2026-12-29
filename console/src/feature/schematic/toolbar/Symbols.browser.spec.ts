@@ -17,7 +17,7 @@ import {
   ranger,
   type schematic,
   schematic as schematicClient,
-  type Synnax as Client,
+  type Synnax,
 } from "@synnaxlabs/client";
 import { List } from "@synnaxlabs/lyra/list";
 import { Schematic } from "@synnaxlabs/pluto";
@@ -64,7 +64,7 @@ afterEach(() => {
 const SEARCH = "Search symbols";
 const GROUP_IMPORT_PROMPT = "Drop a .zip or folder here";
 
-const renderSymbolsToolbar = async (as?: Client) =>
+const renderSymbolsToolbar = async (as?: Synnax) =>
   await renderSchematic(TabToolbar, {
     sessionState: { editable: true },
     additionalRegistry: theming.REGISTRY,
@@ -448,7 +448,7 @@ describe("Schematic toolbar Symbols", () => {
         name: "PT 101",
         config: {
           spec: { type: "builtin", name: "instrument_bubble" },
-          label: { orientation: "center" },
+          places: { items: [] },
         },
       });
     });
@@ -1081,7 +1081,7 @@ describe("schematic/toolbar/Symbols permissions", () => {
     expect(screen.queryByText("New group…")).toBeNull();
   });
 
-  const openSymbolMenu = async (as: Client) => {
+  const openSymbolMenu = async (as: Synnax) => {
     const name = uniqueName("perm_sym");
     const { grp } = await createRemoteSymbolGroup([name]);
     await renderSymbolsToolbar(as);
@@ -1089,33 +1089,35 @@ describe("schematic/toolbar/Symbols permissions", () => {
     fireEvent.contextMenu(await screen.findByText(name));
   };
 
-  const openGroupMenu = async (as: Client) => {
+  const openGroupMenu = async (as: Synnax) => {
     const { grp } = await createRemoteSymbolGroup([]);
     await renderSymbolsToolbar(as);
     fireEvent.contextMenu(await screen.findByText(grp.name));
   };
 
-  it("should withhold the delete item from an editor who cannot delete symbols", async () => {
-    await openSymbolMenu(await createEditor());
-    expect(await screen.findByText("Export")).toBeTruthy();
-    expect(screen.queryByText("Delete")).toBeNull();
-  });
+  const DELETES = [
+    {
+      name: "a symbol",
+      open: openSymbolMenu,
+      id: schematicClient.symbol.TYPE_RESOURCE_ID,
+    },
+    { name: "a group", open: openGroupMenu, id: group.TYPE_RESOURCE_ID },
+  ];
 
-  it("should offer the delete item to an editor who may delete symbols", async () => {
-    await openSymbolMenu(
-      await createEditor({ delete: [schematicClient.symbol.TYPE_RESOURCE_ID] }),
-    );
-    expect(await screen.findByText("Delete")).toBeTruthy();
-  });
+  it.each(DELETES)(
+    "should withhold Delete on $name from an editor who cannot delete it",
+    async ({ open }) => {
+      await open(await createEditor());
+      expect(await screen.findByText("Export")).toBeTruthy();
+      expect(screen.queryByText("Delete")).toBeNull();
+    },
+  );
 
-  it("should withhold the delete item from an editor who cannot delete symbol groups", async () => {
-    await openGroupMenu(await createEditor());
-    expect(await screen.findByText("Export")).toBeTruthy();
-    expect(screen.queryByText("Delete")).toBeNull();
-  });
-
-  it("should offer the delete item to an editor who may delete symbol groups", async () => {
-    await openGroupMenu(await createEditor({ delete: [group.TYPE_RESOURCE_ID] }));
-    expect(await screen.findByText("Delete")).toBeTruthy();
-  });
+  it.each(DELETES)(
+    "should offer Delete on $name to an editor who may delete it",
+    async ({ open, id }) => {
+      await open(await createEditor({ delete: [id] }));
+      expect(await screen.findByText("Delete")).toBeTruthy();
+    },
+  );
 });

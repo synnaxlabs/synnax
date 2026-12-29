@@ -53,7 +53,7 @@ import {
   takesCycles,
 } from "@/feature/ethercat/device/syncMode";
 import { isConfigured, MAKE } from "@/feature/ethercat/device/types";
-import { useRetrieve as useMaster } from "@/feature/ethercat/master/queries";
+import { useRetrieve } from "@/feature/ethercat/master/queries";
 import { slotOf } from "@/feature/ethercat/slave/hardware";
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
@@ -272,7 +272,7 @@ const useSlot = (
   key: ethercat.slave.Key,
   master: ethercat.master.Key,
 ): ReturnType<typeof slotOf> => {
-  const { data } = useMaster({ key: master });
+  const { data } = useRetrieve({ key: master });
   return data == null ? null : slotOf(data, key);
 };
 

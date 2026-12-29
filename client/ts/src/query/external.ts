@@ -63,7 +63,14 @@ export {
   type TableParams,
   type TableSubscriber,
 } from "@/query/table";
-export type { Data, FetchOptions, Params, WriteOptions } from "@/query/types";
+export type {
+  CreateOptions,
+  Data,
+  FetchOptions,
+  NameOptions,
+  Params,
+  WriteOptions,
+} from "@/query/types";
 export { REFERENCE_CHANGE_CHANNEL_NAME, Uses, type UsesConfig } from "@/query/uses";
 export {
   optimistic,

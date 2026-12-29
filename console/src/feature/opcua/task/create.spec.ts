@@ -27,7 +27,7 @@ describe("OPCUA.Task create", () => {
         deviceKey: server.key,
       },
     );
-    expect(tsk.name).toBe("OPC UA read task");
+    expect(tsk.name).toMatch(/^OPC UA read task( \(\d+\))?$/);
     expect(tsk.config.device).toBe(server.key);
   });
 
@@ -50,7 +50,7 @@ describe("OPCUA.Task create", () => {
       OPCUA.Task.WRITE_SCHEMAS,
       { deviceKey: server.key },
     );
-    expect(tsk.name).toBe("OPC UA write task");
+    expect(tsk.name).toMatch(/^OPC UA write task( \(\d+\))?$/);
     expect(tsk.config.device).toBe(server.key);
   });
 

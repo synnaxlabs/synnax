@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, lineplot } from "@synnaxlabs/client";
-import { box, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -24,24 +24,55 @@ import {
   renderLinePlot,
   STUB_REGISTRY,
 } from "@/feature/lineplot/testutil";
+import { getBySelector } from "@/testutil";
 
 await LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type].Content.preload();
 
 const TIME_RANGE = new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(5));
 
-// Creates a float64 channel on a new index channel.
-const createDataChannel = async () => {
-  const index = await client.channels.create({
-    name: uniqueName("lp_menu_time"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
+// Creates a stored float64 channel.
+const createDataChannel = async () =>
+  (
+    await client.channels.create([
+      {
+        name: uniqueName("lp_menu_data"),
+        dataType: DataType.FLOAT64,
+      },
+    ])
+  )[0];
+
+describe("LinePlot legend", () => {
+  it("should set the color of a line and not of its range with one range", async () => {
+    const data = await createDataChannel();
+    const range = await client.ranges.create({
+      name: uniqueName("lp_legend_range"),
+      timeRange: TIME_RANGE,
+    });
+    const { key } = await renderLinePlot(ContentInPointer, {
+      linePlot: {
+        channels: { y1: [data.key] },
+        ranges: [{ variant: "key", key: range.key }],
+        axes: { x1: { key: "x1", kind: { type: "time", mode: "relative" } } },
+      },
+      additionalRegistry: STUB_REGISTRY,
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    const before = await client.linePlots.retrieve({ key });
+    await screen.findByText(range.name);
+    await screen.findByText(data.name);
+    fireEvent.click(getBySelector(document, ".pluto-legend .lyra-color-swatch"));
+    fireEvent.change(await screen.findByLabelText("Hex"), {
+      target: { value: "00ff00" },
+    });
+    await waitFor(async () => {
+      const { lines, ranges } = await client.linePlots.retrieve({ key });
+      expect(lines.map((l) => l.color)).toEqual([
+        { type: "fixed", value: color.construct("#00ff00") },
+      ]);
+      expect(ranges).toEqual(before.ranges);
+    });
   });
-  return await client.channels.create({
-    name: uniqueName("lp_menu_data"),
-    dataType: DataType.FLOAT64,
-    index: index.key,
-  });
-};
+});
 
 describe("LinePlot context menu", () => {
   it("should download the selected region with the plotted channels", async () => {
@@ -63,6 +94,7 @@ describe("LinePlot context menu", () => {
     openPlotMenu();
     fireEvent.click(await screen.findByText("Download region"));
     expect(await screen.findByText(`Download data for ${name}`)).toBeDefined();
+    fireEvent.click(await screen.findByText("Show selected"));
     expect(await screen.findByText(data.name)).toBeDefined();
   });
 
@@ -82,6 +114,7 @@ describe("LinePlot context menu", () => {
     openRangeStripMenu();
     fireEvent.click(await screen.findByText("Download data"));
     expect(await screen.findByText(`Download data for ${range.name}`)).toBeDefined();
+    fireEvent.click(await screen.findByText("Show selected"));
     expect(await screen.findByText(data.name)).toBeDefined();
   });
 

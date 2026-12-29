@@ -47,6 +47,8 @@ public:
     x::errors::Error next(node::Context &ctx) override {
         if (this->once && this->fired) return x::errors::NIL;
         this->fired = true;
+        // Without this, a node with no input edge runs in the first cycle only.
+        if (!this->once) ctx.mark_self_changed();
         for (size_t i = 0; i < this->truthy.size(); ++i)
             if (this->truthy[i]) ctx.mark_changed(i);
         return x::errors::NIL;
@@ -282,10 +284,11 @@ void BM_Construction(benchmark::State &state) {
     std::optional<Scheduler> sched;
     Program p;
     for (auto _: state) {
-        state.PauseTiming();
-        sched.reset();
-        p = build_fanout_chain(state.range(0));
-        state.ResumeTiming();
+        {
+            const benchmark::ScopedPauseTiming pause(state);
+            sched.reset();
+            p = build_fanout_chain(state.range(0));
+        }
         sched.emplace(std::move(p.ir), p.nodes);
         benchmark::DoNotOptimize(*sched);
     }

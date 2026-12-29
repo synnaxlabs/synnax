@@ -82,6 +82,30 @@ describe("User.useRegisterModal", () => {
     expect(screen.queryByText("Password is required")).toBeNull();
   });
 
+  it("should show a bad username on its field and never show the password", async () => {
+    const client = createTestClient();
+    const [role] = await client.access.roles.retrieve({ limit: 1 });
+    const name = uniqueName("user");
+    await openModal(User.useRegisterModal, { client });
+    fireEvent.change(await screen.findByLabelText(/^Name/), {
+      target: { value: name },
+    });
+    fireEvent.change(screen.getByLabelText(/^Username/), {
+      target: { value: "bad name" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password/), {
+      target: { value: "made-up-value" },
+    });
+    fireEvent.click(await screen.findByText("Select role"));
+    const [roleItem] = await screen.findAllByText(role.name);
+    fireEvent.click(roleItem);
+    fireEvent.click(findButton("Register"));
+    await screen.findByText(/^Username must not contain spaces/);
+    expect(document.body.textContent).not.toContain("made-up-value");
+    const users = await client.users.retrieve({});
+    expect(users.filter((u) => u.name === name)).toHaveLength(0);
+  });
+
   it("should register with a name and a role, then open sign-in", async () => {
     const client = createTestClient();
     const [role] = await client.access.roles.retrieve({ limit: 1 });

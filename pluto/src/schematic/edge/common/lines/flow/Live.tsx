@@ -8,55 +8,25 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { Badge } from "@synnaxlabs/lyra/badge";
-import type { xy } from "@synnaxlabs/x";
-import { EdgeLabelRenderer } from "@xyflow/react";
+import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 
 import { Channel } from "@/channel";
-import { CSS } from "@/css";
 import type { Line } from "@/schematic/edge/common/lines/layout";
-import { Path } from "@/schematic/edge/common/path";
+import { tubular } from "@/schematic/edge/spec";
 import { Flow } from "@/schematic/flow";
+import { Lens } from "@/schematic/lens";
 import { Custom } from "@/schematic/node/common/custom";
 import { Indicator } from "@/schematic/node/common/indicator";
-import { bind } from "@/schematic/node/symbol/bind";
-import { SymbolNode } from "@/vis/symbolNode";
-
-interface LostDataProps {
-  points: xy.XY[];
-  deleted: boolean;
-  stale: boolean;
-  unknown: boolean;
-}
-
-// LostData shows at the middle of a line why its data is lost, or nothing.
-const LostData = ({
-  points,
-  deleted,
-  stale,
-  unknown,
-}: LostDataProps): ReactElement | null => {
-  if (!deleted && !stale && !unknown) return null;
-  const { x, y } = Path.pointAt(points, Path.lengthOf(points) / 2);
-  return (
-    <EdgeLabelRenderer>
-      <div className={CSS.BE("lines", "lost-data")} style={{ left: x, top: y }}>
-        {deleted ? (
-          <Badge.Badge>{Channel.DELETED_TEXT}</Badge.Badge>
-        ) : (
-          <Indicator.Badges stale={stale} unknown={unknown} />
-        )}
-      </div>
-    </EdgeLabelRenderer>
-  );
-};
+import { Bind } from "@/schematic/node/symbol/bind";
 
 export interface LiveProps {
   id: string;
   line: Line;
   config: schematic.EdgeConfig;
   ink: string;
+  /** faded is whether ink is faded, so the marks fade to match. */
+  faded: boolean;
   d: string;
   width: number;
   offset: number;
@@ -69,34 +39,60 @@ export const Live = ({
   line,
   config,
   ink,
+  faded,
   d,
   width,
   offset,
   parts,
 }: LiveProps): ReactElement => {
   const { states, stalenessTimeout } = config;
-  const channels = bind.channels(states);
-  const { readings } = SymbolNode.use({
+  const { readings, deleted } = Bind.use({
     aetherKey: `line-${line.key}`,
-    sources: bind.sources(channels),
+    states,
     stalenessTimeout,
   });
-  const deleted = Channel.useAnyDeleted(channels);
   const binding = states.find((s) => s.key === Flow.FLOW.key || s.key === "messages");
   const channel = binding?.source?.type === "channel" ? binding.source.key : undefined;
-  const { data: dataType } = Channel.useResultDataType(
+  const { data: dataType, variant: loaded } = Channel.useResultDataType(
     channel == null ? null : { key: channel },
   );
-  const values = bind.values(states, readings);
-  const flow = binding == null ? undefined : values.get(binding.key);
-  const contents = values.get(Flow.CONTENTS.key) ?? Flow.CONTENTS.default;
+  const flow = binding == null ? undefined : readings.get(binding.key)?.value;
+  const contents = readings.get(Flow.CONTENTS.key)?.value ?? Flow.CONTENTS.default;
   const missing =
     deleted ||
     (channel != null && dataType == null) ||
     (flow != null && !Number.isFinite(flow)) ||
     Flow.lineTint(contents, false) == null;
-  const stale = bind.stale(states, readings);
-  const vacuum = line.variant === "vacuum";
+  const stale = Bind.stale(readings);
+  const unreadable = loaded === "error" && !deleted;
+  const valueOf = (state: string): number => readings.get(state)?.value ?? NaN;
+  // A line draws again on each live value, so its report stays the same until a problem
+  // changes.
+  const report = useMemoDeepEqual<Indicator.Report>({
+    name: "",
+    pipe: line.pipeGroup,
+    stale: Bind.channelsWhere(states, (s) => readings.get(s)?.stale === true),
+    missing: Indicator.useMissing(
+      Bind.channelsWhere(
+        states,
+        (s) =>
+          !Number.isFinite(valueOf(s)) ||
+          (s === binding?.key && dataType == null && !unreadable),
+      ),
+    ),
+    unmatched: Bind.channelsWhere(
+      states,
+      (s) =>
+        s === Flow.CONTENTS.key &&
+        Number.isFinite(valueOf(s)) &&
+        Flow.lineTint(valueOf(s), false) == null,
+    ),
+    unreadable: unreadable && channel != null ? [channel] : [],
+    deleted,
+  });
+  Indicator.useReport(line.key, Indicator.isShown(report) || deleted ? report : null);
+  const { draw } = line;
+  const vacuum = draw === "vacuum";
   const empty = contents === 0;
   const hidden = missing || empty;
   let fraction = 0;
@@ -106,10 +102,15 @@ export const Live = ({
       fraction = Custom.matched(Flow.ACTIVE, flow);
     else if (upper > 0) fraction = flow / upper;
   }
-  const tint = missing ? 0 : (Flow.lineTint(contents, Flow.speed(fraction) !== 0) ?? 0);
-  const light = `color-mix(in srgb, ${ink} 52%, var(--pluto-gray-l11))`;
-  const pattern =
-    line.variant === "data" ? Flow.DATA : line.tubular ? Flow.BORE : Flow.WIRE;
+  const moves = Flow.speed(fraction) !== 0;
+  Lens.useReport(line.key, { active: moves, lost: missing || stale });
+  const tint = missing ? 0 : (Flow.lineTint(contents, moves) ?? 0);
+  const light = Lens.ink("var(--pluto-gray-l11)", faded);
+  let mark = Lens.ink("white", faded);
+  if (vacuum) mark = light;
+  else if (tubular(draw)) mark = `color-mix(in srgb, ${ink} 52%, ${light})`;
+  let pattern = Flow.BORE;
+  if (!tubular(draw)) pattern = draw.glyph === "circle" ? Flow.DATA : Flow.WIRE;
   const marks = useRef<SVGGElement>(null);
   const tints = useRef<SVGGElement>(null);
   const [motion] = useState(() => new Flow.Motion());
@@ -173,7 +174,7 @@ export const Live = ({
       <g
         id={`${id}-flow`}
         ref={marks}
-        stroke={vacuum ? "var(--pluto-gray-l11)" : line.tubular ? light : "white"}
+        stroke={mark}
         fill="none"
         strokeWidth={vacuum ? 1.4 : width}
         opacity={0}
@@ -192,12 +193,6 @@ export const Live = ({
           ))
         )}
       </g>
-      <LostData
-        points={line.points}
-        deleted={deleted}
-        stale={stale}
-        unknown={missing}
-      />
     </>
   );
 };

@@ -12,6 +12,7 @@ package schematic_test
 import (
 	"context"
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -79,11 +80,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		ImEx:        imexSvc,
 		Enumeration: enumSvc,
 	}))
-	proj.Name = "test-project"
+})
+
+// Each spec gets a project of its own, because a name is unique in its project.
+var _ = BeforeEach(func(ctx SpecContext) {
+	proj = project.Project{Name: uuid.New().String()}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return projectSvc.NewWriter(tx).Create(ctx, &proj)
 	})).To(Succeed())
-})
+}, OncePerOrdered)
 
 // dispatch runs Writer.Apply in a transaction of its own.
 func dispatch(

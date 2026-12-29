@@ -140,6 +140,10 @@ trust**:
 - **No validation** -> the Driver accepts any certificate, such as a self-signed one.
   Use this only to troubleshoot.
 
+Unless you select **No validation**, the certificate of the server must list the host
+name or IP address of its URL as a subject alternative name. The Driver ignores the
+Common Name of the certificate.
+
 When the server requires a client certificate, turn on **Client certificate** and select
 a certificate that has a private key.
 
@@ -160,10 +164,11 @@ The Driver sends the credentials on the request that opens the connection. In th
 | None           | No credentials.                                                                                         |
 | Bearer token   | The **Token** in the header `Authorization: Bearer <token>`.                                            |
 | API key        | The **Key** in the **Header** or the query **Parameter** that you name. Select one in **Key location**. |
-| Basic          | The **Username** and **Password** in the `Authorization` header.                                        |
+| Basic          | The **Username**, and the **Password** if you set one, in the `Authorization` header.                   |
 
 In code, set `auth` to one of these types. `token`, `key`, and `password` are secret
-keys, not plain text. `username` is plain text.
+keys, not plain text. `username` is plain text. `password` is optional. With no
+password, the Driver sends the username with an empty password.
 
 | Console option     | Python type                      | Fields                 |
 | ------------------ | -------------------------------- | ---------------------- |

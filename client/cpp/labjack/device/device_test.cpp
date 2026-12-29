@@ -73,9 +73,7 @@ TEST(Device, RoundTrips) {
         {"DIO4", channel::CommandStatePair{.command = 4, .state = 5}}
     };
     d.ports = ports;
-    x::json::Parser parser(d.to_json());
-    const auto parsed = Device::parse(parser);
-    ASSERT_NIL(parser.error());
+    const auto parsed = x::testutil::expect_json_round_trip(d);
     ASSERT_EQ(parsed.key, d.key);
     ASSERT_EQ(parsed.model, MODEL_T_4);
     ASSERT_TRUE(std::holds_alternative<T4Ports>(parsed.ports));
@@ -142,10 +140,7 @@ TEST(Action, RoundTripsSet) {
 /// @brief it should round trip a where through JSON.
 TEST(Where, RoundTrips) {
     const Where where = Where{.name = "T7 bench"} && !Where{.serial = 470010001};
-    x::json::Parser parser(where.to_json());
-    const auto parsed = Where::parse(parser);
-    ASSERT_NIL(parser.error());
-    ASSERT_EQ(parsed.to_json(), where.to_json());
+    const auto parsed = x::testutil::expect_json_round_trip(where);
     ASSERT_EQ(parsed.and_.value().size(), 2);
 }
 

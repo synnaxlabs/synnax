@@ -15,6 +15,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,6 +28,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/synnax/cmd/repair"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -71,8 +73,9 @@ func runRepair(dir string, args ...string) (string, error) {
 func openDir(ctx context.Context, dir string) (*storage.Layer, func()) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-		Dirname: dir,
-		Version: "0.0.0",
+		Dirname:     dir,
+		Version:     "0.0.0",
+		LogFileSize: LogFileSize,
 	}))
 	stop := GoRun(ctx, l.Run)
 	return l, func() {
@@ -88,7 +91,7 @@ func createOld(ctx context.Context, dir string, second telem.TimeStamp) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+		storage.LayerConfig{Dirname: dir, Version: "0.0.0", LogFileSize: LogFileSize},
 	))
 	Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
@@ -169,8 +172,9 @@ var _ = Describe("Repair", func() {
 		expectRefused := func(ctx SpecContext) {
 			GinkgoHelper()
 			Expect(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname: dir,
-				Version: "0.0.0",
+				Dirname:     dir,
+				Version:     "0.0.0",
+				LogFileSize: LogFileSize,
 			})).Error().To(MatchError(cesium.ErrIdentity))
 		}
 
@@ -401,6 +405,23 @@ var _ = Describe("Repair", func() {
 			Expect(Stamps(ctx, dir)).To(HaveLen(4))
 		})
 
+		It("Should list a record that breaks a rule, and skip it on a yes answer", func(
+			ctx SpecContext,
+		) {
+			WriteSynced(ctx, dir, []telem.TimeStamp{1, 2}, []telem.TimeStamp{3})
+			cesiumtestutil.AppendRefusedSeal(
+				MustSucceed(xfs.Default.Sub(filepath.Join(dir, "cesium"))),
+			)
+			Expect(storage.OpenLayer(ctx, PointerLog(dir))).Error().
+				To(MatchError(ContainSubstring("Run `synnax repair`")))
+			out := MustSucceed(runRepairIn(strings.NewReader("y\n"), dir))
+			Expect(out).To(MatchRegexp(
+				`(?s)Records that break a rule.*Seal.*which no create made.*` +
+					`Repair the data\? \[y/N\] .*Repaired\. The Core can start\.`,
+			))
+			Expect(Stamps(ctx, dir)).To(HaveLen(3))
+		})
+
 		It("Should change nothing on an answer that is not yes", func(ctx SpecContext) {
 			damage(ctx)
 			logFile := filepath.Clean(
@@ -494,20 +515,20 @@ var _ = Describe("Repair", func() {
 		It("Should list the channels of a bad part whose records do not read",
 			func(ctx SpecContext) {
 				writeParts(ctx)
-				root := filepath.Join(dir, "cesium")
+				root := MustSucceed(os.OpenRoot(filepath.Join(dir, "cesium")))
 				var parts int
-				for _, info := range MustSucceed(os.ReadDir(root)) {
+				for _, info := range MustSucceed(fs.ReadDir(root.FS(), ".")) {
 					if filepath.Ext(info.Name()) != ".part" {
 						continue
 					}
 					// The flip fails both checksums of the one chunk of the part,
 					// which holds its channel records.
-					name := filepath.Join(root, info.Name())
-					b := MustSucceed(os.ReadFile(filepath.Clean(name)))
+					b := MustSucceed(root.ReadFile(info.Name()))
 					b[4096+8] ^= 0xFF
-					Expect(os.WriteFile(name, b, 0o600)).To(Succeed())
+					Expect(root.WriteFile(info.Name(), b, 0o600)).To(Succeed())
 					parts++
 				}
+				Expect(root.Close()).To(Succeed())
 				Expect(parts).To(BeNumerically(">", 0))
 				out := MustSucceed(runRepair(dir, "--yes"))
 				Expect(out).To(MatchRegexp(

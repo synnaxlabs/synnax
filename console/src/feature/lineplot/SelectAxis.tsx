@@ -63,7 +63,7 @@ export interface XAxisChannelSelectProps extends Omit<
 
 const BADGE_CLASS = CSS.BE("line-plot", "x-time-badge");
 
-// Key 0 means no X channel: each Y channel plots against its own index channel.
+// Key 0 means no X channel: each Y channel plots against its own time.
 const TIME_OPTION = (
   <Flex.Box className={CSS.BE("line-plot", "x-time")} full="x">
     <Select.Item<channel.Key>

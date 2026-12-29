@@ -82,6 +82,12 @@ class Harness:
         )
         self.graphql()
 
+    def auto_merge(self, by: str | None) -> None:
+        """Sets the type of the account that turned auto-merge on, or None for off."""
+        request = None if by is None else {"enabledBy": {"__typename": by}}
+        self.node["autoMergeRequest"] = request
+        self.graphql()
+
     def review_bodies(self, *bodies: dict[str, Any]) -> None:
         """Sets the reviews that people left on the pull request."""
         self.bodies = list(bodies)
@@ -373,6 +379,35 @@ class TestDependabot:
         harness.commits(commit(verified=False))
         assert harness.run()[0] == "pending"
 
+    @pytest.mark.parametrize(
+        ("sha", "state"), [("head", "success"), ("earlier", "pending")]
+    )
+    def test_requires_an_approval_of_the_head_while_a_bot_merges_it(
+        self, harness: Harness, sha: str, state: str
+    ) -> None:
+        """Should pend a review/human head that nobody approved while the auto-merge
+        of an earlier approval is still on."""
+        harness.pull("dependabot[bot]", "review/human")
+        harness.auto_merge("Bot")
+        harness.gh.serve("api */pulls/42/reviews*", [verdict(sha=sha)])
+        harness.gh.serve(
+            "api */collaborators/maintainer/permission", {"permission": "write"}
+        )
+        assert harness.run()[0] == state
+
+    @pytest.mark.parametrize(
+        ("tier", "by"),
+        [("review/human", None), ("review/human", "User"), ("review/bot", "Bot")],
+    )
+    def test_needs_no_approval_for_other_merges(
+        self, harness: Harness, tier: str, by: str | None
+    ) -> None:
+        """Should pass without an approval when a person merges the pull request or its
+        tier is review/bot."""
+        harness.pull("dependabot[bot]", tier)
+        harness.auto_merge(by)
+        assert harness.run() == ("success", "Dependabot wrote every commit")
+
     def test_requires_dependabot_to_open_it(self, harness: Harness) -> None:
         harness.pull("someone")
         assert harness.run()[0] == "pending"
@@ -499,6 +534,7 @@ class TestReviewBodies:
     @pytest.fixture(autouse=True)
     def agent(self, harness: Harness) -> None:
         harness.pull(AGENT)
+        TestFork.permission(harness, "maintainer", "write")
 
     def test_passes_without_a_body(self, harness: Harness) -> None:
         assert harness.run() == ("success", "Sedosaur scored the head 5/5")
@@ -519,6 +555,11 @@ class TestReviewBodies:
         assert harness.run()[1].startswith(
             "waiting for agent answers to review bodies: 2 "
         )
+
+    def test_passes_a_body_without_write_access(self, harness: Harness) -> None:
+        TestFork.permission(harness, "reader", "read")
+        harness.review_bodies(body(login="reader"))
+        assert harness.run() == ("success", "Sedosaur scored the head 5/5")
 
     def test_passes_once_an_agent_answers(self, harness: Harness) -> None:
         harness.review_bodies(body())

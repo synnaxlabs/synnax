@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -54,10 +55,12 @@ struct ConnectionConfig {
 
 /// @brief returns the connection settings of server, and reads its secrets and
 /// certificates.
+/// @param grant a spent grant that gives the secrets of a server that a command sends.
 /// @returns the error of a read.
 [[nodiscard]] std::pair<ConnectionConfig, x::errors::Error> read_connection(
     const ::synnax::http::server::Server &server,
-    const secret::Reader &reader
+    const secret::Reader &reader,
+    const std::optional<synnax::secret::Grant> &grant = std::nullopt
 );
 
 /// @brief retrieves the HTTP server with the given key and reads its connection as
@@ -77,6 +80,10 @@ struct ConnectionConfig {
 /// @returns the resolved request.
 [[nodiscard]] Request
 build_request(const ConnectionConfig &conn, const RequestConfig &req);
+
+/// @returns the request of each of reqs on conn, as build_request builds it, in order.
+[[nodiscard]] std::vector<Request>
+build_requests(const ConnectionConfig &conn, const std::vector<RequestConfig> &reqs);
 
 /// @brief reads the credentials of the server of a task, and builds the request of each
 /// endpoint with them. A task calls it on each start, so a start sends credentials that

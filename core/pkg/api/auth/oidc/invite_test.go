@@ -221,6 +221,28 @@ var _ = Describe("OIDC invites", func() {
 				apioidc.CreateInviteRequest{User: carol.Key},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
+		It("Should let a caller that may create and update a user invite it", func(
+			ctx SpecContext,
+		) {
+			services.Grant(ctx, bob.Key, access.ActionCreate, carol.ResourceID())
+			services.Grant(ctx, bob.Key, access.ActionUpdate, carol.ResourceID())
+			Expect(MustSucceed(createInvite(
+				authed(ctx, bobToken),
+				apioidc.CreateInviteRequest{User: carol.Key},
+			)).Invite.User).To(Equal(carol.Key))
+		})
+		DescribeTable(
+			"Should deny an invite for another user to a caller with one grant",
+			func(ctx SpecContext, action access.Action) {
+				services.Grant(ctx, bob.Key, action, carol.ResourceID())
+				Expect(createInvite(
+					authed(ctx, bobToken),
+					apioidc.CreateInviteRequest{User: carol.Key},
+				)).Error().To(MatchError(access.ErrDenied))
+			},
+			Entry("create", access.ActionCreate),
+			Entry("update", access.ActionUpdate),
+		)
 		It("Should refuse an unknown user", func(ctx SpecContext) {
 			Expect(createInvite(
 				authed(ctx, rootToken),
@@ -315,6 +337,23 @@ var _ = Describe("OIDC invites", func() {
 			Expect(MustSucceed(authSvc.Authenticate(ctx, next)).Subject).
 				To(Equal(carol.ResourceID()))
 		})
+		It("Should hand the account's picture over once redeemed", func(
+			ctx SpecContext,
+		) {
+			sub := uuid.New().String()
+			linkAccount(ctx, bobToken, sub)
+			token := create(ctx).Token
+			for len(pictures) > 0 {
+				Expect(pictures).To(Receive())
+			}
+			Expect(redeem(ctx, token, grantAccount(sub))).Error().
+				To(MatchError(ContainSubstring("linked to another user")))
+			Expect(pictures).ToNot(Receive())
+			MustSucceed(redeem(ctx, token, grantAccount(uuid.New().String())))
+			var l oidc.Link
+			Expect(pictures).To(Receive(&l))
+			Expect(l.User).To(Equal(carol.Key))
+		})
 		It(
 			"Should bring in an account that user creation refuses",
 			func(ctx SpecContext) {
@@ -342,7 +381,7 @@ var _ = Describe("OIDC invites", func() {
 				Cookie:      true,
 			}))
 			Expect(res.Token).To(BeEmpty())
-			cookie, ok := MustBeOk(
+			cookie, ok := MustBeOK(
 				fctx.Get(apiauth.SessionCookieParam),
 			).(apiauth.SessionCookie)
 			Expect(ok).To(BeTrue())

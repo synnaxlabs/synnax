@@ -207,6 +207,16 @@ speed := distance / time // f64 with no unit
 area := distance ^ 2 // f64 with no unit (literal exponent required)
 ```
 
+A number written alone takes the unit of the variable that it is written to. In a sum, a
+number with no unit takes the unit of the other operand. As a factor, it has no unit.
+The write converts the result one time:
+
+```arc
+timeout i64 ms := 5 // holds 5
+timeout = 1s * 2 // holds 2000
+timeout = 1s + 5 // holds 6000
+```
+
 ## Variables
 
 A variable names a value. `:=` declares a variable; `$=` declares a stateful variable.
@@ -565,6 +575,26 @@ func controller(input chan f64, output chan f64, threshold f64) {
 ```
 
 Functions can also reference global channels directly by name.
+
+`time.of(channel)` gives the timestamp of the sample that a read of `channel` gives in
+the same call: the stamp that the sample was written with, or its arrival stamp for a
+virtual channel. It gives 0 when the channel has no sample, or when the stamp of the
+sample has not arrived yet. The argument must name a channel: a local variable is a type
+error. The arrival is the moment the program takes the sample in, however much later a
+function reads it. As a flow statement, `time.of(channel) -> out` sends the timestamps
+of each new series of the channel. It skips a series that does not convert to the data
+type of the channel, and reports the error.
+
+```arc
+import time
+
+func stamp() {
+    if pressure > 2.0 {
+        alarm_at = time.of(pressure) // the stamp of the value that the if read
+    }
+}
+time.of(pressure) -> pressure_stamps
+```
 
 **Restrictions**: No closures, no nested functions. Recursion is allowed.
 
@@ -978,7 +1008,9 @@ These simplify implementation while maintaining expressiveness:
   (`E2007`), such as `x i8 := 100 + 100`, or that divides or takes a modulo by zero
   (`E2000`), such as `x := 1 / 0`. A negated literal is one signed value, so
   `x i8 := -128` fits. A cast passes a constant through only when the target type holds
-  it. Float arithmetic follows IEEE 754 and is never a constant error.
+  it. Each element of a series literal follows the same rules, so
+  `s series i8 := [100] + 100` is an error. Float arithmetic follows IEEE 754 and is
+  never a constant error.
 
 ### Runtime errors
 

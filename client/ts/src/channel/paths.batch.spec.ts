@@ -7,20 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeSpan } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import type { channel } from "@/channel";
+import { createPathFixtures } from "@/channel/testutil";
 import { group } from "@/group";
 import { countRequests, createTestClient, RECONCILE_RETRY } from "@/testutil";
 
 const remote = createTestClient();
+const { createChannel, createFolder } = createPathFixtures(remote);
 
 /** Longer than the debounce of a refetch and the trip to the Core. */
 const SETTLE = TimeSpan.milliseconds(600);
-
-const settle = async () =>
-  await new Promise((resolve) => setTimeout(resolve, SETTLE.milliseconds));
 
 interface Request {
   where?: { key?: { in?: channel.Key[] } };
@@ -37,13 +36,8 @@ describe("channel paths after one batch makes a folder and moves a channel into 
     "should not fetch a watched answer again when another client makes a folder %s and moves the channel into it",
     { retry: RECONCILE_RETRY },
     async (_, nested) => {
-      const outer = await remote.groups.create({ name: id.create(), scope: "channel" });
-      const ch = await remote.channels.create({
-        name: `path_${id.create()}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        group: nested ? outer.key : undefined,
-      });
+      const outer = await createFolder();
+      const ch = await createChannel(nested ? outer : undefined);
       const client = createTestClient();
       await client.connect();
       const live = client.channels.watch({
@@ -68,7 +62,7 @@ describe("channel paths after one batch makes a folder and moves a channel into 
       ]);
       const path = nested ? `${outer.name}.${name}.${ch.name}` : `${name}.${ch.name}`;
       await expect.poll(() => latest[0]?.path).toEqual(path);
-      await settle();
+      await sleep.sleep(SETTLE);
       // The change stream carries the new folder and the move, so the client builds the
       // path with no fetch.
       const refetches = count.to("/channel/retrieve").filter((req) => {

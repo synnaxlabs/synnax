@@ -20,6 +20,7 @@ import (
 
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/set"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -30,7 +31,8 @@ import (
 // color becomes a fixed color, and an absent color stays absent. It drops the staleness
 // color. It gives each repeated key a new key; see uniqueKeys. It turns a switch
 // upright; see uprightSwitches. A secondary edge becomes a pipe; see MigrateEdgeConfig.
-// A group box lock and the text of a label move to their node; see MigrateNode.
+// A group box lock and the text of a label move to their node; see MigrateNode. The
+// sides of a label and a control state move to the places of the node; see placeItems.
 func MigrateSchematic(ctx context.Context, old v13.Schematic) (Schematic, error) {
 	s, err := autoMigrateSchematic(ctx, old)
 	if err != nil {
@@ -38,6 +40,7 @@ func MigrateSchematic(ctx context.Context, old v13.Schematic) (Schematic, error)
 	}
 	uniqueKeys(&s)
 	uprightSwitches(&s, old)
+	placeItems(&s, old)
 	return s, nil
 }
 
@@ -120,29 +123,34 @@ func MigrateNode(ctx context.Context, old v13.Node) (Node, error) {
 }
 
 // labelText returns the text that the label of cfg draws, or "" when its variant draws
-// no label. A text box stored a label that it never drew.
+// no label.
 func labelText(cfg v13.NodeConfig) string {
+	label, _ := labelOf(cfg)
+	return label.Label
+}
+
+// labelOf returns the label of cfg, or false when its variant draws no label. A text
+// box stored a label that it never drew.
+func labelOf(cfg v13.NodeConfig) (v13.LabelConfig, bool) {
 	if _, ok := cfg.Variant.(v13.TextBoxNodeConfig); ok {
-		return ""
+		return v13.LabelConfig{}, false
 	}
 	v := reflect.ValueOf(cfg.Variant)
 	if v.Kind() != reflect.Struct {
-		return ""
+		return v13.LabelConfig{}, false
 	}
 	// A variant embeds LabeledConfig at a depth that depends on its kind.
 	f := v.FieldByName("LabeledConfig")
 	if !f.IsValid() {
-		return ""
+		return v13.LabelConfig{}, false
 	}
 	labeled, ok := reflect.TypeAssert[v13.LabeledConfig](f)
-	if !ok {
-		return ""
-	}
-	return labeled.Label.Label
+	return labeled.Label, ok
 }
 
 // MigrateLabelConfig lifts a v13 label config to v14. It drops the text, which
-// MigrateNode keeps as the name that the label draws.
+// MigrateNode keeps as the name that the label draws, and the side, which
+// MigrateSchematic keeps in the places of the node.
 func MigrateLabelConfig(
 	ctx context.Context,
 	old v13.LabelConfig,
@@ -150,12 +158,17 @@ func MigrateLabelConfig(
 	return autoMigrateLabelConfig(ctx, old)
 }
 
-// MigrateLabeledConfig lifts a v13 labeled config to v14.
+// MigrateLabeledConfig lifts a v13 labeled config to v14, with no placed items.
 func MigrateLabeledConfig(
 	ctx context.Context,
 	old v13.LabeledConfig,
 ) (LabeledConfig, error) {
-	return autoMigrateLabeledConfig(ctx, old)
+	l, err := autoMigrateLabeledConfig(ctx, old)
+	if err != nil {
+		return LabeledConfig{}, err
+	}
+	l.Places = Places{Items: []PlacedItem{}, Sides: []SideLayout{}}
+	return l, nil
 }
 
 // MigrateEdge lifts a v13 edge to v14.
@@ -213,18 +226,19 @@ func MigrateScaleIndicatorConfig(
 	return cfg, nil
 }
 
-// MigrateStalenessConfig lifts a v13 staleness config to v14. It drops the staleness
-// color.
-func MigrateStalenessConfig(
-	ctx context.Context,
+// migrateScaleIndicatorConfigStalenessConfig drops the staleness color, which v14 does
+// not store.
+func migrateScaleIndicatorConfigStalenessConfig(
+	_ context.Context,
 	old v13.StalenessConfig,
-) (StalenessConfig, error) {
-	return autoMigrateStalenessConfig(ctx, old)
+) vis.StalenessConfig {
+	return vis.StalenessConfig{StalenessTimeout: old.StalenessTimeout}
 }
 
 // MigrateNodeConfig lifts a v13 node config to v14. An equipment node becomes a symbol
 // node; see SymbolNode. A value, a string display, and a state indicator become a
-// readout; see readoutNode. See MigrateSchematic for colors.
+// readout; see readoutNode. A control and a gauge take the settings they share with the
+// cells of a table; see telemNode. See MigrateSchematic for colors.
 func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, error) {
 	n, ok, err := SymbolNode(ctx, old)
 	if err != nil {
@@ -240,98 +254,60 @@ func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, err
 	if ok {
 		return NodeConfig{Variant: r}, nil
 	}
+	t, ok, err := telemNode(ctx, old)
+	if err != nil {
+		return NodeConfig{}, err
+	}
+	if ok {
+		return NodeConfig{Variant: t}, nil
+	}
 	cfg, err := autoMigrateNodeConfig(ctx, old)
 	if err != nil {
 		return NodeConfig{}, err
 	}
-	if n, ok := migrateShapeColors(old.Variant, cfg.Variant); ok {
-		cfg.Variant = n
-	} else if n, ok = migrateControlColors(old.Variant, cfg.Variant); ok {
-		cfg.Variant = n
-	} else {
-		cfg.Variant = migrateScaledColors(old.Variant, cfg.Variant)
-	}
+	cfg.Variant = migrateColors(old.Variant, cfg.Variant)
 	return cfg, nil
 }
 
-func migrateShapeColors(
-	old v13.NodeConfigVariant,
-	migrated NodeConfigVariant,
-) (NodeConfigVariant, bool) {
-	switch o := old.(type) {
-	case v13.BoxNodeConfig:
-		n := as[BoxNodeConfig](migrated)
-		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
-		return n, true
-	case v13.CircleNodeConfig:
-		n := as[CircleNodeConfig](migrated)
-		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
-		return n, true
-	case v13.CylinderNodeConfig:
-		n := as[CylinderNodeConfig](migrated)
-		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
-		return n, true
-	case v13.LineNodeConfig:
-		n := as[LineNodeConfig](migrated)
-		n.StrokeColor = fixed(o.StrokeColor)
-		return n, true
-	case v13.PolygonNodeConfig:
-		n := as[PolygonNodeConfig](migrated)
-		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
-		return n, true
-	case v13.TextBoxNodeConfig:
-		n := as[TextBoxNodeConfig](migrated)
-		n.TextColor = fixed(o.TextColor)
-		return n, true
-	case v13.OffPageReferenceNodeConfig:
-		n := as[OffPageReferenceNodeConfig](migrated)
-		n.FillColor = fixed(o.FillColor)
-		return n, true
-	}
-	return migrated, false
-}
-
-func migrateControlColors(
-	old v13.NodeConfigVariant,
-	migrated NodeConfigVariant,
-) (NodeConfigVariant, bool) {
-	switch o := old.(type) {
-	case v13.ButtonNodeConfig:
-		n := as[ButtonNodeConfig](migrated)
-		n.FillColor = fixed(o.FillColor)
-		return n, true
-	case v13.InputNodeConfig:
-		n := as[InputNodeConfig](migrated)
-		n.FillColor = fixed(o.FillColor)
-		return n, true
-	case v13.SelectNodeConfig:
-		n := as[SelectNodeConfig](migrated)
-		n.FillColor = fixed(o.FillColor)
-		return n, true
-	case v13.SetpointNodeConfig:
-		n := as[SetpointNodeConfig](migrated)
-		n.FillColor = fixed(o.FillColor)
-		return n, true
-	}
-	return migrated, false
-}
-
-func migrateScaledColors(
+func migrateColors(
 	old v13.NodeConfigVariant,
 	migrated NodeConfigVariant,
 ) NodeConfigVariant {
 	switch o := old.(type) {
+	case v13.BoxNodeConfig:
+		n := as[BoxNodeConfig](migrated)
+		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
+		return n
+	case v13.CircleNodeConfig:
+		n := as[CircleNodeConfig](migrated)
+		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
+		return n
+	case v13.CylinderNodeConfig:
+		n := as[CylinderNodeConfig](migrated)
+		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
+		return n
+	case v13.LineNodeConfig:
+		n := as[LineNodeConfig](migrated)
+		n.StrokeColor = fixed(o.StrokeColor)
+		return n
+	case v13.PolygonNodeConfig:
+		n := as[PolygonNodeConfig](migrated)
+		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
+		return n
+	case v13.TextBoxNodeConfig:
+		n := as[TextBoxNodeConfig](migrated)
+		n.TextColor = fixed(o.TextColor)
+		return n
+	case v13.OffPageReferenceNodeConfig:
+		n := as[OffPageReferenceNodeConfig](migrated)
+		n.FillColor = fixed(o.FillColor)
+		return n
 	case v13.TankNodeConfig:
 		n := as[TankNodeConfig](migrated)
 		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
 		n.LevelColor = fixed(o.LevelColor)
 		n.AxisColor = fixed(o.AxisColor)
 		n.TextColor = fixed(o.TextColor)
-		n.Bounds = spatial.Endpoints(o.Bounds)
-		return n
-	case v13.GaugeNodeConfig:
-		n := as[GaugeNodeConfig](migrated)
-		n.StrokeColor = fixed(o.StrokeColor)
 		n.Bounds = spatial.Endpoints(o.Bounds)
 		return n
 	}

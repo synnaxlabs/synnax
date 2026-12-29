@@ -12,6 +12,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -368,12 +369,12 @@ Scanner::Scanner(
     disable_filter(std::move(disable_filter)),
     masters(
         std::make_unique<MasterStore>(this->ctx->client),
-        this->task.rack,
+        this->task.rack.value(),
         SCAN_LOG_PREFIX
     ),
     slaves(
         std::make_unique<SlaveStore>(this->ctx->client),
-        this->task.rack,
+        this->task.rack.value(),
         SCAN_LOG_PREFIX
     ),
     master_store(this->ctx->client),
@@ -400,7 +401,7 @@ x::errors::Error Scanner::scan(const common::ScannerContext &scan_ctx) {
         this->filtered.clear();
         return err;
     };
-    const auto rack = this->task.rack;
+    const auto rack = this->task.rack.value();
     const auto &client = this->ctx->client->ethercat;
     const auto [stored_masters, masters_err] = client.masters.retrieve(
         synnax::ethercat::master::Where{.rack = rack}
@@ -509,7 +510,11 @@ x::errors::Error Scanner::scan(const common::ScannerContext &scan_ctx) {
             .interface = bus.interface,
             .network_name = bus.name,
         });
-    if (const auto err = this->masters.sync(found_masters)) return fail(err);
+    // The slaves of a refused master wait for the Core to accept it.
+    if (const auto err = this->masters.sync(found_masters)) {
+        if (!err.matches(common::REFUSED_ERROR)) return fail(err);
+        failures.insert(err.data());
+    }
 
     std::vector<std::optional<MasterResource>> bus_masters;
     std::vector<std::vector<SlaveResource>> found(buses.size());
@@ -570,7 +575,10 @@ x::errors::Error Scanner::scan(const common::ScannerContext &scan_ctx) {
     scanned_disabled.reserve(all.size());
     for (const auto &s: all)
         scanned_disabled.emplace_back(this->slave_store.match_key(s), s.disabled);
-    if (const auto err = this->slaves.sync(std::move(all), since)) return fail(err);
+    if (const auto err = this->slaves.sync(std::move(all), since)) {
+        if (!err.matches(common::REFUSED_ERROR)) return fail(err);
+        failures.insert(err.data());
+    }
     // A user can enable or disable a slave after the scan read it.
     for (const auto &[match, disabled]: scanned_disabled)
         if (const auto got = this->slaves.get(match);
@@ -642,18 +650,45 @@ Scanner::Found Scanner::found_slaves(
         std::back_inserter(on_master),
         [&](const auto &s) { return s.master == stored.key; }
     );
+    const auto stored_at = [&](const std::size_t pos) {
+        if (pos >= stored.slaves.size()) return on_master.end();
+        return std::ranges::find(on_master, stored.slaves[pos], &SlaveResource::key);
+    };
     // A slave whose serial number the master could not read takes the serial number of
-    // the stored slave of its model at its position.
-    for (std::size_t pos = 0; pos < found.size() && pos < stored.slaves.size(); pos++) {
+    // the stored slave of its model at its position, unless a found slave would take
+    // that stored slave by its serial number.
+    for (std::size_t pos = 0; pos < found.size(); pos++) {
         if (!bus.slaves[pos].serial_unread()) continue;
         auto &s = found[pos];
-        const auto st = std::ranges::find(
-            on_master,
-            stored.slaves[pos],
-            &SlaveResource::key
+        const auto st = stored_at(pos);
+        if (st == on_master.end() || st->vendor_id != s.vendor_id ||
+            st->product_code != s.product_code)
+            continue;
+        const auto same_unit = [&](const SlaveResource &o) {
+            return o.vendor_id == st->vendor_id && o.product_code == st->product_code &&
+                   o.serial == st->serial;
+        };
+        // The master gives serial number 0 to a slave whose serial number repeats on
+        // its bus, so a reader at a stored slave of its model with serial number 0 has
+        // a fixed serial number. It keeps serial number 0 and matches by position.
+        const auto matches_by_position = [&](const std::size_t i) {
+            if (bus.slaves[i].serial_unread() || !same_unit(found[i])) return false;
+            const auto at = stored_at(i);
+            return at != on_master.end() && at->serial == 0 &&
+                   at->vendor_id == st->vendor_id &&
+                   at->product_code == st->product_code;
+        };
+        std::vector<std::size_t> cleared;
+        std::ranges::copy_if(
+            std::views::iota(std::size_t{0}, found.size()),
+            std::back_inserter(cleared),
+            matches_by_position
         );
-        if (st != on_master.end() && st->vendor_id == s.vendor_id &&
-            st->product_code == s.product_code)
+        for (const auto i: cleared)
+            found[i].serial = 0;
+        if (st->serial == 0 || !cleared.empty() ||
+            std::ranges::count_if(rack, same_unit) != 1 ||
+            std::ranges::count_if(on_master, same_unit) > 1)
             s.serial = st->serial;
     }
     assign_bus_keys(found, stored, on_master, rack);

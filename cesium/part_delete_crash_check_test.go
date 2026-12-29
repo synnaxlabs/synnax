@@ -63,6 +63,37 @@ func partDelValues(deleted telem.TimeRange) []float64 {
 	return out
 }
 
+// partDelWrite writes the commits of the workload to db, with the data types of types.
+func partDelWrite(
+	ctx context.Context,
+	db *cesium.DB,
+	types map[cesium.ChannelKey]telem.DataType,
+) {
+	GinkgoHelper()
+	keys := []cesium.ChannelKey{partDelIndex, partDelData}
+	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: keys,
+		Clock:    partDelIndex,
+		Start:    100 * telem.SecondTS,
+		Types:    types,
+	}))
+	for i := range partDelCommits {
+		stamps := make([]telem.TimeStamp, 10)
+		values := make([]float64, 10)
+		for j := range stamps {
+			s := (i+1)*100 + j
+			stamps[j] = telem.TimeStamp(s) * telem.SecondTS
+			values[j] = float64(s)
+		}
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeries(stamps),
+			telem.NewSeries(values),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+	}
+	Expect(w.Close(ctx)).To(Succeed())
+}
+
 // partDelOpen opens a DB on fs with a part at each switch and the smallest log files.
 // An open of a crash image writes a log file into the image, and the spec holds the
 // image until its check ends.
@@ -124,20 +155,17 @@ func partDelRecover(
 	return partDelRead(ctx, db)
 }
 
-// partDelSwitch calls nudge, moves clock past the switch interval, and waits for the
-// next head in disk.
-func partDelSwitch(disk xfs.FS, clock *timetestutil.Clock, nudge func()) {
+// partDelSwitch calls nudge, moves clock past the switch interval, and waits until the
+// state takes the parts of the next head of the DB that logs to h.
+func partDelSwitch(h *heads, clock *timetestutil.Clock, nudge func()) {
 	GinkgoHelper()
 	// A switch that a clock move asked for while the log held no entry goes on at the
 	// nudge, so the head that it writes counts as new.
-	before, _ := partedNewest(disk)
+	before := h.count()
 	nudge()
 	Eventually(clock.Pending).Should(BeNumerically(">", 0))
 	clock.Advance(25 * time.Hour)
-	Eventually(func() uint64 {
-		g, _ := partedNewest(disk)
-		return g
-	}).Should(BeNumerically(">", before))
+	Eventually(h.count).Should(BeNumerically(">", before))
 }
 
 type partDelImage struct {
@@ -169,18 +197,7 @@ func (im *partDelImages) take() {
 	if !im.armed || im.err != nil {
 		return
 	}
-	key := uint64(len(im.list)) + 1
-	strict, err := im.disk.Crash(fault.CrashConfig{RunKey: key})
-	if err != nil {
-		im.err = err
-		return
-	}
-	lossy, err := im.disk.Crash(fault.CrashConfig{
-		RunKey:            key,
-		DataSurvivalRate:  0.5,
-		TornRate:          0.25,
-		EntrySurvivalRate: 0.5,
-	})
+	strict, lossy, err := crashPair(im.disk, uint64(len(im.list))+1)
 	if err != nil {
 		im.err = err
 		return
@@ -272,7 +289,8 @@ var _ = Describe("Check: a crash from a delete over parted segments to the next 
 				im := &partDelImages{disk: disk}
 				clock := timetestutil.NewClock(time.Unix(1_000_000, 0))
 				fs := &partDelFS{FS: disk, im: im}
-				db := MustSucceed(partDelOpen(ctx, fs, clock, sizeCap))
+				watch, taken := watchHeads()
+				db := MustSucceed(partDelOpen(ctx, fs, clock, sizeCap, watch))
 				stop := StartRun(db.Run)
 				keys := []cesium.ChannelKey{partDelIndex, partDelData}
 				nudges := 0
@@ -293,29 +311,9 @@ var _ = Describe("Check: a crash from a delete over parted segments to the next 
 					MustSucceed2(w.Commit(ctx, nil))
 					Expect(w.Close(ctx)).To(Succeed())
 				}
-				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Clock:    partDelIndex,
-					Start:    100 * telem.SecondTS,
-					Types:    partDelTypes,
-				}))
-				for i := range partDelCommits {
-					stamps := make([]telem.TimeStamp, 10)
-					values := make([]float64, 10)
-					for j := range stamps {
-						s := (i+1)*100 + j
-						stamps[j] = telem.TimeStamp(s) * telem.SecondTS
-						values[j] = float64(s)
-					}
-					MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-						telem.NewSeries(stamps),
-						telem.NewSeries(values),
-					}), nil))
-					MustSucceed2(w.Commit(ctx, nil))
-				}
-				Expect(w.Close(ctx)).To(Succeed())
-				partDelSwitch(disk, clock, nudge)
-				partDelSwitch(disk, clock, nudge)
+				partDelWrite(ctx, db, partDelTypes)
+				partDelSwitch(taken, clock, nudge)
+				partDelSwitch(taken, clock, nudge)
 				_, parts := partedNewest(disk)
 				Expect(parts).To(BeNumerically(">", 0), "parts after two switches")
 				all := partDelValues(telem.TimeRange{})
@@ -329,7 +327,7 @@ var _ = Describe("Check: a crash from a delete over parted segments to the next 
 				Expect(db.DeleteTimeRange(ctx, keys, nil, cut)).To(Succeed())
 				im.set(true, true)
 				Expect(partDelRead(ctx, db)).To(Equal(rest), "a read after the delete")
-				partDelSwitch(disk, clock, nudge)
+				partDelSwitch(taken, clock, nudge)
 				Expect(
 					partDelRead(ctx, db),
 				).To(Equal(rest), "a read after the next head")

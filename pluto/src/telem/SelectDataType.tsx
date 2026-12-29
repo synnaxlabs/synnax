@@ -32,6 +32,7 @@ export interface SelectDataTypeProps extends Omit<
   "children" | "resourceName"
 > {
   hideVariableDensity?: boolean;
+  /** The data types that are not in the list, except for the one that is selected. */
   hideDataTypes?: DataType[];
 }
 
@@ -41,7 +42,9 @@ export const SelectDataType = ({
   ...rest
 }: SelectDataTypeProps): ReactElement => {
   const data = hideVariableDensity ? FIXED_DENSITY_DATA : DATA;
-  const filteredData = data.filter((d) => !hideDataTypes.some((h) => h.equals(d.key)));
+  const filteredData = data.filter(
+    ({ key }) => key === rest.value || !hideDataTypes.some((h) => h.equals(key)),
+  );
   return (
     <Select.Simple<string> {...rest} resourceName="data type">
       {filteredData.map(({ key, name, icon }) => (

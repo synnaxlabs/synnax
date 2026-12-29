@@ -48,9 +48,9 @@ const _Kind_name = "KindInvalidKindU8KindU16KindU32KindU64KindI8KindI16KindI32Ki
 var _Kind_index = [...]uint8{0, 11, 17, 24, 31, 38, 44, 51, 58, 65, 72, 79, 89, 97, 107, 119, 138, 157, 174, 203, 215, 227, 236, 246, 254}
 
 func (i Kind) String() string {
-	idx := int(i) - 0
-	if i < 0 || idx >= len(_Kind_index)-1 {
+	if i < 0 || i > 23 {
 		return "Kind(" + strconv.FormatInt(int64(i), 10) + ")"
 	}
+	idx := uint64(i) - 0
 	return _Kind_name[_Kind_index[idx]:_Kind_index[idx+1]]
 }

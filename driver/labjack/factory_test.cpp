@@ -77,7 +77,6 @@ protected:
                      {"channel", ch.key},
                      {"type", "analog"},
                      {"range", 5},
-                     {"scale", {{"type", "none"}}},
                  }})},
             },
         };
@@ -140,6 +139,7 @@ TEST_F(FactoryTest, ScannerWarnsUntilLJMLoads) {
     auto [scan_task, handled] = this->factory.configure_task(
         this->ctx,
         synnax::task::Task{
+            .rack = this->task.rack,
             .name = "LabJack Scanner",
             .type = SCAN_TASK_TYPE,
             .config = {{"rate", 20}},

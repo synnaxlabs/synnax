@@ -93,15 +93,16 @@ class TestUserClient:
         """Should let a user change its own username, keep its session, and log in
         again with the new username.
         """
+        name = f"Self Rename {uuid()}"
         _, _, username, password = login_info
         admin = log_in(username, password)
         old_username = str(uuid())
-        role = admin.access.roles.create(sy.Role(name="Self Rename"))
+        role = admin.access.roles.create(sy.Role(name=name))
         user = create_user(admin, old_username, "test", role.key)
         # a self-rename needs update on the user, as any rename does
         admin.access.policies.create(
             sy.Policy(
-                name="Self Rename",
+                name=name,
                 objects=[sy.user.resource_id(user.key)],
                 actions=["update"],
                 role=role.key,
@@ -140,9 +141,9 @@ class TestUserClient:
         with pytest.raises(sy.NotFoundError):
             client.users.change_username(user.key, str(uuid()))
 
-    def test_change_name(self, client: sy.Synnax, new_user: sy.user.User) -> None:
+    def test_rename(self, client: sy.Synnax, new_user: sy.user.User) -> None:
         user = client.users.create(user=new_user)
-        client.users.change_name(user.key, name="Thomas Jefferson")
+        client.users.rename(user.key, "Thomas Jefferson")
         retrieved = client.users.retrieve(key=user.key)
         assert retrieved.name == "Thomas Jefferson"
 

@@ -64,14 +64,12 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 		}
 	}
-	bind := func(ctx SpecContext, key arc.Key, r rack.Key) task.Key {
+	bind := func(ctx SpecContext, key arc.Key, r rack.Key) {
 		GinkgoHelper()
-		var tsk *task.Task
-		Expect(write(ctx, func(w arc.Writer) (err error) {
-			tsk, err = w.UpdateTask(ctx, key, arc.TaskUpdate{Rack: new(r)})
+		Expect(write(ctx, func(w arc.Writer) error {
+			_, err := w.UpdateTask(ctx, key, arc.TaskUpdate{Rack: new(r)})
 			return err
 		})).To(Succeed())
-		return tsk.Key
 	}
 	deployed := func(ctx context.Context, key arc.Key) (rec [2][]channel.Key, ok bool) {
 		GinkgoHelper()
@@ -80,18 +78,8 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 	}
 	lists := func(ctx context.Context, key arc.Key) [2][]channel.Key {
 		GinkgoHelper()
-		rec, ok := deployed(ctx, key)
-		Expect(ok).To(BeTrue())
+		rec := MustBeOK(deployed(ctx, key))
 		return rec
-	}
-	uses := func(ctx context.Context, ch channel.Channel) []gorp.Target {
-		GinkgoHelper()
-		held := MustSucceed(channelSvc.Uses(ctx, db, []channel.Key{ch.Key()}))
-		targets := make([]gorp.Target, len(held[0]))
-		for i, u := range held[0] {
-			targets[i] = u.Holder
-		}
-		return targets
 	}
 	newRack := func(ctx SpecContext, name string) rack.Rack {
 		GinkgoHelper()
@@ -166,7 +154,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 			"arc_key": key.String(),
 		}))
 		tsk := task.Task{
-			Rack: testRack.Key, Name: "kb3_no_record", Type: arc.TaskType,
+			Rack: new(testRack.Key), Name: "kb3_no_record", Type: arc.TaskType,
 			Config: cfg,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

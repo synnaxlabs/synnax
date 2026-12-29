@@ -19,10 +19,11 @@ import { Properties as PProperties, Schematic } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
-import { arrangeableOf } from "@/feature/schematic/arrangeOperations";
 import { ArrangeTab, hasArrange } from "@/feature/schematic/toolbar/ArrangeTab";
 import { ControlTab, hasControl } from "@/feature/schematic/toolbar/ControlTab";
 import { hasLabel, LabelTab } from "@/feature/schematic/toolbar/LabelTab";
+import { PlacesSection } from "@/feature/schematic/toolbar/PlacesSection";
+import { useSelected } from "@/feature/schematic/toolbar/selection";
 import { hasStyle, StyleTab } from "@/feature/schematic/toolbar/StyleTab";
 import { totalOf } from "@/feature/schematic/toolbar/tab";
 import { hasTelemetry, TelemetryTab } from "@/feature/schematic/toolbar/TelemetryTab";
@@ -42,13 +43,13 @@ const Ports = ({ children }: PropsWithChildren): ReactElement => {
 };
 
 export const Properties = (): ReactElement => {
-  const selected = Session.Schematic.useSelectSelected();
+  const selected = useSelected();
   const configByKey = Schematic.useConfigs({ keys: selected });
-  if (selected.length === 0 || configByKey.size === 0) return <SchematicConfig />;
+  if (selected.length === 0) return <SchematicConfig />;
   if (selected.length > 1)
     return (
       <Ports>
-        <MultiConfig configByKey={configByKey} />
+        <MultiConfig selected={selected} configByKey={configByKey} />
       </Ports>
     );
   const elKey = selected[0];
@@ -127,16 +128,28 @@ const Accessories = ({ nodeKey }: { nodeKey: string }): ReactElement => {
   );
 };
 
+interface PropertiesTabProps extends Pick<
+  PProperties.TabsProps,
+  "tab" | "onTabChange"
+> {}
+
+/** The stored Properties tab, which one element and several elements share. */
+const usePropertiesTab = (): PropertiesTabProps => {
+  const key = Schematic.useKey();
+  const dispatch = Session.useDispatch();
+  return {
+    tab: Session.Schematic.useSelectPropertiesTab({ key }),
+    onTabChange: (tab) => dispatch(Session.Schematic.setPropertiesTab({ key, tab })),
+  };
+};
+
 interface IndividualConfigProps {
   elKey: string;
 }
 
 const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
   const schematicKey = Schematic.useKey();
-  const sessionDispatch = Session.useDispatch();
-  const tab = Session.Schematic.useSelectPropertiesTab({ key: schematicKey });
-  const handleTabChange = (tab: PProperties.TabKey) =>
-    sessionDispatch(Session.Schematic.setPropertiesTab({ key: schematicKey, tab }));
+  const tabProps = usePropertiesTab();
   const { form } = Schematic.useConfigForm({ elKey });
   const variant = Form.useFieldValue(path.variant, { ctx: form });
   const name = Schematic.useElementName({ elKey });
@@ -152,13 +165,14 @@ const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
     };
     changeSymbol([{ key: elKey, input }]);
   };
+  const configs = Schematic.useConfigs({ keys: [elKey] });
   const C = Schematic.ELEMENT_REGISTRY[variant];
   const formProps: Schematic.Node.FormProps = {
     schematicKey,
     nodeKey: elKey,
     accessories: variant === "tank" ? <Accessories nodeKey={elKey} /> : undefined,
-    tab,
-    onTabChange: handleTabChange,
+    places: <PlacesSection configs={configs} total={1} />,
+    ...tabProps,
     onBuiltinChange: handleBuiltinChange,
   };
   return (
@@ -177,6 +191,7 @@ const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
 };
 
 interface MultiConfigProps {
+  selected: string[];
   configByKey: Map<string, Schematic.ElementConfig>;
 }
 
@@ -184,33 +199,28 @@ interface MultiConfigProps {
  * The properties of several elements, in the tabs that the form of one symbol uses. A
  * tab shows when an element in the selection has one of its fields.
  */
-const MultiConfig = ({ configByKey }: MultiConfigProps): ReactElement => {
-  const selected = Session.Schematic.useSelectSelected();
+const MultiConfig = ({ selected, configByKey }: MultiConfigProps): ReactElement => {
   const parentOf = Schematic.useParentOf();
   const pinned = Schematic.usePinned();
-  const schematicKey = Schematic.useKey();
-  const sessionDispatch = Session.useDispatch();
-  const tab = Session.Schematic.useSelectPropertiesTab({ key: schematicKey });
-  const handleTabChange = (tab: PProperties.TabKey) =>
-    sessionDispatch(Session.Schematic.setPropertiesTab({ key: schematicKey, tab }));
-  const arrangeable = arrangeableOf(selected, configByKey, parentOf, pinned);
+  const tabProps = usePropertiesTab();
+  const targets = Schematic.Arrange.targetsOf(selected, configByKey, parentOf, pinned);
   const total = totalOf(configByKey);
 
   const tabs: PProperties.TabKey[] = [];
-  if (hasArrange(configByKey, arrangeable)) tabs.push("arrange");
+  if (hasArrange(configByKey, targets)) tabs.push("arrange");
   if (hasStyle(configByKey, parentOf)) tabs.push("style");
   if (hasLabel(configByKey)) tabs.push("label");
   if (hasTelemetry(configByKey)) tabs.push("telemetry");
   if (hasControl(configByKey)) tabs.push("control");
   return (
     <Flex.Box className={CSS.BE("schematic", "properties")} y>
-      <PProperties.Tabs tabs={tabs} tab={tab} onTabChange={handleTabChange}>
+      <PProperties.Tabs tabs={tabs} {...tabProps}>
         <Tabs.Content itemKey="arrange">
           <ArrangeTab
             configs={configByKey}
             total={total}
             keys={selected}
-            {...arrangeable}
+            {...targets}
           />
         </Tabs.Content>
         <Tabs.Content itemKey="style">

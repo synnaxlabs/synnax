@@ -7,12 +7,16 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "join",
-    srcs = ["join.cpp"],
+    srcs = [
+        "automatic.cpp",
+        "join.cpp",
+    ],
     hdrs = ["join.h"],
     visibility = ["//visibility:public"],
     deps = [
@@ -31,6 +35,29 @@ cc_test(
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
         "@nlohmann_json//:json",
+    ],
+)
+
+cc_test(
+    name = "automatic_test",
+    srcs = ["automatic_test.cpp"],
+    data = ["//x/testdata/hold:vectors"],
+    deps = [
+        ":join",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+        "@nlohmann_json//:json",
+    ],
+)
+
+cc_binary(
+    name = "automatic_bench",
+    srcs = ["automatic_bench.cpp"],
+    deps = [
+        ":join",
+        "//x/cpp/telem",
+        "@google_benchmark//:benchmark_main",
     ],
 )
 

@@ -12,6 +12,7 @@ package service_test
 import (
 	"fmt"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -37,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
@@ -99,7 +101,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			}
 			value.Channel = ch.Key()
 			return layer.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
-				Name:    "pid",
+				Name:    uuid.New().String(),
 				Project: &proj.Key,
 				Nodes: []schematic.Node{{
 					Key:    "value",
@@ -233,7 +235,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				)
 				return err
 			})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(ConsistOf(
 				HaveField("Record", channel.ResourceID(dead.Key())),
 			))
@@ -311,7 +313,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		}
 		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
-		sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
+		sch := schematic.Schematic{Name: uuid.New().String(), Project: &proj.Key}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Channel.NewWriter(tx).Create(ctx, &dead); err != nil {
 				return err
@@ -358,6 +360,62 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		Expect(tombstones(ctx)).ToNot(ContainElement(HaveField("Key", dead.Key())))
 	})
 
+	It(
+		"Should heal the extra channels of a table's sparkline onto a channel made at a "+
+			"tombstone path",
+		func(ctx SpecContext) {
+			g := createFolder(ctx)
+			create := func(name string) channel.Channel {
+				GinkgoHelper()
+				ch := channel.Channel{
+					Name:     name,
+					DataType: telem.Float32T,
+					Virtual:  true,
+					Group:    &g.Key,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				return ch
+			}
+			dead, kept := create(UniqueChannelName()), create(UniqueChannelName())
+			t := defaults.Fill(table.Table{
+				Name:    uuid.New().String(),
+				Project: &proj.Key,
+				Columns: []table.Column{{Key: "column", Size: 72}},
+				Rows: []table.Row{{Key: "row", Size: 36, Cells: []table.Cell{
+					{
+						Key: "cell",
+						Config: defaults.Fill(
+							table.CellConfig{Variant: table.ReadoutCellConfig{
+								Sparkline: table.Sparkline{
+									Channels: []channel.Key{dead.Key(), kept.Key()},
+								},
+							}},
+						),
+					},
+				}}},
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Table.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
+			})).To(Succeed())
+			live := create(dead.Name)
+			var res table.Table
+			Expect(layer.Table.NewRetrieve().
+				Where(table.MatchKeys(t.Key)).
+				Entry(&res).
+				Exec(ctx, db)).To(Succeed())
+			cell, ok := res.Rows[0].Cells[0].Config.Variant.(table.ReadoutCellConfig)
+			Expect(ok).To(BeTrue())
+			Expect(
+				cell.Sparkline.Channels,
+			).To(Equal([]channel.Key{live.Key(), kept.Key()}))
+		},
+	)
+
 	Describe("Line plot and log heals", func() {
 		create := func(ctx SpecContext, g *group.Key, name string) channel.Channel {
 			GinkgoHelper()
@@ -382,8 +440,9 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		moveOnto := func(ctx SpecContext, ch channel.Channel, g group.Key) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := layer.Tree.ApplyMove(
-					ctx, tx, []channel.Key{ch.Key()}, &g, nil, impact.ApplyOptions{},
+				_, err := layer.Tree.Apply(
+					ctx, tx, layer.Tree.Move([]channel.Key{ch.Key()}, &g), nil,
+					impact.ApplyOptions{},
 				)
 				return err
 			})).To(Succeed())
@@ -393,7 +452,11 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		) lineplot.LinePlot {
 			GinkgoHelper()
 			plot := defaults.Fill(lineplot.LinePlot{
-				Name: "plot", Project: &proj.Key, Channels: chs, Lines: lines,
+				Name: uuid.New().
+					String(),
+				Project:  &proj.Key,
+				Channels: chs,
+				Lines:    lines,
 			})
 			if chs.X1 != nil {
 				plot.Axes.X1.Kind = lineplot.XAxisKind{
@@ -421,7 +484,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		createLog := func(ctx SpecContext, entries ...log.ChannelEntry) log.Log {
 			GinkgoHelper()
 			l := defaults.Fill(log.Log{
-				Name: "log", Project: &proj.Key, Channels: entries,
+				Name: uuid.New().String(), Project: &proj.Key, Channels: entries,
 			})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Log.NewWriter(tx).Create(ctx, &l)
@@ -502,7 +565,6 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			index := channel.Channel{
 				Name:     x.Name,
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 				Group:    &g.Key,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -612,7 +674,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		}
 		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
-		sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
+		sch := schematic.Schematic{Name: uuid.New().String(), Project: &proj.Key}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Channel.NewWriter(tx).Create(ctx, &dead); err != nil {
 				return err
@@ -646,7 +708,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 	createSymbol := func(ctx SpecContext) symbol.Symbol {
 		GinkgoHelper()
 		sym := defaults.Fill(symbol.Symbol{
-			Name: "Valve",
+			Name: uuid.New().String(),
 			Data: symbol.Spec{
 				Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{Markup: "<svg/>"}},
 				States: []symbol.State{{Variant: symbol.NumberState{
@@ -776,11 +838,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			return layer.Channel.NewWriter(tx).Create(ctx, &live)
 		})).To(Succeed())
 		keys := []channel.Key{live.Key()}
-		planned := MustSucceed(layer.Tree.PlanMove(
+		planned := MustSucceed(layer.Tree.Plan(
 			ctx,
 			db,
-			keys,
-			&g.Key,
+			layer.Tree.Move(keys, &g.Key),
 			nil,
 			impact.PlanOptions{},
 		))
@@ -790,11 +851,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		)))
 		Expect(planned.Kept).To(BeZero())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := layer.Tree.ApplyMove(
+			_, err := layer.Tree.Apply(
 				ctx,
 				tx,
-				keys,
-				&g.Key,
+				layer.Tree.Move(keys, &g.Key),
 				nil,
 				impact.ApplyOptions{Token: planned.Token},
 			)
@@ -814,7 +874,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		}
 		var button schematic.ButtonNodeConfig
 		button.SetDefaults()
-		sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
+		sch := schematic.Schematic{Name: uuid.New().String(), Project: &proj.Key}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Channel.NewWriter(tx).Create(ctx, &dead); err != nil {
 				return err
@@ -836,11 +896,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).Create(ctx, &live)
 		})).To(Succeed())
-		planned := MustSucceed(layer.Tree.PlanMove(
+		planned := MustSucceed(layer.Tree.Plan(
 			ctx,
 			db,
-			[]channel.Key{live.Key()},
-			&g.Key,
+			layer.Tree.Move([]channel.Key{live.Key()}, &g.Key),
 			nil,
 			impact.PlanOptions{},
 		))
@@ -1291,11 +1350,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				names[i] = ch.Name
 			}
 			keys := channel.KeysFromChannels(createChannels(ctx, names...))
-			return keys, MustSucceed(layer.Tree.PlanMove(
+			return keys, MustSucceed(layer.Tree.Plan(
 				ctx,
 				db,
-				keys,
-				&g.Key,
+				layer.Tree.Move(keys, &g.Key),
 				nil,
 				impact.PlanOptions{},
 			))
@@ -1533,11 +1591,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				).To(ConsistOf(HaveField("Effect", impact.EffectRetarget)))
 				Expect(planned.Kept).To(BeZero())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := layer.Tree.ApplyMove(
+					_, err := layer.Tree.Apply(
 						ctx,
 						tx,
-						keys,
-						&g.Key,
+						layer.Tree.Move(keys, &g.Key),
 						nil,
 						impact.ApplyOptions{Token: planned.Token},
 					)
@@ -1580,11 +1637,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Expect(entries).To(ConsistOf(HaveField("Effect", impact.EffectRetarget)))
 			Expect(planned.Kept).To(BeZero())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := layer.Tree.ApplyMove(
+				_, err := layer.Tree.Apply(
 					ctx,
 					tx,
-					keys,
-					&g.Key,
+					layer.Tree.Move(keys, &g.Key),
 					nil,
 					impact.ApplyOptions{Token: planned.Token},
 				)
@@ -1688,15 +1744,9 @@ var _ = Describe("Channel heals across starts", func() {
 				Entry(&dead).
 				Exec(ctx, n.DB)).To(Succeed())
 			proj := project.Project{Name: "Metrics"}
-			var value schematic.ReadoutNodeConfig
-			value.SetDefaults()
-			value.Channel = dead.Key()
 			sch := schematic.Schematic{
-				Name: "host",
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
+				Name:  "host",
+				Nodes: []schematic.Node{readoutNode(dead.Key())},
 			}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := first.Project.NewWriter(tx).Create(ctx, &proj); err != nil {

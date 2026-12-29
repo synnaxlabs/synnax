@@ -13,8 +13,8 @@ package bus
 
 import "github.com/synnaxlabs/synnax/pkg/service/bus/versions"
 
-// Poll is a query that a read task sends at a fixed rate.
-type Poll = versions.Poll
+// Request is an ICD message that a read task sends to a device at a fixed rate.
+type Request = versions.Request
 
 // ReadEntry reads the messages of one device on a serial port or a socket.
 type ReadEntry = versions.ReadEntry

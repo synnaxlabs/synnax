@@ -18,6 +18,7 @@ import { type Locator, page } from "vitest/browser";
 import { Log } from "@/log";
 import { createAetherSetup } from "@/log/testutil";
 import { createSynnaxWrapper } from "@/testutil";
+import { canvasTest } from "@/vis/render/testutil";
 
 // Controls the worker-computed log state, such as empty, scrolling, and selectionStart.
 const mockAetherUse = vi.hoisted(() => vi.fn());
@@ -26,7 +27,10 @@ vi.mock("@/aether", async (importOriginal) => {
   return await mockLogAether(importOriginal, mockAetherUse);
 });
 
-const SynnaxWrapper = createSynnaxWrapper({ client: null });
+const SynnaxWrapper = createSynnaxWrapper({
+  client: null,
+  renderContext: canvasTest.record(),
+});
 const Wrapper: FC<PropsWithChildren> = ({ children }) => (
   <SynnaxWrapper>{children}</SynnaxWrapper>
 );
