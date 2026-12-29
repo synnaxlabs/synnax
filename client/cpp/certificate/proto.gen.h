@@ -171,7 +171,7 @@ inline std::pair<::service::certificate::pb::Base, x::errors::Error>
 Base::to_proto() const {
     ::service::certificate::pb::Base pb;
     pb.set_key(this->key.to_string());
-    pb.set_name(this->name);
+    pb.set_handle(this->handle);
     if (this->uses.has_value()) {
         auto *wrapper = pb.mutable_uses();
         for (const auto &item: *this->uses) {
@@ -180,6 +180,7 @@ Base::to_proto() const {
             *wrapper->add_values() = v;
         }
     }
+    pb.set_name(this->name);
     return {pb, x::errors::NIL};
 }
 
@@ -191,7 +192,7 @@ Base::from_proto(const ::service::certificate::pb::Base &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
-    cpp.name = pb.name();
+    cpp.handle = pb.handle();
     if (pb.has_uses()) {
         cpp.uses.emplace();
         if (auto err = x::pb::from_proto_repeated<::synnax::resource::ID>(
@@ -200,6 +201,7 @@ Base::from_proto(const ::service::certificate::pb::Base &pb) {
             ))
             return {{}, err};
     }
+    cpp.name = pb.name();
     return {cpp, x::errors::NIL};
 }
 
@@ -231,6 +233,11 @@ Where::to_proto() const {
         auto [v, err] = uuid_set_to_proto(*this->key);
         if (err) return {{}, err};
         *pb.mutable_key() = v;
+    }
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_handle() = v;
     }
     if (this->name.has_value()) {
         auto [v, err] = this->name->to_proto();
@@ -273,6 +280,11 @@ Where::from_proto(const ::service::certificate::pb::Where &pb) {
         auto [v, err] = uuid_set_from_proto(pb.key());
         if (err) return {{}, err};
         cpp.key = v;
+    }
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
+        if (err) return {{}, err};
+        cpp.handle = v;
     }
     if (pb.has_name()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.name());

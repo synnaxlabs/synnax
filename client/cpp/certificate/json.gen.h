@@ -21,6 +21,7 @@
 #include "client/cpp/resource/id.h"
 #include "client/cpp/secret/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/timestamp.h"
 
@@ -49,20 +50,25 @@ inline x::json::json Details::to_json() const {
 }
 
 inline Base Base::parse(x::json::Parser parser) {
-    return Base{
+    Base result{
         .key = parser.field<Key>("key", x::uuid::create()),
-        .name = parser.required_field<std::string>("name"),
+        .handle = parser.field<::x::handle::Handle>("handle", ""),
         .uses = parser.field<std::optional<std::vector<::synnax::resource::ID>>>(
             "uses"
         ),
+        .name = parser.required_field<std::string>("name"),
     };
+    if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
+        parser.field_err("handle", "must be at most 63 characters long");
+    return result;
 }
 
 inline x::json::json Base::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
-    j["name"] = this->name;
+    j["handle"] = this->handle;
     if (this->uses.has_value()) j["uses"] = x::json::to_array(*this->uses);
+    j["name"] = this->name;
     return j;
 }
 
@@ -72,6 +78,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .or_ = parser.field<std::optional<std::vector<Where>>>("or"),
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
+        .handle = parser.field<std::optional<::x::filter::String>>("handle"),
         .name = parser.field<std::optional<::x::filter::String>>("name"),
         .source = parser.field<std::optional<::x::filter::Set<std::string>>>("source"),
         .racks = parser.field<std::optional<std::vector<::synnax::rack::Key>>>("racks"),
@@ -85,6 +92,7 @@ inline x::json::json Where::to_json() const {
     if (this->or_.has_value()) j["or"] = x::json::to_array(*this->or_);
     if (this->not_.has_value()) j["not"] = this->not_->to_json();
     if (this->key.has_value()) j["key"] = this->key->to_json();
+    if (this->handle.has_value()) j["handle"] = this->handle->to_json();
     if (this->name.has_value()) j["name"] = this->name->to_json();
     if (this->source.has_value()) j["source"] = this->source->to_json();
     if (this->racks.has_value()) j["racks"] = *this->racks;

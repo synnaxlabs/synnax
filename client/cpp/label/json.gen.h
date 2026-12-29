@@ -15,6 +15,7 @@
 
 #include "client/cpp/color/json.gen.h"
 #include "client/cpp/label/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 
 namespace synnax::label {
@@ -22,9 +23,12 @@ namespace synnax::label {
 inline Label Label::parse(x::json::Parser parser) {
     Label result{
         .key = parser.field<Key>("key", x::uuid::create()),
+        .handle = parser.field<::x::handle::Handle>("handle", ""),
         .name = parser.field<std::string>("name"),
         .color = ::synnax::color::parse_ref(parser.child("color")),
     };
+    if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
+        parser.field_err("handle", "must be at most 63 characters long");
     if (!parser.field_has_err("name") && result.name.empty())
         parser.field_err("name", "This field is required");
     return result;
@@ -33,6 +37,7 @@ inline Label Label::parse(x::json::Parser parser) {
 inline x::json::json Label::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    j["handle"] = this->handle;
     j["name"] = this->name;
     j["color"] = ::synnax::color::to_json(this->color);
     return j;

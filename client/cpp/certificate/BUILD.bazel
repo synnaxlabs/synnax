@@ -34,6 +34,7 @@ cc_library(
         "//core/pkg/service/certificate:certificate_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
+        "//x/cpp/handle",
         "//x/cpp/filter",
         "//x/cpp/json",
         "//x/cpp/mem",
