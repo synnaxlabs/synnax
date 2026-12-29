@@ -1,0 +1,63 @@
+[
+ {
+  "id": "valid-values",
+  "file": "iterator.go",
+  "old": "func (i *Iterator) Valid() bool {\n",
+  "new": "func (i *Iterator) Valid() bool {\n\tif broken(\"valid-values\") {\n\t\tvar fr Frame\n\t\tfor key, held := range i.frame.Entries() {\n\t\t\theld.Data = make([]byte, len(held.Data))\n\t\t\tfr = fr.Append(key, held)\n\t\t}\n\t\ti.frame = fr\n\t}\n",
+  "drop": [
+   "Should keep the data of a Prev through a later call of Valid"
+  ],
+  "keep": [
+   "Should read the same with Valid and Error between the calls"
+  ]
+ },
+ {
+  "id": "error-values",
+  "file": "iterator.go",
+  "old": "func (i *Iterator) Error() error {\n",
+  "new": "func (i *Iterator) Error() error {\n\tif broken(\"error-values\") {\n\t\tvar fr Frame\n\t\tfor key, held := range i.frame.Entries() {\n\t\t\theld.Data = make([]byte, len(held.Data))\n\t\t\tfr = fr.Append(key, held)\n\t\t}\n\t\ti.frame = fr\n\t}\n",
+  "drop": [
+   "Should keep the data of a Prev through a later call of Error"
+  ],
+  "keep": [
+   "Should read the same with Valid and Error between the calls"
+  ]
+ },
+ {
+  "id": "valid-frame",
+  "file": "iterator.go",
+  "old": "\tfor _, u := range i.internal {\n\t\tif u.Valid() {\n",
+  "new": "\tif broken(\"valid-frame\") {\n\t\ti.frame = Frame{}\n\t}\n\tfor _, u := range i.internal {\n\t\tif u.Valid() {\n",
+  "drop": [
+   "Should leave each later call and each frame as a read with no Valid"
+  ],
+  "keep": [
+   "Should read the same with Valid and Error between the calls in memory",
+   "Should read the same with Valid and Error between the calls on disk"
+  ]
+ },
+ {
+  "id": "set-keeps",
+  "file": "internal/unary/iterator.go",
+  "old": "\ti.internal.SetBounds(tr)\n\ti.seekReset(i.bounds.End)\n",
+  "new": "\theld := i.track\n\ti.internal.SetBounds(tr)\n\ti.seekReset(i.bounds.End)\n\tif broken(\"set-keeps\") {\n\t\ti.track = held\n\t}\n",
+  "drop": [
+   "Accuracy Basic SetBounds & Error"
+  ],
+  "keep": [
+   "Should read the same with Valid and Error between the calls"
+  ]
+ },
+ {
+  "id": "cut-head",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\tif closed || (more && i.head == nil) || !i.internal.Prev() {\n",
+  "new": "\t\tif closed || (more && (i.head == nil || broken(\"cut-head\"))) || !i.internal.Prev() {\n",
+  "drop": [
+   "Should end a full backward chunk at a domain"
+  ],
+  "keep": [
+   "Should end a full backward chunk at a segment"
+  ]
+ }
+]

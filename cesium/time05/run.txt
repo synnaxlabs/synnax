@@ -1,0 +1,4 @@
+set -e
+go vet -tags invariants .
+echo VET ok
+python3 -I time05/prove.txt . . time05/cases.txt
