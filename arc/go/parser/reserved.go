@@ -43,6 +43,34 @@ func (f failure) neighbor(t antlr.Token, step int) antlr.Token {
 	return nil
 }
 
+// inOpenList reports whether word is an item of a list in brackets that has no end
+// before the failure. Such a list takes in the lines after it.
+func (f failure) inOpenList(word antlr.Token) bool {
+	before := f.neighbor(word, -1)
+	if before == nil {
+		return false
+	}
+	switch before.GetTokenType() {
+	case ArcLexerLPAREN, ArcParserCALL_LPAREN, ArcLexerLBRACKET, ArcLexerCOMMA:
+	default:
+		return false
+	}
+	depth := 1
+	for _, t := range f.tokens[word.GetTokenIndex():f.token.GetTokenIndex()] {
+		switch t.GetTokenType() {
+		case ArcLexerLPAREN, ArcParserCALL_LPAREN, ArcLexerLBRACKET, ArcLexerLBRACE,
+			ArcParserSTRUCT_LBRACE:
+			depth++
+		case ArcLexerRPAREN, ArcLexerRBRACKET, ArcLexerRBRACE:
+			depth--
+		}
+		if depth == 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // reservedNames returns an error for each reserved word that source uses as a name, for
 // a parse of source that fails at f. A word is such a name when the source from the
 // word to the end of its line is correct with an identifier in its place. parse returns
@@ -86,8 +114,7 @@ func findReserved(
 			sameLine := !slices.Contains(
 				renamed[word.GetStop()+1:next.token.GetStart()], '\n',
 			)
-			// A bracket with no end takes in the lines after it.
-			open := stops(next.token) && opensList(f.neighbor(word, -1))
+			open := stops(next.token) && next.inOpenList(word)
 			if len(rest) == 0 && limit > 1 && (sameLine || open) {
 				continue
 			}
@@ -104,21 +131,9 @@ func stops(t antlr.Token) bool {
 	return t.GetTokenType() == antlr.TokenEOF || t.GetTokenType() == ArcLexerRBRACE
 }
 
-// opensList reports whether t, which can be nil, comes before an item in brackets.
-func opensList(t antlr.Token) bool {
-	if t == nil {
-		return false
-	}
-	switch t.GetTokenType() {
-	case ArcLexerLPAREN, ArcParserCALL_LPAREN, ArcLexerLBRACKET, ArcLexerCOMMA:
-		return true
-	}
-	return false
-}
-
 // followsUnfinishedLine reports whether word is a correct keyword at the start of a
-// line and the line before it has no end, such as `return y` after `x := 1 +`. An
-// identifier before word then makes both lines correct.
+// line and the line before it has no end, such as `return y` after `x := 1 +`. A number
+// before word then makes both lines correct.
 func followsUnfinishedLine(
 	source []rune,
 	f failure,
@@ -129,7 +144,7 @@ func followsUnfinishedLine(
 	if before == nil || before.GetLine() == word.GetLine() {
 		return false
 	}
-	const operand = "_ "
+	const operand = "0 "
 	finished := slices.Insert(slices.Clone(source), word.GetStart(), []rune(operand)...)
 	ok, next := parse(string(finished))
 	if ok || next.token == nil {

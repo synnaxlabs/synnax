@@ -129,6 +129,20 @@ var _ = Describe("Reserved words as names", func() {
 		Expect(messages).To(Equal([]string{reserved("struct")}))
 	})
 
+	It("Should report a parameter when a later line is not complete", func() {
+		messages, _ := parse("func f(struct f64) {\n    x := 1 +\n}")
+		Expect(messages).To(Equal([]string{reserved("struct")}))
+	})
+
+	DescribeTable("Should report a type word that starts a line of a list",
+		func(source, word string) {
+			messages, _ := parse(source)
+			Expect(messages).To(Equal([]string{reserved(word)}))
+		},
+		Entry("a parameter", "func f(\n    a f64,\n    series f64,\n) {\n}", "series"),
+		Entry("a field", "struct tank {\n    a f64,\n    chan f64,\n}", "chan"),
+	)
+
 	It("Should stop after 10 reserved words", func() {
 		messages, _ := parse(strings.Repeat("struct := 5\n", 20))
 		Expect(messages).To(HaveLen(10))
