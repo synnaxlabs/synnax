@@ -14,6 +14,7 @@ import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import type { FC } from "react";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
@@ -38,8 +39,8 @@ const createChannel = async (): Promise<channel.Channel> =>
   await client.channels.create({ name: uniqueName("slot"), dataType: "float32" });
 
 describe("channelSlots", () => {
-  /** Renders the fields of a stored read task with three new channels, once settled. */
-  const openFields = async () => {
+  /** Renders a form of a stored read task with three new channels. */
+  const openForm = async (Fields: FC) => {
     const rack = await client.racks.create({ name: uniqueName("rack") });
     const device = await client.labjack.devices.create({
       rack: rack.key,
@@ -57,6 +58,19 @@ describe("channelSlots", () => {
         channels: KEYS.map((key, i) => ({ type: "analog", key, port: `AIN${i}` })),
       },
     });
+    await renderTaskFormTab(
+      Task.wrapForm<typeof schemas>({
+        Form: Fields,
+        schemas,
+        deployConfigZ: schemas.config,
+        type: "labjack_read",
+      }),
+      { client, taskKey },
+    );
+  };
+
+  /** Renders the channel fields of the task, once settled. */
+  const openFields = async () => {
     const { Counted, counts, reset } = createRenderCounter();
     let form: Form.ContextValue | undefined;
     const Fields = () => {
@@ -71,15 +85,7 @@ describe("channelSlots", () => {
         </Counted>
       ));
     };
-    await renderTaskFormTab(
-      Task.wrapForm<typeof schemas>({
-        Form: Fields,
-        schemas,
-        deployConfigZ: schemas.config,
-        type: "labjack_read",
-      }),
-      { client, taskKey },
-    );
+    await openForm(Fields);
     const set = (path: string, value: unknown): void =>
       act(() => form?.set(path, value));
     // The Core has named the slots once it numbers a name that another channel has.
@@ -99,6 +105,23 @@ describe("channelSlots", () => {
     expect(counts.get("a")).toBeGreaterThan(0);
     expect(counts.get("b")).toBeUndefined();
     expect(counts.get("c")).toBeUndefined();
+  });
+
+  it("should not render a name again when the first answer keeps it", async () => {
+    const { Counted, counts } = createRenderCounter();
+    const Name = () => Task.usePlannedChannelName(channelPath("a"), "pressure");
+    const Count = () => `creates ${Task.useNewChannelCount()}`;
+    await openForm(() => (
+      <>
+        <Counted id="name">
+          <Name />
+        </Counted>
+        <Count />
+      </>
+    ));
+    await screen.findByText(/creates [1-9]/);
+    screen.getByText(/pressure/);
+    expect(counts.get("name")).toBeUndefined();
   });
 
   it("should offer a channel again once another entry gives it up", async () => {
