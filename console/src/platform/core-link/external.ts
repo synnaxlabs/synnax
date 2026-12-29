@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/core-link/Connect";
-export { DEFAULT_PORT } from "@/platform/core-link/connection";
 export * from "@/platform/core-link/Edit";
 export * from "@/platform/core-link/pair";
 export * from "@/platform/core-link/StatusBadge";
