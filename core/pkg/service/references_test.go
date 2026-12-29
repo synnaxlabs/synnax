@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
-	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
@@ -421,34 +420,6 @@ var _ = Describe("References", Ordered, func() {
 					Exec(ctx, tx)
 				return gorp.FormatKey(c.Key), err
 			}, false, false),
-			Entry("LabJack device", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				b bindings,
-			) (string, error) {
-				outputs := map[labjack.T7DigitalPort]channel.CommandStatePair{
-					labjack.T7DigitalPortDio1: {Command: b.cmd},
-				}
-				d := labjack.Device{
-					Key:        uuid.New(),
-					Rack:       layer.Rack.EmbeddedKey,
-					Name:       "T7",
-					Serial:     470010001,
-					Connection: labjack.ConnectionWifi,
-					Identifier: "lj",
-					Model:      labjack.ModelT7,
-					Ports: labjack.Ports{Variant: labjack.T7Ports{
-						AnalogInput: map[labjack.T7AnalogInputPort]channel.Key{
-							labjack.T7AnalogInputPortAin0: b.state,
-						},
-						DigitalOutput: outputs,
-					}},
-				}
-				err := gorp.NewCreate[labjack.Key, *labjack.Device]().
-					Entry(&d).
-					Exec(ctx, tx)
-				return gorp.FormatKey(d.Key), err
-			}, false, true),
 			Entry("MQTT broker", func(
 				ctx SpecContext,
 				tx gorp.Tx,

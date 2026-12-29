@@ -276,7 +276,6 @@ var _ = Describe("Provision", func() {
 			Serial:     rand.Uint32(),
 			Connection: ljdevice.ConnectionUSB,
 			Model:      ljdevice.ModelT7,
-			Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
 			Identifier: "p" + uuid.New().String()[:8],
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -924,7 +923,6 @@ var _ = Describe("Retrieve", func() {
 				Serial:     serial,
 				Connection: ljdevice.ConnectionUSB,
 				Model:      ljdevice.ModelT7,
-				Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)

@@ -73,17 +73,14 @@ var _ = Describe("Service", func() {
 			{
 				Name:  "T4",
 				Model: device.ModelT4,
-				Ports: device.Ports{Variant: device.T4Ports{}},
 			},
 			{
 				Name:  "T7",
 				Model: device.ModelT7,
-				Ports: device.Ports{Variant: device.T7Ports{}},
 			},
 			{
 				Name:  "T8",
 				Model: device.ModelT8,
-				Ports: device.Ports{Variant: device.T8Ports{}},
 			},
 		}
 		legacyKeys = map[string]string{}
@@ -118,7 +115,6 @@ var _ = Describe("Service", func() {
 			Serial:     470010001,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,
-			Ports:      device.Ports{Variant: device.T7Ports{}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Devices.NewWriter(tx).Create(ctx, &dev)
@@ -808,17 +804,12 @@ var _ = Describe("Service", func() {
 					Serial:     470010001,
 					Connection: device.ConnectionUSB,
 					Model:      device.ModelT7,
-					Ports:      device.Ports{Variant: device.T7Ports{}},
 				}
 				t8, t4 := t7, t7
 				t8.Key, t8.Name, t8.Serial = legacy.TypedKey(t8Legacy), "T8", 470010003
-				t8.Model, t8.Ports = device.ModelT8, device.Ports{
-					Variant: device.T8Ports{},
-				}
+				t8.Model = device.ModelT8
 				t4.Key, t4.Name, t4.Serial = legacy.TypedKey(t4Legacy), "T4", 470010004
-				t4.Model, t4.Ports = device.ModelT4, device.Ports{
-					Variant: device.T4Ports{},
-				}
+				t4.Model = device.ModelT4
 				Expect(fresh.WithTx(ctx, func(tx gorp.Tx) error {
 					w := freshDevices.NewWriter(tx)
 					for _, d := range []*device.Device{&t7, &t8, &t4} {

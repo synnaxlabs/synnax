@@ -342,7 +342,6 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Serial:     rand.Uint32(),
 					Connection: labjack.ConnectionUSB,
 					Model:      labjack.ModelT7,
-					Ports:      labjack.Ports{Variant: labjack.T7Ports{}},
 				})
 			},
 			writer: func(tx gorp.Tx) labjack.Writer {
