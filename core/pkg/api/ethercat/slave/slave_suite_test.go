@@ -38,6 +38,7 @@ var (
 	db     *gorp.DB
 	svc    *service.Layer
 	apiSvc *apislave.Service
+	binder *bind.Service
 	// These handlers run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apislave.CreateRequest, apislave.CreateResponse]
 	dispatch freighter.UnaryHandler[apislave.DispatchRequest, apislave.DispatchResponse]
@@ -54,10 +55,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = layer.Start(ctx, node)
 	apiSvc = MustSucceed(apislave.NewService(apislave.ServiceConfig{
-		Slave:  svc.EtherCAT.Slaves,
-		Status: svc.Status,
+		EtherCAT: svc.EtherCAT,
+		Status:   svc.Status,
+		Stopper:  svc.TaskStopper,
 	}))
-	binder := apitestutil.NewBinder(node.DB, svc)
+	binder = apitestutil.NewBinder(node.DB, svc)
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)

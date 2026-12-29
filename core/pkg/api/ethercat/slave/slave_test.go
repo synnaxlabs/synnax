@@ -11,6 +11,7 @@ package slave_test
 
 import (
 	"context"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -24,10 +25,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -98,7 +102,7 @@ var _ = Describe("Service", func() {
 	}
 	writeSlave := func(ctx SpecContext) slave.Slave {
 		GinkgoHelper()
-		s := newSlave()
+		s := newSlave(func(s *slave.Slave) { s.Name += " " + uuid.New().String() })
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.EtherCAT.Slaves.NewWriter(tx).Create(ctx, &s)
 		})).To(Succeed())
@@ -133,15 +137,19 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(field string, unset func(*apislave.ServiceConfig)) {
 				cfg := apislave.ServiceConfig{
-					Slave:  svc.EtherCAT.Slaves,
-					Status: svc.Status,
+					EtherCAT: svc.EtherCAT,
+					Status:   svc.Status,
+					Stopper:  svc.TaskStopper,
 				}
 				unset(&cfg)
 				Expect(apislave.NewService(cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
-			Entry("slave", "slave", func(c *apislave.ServiceConfig) {
-				c.Slave = nil
+			Entry("ethercat", "ethercat", func(c *apislave.ServiceConfig) {
+				c.EtherCAT = nil
+			}),
+			Entry("stopper", "stopper", func(c *apislave.ServiceConfig) {
+				c.Stopper = nil
 			}),
 			Entry("status", "status", func(c *apislave.ServiceConfig) {
 				c.Status = nil
@@ -149,9 +157,10 @@ var _ = Describe("Service", func() {
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			base := apislave.ServiceConfig{Slave: svc.EtherCAT.Slaves}
+			base := apislave.ServiceConfig{EtherCAT: svc.EtherCAT}
 			Expect(apislave.NewService(base, apislave.ServiceConfig{
-				Status: svc.Status,
+				Status:  svc.Status,
+				Stopper: svc.TaskStopper,
 			})).ToNot(BeNil())
 		})
 	})
@@ -429,6 +438,157 @@ var _ = Describe("Service", func() {
 				apislave.DeleteRequest{Keys: []slave.Key{s.Key}},
 			)).Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveSlave(ctx, s.Key).Key).To(Equal(s.Key))
+		})
+	})
+
+	Describe("ReplaceHandler", func() {
+		const timeout = 10 * time.Second
+		var (
+			clock     *timetestutil.Clock
+			old, next slave.Slave
+		)
+		BeforeEach(func(ctx SpecContext) {
+			clock = &timetestutil.Clock{}
+			old, next = writeSlave(ctx), writeSlave(ctx)
+			testutil.GrantRetrieve(ctx, db, svc, u, slaveType)
+		})
+		// replace sends the request with the stop timeout on clock, and returns the
+		// channel of its error.
+		replace := func(ctx context.Context) <-chan error {
+			GinkgoHelper()
+			handler := MustSucceed(apislave.NewService(apislave.ServiceConfig{
+				EtherCAT: svc.EtherCAT,
+				Status:   svc.Status,
+				Stopper: MustSucceed(task.NewStopper(task.StopperConfig{
+					DB:      db,
+					Task:    svc.Task,
+					Status:  svc.Status,
+					Framer:  svc.Framer,
+					Timeout: timeout,
+					Clock:   clock,
+				})),
+			})).ReplaceHandler(binder)
+			done := make(chan error, 1)
+			go func() {
+				_, err := handler(testutil.AuthedCtx(ctx, u), apislave.ReplaceRequest{
+					Key: old.Key, Replacement: next.Key,
+				})
+				done <- err
+			}()
+			return done
+		}
+		setRunning := func(ctx context.Context, t task.Task, running bool) {
+			GinkgoHelper()
+			stat := task.Status{
+				Owner:   new(t.ResourceID()),
+				Variant: status.VariantSuccess,
+				Message: "Task status",
+				Time:    telem.Now(),
+				Details: task.StatusDetails{Running: running},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Status.NewWriter(tx).Set(ctx, &stat)
+			})).To(Succeed())
+		}
+		// createRunning creates a running read task with one channel on another slave
+		// of
+		// the bus.
+		createRunning := func(ctx SpecContext) task.Task {
+			GinkgoHelper()
+			t := task.Task{
+				Type: svc.EtherCAT.Read.Type(),
+				Rack: &m.Rack,
+				Name: "Read " + uuid.New().String(),
+				Config: msgpack.EncodedJSON{"channels": []any{map[string]any{
+					"type":       "entry",
+					"key":        "a",
+					"device":     writeSlave(ctx).Key,
+					"index":      0x6000,
+					"sub_index":  1,
+					"bit_length": 16,
+					"data_type":  "int16",
+				}}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Task.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Task.NewWriter(tx).Delete(ctx, t.Key, false)
+				})).To(Succeed())
+			})
+			setRunning(ctx, t, true)
+			return t
+		}
+		expectReplaced := func(ctx SpecContext) {
+			GinkgoHelper()
+			Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(next.Serial))
+			Expect(svc.EtherCAT.Slaves.NewRetrieve().
+				Where(slave.MatchKeys(next.Key)).
+				Exists(ctx, db)).To(BeFalse())
+		}
+
+		It("Should move the module when no task runs on the bus", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx)
+			setRunning(ctx, createRunning(ctx), false)
+			Eventually(replace(ctx)).Should(Receive(Succeed()))
+			expectReplaced(ctx)
+		})
+
+		It("Should move the module after each task on the bus stops", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx)
+			t := createRunning(ctx)
+			testutil.Grant(
+				ctx, db, svc, u, []access.Action{access.ActionUpdate}, t.ResourceID(),
+			)
+			done := replace(ctx)
+			Eventually(clock.Pending).Should(Equal(1))
+			Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(old.Serial))
+			setRunning(ctx, t, false)
+			Eventually(done).Should(Receive(Succeed()))
+			expectReplaced(ctx)
+		})
+
+		It("Should change nothing when a task does not stop in time", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx)
+			t := createRunning(ctx)
+			testutil.Grant(
+				ctx, db, svc, u, []access.Action{access.ActionUpdate}, t.ResourceID(),
+			)
+			done := replace(ctx)
+			Eventually(clock.Pending).Should(Equal(1))
+			clock.Advance(timeout)
+			Eventually(done).Should(Receive(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("did not stop in time")),
+			)))
+			Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(old.Serial))
+		})
+
+		It("Should stop no task when the subject cannot update one", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx)
+			createRunning(ctx)
+			Eventually(replace(ctx)).Should(Receive(MatchError(access.ErrDenied)))
+			Expect(clock.Pending()).To(BeZero())
+			Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(old.Serial))
+		})
+
+		It("Should stop no task when the replace is refused", func(ctx SpecContext) {
+			t := createRunning(ctx)
+			testutil.Grant(
+				ctx, db, svc, u, []access.Action{access.ActionUpdate}, t.ResourceID(),
+			)
+			Eventually(replace(ctx)).Should(Receive(MatchError(access.ErrDenied)))
+			Expect(clock.Pending()).To(BeZero())
+			Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(old.Serial))
 		})
 	})
 })

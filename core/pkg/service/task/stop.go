@@ -135,7 +135,7 @@ func (s *Stopper) Stop(ctx context.Context, keys []Key) error {
 }
 
 func (s *Stopper) stopAndWait(ctx context.Context, keys []Key) error {
-	running, err := s.retrieveRunning(ctx, keys)
+	running, err := s.Running(ctx, keys)
 	if err != nil || len(running) == 0 {
 		return err
 	}
@@ -150,14 +150,15 @@ func (s *Stopper) stopAndWait(ctx context.Context, keys []Key) error {
 			return ctx.Err()
 		case <-ticker.C:
 		}
-		if running, err = s.retrieveRunning(ctx, running); err != nil {
+		if running, err = s.Running(ctx, running); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *Stopper) retrieveRunning(
+// Running returns the keys of the tasks in keys whose last status reports running.
+func (s *Stopper) Running(
 	ctx context.Context,
 	keys []Key,
 ) ([]Key, error) {

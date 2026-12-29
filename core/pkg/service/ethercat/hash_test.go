@@ -11,6 +11,7 @@ package ethercat_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -218,5 +220,42 @@ var _ = Describe("Module edits", func() {
 		before := hash(ctx, key)
 		setMaster(ctx, "interface", "eth1")
 		Expect(hash(ctx, key)).ToNot(Equal(before))
+	})
+
+	Describe("TasksOnBus", func() {
+		tasksOnBus := func(ctx context.Context, key slave.Key) ([]task.Key, error) {
+			var keys []task.Key
+			err := env.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+				keys, err = svc.TasksOnBus(ctx, snap, key)
+				return err
+			})
+			return keys, err
+		}
+
+		It("Should return each task that uses a slave on the bus of the slave", func(
+			ctx SpecContext,
+		) {
+			other := master.Master{Rack: bus.Rack, Name: "Other", Interface: "eth1"}
+			away := slave.Slave{Rack: bus.Rack, Name: "EL2008", Serial: 7, VendorID: 2}
+			Expect(env.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.Masters.NewWriter(tx).Create(ctx, &other); err != nil {
+					return err
+				}
+				away.Master = other.Key
+				return svc.Slaves.NewWriter(tx).Create(ctx, &away)
+			})).To(Succeed())
+			onKnown := create(ctx, svc.Read, known.Key, false)
+			onUnknown := create(ctx, svc.Read, unknown.Key, true)
+			onAway := create(ctx, svc.Read, away.Key, false)
+			Expect(tasksOnBus(ctx, known.Key)).To(ConsistOf(onKnown, onUnknown))
+			Expect(tasksOnBus(ctx, away.Key)).To(Equal([]task.Key{onAway}))
+		})
+
+		It("Should return a not found error for a slave that does not exist", func(
+			ctx SpecContext,
+		) {
+			Expect(tasksOnBus(ctx, uuid.New())).Error().
+				To(MatchError(query.ErrNotFound))
+		})
 	})
 })

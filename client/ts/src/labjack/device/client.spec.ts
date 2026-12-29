@@ -328,6 +328,43 @@ describe("LabJack device", async () => {
     });
   });
 
+  describe("replace", () => {
+    it("should move the hardware of the replacement and delete it", async () => {
+      const [old, next] = [await create(), await create()];
+      await client.labjack.devices.replace(old.key, next.key);
+      const replaced = await client.labjack.devices.retrieve({ key: old.key });
+      expect(replaced.name).toBe(old.name);
+      expect(replaced.serial).toBe(next.serial);
+      await expect(client.labjack.devices.retrieve({ key: next.key })).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+
+    it("should reach another client", async () => {
+      await waitForStreamLive(other.connection);
+      const [old, next] = [await create(), await create()];
+      await other.labjack.devices.retrieve({ key: old.key });
+      await client.labjack.devices.replace(old.key, next.key);
+      await expect
+        .poll(
+          async () => (await other.labjack.devices.retrieve({ key: old.key })).serial,
+        )
+        .toBe(next.serial);
+    });
+
+    it("should keep both devices when the models differ", async () => {
+      const old = await create();
+      const t4 = await client.labjack.devices.create({ ...createNew(), model: "t4" });
+      await expect(client.labjack.devices.replace(old.key, t4.key)).rejects.toThrow(
+        "is a T4, but",
+      );
+      expect((await client.labjack.devices.retrieve({ key: old.key })).serial).toBe(
+        old.serial,
+      );
+      expect((await client.labjack.devices.retrieve({ key: t4.key })).key).toBe(t4.key);
+    });
+  });
+
   describe("delete", () => {
     it("should delete the device", async () => {
       const d = await create();
