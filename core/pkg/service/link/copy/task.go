@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
@@ -135,9 +136,10 @@ func (t *copyTask) run(ctx context.Context) error {
 		return err
 	}
 	there := &there{
-		link: t.factoryCfg.Link, key: t.cfg.Link, here: t.factoryCfg.ClusterKey,
+		Core: remote.NewCore(t.factoryCfg.Link, t.cfg.Link),
+		here: t.factoryCfg.ClusterKey,
 	}
-	defer there.close()
+	defer there.Close()
 	defer t.factoryCfg.DB.Observe().OnChange(t.onCommit)()
 	for {
 		if err := t.copyTo(ctx, there, l.Name); !errors.Is(err, errChanged) {
@@ -267,7 +269,7 @@ func (t *copyTask) prepare(
 	there *there,
 	name string,
 ) (target, error) {
-	cluster, err := there.cluster(ctx)
+	cluster, err := there.ClusterKey(ctx)
 	if err != nil {
 		return target{}, err
 	}
@@ -319,7 +321,7 @@ func (t *copyTask) copiesOf(
 	there *there,
 	to target,
 ) (map[channel.Key]writer.Copy, error) {
-	cluster, err := there.cluster(ctx)
+	cluster, err := there.ClusterKey(ctx)
 	if err != nil {
 		return nil, err
 	}
