@@ -12,6 +12,7 @@ package session
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -73,6 +74,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Restart func() error
+	// Restarts gets a value when a user of this computer asks for a restart. Run then
+	// calls Restart, and its error is a warning in the log.
+	//
+	// [OPTIONAL] - Defaults to nil. Restart is required with it.
+	Restarts <-chan struct{}
 	// Updater updates the Core for its clients, as installation.ServiceConfig.Updater
 	// does.
 	//
@@ -86,10 +92,11 @@ type Config struct {
 // after each stop that the service manager asked for, and for an error that a new start
 // cannot fix.
 func Run(ctx context.Context, cfg Config) error {
-	ins, closeLog, data, configErr := readConfig(cfg.Path)
+	var copies installation.Copies
+	ins, closeLog, data, configErr := readConfig(cfg.Path, &copies)
 	defer func() {
 		// An error here would start the Core again after a stop.
-		if err := closeLog(); err != nil {
+		if err := errors.Combine(closeLog(), copies.Close()); err != nil {
 			ins.L.Warn("failed to close the log", zap.Error(err))
 		}
 	}()
@@ -105,6 +112,16 @@ func Run(ctx context.Context, cfg Config) error {
 		ins.L.Warn("the Core reports no state", zap.Error(err))
 	}
 	reporter.ConsoleUpdates(installation.ConsoleUpdates(cfg.Path))
+	if err = copies.Open(installation.CopiesConfig{
+		Dir:          cfg.StateDir,
+		ConfigPath:   cfg.Path,
+		CrashLogPath: crashLogPath(),
+	}); err != nil {
+		ins.L.Warn(
+			"failed to write the copies that every user can read",
+			zap.Error(err),
+		)
+	}
 	if err = cfg.Starting(); err != nil {
 		ins.L.Warn("failed to prepare the service", zap.Error(err))
 	}
@@ -146,9 +163,10 @@ func Run(ctx context.Context, cfg Config) error {
 	return err
 }
 
-// readConfig reads the config file at path. It returns the data folder that the file
-// names also when another value in the file is wrong. The caller always calls closeLog.
-func readConfig(path string) (
+// readConfig reads the config file at path, and gives each entry of the log to copies.
+// It returns the data folder that the file names also when another value in the file is
+// wrong. The caller always calls closeLog.
+func readConfig(path string, copies io.Writer) (
 	ins alamos.Instrumentation,
 	closeLog func() error,
 	data string,
@@ -165,11 +183,21 @@ func readConfig(path string) (
 	if data, err = start.DataDir(); err != nil {
 		return ins, closeLog, "", err
 	}
-	configured, closeFile, err := instrumentation.Configure()
+	configured, closeFile, err := instrumentation.Configure(copies)
 	if err != nil {
 		return ins, closeLog, data, err
 	}
 	return configured, closeFile, data, nil
+}
+
+// crashLogPath returns the path of the crash log, which stands beside the log. It is
+// empty when the config file names no log.
+func crashLogPath() string {
+	path := viper.GetString(instrumentation.FlagLogFilePath)
+	if path == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(path), installation.CrashLogFile)
 }
 
 func run(
@@ -179,8 +207,7 @@ func run(
 	reporter *installation.Reporter,
 	reportGoBack func(),
 ) error {
-	if path := viper.GetString(instrumentation.FlagLogFilePath); path != "" {
-		path = filepath.Join(filepath.Dir(path), installation.CrashLogFile)
+	if path := crashLogPath(); path != "" {
 		if err := installation.OpenCrashLog(path); err != nil {
 			ins.L.Warn("failed to open the crash log", zap.Error(err))
 		}
@@ -261,8 +288,9 @@ func newCore(
 	})
 }
 
-// watch starts an update that waits, and reports the setting for updates from the
-// Console, in the background. The caller must call the result to end it.
+// watch starts an update that waits, reports the setting for updates from the Console,
+// and restarts the Core for a user of this computer, in the background. The caller must
+// call the result to end it.
 func watch(
 	ctx context.Context,
 	cfg Config,
@@ -281,7 +309,23 @@ func watch(
 		})
 	})
 	wg.Go(func() { watchConsoleUpdates(ctx, cfg.Path, reporter) })
+	wg.Go(func() { watchRestarts(ctx, cfg, ins) })
 	return func() { cancel(); wg.Wait() }
+}
+
+// watchRestarts calls cfg.Restart for each value of cfg.Restarts, until ctx is done.
+func watchRestarts(ctx context.Context, cfg Config, ins alamos.Instrumentation) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-cfg.Restarts:
+			ins.L.Info("a user of this computer asks for a restart")
+			if err := cfg.Restart(); err != nil {
+				ins.L.Warn("the Core does not restart", zap.Error(err))
+			}
+		}
+	}
 }
 
 // settingInterval is the time between two looks at the config file.

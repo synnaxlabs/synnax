@@ -10,6 +10,9 @@
 /** The Formspree form that receives the contact messages of every site. */
 export const ENDPOINT = "https://formspree.io/f/mgegebvq";
 
+/** The address that visitors write to. */
+export const EMAIL = "info@synnaxlabs.com";
+
 /**
  * Sends a contact message.
  * @returns true when Formspree accepts the message, and false when it refuses it or

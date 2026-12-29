@@ -7,41 +7,29 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Any, Self, get_args
+from typing import Any, get_args, override
 
 from pydantic import (
     BaseModel,
-    ModelWrapValidatorHandler,
+    GetCoreSchemaHandler,
     ValidationError,
-    model_validator,
+    ValidatorFunctionWrapHandler,
 )
-from pydantic_core import InitErrorDetails, PydanticCustomError
-from pydantic_core.core_schema import ErrorType
+from pydantic_core import CoreSchema, InitErrorDetails, PydanticCustomError
+from pydantic_core.core_schema import ErrorType, no_info_wrap_validator_function
 
 _HIDDEN = "[hidden]"
 
 _CORE_ERROR_TYPES = frozenset(get_args(ErrorType))
 
 
-class SensitiveModel(BaseModel):
-    """Base of a model that holds a secret, such as a password. Its validation errors
-    say what is wrong and where, but hold "[hidden]" in place of each input, also when
-    another model contains it.
-
-    A model that contains a sensitive one must be a SensitiveModel too, since the input
-    of its own errors holds the secret. Give each secret field ``Field(repr=False)`` to
-    keep it out of the repr of the model.
-    """
-
-    @model_validator(mode="wrap")
-    @classmethod
-    def _hide_input(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
-        try:
-            return handler(data)
-        except ValidationError as e:
-            hidden = _hide_input_of(e)
-        # Raised outside the except block, so the original is not its context.
-        raise hidden
+def _hide_input(data: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+    try:
+        return handler(data)
+    except ValidationError as e:
+        hidden = _hide_input_of(e)
+    # Raised outside the except block, so the original is not its context.
+    raise hidden
 
 
 def _hide_input_of(err: ValidationError) -> ValidationError:
@@ -54,3 +42,23 @@ def _hide_input_of(err: ValidationError) -> ValidationError:
             line["ctx"] = e["ctx"]
         lines.append(line)
     return ValidationError.from_exception_data(err.title, lines)
+
+
+class SensitiveModel(BaseModel):
+    """Base of a model that holds a secret, such as a password. Its validation errors
+    say what is wrong and where, but hold "[hidden]" in place of each input, also when
+    another model contains it.
+
+    A model that contains a sensitive one must be a SensitiveModel too, since the input
+    of its own errors holds the secret. Give each secret field ``Field(repr=False)`` to
+    keep it out of the repr of the model.
+    """
+
+    @classmethod
+    @override
+    def __get_pydantic_core_schema__(
+        cls, source: Any, handler: GetCoreSchemaHandler
+    ) -> CoreSchema:
+        # A wrap model validator would run inside the model validators of a subclass,
+        # whose errors would then show their input.
+        return no_info_wrap_validator_function(_hide_input, handler(source))

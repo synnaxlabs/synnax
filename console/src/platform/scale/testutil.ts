@@ -23,11 +23,11 @@ export const createScale = async (
 ): Promise<scale.Scale> =>
   await client.scales.create({
     name: uniqueName("scale"),
-    inputUnit: "V",
-    outputUnit: "psi",
+    rawUnit: "V",
+    scaledUnit: "psi",
     curve: {
       type: "map",
-      preScaled: { lower: 0, upper: 10 },
+      raw: { lower: 0, upper: 10 },
       scaled: { lower: 0, upper: 500 },
     },
     ...overrides,
@@ -54,7 +54,7 @@ export const pickNoScale = async (): Promise<void> => {
 export const clickNewScale = async (): Promise<void> => {
   await openScalePicker();
   fireEvent.click(await screen.findByRole("option", { name: "New scale" }));
-  await screen.findByLabelText("Unit of the value");
+  await screen.findByLabelText("Scaled unit");
 };
 
 /** Turns on the raw readings of the input whose scaling section is open. */

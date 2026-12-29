@@ -72,10 +72,14 @@ export interface ContextMenuProps extends BaseProps {
   selection: {
     /** Null when the top selected items sit under more than one parent. */
     parentID: resource.ID | null;
+    /** The nearest record that holds every top item. It is the root at most. */
+    ancestorID: resource.ID;
     rootID: resource.ID;
     ids: resource.ID[];
-    /** The shallowest selected items, without any inside another selected item. */
+    /** The selected items that sit inside no other selected item, in tree order. */
     top: resource.ID[];
+    /** The ancestors of each top item, nearest first, ending with the root. */
+    topAncestors: resource.ID[][];
   };
   state: TreeState;
 }

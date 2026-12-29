@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package curve defines the curves that turn readings into values, and evaluates them.
+// Package curve defines the curves that turn raw readings into scaled values, and
+// evaluates them.
 package curve
 
 import (
@@ -27,8 +28,8 @@ func Evaluate(c Curve, readings []float64) {
 		}
 	case MapCurve:
 		var (
-			from  = v.PreScaled.Lower
-			width = v.PreScaled.Upper - from
+			from  = v.Raw.Lower
+			width = v.Raw.Upper - from
 			to    = v.Scaled.Lower
 			rise  = v.Scaled.Upper - to
 		)
@@ -59,15 +60,15 @@ func interpolate(points []Breakpoint, reading float64) float64 {
 	switch {
 	case math.IsNaN(reading):
 		return reading
-	case reading <= first.PreScaled:
+	case reading <= first.Raw:
 		return first.Scaled
-	case reading >= last.PreScaled:
+	case reading >= last.Raw:
 		return last.Scaled
 	}
 	i := sort.Search(len(points), func(i int) bool {
-		return points[i].PreScaled > reading
+		return points[i].Raw > reading
 	})
 	lo, hi := points[i-1], points[i]
-	t := (reading - lo.PreScaled) / (hi.PreScaled - lo.PreScaled)
+	t := (reading - lo.Raw) / (hi.Raw - lo.Raw)
 	return lo.Scaled + t*(hi.Scaled-lo.Scaled)
 }
