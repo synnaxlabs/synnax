@@ -314,11 +314,15 @@ var _ = Describe("PlanDelete", func() {
 			}
 		})
 
-	It("Should list a holder that restricts two targets once", func(ctx SpecContext) {
+	It("Should list a holder once for each target that it restricts, in the order "+
+		"that the delete meets them", func(ctx SpecContext) {
 		open(ctx)
 		create(ctx, db, &pdHolder{Key: "h", Tasks: []uint32{1, 2}})
-		Expect(MustSucceed(channels.PlanDelete(ctx, db, []uint32{1, 2})).Restricts).
-			To(HaveLen(1))
+		first := effect("holder", "h", "tasks", gorp.Use, channel(2))
+		second := effect("holder", "h", "tasks", gorp.Use, channel(1))
+		first.Tag, second.Tag = pdTaskTag, pdTaskTag
+		Expect(MustSucceed(channels.PlanDelete(ctx, db, []uint32{2, 1})).Restricts).
+			To(Equal([]gorp.DeleteEffect{first, second}))
 	})
 
 	It("Should see the changes staged in a transaction", func(ctx SpecContext) {
