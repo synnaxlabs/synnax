@@ -14,6 +14,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -249,23 +251,25 @@ var _ = Describe("Copy", func() {
 			Expect(c.Update(ctx)).To(Equal(telem.Size(3 << 20)))
 			Expect(held()).To(And(HaveLen(1), HaveKey("new_name")))
 		})
-		It("Should report how much it copied", func(ctx SpecContext) {
-			write("a", string(make([]byte, 3<<20)), time.Hour)
-			write("b", "content", time.Hour)
-			var (
-				mu   sync.Mutex
-				last telem.Size
-			)
-			const total = 3<<20 + 7
+		It("Should report how much it copied, one count after the other", func(
+			ctx SpecContext,
+		) {
+			const files = 200
+			for i := range files {
+				write(strconv.Itoa(i), "content", time.Hour)
+			}
+			write("large", string(make([]byte, 3<<20)), time.Hour)
+			const total = telem.Size(3<<20 + files*len("content"))
+			var counts, totals []telem.Size
 			c := open(storage.CopyConfig{OnProgress: func(copied, all telem.Size) {
-				defer GinkgoRecover()
-				mu.Lock()
-				defer mu.Unlock()
-				Expect(all).To(Equal(telem.Size(total)))
-				last = max(last, copied)
+				counts, totals = append(counts, copied), append(totals, all)
 			}})
-			Expect(c.Update(ctx)).To(Equal(telem.Size(total)))
-			Expect(last).To(Equal(telem.Size(total)))
+			Expect(c.Update(ctx)).To(Equal(total))
+			Expect(counts).To(HaveLen(1 + files + 3))
+			Expect(slices.IsSorted(counts)).To(BeTrue())
+			Expect(counts[0]).To(BeZero())
+			Expect(counts[len(counts)-1]).To(Equal(total))
+			Expect(totals).To(HaveEach(total))
 		})
 		It("Should stop before it takes the free space to keep", func(
 			ctx SpecContext,

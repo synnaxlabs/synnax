@@ -76,10 +76,7 @@ type mover struct {
 	cancel context.CancelCauseFunc
 	// moved is whether the config file can name the new folder, so nothing may remove
 	// it.
-	moved bool
-	// mu guards the fields below, because the copy calls progress from several
-	// goroutines.
-	mu     sync.Mutex
+	moved  bool
 	record installation.Move
 	// recorded is when record was last written.
 	recorded time.Time
@@ -105,8 +102,6 @@ func (m *mover) checkCanceled() error {
 
 // enter records that the move is in phase.
 func (m *mover) enter(phase installation.MovePhase) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.record.Phase = phase
 	return m.write()
 }
@@ -117,8 +112,6 @@ func (m *mover) write() error {
 }
 
 func (m *mover) progress(copied, total telem.Size) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.lookForCancel()
 	if m.silent {
 		return
@@ -143,12 +136,6 @@ func (m *mover) lookForCancel() {
 	} else if m.progressErr == nil {
 		m.progressErr = err
 	}
-}
-
-func (m *mover) setSilent(silent bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.silent = silent
 }
 
 func (m *mover) run(ctx context.Context) (err error) {
@@ -187,8 +174,8 @@ func (m *mover) copy(ctx context.Context, c *storage.Copy) error {
 	ctx, m.cancel = context.WithCancelCause(ctx)
 	defer m.cancel(nil)
 	rest, err := c.Update(ctx)
-	m.setSilent(true)
-	defer m.setSilent(false)
+	m.silent = true
+	defer func() { m.silent = false }()
 	for err == nil && rest > smallRest {
 		last := rest
 		rest, err = c.Update(ctx)

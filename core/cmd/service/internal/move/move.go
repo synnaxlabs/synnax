@@ -314,11 +314,24 @@ func Cancel(ctx context.Context, cfg Config) error {
 	if m.Phase == installation.MovePhaseSwitching {
 		return errors.Newf("too late to cancel: the Core changes to %s now", m.To)
 	}
-	path := filepath.Join(cfg.StateDir, cancelFile)
-	if err = os.WriteFile(path, nil, xfs.UserRW); err != nil {
+	if err = requestCancel(cfg.StateDir); err != nil {
 		return err
 	}
 	return awaitCancel(ctx, cfg.StateDir)
+}
+
+// requestCancel puts the cancel file in the state folder dir. The file gets its owner
+// before it is there, because on Windows each write of the record of the move removes
+// the files of other accounts from dir.
+func requestCancel(dir string) error {
+	temp := filepath.Join(filepath.Dir(dir), cancelFile)
+	if err := os.WriteFile(temp, nil, xfs.UserRW); err != nil {
+		return err
+	}
+	if err := xfs.OwnByAdmins(temp); err != nil {
+		return errors.Combine(err, os.Remove(temp))
+	}
+	return xfs.Replace(xfs.Default, temp, filepath.Join(dir, cancelFile))
 }
 
 func awaitCancel(ctx context.Context, dir string) error {

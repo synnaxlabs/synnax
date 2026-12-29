@@ -18,7 +18,6 @@ import (
 	"path"
 	"path/filepath"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
@@ -63,8 +62,9 @@ type CopyConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the free space at which a Core stops saving.
 	DiskReserve *telem.Size
-	// OnProgress is called while an update copies, from several goroutines, with the
-	// bytes that the update copied and all that it copies.
+	// OnProgress is called while an update copies, with the bytes that the update
+	// copied and all that it copies. Its calls do not overlap, and the first count
+	// never falls.
 	//
 	// [OPTIONAL]
 	OnProgress func(copied, total telem.Size)
@@ -289,10 +289,11 @@ func (c *Copy) copyFiles(
 	locked bool,
 ) (telem.Size, error) {
 	var (
-		names         []string
-		total         telem.Size
-		read, written atomic.Int64
+		names []string
+		total telem.Size
+		// mu guards the fields below, c.files, and changed.
 		mu            sync.Mutex
+		read, written telem.Size
 	)
 	for name, info := range data.files {
 		if last, ok := c.files[name]; !ok || !last.matches(info) {
@@ -318,8 +319,11 @@ func (c *Copy) copyFiles(
 			c.files[name] = copiedFile{}
 			mu.Unlock()
 			copied, err := c.copyFile(ctx, name, from, last.parts, func(n, wrote int) {
-				written.Add(int64(wrote))
-				c.cfg.OnProgress(min(telem.Size(read.Add(int64(n))), total), total)
+				mu.Lock()
+				defer mu.Unlock()
+				read += telem.Size(n)
+				written += telem.Size(wrote)
+				c.cfg.OnProgress(min(read, total), total)
 			})
 			if err = errors.Combine(err, from.Close()); err != nil {
 				return errors.Wrapf(err, "failed to copy %s", name)
@@ -336,7 +340,7 @@ func (c *Copy) copyFiles(
 	if err := group.Wait(); err != nil {
 		return 0, err
 	}
-	return telem.Size(written.Load()), nil
+	return written, nil
 }
 
 // copyFile makes the file name of the copy hold what from holds, and syncs it. The copy
