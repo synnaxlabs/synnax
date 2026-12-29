@@ -31,6 +31,7 @@ class Overview(Surface):
     SECTION_SELECTOR = ".console-section"
     FIELD_SELECTOR = ".console-record-page__field"
     ADD_LINE_SELECTOR = ".console-record-page__add"
+    NAME_SELECTOR = ".console-record-page__name input[placeholder='Range name']"
 
     def __init__(self, *, layout: LayoutClient, toolbar: Toolbar, explorer: Explorer):
         super().__init__(layout)
@@ -52,7 +53,7 @@ class Overview(Surface):
 
     def wait_for(self, name: str) -> None:
         """Wait for the range overview to show a specific range."""
-        name_input = self.layout.page.locator("input[placeholder='Name']").visible.first
+        name_input = self.layout.page.locator(self.NAME_SELECTOR).visible.first
         name_input.wait_for(state="visible", timeout=5000)
         expect(name_input).to_have_value(name, timeout=5000)
 
@@ -62,7 +63,7 @@ class Overview(Surface):
         :param name: The name of the range to check for.
         :returns: True if the overview shows the range name in the header.
         """
-        header = self.layout.page.locator("input[placeholder='Name']").visible.first
+        header = self.layout.page.locator(self.NAME_SELECTOR).visible.first
         if not header.is_visible():
             return False
         return header.input_value() == name
@@ -207,7 +208,7 @@ class Overview(Surface):
 
         :param new_name: The new name for the range.
         """
-        name_input = self.layout.page.locator("input[placeholder='Name']").visible.first
+        name_input = self.layout.page.locator(self.NAME_SELECTOR).visible.first
         name_input.wait_for(state="visible", timeout=5000)
         name_input.click()
         name_input.fill(new_name)

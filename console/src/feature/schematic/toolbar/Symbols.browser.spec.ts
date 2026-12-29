@@ -669,7 +669,7 @@ describe("Schematic toolbar Symbols", () => {
   it("duplicates a built-in symbol into a group it creates", async () => {
     await renderSymbolsToolbar();
     fireEvent.click(within(await openDuplicateTo()).getByText("New group…"));
-    const input = await screen.findByPlaceholderText<HTMLInputElement>("Name");
+    const input = await screen.findByPlaceholderText<HTMLInputElement>("Group name");
     const name = uniqueName("dup_grp");
     fireEvent.change(input, { target: { value: name } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -722,7 +722,7 @@ describe("Schematic toolbar Symbols", () => {
   it("should create a symbol group through New group and select it", async () => {
     const { key, store } = await renderSymbolsToolbar();
     fireEvent.click(await screen.findByText("New group"));
-    const input = await screen.findByPlaceholderText<HTMLInputElement>("Name");
+    const input = await screen.findByPlaceholderText<HTMLInputElement>("Group name");
     const name = uniqueName("new_grp");
     fireEvent.change(input, { target: { value: name } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -749,10 +749,10 @@ describe("Schematic toolbar Symbols", () => {
   it("should offer an import of a group in the New group dialog", async () => {
     await renderSymbolsToolbar();
     fireEvent.click(await screen.findByText("New group"));
-    await screen.findByPlaceholderText("Name");
+    await screen.findByPlaceholderText("Group name");
     fireEvent.click(screen.getByRole("button", { name: "Import group" }));
     expect(await screen.findByText(GROUP_IMPORT_PROMPT)).toBeDefined();
-    expect(screen.queryByPlaceholderText("Name")).toBeNull();
+    expect(screen.queryByPlaceholderText("Group name")).toBeNull();
   });
 });
 

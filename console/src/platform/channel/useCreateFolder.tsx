@@ -45,6 +45,7 @@ export const useCreateFolder = ({
     }
     void promptName({
       title: "Folder.Create",
+      label: "Folder name",
       action: "Create",
       icon: <Icon.Group />,
     }).then(async (next) => {

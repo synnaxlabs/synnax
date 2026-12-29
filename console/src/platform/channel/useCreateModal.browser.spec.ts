@@ -372,7 +372,7 @@ describe("useCreateModal", () => {
       fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
       fireEvent.click(await screen.findByText("New folder"));
       const name = uniqueName("folder");
-      fireEvent.change(await screen.findByPlaceholderText("Name"), {
+      fireEvent.change(await screen.findByPlaceholderText("Folder name"), {
         target: { value: name },
       });
       await act(async () => {

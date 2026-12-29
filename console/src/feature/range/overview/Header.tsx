@@ -296,7 +296,7 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
           inputProps={{
             variant: "text",
             level: "h1",
-            placeholder: "Name",
+            placeholder: "Range name",
             onlyChangeOnBlur: true,
             resetOnBlurIfEmpty: true,
           }}

@@ -59,7 +59,7 @@ const type = async (label: string, value: string): Promise<void> => {
 // choices, which show once the Core's key lifetime limit loads.
 const createKey = async (name: string): Promise<void> => {
   fireEvent.click(await screen.findByText("Create key"));
-  await type("Key name", name);
+  await type("API key name", name);
   await screen.findByText("Custom");
   fireEvent.click(findButton("Create"));
 };
@@ -201,7 +201,7 @@ describe("useModal", () => {
     });
     await screen.findByText("No API keys");
     fireEvent.click(await screen.findByText("Create key"));
-    await type("Key name", uniqueName("key"));
+    await type("API key name", uniqueName("key"));
     fireEvent.click(await screen.findByText("Custom"));
     fireEvent.click(findButton("Create"));
     await screen.findByText(/^syk_/);
@@ -222,7 +222,7 @@ describe("useModal", () => {
       await openModal(Credential.useModal, { client, params: { subject: id }, clock });
       await screen.findByText("No API keys");
       fireEvent.click(await screen.findByText("Create key"));
-      await type("Key name", uniqueName("key"));
+      await type("API key name", uniqueName("key"));
       // Every limit allows a custom date, so it shows once the limit loads.
       await screen.findByText("Custom");
       return { client, id };
@@ -327,7 +327,7 @@ describe("useModal", () => {
     await openModal(Credential.useModal, { client, params: { subject: id } });
     await screen.findByText("No API keys");
     fireEvent.click(await screen.findByText("Create key"));
-    await type("Key name", uniqueName("key"));
+    await type("API key name", uniqueName("key"));
     fireEvent.click(await screen.findByText("No expiry"));
     fireEvent.click(findButton("Create"));
     await screen.findByText(/^syk_/);
@@ -345,7 +345,7 @@ describe("useModal", () => {
     await openModal(Credential.useModal, { client, params: { subject: id } });
     await screen.findByText("No API keys");
     fireEvent.click(await screen.findByText("Create key"));
-    await type("Key name", uniqueName("key"));
+    await type("API key name", uniqueName("key"));
     fireEvent.click(await screen.findByText("30 days"));
     fireEvent.click(findButton("Create"));
     await screen.findByText(/^syk_/);
@@ -361,7 +361,7 @@ describe("useModal", () => {
     await openModal(Credential.useModal, { client, params: { subject: id } });
     await screen.findByText("No API keys");
     fireEvent.click(await screen.findByText("Create key"));
-    await type("Key name", uniqueName("key"));
+    await type("API key name", uniqueName("key"));
     fireEvent.click(await screen.findByText("Custom"));
     await setExpiryDate("2020-01-01 00:00");
     await screen.findByText("Expiry must be in the future");
@@ -430,7 +430,7 @@ describe("useModal", () => {
     });
     await screen.findByText("No API keys");
     fireEvent.click(await screen.findByText("Create key"));
-    await type("Key name", uniqueName("key"));
+    await type("API key name", uniqueName("key"));
     fireEvent.click(await screen.findByText("Custom"));
     await setExpiryDate(localTime(clock.now().add(TimeSpan.minutes(1)).date()));
     expect(screen.queryByText("Expiry must be in the future")).toBeNull();
@@ -476,7 +476,7 @@ describe("useModal", () => {
     await createKey(name);
     expect(findButton("Cancel").getAttribute("aria-disabled")).toBe("true");
     await pressEscape();
-    expect(screen.queryByLabelText(/^Key name/)).not.toBeNull();
+    expect(screen.queryByLabelText(/^API key name/)).not.toBeNull();
     release();
     await screen.findByText(`Copy the key for ${name}`);
     await pressEscape();
@@ -493,9 +493,9 @@ describe("useModal", () => {
     const create = vi.spyOn(client.auth.apiKeys, "create");
     fireEvent.click(await screen.findByText("Create key"));
     const name = uniqueName("key");
-    await type("Key name", name);
+    await type("API key name", name);
     await screen.findByText("Custom");
-    screen.getByLabelText(/^Key name/).focus();
+    screen.getByLabelText(/^API key name/).focus();
     pressSubmit();
     await screen.findByText(`Copy the key for ${name}`);
     expect(create).toHaveBeenCalledTimes(1);
@@ -519,9 +519,9 @@ describe("useModal", () => {
       });
     fireEvent.click(await screen.findByText("Create key"));
     const name = uniqueName("key");
-    await type("Key name", name);
+    await type("API key name", name);
     await screen.findByText("Custom");
-    const field = screen.getByLabelText(/^Key name/);
+    const field = screen.getByLabelText(/^API key name/);
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
     fireEvent.keyDown(field, { key: "Enter" });
@@ -543,9 +543,9 @@ describe("useModal", () => {
       .mockRejectedValueOnce(new Error("no connection"));
     fireEvent.click(await screen.findByText("Create key"));
     const name = uniqueName("key");
-    await type("Key name", name);
+    await type("API key name", name);
     await screen.findByText("Custom");
-    const field = screen.getByLabelText(/^Key name/);
+    const field = screen.getByLabelText(/^API key name/);
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => {
       fireEvent.keyDown(field, { key: "Enter" });

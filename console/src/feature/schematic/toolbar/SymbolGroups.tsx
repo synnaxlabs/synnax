@@ -39,6 +39,7 @@ export const useCreateGroup = (): ((
       initialValue: "",
       allowEmpty: false,
       title: "Schematic.Symbol.Group.Create",
+      label: "Group name",
       icon: <Icon.Group />,
       action: "Create",
       alternative: offerImport

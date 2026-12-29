@@ -63,7 +63,7 @@ class SymbolToolbar:
         new_group = self.group_list.get_by_role("button", name="New group", exact=True)
         new_group.wait_for(state="visible", timeout=5000)
         click_past(new_group)
-        name_input = self.layout.locator("input[placeholder='Name']")
+        name_input = self.layout.locator("input[placeholder='Group name']")
         self.layout.wait_for_visible(name_input)
         return name_input
 
