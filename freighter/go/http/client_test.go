@@ -120,4 +120,53 @@ var _ = Describe("Client", func() {
 				"400 Bad Request"),
 		)
 	})
+
+	Describe("Download", func() {
+		It("Should return the bytes of the type that it asks for",
+			func(ctx SpecContext) {
+				_, addr := serve(http.HandlerFunc(func(
+					w http.ResponseWriter, r *http.Request,
+				) {
+					defer GinkgoRecover()
+					Expect(r.Header.Get("Accept")).To(Equal("application/x-tar"))
+					Expect(r.Header.Get("Authorization")).To(Equal("Bearer a-token"))
+					MustSucceed(io.WriteString(w, "an archive"))
+				}), true)
+				body := DeferClose(MustSucceed(open("http://"+string(addr)).Download(
+					ctx, "/file", "a-token", "application/x-tar", greetRequest{},
+				)))
+				Expect(io.ReadAll(body)).To(BeEquivalentTo("an archive"))
+			})
+
+		It("Should end bytes that the server cuts short with an error",
+			func(ctx SpecContext) {
+				_, addr := serve(http.HandlerFunc(func(
+					w http.ResponseWriter, _ *http.Request,
+				) {
+					defer GinkgoRecover()
+					w.Header().Set("Content-Length", "8")
+					MustSucceed(io.WriteString(w, "half"))
+				}), true)
+				body := DeferClose(MustSucceed(open("http://"+string(addr)).Download(
+					ctx, "/file", "", "application/x-tar", greetRequest{},
+				)))
+				got, err := io.ReadAll(body)
+				Expect(err).To(MatchError(io.ErrUnexpectedEOF))
+				Expect(string(got)).To(Equal("half"))
+			})
+
+		It("Should return the error of the server", func(ctx SpecContext) {
+			router := MustSucceed(fhttp.NewRouter(
+				fhttp.RouterConfig{Errors: errorCodec()},
+			))
+			router.NewUnaryServer[greetRequest, greetResponse]("/greet").BindHandler(
+				func(context.Context, greetRequest) (greetResponse, error) {
+					return greetResponse{}, freighter.ErrStreamClosed
+				},
+			)
+			Expect(open("http://"+string(serveRouter(router))).Download(
+				ctx, "/greet", "", "application/json", greetRequest{},
+			)).Error().To(MatchError(freighter.ErrStreamClosed))
+		})
+	})
 })

@@ -127,12 +127,14 @@ type runningCore struct {
 	server *httptest.Server
 	line   *cuttable
 	clock  *gatedClock
-	user   user.Key
+	// user is the user of apiKey, or zero when apiKey is the key of a rack.
+	user user.Key
 	// version is the release that the connectivity check gives.
 	version atomic.Pointer[string]
 	// apiKey is the key that the Core accepts.
 	apiKey string
-	// logins counts the logins, and token is the one that the last login got.
+	// logins counts the logins, and token is the one that the last login got, or "none"
+	// after its logout.
 	logins atomic.Int32
 	token  atomic.Pointer[string]
 	// refusals counts the connections with a token that the Core does not know.
@@ -285,8 +287,8 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session, opened := map[string]any{}, ""
-	if strings.Contains(req.Scope.Name, ", through ") {
-		session["key"], opened = c.guests.open(*req.Scope)
+	if req.Scope == nil || strings.Contains(req.Scope.Name, ", through ") {
+		session["key"], opened = c.guests.open(req.Scope)
 	} else {
 		c.scope.Store(req.Scope)
 		opened = fmt.Sprintf("token-%d", c.logins.Add(1))
@@ -295,7 +297,11 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 	if c.scoped {
 		session["scope"] = req.Scope
 	}
-	c.respond(w, http.StatusOK, map[string]any{"token": opened, "session": session})
+	answer := map[string]any{"token": opened, "session": session}
+	if c.user != uuid.Nil() {
+		answer["user"] = user.User{Key: c.user, Name: "Backup of Core B"}
+	}
+	c.respond(w, http.StatusOK, answer)
 }
 
 func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {
@@ -552,13 +558,20 @@ var _ = Describe("Connections", func() {
 			)))
 		})
 
-		It("Should refuse a session that is not narrowed", func(ctx SpecContext) {
-			a.scoped = false
-			key := b.dial(ctx, a, "Core A", false)
-			b.keep()
-			Eventually(b.statusOf).WithArguments(ctx, key).
-				Should(beDown("too many rights"))
-		})
+		DescribeTable("Should refuse a session and leave none open on the other Core",
+			func(ctx SpecContext, change func(), reason string) {
+				change()
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(reason))
+				Expect(a.logins.Load()).To(BeEquivalentTo(1))
+				Expect(a.token.Load()).To(HaveValue(Equal("none")))
+			},
+			Entry("that is not narrowed", func() { a.scoped = false },
+				"the other Core opened a session with too many rights"),
+			Entry("of the key of a rack", func() { a.user = uuid.Nil() },
+				"the API key of the link is not the key of a user"),
+		)
 
 		It("Should refuse a Core of another release", func(ctx SpecContext) {
 			a.version.Store(new("9.41.0"))
