@@ -316,11 +316,14 @@ class New(Payload):
         path: Is the names of the channel's folders from the top, then its name, joined
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
+        origin: Is the channel on another Core that this channel is a copy of. Absent
+            for a channel that was made on this Core. Only a create sets it.
     """
 
     uses: list[Use] | None = Field(default=None, exclude=True)
     builtin: bool = Field(default=False, exclude=True)
     path: str | None = Field(default=None, exclude=True)
+    origin: Origin | None = Field(default=None, exclude=True)
 
     @_override
     def __hash__(self) -> int:

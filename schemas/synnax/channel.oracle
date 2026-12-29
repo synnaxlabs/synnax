@@ -322,6 +322,7 @@ New struct extends APIChannel {
     -uses
     -builtin
     -path
+    -origin
 
     @cpp omit
     @doc value "contains parameters for creating a new channel."
