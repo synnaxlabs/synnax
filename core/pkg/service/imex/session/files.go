@@ -76,8 +76,7 @@ type TreeFile struct {
 	// Unnamed are the links that the file leaves out.
 	Unnamed []Unnamed
 	// HiddenLink reports whether the file links to a record that readable refuses, or
-	// to
-	// one in a folder that it refuses. Only Applier.Export sets it.
+	// to one in a folder that it refuses. Only Applier.Export sets it.
 	HiddenLink bool
 }
 
