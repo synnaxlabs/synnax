@@ -36,6 +36,8 @@ export class Client {
    * @param config - The config of the task, saved or not.
    * @throws {AccessDeniedError} if the caller lacks permission to create tasks or to
    * retrieve the link.
+   * @throws {NotFoundError} if the link does not exist.
+   * @throws {LinkDownError} if the link is down.
    * @throws {ValidationError} if a task cannot copy with the config.
    */
   async plan(config: Config): Promise<Plan> {

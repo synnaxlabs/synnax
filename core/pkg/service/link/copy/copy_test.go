@@ -337,13 +337,6 @@ var _ = Describe("Copy", func() {
 		line = here.LinkTo(ctx, other, "Core B")
 	})
 	everything := func() linkcopy.Config { return wholeCore(line) }
-	// restart stops the task of stop, opens the factory again, and starts t.
-	restart := func(ctx context.Context, stop func(), t task.Task) func() {
-		GinkgoHelper()
-		stop()
-		here.reopen(ctx)
-		return here.start(ctx, t)
-	}
 
 	It("Should write no channel there when nothing changed here", func(
 		ctx SpecContext,
@@ -464,7 +457,7 @@ var _ = Describe("Copy", func() {
 			keys = here.channels(ctx, nil, "p_01")
 			here.store(ctx, keys, 1)
 			toC := here.LinkTo(ctx, to, "Core C")
-			t = here.newTask(ctx, "Copy", here.everything(toC))
+			t = here.newTask(ctx, "Copy", wholeCore(toC))
 			stop = here.start(ctx, t)
 			DeferCleanup(func() { stop() })
 			here.arrive(ctx, to, keys, 1)
@@ -514,7 +507,7 @@ var _ = Describe("Copy", func() {
 			keys = here.channels(ctx, nil, "p_01")
 			here.store(ctx, keys, 1)
 			toC := here.LinkTo(ctx, target, "Core C")
-			t = here.newTask(ctx, "Copy", here.everything(toC))
+			t = here.newTask(ctx, "Copy", wholeCore(toC))
 			DeferCleanup(here.start(ctx, t))
 			Eventually(here.progressTo).WithArguments(ctx, target).
 				WithTimeout(10 * time.Second).
