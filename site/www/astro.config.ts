@@ -11,7 +11,7 @@ import { satteri } from "@astrojs/markdown-satteri";
 import mdx from "@astrojs/mdx";
 import react from "@astrojs/react";
 import vercel from "@astrojs/vercel";
-import { grammar as arcGrammar } from "@synnaxlabs/arc";
+import { grammar } from "@synnaxlabs/arc";
 import { CDN } from "@synnaxlabs/site-common/cdn";
 import { jitless, policy } from "@synnaxlabs/site-common/csp";
 import { integration } from "@synnaxlabs/site-common/integration";
@@ -50,7 +50,7 @@ export default defineConfig({
   build: { inlineStylesheets: "never" },
   markdown: {
     processor: satteri({ hastPlugins: [outline, inlineCode, quantities] }),
-    shikiConfig: { theme, langs: [arcGrammar], transformers: [symbols] },
+    shikiConfig: { theme, langs: [grammar], transformers: [symbols] },
   },
   site: "https://www.synnaxlabs.com",
 });
