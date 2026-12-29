@@ -439,7 +439,7 @@ protected:
     /// @returns the channel that the output of the task takes from field.
     static synnax::channel::Key
     channel_of(const synnax::task::Task &t, const std::string &field) {
-        return t.config["channels"][0][field].get<synnax::channel::Key>();
+        return t.config.at("channels").at(0).at(field).get<synnax::channel::Key>();
     }
 
     /// @brief starts press while oven controls DAC0 and commands of 5 keep coming for
