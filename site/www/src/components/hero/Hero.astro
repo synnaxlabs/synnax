@@ -236,22 +236,26 @@ import { DOWNLOAD_URL, EMAIL_DOWNLOAD_URL } from "@/download";
     }
 
     @media (width <= 600px) {
-        .hero .hero-actions__computer {
-            display: none;
-        }
-
         .hero .hero-actions,
+        .hero .hero-actions__computer,
         .hero .hero-actions__phone {
             width: 100%;
-        }
-
-        .hero .hero-actions__phone {
-            display: flex;
         }
 
         .hero .hero-actions .hero-action {
             width: 100%;
             justify-content: center;
+        }
+    }
+
+    /* A narrow window on a computer keeps the download. */
+    @media (width <= 600px) and (pointer: coarse) {
+        .hero .hero-actions__computer {
+            display: none;
+        }
+
+        .hero .hero-actions__phone {
+            display: flex;
         }
     }
 

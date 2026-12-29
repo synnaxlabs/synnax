@@ -76,7 +76,36 @@ import { contactHref } from "@/components/contact/link";
             Docs
         </a>
         <Divider.Divider x className="mobile-drawer-divider" />
-        <Flex.Box y gap="small" className="mobile-drawer-cta">
+        <Flex.Box
+            y
+            gap="small"
+            className="mobile-drawer-cta mobile-drawer-cta__computer"
+        >
+            <Button.Button
+                variant="filled"
+                href={DOWNLOAD_URL}
+                data-event="desktop_download_clicked"
+                data-location="drawer"
+                size="huge"
+                level="p"
+                full="x"
+                justify="center"
+            >
+                Download Synnax Desktop
+                <Arrow direction="down" />
+            </Button.Button>
+            <Button.Button
+                href={contactHref("drawer")}
+                size="huge"
+                level="p"
+                full="x"
+                justify="center"
+            >
+                Talk to an engineer
+                <Arrow direction="right" />
+            </Button.Button>
+        </Flex.Box>
+        <Flex.Box y gap="small" className="mobile-drawer-cta mobile-drawer-cta__phone">
             <Button.Button
                 variant="filled"
                 href={contactHref("drawer")}
@@ -349,6 +378,21 @@ import { contactHref } from "@/components/contact/link";
         }
 
         .mobile-drawer {
+            display: flex;
+        }
+    }
+
+    .mobile-drawer .mobile-drawer-cta__phone {
+        display: none;
+    }
+
+    /* A narrow window on a computer keeps the download. */
+    @media (width <= 600px) and (pointer: coarse) {
+        .mobile-drawer .mobile-drawer-cta__computer {
+            display: none;
+        }
+
+        .mobile-drawer .mobile-drawer-cta__phone {
             display: flex;
         }
     }

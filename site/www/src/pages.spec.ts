@@ -183,12 +183,22 @@ describe("pages", () => {
           doc,
           'a[href="https://docs.synnaxlabs.com/releases/desktop/download"]',
         );
-        expect(links.map((a) => a.dataset.location)).toEqual(["header", "hero"]);
+        expect(links.map((a) => a.dataset.location)).toEqual([
+          "header",
+          "drawer",
+          "hero",
+        ]);
         for (const a of links) expect(a.dataset.event).toBe("desktop_download_clicked");
       });
 
       it("should name its place in each contact button's link", () => {
-        expect(contactLocations(doc)).toEqual(["header", "drawer", "hero", "hero"]);
+        expect(contactLocations(doc)).toEqual([
+          "header",
+          "drawer",
+          "drawer",
+          "hero",
+          "hero",
+        ]);
       });
 
       it("should offer phones an email with the download link", () => {
@@ -235,7 +245,7 @@ describe("pages", () => {
 
     it("should tag its contact button with a location", async () => {
       const doc = await render(Company, "/company");
-      expect(contactLocations(doc)).toEqual(["header", "drawer", "company"]);
+      expect(contactLocations(doc)).toEqual(["header", "drawer", "drawer", "company"]);
     });
   });
 
@@ -272,6 +282,7 @@ describe("pages", () => {
     it("should tag each contact link with its own location", () => {
       expect(contactLocations(doc)).toEqual([
         "header",
+        "drawer",
         "drawer",
         "sponsorships",
         "sponsorships_grid",
