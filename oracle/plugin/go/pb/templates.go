@@ -332,11 +332,13 @@ func {{.SliceName}}FromPB(pbs []*{{.PBType}}) ([]{{.GoType}}, error) {
 	if pb.{{.PBName}} != nil {
 		r.{{.GoName}} = make({{.MapValueConversion.GoMapType}}, len(pb.{{.PBName}}))
 		for k, v := range pb.{{.PBName}} {
-{{- if .MapValueConversion.BackwardKeyExpr}}
+{{- if .MapValueConversion.BackwardKeyHasError}}
 			key, err := {{.MapValueConversion.BackwardKeyExpr}}
 			if err != nil {
 				return {{$goType}}{}, err
 			}
+{{- else if .MapValueConversion.BackwardKeyExpr}}
+			key := {{.MapValueConversion.BackwardKeyExpr}}
 {{- end}}
 {{- if .MapValueConversion.BackwardHasError}}
 			converted, err := {{.MapValueConversion.BackwardValueExpr}}
