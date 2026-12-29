@@ -424,7 +424,8 @@ export class LinkError extends /* @__PURE__ */ SynnaxError.sub("link") {}
 
 /**
  * Raised by a call through a link that is down, such as one to a Core that is off, or
- * that this Core cannot log in to. The message names the other Core.
+ * that this Core cannot log in to. The message names the other Core, unless the link
+ * was just created or deleted.
  */
 export class LinkDownError extends /* @__PURE__ */ LinkError.sub("down") {}
 

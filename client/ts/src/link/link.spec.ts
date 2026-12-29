@@ -62,6 +62,14 @@ describe("Link", () => {
     let key: link.Key;
     let apiKey: auth.apiKey.Key;
     let visitor: user.User;
+    const untilStatus = async (key: link.Key, message: string): Promise<void> =>
+      await vi.waitFor(
+        async () => {
+          const { status } = await client.links.retrieve({ key, includeStatus: true });
+          expect(status?.message).toEqual(message);
+        },
+        { timeout: 10_000 },
+      );
     const role = async (name: string): Promise<access.role.Key> => {
       const found = (await client.access.roles.retrieve({})).find(
         (r) => r.name === name,
@@ -90,13 +98,7 @@ describe("Link", () => {
         },
         secret: stored.key,
       }));
-      await vi.waitFor(
-        async () => {
-          const { status } = await client.links.retrieve({ key, includeStatus: true });
-          expect(status?.message).toEqual("Connected");
-        },
-        { timeout: 10_000 },
-      );
+      await untilStatus(key, "Connected");
     });
 
     /** Opens the link with a client that logs in with params, and records its calls. */
@@ -173,6 +175,7 @@ describe("Link", () => {
         secret,
       });
       onTestFinished(async () => await client.links.delete(off.key));
+      await untilStatus(off.key, "Not connected");
       const linked = await client.links.open(off.key);
       onTestFinished(async () => await linked.close());
       const err: unknown = await call(linked).catch((e: unknown) => e);
