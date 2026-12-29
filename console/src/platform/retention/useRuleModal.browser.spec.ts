@@ -801,12 +801,16 @@ describe("useRuleModal", () => {
     const POINTER = { pointerId: 1, button: 0 };
 
     interface Limit {
+      /** Presses the limit, and moves it to the part of the width without a release. */
+      hold: (to: number) => void;
+      move: (to: number) => void;
+      release: (at: number) => void;
       /** Drags the limit to each part of the width from the left, in order. */
       drag: (...parts: number[]) => void;
     }
 
-    /** Creates a channel with a sample every 10 days in the last 100 days. */
-    const createHistory = async (group?: group.Key): Promise<Target> => {
+    /** Creates a channel with 11 samples that many days apart, the last of them now. */
+    const createHistory = async (group?: group.Key, days = 10): Promise<Target> => {
       const ch = await client.channels.create({
         name: uniqueName("history"),
         dataType: "float64",
@@ -814,7 +818,7 @@ describe("useRuleModal", () => {
       });
       const now = TimeStamp.now();
       const time = Array.from({ length: 11 }, (_, i) =>
-        now.sub(TimeSpan.days(100 - i * 10)),
+        now.sub(TimeSpan.days((10 - i) * days)),
       );
       await client.write(time[0], { time, [ch.key]: time.map((_, i) => i) });
       return targetOf(ch);
@@ -837,12 +841,21 @@ describe("useRuleModal", () => {
       for (let part = 0; part < 1; part += 0.005) {
         fireEvent.pointerMove(surface, at(part));
         if (screen.queryByText("Drag to change") == null) continue;
+        const move = (to: number): void => void fireEvent.pointerMove(surface, at(to));
+        const release = (to: number): void => void fireEvent.pointerUp(surface, at(to));
+        const hold = (to: number): void => {
+          fireEvent.pointerDown(surface, at(part));
+          move((part + to) / 2);
+          move(to);
+        };
         return {
+          hold,
+          move,
+          release,
           drag: (...parts) => {
-            fireEvent.pointerDown(surface, at(part));
-            fireEvent.pointerMove(surface, at((part + parts[0]) / 2));
-            parts.forEach((to) => fireEvent.pointerMove(surface, at(to)));
-            fireEvent.pointerUp(surface, at(parts[parts.length - 1]));
+            hold(parts[0]);
+            parts.slice(1).forEach(move);
+            release(parts[parts.length - 1]);
           },
         };
       }
@@ -864,6 +877,79 @@ describe("useRuleModal", () => {
       await waitFor(async () => {
         const { keep } = await client.retentionRules.retrieve({ key });
         expect(keep?.equals(TimeSpan.days(shown))).toBe(true);
+      });
+    });
+
+    describe("when the data changes while the user holds a limit", () => {
+      /** Creates a range that holds only data that is years older than the rest. */
+      const createOldRange = async (): Promise<ranger.Range> => {
+        const now = TimeStamp.now();
+        return await createTestRange(client, {
+          timeRange: new TimeRange(
+            now.sub(TimeSpan.days(950)),
+            now.sub(TimeSpan.days(850)),
+          ),
+        });
+      };
+
+      /** Holds the limit still during the change, and expects that time to be saved. */
+      const expectHeld = async (
+        rule: retention.Rule,
+        change: () => Promise<void>,
+      ): Promise<void> => {
+        const { hold, move, release } = await findLimit();
+        hold(0.7);
+        const daysShown = (): number =>
+          Number(/^(\d+) days/.exec(triggers(AGE)[0].textContent)?.[1]);
+        await waitFor(() => expect(daysShown()).toBeLessThan(rule.keep?.days ?? 0));
+        const shown = daysShown();
+        await change();
+        // Frames enough to move a view that did not stop.
+        for (let i = 0; i < 5; i++)
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        move(0.7);
+        release(0.7);
+        await press("Save");
+        await waitFor(async () => {
+          const { keep } = await client.retentionRules.retrieve({ key: rule.key });
+          expect(keep?.days).not.toBe(rule.keep?.days);
+          expect(keep?.days).toBe(shown);
+        });
+      };
+
+      it("should save the time that the user chose when old data goes", async () => {
+        const folder = await createFolder();
+        await createHistory(folder.id.key);
+        const old = await createHistory(folder.id.key, 100);
+        const range = await createOldRange();
+        const rule = await createRule(folder, {
+          keep: TimeSpan.days(600),
+          keepLonger: [],
+        });
+        await open(folder);
+        // The dialog lists the range once it reads the old data.
+        await screen.findAllByText(range.name);
+        await expectHeld(rule, async () => {
+          await client.channels.delete(`${folder.name}.${old.name}`);
+          await waitFor(() =>
+            expect(screen.queryAllByText(range.name)).toHaveLength(0),
+          );
+        });
+      });
+
+      it("should save the time that the user chose when old data comes", async () => {
+        const folder = await createFolder();
+        await createHistory(folder.id.key);
+        const range = await createOldRange();
+        const rule = await createRule(folder, {
+          keep: TimeSpan.days(50),
+          keepLonger: [],
+        });
+        await open(folder);
+        await expectHeld(rule, async () => {
+          await createHistory(folder.id.key, 100);
+          await screen.findAllByText(range.name);
+        });
       });
     });
 
