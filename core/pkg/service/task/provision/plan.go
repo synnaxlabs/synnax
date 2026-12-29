@@ -13,6 +13,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -88,16 +89,14 @@ func (s *Service) plan(
 	if err != nil {
 		return nil, err
 	}
-	folderProject, err := task.ChannelProject(ctx, snap, t)
-	if err != nil {
-		return nil, err
-	}
 	p := planner{
-		svc:           s,
-		task:          t,
-		folderProject: folderProject,
-		stored:        stored,
-		promised:      make(set.Set[string]),
+		svc:  s,
+		task: t,
+		folderProject: sync.OnceValues(func() (*project.Key, error) {
+			return task.ChannelProject(ctx, snap, t)
+		}),
+		stored:   stored,
+		promised: make(set.Set[string]),
 	}
 	steps := make([]step, 0, len(slots))
 	for _, slot := range slots {
@@ -171,8 +170,9 @@ func checkShared(steps []step) error {
 type planner struct {
 	svc  *Service
 	task task.Task
-	// folderProject is the project of the channel folder of task.
-	folderProject *project.Key
+	// folderProject returns the project of the channel folder of task, or an error when
+	// a new channel cannot go into the folder.
+	folderProject func() (*project.Key, error)
 	// stored holds the channels that the slots hold.
 	stored map[channel.Key]channel.Channel
 	// promised holds the names that earlier slots take.
@@ -210,7 +210,11 @@ func (p planner) settle(
 		input := earlier[len(earlier)-1].channel
 		st.channel.Group, st.channel.Project = input.Group, input.Project
 	} else {
-		st.channel.Group, st.channel.Project = p.task.ChannelGroup, p.folderProject
+		folderProject, err := p.folderProject()
+		if err != nil {
+			return err
+		}
+		st.channel.Group, st.channel.Project = p.task.ChannelGroup, folderProject
 	}
 	name, err := p.svc.cfg.Channel.FreeName(
 		ctx,
