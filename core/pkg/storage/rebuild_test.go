@@ -148,9 +148,9 @@ var _ = Describe("Rebuild", func() {
 	)
 
 	DescribeTable("a folder that counts as empty",
-		func(ctx SpecContext, make func()) {
+		func(ctx SpecContext, prepare func()) {
 			Expect(os.MkdirAll(dir, 0o700)).To(Succeed())
-			make()
+			prepare()
 			Expect(rebuild(ctx, backUpOf(ctx, version))).To(BeTrue())
 			l := DeferCloseContext(openLayer(ctx, dir, version))
 			Expect(readValue(l)).To(Equal("before"))

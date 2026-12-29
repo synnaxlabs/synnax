@@ -94,7 +94,7 @@ var _ = Describe("First start of a rebuilt Core", func() {
 		if errors.Is(err, query.ErrNotFound) {
 			return false
 		}
-		Expect(err).To(Succeed())
+		Expect(err).ToNot(HaveOccurred())
 		Expect(closer.Close()).To(Succeed())
 		return true
 	}
