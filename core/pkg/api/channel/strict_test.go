@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -409,6 +410,11 @@ var _ = Describe("Strict retrieve", func() {
 			"a limit",
 			apichannel.RetrieveRequest{Limit: new(uint32(1))},
 			"limit: a strict retrieve takes no limit",
+		),
+		Entry(
+			"the Core of an origin",
+			apichannel.RetrieveRequest{OriginCore: new(uuid.New())},
+			"origin_core: a strict retrieve takes no Core of an origin",
 		),
 	)
 })

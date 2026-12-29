@@ -11,7 +11,7 @@ import { patch, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { keyZ, nameZ } from "@/channel/types.gen";
+import { keyZ, nameZ, originZ } from "@/channel/types.gen";
 import { group } from "@/group";
 import { project } from "@/project";
 
@@ -24,6 +24,7 @@ export const storedZ = z.object({
   description: z.string().default(""),
   project: zod.nullToUndefined(project.keyZ),
   group: zod.nullToUndefined(group.keyZ),
+  origin: zod.nullToUndefined(originZ),
 });
 
 export type Stored = z.infer<typeof storedZ>;

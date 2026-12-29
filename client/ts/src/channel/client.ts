@@ -48,6 +48,7 @@ import {
   type Key,
   keyZ,
   type Name,
+  type Origin,
   type Payload,
   payloadZ,
   resourceID,
@@ -147,6 +148,8 @@ export class Channel {
   readonly description: string;
   /** The project that holds the channel, if any. A global channel has none. */
   readonly project?: project.Key;
+  /** The channel on another Core that this channel is a copy of, if any. */
+  readonly origin?: Origin;
 
   constructor({
     dataType,
@@ -165,10 +168,12 @@ export class Channel {
     path,
     description = "",
     project: projectKey,
-  }: Omit<z.input<typeof payloadZ>, "uses"> & {
+    origin,
+  }: Omit<z.input<typeof payloadZ>, "uses" | "origin"> & {
     frameClient?: framer.Client;
     channelClient?: Client;
     uses?: Use[];
+    origin?: Origin;
   }) {
     this.key = zod.parse(keyZ, key, { label: "channel key" });
     this.name = name;
@@ -184,6 +189,7 @@ export class Channel {
     this.path = path;
     this.description = description;
     this.project = projectKey;
+    this.origin = origin;
     this.frameClient = frameClient ?? null;
     this.channelClient = channelClient ?? null;
   }
@@ -216,6 +222,7 @@ export class Channel {
         uses: this.uses,
         description: this.description,
         project: this.project,
+        origin: this.origin,
       },
       { label: "channel payload" },
     );
@@ -522,10 +529,13 @@ export class Client extends query.Retriever<
         // A matching channel whose uses the client does not hold fetches the query
         // again, as does a channel that a built-in line checks before the built-in keys
         // arrive.
-        matches: (ch, query) =>
-          serverComputed(lines, query.where)
+        matches: (ch, query) => {
+          if (query.originCore != null && ch.origin?.core !== query.originCore)
+            return false;
+          return serverComputed(lines, query.where)
             ? null
-            : uses.match(ch, query, matches(lines, ch, query.where)),
+            : uses.match(ch, query, matches(lines, ch, query.where));
+        },
         serverComputed: (query) => serverComputed(lasting, query.where),
         triggers: [uses.trigger, ...paths.triggers],
       },
