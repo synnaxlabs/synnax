@@ -280,13 +280,16 @@ fn send_older(mut socket: UnixStream, program: &Path, path: &str, stop: bool) ->
         socket.read_to_end(&mut answer).map(|_| answer)
     });
     let sent = older::wait(sender, || answer.is_finished());
-    if sent.is_err() {
-        // The control job then removes what it has of the copy, and answers.
-        connection.shutdown(Shutdown::Write)?;
+    // The control job then removes what it has of the copy, and answers.
+    if sent.is_err()
+        && let Err(e) = connection.shutdown(Shutdown::Write)
+    {
+        // It closed the connection first.
+        eprintln!("failed to end the data: {e}");
     }
-    let answer = answer.join().expect("the thread only reads")?;
+    let answer = answer.join().expect("the thread only reads");
     sent?;
-    read_answer(&answer)
+    read_answer(&answer?)
 }
 
 pub fn is_file_vault_on() -> bool {

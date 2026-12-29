@@ -338,7 +338,7 @@ fn send_older(
     stop: bool,
 ) -> Answer {
     let receiver = HANDLE(receiver.as_raw_handle());
-    if waits_for_open(&mut pipe, receiver)? {
+    if waits_for_open(&mut pipe, receiver) {
         let sender = older::start(program, path, stop, pipe.try_clone()?.into())?;
         if let Err(refusal) = older::wait(sender, || ends_within(receiver, 0)) {
             // The receiver sees the end of the pipe, and removes what it has of the copy.
@@ -350,18 +350,16 @@ fn send_older(
     read_result(&mut pipe, receiver)
 }
 
-/// Waits until the process opens the pipe. Returns false when it ends first.
-fn waits_for_open(pipe: &mut File, process: HANDLE) -> std::io::Result<bool> {
-    // A write of nothing fails only while no process has the pipe open.
+/// Waits until the process opens the pipe. Returns false when the process closed it again
+/// or ended by then. The pipe can still hold its answer.
+fn waits_for_open(pipe: &mut File, process: HANDLE) -> bool {
+    // A write of nothing fails while no process has the pipe open.
     while let Err(e) = pipe.write(&[]) {
-        if !is_listening(&e) {
-            return Err(e);
-        }
-        if ends_within(process, OPEN_INTERVAL) {
-            return Ok(false);
+        if !is_listening(&e) || ends_within(process, OPEN_INTERVAL) {
+            return false;
         }
     }
-    Ok(true)
+    true
 }
 
 /// Does a `synnax` command, whose process comes from `start`, and returns the answer that
@@ -829,7 +827,7 @@ mod tests {
     fn sends_older_data_and_then_reads_the_answer() {
         // The receiver answers with what the command got as its arguments.
         let receiver = "$text = ''; while (-not $text.EndsWith(\"`n\")) { $text += [char]$pipe.ReadByte() }; \
-                        Answer ('ok ' + $text.Trim().Length + \"`n\" + $text.Trim())";
+                        Answer ('ok ' + ($text.Trim().Length + 1) + \"`n\" + $text.Trim())";
         let answer = send_to(receiver, "echo %*").unwrap();
         let answer = String::from_utf8(answer).unwrap();
         assert_eq!(answer.trim(), r#"service send-data --stop "C:\my data""#);
@@ -853,7 +851,7 @@ mod tests {
     fn ends_the_command_when_the_core_refuses_the_older_data() {
         // The command would wait for an older Core that does not stop.
         let started = std::time::Instant::now();
-        let answer = send_to("Answer 'an update goes on'", "ping -n 60 127.0.0.1 >nul");
+        let answer = send_to("Answer 'an update goes on'", ":wait\ngoto wait");
         assert!(started.elapsed() < Duration::from_secs(50));
         let Err(Refusal::Failed(reason)) = answer else {
             panic!("{answer:?} is a failure");
@@ -863,17 +861,31 @@ mod tests {
 
     #[test]
     fn does_not_send_older_data_to_a_command_that_ended() {
-        let pipe = open_pipe(&format!("{:032x}", random().unwrap()), true).unwrap();
-        let receiver = Command::new("cmd.exe")
-            .args(["/c", "exit"])
-            .spawn()
-            .unwrap();
-        let missing = Path::new(r"C:\missing\synnax.exe");
-        let answer = send_older(pipe, &receiver.into(), missing, r"C:\data", false);
-        let Err(Refusal::Failed(reason)) = answer else {
-            panic!("{answer:?} is a failure");
-        };
-        assert_eq!(reason, "the Core service gave no answer");
+        for (said, want) in [
+            (None, "the Core service gave no answer"),
+            // The command can refuse and close the pipe before the tool looks at it.
+            (Some("an update goes on\n"), "an update goes on"),
+        ] {
+            let id = format!("{:032x}", random().unwrap());
+            let pipe = open_pipe(&id, true).unwrap();
+            if let Some(said) = said {
+                let mut command = std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(format!("{PIPE}{id}"))
+                    .unwrap();
+                command.write_all(said.as_bytes()).unwrap();
+            }
+            let receiver = Command::new("cmd.exe")
+                .args(["/c", "exit"])
+                .spawn()
+                .unwrap();
+            let missing = Path::new(r"C:\missing\synnax.exe");
+            let answer = send_older(pipe, &receiver.into(), missing, r"C:\data", false);
+            let Err(Refusal::Failed(reason)) = answer else {
+                panic!("{answer:?} is a failure");
+            };
+            assert_eq!(reason, want);
+        }
     }
 
     #[test]
