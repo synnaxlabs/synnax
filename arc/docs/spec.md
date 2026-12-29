@@ -209,6 +209,16 @@ speed := distance / time // f64 with no unit
 area := distance ^ 2 // f64 with no unit (literal exponent required)
 ```
 
+A number written alone takes the unit of the variable that it is written to. In a sum, a
+number with no unit takes the unit of the other operand. As a factor, it has no unit.
+The write converts the result one time:
+
+```arc
+timeout i64 ms := 5 // holds 5
+timeout = 1s * 2 // holds 2000
+timeout = 1s + 5 // holds 6000
+```
+
 ## Variables
 
 A variable names a value. `:=` declares a variable; `$=` declares a stateful variable.
@@ -1001,7 +1011,9 @@ These simplify implementation while maintaining expressiveness:
   (`E2007`), such as `x i8 := 100 + 100`, or that divides or takes a modulo by zero
   (`E2000`), such as `x := 1 / 0`. A negated literal is one signed value, so
   `x i8 := -128` fits. A cast passes a constant through only when the target type holds
-  it. Float arithmetic follows IEEE 754 and is never a constant error.
+  it. Each element of a series literal follows the same rules, so
+  `s series i8 := [100] + 100` is an error. Float arithmetic follows IEEE 754 and is
+  never a constant error.
 
 ### Runtime errors
 

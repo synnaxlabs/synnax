@@ -90,6 +90,10 @@ var _ = Describe("Service", func() {
 				Phase: installation.UpdatePhaseWaiting,
 				Step:  installation.UpdateStepDownload,
 			})).To(Succeed())
+			Expect(installation.WriteMove(
+				stateDir,
+				installation.Move{Phase: installation.MovePhaseDone},
+			)).To(Succeed())
 			Expect(os.WriteFile(inst.Waiting(), nil, 0o600)).To(Succeed())
 		})
 		uninstall := func(ctx context.Context, out io.Writer) error {
@@ -124,11 +128,15 @@ var _ = Describe("Service", func() {
 				Expect(tool.Dir).ToNot(BeADirectory())
 				Expect(inst.Waiting()).ToNot(BeAnExistingFile())
 				Expect(installation.ReadUpdate(stateDir)).To(BeNil())
+				Expect(installation.ReadMove(stateDir)).To(BeNil())
 				Expect(uninstall(ctx, GinkgoWriter)).
 					To(MatchError(scm.ErrNotInstalled))
 			},
 			Entry("to remove the last update", "update.json", held(
 				func() string { return filepath.Join(stateDir, "update.json") },
+			)),
+			Entry("to remove the last move", "move.json", held(
+				func() string { return filepath.Join(stateDir, "move.json") },
 			)),
 			Entry("to remove the binary of an update that waits", "synnax.exe.waiting",
 				held(func() string { return inst.Waiting() }),

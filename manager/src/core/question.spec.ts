@@ -15,6 +15,7 @@ import { Core } from "@/core";
 import {
   PRETEND_GO_BACK,
   PRETEND_SETTINGS,
+  pretendMove,
   pretendSnapshot,
   pretendUpdate,
 } from "@/native/testutil";
@@ -133,6 +134,49 @@ describe("questions", () => {
       expect(Core.describeQuestion("update_file", snapshot).detail).toMatch(
         /^`core\.exe` installs only with the signature of Synnax\./,
       );
+    });
+
+    describe("move", () => {
+      const askMove = (
+        condition: Core.Condition,
+        activities: installation.Activity[] = [],
+        state: Partial<installation.State> = {},
+      ): installation.Prompt =>
+        Core.describeQuestion(
+          "move",
+          pretendSnapshot(condition, {
+            state: { activities, ...state },
+            snapshot: { folder: "/Volumes/Data/Synnax Core" },
+          }),
+        );
+
+      it("should say when the recordings stop, and what stays stopped", () => {
+        expect(askMove("running", [writer, task("A", false)])).toEqual({
+          message: "Interrupt 2 recordings to move the data?",
+          detail:
+            "The Core copies 48 GB of data to `/Volumes/Data/Synnax Core` while it records. Recording stops at the end, when the Core restarts. After that, one task stays stopped until someone starts it. The old folder stays until you delete it.",
+        });
+      });
+
+      it("should still say that a Core that records nothing restarts", () => {
+        expect(askMove("running")).toEqual({
+          message: "Move the data?",
+          detail:
+            "The Core copies 48 GB of data to `/Volumes/Data/Synnax Core` while it works, then restarts to use it. The old folder stays until you delete it.",
+        });
+      });
+
+      it.each<[Core.Condition, string]>([
+        ["held", ""],
+        ["stopped", ", then starts with the new folder"],
+        ["crashed", ", then starts with the new folder"],
+        ["failed", ", then starts with the new folder"],
+      ])("should tell whether a Core that is %s starts at the end", (c, end) => {
+        expect(askMove(c, [writer], { disk: undefined })).toEqual({
+          message: "Move the data?",
+          detail: `The Core copies its data to \`/Volumes/Data/Synnax Core\`${end}. The old folder stays until you delete it.`,
+        });
+      });
     });
 
     describe("go back", () => {
@@ -276,6 +320,24 @@ describe("questions", () => {
       const update = pretendUpdate({ phase: "running" });
       const updating = pretendSnapshot("running", { snapshot: { update } });
       expect(Core.canAsk("uninstall", updating)).toBe(false);
+    });
+
+    it("should ask to move the data only once the person chose a folder", () => {
+      const folder = "/Volumes/Data/Synnax Core";
+      expect(Core.canAsk("move", pretendSnapshot())).toBe(false);
+      const chosen = pretendSnapshot("running", { snapshot: { folder } });
+      expect(Core.canAsk("move", chosen)).toBe(true);
+      const starting = pretendSnapshot("starting", { snapshot: { folder } });
+      expect(Core.canAsk("move", starting)).toBe(false);
+    });
+
+    it("should ask only to stop a Core while its data moves", () => {
+      const moving = pretendSnapshot("running", {
+        state: { goBack: PRETEND_GO_BACK },
+        snapshot: { latest: "0.64.0", folder: "/Volumes/Data", move: pretendMove() },
+      });
+      const asked = Core.questionZ.options.filter((q) => Core.canAsk(q, moving));
+      expect(asked).toEqual(["stop"]);
     });
   });
 });

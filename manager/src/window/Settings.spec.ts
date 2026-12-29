@@ -17,6 +17,7 @@ import {
   PRETEND_ENCRYPTED,
   PRETEND_SETTINGS,
   PRETEND_SHARED,
+  pretendMove,
   type PretendOptions,
   pretendSnapshot,
 } from "@/native/testutil";
@@ -24,6 +25,9 @@ import { renderWindow } from "@/window/testutil";
 
 const button = (name: string | RegExp): HTMLElement =>
   screen.getByRole("button", { name });
+
+const isDisabled = (name: string | RegExp): boolean =>
+  button(name).getAttribute("aria-disabled") === "true";
 
 const check = (name: string): HTMLInputElement => screen.getByLabelText(name);
 
@@ -171,7 +175,7 @@ describe("Settings", () => {
       const request = { change: { type: "set", port: 9200 } } as const;
       setCore(idle({ snapshot: { request } }));
       expect(screen.getByText("Saving")).toBeTruthy();
-      expect(button("Discard").getAttribute("aria-disabled")).toBe("true");
+      expect(isDisabled("Discard")).toBe(true);
       // The new process did not write yet.
       setCore({ ...idle({ snapshot: { request } }, "starting"), state: undefined });
       expect(screen.getByText("Starting")).toBeTruthy();
@@ -319,6 +323,48 @@ describe("Settings", () => {
       openSettings(idle());
       type("Free space to keep", "0");
       expect(screen.getByText(/^The data can then fill the whole disk/)).toBeTruthy();
+    });
+  });
+
+  describe("folder", () => {
+    const DATA = "/Library/Application Support/synnax-core/data";
+
+    it("should let the person choose a new one, apart from the other values", () => {
+      const { chooseFolder, change } = openSettings(idle());
+      expect(screen.getByText(DATA)).toBeTruthy();
+      fireEvent.click(button("Move…"));
+      expect(chooseFolder).toHaveBeenCalledOnce();
+      expect(change).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
+    });
+
+    it("should show how far the move is, and keep a save until it ends", () => {
+      const { setCore } = openSettings(idle());
+      fireEvent.click(check("Detailed log"));
+      expect(isDisabled("Save and restart")).toBe(false);
+      setCore(idle({ snapshot: { move: pretendMove() } }));
+      expect(screen.getByText(/^12 GB of 48 GB copied/)).toBeTruthy();
+      expect(isDisabled("Move…")).toBe(true);
+      expect(screen.getByText("Save once the data has moved.")).toBeTruthy();
+      expect(isDisabled("Save and restart")).toBe(true);
+      setCore(idle({ snapshot: { move: pretendMove({ phase: "done" }) } }));
+      expect(isDisabled("Save and restart")).toBe(false);
+      expect(check("Detailed log").checked).toBe(true);
+    });
+
+    it("should say why the Core refused the folder, beside it", () => {
+      const error = "the disk has only 2 GB free";
+      const request = { change: { type: "move" }, error } as const;
+      openSettings(idle({ snapshot: { request } }));
+      expect(screen.getByText("Failed to move the data")).toBeTruthy();
+      expect(screen.getByText("The disk has only 2 GB free.")).toBeTruthy();
+      expect(isDisabled("Move…")).toBe(false);
+    });
+
+    it("should not show the failure of another change there", () => {
+      const request = { change: { type: "stop" }, error: "raw" } as const;
+      openSettings(idle({ snapshot: { request } }));
+      expect(screen.queryByText("Failed to move the data")).toBeNull();
     });
   });
 

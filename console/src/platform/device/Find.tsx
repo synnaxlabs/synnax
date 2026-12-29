@@ -82,7 +82,7 @@ const ScannerState = ({
   if (!Rack.isReady(r))
     return (
       <State
-        variant="warning"
+        variant={Rack.isStarting(r) ? "loading" : "warning"}
         message={r.status?.message ?? "Driver not running"}
         description={r.status?.description}
       />
