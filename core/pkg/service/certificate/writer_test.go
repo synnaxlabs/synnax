@@ -203,7 +203,7 @@ var _ = Describe("Writer", func() {
 				func(a, b, c string) string { return a[:len(a)-60] + b + c },
 			),
 			Entry("first, cut in its BEGIN line", func(_, b, c string) string {
-				return "-----BEGIN CERTIF\n" + b + c
+				return "-----BEGIN CERT\n" + b + c
 			}),
 			Entry("first, with no BEGIN line", func(a, b, c string) string {
 				return a[len("-----BEGIN CERTIFICATE-----\n"):] + b + c
@@ -253,17 +253,27 @@ var _ = Describe("Writer", func() {
 				return "\uFEFF" + leaf + "\uFEFF" + ca
 			}),
 		)
-		It("Should refuse a private key after one that is cut", func(ctx SpecContext) {
-			key := newKey()
-			c := stored("Plant", newCertificate(key, "a", time.Hour))
-			keys := cutEnd(string(encodeKey(newKey()))) + string(encodeKey(key))
-			Expect(e.write(ctx, func(w certificate.Writer) error {
-				return w.Create(ctx, &c, []byte(keys))
-			})).To(MatchError(ContainSubstring(
-				"private_key_pem: is damaged or incomplete. " +
-					"Copy the whole private key again",
-			)))
-		})
+		DescribeTable("Should refuse a whole private key beside a broken block",
+			func(ctx SpecContext, text func(key string) string) {
+				key := newKey()
+				c := stored("Plant", newCertificate(key, "a", time.Hour))
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					return w.Create(ctx, &c, []byte(text(string(encodeKey(key)))))
+				})).To(MatchError(ContainSubstring(
+					"private_key_pem: is damaged or incomplete. " +
+						"Copy the whole private key again",
+				)))
+			},
+			Entry("a cut private key before it", func(key string) string {
+				return cutEnd(string(encodeKey(newKey()))) + key
+			}),
+			Entry("a cut private key after it", func(key string) string {
+				return key + cutEnd(string(encodeKey(newKey())))
+			}),
+			Entry("a cut certificate after it", func(key string) string {
+				return key + cutEnd(newCertificate(newKey(), "a", time.Hour))
+			}),
+		)
 		It("Should ignore a private key secret the caller sets", func(ctx SpecContext) {
 			planted := uuid.New()
 			c := stored("Plant", newCertificate(newKey(), "a", time.Hour))

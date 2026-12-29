@@ -111,8 +111,7 @@ const maxChainFileSize = 1 << 20
 // readChainFile returns the certificates of the file at path as a PEM chain. A DER file
 // holds one certificate. A broken block is left out, so a connection that works with
 // the other certificates keeps working. It returns a validation error when the file is
-// not a
-// regular file, is larger than maxChainFileSize, or holds no whole certificate.
+// not a regular file, is larger than maxChainFileSize, or holds no whole certificate.
 func readChainFile(path string) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err != nil {
