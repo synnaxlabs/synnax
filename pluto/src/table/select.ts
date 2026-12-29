@@ -12,14 +12,15 @@ import { isComposing, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { type box, xy } from "@synnaxlabs/x";
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
-import { useDrag } from "@/table/drag";
+import { SCROLL_CLASS, useDrag } from "@/table/drag";
+import { Indicator } from "@/table/indicator";
 import {
   cellsInRegion,
   findCellPosition,
   nextCellPosition,
   type RowLayout,
 } from "@/table/layout";
-import { pointIn } from "@/table/sizing";
+import { pointIn, rectOf, sizesOf } from "@/table/sizing";
 
 const ARROWS: Record<string, xy.XY> = {
   ArrowUp: { x: 0, y: -1 },
@@ -73,6 +74,18 @@ const indexAt = (items: { size: number }[], pos: number): number => {
 };
 
 // The position one step from another, or the last one that way.
+// The room that a cell gets beside it when a key scrolls to it. The letters and the
+// numbers fit in it, as in the scroll margin of a cell.
+const ROOM = Indicator.SIZE;
+
+// How far to scroll one axis to show a cell that is out of view, by the shortest way.
+const nearest = (start: number, size: number, view: number): number => {
+  const before = start - ROOM;
+  const after = start + size + ROOM - view;
+  if (before < 0 === after > 0) return 0;
+  return Math.abs(before) < Math.abs(after) ? before : after;
+};
+
 const stepFrom = (
   rows: RowLayout[],
   at: xy.XY,
@@ -250,10 +263,23 @@ export const useSelect = ({
   };
 
   // Scrolls no further than it takes to show the cell.
-  const reveal = (cell: string): void =>
-    ref.current
-      ?.querySelector(`td[id="${cell}"]`)
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const reveal = (cell: string): void => {
+    const el = ref.current;
+    if (el == null) return;
+    const td = el.querySelector(`td[id="${cell}"]`);
+    if (td != null) return td.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const at = findCellPosition(rowsRef.current, cell);
+    const view = el.closest(`.${SCROLL_CLASS}`);
+    if (at == null || view == null) return;
+    const sizes = sizesOf({ rows: rowsRef.current, columns: columnsRef.current });
+    const { left, top, width, height } = rectOf(sizes, at);
+    const table = el.getBoundingClientRect();
+    const { left: viewLeft, top: viewTop } = view.getBoundingClientRect();
+    view.scrollBy(
+      nearest(table.left + inset + left - viewLeft, width, view.clientWidth),
+      nearest(table.top + inset + top - viewTop, height, view.clientHeight),
+    );
+  };
 
   useLayoutEffect(() => {
     const block = currentBlock();

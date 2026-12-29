@@ -19,6 +19,7 @@ import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
 import { transform } from "@/table/shift";
+import type { Lane } from "@/table/window";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
@@ -49,6 +50,8 @@ export interface ColumnsProps extends Pick<
   onSelectAll: () => void;
   /** How far each column slides while a move previews where it lands. */
   shifts?: number[];
+  /** The columns that are on the page. All of them when absent. */
+  lanes?: Lane[];
 }
 
 export const Columns = ({
@@ -62,14 +65,11 @@ export const Columns = ({
   onFit,
   onMovePress,
   shifts,
-}: ColumnsProps): ReactElement => (
-  <tr className={CSS.cls(CSS.BE("table", "row"), CSS.BE("table", "col-resizer"))}>
-    <td
-      className={CSS.cls(CSS.BE("table", "select-all"), CSS.selected(allSelected))}
-      onClick={onSelectAll}
-      onContextMenu={onSelectAll}
-    />
-    {columns.map((col, i) => (
+  lanes,
+}: ColumnsProps): ReactElement => {
+  const renderItem = (i: number): ReactElement => {
+    const col = columns[i];
+    return (
       <Item
         key={col.key}
         direction="x"
@@ -84,10 +84,29 @@ export const Columns = ({
         onMovePress={onMovePress}
         shift={shifts?.[i]}
       />
-    ))}
-  </tr>
-);
+    );
+  };
+  return (
+    <tr className={CSS.cls(CSS.BE("table", "row"), CSS.BE("table", "col-resizer"))}>
+      <td
+        className={CSS.cls(CSS.BE("table", "select-all"), CSS.selected(allSelected))}
+        onClick={onSelectAll}
+        onContextMenu={onSelectAll}
+      />
+      {lanes == null
+        ? columns.map((_, i) => renderItem(i))
+        : lanes.map(({ kind, index }, at) =>
+            kind === "shown" ? renderItem(index) : <Gap key={`gap-${at}`} />,
+          )}
+    </tr>
+  );
+};
 Columns.displayName = "Indicator.Columns";
+
+/** Fills the place of rows or columns that are not on the page. */
+export const Gap = ({ span }: { span?: number }): ReactElement => (
+  <td className={CSS.BE("table", "gap")} colSpan={span} aria-hidden />
+);
 
 /** A drag of the edge of a row or column. */
 export interface Resize {

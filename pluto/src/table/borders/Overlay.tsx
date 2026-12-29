@@ -9,7 +9,7 @@
 
 import "@/table/borders/Overlay.css";
 
-import { color } from "@synnaxlabs/x";
+import { box, color } from "@synnaxlabs/x";
 import type { CSSProperties, ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -38,8 +38,21 @@ export interface OverlayProps {
   corners: Corners;
   /** How far the cells start from the corner of the table. */
   inset: number;
+  /** The part of the table to draw lines in, from the first cell. All when absent. */
+  zone?: box.Box;
   className?: string;
 }
+
+const meets = (zone: box.Box, { direction, center, start, end }: Segment): boolean =>
+  direction === "x"
+    ? start < box.right(zone) &&
+      end > box.left(zone) &&
+      center > box.top(zone) &&
+      center < box.bottom(zone)
+    : start < box.bottom(zone) &&
+      end > box.top(zone) &&
+      center > box.left(zone) &&
+      center < box.right(zone);
 
 /** Overlay draws lines over the cells, so a thick line never moves their content. */
 export const Overlay = ({
@@ -47,6 +60,7 @@ export const Overlay = ({
   sizes,
   corners,
   inset,
+  zone,
   className,
 }: OverlayProps): ReactElement => {
   const resolve = Color.useResolve();
@@ -85,7 +99,9 @@ export const Overlay = ({
       style={{ left: inset, top: inset }}
       aria-hidden
     >
-      {segments(strokes, sizes, corners).map(renderSegment)}
+      {segments(strokes, sizes, corners)
+        .filter((s) => zone == null || meets(zone, s))
+        .map(renderSegment)}
       {arcs(strokes, sizes, corners).map(({ stroke, path }) => (
         <path key={path} d={path} {...propsOf(stroke, true)} />
       ))}

@@ -116,6 +116,14 @@ export const defaultConfig = <V extends Variant>(variant: V): ConfigOf<V> =>
   REGISTRY[variant].schema.parse({ variant });
 
 /**
+ * @returns whether a cell must stay on the page while it is out of view. A control
+ * holds the control of its channel for the table, and a value that waits to be sent. An
+ * average holds the samples that it is made of.
+ */
+export const staysMounted = (config: Config): boolean =>
+  config.variant === "readout" ? config.rollingAverage > 1 : config.variant !== "text";
+
+/**
  * @returns the config with each channel changed. The slot names where the config holds
  * the channel. A sparkline drops a channel that changes to 0.
  */

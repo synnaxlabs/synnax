@@ -71,6 +71,14 @@ export const useColumns = Scope.bindHook(createSelector(({ columns }) => columns
 // or a size, so they redraw no line.
 export const useFormats = Scope.bindHook(createSelector(formatOf, deep.equal));
 
+const keptIn = ({ rows }: table.Table): xy.XY[] =>
+  rows.flatMap(({ cells }, y) =>
+    cells.flatMap(({ config }, x) => (Cell.staysMounted(config) ? [{ x, y }] : [])),
+  );
+
+/** @returns the places of the cells that stay on the page while they are out of view. */
+export const useKept = Scope.bindHook(createSelector(keptIn, deep.equal));
+
 export const useGridlines = Scope.bindHook(
   createSelector(({ gridlines }) => gridlines),
 );
@@ -134,6 +142,8 @@ const useCellFormBase = (query: CellParams) =>
 /** A form over one cell's config in the cached table. */
 export const useCellForm = Scope.bindHook(useCellFormBase);
 
+const NO_CONFIGS = new Map<string, Cell.Config>();
+
 export interface CellsParams extends KeyParams {
   cellKeys: string[];
 }
@@ -143,6 +153,7 @@ export interface CellsParams extends KeyParams {
 // that need positional iteration should iterate cellKeys and look up via the map.
 export const useCells = Scope.bindHook(
   createSelector<Map<string, Cell.Config>, CellsParams>(({ rows }, { cellKeys }) => {
+    if (cellKeys.length === 0) return NO_CONFIGS;
     const configs = new Map<string, Cell.Config>();
     for (const row of rows) for (const c of row.cells) configs.set(c.key, c.config);
     const result = new Map<string, Cell.Config>();

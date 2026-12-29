@@ -20,6 +20,7 @@ import { Cell } from "@/table/cells";
 import { Indicator } from "@/table/indicator";
 import { useRowCells, useSingleDispatch } from "@/table/queries";
 import { Selection } from "@/table/selection";
+import type { Lane } from "@/table/window";
 
 export interface RowProps extends Pick<
   Indicator.ItemProps,
@@ -43,7 +44,39 @@ export interface RowProps extends Pick<
   shift?: number;
   /** How far each column slides while a move previews where it lands. */
   colShifts?: number[];
+  /** The columns that are on the page. All of them when absent. */
+  lanes?: Lane[];
+  /** Whether only the kept cells of the row are on the page. */
+  isKept?: boolean;
+  /** The indices of the cells that are on the page wherever they are. */
+  kept?: number[];
 }
+
+type Part = { index: number } | { span: number };
+
+const allOf = (length: number): Part[] =>
+  Array.from({ length }, (_, index) => ({ index }));
+
+// The cells of a row that are on the page, with one gap for each run of the others.
+const partsOf = (
+  lanes: Lane[],
+  kept: number[],
+  isKept: boolean,
+  leading: number,
+): Part[] => {
+  const parts: Part[] = leading > 0 ? [{ span: leading }] : [];
+  for (const { kind, index } of lanes) {
+    const last = parts.at(-1);
+    const isOn =
+      (kind === "shown" && !isKept) || (kind !== "gap" && kept.includes(index));
+    if (isOn) parts.push({ index });
+    else if (last != null && "span" in last) last.span++;
+    else parts.push({ span: 1 });
+  }
+  return parts;
+};
+
+const NONE: number[] = [];
 
 export const Row = memo(
   ({
@@ -62,6 +95,9 @@ export const Row = memo(
     onMovePress,
     shift = 0,
     colShifts,
+    lanes,
+    isKept = false,
+    kept = NONE,
   }: RowProps): ReactElement => {
     const { topLeft, topRight, bottomLeft, bottomRight } = corners;
     const top = index === 0;
@@ -70,7 +106,11 @@ export const Row = memo(
     const cells = useRowCells({ row: itemKey }) ?? [];
     // The radii read only the length, so a changed cell does not render the corners.
     const { length } = cells;
-    const borderRadii = Array.from({ length }, (_, i) => {
+    const parts =
+      lanes == null
+        ? allOf(length)
+        : partsOf(lanes, kept, isKept, isKept && showIndicator ? 1 : 0);
+    const radiusOf = (i: number): border.CrudeRadius | undefined => {
       const left = i === 0;
       const right = i === length - 1;
       if ((!top && !last) || (!left && !right)) return undefined;
@@ -80,10 +120,18 @@ export const Row = memo(
         bottomRight: last && right ? bottomRight : 0,
         bottomLeft: last && left ? bottomLeft : 0,
       };
-    });
+    };
+    const radii = new Map(
+      parts.flatMap((p) => ("index" in p ? [[p.index, radiusOf(p.index)]] : [])),
+    );
+    const style = lanes == null ? undefined : { height: size };
     return (
-      <tr className={CSS.BE("table", "row")}>
-        {showIndicator && (
+      <tr
+        className={CSS.BE("table", "row")}
+        style={style}
+        aria-rowindex={lanes == null ? undefined : index + (showIndicator ? 2 : 1)}
+      >
+        {showIndicator && !isKept && (
           <Indicator.Item
             direction="y"
             index={index}
@@ -97,22 +145,30 @@ export const Row = memo(
             shift={shift}
           />
         )}
-        {cells.map(({ key, config, fillColor }, i) => (
-          <VariantCell
-            key={key}
-            row={itemKey}
-            column={columns[i].key}
-            cellKey={key}
-            config={config}
-            fillColor={fillColor}
-            width={columns[i].size}
-            height={size}
-            borderRadius={borderRadii[i]}
-            bottomInset={bottomInsets[i]}
-            shiftX={colShifts?.[i] ?? 0}
-            shiftY={shift}
-          />
-        ))}
+        {parts.map((part, at) => {
+          if ("span" in part)
+            return <Indicator.Gap key={`gap-${at}`} span={part.span} />;
+          const { index: i } = part;
+          if (i >= length) return null;
+          const { key, config, fillColor } = cells[i];
+          return (
+            <VariantCell
+              key={key}
+              row={itemKey}
+              column={columns[i].key}
+              cellKey={key}
+              config={config}
+              fillColor={fillColor}
+              width={columns[i].size}
+              height={size}
+              borderRadius={radii.get(i)}
+              bottomInset={bottomInsets[i]}
+              shiftX={colShifts?.[i] ?? 0}
+              shiftY={shift}
+              columnIndex={lanes == null ? undefined : i + (showIndicator ? 2 : 1)}
+            />
+          );
+        })}
       </tr>
     );
   },
@@ -129,6 +185,8 @@ interface VariantCellProps extends Pick<table.Cell, "config" | "fillColor"> {
   bottomInset: number;
   shiftX: number;
   shiftY: number;
+  /** The place of the cell for a screen reader, when not every cell is on the page. */
+  columnIndex?: number;
 }
 
 // VariantCell renders the <td> of a cell, and in it the content of its variant. It
@@ -148,6 +206,7 @@ const VariantCell = memo(
     bottomInset,
     shiftX,
     shiftY,
+    columnIndex,
   }: VariantCellProps): ReactElement => {
     const selected = Selection.useIsMember(cellKey);
     const dispatch = useSingleDispatch();
@@ -173,6 +232,7 @@ const VariantCell = memo(
         fill={fill}
         shift={shift}
         selected={selected}
+        columnIndex={columnIndex}
       >
         <Aether.Composite path={path}>
           <Spec.Content

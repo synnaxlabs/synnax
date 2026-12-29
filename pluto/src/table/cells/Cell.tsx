@@ -25,6 +25,8 @@ export interface CellProps extends PropsWithChildren {
   /** How far the cell slides while a move previews where it lands. */
   shift: xy.XY;
   selected: boolean;
+  /** The place of the cell in its row for a screen reader. */
+  columnIndex?: number;
 }
 
 const cssRadius = (radius?: border.CrudeRadius): string | undefined => {
@@ -43,6 +45,7 @@ export const Cell = ({
   fill,
   shift,
   selected,
+  columnIndex,
   children,
 }: CellProps): ReactElement => {
   // The canvas draws into the box, so the <td> takes the stored size, not the size of
@@ -59,6 +62,7 @@ export const Cell = ({
     <td
       id={cellKey}
       style={cellStyle}
+      aria-colindex={columnIndex}
       className={CSS.cls(
         CSS.BE("table", "cell"),
         CSS.selected(selected),

@@ -13,7 +13,7 @@ import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { xy } from "@synnaxlabs/x";
+import { unique, xy } from "@synnaxlabs/x";
 import { type ComponentPropsWithRef, type ReactElement, useRef, useState } from "react";
 
 import { Aether } from "@/aether";
@@ -37,28 +37,50 @@ import { useCanEditText, useEdits } from "@/table/edits";
 import { Fill } from "@/table/fill";
 import type { RowFormat } from "@/table/format";
 import { Indicator } from "@/table/indicator";
-import { coverageOf, findCellPosition } from "@/table/layout";
+import { coverageOf, findCellPosition, type RowLayout } from "@/table/layout";
 import { Menu } from "@/table/menu";
 import { Move } from "@/table/move";
 import {
   useColumns,
   useFormats,
   useGridlines,
+  useKept,
   useRedo,
   useRows,
   useUndo,
 } from "@/table/queries";
 import { useResize } from "@/table/resize";
 import { Row } from "@/table/Row";
-import { useSelect } from "@/table/select";
+import { cellAt, useSelect } from "@/table/select";
 import { Selection } from "@/table/selection";
 import { transform } from "@/table/shift";
 import { type Sized, type Sizes, sizesOf, totalOf } from "@/table/sizing";
 import { useSurface, type UseSurfaceProps } from "@/table/surface";
+import { type Lane, useLanes } from "@/table/window";
 
 // useSizes is a hook because the compiler caches a hook's result, which keeps the rows
 // from rendering on each change of the selection.
 const useSizes = (rows: Sized[], columns: Sized[]): Sizes => sizesOf({ rows, columns });
+
+const shownLane = ({ size }: Sized, index: number): Lane => ({
+  kind: "shown",
+  index,
+  size,
+});
+
+// The places of the cells that must be on the page wherever they are.
+const usePlaces = (rows: RowLayout[], keys: string[]): xy.XY[] =>
+  keys.map((key) => findCellPosition(rows, key)).filter((at) => at != null);
+
+const useKeptByRow = (kept: xy.XY[]): Map<number, number[]> => {
+  const byRow = new Map<number, number[]>();
+  for (const { x, y } of kept) byRow.set(y, [...(byRow.get(y) ?? []), x]);
+  return byRow;
+};
+
+const INDICATOR_WIDTH = { width: Indicator.SIZE };
+
+const widthOf = ({ size }: Lane): { width: number } => ({ width: size });
 
 interface EditTextHandlerProps extends Pick<Shortcut.HandlerProps, "onRun"> {
   selected: string[];
@@ -228,7 +250,7 @@ export const Table = ({
   // The canvas does not slide, so what the cells that a move displaces draw on it hides
   // until the move ends.
   const hidden = Move.displaced(rows, movedRows?.shifts, movedColumns?.shifts);
-  const { path, canvasRef, offset, onScroll, onPointerDown } = useSurface({
+  const { path, canvasRef, offset, zone, onScroll, onPointerDown } = useSurface({
     visible,
     rows,
     columns,
@@ -238,6 +260,27 @@ export const Table = ({
     inset,
   });
   const origin = xy.translate(offset, { x: inset, y: inset });
+  // The cell that holds the focus stays on the page, so a scroll never ends an edit. A
+  // lone selected cell stays too, for the keys that edit it.
+  const [focused, setFocused] = useState<string | null>(null);
+  const handleFocus = ({ target }: React.FocusEvent) =>
+    setFocused(cellAt(rows, target));
+  const lone = selected.length === 1 ? selected[0] : null;
+  const pinned = usePlaces(
+    rows,
+    unique.unique([focused, lone].filter((k) => k != null)),
+  );
+  const kept = useKept();
+  const keptByRow = useKeptByRow(kept);
+  const lanes = useLanes({
+    rows,
+    sizes,
+    zone,
+    rowShifts: movedRows?.shifts,
+    columnShifts: movedColumns?.shifts,
+    pinned,
+    kept,
+  });
   const frameStyle = { transform: transform(offset) };
 
   const filling = fill.extent?.count === 0 ? null : fill.extent;
@@ -367,8 +410,23 @@ export const Table = ({
               onContextMenu={selection.onClick}
               onPointerDown={selection.onPointerDown}
               onKeyDownCapture={selection.onKeyDownCapture}
+              onFocus={handleFocus}
               tabIndex={-1}
+              aria-rowcount={
+                lanes == null ? undefined : rows.length + (showIndicators ? 1 : 0)
+              }
+              aria-colcount={
+                lanes == null ? undefined : columns.length + (showIndicators ? 1 : 0)
+              }
             >
+              {lanes != null && (
+                <colgroup>
+                  {showIndicators && <col style={INDICATOR_WIDTH} />}
+                  {lanes.x.map((lane, i) => (
+                    <col key={i} style={widthOf(lane)} />
+                  ))}
+                </colgroup>
+              )}
               <tbody>
                 <Aether.Composite path={path}>
                   <Cell.Editable value={editable}>
@@ -387,28 +445,42 @@ export const Table = ({
                           onFit={resize.fitColumn}
                           onMovePress={editable ? moves.columns.press : undefined}
                           shifts={movedColumns?.shifts}
+                          lanes={lanes?.x}
                         />
                       )}
-                      {rows.map((row, rowIndex) => (
-                        <Row
-                          key={row.key}
-                          index={rowIndex}
-                          itemKey={row.key}
-                          columns={columns}
-                          size={row.size}
-                          selected={touched.rows.includes(rowIndex)}
-                          editable={editable}
-                          last={rowIndex === rows.length - 1}
-                          corners={corners}
-                          bottomInsets={bottomInsets[rowIndex]}
-                          showIndicator={showIndicators}
-                          onSelect={handleRowSelect}
-                          onResizeStart={resize.startRow}
-                          onMovePress={editable ? moves.rows.press : undefined}
-                          shift={movedRows?.shifts[rowIndex]}
-                          colShifts={movedColumns?.shifts}
-                        />
-                      ))}
+                      {(lanes?.y ?? rows.map(shownLane)).map((lane, at) => {
+                        const { kind, index: rowIndex } = lane;
+                        if (kind === "gap")
+                          return (
+                            <tr key={`gap-${at}`} style={{ height: lane.size }}>
+                              <Indicator.Gap />
+                            </tr>
+                          );
+                        const row = rows[rowIndex];
+                        return (
+                          <Row
+                            key={row.key}
+                            index={rowIndex}
+                            itemKey={row.key}
+                            columns={columns}
+                            size={row.size}
+                            selected={touched.rows.includes(rowIndex)}
+                            editable={editable}
+                            last={rowIndex === rows.length - 1}
+                            corners={corners}
+                            bottomInsets={bottomInsets[rowIndex]}
+                            showIndicator={showIndicators}
+                            onSelect={handleRowSelect}
+                            onResizeStart={resize.startRow}
+                            onMovePress={editable ? moves.rows.press : undefined}
+                            shift={movedRows?.shifts[rowIndex]}
+                            colShifts={movedColumns?.shifts}
+                            lanes={lanes?.x}
+                            isKept={kind === "kept"}
+                            kept={keptByRow.get(rowIndex)}
+                          />
+                        );
+                      })}
                     </Selection.Context>
                   </Cell.Editable>
                 </Aether.Composite>
@@ -420,6 +492,7 @@ export const Table = ({
             corners={corners}
             sizes={drawnSizes}
             inset={inset}
+            zone={lanes == null ? undefined : zone}
           />
           {selected.length > 0 && (
             <Borders.Overlay
@@ -428,6 +501,7 @@ export const Table = ({
               corners={corners}
               sizes={drawnSizes}
               inset={inset}
+              zone={lanes == null ? undefined : zone}
             />
           )}
           {fill.block != null && !isMoving && (

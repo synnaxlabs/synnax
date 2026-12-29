@@ -44,6 +44,11 @@ export interface UseSurfaceReturn {
   canvasRef: RefCallback<HTMLElement>;
   /** Where the table starts in its container. */
   offset: xy.XY;
+  /**
+   * The part of the cells to have on the page, from the first cell. It holds the view
+   * and a margin round it, and moves in steps, so most scrolls render nothing.
+   */
+  zone: box.Box;
   /** Goes on the element that scrolls the table. */
   onScroll: UIEventHandler<HTMLElement>;
   /** Goes on the table, which holds its place until the press ends. */
@@ -51,6 +56,11 @@ export interface UseSurfaceReturn {
 }
 
 // The strips take no part, so the cells keep their place when the strips show or hide.
+// How far past the view the cells are on the page, and how far a scroll goes before the
+// table renders the next ones, in px.
+const MARGIN = 160;
+const STEP = 80;
+
 const center = (space: number, cells: number, inset: number): number =>
   Math.max(0, Math.floor((space - cells) / 2) - inset);
 
@@ -107,12 +117,23 @@ export const useSurface = ({
     [x, y, inset],
   );
 
+  const [scroll, setScroll] = useState(xy.ZERO);
+  const zone = box.construct(
+    { x: scroll.x - x - inset - MARGIN, y: scroll.y - y - inset - MARGIN },
+    { width: width + 2 * MARGIN, height: height + 2 * MARGIN },
+  );
+
   return {
     path,
     canvasRef,
     offset,
-    onScroll: ({ currentTarget: { scrollLeft, scrollTop } }) =>
-      setState((s) => ({ ...s, scroll: { x: scrollLeft, y: scrollTop } })),
+    zone,
+    onScroll: ({ currentTarget: { scrollLeft, scrollTop } }) => {
+      const next = { x: scrollLeft, y: scrollTop };
+      setState((s) => ({ ...s, scroll: next }));
+      if (Math.abs(next.x - scroll.x) > STEP || Math.abs(next.y - scroll.y) > STEP)
+        setScroll(next);
+    },
     onPointerDown: handlePointerDown,
   };
 };
