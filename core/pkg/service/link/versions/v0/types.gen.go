@@ -53,9 +53,10 @@ type DialRoute struct {
 	// Transport is how this Core connects to the other one, and which certificates it
 	// trusts.
 	Transport tls.Transport `json:"transport" msgpack:"transport"`
-	// TwoWay is true when the other Core may also call this one. Each call logs in
-	// here, so it can do what its user can do.
-	TwoWay bool `json:"two_way" msgpack:"two_way"`
+	// User is the user that the other Core logs in as when it calls this one. A user
+	// belongs to at most one link. Absent when the other Core may not call this one.
+	// This Core does not check that the other one logs in as this user.
+	User *user.Key `json:"user,omitzero" msgpack:"user,omitempty"`
 }
 
 func (DialRoute) isRouteVariant() {}
@@ -73,6 +74,9 @@ func (d *DialRoute) SetDefaults() {
 // schema constraints.
 func (d DialRoute) Validate() error {
 	v := validate.New()
+	if d.User != nil {
+		v.NonZero("user", *d.User)
+	}
 	v.Exec(func() error { return validate.PathedError(d.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(d.Transport.Validate(), "transport") })
 	return v.Error()

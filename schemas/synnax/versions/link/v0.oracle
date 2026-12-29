@@ -31,11 +31,14 @@ Route union on type {
                 trusts.
             """
         }
-        two_way   bool = false {
-            @doc value """
-                is true when the other Core may also call this one. Each call logs in
-                here, so it can do what its user can do.
+        user      user.Key?     {
+            @doc value        """
+                is the user that the other Core logs in as when it calls this one. A
+                user belongs to at most one link. Absent when the other Core may not
+                call this one. This Core does not check that the other one logs in as
+                this user.
             """
+            @validate non_nil
         }
 
         @doc value "is a link that this Core opens."

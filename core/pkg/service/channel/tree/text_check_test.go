@@ -168,7 +168,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 	}
 	arcKey := func(id resource.ID) arc.Key {
 		GinkgoHelper()
-		return MustSucceed(arc.KeysFromResourceIDs([]resource.ID{id}))[0]
+		return MustSucceed(resource.ParseUUIDKey(id))
 	}
 	arcText := func(ctx SpecContext, id resource.ID) string {
 		GinkgoHelper()

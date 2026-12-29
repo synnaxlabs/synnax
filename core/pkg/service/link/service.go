@@ -186,6 +186,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
+// PlanDelete returns what a delete of the links with keys would do to the records that
+// hold them, as gorp.Table.PlanDelete does. It reads snap and writes nothing.
+func (s *Service) PlanDelete(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []Key,
+) (gorp.DeleteEffects, error) {
+	return s.table.PlanDelete(ctx, snap, keys)
+}
+
 // Close closes the service and releases the resources it holds. Close is not safe to
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }

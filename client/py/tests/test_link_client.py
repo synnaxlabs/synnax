@@ -49,7 +49,7 @@ class TestLinkClient:
         got = client.links.retrieve(created.key, include_status=True)
         assert isinstance(got.route, link.DialRoute)
         assert got.route.transport.type == "tls"
-        assert not got.route.two_way
+        assert got.route.user is None
         assert got.status is not None
         # The Core tries the link at once, so its first try can end before the retrieve.
         assert got.status.message in ("Connecting", "Not connected")

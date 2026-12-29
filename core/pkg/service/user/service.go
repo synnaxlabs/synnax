@@ -134,5 +134,26 @@ func (s *Service) NewRetrieve() Retrieve {
 	}
 }
 
+// PlanDelete returns what a delete of the users with keys would do to the records that
+// hold them, as gorp.Table.PlanDelete does. It reads snap and writes nothing. As
+// [Writer.Delete] does, it returns a validation error when a key names a root user.
+func (s *Service) PlanDelete(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []Key,
+) (gorp.DeleteEffects, error) {
+	hasRoot, err := s.NewRetrieve().
+		Where(And(MatchKeys(keys...), MatchRootUser(true))).
+		SkipMissingKeys().
+		Exists(ctx, snap)
+	if err != nil {
+		return gorp.DeleteEffects{}, err
+	}
+	if hasRoot {
+		return gorp.DeleteEffects{}, errDeleteRoot
+	}
+	return s.table.PlanDelete(ctx, snap, keys)
+}
+
 // Close closes the [Service] and stops any signal publishing.
 func (s *Service) Close() error { return s.closer.Close() }

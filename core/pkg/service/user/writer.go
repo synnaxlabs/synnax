@@ -20,6 +20,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+var errDeleteRoot = errors.Wrap(validate.ErrValidation, "cannot delete root user")
+
 // A Writer creates, updates, and deletes users in one transaction.
 type Writer struct {
 	tx         gorp.Tx
@@ -147,7 +149,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().Where(gorp.MatchKeys[Key, *User](keys...)).
 		Guard(func(_ gorp.Context, u *User) error {
 			if u.RootUser {
-				return errors.Wrap(validate.ErrValidation, "cannot delete root user")
+				return errDeleteRoot
 			}
 			return nil
 		}).Exec(ctx, w.tx)

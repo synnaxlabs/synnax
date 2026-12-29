@@ -14,7 +14,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 )
 
-// MatchUsers returns a filter for the links that any of the users opens.
+// MatchUsers returns a filter for the links that name any of the users.
 func MatchUsers(users ...user.Key) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Link] {
 		return r.indexes.routeUser.Filter(users...)

@@ -280,6 +280,10 @@ func newIndexes(ownRack rack.Key) indexes {
 			Targets: func(e *Link) []user.Key {
 				var targets []user.Key
 				switch v1 := e.Route.Variant.(type) {
+				case DialRoute:
+					if v1.User != nil {
+						targets = append(targets, *v1.User)
+					}
 				case AnswerRoute:
 					targets = append(targets, v1.User)
 				}
@@ -292,6 +296,13 @@ func newIndexes(ownRack rack.Key) indexes {
 				to map[user.Key]user.Key,
 			) error {
 				switch v2 := e.Route.Variant.(type) {
+				case DialRoute:
+					if v2.User != nil {
+						if t, ok := to[*v2.User]; ok {
+							*v2.User = t
+						}
+					}
+					e.Route.Variant = v2
 				case AnswerRoute:
 					if t, ok := to[v2.User]; ok {
 						v2.User = t

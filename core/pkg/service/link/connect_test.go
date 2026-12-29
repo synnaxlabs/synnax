@@ -396,7 +396,7 @@ func (c *runningCore) create(ctx context.Context, name string, r link.Route) lin
 	return l.Key
 }
 
-// dial stores a link of c that dials to.
+// dial stores a link of c that dials to. With twoWay, to may also call c.
 func (c *runningCore) dial(
 	ctx context.Context,
 	to *runningCore,
@@ -404,11 +404,18 @@ func (c *runningCore) dial(
 	twoWay bool,
 ) link.Key {
 	GinkgoHelper()
-	return c.create(ctx, name, link.Route{Variant: link.DialRoute{
+	route := link.DialRoute{
 		Address:   addressOf(to.server),
 		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-		TwoWay:    twoWay,
-	}})
+	}
+	if twoWay {
+		route.User = new(uuid.New())
+		Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
+			createUser(ctx, tx, *route.User)
+			return nil
+		})).To(Succeed())
+	}
+	return c.create(ctx, name, link.Route{Variant: route})
 }
 
 func addressOf(s *httptest.Server) xnet.Address {
