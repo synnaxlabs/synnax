@@ -76,6 +76,17 @@ type boundField struct {
 	at int
 }
 
+// accepts returns the data types of the channels that b can write.
+func (b boundField) accepts() []telem.DataType {
+	check := b.check
+	if b.binding.Scale != nil {
+		check = b.checkScaled
+	}
+	return lo.Filter(codec.ChannelTypes(), func(dt telem.DataType, _ int) bool {
+		return check(dt, "") == nil
+	})
+}
+
 // bindingsOf returns the bindings of rm whose fields msg holds, in order.
 func bindingsOf(msg icd.Message, rm icd.ReadMessage) []boundField {
 	fields := fieldsOf(msg.Payload)
@@ -149,13 +160,10 @@ func (rd SlotRead) slots(
 // slot returns the slot of b, a binding of message i, with what b and its field alone
 // decide.
 func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
-	check, dataType := b.check, defaultType(b.field)
+	accepts, dataType := b.accepts(), defaultType(b.field)
 	if b.binding.Scale != nil {
-		check, dataType = b.checkScaled, telem.Float64T
+		dataType = telem.Float64T
 	}
-	accepts := lo.Filter(codec.ChannelTypes(), func(dt telem.DataType, _ int) bool {
-		return check(dt, "") == nil
-	})
 	if dt := b.binding.DataType; dt != nil && slices.Contains(accepts, *dt) {
 		dataType = *dt
 	}
