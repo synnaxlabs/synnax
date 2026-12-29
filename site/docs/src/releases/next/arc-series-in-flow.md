@@ -1,6 +1,5 @@
 ---
 section: minor
-topic: Arc
 ---
 
 - An Arc flow can carry a series from one function to the next, as in

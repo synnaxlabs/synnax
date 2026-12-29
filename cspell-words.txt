@@ -943,6 +943,7 @@ stlerrors
 stljoin
 stlmath
 stlop
+stlseries
 stlstrings
 stltest
 stltestutil
