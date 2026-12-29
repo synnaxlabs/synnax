@@ -90,13 +90,6 @@ export const retrieveMessages = async (
 };
 
 /**
- * @returns the key where a device stores the channel of field. A text or binary field
- * has no pointer, so it stores at its key, which no pointer can equal.
- */
-export const storedKey = (field: Field): string =>
-  "pointer" in field ? field.pointer : field.key;
-
-/**
  * @returns the fields that a read gives channels: the bound ones. A time field times
  * the message, so it gets no channel, unless it has one or no other field is bound.
  */
@@ -161,19 +154,6 @@ export const givesTime = (field?: Field): boolean =>
 /** @returns the data types that a channel of field, read through a scale, refuses. */
 export const hiddenDataTypes = (field: Field, through?: scale.Key): DataType[] =>
   DataType.ALL.filter((dt) => !converts(field, dt.toString(), through));
-
-/** @returns each binding of the enabled sources, as an input of the task. */
-export const readInputs = (sources: (ReadSource & record.Keyed)[]): Task.ReadInput[] =>
-  sources
-    .filter(({ disabled }) => !disabled)
-    .flatMap(({ key, messages }) =>
-      messages.flatMap(({ message, bindings }) =>
-        bindings.map((binding) => ({
-          key: `${key}/${message}/${binding.field}`,
-          binding,
-        })),
-      ),
-    );
 
 /** @returns the scale of each binding of sources that has one. */
 export const scalesOf = (sources: Pick<ReadSource, "messages">[]): scale.Key[] =>

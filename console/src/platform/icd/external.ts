@@ -34,7 +34,6 @@ export * from "@/platform/icd/Replies";
 export * from "@/platform/icd/reuse";
 export * from "@/platform/icd/route";
 export * from "@/platform/icd/SpanField";
-export * from "@/platform/icd/stored";
 export * from "@/platform/icd/Targets";
 export * from "@/platform/icd/tree";
 export * from "@/platform/icd/typed";
