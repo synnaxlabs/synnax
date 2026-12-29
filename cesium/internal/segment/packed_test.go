@@ -253,7 +253,10 @@ var _ = Describe("Packed", func() {
 				Expect(rd.Unpack(f, s, got, 1_000*segment.BlockSize)).To(Succeed())
 				Expect(rd.Unpack(f, s, got, 0)).To(MatchError(errRead))
 				Expect(rd.Search(f, s, 5, 0, 9)).Error().To(MatchError(errRead))
-				f.from, f.to = 0, 1
+				f.from, f.to = 0, table
+				Expect(rd.Search(f, s, 5, 0, 1_100*segment.BlockSize/8)).Error().
+					To(MatchError(errRead))
+				f.to = 1
 				Expect(rd.Unpack(f, s, got, 0)).To(MatchError(errRead))
 				Expect(rd.Search(f, s, 5, 0, 9)).Error().To(MatchError(errRead))
 				rd.UseChecks(true)
@@ -377,6 +380,17 @@ var _ = Describe("Packed", func() {
 				Expect(p.Close()).Error().To(MatchError(ContainSubstring(
 					"12 bytes hold no whole number of samples of 8 bytes",
 				)))
+			})
+
+			It("Should not fit when its last write fails", func() {
+				h := MustOpen(MustSucceed(segment.NewBudget(4, 4, goExec)).
+					Create(makeFS(), "9.seg"))
+				cfg := packedCfg(telem.Float64T)
+				cfg.MaxLength = segment.BlockSize - 1
+				w := MustSucceed(segment.NewWriter(h, cfg))
+				p := MustSucceed(segment.NewPacker(w, math.MaxInt64))
+				Expect(p.Add(make([]byte, segment.BlockSize))).To(Succeed())
+				Expect(p.Close()).Error().To(MatchError(validate.ErrValidation))
 			})
 
 			DescribeTable("Should find each stamp of a clock",
