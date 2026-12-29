@@ -16,11 +16,12 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "client/cpp/task/task.h"
 #include "x/cpp/errors/errors.h"
 
-namespace driver::bus {
+namespace driver::common {
 /// @brief Holders gives each key to one holder at a time. It is safe for concurrent
 /// use.
 class Holders {
@@ -76,5 +77,34 @@ public:
     /// @returns CONFIGURATION_ERROR naming the read task that holds the device.
     std::pair<std::unique_ptr<Holders::Claim>, x::errors::Error>
     claim(const std::string &device, const synnax::task::Task &task);
+};
+
+/// @brief OutputClaims gives each output of a device one task at a time, since a second
+/// task would overwrite the commands of the first. Copies share their claims.
+class OutputClaims {
+    std::shared_ptr<Holders> holders = std::make_shared<Holders>();
+
+public:
+    /// @brief Output is an output of a device.
+    struct Output {
+        /// @brief key identifies the output on its device, whatever name a config
+        /// gives it.
+        std::string key;
+        /// @brief name is the name of the output in the config, such as "DAC0".
+        std::string name;
+    };
+
+    /// @brief claims outputs for task until the claims are destroyed. It claims all of
+    /// them or none. A task can claim an output that it holds again.
+    /// @param serial identifies the device in the integration.
+    /// @param device the name of the device in errors.
+    /// @returns CONFIGURATION_ERROR naming the output, the device, and the task that
+    /// holds the output.
+    std::pair<std::vector<std::unique_ptr<Holders::Claim>>, x::errors::Error> claim(
+        const synnax::task::Task &task,
+        const std::string &serial,
+        const std::string &device,
+        const std::vector<Output> &outputs
+    );
 };
 }

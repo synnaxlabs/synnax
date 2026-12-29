@@ -10,6 +10,8 @@
 package labjack_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -17,18 +19,20 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
-	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 // The Console of v0.62.1 stored the port of a task in the device before the Driver
 // checked it, also a port that the model does not have.
 var _ = DescribeTable(
-	"Check: the move keeps a LabJack device with a port of another model",
+	"Check: a port of another model costs no other entry its channel",
 	func(ctx SpecContext, model, kind, port string) {
 		node := testutil.NewNode(ctx)
 		env := racktestutil.OpenServicesOn(ctx, node.DB, node.Identity.HostKey)
@@ -41,11 +45,24 @@ var _ = DescribeTable(
 		for i := range chs {
 			chs[i] = channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Float64T,
+				DataType: telem.Float32T,
 				Virtual:  true,
 			}
 		}
-		props := map[string]any{}
+		cfg := v3.ReadConfig{
+			Key:    uuid.New(),
+			Device: "470010001",
+			Channels: []v3.ReadChannel{{Variant: v3.AnalogReadChannel{
+				BaseReadChannel: v3.BaseReadChannel{Key: "a", Port: "AIN0"},
+				Range:           10,
+				Scale:           taskv2.Scale{Variant: taskv2.NoneScale{}},
+			}}},
+		}
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:         node.DB,
+			Namespace:  types.Name[*v3.ReadConfig](),
+			Migrations: []gorp.Migration{v3.ReadMigration},
+		})).To(Succeed())
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := channels.NewWriter(tx).CreateMany(ctx, &chs); err != nil {
 				return err
@@ -53,10 +70,11 @@ var _ = DescribeTable(
 			ports := map[string]map[string]channel.Key{"AI": {}, "DI": {}}
 			ports["AI"]["AIN0"] = chs[0].Key()
 			ports[kind][port] = chs[1].Key()
+			props := map[string]any{}
 			for k, v := range ports {
 				props[k] = map[string]any{"channels": v}
 			}
-			return gorp.WrapWriter[legacy.Key, *legacy.Device](
+			if err := gorp.WrapWriter[legacy.Key, *legacy.Device](
 				tx,
 			).Set(ctx, &legacy.Device{
 				Key:        "470010001",
@@ -66,7 +84,12 @@ var _ = DescribeTable(
 				Location:   "LJM_ctUSB",
 				Name:       "Stand",
 				Properties: props,
-			})
+			}); err != nil {
+				return err
+			}
+			return gorp.NewCreate[uuid.UUID, *v3.ReadConfig]().
+				Entry(&cfg).
+				Exec(ctx, tx)
 		})).To(Succeed())
 		svc := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:      node.DB,
@@ -75,14 +98,16 @@ var _ = DescribeTable(
 			Channel: channels,
 			Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB})),
 		}))
-		var moved []device.Device
-		Expect(
-			svc.Devices.NewRetrieve().Entries(&moved).Exec(ctx, node.DB),
-		).To(Succeed())
-		Expect(moved).To(HaveLen(1))
-		ports := device.PortChannels(moved[0].Ports.Variant)
-		Expect(ports).To(ContainElement(HaveField("Port", "AIN0")))
-		Expect(ports).ToNot(ContainElement(HaveField("Port", port)))
+		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(Equal(1))
+		var got labjack.ReadConfig
+		Expect(gorp.BindValue(
+			gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](cfg.Key)),
+			&got,
+		).Exec(ctx, node.DB)).To(Succeed())
+		Expect(got.Channels).To(HaveExactElements(
+			HaveField("Variant.Channel", chs[0].Key()),
+		))
 	},
 	Entry("DIO0 on a T4", "LJM_dtT4", "DI", "DIO0"),
 	Entry("AIN20 on a T4", "LJM_dtT4", "AI", "AIN20"),
