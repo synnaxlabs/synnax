@@ -47,6 +47,10 @@ interface Entry {
   name: string;
 }
 
+/** Whether the text starts a word of the name, so "0 days" is not in "30 days". */
+const startsWord = (name: string, text: string): boolean =>
+  ` ${name.toLowerCase()}`.includes(` ${text}`);
+
 const KeepItem = ({ itemKey, ...rest }: List.ItemRenderProps<string>): ReactElement => {
   const item = List.useItem<string, Entry>(itemKey);
   return (
@@ -61,7 +65,10 @@ const KEEP_DIALOG_PROPS = { className: CSS.BE(B, "times") };
 
 /** The option to follow the rule above. */
 export interface AboveOption {
+  /** Names the option without its time, which a search does not match. */
   name: string;
+  /** How long the rule above keeps data. */
+  keep?: TimeSpan;
   selected: boolean;
   onSelect: () => void;
 }
@@ -91,19 +98,30 @@ export const KeepSelect = ({
   const [term, setTerm] = useState("");
   const createEntry = (key: string): Entry => ({
     key,
-    name: above != null && key === ABOVE ? above.name : nameOf(keepOf(key)),
+    name:
+      above != null && key === ABOVE
+        ? `${above.name}: ${nameOf(above.keep).toLowerCase()}`
+        : nameOf(keepOf(key)),
   });
   const text = term.trim().toLowerCase();
   const typed = parseKeep(text);
   const tooShort = typed?.lessThan(MIN_KEEP) === true;
   const valid = typed != null && !tooShort;
-  // A match starts a word, so "0 days" does not find "30 days".
-  const presets = (above == null ? PRESETS : [ABOVE, ...PRESETS])
-    .map(createEntry)
-    .filter(({ name }) => ` ${name.toLowerCase()}`.includes(` ${text}`));
+  const presets = PRESETS.filter((key) => startsWord(nameOf(keepOf(key)), text));
   const shown = [
-    ...new Set([...(valid ? [keyOf(typed)] : []), ...presets.map(({ key }) => key)]),
+    ...new Set([
+      ...(valid ? [keyOf(typed)] : []),
+      ...(above != null && startsWord(above.name, text) ? [ABOVE] : []),
+      ...presets,
+    ]),
   ];
+  // A wrong time deletes data, so Enter picks only the typed time or the one time that
+  // the text can mean. The name of the rule above can hold a time, such as "45 day
+  // tests", so the text must start that option.
+  let clear: string[] = [];
+  if (valid) clear = [keyOf(typed)];
+  else if (text !== "")
+    clear = above?.name.toLowerCase().startsWith(text) ? [ABOVE, ...presets] : presets;
   const selected = above?.selected === true ? ABOVE : keyOf(value);
   const entries = new Map([selected, ...shown].map((key) => [key, createEntry(key)]));
   const getItem = List.createGetItem<string, Entry | undefined>(
@@ -123,9 +141,7 @@ export const KeepSelect = ({
       onSearch={setTerm}
       onVisibleChange={() => setTerm("")}
       virtual={false}
-      // Enter picks the typed time, which comes first, or the only match. With more
-      // matches, the user picks one, because a wrong time deletes data.
-      initialHover={valid || (text !== "" && shown.length === 1) ? 0 : -1}
+      initialHover={clear.length === 1 ? shown.indexOf(clear[0]) : -1}
       variant="floating"
       disabled={disabled}
       preview={preview}
@@ -204,13 +220,28 @@ export const RangesSelect = ({
   const getItem = List.createGetItem<string, RangesEntry | undefined>(get, (keys) =>
     keys.map(get),
   );
-  const keys = "any range".includes(text) ? [ANY_RANGE, ...list.data] : list.data;
+  const keys = startsWord(ANY_ENTRY.name, text) ? [ANY_RANGE, ...list.data] : list.data;
+  const shown = keys.filter((key) => !taken.has(key));
+  // The labels answer the text late, and until then they are those of an older text.
+  const stale = list.answered ? list.searchTerm !== term : term !== "";
+  // Wrong ranges leave the data in the right ones to be deleted, so Enter picks only an
+  // exact name or the only match. A match can be taken, and the search of the Core also
+  // finds names that are only close to the text.
+  const exact = keys.filter((key) => get(key)?.name.toLowerCase() === text);
+  let clear = exact;
+  if (exact.length === 0 && keys.length === 1)
+    clear = keys.filter((key) => startsWord(get(key)?.name ?? "", text));
+  let hover = -1;
+  if (text !== "" && !stale)
+    // With no option left, the first one is the button that creates a label.
+    if (shown.length === 0) hover = 0;
+    else if (clear.length === 1) hover = shown.indexOf(clear[0]);
   return (
     <Select.Single<string, RangesEntry | undefined>
       resourceName="label"
       value={value}
       onChange={(key: string) => onChange(key)}
-      data={keys.filter((key) => !taken.has(key))}
+      data={shown}
       getItem={getItem}
       subscribe={list.subscribe}
       onSearch={(next) => {
@@ -220,7 +251,8 @@ export const RangesSelect = ({
       onFetchMore={list.more}
       status={list.status}
       virtual={false}
-      initialHover={text === "" ? -1 : 0}
+      initialHover={hover}
+      keysActive={stale ? false : undefined}
       variant="floating"
       disabled={disabled}
       preview={preview}

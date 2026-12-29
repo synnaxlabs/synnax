@@ -18,7 +18,11 @@ import {
   retention,
   type Synnax,
 } from "@synnaxlabs/client";
-import { createTestClient, failRequests } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  failRequests,
+  holdRequests,
+} from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -75,9 +79,11 @@ const targetOf = ({ key, name }: channel.Channel): Target => ({
   name,
 });
 
-const createFolder = async (): Promise<Target & { id: resource.ID }> => {
+const createFolder = async (
+  prefix = "folder",
+): Promise<Target & { id: resource.ID }> => {
   const { key, name } = await client.groups.create({
-    name: uniqueName("folder"),
+    name: uniqueName(prefix),
     scope: "channel",
   });
   return { id: group.resourceID(key), name };
@@ -135,6 +141,15 @@ const typeTime = async (text: string): Promise<void> => {
 const pick = async (name: string, option: string, nth = 0): Promise<void> => {
   openList(name, nth);
   await pickOption(option, name === RANGES ? "Search labels..." : "Search times...");
+};
+
+/** Pushes Enter in the search field of the open list. */
+const pushEnter = async (search: string): Promise<void> => {
+  // The keys follow a new list once its effects run.
+  await act(async () => {});
+  const field = screen.getByPlaceholderText(search);
+  fireEvent.keyDown(field, { key: "Enter" });
+  fireEvent.keyUp(field, { key: "Enter" });
 };
 
 const isDisabled = (button: HTMLElement): boolean =>
@@ -226,13 +241,13 @@ describe("useRuleModal", () => {
   });
 
   describe("Enter in the list of times", () => {
+    const SEARCH = "Search times...";
+
     /** Types in the open list and pushes Enter, as a user does. */
     const enter = async (text: string): Promise<void> => {
       openList(AGE, 0);
       await typeTime(text);
-      const field = screen.getByPlaceholderText("Search times...");
-      fireEvent.keyDown(field, { key: "Enter" });
-      fireEvent.keyUp(field, { key: "Enter" });
+      await pushEnter(SEARCH);
     };
 
     it.each([
@@ -249,7 +264,7 @@ describe("useRuleModal", () => {
       await open(targetOf(ch));
       await enter(text);
       // The list stays open, so the user sees that nothing was picked.
-      expect(screen.getByPlaceholderText("Search times...")).toBeTruthy();
+      expect(screen.getByPlaceholderText(SEARCH)).toBeTruthy();
       expect(triggers(AGE)[0].textContent).toContain("Never");
     });
 
@@ -262,6 +277,186 @@ describe("useRuleModal", () => {
       await open(targetOf(ch));
       await enter(text);
       await waitFor(() => expect(triggers(AGE)[0].textContent).toContain(name));
+    });
+
+    describe("with a rule above", () => {
+      /** Opens the dialog of a channel in a folder whose rule keeps data for days. */
+      const openUnder = async (days: number, name = "folder"): Promise<string> => {
+        const folder = await createFolder(name);
+        const { ch } = await createTestSavedData(client, { group: folder.id.key });
+        await createRule(folder, { keep: TimeSpan.days(days) });
+        await open(targetOf(ch));
+        return `Same as ${folder.name}: ${days} days`;
+      };
+
+      it("should not follow it for its time", async () => {
+        const above = await openUnder(45);
+        openList(AGE, 0);
+        await typeTime("45 da");
+        expect(screen.getByText('No times match "45 da"')).toBeTruthy();
+        await pushEnter(SEARCH);
+        expect(screen.getByPlaceholderText(SEARCH)).toBeTruthy();
+        expect(triggers(AGE)[0].textContent).toContain(above);
+      });
+
+      it("should not follow it for a time in its name", async () => {
+        const above = await openUnder(90, "45 day tests");
+        openList(AGE, 0);
+        await typeTime("45 da");
+        expect(screen.getByRole("option", { name: above })).toBeTruthy();
+        await pushEnter(SEARCH);
+        expect(screen.getByPlaceholderText(SEARCH)).toBeTruthy();
+      });
+
+      it("should set the same time as it, then follow it again", async () => {
+        const above = await openUnder(30, "30 day tests");
+        await enter("30 da");
+        await waitFor(() => {
+          expect(triggers(AGE)[0].textContent).toContain("30 days");
+          expect(triggers(AGE)[0].textContent).not.toContain(above);
+        });
+        await enter("same");
+        await waitFor(() => expect(triggers(AGE)[0].textContent).toContain(above));
+      });
+    });
+  });
+
+  describe("Enter in the list of ranges", () => {
+    const SEARCH = "Search labels...";
+
+    const typeLabel = async (text: string): Promise<void> => {
+      const field = await screen.findByPlaceholderText(SEARCH);
+      fireEvent.change(field, { target: { value: text } });
+    };
+
+    const findLabels = async (...names: string[]): Promise<void> =>
+      await waitFor(() => {
+        const list = within(screen.getByRole("listbox"));
+        // The button that creates a label can be an option too.
+        const shown = list
+          .getAllByRole("option")
+          .map(({ textContent }) => textContent)
+          .filter((text) => text?.startsWith("Create") !== true);
+        expect(shown.sort()).toEqual(names.sort());
+      });
+
+    /** Opens the ranges of an exception for any range. */
+    const openRanges = async (): Promise<void> => {
+      const { ch } = await createTestSavedData(client);
+      const target = targetOf(ch);
+      await createRule(target, { keep: TimeSpan.days(30), keepLonger: [{}] });
+      await open(target);
+      openList(RANGES, 0);
+    };
+
+    const expectKept = (name: string): void => {
+      expect(screen.getByPlaceholderText(SEARCH)).toBeTruthy();
+      expect(triggers(RANGES)[0].textContent).toContain(name);
+    };
+
+    const createLabels = async (...names: string[]): Promise<void> => {
+      await Promise.all(
+        names.map(async (name) => await createTestLabel(client, { name })),
+      );
+    };
+
+    it("should pick the label with exactly that name", async () => {
+      const name = uniqueName("hotfire");
+      await createLabels(name, `${name} two`);
+      await openRanges();
+      await typeLabel(name.toUpperCase());
+      await findLabels(name, `${name} two`);
+      await pushEnter(SEARCH);
+      await waitFor(() => expect(screen.queryByPlaceholderText(SEARCH)).toBeNull());
+      expect(triggers(RANGES)[0].textContent).toContain(name);
+      expect(triggers(RANGES)[0].textContent).not.toContain("two");
+    });
+
+    it("should pick the only match", async () => {
+      const name = uniqueName("hotfire");
+      await createLabels(`${name} two`);
+      await openRanges();
+      await typeLabel(name);
+      await findLabels(`${name} two`);
+      await pushEnter(SEARCH);
+      await waitFor(() =>
+        expect(triggers(RANGES)[0].textContent).toContain(`${name} two`),
+      );
+    });
+
+    it("should pick none of several matches", async () => {
+      const name = uniqueName("hotfire");
+      await createLabels(`${name} one`, `${name} two`);
+      await openRanges();
+      await typeLabel(name);
+      await findLabels(`${name} one`, `${name} two`);
+      await pushEnter(SEARCH);
+      expectKept("Any range");
+    });
+
+    it("should not pick a label that is only close to the name", async () => {
+      const name = uniqueName("hotfire");
+      await createLabels(name);
+      await openRanges();
+      await typeLabel(name.replace("hotfire", "hotwire"));
+      await findLabels(name);
+      await pushEnter(SEARCH);
+      expectKept("Any range");
+    });
+
+    it("should not pick another label for one that is taken", async () => {
+      const name = uniqueName("hotfire");
+      const [one, two] = await Promise.all(
+        [name, `${name} two`].map(
+          async (name) => await createTestLabel(client, { name }),
+        ),
+      );
+      const { ch } = await createTestSavedData(client);
+      const target = targetOf(ch);
+      await createRule(target, {
+        keep: TimeSpan.days(30),
+        keepLonger: [{ label: one.key }, { keep: TimeSpan.days(60) }],
+      });
+      await open(target);
+      const nth = triggers(RANGES).findIndex(({ textContent }) =>
+        textContent?.includes("Any range"),
+      );
+      openList(RANGES, nth);
+      await typeLabel(name);
+      await findLabels(two.name);
+      await pushEnter(SEARCH);
+      expect(screen.getByPlaceholderText(SEARCH)).toBeTruthy();
+      expect(triggers(RANGES)[nth].textContent).toContain("Any range");
+    });
+
+    it("should wait for the labels of the text", async () => {
+      const [first, second] = [uniqueName("hotfire"), uniqueName("coldflow")];
+      await createLabels(first, second);
+      await openRanges();
+      await typeLabel(first);
+      await findLabels(first);
+      const held = holdRequests(client, "/label/retrieve");
+      await typeLabel(second);
+      await pushEnter(SEARCH);
+      await waitFor(() => expect(held.sent()).toBeGreaterThan(0));
+      // The list still shows the label of the older text.
+      await findLabels(first);
+      await pushEnter(SEARCH);
+      expectKept("Any range");
+      held.release();
+      await findLabels(second);
+      await pushEnter(SEARCH);
+      await waitFor(() => expect(triggers(RANGES)[0].textContent).toContain(second));
+    });
+
+    it("should pick any range only from the start of a word", async () => {
+      await openRanges();
+      await typeLabel("ny range");
+      await waitFor(() =>
+        expect(screen.queryByRole("option", { name: "Any range" })).toBeNull(),
+      );
+      await typeLabel("any r");
+      expect(await screen.findByRole("option", { name: "Any range" })).toBeTruthy();
     });
   });
 
