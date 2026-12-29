@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { installation } from "@synnaxlabs/client/installation/internal";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -24,31 +23,40 @@ import { Card } from "@/window/Card";
 import { Notice } from "@/window/Notice";
 
 export interface MovingProps {
-  move: installation.Move;
+  move: Core.Move;
 }
 
 /** How far a move of the data is, with a button that gives it up during the copy. */
-export const Moving = ({ move }: MovingProps): ReactElement => (
-  <Card>
-    <div className={CSS.BE("page", "move")}>
-      <Flex.Box x align="center" justify="between" gap="medium">
-        <Text.Text color={11} weight={500} gap="medium">
-          <Status.Indicator variant="loading" />
-          Moving the data
+export const Moving = ({ move }: MovingProps): ReactElement => {
+  const older = Core.isOlder(move);
+  const copying = move.phase !== "switching";
+  return (
+    <Card>
+      <div className={CSS.BE("page", "move")}>
+        <Flex.Box x align="center" justify="between" gap="medium">
+          <Text.Text color={11} weight={500} gap="medium">
+            <Status.Indicator variant="loading" />
+            {older ? "Copying the data" : "Moving the data"}
+          </Text.Text>
+          {copying && (
+            <Change.Button size="small" change={{ type: "cancel_move" }}>
+              Cancel
+            </Change.Button>
+          )}
+        </Flex.Box>
+        <Text.Text level="small" color={9} overflow="fade">
+          {older ? `From ${move.from}` : `To ${move.to}`}
         </Text.Text>
-        {move.phase !== "switching" && (
-          <Change.Button size="small" change={{ type: "cancel_move" }}>
-            Cancel
-          </Change.Button>
+        <Change.Progress {...Core.measureMove(move)} />
+        {older && copying && (
+          <Text.Text level="small" color={9}>
+            Stay logged in until it is done.
+          </Text.Text>
         )}
-      </Flex.Box>
-      <Text.Text level="small" color={9} overflow="fade">
-        {`To ${move.to}`}
-      </Text.Text>
-      <Change.Progress {...Core.measureMove(move)} />
-    </div>
-  </Card>
-);
+      </div>
+    </Card>
+  );
+};
 
 /** How the last move of the data ended. Empty when there is nothing to say. */
 export const Moved = (): ReactElement | null => {
@@ -56,6 +64,7 @@ export const Moved = (): ReactElement | null => {
   const core = Native.useCore();
   const { move, state } = core;
   if (move == null || Core.isMoving(core)) return null;
+  const older = Core.isOlder(move);
   const dismiss = (
     <Button.Button size="small" onClick={dismissMove}>
       Dismiss
@@ -65,7 +74,7 @@ export const Moved = (): ReactElement | null => {
     return (
       <Notice
         icon={<Icon.Check className={CSS.BE("page", "notice-icon")} />}
-        title="The data moved"
+        title={older ? "The data is copied" : "The data moved"}
         detail="The old folder is still there. Delete it when you no longer need it."
       >
         <Button.Button
@@ -80,16 +89,44 @@ export const Moved = (): ReactElement | null => {
       </Notice>
     );
   const error = strings.completeSentence(move.error ?? "");
+  let left = "";
+  if (older)
+    left = " The older folder is as it was, so the older Core can start again.";
+  else if (state?.data === move.from) left = " The Core uses the old folder.";
   return (
     <Notice
       icon={<Status.Indicator variant="error" />}
       status="error"
-      title={Core.describeFailure({ type: "move" })}
-      detail={
-        state?.data === move.from ? `${error} The Core uses the old folder.` : error
-      }
+      title={Core.describeMoveFailure(move)}
+      detail={`${error}${left}`}
     >
       {dismiss}
+    </Notice>
+  );
+};
+
+export interface ReachProps {
+  /** Called when the person wants to change which computers can connect. */
+  onSettings: () => void;
+}
+
+/**
+ * Says that a Core with older data serves only this computer, which its users do not
+ * expect. Empty when others can connect, or once the person dismissed the result.
+ */
+export const Reach = ({ onSettings }: ReachProps): ReactElement | null => {
+  const { move, state } = Native.useCore();
+  if (move?.phase !== "done" || !Core.isOlder(move)) return null;
+  if (state?.settings?.listener?.networks !== "none") return null;
+  return (
+    <Notice
+      icon={<Icon.Network />}
+      title="Only this computer can connect"
+      detail="To let others in, choose their networks."
+    >
+      <Button.Button size="small" onClick={onSettings}>
+        Settings
+      </Button.Button>
     </Notice>
   );
 };

@@ -352,20 +352,27 @@ describe("Window", () => {
       state: { activities: [], setup: { username: "synnax" } },
     });
 
-    it("should ask for a password, and offer nothing else to do first", () => {
-      renderWindow(left);
+    // The search for older data ends first. It finds none here.
+    const renderSetup = async (snapshot: Core.Snapshot) => {
+      const rendered = renderWindow(snapshot);
+      await act(async () => {});
+      return rendered;
+    };
+
+    it("should ask for a password, and offer nothing else to do first", async () => {
+      await renderSetup(left);
       expect(buttonNames()).toEqual(["Finish setup", DATA, ...FOOT]);
       expect(screen.getByText("synnax")).toBeTruthy();
       expect(screen.queryByText("Nothing recording")).toBeNull();
     });
 
-    it("should warn of a full disk, and still ask for the password of the user", () => {
+    it("should warn of a full disk, and still ask for the password of the user", async () => {
       const state = {
         activities: [],
         diskFull: true,
         setup: { username: "ana" },
       };
-      const { setCore } = renderWindow(pretendSnapshot("running", { state }));
+      const { setCore } = await renderSetup(pretendSnapshot("running", { state }));
       expect(screen.getByText("Data is not being saved")).toBeTruthy();
       expect(screen.queryByText(/^Running/)).toBeNull();
       expect(screen.queryByText("Nothing recording")).toBeNull();
@@ -376,8 +383,8 @@ describe("Window", () => {
       expect(screen.getByLabelText("New password")).toHaveProperty("value", "secret");
     });
 
-    it("should first help with a port that another program holds", () => {
-      const { setCore } = renderWindow(
+    it("should first help with a port that another program holds", async () => {
+      const { setCore } = await renderSetup(
         pretendSnapshot("failed", { state: { setup: { username: "synnax" } } }),
       );
       expect(screen.getAllByText(/port 9090/i).length).toBeGreaterThan(0);
@@ -387,8 +394,8 @@ describe("Window", () => {
       expect(screen.getByLabelText("New password")).toBeTruthy();
     });
 
-    it("should not send a password that the Core refuses for its length", () => {
-      const { change } = renderWindow(left);
+    it("should not send a password that the Core refuses for its length", async () => {
+      const { change } = await renderSetup(left);
       expect(screen.getByText("Use 15 to 256 characters")).toBeTruthy();
       const field = screen.getByLabelText("New password");
       ["a".repeat(14), "a".repeat(257)].forEach((value) => {
@@ -398,8 +405,8 @@ describe("Window", () => {
       expect(change).not.toHaveBeenCalled();
     });
 
-    it("should send the password beside the change", () => {
-      const { change } = renderWindow(left);
+    it("should send the password beside the change", async () => {
+      const { change } = await renderSetup(left);
       fireEvent.click(button(/^Finish setup/));
       expect(change).not.toHaveBeenCalled();
       fireEvent.change(screen.getByLabelText("New password"), {
@@ -412,8 +419,8 @@ describe("Window", () => {
       );
     });
 
-    it("should keep the password after a failure, and drop it once it is set", () => {
-      const { setCore } = renderWindow(left);
+    it("should keep the password after a failure, and drop it once it is set", async () => {
+      const { setCore } = await renderSetup(left);
       const field = (): HTMLElement | null => screen.queryByLabelText("New password");
       fireEvent.change(screen.getByLabelText("New password"), {
         target: { value: "a-long-password" },

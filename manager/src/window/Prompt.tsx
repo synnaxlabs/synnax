@@ -27,6 +27,8 @@ export interface PromptProps extends installation.Prompt, PropsWithChildren {
   variant?: "stop" | "update";
   /** What the change interrupts. */
   activities: installation.Activity[];
+  /** Whether to mark each task that a person must start again. Defaults to true. */
+  markStaysStopped?: boolean;
   /** Called when the person leaves the question with Escape. */
   onCancel: () => void;
 }
@@ -38,6 +40,7 @@ export const Prompt = ({
   message,
   detail,
   activities,
+  markStaysStopped = true,
   onCancel,
   children,
 }: PromptProps): ReactElement => {
@@ -79,7 +82,11 @@ export const Prompt = ({
       </Hero>
       {activities.length > 0 && (
         <Cards>
-          <Recordings activities={activities} markStaysStopped diskFull={diskFull} />
+          <Recordings
+            activities={activities}
+            markStaysStopped={markStaysStopped}
+            diskFull={diskFull}
+          />
         </Cards>
       )}
     </div>
