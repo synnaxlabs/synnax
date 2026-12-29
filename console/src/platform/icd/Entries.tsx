@@ -244,8 +244,8 @@ interface PanesProps extends EntriesProps {
 }
 
 export interface EntriesProps {
-  /** The device of the entries, with the channels that deploys stored for it. */
-  device: { name: string; read: Task.StoredChannels["read"] };
+  /** The device of the entries. */
+  device: { name: string };
 }
 
 /** The entries as a tree, beside the details of the selected item. */

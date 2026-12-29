@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, icd } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel } from "@synnaxlabs/pluto";
@@ -22,6 +24,9 @@ const STALE_CHANNEL_HELP =
   "This field no longer fits the data type of its channel. Deploy changes the data type.";
 
 const STALE_DATA_TYPE_HELP = "This field no longer fits this data type. Pick another.";
+
+const STALE_SCALE_HELP =
+  "This field no longer holds numbers, so it cannot take a scale.";
 
 const VIRTUAL_HELP =
   "This is a virtual channel, so its values are not saved. Pick New channel to save them.";
@@ -75,6 +80,8 @@ export const ReadChannel = ({
   fields,
   defaultName,
 }: ReadChannelProps): ReactElement | null => {
+  const { set } = Form.useContext();
+  const isPreview = Task.useIsPreview();
   const readPath = path.messages[read];
   const value = Form.useFieldValue(readPath);
   const skipped = Form.useFieldValue(path.disabled);
@@ -82,6 +89,12 @@ export const ReadChannel = ({
   const i = value.bindings.findIndex((b) => b.field === field.key);
   if (i < 0) return null;
   const binding = value.bindings[i];
+  const staleScale =
+    !takesScale(field) && (binding.scale != null || binding.raw != null);
+  const removeScale = () => {
+    const { scale: _, raw: __, ...rest } = binding;
+    set(readPath.bindings, value.bindings.with(i, rest));
+  };
   const through = scaleOf(field, binding);
   const staleDataType =
     binding.channel === 0 &&
@@ -107,6 +120,16 @@ export const ReadChannel = ({
         <StaleChannel channel={binding.channel} field={field} through={through} />
       )}
       {staleDataType && <Text.Text status="error">{STALE_DATA_TYPE_HELP}</Text.Text>}
+      {staleScale && (
+        <Flex.Box x align="center" justify="between">
+          <Text.Text status="error">{STALE_SCALE_HELP}</Text.Text>
+          {!isPreview && (
+            <Button.Button variant="text" size="small" onClick={removeScale}>
+              Remove scale
+            </Button.Button>
+          )}
+        </Flex.Box>
+      )}
     </>
   );
 };

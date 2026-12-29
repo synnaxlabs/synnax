@@ -145,10 +145,8 @@ export interface FieldDetailsProps {
   icdKey: icd.Key;
   message: icd.MessageKey;
   field: icd.FieldKey;
-  /** The name of the command channel that deploying creates for the field. */
+  /** The name of a new command channel until the Core plans one. */
   channelName: string;
-  /** The stored channel that deploying keeps when the field has none, or 0. */
-  stored?: channel.Key;
   /** Deploying creates no channel, because the target is disabled. */
   skipped?: boolean;
   /** The name of the field takes the focus on mount. */
@@ -170,7 +168,6 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   message,
   field: key,
   channelName,
-  stored = 0,
   skipped = false,
   autoFocus = false,
   created = false,
@@ -188,10 +185,6 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const binding = i >= 0 ? bindings[i] : undefined;
   const bound = binding != null;
   const valuePath = deep.variant(path[i], "type", "value").value;
-  const shown =
-    binding?.type === "channel" && primitive.isNonZero(binding.channel)
-      ? binding.channel
-      : stored;
   // The Core refuses a message that puts no field on a channel.
   const only =
     binding?.type === "channel" &&
@@ -320,14 +313,14 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
           )}
           {!unsent && current?.type === "channel" && (
             <>
-              <Task.ChannelNameField
-                channel={shown}
+              <Task.ChannelField
+                path={deep.variant(path[i], "type", "channel").channel}
                 defaultName={channelName}
                 skipped={skipped}
               />
               <Task.Payload.DataTypeField
                 path={deep.variant(path[i], "type", "channel").dataType}
-                channel={shown}
+                channel={current.channel}
                 defaultDataType={defaultDataType(field)}
                 hideDataTypes={hiddenDataTypes(field)}
               />
