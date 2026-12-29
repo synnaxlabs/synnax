@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"slices"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -123,13 +124,19 @@ var _ = Describe("Sync of a writer with many groups", func() {
 			rule.Stop()
 			image()
 			Expect(w.Close(ctx)).To(Succeed())
+			// The log syncs once more after Sync, and a call that met the rule can
+			// still
+			// take an image.
+			mu.Lock()
+			taken := slices.Clone(images)
+			mu.Unlock()
 			// Each group syncs two files.
-			Expect(len(images)).To(BeNumerically(">", 2*groups))
-			for i, image := range images {
+			Expect(len(taken)).To(BeNumerically(">", 2*groups))
+			for i, image := range taken {
 				crashed := openDBOnFS(ctx, image)
 				for _, key := range data {
 					match := Equal([]int64{1, 2})
-					if i < len(images)-1 {
+					if i < len(taken)-1 {
 						match = Or(match, Equal([]int64{1}))
 					}
 					Expect(stored(ctx, crashed, key)).To(match, "crash %d", i)
