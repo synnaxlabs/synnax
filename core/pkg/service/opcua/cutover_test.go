@@ -213,6 +213,28 @@ var _ = Describe("Cutover", func() {
 		Expect(c.Base().Name).To(Equal("Pump PLC server certificate"))
 	})
 
+	It("Should pin the whole certificate of a text that also holds a cut one", func(
+		ctx SpecContext,
+	) {
+		pem, _ := certtestutil.NewPair()
+		s := move(ctx, map[string]any{
+			"endpoint":           "opc.tcp://localhost:4840",
+			"security_mode":      "Sign",
+			"security_policy":    "Basic256Sha256",
+			"server_certificate": pem + pem[:100],
+		})
+		pinned, ok := secured(s).ServerTrust.Variant.(server.PinnedTrust)
+		Expect(ok).To(BeTrue())
+		var c certificate.Certificate
+		Expect(e.certs.NewRetrieve().
+			Where(certificate.MatchKeys(pinned.Certificate)).
+			Entry(&c).
+			Exec(ctx, e.db)).To(Succeed())
+		stored, ok := c.Variant.(certificate.StoredCertificate)
+		Expect(ok).To(BeTrue())
+		Expect(stored.Pem).To(Equal(pem))
+	})
+
 	It("Should trust the first certificate when the stored one does not parse", func(
 		ctx SpecContext,
 	) {

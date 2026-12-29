@@ -10,6 +10,7 @@
 package opcua
 
 import (
+	"bytes"
 	"context"
 	"strings"
 	"uuid"
@@ -18,6 +19,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/encoding"
+	xpem "github.com/synnaxlabs/x/encoding/pem"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -28,7 +31,8 @@ import (
 const pemHeader = "-----BEGIN CERTIFICATE-----"
 
 // migrateServerCertificate stores pem, the pinned server certificate of dev, and
-// returns its key. It returns an empty key when pem is not PEM or does not parse.
+// returns its key. It leaves out a block that is cut, so the device keeps its pin. It
+// returns an empty key when pem is not PEM or does not parse.
 func migrateServerCertificate(
 	ctx context.Context,
 	w certificate.Writer,
@@ -39,9 +43,14 @@ func migrateServerCertificate(
 	if !strings.Contains(pem, pemHeader) {
 		return "", nil
 	}
+	blocks, _ := xpem.DecodeAll(encoding.TrimBOM([]byte(pem)))
+	var whole bytes.Buffer
+	if err := xpem.Write(&whole, blocks...); err != nil {
+		return "", errors.Wrapf(err, "server certificate of device %s", dev.Key)
+	}
 	c := certificate.Certificate{Variant: certificate.StoredCertificate{
 		Base: certificate.Base{Name: dev.Name + " server certificate"},
-		Pem:  pem,
+		Pem:  whole.String(),
 	}}
 	err := w.Create(ctx, &c, nil)
 	if errors.Is(err, validate.ErrValidation) {
