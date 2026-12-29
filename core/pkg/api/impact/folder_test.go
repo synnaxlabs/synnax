@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -169,6 +170,79 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		}))
 		Expect(applied).To(Equal(planned))
 		Expect(folderExists(ctx, g.Key)).To(BeFalse())
+	})
+
+	Describe("A folder that a task puts its new channels in", func() {
+		createTask := func(ctx SpecContext, g group.Key) task.Key {
+			GinkgoHelper()
+			t := task.Task{
+				Name: uuid.New().String(), Type: "labjack_read", ChannelGroup: &g,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Task.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			return t.Key
+		}
+		folderOf := func(ctx SpecContext, k task.Key) *group.Key {
+			GinkgoHelper()
+			var t task.Task
+			Expect(layer.Task.NewRetrieve().
+				Where(task.MatchKeys(k)).
+				Entry(&t).
+				Exec(ctx, db)).To(Succeed())
+			return t.ChannelGroup
+		}
+
+		It("Should delete an empty one and clear it on the task", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			t := createTask(ctx, g.Key)
+			u := createUser(
+				ctx,
+				[]access.Action{
+					access.ActionRetrieve,
+					access.ActionUpdate,
+					access.ActionDelete,
+				},
+				g.ResourceID(),
+				task.ResourceID(t),
+			)
+			planned := MustSucceed(plan(
+				AuthedCtx(ctx, u),
+				apiimpact.PlanRequest{Change: deleteGroups(g.Key)},
+			))
+			MustSucceed(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				Change: deleteGroups(g.Key),
+				Token:  planned.Token,
+			}))
+			Expect(folderExists(ctx, g.Key)).To(BeFalse())
+			Expect(folderOf(ctx, t)).To(BeNil())
+		})
+
+		It("Should refuse the delete of one that holds a channel", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			ch := createChannel(ctx, g)
+			t := createTask(ctx, g.Key)
+			u := createUser(
+				ctx,
+				[]access.Action{access.ActionRetrieve, access.ActionDelete},
+				g.ResourceID(),
+				channel.ResourceID(ch.Key()),
+			)
+			planned := MustSucceed(plan(
+				AuthedCtx(ctx, u),
+				apiimpact.PlanRequest{Change: deleteGroups(g.Key)},
+			))
+			Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				Change: deleteGroups(g.Key),
+				Token:  planned.Token,
+			})).Error().To(MatchError(ContainSubstring("not empty")))
+			Expect(folderExists(ctx, g.Key)).To(BeTrue())
+			Expect(folderOf(ctx, t)).To(Equal(&g.Key))
+		})
 	})
 
 	It("Should refuse a stale token with the new plan", func(ctx SpecContext) {

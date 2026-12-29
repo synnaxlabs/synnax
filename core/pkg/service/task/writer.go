@@ -230,16 +230,17 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	if err := next.Validate(); err != nil {
 		return nil, err
 	}
-	cleared, err := w.settleChannelGroup(ctx, prev, &next)
+	added, err := w.settleChannelGroup(ctx, prev, &next)
 	if err != nil {
 		return nil, err
 	}
-	var computed []Action
 	if len(cursors) > 0 {
 		moved := !sameKey(prev.Project, next.Project)
-		if computed, err = w.applyConfig(ctx, &next, cursors, moved); err != nil {
+		computed, err := w.applyConfig(ctx, &next, cursors, moved)
+		if err != nil {
 			return nil, err
 		}
+		added = slices.Concat(computed, added)
 	}
 	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
@@ -249,7 +250,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 			return nil, err
 		}
 	}
-	return append(computed, cleared...), nil
+	return added, nil
 }
 
 // applyConfig applies the cursors to the config of t, and moves t to the rack of the

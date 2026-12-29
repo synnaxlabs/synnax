@@ -10,11 +10,13 @@
 package task_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
@@ -207,6 +209,33 @@ var _ = Describe("Projects", Ordered, func() {
 			Expect(apply(ctx, t.Key, setTo("project", *createProject(ctx)))).
 				To(BeEmpty())
 			Expect(stored(ctx, t.Key).ChannelGroup).To(Equal(t.ChannelGroup))
+		})
+
+		It("Should leave each task with no folder when the folder is deleted, and "+
+			"send that", func(ctx SpecContext) {
+			first, second := newDraft("read_drains", nil), newDraft("read_seals", nil)
+			first.ChannelGroup = newFolder(ctx, nil)
+			second.ChannelGroup = first.ChannelGroup
+			Expect(create(ctx, &first)).To(Succeed())
+			Expect(create(ctx, &second)).To(Succeed())
+			heard := make(map[task.Key][]task.Action)
+			DeferCleanup(svc.OnAction(func(
+				_ context.Context,
+				f actions.Scoped[task.Key, task.Action],
+			) {
+				heard[f.Key] = append(heard[f.Key], f.Actions...)
+			}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groups.NewWriter(tx).Delete(ctx, *first.ChannelGroup)
+			})).To(Succeed())
+			Expect(stored(ctx, first.Key).ChannelGroup).To(BeNil())
+			Expect(stored(ctx, second.Key).ChannelGroup).To(BeNil())
+			cleared := ContainElement(
+				task.NewRemoveAction(task.RemovePayload{Key: "channel_group"}),
+			)
+			Expect(heard).To(HaveLen(2))
+			Expect(heard).To(HaveKeyWithValue(first.Key, cleared))
+			Expect(heard).To(HaveKeyWithValue(second.Key, cleared))
 		})
 	})
 
