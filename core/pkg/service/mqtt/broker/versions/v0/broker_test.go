@@ -43,23 +43,6 @@ var _ = Describe("Broker", func() {
 		}
 	}
 
-	plainRead := func() v0.PlainRead {
-		return v0.PlainRead{
-			Topic:   "plant/temp",
-			Message: uuid.New(),
-			Channel: 2,
-		}
-	}
-
-	sparkplugRead := func() v0.SparkplugRead {
-		return v0.SparkplugRead{
-			Group:    "Plant",
-			EdgeNode: "Line1",
-			Tag:      "Pressure",
-			Channel:  2,
-		}
-	}
-
 	It("Should have a table prefix of its own", func() {
 		Expect(types.Name[v0.Broker]()).To(Equal("mqtt_broker"))
 	})

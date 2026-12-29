@@ -11,6 +11,7 @@ package config
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -61,6 +62,50 @@ type Slot struct {
 	// Virtual from the channel of that slot, and leaves out the slot when that channel
 	// holds no numbers.
 	RawOf bool
+}
+
+// AnalogTypes returns the data types that the channel of an analog entry may have. It
+// leaves out uint8: such a channel comes from a port that was digital.
+func AnalogTypes() []telem.DataType {
+	return []telem.DataType{
+		telem.Float32T, telem.Float64T,
+		telem.Int8T, telem.Int16T, telem.Int32T, telem.Int64T,
+		telem.Uint16T, telem.Uint32T, telem.Uint64T,
+	}
+}
+
+// DigitalTypes returns the data types that the channel of a digital entry may have.
+func DigitalTypes() []telem.DataType { return append(AnalogTypes(), telem.Uint8T) }
+
+// IsNumber returns whether samples of dt are numbers that a scale can take.
+func IsNumber(dt telem.DataType) bool {
+	return telem.Reducible(dt) && dt != telem.TimestampT && dt != telem.BooleanT
+}
+
+// NumberTypes returns the data types that the channel of an entry of type dt may have,
+// when the Driver converts between numbers.
+func NumberTypes(dt telem.DataType) []telem.DataType {
+	if dt == telem.Uint8T {
+		return DigitalTypes()
+	}
+	return AnalogTypes()
+}
+
+// Raw returns the slot of the channel key held, which saves the readings of the input
+// of s before its scale and tare. s is the slot of the field "channel" of an entry.
+func (s Slot) Raw(held channel.Key) Slot {
+	field := func(of []string) []string {
+		return append(slices.Clip(of[:len(of)-1]), "raw", "channel")
+	}
+	return Slot{
+		Path:      field(s.Path),
+		Position:  field(s.Position),
+		Channel:   held,
+		Entry:     "the raw reading of " + s.Entry,
+		Disabled:  s.Disabled,
+		Exclusive: true,
+		RawOf:     true,
+	}
 }
 
 // SlotsFunc returns the slots of e in deploy order. snap reads the records that e

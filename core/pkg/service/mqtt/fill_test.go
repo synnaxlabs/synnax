@@ -235,7 +235,6 @@ var _ = Describe("The channels that a legacy device stores", func() {
 				Group:    "g",
 				EdgeNode: "n",
 				Tag:      "Pressure/In",
-				TagType:  mqtt.SparkplugDataTypeDouble,
 			})
 			Expect(got[0].Variant).To(HaveField("Channel", speed.Key()))
 		})
@@ -260,7 +259,6 @@ var _ = Describe("The channels that a legacy device stores", func() {
 				EdgeNode: "n",
 				Device:   "d",
 				Tag:      "Speed",
-				TagType:  mqtt.SparkplugDataTypeDouble,
 				Command:  mqtt.WriteCommand{Variant: command},
 			}}
 		}
@@ -339,7 +337,6 @@ var _ = Describe("The channels that a legacy device stores", func() {
 					Key:     name,
 					Name:    name,
 					Channel: speed.Key(),
-					TagType: mqtt.SparkplugDataTypeDouble,
 					Command: mqtt.EdgeCommand{Variant: c},
 				}
 			}
@@ -464,7 +461,6 @@ var _ = Describe("The channels that a legacy device stores", func() {
 				Group:    "g",
 				EdgeNode: "n",
 				Tag:      "Speed",
-				TagType:  mqtt.SparkplugDataTypeDouble,
 				Command:  mqtt.WriteCommand{Variant: mqtt.NoneWriteCommand{}},
 			}}}
 			cfg := mqtt.WriteConfig{
@@ -491,7 +487,6 @@ var _ = Describe("The channels that a legacy device stores", func() {
 				Key:     "a",
 				Name:    "a",
 				Channel: speed.Key(),
-				TagType: mqtt.SparkplugDataTypeDouble,
 				Command: mqtt.EdgeCommand{
 					Variant: mqtt.CreateEdgeCommand{Name: "a_cmd"},
 				},

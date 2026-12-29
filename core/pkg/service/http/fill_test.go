@@ -106,6 +106,39 @@ var _ = Describe("Channels that a v0.62.1 device stores", func() {
 		return ic
 	}
 
+	// stageRead stores a read task of dev, before the lift, with one endpoint at path
+	// and
+	// one field at pointer.
+	stageRead := func(ctx context.Context, path, pointer string) {
+		GinkgoHelper()
+		key := uuid.New()
+		Expect(gorp.WrapWriter[uuid.UUID, *http.ReadConfig](db).Set(
+			ctx,
+			&http.ReadConfig{
+				Key:       key,
+				Rate:      1,
+				Device:    new(device.TypedKey(dev.Key)),
+				Endpoints: []http.ReadEndpoint{{Key: "other"}},
+			},
+		)).To(Succeed())
+		Expect(db.Set(
+			ctx,
+			v5.StagedFieldsKVKey(key),
+			MustSucceed(json.Marshal(http.InlineRead{
+				Endpoints: []http.InlineEndpoint{{
+					Key: "other",
+					Fields: []http.ReadField{{
+						Key:      pointer,
+						Pointer:  payload.Pointer(pointer),
+						DataType: telem.Float64T,
+					}},
+					Method: xhttp.MethodGet,
+					Path:   path,
+				}},
+			})),
+		)).To(Succeed())
+	}
+
 	Describe("Reads", func() {
 		// bound is the channels of an endpoint by the pointer of their field, and the
 		// pointer of the field that gives the time.
@@ -233,33 +266,23 @@ var _ = Describe("Channels that a v0.62.1 device stores", func() {
 			"Should give neither of two paths the channels of a key that both can stand for, "+
 				"also when they stand in two tasks",
 			func(ctx SpecContext) {
-				key := uuid.New()
-				Expect(gorp.WrapWriter[uuid.UUID, *http.ReadConfig](db).Set(
-					ctx,
-					&http.ReadConfig{
-						Key:       key,
-						Rate:      1,
-						Device:    new(device.TypedKey(dev.Key)),
-						Endpoints: []http.ReadEndpoint{{Key: "other"}},
-					},
-				)).To(Succeed())
-				staged := http.InlineRead{Endpoints: []http.InlineEndpoint{{
-					Key:    "other",
-					Fields: []http.ReadField{field("/temp", ramp.Key())},
-					Method: xhttp.MethodGet,
-					Path:   "/tank_level",
-				}}}
-				Expect(db.Set(
-					ctx,
-					v5.StagedFieldsKVKey(key),
-					MustSucceed(json.Marshal(staged)),
-				)).To(Succeed())
+				stageRead(ctx, "/tank_level", "/temp")
 				got := fill(ctx, map[string]any{"/tank_level": at(0,
 					map[string]channel.Key{"/temp": temp.Key()},
 				)}, "/tankLevel", "", field("/temp", 0))
 				Expect(got.on).To(Equal(map[string]channel.Key{"/temp": 0}))
 			},
 		)
+
+		It("Should fill a pointer that could stand for one at another path", func(
+			ctx SpecContext,
+		) {
+			stageRead(ctx, "/flow", "/tank_p_v")
+			got := fill(ctx, map[string]any{"/level": at(0,
+				map[string]channel.Key{"/tank_p_v": temp.Key()},
+			)}, "/level", "", field("/tankPV", 0))
+			Expect(got.on).To(Equal(map[string]channel.Key{"/tankPV": temp.Key()}))
+		})
 
 		It("Should keep the channel that a field holds", func(ctx SpecContext) {
 			got := fill(ctx, map[string]any{"/level": at(0, map[string]channel.Key{
@@ -400,6 +423,15 @@ var _ = Describe("Channels that a v0.62.1 device stores", func() {
 				)).To(Equal([]channel.Key{0, 0}))
 			},
 		)
+
+		It("Should fill a path that could stand for one that a task reads", func(
+			ctx SpecContext,
+		) {
+			stageRead(ctx, "/set_p_v", "/value")
+			Expect(fill(
+				ctx, map[string]any{"/set_p_v": valve.Key()}, endpoint{path: "/setPV"},
+			)).To(Equal([]channel.Key{valve.Key()}))
+		})
 
 		It("Should give the channel of a path to only one enabled endpoint", func(
 			ctx SpecContext,

@@ -89,7 +89,9 @@ describe("ICD", () => {
 
     it("should bind a new time field to no channel when the read binds nothing else", () => {
       const message = uuid.create();
-      expect(ICD.withTime({ message, bindings: [], disabledBindings: [] }, stamp.key)).toEqual({
+      expect(
+        ICD.withTime({ message, bindings: [], disabledBindings: [] }, stamp.key),
+      ).toEqual({
         message,
         time: stamp.key,
         bindings: [{ field: stamp.key, channel: 0 }],
@@ -104,7 +106,9 @@ describe("ICD", () => {
         { field: level.key, channel: 10 },
       ];
       const off = { field: other.key, channel: 14 };
-      expect(ICD.withTime({ message, bindings, disabledBindings: [off] }, stamp.key)).toEqual({
+      expect(
+        ICD.withTime({ message, bindings, disabledBindings: [off] }, stamp.key),
+      ).toEqual({
         message,
         time: stamp.key,
         bindings: [{ field: level.key, channel: 10 }],
@@ -228,6 +232,50 @@ describe("ICD", () => {
         const read = { ...createRead([other]), time: level.key };
         expect(ICD.withoutField(read, level.key)).toEqual(createRead([other]));
         expect(ICD.withoutField(read, other.field).time).toBe(level.key);
+      });
+    });
+
+    describe("moveBindings", () => {
+      const messageOf = (...fields: icd.JSONField[]): icd.Message => ({
+        key: uuid.create(),
+        name: "m",
+        payload: { format: "json", fields },
+        replies: [],
+      });
+      const copyOf = (field: icd.JSONField, rest: Partial<icd.JSONField> = {}) =>
+        icd.jsonFieldZ.parse({ ...field, key: uuid.create(), ...rest });
+
+      it("should move a whole binding to the field at the same pointer", () => {
+        const next = copyOf(level, { name: "renamed" });
+        expect(
+          ICD.moveBindings(
+            [scaled],
+            messageOf(level),
+            messageOf(jsonFieldOf({ type: "float" }), next),
+          ),
+        ).toEqual([{ ...scaled, field: next.key }]);
+      });
+
+      it("should move the binding of a number field to one of another number type", () => {
+        const next = copyOf(level, { type: "integer" });
+        expect(ICD.moveBindings([scaled], messageOf(level), messageOf(next))).toEqual([
+          { ...scaled, field: next.key },
+        ]);
+      });
+
+      it.each([
+        ["no field at the pointer", copyOf(level, { pointer: "/other" })],
+        ["a text field at the pointer", copyOf(level, { type: "string" })],
+      ])("should drop a binding when the message has %s", (_, next) => {
+        expect(ICD.moveBindings([scaled], messageOf(level), messageOf(next))).toEqual(
+          [],
+        );
+      });
+
+      it("should drop a binding whose field the message before lacks", () => {
+        expect(ICD.moveBindings([other], messageOf(level), messageOf(level))).toEqual(
+          [],
+        );
       });
     });
 

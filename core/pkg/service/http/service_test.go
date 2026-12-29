@@ -826,8 +826,7 @@ var _ = bustestutil.DescribeDeviceEdits(
 				set patch.Set,
 			) error {
 				act := server.NewSetAction(server.SetPayload(set))
-				_, err := svc.Servers.NewWriter(tx).Apply(ctx, key, act)
-				return err
+				return svc.Servers.NewWriter(tx).Apply(ctx, key, act)
 			},
 		}
 	},

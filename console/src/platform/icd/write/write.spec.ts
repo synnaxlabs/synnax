@@ -287,6 +287,36 @@ describe("ICD.Write switches", () => {
     });
   });
 
+  describe("keepChannels", () => {
+    const next = createField("next speed", "integer", { pointer: speed.pointer });
+    const [prior, message] = [
+      createJSONMessage([speed, mode]),
+      createJSONMessage([next]),
+    ];
+
+    it.each([
+      ["sends", createWrite([onChannel(speed, 12)])],
+      ["switched off", createWrite([auto], [onChannel(speed, 12)])],
+    ])("should keep the channel of a field that the write %s", (_, before) => {
+      expect(
+        ICD.Write.keepChannels(createWrite([onChannel(next)]), message, before, prior),
+      ).toEqual(createWrite([onChannel(next, 12)]));
+    });
+
+    it("should keep no fixed value", () => {
+      const same = createField("next mode", "string", { pointer: mode.pointer });
+      const write = createWrite([onChannel(same)]);
+      expect(
+        ICD.Write.keepChannels(
+          write,
+          createJSONMessage([same]),
+          createWrite([auto]),
+          prior,
+        ),
+      ).toEqual(write);
+    });
+  });
+
   describe("withoutField", () => {
     it.each([
       ["on", createWrite([auto, onChannel(speed, 12)])],
