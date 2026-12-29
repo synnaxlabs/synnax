@@ -498,7 +498,7 @@ TEST_F(LogixReadTest, ConfigErrors) {
     this->config["channels"][1]["channel"] = rate.key;
     EXPECT_EQ(
         this->config_error("channels.1.channel"),
-        "Rate and Rate both use channel " + rate.name +
+        "Two entries for Rate use channel " + rate.name +
             ". Give each its own channel, or switch one off, then deploy the task."
     );
     this->config["channels"][1]["channel"] = 0;

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { opcua, rack, type task } from "@synnaxlabs/client";
-import { map } from "@synnaxlabs/x";
+import { map, primitive } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Device } from "@/feature/opcua/device";
@@ -61,8 +61,9 @@ const deploySamplingZ = z.discriminatedUnion("type", [
   }),
 ]);
 
-const nodeLabel = ({ nodeName, nodeId }: opcua.BaseChannel): string =>
-  nodeName === "" ? nodeId : nodeName;
+/** @returns the name of a channel's node with its ID, or its ID when it has no name. */
+export const nodeLabel = ({ nodeName, nodeId }: opcua.BaseChannel): string =>
+  primitive.isNonZero(nodeName) ? `${nodeName} (${nodeId})` : nodeId;
 
 export const deployReadConfigZ = opcua.readConfigZ
   .safeExtend({

@@ -42,13 +42,15 @@ public:
         const auto [owner, claimed] = this->owners.try_emplace(key, entry);
         if (claimed) return true;
         const auto [ch, err] = channels.retrieve(key);
+        const auto entries = owner->second == entry
+                               ? "Two entries for " + entry
+                               : owner->second + " and " + entry + " both";
         parser.field_err(
             path,
             std::format(
-                "{} and {} both use {}. Give each its own channel, or switch one off, "
-                "then deploy the task.",
-                owner->second,
-                entry,
+                "{} use {}. Give each its own channel, or switch one off, then deploy "
+                "the task.",
+                entries,
                 err ? "one channel" : "channel " + ch.name
             )
         );

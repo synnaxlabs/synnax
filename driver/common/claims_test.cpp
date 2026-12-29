@@ -52,6 +52,22 @@ TEST(ChannelClaimsTest, testNamesTheChannelAndBothEntries) {
     EXPECT_EQ(errors[0]["message"], "DAC0 and DAC1 both use channel heater" + HINT);
 }
 
+/// @brief it should say that two entries share the channel when they have one name.
+TEST(ChannelClaimsTest, testNamesTwoEntriesWithOneNameOnce) {
+    synnax::channel::Channel ch;
+    ch.key = 1;
+    ch.name = "heater";
+    const synnax::channel::Client channels(channel_retrieve({ch}), nullptr);
+    x::json::Parser parser(x::json::json::object());
+    ChannelClaims claims;
+    EXPECT_TRUE(claims.claim(channels, parser, "channel", 1, "DAC0"));
+    EXPECT_FALSE(claims.claim(channels, parser, "channel", 1, "DAC0"));
+    EXPECT_EQ(
+        parser.error_json()["errors"][0]["message"],
+        "Two entries for DAC0 use channel heater" + HINT
+    );
+}
+
 /// @brief it should name both entries when the channel does not exist.
 TEST(ChannelClaimsTest, testNamesTheEntriesOfADeletedChannel) {
     const synnax::channel::Client channels(channel_retrieve({}), nullptr);

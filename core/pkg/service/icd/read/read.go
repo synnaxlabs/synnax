@@ -54,7 +54,7 @@ type Read struct {
 type Tag struct {
 	// Path is the path of the tag in its config.
 	Path []string
-	// Name names the tag in an error, such as tag "Temp".
+	// Name names the tag in an error, such as tag plant/line1/temp.
 	Name string
 	// Channel is the key of the channel, or zero for a tag with no channel yet.
 	Channel channel.Key

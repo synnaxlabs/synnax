@@ -226,7 +226,7 @@ describe("OPC UA Write Task Config Validation", () => {
   const FIX = "Give each its own channel, or switch one off, then deploy the task.";
 
   it.each([
-    { by: "name", extra: {}, nodes: "n0 and n1" },
+    { by: "name and ID", extra: {}, nodes: "n0 (ns=1;s=n0) and n1 (ns=1;s=n1)" },
     { by: "ID", extra: { nodeName: "" }, nodes: "ns=1;s=n0 and ns=1;s=n1" },
   ])(
     "should give two nodes on one command channel by their $by",
