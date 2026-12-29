@@ -82,7 +82,9 @@ type CallEdge struct {
 // declaration.
 type VarRead struct {
 	Var  *symbol.Symbol
-	Site parser.IPrimaryExpressionContext
+	Site antlr.ParserRuleContext
+	// Name is the name that the source gives Var.
+	Name string
 }
 
 // Context is a generic container for analysis state that flows through the semantic

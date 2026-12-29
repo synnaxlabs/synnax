@@ -351,6 +351,31 @@ trig > 0 => hold()
 		Entry("in a function that it calls", "double()"),
 	)
 
+	DescribeTable("Should take the value of a field at the top level",
+		func(ctx SpecContext, value string) {
+			for _, use := range []string{
+				"stage hold() {\n    i64(t.pt + t.limit) -> t.out\n}\n" +
+					"trig > 0 => hold()\n",
+				"stage hold() {\n    report(t)\n}\ntrig > 0 => hold()\n",
+				"trig > 0 => fill(t)\n",
+			} {
+				Expect(lastI64(run(ctx, `
+base f32 := 6
+
+func six() f32 {
+    return 6
+}
+
+t := tank{pt = a_pt, out = a_out, limit = `+value+`}
+
+`+use), aOut)).To(Equal(int64(11)), use)
+			}
+		},
+		Entry("from a calculation", "2 * 3"),
+		Entry("from a top-level constant", "base"),
+		Entry("from a call", "six()"),
+	)
+
 	It("Should make a value of the struct that a module exports", func(
 		ctx SpecContext,
 	) {
@@ -503,6 +528,18 @@ trig -> f()
 			"stage hold() {\n    1 -> a_out\n"+
 				"    t := tank{pt = a_pt, out = a_out, limit = 1}\n}",
 			"declare 't' at the top of the stage",
+		),
+		Entry(
+			"a function that reads a computed field of a top-level struct",
+			"t := tank{pt = a_pt, out = a_out, limit = 2 * 3}\n"+
+				"func f() {\n    a_out = i64(t.limit)\n}",
+			"cannot read 't.limit': its initializer is not a compile-time constant",
+		),
+		Entry(
+			"a function that passes a top-level struct with a computed field",
+			"t := tank{pt = a_pt, out = a_out, limit = 2 * 3}\n"+
+				"func f() {\n    report(t)\n}",
+			"cannot read 't.limit': its initializer is not a compile-time constant",
 		),
 		Entry(
 			"a new channel for a field in a stage",

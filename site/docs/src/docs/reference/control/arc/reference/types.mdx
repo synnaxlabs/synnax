@@ -342,9 +342,8 @@ a_run := fill(tank_a)
 start_a => a_run
 ```
 
-A function, a stage, or a sequence can also declare a struct variable of its own. There,
-a value field takes any value, such as `limit = base * 2`. At the top level it takes a
-constant:
+A function, a stage, or a sequence can also declare a struct variable of its own. A
+value field takes any value, such as `limit = base * 2`:
 
 ```arc channels="a_pt, a_vlv" bodies="protect"
 struct tank {

@@ -829,8 +829,7 @@ start_b => b_run
 - A field has a channel type or a value type, and it has no default. A `chan` field can
   be read and written. A value field can only be read.
 - In a struct variable, a value field takes each value that a `:=` variable of its type
-  takes there, such as `limit = base * 2`, but not a bare channel. At the top level its
-  value is a constant.
+  takes there, such as `limit = base * 2`, but not a bare channel.
 - A struct value gives each field one time, by name, and its `{` touches the struct
   name. It is the whole value of a `:=` variable or the argument for a struct parameter.
 - A function, a stage, and a sequence can take a struct parameter, such as `t tank` or

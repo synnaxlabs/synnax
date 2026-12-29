@@ -115,15 +115,14 @@ tank_a.pt > tank_a.limit -> out`)
 		Entry("a cast of a literal", "f32(300)"),
 	)
 
-	DescribeTable("Should reject a value of a value field that is no constant",
+	DescribeTable("Should accept a value that is no constant at the top level",
 		func(ctx SpecContext, value string) {
-			Expect(analyze(
+			diags := analyze(
 				ctx,
 				"base f32 := 300\ntank_a := tank{log = a_log, pt = a_pt, "+
 					"limit = "+value+"}",
-			).Diagnostics.String()).To(ContainSubstring(
-				"the value of field 'limit' of struct 'tank' must be a constant",
-			))
+			).Diagnostics
+			Expect(diags.Ok()).To(BeTrue(), diags.String())
 		},
 		Entry("a calculation", "2 * 150"),
 		Entry("a top-level variable", "base"),
