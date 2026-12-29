@@ -25,6 +25,17 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
+// resets returns the reset channel of each windowed operation of ops that has one.
+func resets(ops []Operation) []channel.Key {
+	var keys []channel.Key
+	for _, op := range ops {
+		if w := WindowOf(op); w.Reset != nil {
+			keys = append(keys, *w.Reset)
+		}
+	}
+	return keys
+}
+
 // newAnalyzer returns an analyzer that resolves channels through symbols, as
 // compiler.NewAnalyzer takes it, reads folders through snap, and records the reads of
 // the channels that each analysis keeps in lookups. lookups may be nil when no caller
@@ -73,7 +84,7 @@ func (s *Service) walk(
 				r := reading{
 					Calculation: c,
 					result:      result,
-					reads:       slices.Concat(result.Deps, Resets(c.Operations)),
+					reads:       slices.Concat(result.Deps, resets(c.Operations)),
 				}
 				if !yield(r, err) || err != nil {
 					return

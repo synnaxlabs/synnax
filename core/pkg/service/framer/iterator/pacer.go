@@ -128,8 +128,6 @@ type pacedModule struct {
 	primaries []channel.Channel
 	// window is the longest duration of a windowed operation of the module.
 	window telem.TimeSpan
-	// inputs holds the channels whose values the module needs for an output.
-	inputs []channel.Key
 	// reads holds the positions of the modules whose output the module reads.
 	reads []int
 	// held holds the outputs of the modules that the module joins as inputs other than
@@ -383,12 +381,6 @@ func (p *pacer) paceModules(
 		for _, op := range mod.Calculation.Operations {
 			m.window = max(m.window, lo.FromPtr(calculation.WindowOf(op).Duration))
 		}
-		resets := calculation.Resets(mod.Calculation.Operations)
-		for key := range mod.Dependencies.Reads {
-			if !slices.Contains(resets, key) {
-				m.inputs = append(m.inputs, key)
-			}
-		}
 		p.addReads(&m, i, byOutput)
 		p.modules[i] = m
 	}
@@ -465,8 +457,8 @@ func (m *pacedModule) heldIn(fr framer.Frame) set.Set[channel.Key] {
 
 // addLeads adds to leads the clocks of the inputs that time the module at position i,
 // and to primaries their stored channels: its primary, or with no primary each input
-// that it joins, or else the inputs that reset no operation. A calculated input adds
-// its own leads. A module whose inputs give none adds every clock of its chain.
+// that it joins. A calculated input adds its own leads. A module whose inputs give none
+// adds every clock of its chain.
 func (p *pacer) addLeads(
 	leads set.Set[int],
 	primaries set.Set[channel.Key],
@@ -476,15 +468,12 @@ func (p *pacer) addLeads(
 ) {
 	m := p.modules[i]
 	var inputs []channel.Key
-	switch {
-	case m.Primary != 0:
+	if m.Primary != 0 {
 		inputs = []channel.Key{m.Primary}
-	case len(m.JoinInputs) > 0:
+	} else {
 		for _, in := range m.JoinInputs {
 			inputs = append(inputs, in.Key())
 		}
-	default:
-		inputs = m.inputs
 	}
 	added := false
 	for _, in := range inputs {

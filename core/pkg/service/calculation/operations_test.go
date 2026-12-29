@@ -53,24 +53,4 @@ var _ = Describe("Operations", func() {
 			calculation.Window{},
 		),
 	)
-
-	Describe("Resets", func() {
-		It("Should return the reset channels in the order of the operations", func() {
-			other := calculation.Operation{Variant: calculation.MaxOperation{
-				Window: calculation.Window{Reset: new(channel.Key(3))},
-			}}
-			Expect(calculation.Resets([]calculation.Operation{
-				average, derivative, other,
-			})).To(Equal([]channel.Key{7, 3}))
-		})
-
-		It("Should return none for operations with no reset channel", func() {
-			Expect(calculation.Resets([]calculation.Operation{
-				derivative,
-				{Variant: calculation.MinOperation{
-					Window: calculation.Window{Duration: new(telem.Second)},
-				}},
-			})).To(BeEmpty())
-		})
-	})
 })
