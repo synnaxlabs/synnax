@@ -99,9 +99,10 @@ type FactoryConfig struct {
 }
 
 var (
-	_ config.Config[FactoryConfig] = FactoryConfig{}
-	// DefaultFactoryConfig is the default configuration of a Factory.
-	DefaultFactoryConfig = FactoryConfig{SaveInterval: 10 * telem.Second}
+	_                    config.Config[FactoryConfig] = FactoryConfig{}
+	defaultFactoryConfig                              = FactoryConfig{
+		SaveInterval: 10 * telem.Second,
+	}
 )
 
 // Override implements config.Config.
@@ -161,7 +162,7 @@ var _ driver.Factory = (*Factory)(nil)
 // OpenFactory opens a Factory. Open it before anything writes samples, so that it
 // misses no change. The caller must Close it after the last of its tasks stops.
 func OpenFactory(ctx context.Context, cfgs ...FactoryConfig) (*Factory, error) {
-	cfg, err := config.New(DefaultFactoryConfig, cfgs...)
+	cfg, err := config.New(defaultFactoryConfig, cfgs...)
 	if err != nil {
 		return nil, err
 	}
