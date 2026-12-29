@@ -182,8 +182,8 @@ To change the brokers or the security settings, right-click the cluster and sele
 The Core cannot open a connection to a broker. The description says which address
 failed:
 
-- **Could not reach** -> the address of a broker in **Brokers** is wrong, or the network
-  of the Core cannot reach it.
+- **Could not reach** -> the **Host** or **Port** of a broker under **Connection** is
+  wrong, or the network of the Core cannot reach it.
 - **The cluster advertises broker** -> the Core reached the first broker, but not the
   address that the cluster gives for another broker.
 
@@ -255,7 +255,8 @@ the certificate, or replace the certificate of the broker.
 <Problem.Item message={"Certificate does not match the address"}>
 <Problem.Cause>
 
-The certificate of the broker does not name the address in **Brokers**.
+The certificate of the broker does not name the **Host** of the broker under
+**Connection**.
 
 </Problem.Cause>
 <Problem.Fix>
