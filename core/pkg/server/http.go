@@ -12,6 +12,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/pprof"
@@ -56,7 +57,7 @@ var _ Branch = (*SecureHTTPBranch)(nil)
 func (*SecureHTTPBranch) Routing() BranchRouting {
 	return BranchRouting{
 		Policy:            RoutingPolicyServeAlwaysPreferSecure,
-		Matchers:          []cmux.Matcher{cmux.Any()},
+		Matchers:          []cmux.Matcher{hasByte},
 		ServesConnections: true,
 	}
 }
@@ -75,6 +76,13 @@ const (
 	// client's connection warm.
 	idleTimeout = 2 * time.Minute
 )
+
+// hasByte matches a connection when it sends its first byte. Before that, http.Server
+// would close the connection after readHeaderTimeout, and Stop would wait for it.
+func hasByte(r io.Reader) bool {
+	_, err := io.ReadFull(r, make([]byte, 1))
+	return err == nil
+}
 
 // Init implements Branch.
 func (b *SecureHTTPBranch) Init(ctx BranchContext) {
