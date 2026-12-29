@@ -66,6 +66,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
+	apitask "github.com/synnaxlabs/synnax/pkg/api/task"
 	apitcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
 	apiudpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
@@ -147,6 +148,12 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		grpcenumeration.New(&t, errs),
 		grpcscale.New(&t, errs),
 	}
+
+	// TASK
+	t.TaskProvision = noop.UnaryServer[
+		apitask.ProvisionRequest,
+		apitask.ProvisionResponse,
+	]{}
 
 	// AUTH
 	t.AuthSessionRenew = noop.UnaryServer[struct{}, apisession.RenewResponse]{}

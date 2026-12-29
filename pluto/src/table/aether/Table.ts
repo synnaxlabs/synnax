@@ -45,6 +45,8 @@ interface CellLayoutContext extends render.LayoutContext {
 type Part = render.Element<PartLayoutContext, render.BoxedLayout | null, unknown> & {
   /** The text style that the draw of the part sets, if it sets one. */
   textStyle?: () => draw2d.TextStyle;
+  /** Starts the stream that the part reports on, as its first layout does. */
+  start?: () => void;
 };
 
 const isPart = render.isElement<
@@ -102,7 +104,11 @@ export class Cell
 
   layout(ctx: CellLayoutContext): CellLayout | null {
     const area = ctx.areaOf(this);
-    if (area == null) return null;
+    if (area == null) {
+      // With no stream, a cell out of view would report that its data is missing.
+      this.parts.forEach((part) => part.start?.());
+      return null;
+    }
     const { region, canvases, pointer } = ctx;
     const viewportScale = scale.XY.translate(box.topLeft(area));
     const parts = this.parts.flatMap((part) => {

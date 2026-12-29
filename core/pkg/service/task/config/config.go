@@ -42,6 +42,7 @@ import (
 // Store persists the configuration records of one task type. A record's key is the key
 // of its task, and deleting the task deletes the record.
 type Store interface {
+	channelReader
 	// Type returns the task type whose records the store owns.
 	Type() string
 	// Prepare decodes data into the store's record type under key and validates it
@@ -105,10 +106,6 @@ type Store interface {
 		data msgpack.EncodedJSON,
 		opts ...json.Options,
 	) (Decoded, error)
-	// Points returns where the record stored under key reads and writes each of its
-	// channels, or an error wrapping query.ErrNotFound when no record exists. It
-	// returns none for a type that sets no ServiceConfig.Points.
-	Points(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) ([]Point, error)
 	// Version returns the current version of the store's config type, stamped on
 	// exported envelopes.
 	Version() imex.Version
@@ -127,6 +124,18 @@ type rewriter interface {
 	// rule refuses changes too. It returns false for a type that has no setting for
 	// the start.
 	DisableAutoStart(ctx context.Context, tx gorp.Tx, key uuid.UUID) (bool, error)
+}
+
+// channelReader is the part of Store that reads the channels of a stored record.
+type channelReader interface {
+	// Points returns where the record stored under key reads and writes each of its
+	// channels, or an error wrapping query.ErrNotFound when no record exists. It
+	// returns none for a type that sets no ServiceConfig.Points.
+	Points(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) ([]Point, error)
+	// Slots returns the slots of the record stored under key that hold a channel, in
+	// deploy order, or an error wrapping query.ErrNotFound when no record exists. It
+	// returns none for a type that sets no ServiceConfig.Slots.
+	Slots(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) ([]Slot, error)
 }
 
 // Hooks holds the functions that a Store runs in the transactions that affect its
@@ -355,6 +364,11 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry holds no channel that belongs to a place.
 	Points func(E) []Point
+	// Slots returns the slots of an entry that hold a channel, so that a deploy can
+	// make the channels that the entry leaves out.
+	//
+	// [OPTIONAL] - nil when a deploy makes no channel for the entry.
+	Slots SlotsFunc[E]
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL]
@@ -386,6 +400,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.InlineReads = override.Nil(c.InlineReads, other.InlineReads)
 	c.Rates = override.Nil(c.Rates, other.Rates)
 	c.Points = override.Nil(c.Points, other.Points)
+	c.Slots = override.Nil(c.Slots, other.Slots)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
