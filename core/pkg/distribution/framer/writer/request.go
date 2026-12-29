@@ -43,7 +43,8 @@ const (
 	// holds only the time it has committed, so it can write behind a live writer.
 	ModePersistOnly
 	// ModeStreamOnly streams written frames and does not persist them. The writer opens
-	// unstored Cesium writers, which check and stamp its frames and store no sample.
+	// an unstored Cesium writer, which checks and stamps its frames and stores no
+	// sample.
 	ModeStreamOnly
 )
 

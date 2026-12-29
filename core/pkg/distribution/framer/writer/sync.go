@@ -70,7 +70,7 @@ func (y *syncer) takeErr() error {
 }
 
 // syncsLater reports whether the session syncs its auto commits in the background, once
-// each persist interval. It else syncs every commit.
+// each persist interval. Otherwise it syncs every commit.
 func (s *session) syncsLater() bool {
 	return *s.cfg.EnableAutoCommit && s.cfg.AutoIndexPersistInterval > 0
 }

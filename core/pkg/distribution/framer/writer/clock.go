@@ -31,6 +31,7 @@ import (
 // clock. A session that persists and streams is a member of the entry of each of its
 // groups. A session that only persists has entries of its own, since it holds no
 // control, so a transfer never waits for its writes.
+//
 // Storage picks the clock of each member at its open, and never one that another writer
 // holds, so no two members share a clock. The open claims only the keys that no other
 // writer holds. At the first write of a key that another member holds, also a member of
