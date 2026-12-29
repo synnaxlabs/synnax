@@ -301,7 +301,7 @@ class StationCase(HardwareCase):
         in it before it fails, and describes the first ones in the error."""
         if np.array_equal(got, values):
             return
-        lost = np.setdiff1d(values, got)
+        lost = values[~np.isin(values, got)]
         gaps = find_gaps(lost)
         self.log(f"{len(gaps)} gaps as (first lost value, length): {gaps[:_MAX_GAPS]}")
         message = (
