@@ -151,11 +151,12 @@ func (rd SlotRead) slots(
 // slot returns the slot of b, a binding of message i, with what b and its field alone
 // decide.
 func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
-	// The check of the deploy refuses a scale that the field cannot take, and says why.
-	if len(b.accepts()) == 0 {
-		b.binding.Scale = nil
-	}
 	accepts, dataType := b.accepts(), defaultType(b.field)
+	if len(accepts) == 0 {
+		// The check of the deploy refuses a scale that the field cannot take.
+		b.binding.Scale = nil
+		accepts = b.accepts()
+	}
 	if b.binding.Scale != nil {
 		dataType = telem.Float64T
 	}

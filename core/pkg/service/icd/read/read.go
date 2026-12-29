@@ -95,7 +95,11 @@ func (r Resolver) NewChecker(
 	enumerations []enumeration.Enumeration,
 ) (Checker, error) {
 	n := namedBy(reads, tags)
-	c := Checker{scaler: new(scale.Scaler), written: make(map[channel.Key]string)}
+	c := Checker{
+		scaler:  new(scale.Scaler),
+		written: make(map[channel.Key]string),
+		raw:     make(set.Set[channel.Key]),
+	}
 	var err error
 	if c.icds, err = r.holdICDs(ctx, snap, n.icds, icds); err != nil {
 		return Checker{}, err
@@ -377,6 +381,8 @@ type Checker struct {
 	scaler       *scale.Scaler
 	// written holds the name of the field or tag that writes to each channel.
 	written map[channel.Key]string
+	// raw holds the channels that take raw readings.
+	raw set.Set[channel.Key]
 	// virtualShared is VirtualShared of the read that is checked.
 	virtualShared bool
 }
@@ -435,6 +441,12 @@ func (c Checker) claim(key channel.Key, writer string, path []string) error {
 	)
 }
 
+// claimRaw takes key for the raw readings of writer, as claim does.
+func (c Checker) claimRaw(key channel.Key, writer string, path []string) error {
+	c.raw.Add(key)
+	return c.claim(key, rawOf(writer), path)
+}
+
 // Tag checks the channels of t and claims them. takes reports whether a channel of a
 // data type can take the values of the tag. Tag returns a validation error when a
 // channel cannot take the values of the tag, or when another binding or tag already
@@ -476,7 +488,7 @@ func (c Checker) Tag(t Tag, takes func(telem.DataType) bool) error {
 	if err := c.checkRawTime(t.Channel, raw); err != nil {
 		return validate.PathedError(err, rawPath...)
 	}
-	return c.claim(t.Raw.Channel, rawOf(t.Name), rawPath)
+	return c.claimRaw(t.Raw.Channel, t.Name, rawPath)
 }
 
 // checkRawTime returns a validation error when raw stores the raw readings of the
@@ -700,7 +712,8 @@ func (c Checker) claimBinding(
 ) error {
 	if ch, ok := c.channels[b.Channel]; ok {
 		err := c.claim(b.Channel, writer, slices.Concat(path, []string{"channel"}))
-		if shared := ch.Virtual && c.virtualShared; !shared {
+		shared := ch.Virtual && c.virtualShared && !c.raw.Contains(b.Channel)
+		if !shared {
 			if err = pass(keep, err); err != nil {
 				return err
 			}
@@ -714,10 +727,8 @@ func (c Checker) claimBinding(
 	}
 	return pass(
 		keep,
-		c.claim(
-			b.Raw.Channel,
-			rawOf(writer),
-			slices.Concat(path, []string{"raw", "channel"}),
+		c.claimRaw(
+			b.Raw.Channel, writer, slices.Concat(path, []string{"raw", "channel"}),
 		),
 	)
 }

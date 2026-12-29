@@ -582,6 +582,9 @@ var _ = Describe("Read", func() {
 				Entry("a field and its raw readings", true,
 					MatchError(ContainSubstring("both use channel live")),
 					saving(scaled(bind(temp, liveKey)), liveKey)),
+				Entry("the raw readings of a field and a later field", true,
+					MatchError(ContainSubstring("both use channel live")),
+					saving(bind(temp, valueKey), liveKey), bind(ticks, liveKey)),
 			)
 
 			It("Should name a field that reads into one channel twice", func(

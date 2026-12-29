@@ -397,12 +397,13 @@ read all of the messages through one record.
 <Problem.Item message={["... and ... both use channel ...", "Two entries for ... use channel ..."]}>
 <Problem.Cause>
 
-Two messages of the task write to the same channel.
+Two fields of the task, or a field and the raw readings of a field, write to the same
+channel. Only fields can share a channel, and only a virtual one.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Give each message its own channels.
+Give each field and its raw readings their own channels.
 
 </Problem.Fix>
 </Problem.Item>
