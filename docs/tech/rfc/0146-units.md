@@ -256,10 +256,13 @@ can edit it can change it. A pick changes only that readout, cell, or axis.
   of its first channel. A line of another kind or with no unit draws its own number, and
   the axis says so.
 
-Open: A symbol can say bar today on a channel that a person then labels psi. The stored
-`units` cannot tell that typed word from a picked unit, so from phase 5 the symbol shows
-its number converted to bar. The default lists each such symbol before the first unit of
-a channel is set, and changes nothing in them.
+A symbol can say bar today on a channel that a person then labels psi. Its typed unit is
+only a suffix, so its number, its redline, and the command of a setpoint are all in psi.
+A conversion to bar would move the redline and the command. So when a channel gets its
+first unit, the Core writes that unit into each symbol and cell whose typed unit would
+convert. No number, redline, or command changes, and a label fix (§3.4) corrects both
+when the channel had the wrong label. Phase 5 does this once for each channel that has a
+unit by then, and an import does it for a file from before phase 5.
 
 ### 3.8 Arc
 
@@ -291,9 +294,11 @@ first unit and a label fix work from phase 2.
 - **Specs**: Phase 1 reopens, rewrites, and repairs a store with three units. Phase 3
   switches a unit under an open reader and an open writer, reads across a boundary, and
   reads volts then psi. Phase 4 sends bar on the local bus to a reader in psi, with the
-  Core up and down. Phase 7 switches psi to bar under a live abort at 50, whose input
-  comes from a task of the same Driver and from another one. It restarts the Core and
-  the Driver, and shows that the abort trips at 50 psi and not at 50 bar.
+  Core up and down. Phase 5 labels a channel psi under a symbol that says bar, and shows
+  that its number, redline, and command stay the same. Phase 7 switches psi to bar under
+  a live abort at 50, whose input comes from a task of the same Driver and from another
+  one. It restarts the Core and the Driver, and shows that the abort trips at 50 psi and
+  not at 50 bar.
 - **Performance**: Phases 1, 3, and 4 measure writes, reads, and streams against `main`,
   with no unit, with one, and with a change in the range.
 - **Rules**: `docs/agents/domain-model.md` says that units wait for a design. Phase 2
