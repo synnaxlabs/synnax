@@ -1006,9 +1006,6 @@ type Info struct {
 	State State `json:"state" msgpack:"state"`
 	// LastBackup is the newest backup. It is absent when there is none.
 	LastBackup *Backup `json:"last_backup,omitzero" msgpack:"last_backup,omitempty"`
-	// FreeSpace is the free space on the disk that holds the data. It is absent for a
-	// Core that keeps its data in memory.
-	FreeSpace *telem.Size `json:"free_space,omitzero" msgpack:"free_space,omitempty"`
 	// Update is the update that waits or goes on, or that failed. It is absent once the
 	// Core has the version of the update.
 	Update *Update `json:"update,omitzero" msgpack:"update,omitempty"`

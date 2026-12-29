@@ -610,11 +610,6 @@ const infoZSchema = z.object({
   /** lastBackup is the newest backup. It is absent when there is none. */
   lastBackup: backupZ.optional(),
   /**
-   * freeSpace is the free space on the disk that holds the data. It is absent for a
-   * Core that keeps its data in memory.
-   */
-  freeSpace: telem.sizeZ.optional(),
-  /**
    * update is the update that waits or goes on, or that failed. It is absent once the
    * Core has the version of the update.
    */
