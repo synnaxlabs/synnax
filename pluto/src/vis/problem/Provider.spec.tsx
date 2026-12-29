@@ -11,13 +11,13 @@ import {
   type channel,
   connection,
   DataType,
-  rack,
   type status,
   type Synnax,
   task,
 } from "@synnaxlabs/client";
 import {
   countRequests,
+  createRunningRack,
   createTestClient,
   createTestClientWithPolicy,
   RECONCILE_RETRY,
@@ -49,14 +49,7 @@ const createChannels = async (count: number): Promise<channel.Channel[]> =>
 
 /** @returns a task that writes the channels, on a rack whose Driver runs. */
 const createWriter = async (channels: channel.Channel[]): Promise<task.Task> => {
-  const host = await client.racks.create({ name: id.create() });
-  await client.statuses.set<typeof rack.statusDetailsZ>({
-    owner: rack.resourceID(host.key),
-    name: host.name,
-    variant: "success",
-    message: "Driver running",
-    details: { running: true },
-  });
+  const host = await createRunningRack(client);
   return await host.createTask({
     name: `Sensors ${id.create()}`,
     type: "labjack_read",

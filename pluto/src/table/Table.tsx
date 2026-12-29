@@ -398,7 +398,6 @@ export const Table = ({
                           key={row.key}
                           index={rowIndex}
                           itemKey={row.key}
-                          cells={row.cells}
                           columns={columns}
                           size={row.size}
                           selected={touched.rows.includes(rowIndex)}

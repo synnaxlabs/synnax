@@ -64,7 +64,7 @@ export const Moved = (): ReactElement | null => {
   if (move.phase === "done")
     return (
       <Notice
-        icon={<Icon.Check className={CSS.BE("page", "update-icon")} />}
+        icon={<Icon.Check className={CSS.BE("page", "notice-icon")} />}
         title="The data moved"
         detail="The old folder is still there. Delete it when you no longer need it."
       >

@@ -15,6 +15,7 @@ import {
   schematic,
   task,
 } from "@synnaxlabs/client";
+import { createRunningRack } from "@synnaxlabs/client/testutil";
 import { Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, screen, waitFor, within } from "@testing-library/react";
@@ -29,7 +30,6 @@ import {
   renderSchematic,
   STUB_REGISTRY,
 } from "@/feature/schematic/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { Session } from "@/session";
 
 const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
