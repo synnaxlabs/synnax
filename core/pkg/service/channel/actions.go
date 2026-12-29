@@ -62,12 +62,12 @@ func (p SetUnitPayload) Handle(c Channel) (Channel, error) {
 			"unit",
 		)
 	}
-	return SetUnit(c, p.Unit)
+	return setUnit(c, p.Unit)
 }
 
 // Handle corrects the text of the unit of the channel that p names.
 func (p LabelUnitPayload) Handle(c Channel) (Channel, error) {
-	return labelUnit(c, p.Key, p.Unit)
+	return LabelUnit(c, p.Key, p.Unit)
 }
 
 // document is the part of a channel that path actions edit.

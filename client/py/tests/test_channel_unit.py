@@ -31,7 +31,7 @@ class TestChannelUnit:
         assert ch.unit == "psi"
         retrieved = client.channels.retrieve(ch.key)
         assert retrieved.unit == "psi"
-        assert retrieved.units == {1: "psi"}
+        assert retrieved.units == {0: "psi"}
 
     def test_create_a_channel_object_with_a_unit(self, client: sy.Synnax) -> None:
         """Should keep the unit of a channel built before its create."""

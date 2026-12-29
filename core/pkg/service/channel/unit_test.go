@@ -27,9 +27,14 @@ import (
 
 var _ = Describe("Unit", func() {
 	type units = map[channel.UnitKey]string
+	// lostUnit is the entry for the samples whose unit a repair lost.
+	const lostUnit channel.UnitKey = math.MaxUint16
 
-	Describe("SetUnit", func() {
+	Describe("Set", func() {
 		number := channel.Channel{Name: "pt_1", DataType: telem.Float32T}
+		set := func(ch channel.Channel, text string) (channel.Channel, error) {
+			return channel.SetUnitPayload{Unit: text}.Handle(ch)
+		}
 		DescribeTable("Should give new samples the unit and keep every entry", func(
 			unit channel.UnitKey,
 			before units,
@@ -39,7 +44,7 @@ var _ = Describe("Unit", func() {
 		) {
 			ch := number
 			ch.Unit, ch.Units = unit, before
-			next := MustSucceed(channel.SetUnit(ch, text))
+			next := MustSucceed(set(ch, text))
 			Expect(next.Unit).To(Equal(expectedUnit))
 			Expect(next.Units).To(Equal(expected))
 		},
@@ -53,34 +58,34 @@ var _ = Describe("Unit", func() {
 				channel.UnitKey(0), nil),
 			Entry("the unit it has", channel.UnitKey(1), units{1: "psi"}, "psi",
 				channel.UnitKey(1), units{1: "psi"}),
-			Entry("a second unit", channel.UnitKey(1), units{1: "psi"}, "bar",
+			Entry("a second unit", channel.UnitKey(0), units{1: "psi"}, "bar",
 				channel.UnitKey(2), units{1: "psi", 2: "bar"}),
-			Entry("a unit it had before", channel.UnitKey(2), units{1: "psi", 2: "bar"},
+			Entry("a unit it had before", channel.UnitKey(0), units{1: "psi", 2: "bar"},
 				"psi", channel.UnitKey(1), units{1: "psi", 2: "bar"}),
 			Entry("the unit of labeled old data", channel.UnitKey(1),
-				units{0: "V", 1: "psi"}, "V",
-				channel.UnitKey(0), units{0: "V", 1: "psi"}),
+				units{0: "V", 1: ""}, "V",
+				channel.UnitKey(0), units{0: "V", 1: ""}),
 			Entry("no unit, when old data has none", channel.UnitKey(1),
 				units{1: "psi"}, "", channel.UnitKey(0), units{1: "psi"}),
 			Entry("no unit, when old data has one", channel.UnitKey(1),
 				units{0: "V", 1: "psi"}, "",
 				channel.UnitKey(2), units{0: "V", 1: "psi", 2: ""}),
 			Entry("a unit that only lost data has", channel.UnitKey(0),
-				units{channel.LostUnit: "psi"}, "psi",
-				channel.UnitKey(1), units{1: "psi", channel.LostUnit: "psi"}),
+				units{lostUnit: "psi"}, "psi",
+				channel.UnitKey(1), units{1: "psi", lostUnit: "psi"}),
 		)
 
 		It("Should not change the units of the channel it was given", func() {
 			ch := number
-			ch.Unit, ch.Units = 1, units{1: "psi"}
-			MustSucceed(channel.SetUnit(ch, "bar"))
+			ch.Units = units{1: "psi"}
+			MustSucceed(set(ch, "bar"))
 			Expect(ch.Units).To(Equal(units{1: "psi"}))
 		})
 
 		It("Should refuse a unit when no entry is left", func() {
 			ch := number
 			ch.Units = units{math.MaxUint16 - 1: "psi"}
-			Expect(channel.SetUnit(ch, "bar")).Error().To(SatisfyAll(
+			Expect(set(ch, "bar")).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(`channel "pt_1" has had too many units`)),
 			))
@@ -90,13 +95,13 @@ var _ = Describe("Unit", func() {
 			dt telem.DataType,
 		) {
 			ch := channel.Channel{Name: "log", DataType: dt}
-			Expect(channel.SetUnit(ch, "psi")).Error().To(SatisfyAll(
+			Expect(set(ch, "psi")).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
 					`channel "log" holds no numbers, so it cannot have a unit`,
 				)),
 			))
-			Expect(MustSucceed(channel.SetUnit(ch, ""))).To(Equal(ch))
+			Expect(MustSucceed(set(ch, ""))).To(Equal(ch))
 		},
 			Entry("text", telem.StringT),
 			Entry("times", telem.TimestampT),
@@ -227,11 +232,11 @@ var _ = Describe("Unit", func() {
 			ctx SpecContext,
 		) {
 			ch := create(ctx)
-			Expect(apply(ctx, ch.Key(), set("psi"), label(channel.LostUnit, "psi"))).
+			Expect(apply(ctx, ch.Key(), set("psi"), label(lostUnit, "psi"))).
 				To(BeEmpty())
 			stored := retrieveChannel(ctx, svc, db, ch.Key())
 			Expect(stored.Unit).To(Equal(channel.UnitKey(1)))
-			Expect(stored.Units).To(Equal(units{1: "psi", channel.LostUnit: "psi"}))
+			Expect(stored.Units).To(Equal(units{1: "psi", lostUnit: "psi"}))
 		})
 
 		It("Should refuse to label a unit that the channel never had", func(

@@ -28,7 +28,7 @@ describe("unit", () => {
   it("should create a channel with the symbol of its unit", async () => {
     const ch = await create(" PSI");
     expect(ch.unit).toEqual("psi");
-    expect(ch.units).toEqual({ 1: "psi" });
+    expect(ch.units).toEqual({ [channel.UNLABELED_UNIT]: "psi" });
     expect((await client.channels.retrieve(ch.key)).unit).toEqual("psi");
   });
 

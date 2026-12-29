@@ -85,6 +85,7 @@ var _ = Describe("Channel", func() {
 		g := uuid.New()
 		ch := stored
 		ch.Group, ch.Description = &g, "of the tank"
+		ch.Unit, ch.Units = 1, map[v3.UnitKey]string{0: "V", 1: "psi"}
 		Expect(ch.ToPayload()).To(Equal(map[string]any{
 			"key":         ch.RawKey,
 			"name":        ch.Name,
@@ -93,7 +94,9 @@ var _ = Describe("Channel", func() {
 			"description": "of the tank",
 			"concurrency": control.ConcurrencyExclusive,
 			"group":       g,
+			"unit":        "psi",
 		}))
 		Expect(stored.ToPayload()).ToNot(HaveKey("group"))
+		Expect(stored.ToPayload()).To(HaveKeyWithValue("unit", ""))
 	})
 })

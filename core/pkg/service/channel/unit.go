@@ -21,16 +21,16 @@ import (
 
 const (
 	// UnlabeledUnit is the entry of Channel.Units for the samples from before the
-	// channel had a unit.
+	// channel had a unit, or for the first unit of a channel created with one.
 	UnlabeledUnit UnitKey = 0
-	// LostUnit is the entry of Channel.Units for the samples whose unit a repair lost.
-	LostUnit UnitKey = math.MaxUint16
+	// lostUnit is the entry of Channel.Units for the samples whose unit a repair lost.
+	lostUnit UnitKey = math.MaxUint16
 )
 
-// SetUnit returns c with the unit that text names for its new samples, or with none
+// setUnit returns c with the unit that text names for its new samples, or with none
 // when text is blank. The samples that c has keep theirs. It returns an error wrapping
 // validate.ErrValidation when c holds no numbers, or has no entry left for the unit.
-func SetUnit(c Channel, text string) (Channel, error) {
+func setUnit(c Channel, text string) (Channel, error) {
 	text = normalizeUnit(text)
 	if text == c.UnitText() {
 		return c, nil
@@ -40,7 +40,7 @@ func SetUnit(c Channel, text string) (Channel, error) {
 	}
 	key, ok := findUnit(c.Units, text)
 	if !ok {
-		if key = nextUnit(c.Units); key == LostUnit {
+		if key = nextUnit(c.Units); key == lostUnit {
 			return Channel{}, validate.PathedError(
 				validate.Errorf("channel %q has had too many units", c.Name),
 				"unit",
@@ -52,12 +52,13 @@ func SetUnit(c Channel, text string) (Channel, error) {
 	return c, nil
 }
 
-// labelUnit returns c with text as the unit of the entry of c.Units with key. It
-// returns an error wrapping validate.ErrValidation when c has no such entry, or holds
-// no numbers.
-func labelUnit(c Channel, key UnitKey, text string) (Channel, error) {
+// LabelUnit returns c with text as the unit of the entry of c.Units with key. A new
+// channel takes its unit as the label of UnlabeledUnit, since it has no older samples.
+// It returns an error wrapping validate.ErrValidation when c has no such entry, or
+// holds no numbers.
+func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
 	text = normalizeUnit(text)
-	if _, ok := c.Units[key]; !ok && key != UnlabeledUnit && key != LostUnit {
+	if _, ok := c.Units[key]; !ok && key != UnlabeledUnit && key != lostUnit {
 		return Channel{}, validate.PathedError(
 			validate.Errorf("channel %q has no unit %d", c.Name, key),
 			"key",
@@ -81,7 +82,7 @@ func dropUnit(c Channel) (Channel, []Action, error) {
 	if holdsNumbers(c) || c.UnitText() == "" {
 		return c, nil, nil
 	}
-	next, err := SetUnit(c, "")
+	next, err := setUnit(c, "")
 	return next, []Action{NewSetUnitAction(SetUnitPayload{})}, err
 }
 
@@ -107,22 +108,22 @@ func checkHoldsUnit(c Channel, text string) error {
 func holdsNumbers(c Channel) bool { return telem.NumericDataType(c.DataType).IsValid() }
 
 // findUnit returns the highest entry of units with text, and whether there is one. New
-// samples never take LostUnit.
+// samples never take lostUnit.
 func findUnit(units map[UnitKey]string, text string) (key UnitKey, ok bool) {
 	ok = units[UnlabeledUnit] == text
 	for k, t := range units {
-		if t == text && k != LostUnit && k >= key {
+		if t == text && k != lostUnit && k >= key {
 			key, ok = k, true
 		}
 	}
 	return key, ok
 }
 
-// nextUnit returns the key of the next entry of units, or LostUnit when none is left.
+// nextUnit returns the key of the next entry of units, or lostUnit when none is left.
 func nextUnit(units map[UnitKey]string) UnitKey {
 	var last UnitKey
 	for k := range units {
-		if k != LostUnit {
+		if k != lostUnit {
 			last = max(last, k)
 		}
 	}
