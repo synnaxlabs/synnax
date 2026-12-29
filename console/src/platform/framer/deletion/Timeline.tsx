@@ -94,7 +94,7 @@ export const Timeline = ({
   const timeline = SavedData.useTimeline({
     channels,
     stored,
-    // A short range is a hairline in months of data, so the view follows the picked one.
+    // A short range is a hairline in months of data, so the view follows the pick.
     focus,
     ranges,
     pieces: inRanges.map((view) => ({ ...view, kind: IN_RANGES })),
