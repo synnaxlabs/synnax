@@ -52,11 +52,23 @@ describe("unit", () => {
   it.each<[string, string | undefined, channel.Action[]]>([
     ["a first unit", undefined, [channel.setUnit({ unit: "psi" })]],
     ["a unit taken off", "psi", [channel.setUnit({ unit: "" })]],
-    ["a wrong label", "psi", [channel.labelUnit({ key: 1, unit: "bar" })]],
+    [
+      "a wrong label of the unit it was created in",
+      "psi",
+      [channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "bar" })],
+    ],
+    [
+      "a wrong label of a later unit",
+      undefined,
+      [channel.setUnit({ unit: "psi" }), channel.labelUnit({ key: 1, unit: "bar" })],
+    ],
     [
       "a label of the samples from before units",
-      "psi",
-      [channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "V" })],
+      undefined,
+      [
+        channel.setUnit({ unit: "psi" }),
+        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "V" }),
+      ],
     ],
     [
       "a label of the samples with a lost unit",
@@ -75,8 +87,9 @@ describe("unit", () => {
     ],
     [
       "two entries with one text",
-      "psi",
+      undefined,
       [
+        channel.setUnit({ unit: "psi" }),
         channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "psi" }),
         channel.labelUnit({ key: 1, unit: "bar" }),
       ],

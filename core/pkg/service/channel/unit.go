@@ -100,7 +100,10 @@ func checkHoldsUnit(c Channel, text string) error {
 		return nil
 	}
 	return validate.PathedError(
-		validate.Errorf("channel %q holds no numbers, so it cannot have a unit", c.Name),
+		validate.Errorf(
+			"channel %q holds no numbers, so it cannot have a unit",
+			c.Name,
+		),
 		"unit",
 	)
 }

@@ -9,7 +9,7 @@
 
 import { math } from "@synnaxlabs/x";
 
-import { type UnitKey } from "@/channel/types.gen";
+import type { UnitKey } from "@/channel/types.gen";
 
 /** The entry of a channel's units for the samples from before it had a unit. */
 export const UNLABELED_UNIT: UnitKey = 0;
