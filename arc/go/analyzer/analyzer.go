@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/function"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/analyzer/structs"
+	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -67,9 +68,8 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 }
 
 // checkFieldValues rejects a field of a struct variable whose value the compiler does
-// not fold, because a function cannot read it. It runs last, so it can skip a value
-// that
-// already has an error.
+// not fold, because a function cannot read it. It runs after constant.Check, so it can
+// skip a value that already has an error.
 func checkFieldValues(ctx acontext.Context[parser.IProgramContext]) {
 	for _, variable := range ctx.Scope.Children() {
 		if !variable.HoldsStruct() {
@@ -84,17 +84,9 @@ func checkFieldValues(ctx acontext.Context[parser.IProgramContext]) {
 			if !ok || hasError(*ctx.Diagnostics, value) {
 				continue
 			}
-			// A literal that does not fit the field is a constant, with an error of its
-			// own.
-			if _, err := literal.ParseConst(
-				value.Expression(),
-				field.Type,
-			); err != nil {
-				d := diagnostics.Error(err, value.Expression())
-				if d.Code != codes.NotConstant.Code {
-					ctx.Diagnostics.Add(d)
-					continue
-				}
+			if d, ok := overflow(value.Expression(), field.Type); ok {
+				ctx.Diagnostics.Add(d)
+				continue
 			}
 			ctx.Diagnostics.Add(codes.StructValue.Atf(
 				value, "the value of field '%s' of struct '%s' must be a constant",
@@ -102,6 +94,28 @@ func checkFieldValues(ctx acontext.Context[parser.IProgramContext]) {
 			))
 		}
 	}
+}
+
+// overflow returns the error of a literal, or of a cast of one, that is out of the
+// range
+// of its type, t for a bare literal.
+func overflow(
+	expr parser.IExpressionContext,
+	t types.Type,
+) (diagnostics.Diagnostic, bool) {
+	if primary := parser.GetPrimaryExpression(expr); primary != nil {
+		if cast := primary.TypeCast(); cast != nil {
+			if castType, err := atypes.InferFromTypeContext(cast.Type_()); err == nil {
+				expr, t = cast.Expression(), castType
+			}
+		}
+	}
+	_, err := literal.ParseConst(expr, t)
+	if err == nil {
+		return diagnostics.Diagnostic{}, false
+	}
+	d := diagnostics.Error(err, expr)
+	return d, d.Code == codes.ConstantOverflow.Code
 }
 
 // checkComputedReads rejects a func that reads a computed top-level variable. It runs
