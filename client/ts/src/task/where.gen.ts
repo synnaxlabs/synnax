@@ -137,6 +137,7 @@ export const LIST_FIELDS: readonly string[] = [
   "type",
   "internal",
   "project",
+  "channel_group",
 ];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(

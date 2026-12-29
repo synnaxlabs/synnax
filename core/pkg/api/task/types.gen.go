@@ -73,6 +73,8 @@ type RetrieveRequest struct {
 	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
 	// IncludeStatus includes the status of each record.
 	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
+	// IncludeChannelSlots includes the channel_slots of each record.
+	IncludeChannelSlots bool `json:"include_channel_slots" msgpack:"include_channel_slots"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

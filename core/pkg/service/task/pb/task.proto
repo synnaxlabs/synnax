@@ -49,11 +49,24 @@ message Tare {
   int64 time = 4;
 }
 
+// ChannelSlot is a place in the config of a task that holds the key of a channel.
+message ChannelSlot {
+  // path is the path of the slot in the task, in the form of the path of a set action:
+  // a segment into a list names the key of the entry. The path of a validation error
+  // names the position of the entry instead.
+  repeated string path = 1;
+  // name is the name of the channel that the next deploy creates for the slot. Empty
+  // when the slot keeps its channel, or when the task skips it.
+  string name = 2;
+  // data_types are the data types that a channel of the slot may have.
+  repeated string data_types = 3;
+}
+
 // Task is an executable unit of work in the Driver system. Tasks represent specific
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.
 message Task {
-  reserved 10;
+  reserved 10, 11, 12;
   // key is the unique identifier for this task.
   string key = 1;
   // rack is the key of the rack this task deploys to. Absent for a draft that has not

@@ -78,6 +78,59 @@ func TaresFromPB(pbs []*Tare) ([]task.Tare, error) {
 	return result, nil
 }
 
+// ChannelSlotToPB converts ChannelSlot to ChannelSlot.
+func ChannelSlotToPB(r task.ChannelSlot) (*ChannelSlot, error) {
+	pb := &ChannelSlot{
+		Path:      r.Path,
+		Name:      r.Name,
+		DataTypes: lo.Map(r.DataTypes, func(v telem.DataType, _ int) string { return string(v) }),
+	}
+	return pb, nil
+}
+
+// ChannelSlotFromPB converts ChannelSlot to ChannelSlot.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func ChannelSlotFromPB(pb *ChannelSlot) (task.ChannelSlot, error) {
+	var r task.ChannelSlot
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	r.Path = pb.Path
+	r.Name = pb.Name
+	r.DataTypes = lo.Map(pb.DataTypes, func(v string, _ int) telem.DataType { return telem.DataType(v) })
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// ChannelSlotsToPB converts a slice of ChannelSlot to ChannelSlot.
+func ChannelSlotsToPB(rs []task.ChannelSlot) ([]*ChannelSlot, error) {
+	result := make([]*ChannelSlot, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = ChannelSlotToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// ChannelSlotsFromPB converts a slice of ChannelSlot to ChannelSlot.
+func ChannelSlotsFromPB(pbs []*ChannelSlot) ([]task.ChannelSlot, error) {
+	result := make([]task.ChannelSlot, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = ChannelSlotFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // UuidSetToPB converts filter.Set[uuid.UUID] to UuidSet.
 func UuidSetToPB(r filter.Set[uuid.UUID]) (*UuidSet, error) {
 	pb := &UuidSet{}

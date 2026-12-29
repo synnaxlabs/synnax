@@ -350,7 +350,7 @@ const file_core_pkg_api_task_pb_task_proto_rawDesc = "" +
 	"\x05field\x18\x01 \x01(\x0e2\x17.api.task.pb.OrderFieldR\x05field\x12\x1e\n" +
 	"\n" +
 	"descending\x18\x02 \x01(\bR\n" +
-	"descending\"\xae\x02\n" +
+	"descending\"\xb4\x02\n" +
 	"\x0fRetrieveRequest\x121\n" +
 	"\x05where\x18\x01 \x01(\v2\x16.service.task.pb.WhereH\x00R\x05where\x88\x01\x01\x12\x1f\n" +
 	"\vsearch_term\x18\x02 \x01(\tR\n" +
@@ -362,7 +362,7 @@ const file_core_pkg_api_task_pb_task_proto_rawDesc = "" +
 	"\x06_whereB\b\n" +
 	"\x06_orderB\b\n" +
 	"\x06_afterB\b\n" +
-	"\x06_limit\"Q\n" +
+	"\x06_limitJ\x04\b\a\x10\b\"Q\n" +
 	"\x10RetrieveResponse\x12+\n" +
 	"\x05tasks\x18\x01 \x03(\v2\x15.service.task.pb.TaskR\x05tasks\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x04R\x03seq*?\n" +
