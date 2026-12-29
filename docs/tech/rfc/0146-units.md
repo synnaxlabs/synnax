@@ -6,8 +6,9 @@
   [RFC 0121 - Cesium](0121-cesium-segments-and-pointer-log.md),
   [RFC 0143 - Scales](0143-scales.md)
 
-Plan review: 2026-12-29, the stored shape stands, a Driver converts on its local bus,
-and phases 4 to 6 come before a unit can change.
+Plan review: 2026-12-29, twice. The stored shape stands. No writer stays open across a
+unit that a person changes, no automation gets a sample that it cannot convert, and psi
+never turns into psia.
 
 ## 0 Summary
 
@@ -63,9 +64,12 @@ Channel struct {
   A channel created with a unit has no such data, so its unit is the text of key 0.
   `unit` never moves back to key 0 while it has no text, so a later label of the old
   data never covers newer data.
-- **Key 65535**: The unit is not known, because a repair lost it (§3.1). A person can
-  label it too, but `unit` never points at it. When a later repair loses a unit of the
-  channel, the Core empties that label, since it was for other data.
+- **Key 65535**: The unit is not known, because a repair lost it (§3.1). With no text,
+  it is not the same as no unit: it never converts (§3.3). The one exception is a
+  channel whose other entries, key 0 included, all have one text, since the lost data
+  can have had no other. A person can label it too, but `unit` never points at it. When
+  a later repair loses a unit of the channel, the Core empties that label, since it was
+  for other data.
 - **Entries stay**: A new key is the highest one below 65535, plus one, and the Core
   refuses a unit when none is left. Key 0 counts even when `units` is empty, so the
   first unit of a channel from v0.62 gets key 1, and its old data stays unlabeled. It
@@ -137,32 +141,36 @@ Units const Unit[] = [
 - **A typed constant in Oracle** (NEW): Oracle generates types today, but no data. A
   constant gives Go and TypeScript the same list, and Oracle checks each value against
   its type. C++ gets it in phase 4, for the local bus of the Driver (§3.3). Apache
-  Thrift and Cap'n Proto have the same feature. A generator for this one list was the
+  Thrift and Cap'n Proto have typed constants too. A generator for this one list was the
   other option, and each later list would then need one more. Members of an enum with
   the sizes as annotations was a third, but Oracle does not check an annotation, and a
   channel can hold a unit that is not in the list. Python holds text only.
 - **Conversion**:
   `(x - from.zero) * (from.factor * to.divisor) / (from.divisor * to.factor) + to.zero`,
   between two units of one kind. The size of a unit is `factor / divisor`, two whole
-  numbers, which a float holds exactly. Only the units with π have others. The one
-  division comes last, so 12 °C gives 53.6 °F and not 53.599999999999994. Two units with
-  one size and one zero, such as psi and psia, keep every number. A spec works out each
-  size again from the legal definitions, such as the inch of 25.4 mm.
+  numbers, which a float holds exactly. Only the units with π have others. The division
+  comes after the product, so 12 °C gives 53.6 °F and not 53.599999999999994. Two units
+  whose zeros are one temperature, such as nK and K, convert by the ratio alone, because
+  273.15 taken off and added again would swallow a nanokelvin. Two units with one size
+  and one zero, such as hPa and mbar, skip the conversion. A spec works out each size
+  again from the legal definitions, such as the inch of 25.4 mm.
 - **Reductions**: Every size is above zero, so a conversion is a rising line. The
   minimum, the maximum, and the average of the converted samples are the converted
   minimum, maximum, and average of the stored ones.
-- **Kinds**: Two units convert only when they measure the same thing. Gauge and absolute
-  pressure are two kinds, and so are force and mass, torque and energy, and a
-  temperature and a difference of two temperatures. 10 °C is 50 °F, but a rise of 10 °C
-  is a rise of 18 °F.
+- **Kinds**: Two units convert only when they measure the same thing. Gauge pressure,
+  absolute pressure, and a pressure that does not say which are three kinds, so a gauge
+  that reads 50 psi never shows as 50 psia. Two kinds each are force and mass, torque
+  and energy, and a temperature and a difference of temperatures. 10 °C is 50 °F, but a
+  rise of 10 °C is a rise of 18 °F.
 - **Own text**: A unit that is not in the list is kept and shown, and never converts. So
   a missing unit is cheap to add later, and a wrong one is not: a text names one unit or
   none.
 - **Text with two meanings** stays out: `C` and `F`, `fps`, `ton`, and `KB`, `MB`, and
   `GB`. The last three are powers of 1,000 in `telem.Size` and of 1,024 in Arc.
 - **Text that people use loosely**: A unit names the others that people write for it,
-  such as `psi` for psig, `lb` for lbf, and `g` for g₀. Only the check of a deploy reads
-  this (RFC 0143), so an input in psi takes a scale in psig. A conversion never does.
+  such as `psi` for psig and psia, `lb` for lbf, and `g` for g₀. Only the check of a
+  deploy reads this (RFC 0143), so an input in psi takes a scale in psig. A conversion
+  never does.
 - **How text is matched**: The exact symbol or alias wins. Else, text of three or more
   characters matches a symbol, an alias, or a name in any case when only one unit fits,
   so `Psi`, `KPA`, and `volts` work. A first `m` or `M` counts as typed unless the text
@@ -214,11 +222,12 @@ These rules hold for every reader and writer:
   drops the frames of the old one, which are still in psi, and the next read of the
   history fills that gap. A unit picked on a screen converts at draw time, so the cache
   holds each channel once.
-- **A writer names its unit when it opens**, or takes the channel's. A missing unit
-  never takes the unit off a channel: a device can fail to give it for a moment. The
-  Driver names it on each open, beside the data type (`driver/common/data_types.h`), so
-  a restart cannot label psi as bar. A unit that the channel never had gets an entry
-  from `core/pkg/service/framer/writer`. It does not change the channel's unit.
+- **A writer names its unit when it opens**, or takes the channel's. It keeps that unit
+  until it closes, as it keeps its data types (§3.4). A missing unit never takes the
+  unit off a channel: a device can fail to give it for a moment. The Driver names it on
+  each open, beside the data type (`driver/common/data_types.h`), so a restart cannot
+  label psi as bar. A unit that the channel never had gets an entry from
+  `core/pkg/service/framer/writer`. It does not change the channel's unit.
 - **An integer channel in another unit gives `float64`**: The codec sends the type of a
   series that differs from its channel's, also on a live stream, and every client reads
   it. An automation or calculation that reads such a channel compiles it as `float64`.
@@ -227,8 +236,12 @@ These rules hold for every reader and writer:
 - **A unit that cannot convert**: After a person adds a scale, a channel holds volts and
   then psi. A series that cannot convert comes back as stored, with its unit, and the
   codec never joins it to one in another unit (`mergeable`). A read of the whole array
-  is an error that names both units, as for text against numbers. A plot breaks its line
-  there.
+  is an error that names both units, as for text against numbers, and so is an array of
+  the stored numbers over two units. A plot breaks its line there. A readout shows the
+  number in its own unit, with no redline. An automation or calculation never gets the
+  sample: its node fails with a warning that names both units, and the automation goes
+  on, as it does for text in a channel that it reads as a number. An abort at 50 psi
+  then watches nothing, so the plan of §3.5 lists it before the change.
 - **No unit against a unit**: The numbers come back as stored, with no error, as today.
   Two known units still never mix. A channel that went from psi to bar and then to no
   unit has both under a reader with none, and that is the case above.
@@ -245,6 +258,9 @@ client.read(tr, "ox_tank_pressure", unit="psi")    # all in psi
 client.read(tr, "ox_tank_pressure", unit="stored") # the numbers as recorded
 client.channels.create(name="pt_1", data_type="float32", unit="psi")
 ```
+
+A `create` that finds the channel by its name returns it with its own unit, as it does
+with its own data type.
 
 ### 3.4 A new unit, no unit, and a wrong label
 
@@ -270,14 +286,27 @@ client.channels.create(name="pt_1", data_type="float32", unit="psi")
   label fix makes the plan of §3.5 too. It lists each such comparison, and each
   automation or calculation that will not compile, as after a fix from psi to psig. It
   also lists each automation, calculation, and output task that converts the channel
-  into or out of that entry, since the fix moves its bare numbers too. The person
-  continues or cancels.
+  into or out of that entry, since the fix moves its bare numbers too, and each symbol,
+  cell, and axis whose unit it changes. A fix back is one more fix, so it also changes a
+  symbol that named the other unit on purpose. The person continues or cancels.
 
-The output of a calculation takes only a label, since its numbers come from its
-expression.
+**Open writers**: A person who sets a new unit says what the next samples are in. A
+writer that named no unit would store them under the old one, so the Core refuses the
+change while such a writer has the channel open, as it refuses a delete
+(`core/pkg/distribution/framer/writer/claims.go`). It also refuses it while a task that
+feeds the channel and states no unit runs by its last status, because the Driver of that
+task can be offline. The error names the writer or the task, and the person stops it,
+sets the unit, and starts it. A label has no such limit, because it changes no key.
+Neither has a deploy: until the task restarts, its old writer does send the old unit.
 
-A first unit on a channel with none converts nothing. The old data stays unlabeled, and
-the channel page offers to label it.
+**A calculation**: A new unit on its output says that the expression now gives that
+unit. Synnax works the data out at each read, so all of it is in the current unit, and
+each automation of the output keeps the old one (§3.5).
+
+**A first unit** on a channel with none converts nothing. The old data stays unlabeled,
+and the channel page offers to label it. It makes the plan of §3.5 too, which lists each
+output task that states another unit, since its commands had no unit before and would
+now convert.
 
 ### 3.5 What happens to the numbers people wrote
 
@@ -296,14 +325,16 @@ Arc come from its last compile that succeeded, so they miss one with an error in
 
 - **A plot axis** gets the unit that it draws in, which is that of its first channel
   (§3.7). A change of another channel of the axis writes nothing, and that line
-  converts.
+  converts. An axis also gets its unit when a person types a limit or adds a rule, so
+  the limit means the same after its first channel is removed.
 - **`units` of an Arc and a calculation** is a list of a channel and a `UnitKey`. It is
   not a map, because a map key cannot carry the link to its channel (RFC 0143 §3.6). It
   is on the Arc, not in its task config, because the numbers are in the Arc: a copy, a
   file, and an Arc with no task need it too. The hash of a program holds the text of
-  each unit, so a change that keeps psi does not mark an automation as out of date, and
-  a label fix does. An Arc and a module that name two units for one channel do not
-  compile together.
+  each of them, so a change that keeps psi does not mark an automation as out of date,
+  and a label fix does. An automation from before its channel had a unit names none, so
+  it shows as out of date once, when the change writes psi into it. An Arc and a module
+  that name two units for one channel do not compile together.
 - **Outputs**: An output task reads its command channel, so bar in place of psi moves
   hardware. It names the unit that it states (§3.6) on each open. The Core refuses the
   change while the config of an output task names the channel and states no unit,
@@ -325,10 +356,12 @@ Arc come from its last compile that succeeded, so they miss one with an error in
   checks each number, since Synnax cannot tell which ones are pressures.
 - **The plan**: `rename_channel` in `impact`, which also sets the data type, gets the
   unit, and the plan gets a `keep_unit` effect. A dialog opens only when an output stops
-  the change, an automation will not start again, or a comparison changes (§3.8). Else
-  the change goes through and says how many records keep psi.
+  the change, an automation will not start again or will get samples that it cannot
+  convert, or a comparison changes (§3.8). Else the change goes through and says how
+  many records keep psi.
 - **Access**: The person needs update on the channel and on each record that gets a
-  unit, as for every write (`core/pkg/api/bind/write.go`).
+  unit, as for every write (`core/pkg/api/bind/write.go`). Else the Core refuses the
+  change and names the record.
 - **Scripts**: The Core cannot see a number in a Python script. An open stream keeps its
   unit, and the next open gets the new one unless the script names a unit. The docs say
   this.
@@ -339,9 +372,16 @@ Arc come from its last compile that succeeded, so they miss one with an error in
   That is the `scaled_unit` of its scale, else the unit of its sensor type or ICD field,
   else empty. An empty unit changes nothing, because a person can have labeled the
   channel by hand. So when a person removes a scale and the input has no unit of its
-  own, the form offers to take the unit off the channel. A raw channel takes the raw
-  unit, never the one of the slot it copies. PR #14221 brings the slots for LabJack, and
-  the other devices follow it. The form asks for the plan of §3.5 before the deploy.
+  own, such as a Modbus register, the form offers to take the unit off the channel. A
+  script takes it off itself, and the docs say so. A raw channel takes the raw unit,
+  never the one of the slot it copies. PR #14221 brings the slots for LabJack, and the
+  other devices follow it. The form asks for the plan of §3.5 before the deploy. The
+  scaled unit joins the hash of the task config (`core/pkg/service/scale/use.go`), so an
+  edit to it alone shows the task as changed.
+- **A new text on the same scale**: When a deploy changes only the text of the unit, the
+  numbers stay as they were, so the old text was wrong or the sensor is another one. The
+  plan offers both: new samples are in bar, which is the default, or all of them were,
+  which is a label fix. A script gets the default.
 - **A person**, on the channel page, when no task states one. When a task does, the page
   names the task, since its next deploy sets the unit again.
 - **A calculation output** has the unit a person gives it.
@@ -355,7 +395,10 @@ can edit it can change it. A pick changes only that readout, cell, or axis.
 
 - **Schematics and tables**: The unit changes in edit mode, in the properties or the
   context menu. In view mode it is plain text. A setpoint follows the same rule, and
-  sends its command in the unit that its writer named at its open.
+  sends its command in the unit that its writer named at its open. It sends nothing when
+  its unit cannot convert to that one, and says why. Open: a readout in another unit
+  than its channel always shows its unit, also in a cell or beside a sparkline where a
+  narrow readout leaves it out today (`docs/agents/ux/symbols.md`); by default it does.
 - **Plots**: A plot has no edit mode, so a person who can edit it clicks the unit on the
   axis.
 - **Two units on one axis**: The lines draw in the axis unit, which starts as the unit
@@ -405,6 +448,11 @@ Units that follow from math, such as a distance over a time, get their own RFC, 
 do units with an offset inside Arc. So do limits. Unit conversion inside a scale stays
 in the scale.
 
+A label covers a whole entry. So a sensor that someone swaps on Monday and labels on
+Wednesday leaves two days in the wrong unit, and nothing here corrects a part of an
+entry. The stored shape allows it later: a rewrite of the segments of a time range would
+give them another key.
+
 ## 5 Implementation phases
 
 Each phase lands alone, and `main` works after each one. Until phase 7, the Core refuses
@@ -423,10 +471,12 @@ No automation reads a unit before phase 6, which adds the list that a label fix 
   to a reader in psi, with the Core up and down. Phase 5 labels a channel psi under a
   symbol that says bar, and shows that its number, redline, and command stay the same.
   Phase 7 switches psi to bar under a live abort at 50, whose input comes from a task of
-  the same Driver and from another one. It does the same through a stretch with no unit.
-  It restarts the Core and the Driver, and shows that the abort trips at 50 psi and not
-  at 50 bar. It imports an automation from before the change, and stops an output task,
-  tries the change, and shows that the Core refuses it.
+  the same Driver and from another one. It does the same through a stretch with no unit,
+  and from psi to volts, where the automation must warn and not compare. It restarts the
+  Core and the Driver, and shows that the abort trips at 50 psi and not at 50 bar. It
+  imports an automation from before the change. It stops an output task, tries the
+  change, and shows that the Core refuses it, and it tries one under an open writer that
+  named no unit.
 - **Performance**: Phases 1, 3, and 4 measure writes, reads, and streams against `main`,
   with no unit, with one, and with a change in the range.
 - **Rules**: `docs/agents/domain-model.md` says that units wait for a design. Phase 2
