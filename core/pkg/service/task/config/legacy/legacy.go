@@ -35,11 +35,10 @@ type Rewrite struct {
 	Validate func(config msgpack.EncodedJSON) error
 }
 
-// Apply returns config converted to the current stored shape. The top-level map is
-// copied; nested structures may be rewritten in place.
+// Apply returns config converted to the current stored shape. It leaves config
+// unchanged.
 func (r Rewrite) Apply(config msgpack.EncodedJSON) msgpack.EncodedJSON {
-	out := make(msgpack.EncodedJSON, len(config))
-	maps.Copy(out, config)
+	out := msgpack.EncodedJSON(clone(map[string]any(config)))
 	if r.Pre != nil {
 		r.Pre(out)
 	}
@@ -53,6 +52,30 @@ func (r Rewrite) Apply(config msgpack.EncodedJSON) msgpack.EncodedJSON {
 	}
 	fillKeys(map[string]any(out))
 	return out
+}
+
+// clone returns a copy of m that shares no map or list with it.
+func clone(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = cloneValue(v)
+	}
+	return out
+}
+
+// cloneValue returns a copy of v that shares no map or list with it.
+func cloneValue(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		return clone(t)
+	case []any:
+		out := make([]any, len(t))
+		for i, el := range t {
+			out[i] = cloneValue(el)
+		}
+		return out
+	}
+	return v
 }
 
 // fillKeys gives every keyed list element that carries an empty key one derived from

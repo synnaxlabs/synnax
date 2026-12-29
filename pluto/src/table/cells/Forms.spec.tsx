@@ -176,24 +176,18 @@ describe("ReadoutForm", () => {
     });
 
     it("should toggle whether a band flashes", () => {
-      const { getByText, container } = renderTab("Redline");
+      const { getByText, getByRole } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
-      const toggle = container.querySelector(
-        ".pluto-redline-form__bands [aria-pressed]",
-      );
-      expect(toggle).not.toBeNull();
-      fireEvent.click(toggle!);
+      fireEvent.click(getByRole("button", { name: "Flash" }));
       expect(methods.value().redline.bands[0].flashing).toBe(true);
     });
 
     it("should flash the bar of a flashing band", () => {
-      const { getByText, container } = renderTab("Redline");
+      const { getByText, getByRole, container } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
       const [bar] = bars(container);
       expect(bar.classList).not.toContain("pluto--flashing");
-      fireEvent.click(
-        container.querySelector(".pluto-redline-form__bands [aria-pressed]")!,
-      );
+      fireEvent.click(getByRole("button", { name: "Flash" }));
       expect(bar.classList).toContain("pluto--flashing");
       const on = bar.style.getPropertyValue("--pluto-redline-on");
       const off = bar.style.getPropertyValue("--pluto-redline-off");
@@ -264,10 +258,11 @@ describe("ReadoutForm", () => {
       expect(flagged()).toEqual([true, true, false]);
     });
 
-    it("should not offer to mark a band as normal, which nothing in a table reads", () => {
-      const { getByText, queryByLabelText } = renderTab("Redline");
+    it("should mark a band as normal", () => {
+      const { getByText, getByRole } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
-      expect(queryByLabelText("Normal")).toBeNull();
+      fireEvent.click(getByRole("button", { name: "Normal" }));
+      expect(methods.value().redline.bands[0].normal).toBe(true);
     });
   });
 });

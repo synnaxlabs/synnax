@@ -16,8 +16,8 @@ from uuid import uuid4
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from synnax import certificate, secret
-from synnax.auth import client as auth
+from synnax import auth as auth_types, certificate, kafka, secret
+from synnax.auth import client as auth, types_gen as auth_gen
 from synnax.auth.apikey import client as apikey
 from synnax.auth.oidc import client as oidc
 from synnax.auth.oidc.invite import client as invite
@@ -26,7 +26,7 @@ from synnax.certificate import client as certificate_client
 from synnax.config import Cluster
 from synnax.license import client as license_
 from synnax.options import Options
-from synnax.secret import client as secret_client
+from synnax.secret import actions_gen, client as secret_client
 
 SECRET = "made-up-value"
 
@@ -43,6 +43,7 @@ SESSION = {
 }
 API_KEY = {"name": "n", "subject": SESSION["subject"], "created": 1, "expires": 1}
 INVITE = {"user": str(uuid4()), "expiry": 1}
+SASL = {"mechanism": "plain", "username": "ada", "password": SECRET}
 OPTIONS = {"host": "h", "port": 1, "password": SECRET, "api_key": SECRET}
 
 MODELS: list[tuple[type[BaseModel], dict[str, Any]]] = [
@@ -66,6 +67,23 @@ MODELS: list[tuple[type[BaseModel], dict[str, Any]]] = [
     (license_._ActivateRequest, {"key": SECRET}),
     (Options, OPTIONS),
     (Cluster, {"options": OPTIONS}),
+    (auth_types.Credentials, {"username": "ada", "password": SECRET}),
+    (auth_types.APIKeyCredentials, {"key": SECRET}),
+    (auth_types.OIDCCredentials, OIDC),
+    (auth_gen.PasswordProof, LOGIN),
+    (auth_gen.APIKeyProof, {"method": "api_key", "key": SECRET}),
+    (auth_gen.OIDCProof, {"method": "oidc", **OIDC}),
+    (actions_gen.ReplaceValuePayload, {"value": SECRET}),
+    (actions_gen.ReplaceValueAction, REPLACE),
+]
+
+# Models with no required field, so no field of them can be missing.
+OPTIONAL_MODELS: list[tuple[type[BaseModel], dict[str, Any]]] = [
+    (kafka.Credentials, {"username": "ada", "password": SECRET}),
+    (kafka.PlainSASL, SASL),
+    (kafka.ScramSha256SASL, {**SASL, "mechanism": "scram_sha_256"}),
+    (kafka.ScramSha512SASL, {**SASL, "mechanism": "scram_sha_512"}),
+    (kafka.Properties, {"brokers": ["b:9092"], "sasl": SASL}),
 ]
 
 
@@ -89,21 +107,30 @@ def expect_hidden(model: type[BaseModel], data: dict[str, Any]) -> None:
     assert SECRET not in err.json()
 
 
-@pytest.mark.parametrize(("model", "data"), MODELS)
 class TestSensitiveModels:
     """A secret in a model must not reach a log."""
 
+    @pytest.mark.parametrize(("model", "data"), MODELS + OPTIONAL_MODELS)
     def test_should_hide_the_secret_in_its_repr(
         self, model: type[BaseModel], data: dict[str, Any]
     ) -> None:
         assert SECRET not in repr(model.model_validate(data))
 
+    @pytest.mark.parametrize(("model", "data"), MODELS)
     def test_should_hide_a_secret_beside_a_missing_field(
         self, model: type[BaseModel], data: dict[str, Any]
     ) -> None:
         expect_hidden(model, {"unknown": data})
 
+    @pytest.mark.parametrize(("model", "data"), MODELS + OPTIONAL_MODELS)
     def test_should_hide_a_secret_of_the_wrong_type(
         self, model: type[BaseModel], data: dict[str, Any]
     ) -> None:
         expect_hidden(model, spoil(data))
+
+    @pytest.mark.parametrize("mechanism", [{}, {"mechanism": "unknown"}])
+    def test_should_hide_a_secret_beside_a_bad_mechanism(
+        self, mechanism: dict[str, str]
+    ) -> None:
+        """The model that contains the union raises this error, not a SASL model."""
+        expect_hidden(kafka.Properties, {"sasl": {"password": SECRET, **mechanism}})

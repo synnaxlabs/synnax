@@ -9,14 +9,7 @@
 
 import "@/feature/sift/range/UploadModal.css";
 
-import {
-  channel,
-  DisconnectedError,
-  type ranger,
-  type sift,
-  type status,
-  UploadRejectedError,
-} from "@synnaxlabs/client";
+import { channel, type ranger, type sift } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -27,14 +20,14 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Synnax } from "@synnaxlabs/pluto";
-import { type CrudeTimeRange, deep, errors } from "@synnaxlabs/x";
+import { type CrudeTimeRange, deep } from "@synnaxlabs/x";
 import { useState } from "react";
 import * as z from "zod";
 
 import { Asset } from "@/feature/sift/asset";
 import { Channels } from "@/feature/sift/channels";
 import { Environment } from "@/feature/sift/environment";
+import { type Rejection, useQueueUpload } from "@/feature/sift/range/useQueueUpload";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Task } from "@/platform/task";
@@ -58,47 +51,19 @@ export interface UploadModalParams {
   source: ranger.Key | CrudeTimeRange;
 }
 
-type Rejection = Pick<status.Status, "message" | "description">;
-
 interface UploadButtonProps extends UploadModalParams {
   onUploaded: () => void;
   onRejection: (rejection: Rejection | null) => void;
 }
 
 const UploadButton = ({ name, source, onUploaded, onRejection }: UploadButtonProps) => {
-  const client = Synnax.use();
-  const handleError = Status.useAsyncErrorHandler();
-  const addStatus = Status.useAdder();
+  const { queue, pending } = useQueueUpload();
   const { get, validate } = Form.useContext();
-  const [pending, setPending] = useState(false);
   const handleClick = async (): Promise<void> => {
     if (!validate()) return;
     onRejection(null);
-    setPending(true);
-    await handleError(
-      async () => {
-        if (client == null) throw new DisconnectedError();
-        const { device, asset, channels } = get(path.config).value;
-        const from =
-          typeof source === "string" ? { rangeKey: source } : { timeRange: source };
-        const env = await client.sift.environments.retrieve({ key: device });
-        try {
-          await client.sift.upload(env, { asset, channels, ...from });
-        } catch (e) {
-          // The reply of the scan task notifies a rejection on its own.
-          if (e instanceof UploadRejectedError) return onRejection(e.toStatus());
-          throw errors.fromUnknown(e);
-        }
-        addStatus({
-          variant: "success",
-          name,
-          message: "Queued upload to Sift",
-        });
-        onUploaded();
-      },
-      { message: "Failed to upload to Sift", name },
-    );
-    setPending(false);
+    const config = get(path.config).value;
+    await queue({ ...config, name, source, onQueued: onUploaded, onRejection });
   };
   return (
     <Button.Button

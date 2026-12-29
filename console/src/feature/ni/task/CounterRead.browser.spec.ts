@@ -144,20 +144,17 @@ describe("CounterRead", () => {
     // The range of a duty cycle is the frequency of the signal.
     ["ci_duty_cycle", {}, "", { lower: 0, upper: 1 }],
     ["ci_edge_count", {}, "", { lower: 0, upper: 10 }],
-  ])(
-    "should start a new scale of a %s channel",
-    async (type, overrides, unit, preScaled) => {
-      const { draft } = await renderCounterRead(
-        createConfig([createChannel(type, 0, { ...overrides, name: "chan" })]),
-      );
-      fireEvent.click(await findChannelListItem("chan"));
-      await clickNewScale();
-      const s = await awaitScaleOf(client, draft.key);
-      expect(s.name).toMatch(/^chan/);
-      expect(s.inputUnit).toBe(unit);
-      expect(s.curve).toMatchObject({ type: "map", preScaled });
-    },
-  );
+  ])("should start a new scale of a %s channel", async (type, overrides, unit, raw) => {
+    const { draft } = await renderCounterRead(
+      createConfig([createChannel(type, 0, { ...overrides, name: "chan" })]),
+    );
+    fireEvent.click(await findChannelListItem("chan"));
+    await clickNewScale();
+    const s = await awaitScaleOf(client, draft.key);
+    expect(s.name).toMatch(/^chan/);
+    expect(s.rawUnit).toBe(unit);
+    expect(s.curve).toMatchObject({ type: "map", raw });
+  });
 
   it("should reveal the measurement time field for two-counter high-frequency measurement", async () => {
     await renderCounterRead(
