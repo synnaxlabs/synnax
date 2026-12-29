@@ -43,7 +43,8 @@ struct Result {
 };
 
 /// @brief runs a program with no input, and returns after it ends.
-/// @returns PROCESS_ERROR when the program does not start. A program that starts and
-/// then fails is not an error: read its exit code.
+/// @returns PROCESS_ERROR when the program does not start, or when the system does not
+/// give its exit code, such as in a process that ignores SIGCHLD. A program that starts
+/// and then fails is not an error: read its exit code.
 std::pair<Result, errors::Error> run(const Config &cfg);
 }

@@ -52,15 +52,12 @@ std::vector<char *> pointers(std::vector<std::string> &values) {
 
 errors::Error read_all(const int fd, std::string &output) {
     std::array<char, 4096> buf{};
-    while (true) {
-        const auto n = read(fd, buf.data(), buf.size());
-        if (n > 0)
-            output.append(buf.data(), n);
-        else if (n == 0)
-            return errors::NIL;
-        else if (errno != EINTR)
-            return system_error("failed to read from the process", errno);
+    ssize_t n = 1;
+    while (n > 0 || (n < 0 && errno == EINTR)) {
+        n = read(fd, buf.data(), buf.size());
+        if (n > 0) output.append(buf.data(), n);
     }
+    return n < 0 ? system_error("failed to read from the process", errno) : errors::NIL;
 }
 }
 

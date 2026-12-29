@@ -195,8 +195,6 @@ setup(const std::filesystem::path &dir, const std::filesystem::path &program) {
     std::error_code ec;
     const auto root = std::filesystem::absolute(dir, ec);
     const auto folder = root / ("openssl-fips-" + id);
-    if (!ec) std::filesystem::create_directories(folder, ec);
-    if (ec) return {{}, setup_error("create " + utf8(folder), ec.message())};
     try {
         // OpenSSL loads the module by the narrow path.
         static_cast<void>(folder.string());
@@ -206,6 +204,8 @@ setup(const std::filesystem::path &dir, const std::filesystem::path &program) {
             setup_error("use " + utf8(folder), "Windows cannot encode the path")
         };
     }
+    if (!ec) std::filesystem::create_directories(folder, ec);
+    if (ec) return {{}, setup_error("create " + utf8(folder), ec.message())};
     const Module module{
         .dir = folder,
         .file = folder / file->name,

@@ -11,6 +11,12 @@
 #include <filesystem>
 #include <string>
 
+#ifndef _WIN32
+#include <csignal>
+
+#include <sys/resource.h>
+#endif
+
 #include "gtest/gtest.h"
 
 #include "x/cpp/env/env.h"
@@ -71,4 +77,34 @@ TEST(ProcessTest, RefusesMissingProgram) {
     const auto missing = std::filesystem::path(testing::TempDir()) / "missing";
     ASSERT_OCCURRED_AS_P(run({.program = missing}), PROCESS_ERROR);
 }
+
+#ifndef _WIN32
+/// @brief it should return 128 plus the signal that ended the program.
+TEST(ProcessTest, ReturnsSignal) {
+    const auto result = ASSERT_NIL_P(
+        run({.program = "/bin/sh", .args = {"-c", "kill -TERM $$"}})
+    );
+    EXPECT_EQ(result.code, 128 + SIGTERM);
+}
+
+/// @brief it should return an error when the process has no free file descriptor.
+TEST(ProcessTest, ReturnsPipeFailure) {
+    rlimit prev{};
+    ASSERT_EQ(getrlimit(RLIMIT_NOFILE, &prev), 0);
+    const rlimit none{.rlim_cur = 0, .rlim_max = prev.rlim_max};
+    ASSERT_EQ(setrlimit(RLIMIT_NOFILE, &none), 0);
+    const auto result = run({.program = "/bin/sh"});
+    ASSERT_EQ(setrlimit(RLIMIT_NOFILE, &prev), 0);
+    ASSERT_OCCURRED_AS_P(result, PROCESS_ERROR);
+}
+
+/// @brief it should return an error when the system drops the exit code, as it does for
+/// a process that ignores SIGCHLD.
+TEST(ProcessTest, ReturnsLostExitCode) {
+    auto *const prev = std::signal(SIGCHLD, SIG_IGN);
+    const auto result = run({.program = program(), .args = {"0"}});
+    std::signal(SIGCHLD, prev);
+    ASSERT_OCCURRED_AS_P(result, PROCESS_ERROR);
+}
+#endif
 }

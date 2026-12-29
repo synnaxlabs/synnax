@@ -217,6 +217,8 @@ set to an empty file.
   that the module needs. Each file is written under a temporary name and renamed, as
   `extractBinary` does (`core/pkg/driver/driver.go:1106`). The setup runs again when the
   checksum does not match. The cleanup of old binaries removes the folder as one.
+- **Loading on Windows**: Windows does not search the folder of `fips.dll` for the DLLs
+  that it needs, so phase 18 must load `vcruntime140.dll` by its full path first.
 - **Standalone Driver**: `install_service` runs the setup (`driver/daemon/daemon.h`).
 - **Open question for an assessor**: The policy names the `openssl` program. It does not
   say whether another program with the same code may run the setup, or whether that code

@@ -15,6 +15,10 @@
 #include <string>
 #include <thread>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include "gtest/gtest.h"
 
 #include "x/cpp/env/env.h"
@@ -182,4 +186,26 @@ TEST_F(FIPSTest, ReturnsUnusableFolder) {
     write(this->root / "file", "");
     ASSERT_OCCURRED_AS_P(setup(this->root / "file", this->openssl), SETUP_ERROR);
 }
+
+#ifdef _WIN32
+/// @brief it should refuse a folder that the code page of the system cannot encode,
+/// because OpenSSL cannot load the module from it.
+TEST_F(FIPSTest, RefusesUnencodableFolder) {
+    BOOL replaced = FALSE;
+    // With the UTF-8 code page this call fails, and replaced stays false.
+    WideCharToMultiByte(
+        CP_ACP,
+        WC_NO_BEST_FIT_CHARS,
+        L"\u4e2d",
+        1,
+        nullptr,
+        0,
+        nullptr,
+        &replaced
+    );
+    if (replaced == FALSE)
+        GTEST_SKIP() << "code page " << GetACP() << " can encode the folder name";
+    ASSERT_OCCURRED_AS_P(setup(this->root / L"\u4e2d", this->openssl), SETUP_ERROR);
+}
+#endif
 }
