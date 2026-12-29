@@ -30,12 +30,12 @@ export const UpdateOffer = ({ onAsk }: UpdateOfferProps): ReactElement | null =>
   const core = Native.useCore();
   const { latest, refused, state, update } = core;
   const waiting = Core.isWaiting(core);
-  const icon = <Icon.Download className={CSS.BE("page", "update-icon")} />;
+  const icon = <Icon.Download className={CSS.BE("page", "notice-icon")} />;
   if (Core.isUpdateWaiting(core)) {
     const activities = state?.activities ?? [];
     return (
       <Notice
-        icon={<Icon.Time className={CSS.BE("page", "update-icon")} />}
+        icon={<Icon.Time className={CSS.BE("page", "notice-icon")} />}
         title={`${update?.to} installs later`}
         detail={
           activities.length === 0
@@ -102,7 +102,7 @@ export const UpdateOffer = ({ onAsk }: UpdateOfferProps): ReactElement | null =>
   if (core.check === "done" && latest == null)
     return (
       <Notice
-        icon={<Icon.Check className={CSS.BE("page", "update-icon")} />}
+        icon={<Icon.Check className={CSS.BE("page", "notice-icon")} />}
         title="This is the latest version"
       />
     );

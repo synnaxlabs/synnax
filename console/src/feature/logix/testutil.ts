@@ -8,12 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { type logix, type rack, type Synnax, task } from "@synnaxlabs/client";
+import { createRunningRack } from "@synnaxlabs/client/testutil";
 import { caseconv } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, onTestFinished } from "vitest";
 
-import { createRunningRack } from "@/platform/device/testutil";
 import { answerCommand } from "@/platform/task/testutil";
 
 /** Creates a rack for controllers on the live Core. The Core allows no other. */

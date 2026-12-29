@@ -75,7 +75,9 @@ depends on the tool; and no internet need except for the license key.
    its settings, does.
 4. **The Core never waits for the tool**: The tool can crash, hang, or be missing.
 5. **One writer for each file**: The Core, the updater, and the service commands each
-   write their own.
+   write their own. One exception: while the Core does not run, `synnax service set`
+   writes the setting "Updates from the Console" to `core.json`, because the tool cannot
+   read the config file and no start of the Core follows.
 6. **Say what is true**: When the tool cannot tell the state, it says so, and never
    shows "Stopped" for "no answer".
 
@@ -562,11 +564,12 @@ their lock.
   the next move removes such a copy, and no folder of a person. The mark goes before the
   config file names the folder, so no move removes a folder that the Core used.
 - **A cancel**: An administrator can cancel a move that copies, with **Cancel** in the
-  window or `synnax service move --cancel`. The command writes a file that the process
-  of the move looks for each second, and waits until that process has removed the copy
-  and the record. The process looks one last time after it recorded that it needs the
-  Core stopped, and the command refuses from then on. To end the process with a signal
-  was rejected: it could leave the Core stopped. An uninstall cancels a move first.
+  window or `synnax service move --cancel`. The command writes the file `move-cancel` in
+  the state folder, which the process of the move looks for each second, and waits until
+  that process has removed the copy and the record. The process looks one last time
+  after it recorded that it needs the Core stopped, and the command refuses from then
+  on. To end the process with a signal was rejected: it could leave the Core stopped. An
+  uninstall cancels a move first.
 - **Progress**: `move.json` holds the bytes copied and the whole size, so each user of
   the computer sees the move and none can restart the Core in the middle. An
   administrator can still stop it. A stopped Core can start (§4.2) until the last part
