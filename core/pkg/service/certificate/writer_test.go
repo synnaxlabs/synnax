@@ -215,7 +215,7 @@ var _ = Describe("Writer", func() {
 					return newCertificate(key, "a", time.Hour) + string(encodeKey(key))
 				},
 				func() []byte { return nil },
-				"pem: contains a private key. Put the key in the Private key field",
+				"pem: contains a private key. Remove it, and keep only certificates",
 			),
 			Entry(
 				"a block that is not a certificate",

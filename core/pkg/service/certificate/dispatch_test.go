@@ -138,7 +138,7 @@ var _ = Describe("Dispatch", func() {
 			}, "must be PEM text that starts with -----BEGIN CERTIFICATE-----"),
 			Entry("with a PEM that holds a private key", func() certificate.Action {
 				return replace(string(encodeKey(newKey())))
-			}, "contains a private key. Put the key in the Private key field"),
+			}, "contains a private key. Remove it, and keep only certificates"),
 		)
 
 		It(

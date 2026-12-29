@@ -573,7 +573,7 @@ describe("Certificate.Field", () => {
     [
       "a private key",
       `${CERTIFICATE.pem}${CERTIFICATE.privateKeyPem}`,
-      "contains a private key. Put the key in the Private key field",
+      "contains a private key. Remove it, and keep only certificates",
     ],
     [
       "a damaged certificate",

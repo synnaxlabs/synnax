@@ -61,7 +61,7 @@ func parseChain(text string) (string, *x509.Certificate, error) {
 		}
 		if strings.HasSuffix(block.Type, "PRIVATE KEY") {
 			return "", nil, pemError(
-				"contains a private key. Put the key in the Private key field",
+				"contains a private key. Remove it, and keep only certificates",
 			)
 		}
 		if block.Type != "CERTIFICATE" {
