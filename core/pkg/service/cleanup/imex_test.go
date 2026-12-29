@@ -79,7 +79,7 @@ var _ = Describe("ImEx", func() {
 			`{"version":0,"type":"cleanup_rule","keep":"30 days","keep_longer":[]}`,
 		))).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(`keep: must be "forever"`)),
+			MatchError(ContainSubstring(`keep: must be written as "30d"`)),
 		))
 	})
 
