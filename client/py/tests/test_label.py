@@ -105,8 +105,8 @@ class TestLabelClient:
     def test_retrieve_by_handle(self, client: sy.Synnax) -> None:
         """Should retrieve the label that has the handle."""
         lbl = client.labels.create(name=f"Abort {uuid4()}", color="#FF0000")
-        where = label.Where(handle=sy.filter.String(eq=lbl.handle))
-        assert client.labels.retrieve(where=where) == [lbl]
+        assert client.labels.retrieve(handle=lbl.handle) == lbl
+        assert client.labels.retrieve(handle=[lbl.handle]) == [lbl]
 
     def test_retrieve_by_names(self, client: sy.Synnax) -> None:
         """Should retrieve several labels by their names."""
