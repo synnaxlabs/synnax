@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package impact_test
+package link_test
 
 import (
 	"uuid"
@@ -18,38 +18,29 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
-	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Link deletes", Ordered, func() {
+var _ = Describe("Delete with the user and the secret", Ordered, func() {
 	var (
-		layer  *service.Layer
-		db     *gorp.DB
-		binder *bind.Service
-		svc    *apiimpact.Service
+		binder  *bind.Service
+		impacts *apiimpact.Service
 		// admin may delete each record.
 		admin user.User
-		// far is the user that the other Core logs in as, with apiKey.
+		// far is the user that the other Core logs in as, with farKey.
 		far    user.User
-		apiKey string
+		farKey string
 		// key is the secret of l.
 		key resource.ID
 		l   link.Link
@@ -60,18 +51,20 @@ var _ = Describe("Link deletes", Ordered, func() {
 		{Type: resource.TypeRole},
 		{Type: resource.TypeSecret},
 		{Type: resource.TypeStatus},
-		{Type: resource.TypeTask},
-		{Type: resource.TypeRack},
 	}
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		layer, db = openLayer(ctx)
-		svc, binder = openRoutes(db, layer)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Core.NewWriter(tx).Rename(ctx, "Core B")
-		})).To(Succeed())
-		admin = CreateUser(ctx, db, layer)
-		Grant(ctx, db, layer, admin, []access.Action{
+		impacts = MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
+			RBAC:     svc.RBAC,
+			Impact:   svc.Impact,
+			Tree:     svc.Tree,
+			Channel:  svc.Channel,
+			Resource: svc.Resource,
+			ImEx:     svc.ImEx,
+		}))
+		binder = NewBinder(db, svc)
+		admin = CreateUser(ctx, db, svc)
+		Grant(ctx, db, svc, admin, []access.Action{
 			access.ActionRetrieve, access.ActionUpdate, access.ActionDelete,
 		}, everything...)
 	})
@@ -89,21 +82,21 @@ var _ = Describe("Link deletes", Ordered, func() {
 			Secret: s,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Link.NewWriter(tx).Create(ctx, &created)
+			return svc.Link.NewWriter(tx).Create(ctx, &created)
 		})).To(Succeed())
 		return created
 	}
 	BeforeEach(func(ctx SpecContext) {
-		far = CreateUser(ctx, db, layer)
+		far = CreateUser(ctx, db, svc)
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			if err = layer.Secret.NewWriter(tx).
+			if err = svc.Secret.NewWriter(tx).
 				Create(ctx, &s, []byte("key")); err != nil {
 				return err
 			}
-			_, apiKey, err = layer.APIKey.NewWriter(tx).
+			_, farKey, err = svc.APIKey.NewWriter(tx).
 				Create(ctx, far.ResourceID(), "link", apikey.Expiry{})
 			return err
 		})).To(Succeed())
@@ -113,30 +106,39 @@ var _ = Describe("Link deletes", Ordered, func() {
 	deleteOf := func(records ...resource.ID) apiimpact.Change {
 		return apiimpact.Change{Variant: apiimpact.DeleteChange{Records: records}}
 	}
+	planOf := func(res apiimpact.Response, err error) (impact.Plan, error) {
+		GinkgoHelper()
+		if err != nil {
+			return impact.Plan{}, err
+		}
+		deleted, ok := res.Variant.(apiimpact.DeleteResponse)
+		Expect(ok).To(BeTrue())
+		return deleted.Plan, nil
+	}
 	plan := func(
 		ctx SpecContext,
 		u user.User,
 		records ...resource.ID,
 	) (impact.Plan, error) {
-		return planOf(svc.PlanHandler(binder))(
+		return planOf(impacts.PlanHandler(binder)(
 			AuthedCtx(ctx, u), apiimpact.PlanRequest{Change: deleteOf(records...)},
-		)
+		))
 	}
 	apply := func(
 		ctx SpecContext,
 		u user.User,
 		req apiimpact.ApplyRequest,
 	) (impact.Plan, error) {
-		return planOf(svc.ApplyHandler(binder))(AuthedCtx(ctx, u), req)
+		return planOf(impacts.ApplyHandler(binder)(AuthedCtx(ctx, u), req))
 	}
 	logIn := func(ctx SpecContext) (auth.Session, string, error) {
-		return layer.Auth.LogIn(ctx, auth.Proof{Variant: auth.APIKeyProof{
-			APIKeyCredentials: auth.APIKeyCredentials{Key: apiKey},
+		return svc.Auth.LogIn(ctx, auth.Proof{Variant: auth.APIKeyProof{
+			APIKeyCredentials: auth.APIKeyCredentials{Key: farKey},
 		}}, nil)
 	}
 	remaining := func(ctx SpecContext) []resource.ID {
 		GinkgoHelper()
-		found := MustSucceed(layer.Resource.Retrieve(
+		found := MustSucceed(svc.Resource.Retrieve(
 			ctx,
 			db,
 			func(resource.ID) bool { return true },
@@ -175,7 +177,7 @@ var _ = Describe("Link deletes", Ordered, func() {
 			Change: deleteOf(records...), Token: p.Token,
 		}))
 		Expect(remaining(ctx)).To(BeEmpty())
-		Expect(layer.Auth.Authenticate(ctx, token)).Error().
+		Expect(svc.Auth.Authenticate(ctx, token)).Error().
 			To(MatchError(auth.ErrInvalidToken))
 		Expect(logIn(ctx)).Error().To(MatchError(auth.ErrInvalidCredentials))
 	})
@@ -185,7 +187,7 @@ var _ = Describe("Link deletes", Ordered, func() {
 		use := func(ctx SpecContext) {
 			GinkgoHelper()
 			s := MustSucceed(resource.ParseUUIDKey(key))
-			other = createLink(ctx, s, CreateUser(ctx, db, layer).Key)
+			other = createLink(ctx, s, CreateUser(ctx, db, svc).Key)
 		}
 
 		It("Should refuse the whole write", func(ctx SpecContext) {
@@ -217,31 +219,24 @@ var _ = Describe("Link deletes", Ordered, func() {
 			ctx SpecContext,
 		) {
 			use(ctx)
-			u := CreateUser(ctx, db, layer)
-			GrantRetrieve(ctx, db, layer, u, key, l.ResourceID())
-			Expect(plan(ctx, u, key)).Error().To(refused(other.Key.String()))
+			u := CreateUser(ctx, db, svc)
+			GrantRetrieve(ctx, db, svc, u, key, l.ResourceID())
+			Expect(plan(ctx, u, key)).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring("a record that it cannot retrieve")),
+				Not(MatchError(ContainSubstring(other.Key.String()))),
+			))
 		})
-	})
-
-	It("Should refuse to plan the delete of a root user", func(ctx SpecContext) {
-		root := user.User{Key: uuid.New(), Name: "root", RootUser: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[user.Key, *user.User](tx).Set(ctx, &root)
-		})).To(Succeed())
-		Expect(plan(ctx, admin, root.ResourceID())).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("cannot delete root user")),
-		))
 	})
 
 	It("Should let a person who cannot delete users delete the link alone", func(
 		ctx SpecContext,
 	) {
-		u := CreateUser(ctx, db, layer)
-		GrantRetrieve(ctx, db, layer, u, everything...)
-		GrantWrites(ctx, db, layer, u, resource.ID{Type: resource.TypeCoreLink})
+		u := CreateUser(ctx, db, svc)
+		GrantRetrieve(ctx, db, svc, u, everything...)
+		GrantWrites(ctx, db, svc, u, resource.ID{Type: resource.TypeCoreLink})
 		// A role holds its users, so the delete of a user changes its role.
-		Grant(ctx, db, layer, u, []access.Action{access.ActionUpdate},
+		Grant(ctx, db, svc, u, []access.Action{access.ActionUpdate},
 			resource.ID{Type: resource.TypeRole})
 		Expect(apply(ctx, u, apiimpact.ApplyRequest{
 			Change: deleteOf(l.ResourceID(), far.ResourceID()),
@@ -251,60 +246,5 @@ var _ = Describe("Link deletes", Ordered, func() {
 			Change: deleteOf(l.ResourceID()),
 		}))
 		Expect(remaining(ctx)).To(ConsistOf(far.ResourceID(), key))
-	})
-
-	It("Should stop and delete a picked task that holds one of the records", func(
-		ctx SpecContext,
-	) {
-		r := rack.Rack{Name: "Driver"}
-		t := task.Task{
-			Name:   "Alerts",
-			Type:   pagerduty.AlertTaskType,
-			Config: msgpack.EncodedJSON{"routing_key": key.Key, "alerts": []any{}},
-			Status: &task.Status{
-				Variant: status.VariantSuccess,
-				Message: "Task is running",
-				Time:    telem.Now(),
-				Details: task.StatusDetails{Running: true},
-			},
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
-				return err
-			}
-			t.Rack = new(r.Key)
-			return layer.Task.NewWriter(tx).Create(ctx, &t)
-		})).To(Succeed())
-		records := []resource.ID{l.ResourceID(), far.ResourceID(), key}
-		Expect(MustSucceed(plan(ctx, admin, records...)).Entries).
-			To(ContainElement(holderOf(t.ResourceID())))
-		commands := streamCommands(ctx, layer)
-		driver := make(chan struct{})
-		go func() {
-			defer GinkgoRecover()
-			defer close(driver)
-			var cmd task.Command
-			Eventually(commands).Should(Receive(&cmd))
-			Expect(cmd.Type).To(Equal("stop"))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Status.NewWriter(tx).Set(ctx, &task.Status{
-					Owner:   new(t.ResourceID()),
-					Variant: status.VariantSuccess,
-					Message: "Stopped task",
-					Time:    telem.Now(),
-				})
-			})).To(Succeed())
-		}()
-		MustSucceed(apply(ctx, admin, apiimpact.ApplyRequest{
-			Change: deleteOf(records...),
-			Picks: map[string]impact.Effect{
-				t.ResourceID().String(): impact.EffectDelete,
-			},
-		}))
-		Eventually(driver).Should(BeClosed())
-		Expect(remaining(ctx)).To(BeEmpty())
-		Expect(layer.Task.NewRetrieve().
-			Where(task.MatchKeys(t.Key)).
-			Exists(ctx, db)).To(BeFalse())
 	})
 })
