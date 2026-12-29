@@ -38,7 +38,7 @@ WORKSPACE_LINK = (
 COMPILE_ERROR = (
     "ERROR: C:/runner/synnax/driver/rack/BUILD.bazel:3:11: "
     "Compiling driver/rack/rack.cpp failed: (Exit 2)\n"
-    "driver/rack/rack.cpp:14:3: error: no member named 'strt'"
+    "driver/rack/rack.cpp:14:3: error: no member named 'start'"
 )
 
 FAKE_BAZEL = """#!/bin/bash
