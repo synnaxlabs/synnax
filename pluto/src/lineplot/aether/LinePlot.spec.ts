@@ -844,7 +844,7 @@ describe("LinePlot break hits", () => {
     expect(p.plot.pick({ x: seamX(p), y: y.label })).toBeNull();
     p.setPlot({ openBreaks: [gap] });
     p.render();
-    const props = { hold: false, breaksHidden: false, viewport: box.DECIMAL };
+    const props = { ...p.plot.state, viewport: box.DECIMAL };
     const coordinates = p.xAxis("x1").coordinates({ ...props, openBreaks: [gap] });
     const r = p.region();
     const x = box.left(r) + coordinates.mark(coordinates.gaps[0]) * box.width(r);
@@ -929,6 +929,7 @@ describe("LinePlot trace spans", () => {
     plot: box.construct(0, 0, 1000, 500),
     container: box.construct(0, 0, 1000, 500),
     viewport: box.DECIMAL,
+    resets: 0,
     hold: false,
     breaksHidden: true,
     openBreaks: [],
@@ -1129,6 +1130,70 @@ describe("LinePlot against a Core", () => {
       await writer.close();
     }
   });
+
+  it("should keep the samples of a zoom that the live window leaves", async () => {
+    const data = await newStoredChannel(synnax, DataType.FLOAT32);
+    const { plot, render, xBounds, find, setViewport } = mount({
+      channel: data.key,
+      window: dynamicWindow(TimeSpan.milliseconds(500)),
+    });
+    await expect
+      .poll(
+        () => {
+          render();
+          return plot.state.loading;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(false);
+    const step = TimeSpan.milliseconds(1).valueOf();
+    let next = TimeStamp.now().valueOf();
+    const writer = await synnax.openWriter({
+      start: new TimeStamp(next),
+      channels: [data.key],
+    });
+    // Writes 100 samples at 1 kHz until the live window reaches the time until.
+    const writeTo = async (until: number): Promise<void> => {
+      await expect
+        .poll(
+          async () => {
+            const first = next;
+            const times = BigInt64Array.from(
+              { length: 100 },
+              (_, i) => first + BigInt(i) * step,
+            );
+            next += 100n * step;
+            const values = Float32Array.from(times, (_, i) => Math.sin(i / 10));
+            await writer.write({ time: times, [data.key]: values });
+            render();
+            return xBounds().upper;
+          },
+          { timeout: 20_000, interval: 100 },
+        )
+        .toBeGreaterThan(until);
+    };
+    const span = Number(TimeSpan.milliseconds(500).valueOf());
+    try {
+      await writeTo(Number(next) + 2 * span);
+      render();
+      const zoom = { lower: 0.2, upper: 0.6 };
+      const before = plot.getXBounds(zoom).x1;
+      setViewport(box.construct(0.2, 0, 0.4, 1));
+      render();
+      await writeTo(before.upper + 4 * span);
+      expect(xBounds().lower).toBeGreaterThan(before.upper);
+      const targets = [0.1, 0.4, 0.6, 0.9].map(
+        (f) => before.lower + f * (before.upper - before.lower),
+      );
+      await expect
+        .poll(() => Math.max(...gaps(find, targets)), { timeout: 10_000 })
+        .toBeLessThan(Number(TimeSpan.milliseconds(20).valueOf()));
+      // The box of the zoom still holds the same times.
+      expect(plot.getXBounds(zoom).x1).toEqual(before);
+    } finally {
+      await writer.close();
+    }
+  });
 });
 
 describe("LinePlot with raised lines", () => {
@@ -1292,29 +1357,34 @@ describe("LinePlot tracks", () => {
     });
     p.render();
     p.render();
-    // Fifteen ticks fit the plot, so they step by 0.5. Fourteen fit once a strip takes
-    // 28 pixels, so they step by 1, and the labels narrow by a character.
+    // Fourteen ticks fit beside a strip of 28 pixels, so they step by 1. Fifteen fit
+    // once the strip goes, so they step by 0.5, and the labels widen by two characters.
     const tickSpacing = Math.floor(box.height(p.region()) / 15);
+    strip.mockImplementation(stripOf(28));
+    p.plot.requestRender("layout");
+    p.render();
+    p.render();
     p.set(["x1", "y1"], lineplot.YAxis.TYPE, {
       location: "left",
-      bounds: { lower: 0, upper: 10 },
+      bounds: { lower: 100, upper: 110 },
       manualBounds: { lower: true, upper: true },
       tickSpacing,
     });
     p.render();
     p.render();
-    const wide = p.plot.state.tracks[Y1].ticks;
-    strip.mockImplementation(stripOf(28));
+    const narrow = p.plot.state.tracks[Y1].ticks;
+    expect(p.plot.state.tracks[STRIP].size).toBe(28);
+    strip.mockImplementation(stripOf(0));
     p.plot.requestRender("tool");
     p.render();
     expect(p.asked()).toEqual(["layout"]);
     p.render();
     expect(p.asked()).toEqual(["layout"]);
-    expect(p.plot.state.tracks[Y1].ticks).toBe(wide);
+    expect(p.plot.state.tracks[Y1].ticks).toBe(narrow);
     p.render();
     expect(p.asked()).toEqual([]);
-    expect(p.plot.state.tracks[Y1].ticks).toBe(wide - canvasTest.GLYPH_WIDTH);
-    expect(p.plot.state.tracks[STRIP].size).toBe(28);
+    expect(p.plot.state.tracks[Y1].ticks).toBe(narrow + 2 * canvasTest.GLYPH_WIDTH);
+    expect(p.plot.state.tracks[STRIP].size).toBe(0);
   });
 
   it("should keep the tracks in a frame that draws only tools", () => {

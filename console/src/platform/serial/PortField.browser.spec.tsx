@@ -10,6 +10,7 @@
 import { rack, type serial } from "@synnaxlabs/client";
 import {
   createListPortsReply,
+  createRunningRack,
   createSerialScanDriver,
   createTestClient,
   type DriverReply,
@@ -28,7 +29,6 @@ import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
-import { createRunningRack } from "@/platform/device/testutil";
 import { Serial } from "@/platform/serial";
 import { createConsoleWrapper } from "@/testutil";
 
