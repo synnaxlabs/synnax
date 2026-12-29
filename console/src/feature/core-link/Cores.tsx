@@ -21,6 +21,7 @@ import { Access, Flux, Link, Synnax } from "@synnaxlabs/pluto";
 import { primitive, type record, TimeSpan, type TimeStamp, verbs } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { useDeleteModal } from "@/feature/core-link/Delete";
 import { Collection } from "@/platform/collection";
 import { Connection } from "@/platform/connection";
 import { ContextMenu } from "@/platform/context-menu";
@@ -162,12 +163,18 @@ const CoresMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const canRename = Access.useUpdateGranted(
     isHere ? core.RESOURCE_ID : link.resourceID(keys),
   );
+  const canDelete = Access.useDeleteGranted(link.resourceID(keys));
+  const openDelete = useDeleteModal();
   return (
     <ContextMenu.Menu>
       {single != null && canRename && (
         <ContextMenu.RenameItem
           onClick={() => Text.edit(List.itemNameID(single.key))}
         />
+      )}
+      <Menu.Divider />
+      {single != null && !isHere && canDelete && (
+        <ContextMenu.DeleteItem onClick={() => openDelete({ link: single })} />
       )}
       <Menu.Divider />
       <ContextMenu.ReloadConsoleItem />
@@ -198,7 +205,7 @@ const useLines = (): Collection.TableData<link.Key, Line> => {
 
 /**
  * This Core and every Core that it has a link to, with whether each link is up. The
- * menu of a line renames it.
+ * menu of a line renames it, or deletes the link.
  */
 export const Cores = (): ReactElement => {
   const list = useLines();

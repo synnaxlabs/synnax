@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { core, link, type Synnax } from "@synnaxlabs/client";
+import { core, link, secret, type Synnax, type task, user } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -24,6 +24,7 @@ import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { CoreLink } from "@/feature/core-link";
 import { createIdleLink, deleteMade } from "@/platform/core-link/testutil";
 import { Modals } from "@/platform/modals";
+import { findButton } from "@/platform/modals/testutil";
 import {
   awaitTextEditing,
   CaptureStatuses,
@@ -42,6 +43,18 @@ const names: string[] = [];
 const createLink = async (name = uniqueName("Central")): Promise<link.Link> => {
   names.push(name);
   return await createIdleLink(client, name);
+};
+
+/** Returns which of the keys the Core still holds. */
+const stored = async <K,>(
+  records: {
+    retrieve: (params: { where: { key: { in: K[] } } }) => Promise<{ key: K }[]>;
+  },
+  keys: K[],
+): Promise<K[]> => {
+  if (keys.length === 0) return [];
+  const found = await records.retrieve({ where: { key: { in: keys } } });
+  return found.map(({ key }) => key);
 };
 
 interface RenderOptions {
@@ -179,5 +192,197 @@ describe("CoreLink.Cores", () => {
     await screen.findByText("Rename");
     await openContextMenu(name);
     await waitFor(() => expect(screen.queryByText("Rename")).toBeNull());
+  });
+
+  describe("delete", () => {
+    const users: user.Key[] = [];
+    const secrets: secret.Key[] = [];
+    const tasks: task.Key[] = [];
+
+    afterEach(async () => {
+      cleanup();
+      await client.tasks.delete(await stored(client.tasks, tasks.splice(0)));
+      await deleteMade(client, names.splice(0));
+      await client.secrets.delete(await stored(client.secrets, secrets.splice(0)));
+      await client.users.delete(await stored(client.users, users.splice(0)));
+    });
+
+    /** Creates a link that another Core opens as a user of its own. */
+    const createAnswer = async (): Promise<link.Link> => {
+      const name = uniqueName("Central");
+      names.push(name);
+      const [viewer] = await client.access.roles.retrieve({
+        where: { name: { eq: "Viewer" } },
+      });
+      const { key } = await client.users.create({ name, role: viewer.key });
+      users.push(key);
+      const { key: apiKey } = await client.secrets.create({
+        name: `${name} API key`,
+        source: "stored",
+        value: "key",
+      });
+      secrets.push(apiKey);
+      return await client.links.create({
+        name,
+        route: { type: "answer", user: key },
+        secret: apiKey,
+      });
+    };
+
+    const userOf = ({ route }: link.Link): user.Key => {
+      assert(route.type === "answer");
+      return route.user;
+    };
+
+    /** Reads which of the records of a link this Core still has. */
+    const retrieveLeft = async (l: link.Link) => ({
+      link: (await stored(client.links, [l.key])).length === 1,
+      user: (await stored(client.users, [userOf(l)])).length === 1,
+      secret: (await stored(client.secrets, [l.secret])).length === 1,
+    });
+
+    const openDelete = async (name: string, as?: Synnax) => {
+      const rendered = await renderCores({ as });
+      await openContextMenu(name);
+      await clickAndSettle("Delete");
+      const dialog = await screen.findByRole("dialog");
+      within(dialog).getByText(`Are you sure you want to delete the link ${name}?`);
+      await within(dialog).findByText(
+        new RegExp(`^The user of this Core on ${name} stays`),
+      );
+      return { ...rendered, dialog };
+    };
+
+    const createCopy = async (l: link.Link): Promise<task.Key> => {
+      const { key } = await client.tasks.create(
+        {
+          name: uniqueName("Copy"),
+          type: CoreLink.Task.COPY_TYPE,
+          config: CoreLink.Task.COPY_SCHEMAS.config.parse({ link: l.key, sources: [] }),
+        },
+        CoreLink.Task.COPY_SCHEMAS,
+      );
+      tasks.push(key);
+      return key;
+    };
+
+    it("should delete a link with its user and its secret", async () => {
+      const l = await createAnswer();
+      const { name } = l;
+      const { dialog } = await openDelete(name);
+      within(dialog).getByText(
+        `${name} can no longer log in to this Core. This also deletes the user ` +
+          `${name} with its API keys, and the secret ${name} API key.`,
+      );
+      fireEvent.click(findButton("Delete"));
+      await waitFor(async () =>
+        expect(await retrieveLeft(l)).toEqual({
+          link: false,
+          user: false,
+          secret: false,
+        }),
+      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("should keep the user when the box is cleared", async () => {
+      const l = await createAnswer();
+      const { name } = l;
+      const { dialog } = await openDelete(name);
+      fireEvent.click(within(dialog).getByRole("checkbox"));
+      await within(dialog).findByText(
+        `${name} can still log in to this Core as the user ${name}. This also ` +
+          `deletes the secret ${name} API key.`,
+      );
+      fireEvent.click(findButton("Delete"));
+      await waitFor(async () =>
+        expect(await retrieveLeft(l)).toEqual({
+          link: false,
+          user: true,
+          secret: false,
+        }),
+      );
+    });
+
+    it("should not offer first to delete a user that has a password", async () => {
+      const l = await createAnswer();
+      await client.auth.passwords.create({
+        subject: user.resourceID(userOf(l)),
+        username: l.name,
+        password: uniqueName("password"),
+      });
+      const { dialog } = await openDelete(l.name);
+      expect(within(dialog).getByRole("checkbox")).toHaveProperty("checked", false);
+    });
+
+    it("should keep a secret that another link uses", async () => {
+      const l = await createAnswer();
+      const other = uniqueName("Other");
+      names.push(other);
+      await client.links.create({
+        name: other,
+        route: { type: "dial", address: { host: "central.example.com" } },
+        secret: l.secret,
+      });
+      await openDelete(l.name);
+      fireEvent.click(findButton("Delete"));
+      await waitFor(async () =>
+        expect(await retrieveLeft(l)).toEqual({
+          link: false,
+          user: false,
+          secret: true,
+        }),
+      );
+    });
+
+    it("should delete a task that copies over the link only when asked", async () => {
+      const l = await createAnswer();
+      const copy = await createCopy(l);
+      const { dialog } = await openDelete(l.name);
+      within(dialog).getByText("This task uses the link:");
+      expect(findButton("Delete")).toHaveProperty("disabled", true);
+      fireEvent.click(
+        within(dialog).getByRole("checkbox", { name: "Also delete the task" }),
+      );
+      await waitFor(() =>
+        expect(findButton("Delete")).toHaveProperty("disabled", false),
+      );
+      fireEvent.click(findButton("Delete"));
+      await waitFor(async () => expect(await stored(client.tasks, [copy])).toEqual([]));
+      expect((await retrieveLeft(l)).link).toBe(false);
+    });
+
+    it("should say why the Core refuses and stay open", async () => {
+      const l = await createAnswer();
+      const { statuses } = await openDelete(l.name);
+      // It starts to use the link after the dialog read what does.
+      await createCopy(l);
+      fireEvent.click(findButton("Delete"));
+      await waitFor(() =>
+        expect(statuses().map(({ message }) => message)).toContain(
+          "Failed to delete link",
+        ),
+      );
+      screen.getByRole("dialog");
+      expect(await retrieveLeft(l)).toEqual({ link: true, user: true, secret: true });
+    });
+
+    it("should say that only an Owner can delete the user", async () => {
+      const l = await createAnswer();
+      const everything = [
+        link.TYPE_RESOURCE_ID,
+        secret.TYPE_RESOURCE_ID,
+        user.TYPE_RESOURCE_ID,
+      ];
+      const as = await createTestClientWithGrants(client, {
+        retrieve: everything,
+        delete: [link.TYPE_RESOURCE_ID, secret.TYPE_RESOURCE_ID],
+      });
+      const { dialog } = await openDelete(l.name, as);
+      const box = within(dialog).getByRole("checkbox");
+      expect(box).toHaveProperty("disabled", true);
+      expect(box).toHaveProperty("checked", false);
+      within(dialog).getByText("Only an Owner can delete the user.");
+    });
   });
 });
