@@ -10,7 +10,9 @@
 export * from "@/platform/saved-data/Card";
 export {
   type Bar,
+  loadBars,
   type Loaded,
+  nameSize,
   type Piece,
   storedIn,
   useLoaded,
@@ -19,6 +21,7 @@ export * from "@/platform/saved-data/Dialog";
 export {
   CHIP_WIDTH,
   chipLeft,
+  createLayout,
   type DrawnRange,
   extentOf,
   type Layout,
@@ -30,7 +33,9 @@ export {
 export * from "@/platform/saved-data/marks";
 export {
   clamp,
+  nameBin,
   nameTime,
+  type Step,
   toTimeRange,
   union,
   type View,
@@ -39,4 +44,5 @@ export {
   without,
 } from "@/platform/saved-data/time";
 export * from "@/platform/saved-data/Timeline";
+export * from "@/platform/saved-data/useRangesIn";
 export * from "@/platform/saved-data/useTimeline";

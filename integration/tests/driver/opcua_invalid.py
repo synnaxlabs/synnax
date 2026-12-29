@@ -87,7 +87,7 @@ class OPCUAInvalidConfig(SimulatorCase):
 
     def test_nonexistent_channel_key(self) -> None:
         """Save a read task with a Synnax channel key that doesn't exist. The Core
-        refuses the binding with a validation error."""
+        refuses the task with a validation error."""
         self.log("Testing: Nonexistent Synnax channel key")
         task = self._read_task("OPCUA Invalid Channel Key Test", 999999999)
         message = assert_create_refused(self.client, task, "a nonexistent channel key")

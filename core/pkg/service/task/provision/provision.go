@@ -134,7 +134,7 @@ func (w Writer) Apply(
 	if err != nil {
 		return task.Task{}, err
 	}
-	if err = checkShared(steps); err != nil {
+	if err = errors.Join(checkKeys(steps), checkShared(steps)); err != nil {
 		return task.Task{}, err
 	}
 	sets, err := w.makeChannels(ctx, steps)

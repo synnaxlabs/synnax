@@ -42,6 +42,7 @@ import (
 // Store persists the configuration records of one task type. A record's key is the key
 // of its task, and deleting the task deletes the record.
 type Store interface {
+	channelReader
 	// Type returns the task type whose records the store owns.
 	Type() string
 	// Prepare decodes data into the store's record type under key and validates it
@@ -108,6 +109,15 @@ type Store interface {
 		data msgpack.EncodedJSON,
 		opts ...json.Options,
 	) (Decoded, error)
+	// Version returns the current version of the store's config type, stamped on
+	// exported envelopes.
+	Version() imex.Version
+	// SetHooks sets the hooks of the store. Call it before the store serves writes.
+	SetHooks(hooks Hooks)
+}
+
+// channelReader is the part of Store that reads the channels of a stored record.
+type channelReader interface {
 	// Points returns where the record stored under key reads and writes each of its
 	// channels, or an error wrapping query.ErrNotFound when no record exists. It
 	// returns none for a type that sets no ServiceConfig.Points.
@@ -116,11 +126,6 @@ type Store interface {
 	// deploy order, or an error wrapping query.ErrNotFound when no record exists. It
 	// returns none for a type that sets no ServiceConfig.Slots.
 	Slots(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) ([]Slot, error)
-	// Version returns the current version of the store's config type, stamped on
-	// exported envelopes.
-	Version() imex.Version
-	// SetHooks sets the hooks of the store. Call it before the store serves writes.
-	SetHooks(hooks Hooks)
 }
 
 // Hooks holds the functions that a Store runs in the transactions that affect its

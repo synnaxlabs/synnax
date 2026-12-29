@@ -44,7 +44,7 @@ from freighter import (
     instrumentation_middleware,
 )
 from synnax.exceptions import InProgressError
-from synnax.telem import CrudeTimeSpan, Size, TimeSpan
+from synnax.telem import CrudeTimeSpan, TimeSpan
 from x.codec import JSONCodec
 from x.exceptions import Registry
 from x.net import host_port
@@ -411,7 +411,7 @@ class Transport:
                 _offer_groups(ssl_context)
         self.url = url.child("/api/v1/")
         codec = JSONCodec()
-        max_message_size = int(Size.MB * 5)
+        max_message_size = 5 * 1024 * 1024
         ws_options: dict[str, Any] = {
             "open_timeout": open_timeout.seconds,
             "close_timeout": read_timeout.seconds,

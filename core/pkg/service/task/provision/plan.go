@@ -139,6 +139,60 @@ func (s *Service) channels(
 	}), nil
 }
 
+// checkKeys returns a path error on both entries when an entry that needs a new channel
+// has the key of another entry, since a set action reaches only the first of them.
+func checkKeys(steps []step) error {
+	joined := func(path []string) string { return strings.Join(path, "\x00") }
+	creates := make(set.Set[string])
+	for _, st := range steps {
+		if st.change != changeCreate {
+			continue
+		}
+		for i := range st.slot.Path {
+			creates.Add(joined(st.slot.Path[:i+1]))
+		}
+	}
+	first := make(map[string]step, len(creates))
+	for _, st := range steps {
+		s := st.slot
+		for i := range s.Path {
+			entry := joined(s.Path[:i+1])
+			if !creates.Contains(entry) {
+				continue
+			}
+			other, ok := first[entry]
+			if !ok {
+				first[entry] = st
+				continue
+			}
+			if slices.Equal(other.slot.Position[:i+1], s.Position[:i+1]) {
+				continue
+			}
+			err := errors.Wrapf(
+				validate.ErrValidation,
+				"%s and %s have the same key, so neither can get a new channel. Remove "+
+					"both, add them again with the channels they had, then deploy the task",
+				entryName(other),
+				entryName(st),
+			)
+			return errors.Join(slotError(err, other.slot), slotError(err, s))
+		}
+	}
+	return nil
+}
+
+// entryName returns what an error calls the entry of st: its port and its channel.
+func entryName(st step) string {
+	name := st.channel.Name
+	if name == "" {
+		name = st.slot.Name
+	}
+	if name == "" {
+		return st.slot.Entry
+	}
+	return st.slot.Entry + " (" + name + ")"
+}
+
 // checkShared returns a path error on both slots when two enabled slots of steps that
 // are Exclusive keep one channel.
 func checkShared(steps []step) error {
@@ -236,8 +290,7 @@ func (p planner) settle(
 // rawSlot fills the slot of st, which saves the raw readings of input, from input. It
 // returns false when input holds no numbers, or is not made yet and st is disabled.
 func rawSlot(st *step, input channel.Channel) bool {
-	if !telem.Reducible(input.DataType) || input.DataType == telem.TimestampT ||
-		input.DataType == telem.BooleanT {
+	if !config.IsNumber(input.DataType) {
 		return false
 	}
 	st.slot.Name = strings.TrimSuffix(input.Name, "_scaled") + "_raw"

@@ -18,6 +18,30 @@ import { zod } from "@/zod";
 // Case conversion changes key names, so we can't use the original type.
 type R = Record<string, any>;
 
+/** A defaulted array whose elements hold a field that keeps the case of its keys. */
+const PRESERVED_SCHEMA = z.object({
+  items: z
+    .object({
+      name: z.string(),
+      data: caseconv.preserveCase(z.record(z.string(), z.unknown())),
+    })
+    .array()
+    .default(() => []),
+});
+
+const PRESERVED_INPUT = {
+  items: [
+    {
+      name: "test",
+      data: {
+        camelCaseKey: "value1",
+        PascalCaseKey: "value2",
+        snake_case_key: "value3",
+      },
+    },
+  ],
+};
+
 describe("caseconv", () => {
   describe("snakeToCamel", () => {
     describe("strings", () => {
@@ -999,26 +1023,9 @@ describe("caseconv", () => {
       });
 
       it("should handle a defaulted array with preserveCase on element field", () => {
-        const elementZ = z.object({
-          name: z.string(),
-          data: caseconv.preserveCase(z.record(z.string(), z.unknown())),
-        });
-        const schema = z.object({
-          items: elementZ.array().default(() => []),
-        });
-        const input = {
-          items: [
-            {
-              name: "test",
-              data: {
-                camelCaseKey: "value1",
-                PascalCaseKey: "value2",
-                snake_case_key: "value3",
-              },
-            },
-          ],
-        };
-        const result = caseconv.snakeToCamel(input, { schema }) as R;
+        const result = caseconv.snakeToCamel(PRESERVED_INPUT, {
+          schema: PRESERVED_SCHEMA,
+        }) as R;
         expect(result.items[0].data.camelCaseKey).toBe("value1");
         expect(result.items[0].data.PascalCaseKey).toBe("value2");
         expect(result.items[0].data.snake_case_key).toBe("value3");
@@ -1201,26 +1208,9 @@ describe("caseconv", () => {
 
     describe("schema lookup with camelToSnake (regression)", () => {
       it("should find schema for preserveCase field when input has camelCase keys", () => {
-        const elementZ = z.object({
-          name: z.string(),
-          data: caseconv.preserveCase(z.record(z.string(), z.unknown())),
-        });
-        const schema = z.object({
-          items: elementZ.array().default(() => []),
-        });
-        const input = {
-          items: [
-            {
-              name: "test",
-              data: {
-                camelCaseKey: "value1",
-                PascalCaseKey: "value2",
-                snake_case_key: "value3",
-              },
-            },
-          ],
-        };
-        const result = caseconv.camelToSnake(input, { schema }) as R;
+        const result = caseconv.camelToSnake(PRESERVED_INPUT, {
+          schema: PRESERVED_SCHEMA,
+        }) as R;
         expect(result.items[0].data.camelCaseKey).toBe("value1");
         expect(result.items[0].data.PascalCaseKey).toBe("value2");
         expect(result.items[0].data.snake_case_key).toBe("value3");

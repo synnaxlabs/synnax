@@ -86,11 +86,11 @@ func resolveStatus(t *Task, provided *Status) *Status {
 // error wrapping validate.ErrValidation when a task with the key exists, when another
 // task holds the name in its project or in Global, when its channel folder belongs to
 // another project, or when those devices sit on more than one rack. Internal tasks and
-// the tasks of Arcs can share a name. A provided
-// status is persisted as given. Without one, the task gets a "not deployed"
-// placeholder. A config that cannot start replaces either with an error status. Create
-// clears the tares of t, because only Tare stores them. After the transaction commits,
-// Create broadcasts a create action that carries the stored task.
+// the tasks of Arcs can share a name. A provided status is persisted as given. Without
+// one, the task gets a "not deployed" placeholder. A config that cannot start replaces
+// either with an error status. Create clears the tares of t, because only Tare stores
+// them. After the transaction commits, Create broadcasts a create action that carries
+// the stored task.
 func (w Writer) Create(ctx context.Context, t *Task) error {
 	if t.Key == uuid.Nil() {
 		t.Key = uuid.New()
@@ -230,16 +230,17 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	if err := next.Validate(); err != nil {
 		return nil, err
 	}
-	cleared, err := w.settleChannelGroup(ctx, prev, &next)
+	added, err := w.settleChannelGroup(ctx, prev, &next)
 	if err != nil {
 		return nil, err
 	}
-	var computed []Action
 	if len(cursors) > 0 {
 		moved := !sameKey(prev.Project, next.Project)
-		if computed, err = w.applyConfig(ctx, &next, cursors, moved); err != nil {
+		computed, err := w.applyConfig(ctx, &next, cursors, moved)
+		if err != nil {
 			return nil, err
 		}
+		added = slices.Concat(computed, added)
 	}
 	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
@@ -249,7 +250,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 			return nil, err
 		}
 	}
-	return append(computed, cleared...), nil
+	return added, nil
 }
 
 // applyConfig applies the cursors to the config of t, and moves t to the rack of the

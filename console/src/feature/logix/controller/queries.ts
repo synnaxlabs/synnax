@@ -98,8 +98,6 @@ export const ZERO_FORM_VALUES: FormValues = {
   name: "",
   address: { host: "" },
   path: "1,0",
-  reads: [],
-  writes: [],
 };
 
 type Stored = Omit<logix.controller.Controller, "key" | "status">;

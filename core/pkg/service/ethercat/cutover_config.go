@@ -10,7 +10,6 @@
 package ethercat
 
 import (
-	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"maps"
@@ -22,9 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
@@ -301,96 +298,6 @@ func (m move) configure(r legacyRow, next *slave.Slave) {
 	}
 }
 
-// binder sets the bindings of one moved slave.
-type binder struct {
-	move
-	w   slave.Writer
-	r   legacyRow
-	key slave.Key
-}
-
-// set applies value at path. It returns false, with a warning, when the slave refuses
-// the value.
-func (b binder) set(ctx context.Context, path string, value any) (bool, error) {
-	err := b.w.Apply(ctx, b.key, slave.NewSetAction(slave.SetPayload(patch.Set{
-		Path:  []string{path},
-		Value: value,
-	})))
-	if err == nil || !errors.Is(err, validate.ErrValidation) {
-		return err == nil, err
-	}
-	b.dropped(b.r, "dropped "+path+" of an EtherCAT slave", err)
-	return false, nil
-}
-
-// bind sets the bindings of the legacy slave r on the slave stored under key. It drops,
-// with a warning, a binding that the slave refuses, such as one to a missing channel or
-// entry, or one whose channel another binding holds. A binding whose state channel the
-// slave refuses keeps its command channel.
-func (m move) bind(ctx context.Context, r legacyRow, key slave.Key) error {
-	b := binder{move: m, w: m.svc.Slaves.NewWriter(m.tx), r: r, key: key}
-	if err := b.reads(ctx); err != nil {
-		return err
-	}
-	return b.writes(ctx)
-}
-
-func (b binder) reads(ctx context.Context) error {
-	reads, err := b.r.props.Read.reads()
-	if err != nil {
-		b.dropped(b.r, "dropped the read bindings of an EtherCAT slave", err)
-		return nil
-	}
-	var bindings []slave.ReadBinding
-	for _, rb := range reads {
-		next := append(slices.Clip(bindings), slave.ReadBinding{
-			Index:    rb.Index,
-			SubIndex: rb.SubIndex,
-			Samples:  samples(rb.Scaled, rb.Calibrated),
-			Channel:  rb.Channel,
-		})
-		ok, err := b.set(ctx, "read_bindings", next)
-		if err != nil {
-			return err
-		}
-		if ok {
-			bindings = next
-		}
-	}
-	return nil
-}
-
-func (b binder) writes(ctx context.Context) error {
-	writes, err := b.r.props.Write.writes()
-	if err != nil {
-		b.dropped(b.r, "dropped the write bindings of an EtherCAT slave", err)
-		return nil
-	}
-	var bindings []slave.WriteBinding
-	for _, wb := range writes {
-		next := append(slices.Clip(bindings), slave.WriteBinding{
-			Index:    wb.Index,
-			SubIndex: wb.SubIndex,
-			Command:  wb.Command,
-		})
-		if wb.State != 0 {
-			next[len(next)-1].State = new(wb.State)
-		}
-		ok, err := b.set(ctx, "write_bindings", next)
-		if err == nil && !ok && wb.State != 0 {
-			next[len(next)-1].State = nil
-			ok, err = b.set(ctx, "write_bindings", next)
-		}
-		if err != nil {
-			return err
-		}
-		if ok {
-			bindings = next
-		}
-	}
-	return nil
-}
-
 func (m move) dropped(r legacyRow, msg string, err error) {
 	m.ins.L.Warn(
 		msg,
@@ -398,16 +305,4 @@ func (m move) dropped(r legacyRow, msg string, err error) {
 		zap.String("name", r.Name),
 		zap.Error(err),
 	)
-}
-
-func samples(scaled, calibrated bool) slave.Samples {
-	switch {
-	case scaled && calibrated:
-		return slave.SamplesCalibratedScaled
-	case scaled:
-		return slave.SamplesScaled
-	case calibrated:
-		return slave.SamplesCalibrated
-	}
-	return slave.SamplesRaw
 }

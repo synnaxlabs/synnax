@@ -13,6 +13,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"io/fs"
+	"net/netip"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -138,6 +139,47 @@ var _ = Describe("Listener", func() {
 				func(c listener.Config) bool { return c.PlainLoopback }),
 		)
 
+		It("Should parse the networks of a listener", func() {
+			limited := listenerObj("localhost:9090", "auto")
+			limited["networks"] = []any{"192.168.1.20/24", "fd00::/8"}
+			viper.Set(listener.FlagListen, []any{
+				limited,
+				listenerObj("node01:9091", "file"),
+			})
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
+			Expect(configs[0].Networks).To(Equal([]netip.Prefix{
+				netip.MustParsePrefix("192.168.1.0/24"),
+				netip.MustParsePrefix("fd00::/8"),
+			}))
+			Expect(configs[1].Networks).To(BeNil())
+		})
+
+		DescribeTable(
+			"Should refuse networks that it cannot read",
+			func(value any, message string) {
+				limited := listenerObj("localhost:9090", "auto")
+				limited["networks"] = value
+				viper.Set(listener.FlagListen, []any{limited})
+				Expect(listener.Parse(viper.GetViper())).
+					Error().
+					To(MatchError(ContainSubstring(
+						"invalid listen[0].networks: " + message,
+					)))
+			},
+			Entry(
+				"one network with no list",
+				"192.168.1.0/24",
+				"the value is not a list",
+			),
+			Entry(
+				"an address",
+				[]any{"192.168.1.0/24", "192.168.2.1"},
+				`"192.168.2.1" is not a network such as 192.168.1.0/24`,
+			),
+			Entry("no value in the list", []any{nil}, `"<nil>" is not a network`),
+			Entry("a number", []any{10}, `"10" is not a network`),
+		)
+
 		It("Should ignore a key of a newer Core", func() {
 			known := listenerObj("localhost:9090", "auto")
 			viper.Set(listener.FlagListen, []any{known})
@@ -231,6 +273,29 @@ var _ = Describe("Listener", func() {
 		)
 	})
 
+	Describe("ParseNetwork", func() {
+		DescribeTable("Should give the network",
+			func(s, want string) {
+				Expect(listener.ParseNetwork(s)).To(Equal(netip.MustParsePrefix(want)))
+			},
+			Entry("of IPv4", "192.168.1.0/24", "192.168.1.0/24"),
+			Entry("of an address in it", "192.168.1.20/24", "192.168.1.0/24"),
+			Entry("of IPv6", "fd00::1/64", "fd00::/64"),
+		)
+		DescribeTable("Should refuse",
+			func(s string) {
+				Expect(listener.ParseNetwork(s)).Error().To(MatchError(
+					`"` + s + `" is not a network such as 192.168.1.0/24`,
+				))
+			},
+			Entry("an address", "192.168.1.0"),
+			Entry("a name", "lab"),
+			Entry("nothing", ""),
+			Entry("a zone", "fe80::1%eth0/64"),
+			Entry("IPv4 in the form of IPv6", "::ffff:192.168.1.0/120"),
+		)
+	})
+
 	Describe("Validate", func() {
 		It("Should accept a valid configuration", func() {
 			Expect(listener.Configs{
@@ -257,6 +322,38 @@ var _ = Describe("Listener", func() {
 			Entry("localhost", addr("localhost", 9090)),
 			Entry("127.0.0.1", addr("127.0.0.1", 9090)),
 		)
+
+		DescribeTable("Should reject networks that serve no one",
+			func(networks any, loopback bool, message string) {
+				limited := listenerObj("localhost:9090", "auto")
+				limited["networks"] = networks
+				limited["loopback"] = loopback
+				viper.Reset()
+				viper.Set(listener.FlagListen, []any{limited})
+				Expect(MustSucceed(listener.Parse(viper.GetViper())).Validate()).To(
+					SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+					),
+				)
+			},
+			Entry("an empty list", []any{}, false, "the list has no network"),
+			Entry("a key with no value", nil, false, "the list has no network"),
+			Entry(
+				"a loopback listener",
+				[]any{"192.168.1.0/24"},
+				true,
+				"a loopback listener serves no network",
+			),
+		)
+
+		It("Should accept a listener with networks", func() {
+			Expect(listener.Configs{{
+				Address:  addr("localhost", 9090),
+				Cert:     listener.CertConfig{Source: auto.SourceType},
+				Networks: []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")},
+			}}.Validate()).To(Succeed())
+		})
 
 		It("Should reject a loopback listener on any other host", func() {
 			Expect(
@@ -584,6 +681,20 @@ var _ = Describe("Listener", func() {
 				}.Resolve(prov, coreFC, insecure, false))
 				Expect(listeners[0].Loopback).To(BeTrue())
 				Expect(listeners[1].Loopback).To(BeFalse())
+			},
+			Entry("secure", false),
+			Entry("insecure", true),
+		)
+
+		DescribeTable("Should carry the networks to the server listener",
+			func(insecure bool) {
+				networks := []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}
+				listeners := MustSucceed(listener.Configs{{
+					Address:  addr("localhost", 9090),
+					Cert:     listener.CertConfig{Source: file.SourceType},
+					Networks: networks,
+				}}.Resolve(prov, coreFC, insecure, false))
+				Expect(listeners[0].Networks).To(Equal(networks))
 			},
 			Entry("secure", false),
 			Entry("insecure", true),

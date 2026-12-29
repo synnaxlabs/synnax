@@ -195,6 +195,7 @@ func writeServiceConfig(
 		DB:              cfg.DB,
 		References:      writeConfigReferences(),
 		Points:          writePoints,
+		Slots:           writeSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "opc_write",
 		Migrations: []gorp.Migration{
@@ -217,6 +218,7 @@ func readServiceConfig(
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
 		Points:          readPoints,
+		Slots:           readSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "opc_read",
 		Rates:           readRates,

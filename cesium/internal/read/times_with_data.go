@@ -44,7 +44,7 @@ func timesWithDataOf(
 	key channel.Key,
 	tr telem.TimeRange,
 ) ([]telem.TimeRange, error) {
-	m := checkpoint.Merge{Channel: e.State.Channel(key)}
+	m := checkpoint.Merge{Channel: e.LoadChannel(key)}
 	if m.Channel == nil {
 		return nil, nil
 	}

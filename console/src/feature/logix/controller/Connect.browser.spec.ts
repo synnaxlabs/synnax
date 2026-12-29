@@ -74,8 +74,6 @@ describe("Logix.Controller.useConnectModal", () => {
       rack: rack.key,
       address: { host: "plc.local" },
       path: "1,3",
-      reads: [],
-      writes: [],
     });
   });
 

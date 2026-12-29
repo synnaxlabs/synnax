@@ -411,6 +411,19 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannel(ctx, key).DataType).To(Equal(telem.Int16T))
 		})
 
+		It("Should not change the data type of a channel for a disabled entry", func(
+			ctx SpecContext,
+		) {
+			key := createChannel(ctx, channel.Channel{DataType: telem.Uint8T}).Key()
+			t := readTask(
+				dev,
+				digital("a", "DIO4", entry{"channel": key}),
+				analog("b", "AIN0", entry{"channel": key, "disabled": true}),
+			)
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(retrieveChannel(ctx, key).DataType).To(Equal(telem.Uint8T))
+		})
+
 		It("Should keep the data type of a channel that holds numbers", func(
 			ctx SpecContext,
 		) {
@@ -581,6 +594,115 @@ var _ = Describe("Service", func() {
 			})
 		})
 
+		Describe("Two entries with one key", func() {
+			sameKey := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("config.channels.0.channel")),
+				MatchError(ContainSubstring("config.channels.1.channel")),
+			)
+
+			It("Should refuse a new channel for each", func(ctx SpecContext) {
+				id := newIdentifier()
+				rig := createDevice(ctx, id)
+				t := readTask(rig, analog("a", "AIN0"), analog("a", "AIN2"))
+				text := "AIN0 (" + id + "_AIN0) and AIN2 (" + id + "_AIN2) have the same key"
+				Expect(create(ctx, &t)).
+					To(SatisfyAll(sameKey, MatchError(ContainSubstring(text))))
+				Expect(countNamed(ctx, id+"_AIN0", id+"_AIN2")).To(BeZero())
+			})
+
+			It("Should refuse a stored task, and leave it", func(ctx SpecContext) {
+				ch := createChannel(ctx, channel.Channel{})
+				t := readTask(
+					dev,
+					analog("a", "AIN0", entry{"channel": ch.Key()}),
+					analog("a", "AIN2"),
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return tasks.NewWriter(tx).Create(ctx, &t)
+				})).To(Succeed())
+				Expect(apply(ctx, t.Key)).Error().To(SatisfyAll(
+					sameKey,
+					MatchError(ContainSubstring("AIN0 ("+ch.Name+") and AIN2 (")),
+					MatchError(ContainSubstring(
+						"Remove both, add them again with the channels they had",
+					)),
+				))
+				var after task.Task
+				Expect(tasks.NewRetrieve().
+					Where(task.MatchKeys(t.Key)).
+					Entry(&after).
+					Exec(ctx, db)).To(Succeed())
+				Expect(after.Config).To(Equal(t.Config))
+			})
+
+			It("Should refuse a new raw channel for the second alone", func(
+				ctx SpecContext,
+			) {
+				t := readTask(
+					dev,
+					analog("a", "AIN0", entry{
+						"channel": createChannel(ctx, channel.Channel{}).Key(),
+					}),
+					analog("a", "AIN2", entry{
+						"channel": createChannel(ctx, channel.Channel{}).Key(),
+						"raw":     entry{"channel": 0},
+					}),
+				)
+				Expect(create(ctx, &t)).To(sameKey)
+			})
+
+			It("Should refuse a new state channel for the second output", func(
+				ctx SpecContext,
+			) {
+				held := func() channel.Key {
+					return createChannel(
+						ctx,
+						channel.Channel{DataType: telem.Uint8T},
+					).Key()
+				}
+				t := writeTask(
+					dev,
+					digital("a", "DIO4", entry{
+						"cmd_channel": held(), "state_channel": held(),
+					}),
+					digital("a", "DIO5", entry{"cmd_channel": held()}),
+				)
+				Expect(create(ctx, &t)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("config.channels.0.cmd_channel")),
+					MatchError(ContainSubstring("config.channels.1.cmd_channel")),
+				))
+			})
+
+			It("Should deploy a disabled entry with no channel", func(ctx SpecContext) {
+				held := createChannel(ctx, channel.Channel{}).Key()
+				t := readTask(
+					dev,
+					analog("a", "AIN0", entry{"channel": held}),
+					analog("a", "AIN2", entry{"channel": 0, "disabled": true}),
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return tasks.NewWriter(tx).Create(ctx, &t)
+				})).To(Succeed())
+				Expect(MustSucceed(apply(ctx, t.Key)).Config).To(Equal(t.Config))
+			})
+
+			It("Should deploy a task that has all its channels", func(ctx SpecContext) {
+				first := createChannel(ctx, channel.Channel{}).Key()
+				second := createChannel(ctx, channel.Channel{}).Key()
+				t := readTask(
+					dev,
+					analog("a", "AIN0", entry{"channel": first}),
+					analog("a", "AIN2", entry{"channel": second}),
+				)
+				Expect(create(ctx, &t)).To(Succeed())
+				slots := MustSucceed(plan(ctx, t))
+				Expect(slots).To(HaveLen(2))
+				Expect(slots).To(HaveEach(HaveField("Name", BeEmpty())))
+			})
+		})
+
 		DescribeTable("Should keep the virtual channel of a slot", func(
 			ctx SpecContext,
 			dataType telem.DataType,
@@ -698,6 +820,14 @@ var _ = Describe("Service", func() {
 				To(Equal(id + "_tank_raw"))
 		})
 
+		It("Should make a virtual raw channel for a virtual channel", func(
+			ctx SpecContext,
+		) {
+			t := deploy(ctx, createChannel(ctx, channel.Channel{Virtual: true}))
+			Expect(retrieveChannel(ctx, keyAt(t, "a", "raw", "channel")).Virtual).
+				To(BeTrue())
+		})
+
 		It("Should save the readings of an integer channel with their fraction", func(
 			ctx SpecContext,
 		) {
@@ -746,6 +876,32 @@ var _ = Describe("Service", func() {
 			Expect(made.Project).To(Equal(p))
 			Expect(retrieveChannel(ctx, kept.Key())).To(Equal(kept))
 		})
+
+		It(
+			"Should number only a name that its own folder holds",
+			func(ctx SpecContext) {
+				id := newIdentifier()
+				dev := createDevice(ctx, id)
+				ours, theirs := createProject(ctx), createProject(ctx)
+				ourFolder, theirFolder := createFolder(
+					ctx,
+					ours,
+				), createFolder(
+					ctx,
+					theirs,
+				)
+				nameIn := func(p *project.Key, folder *group.Key) string {
+					GinkgoHelper()
+					t := readTask(dev, analog("a", "AIN0"))
+					t.Project, t.ChannelGroup = p, folder
+					Expect(create(ctx, &t)).To(Succeed())
+					return retrieveChannel(ctx, keyAt(t, "a", "channel")).Name
+				}
+				Expect(nameIn(ours, ourFolder)).To(Equal(id + "_AIN0"))
+				Expect(nameIn(theirs, theirFolder)).To(Equal(id + "_AIN0"))
+				Expect(nameIn(ours, ourFolder)).To(Equal(id + "_AIN0_2"))
+			},
+		)
 
 		It("Should allow a Core-wide folder for a task in a project", func(
 			ctx SpecContext,

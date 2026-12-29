@@ -145,11 +145,13 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		grpcscale.New(&t, errs),
 	}
 
-	// AUTH
+	// TASK
 	t.TaskProvision = noop.UnaryServer[
 		apitask.ProvisionRequest,
 		apitask.ProvisionResponse,
 	]{}
+
+	// AUTH
 	t.AuthSessionRenew = noop.UnaryServer[struct{}, apisession.RenewResponse]{}
 	t.AuthSessionRetrieve = noop.UnaryServer[
 		apisession.RetrieveRequest,

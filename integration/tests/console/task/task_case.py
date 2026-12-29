@@ -236,12 +236,6 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
                 keys.update(self.channel_keys(task))
                 self.client.tasks.delete(task.key)
         name = self.sim_classes[0].device_name
-        for server in self.client.opcua.servers.retrieve(name=[name]):
-            bindings = [*server.reads, *server.writes, *server.unresolved]
-            keys.update(b.channel for b in bindings)
-        for modbus_server in self.client.modbus.servers.retrieve(name=[name]):
-            keys.update(r.channel for r in modbus_server.reads)
-            keys.update(w.channel for w in modbus_server.writes)
         self.delete_test_servers()
         keys.discard(0)
         delete_channels(self.client, list(keys))

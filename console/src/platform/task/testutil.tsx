@@ -762,7 +762,29 @@ export const selectFromDropdown = async (
   optionText: string,
   search?: string,
 ): Promise<void> => {
-  const trigger = await findDialogTriggerByText(triggerText);
+  await pickFrom(await findDialogTriggerByText(triggerText), optionText, search);
+};
+
+/** Picks an existing channel in the channel select that trigger opens. */
+export const pickChannel = async (trigger: HTMLElement, name: string): Promise<void> =>
+  await pickFrom(trigger, name, "Search channels...");
+
+/**
+ * @returns the trigger of the first select in the section of the details with the
+ * title, such as "Command channel".
+ */
+export const findSectionSelect = async (title: string): Promise<HTMLElement> => {
+  const heading = await screen.findByRole("heading", { name: title });
+  const section = heading.closest<HTMLElement>(".lyra-form-section");
+  if (section == null) throw new Error(`${title} is not the title of a section`);
+  return within(section).getAllByRole("button")[0];
+};
+
+const pickFrom = async (
+  trigger: HTMLElement,
+  optionText: string,
+  search?: string,
+): Promise<void> => {
   // Opening the list and searching it render parts that can suspend on a query.
   await act(async () => fireEvent.click(trigger));
   const dialog = await waitFor(() => {

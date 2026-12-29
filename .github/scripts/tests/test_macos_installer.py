@@ -175,7 +175,7 @@ class Mac:
 
     @property
     def tool(self) -> str:
-        return "/Applications/Synnax Core.app"
+        return "/Applications/Synnax Core Manager.app"
 
     def install(self) -> tuple[int, list[str], str]:
         """Returns the exit code, each command, and the output of the script."""

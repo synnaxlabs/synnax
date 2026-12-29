@@ -19,7 +19,7 @@ import type { ReactElement } from "react";
 import { ChannelNameField } from "@/platform/task/ChannelNameField";
 import {
   useChannelSlot,
-  useOtherChannels,
+  useHeldChannels,
   usePlannedChannelName,
 } from "@/platform/task/channelSlots";
 import { useKey } from "@/platform/task/useKey";
@@ -45,7 +45,7 @@ export interface ChannelSelectProps
     ChannelPaths,
     Pick<
       Channel.SelectSingleProps,
-      "dialogProps" | "triggerProps" | "preview" | "full"
+      "dialogProps" | "triggerProps" | "preview" | "full" | "initialVisible"
     > {
   /** Stores a pick, for a form that does not keep the bare key at path. */
   onPick?: (channel: channel.Key) => void;
@@ -66,7 +66,7 @@ export const ChannelSelect = ({
   const value = Form.useFieldValue(path, { optional: true }) ?? NEW;
   const taskKey = useKey();
   const slot = useChannelSlot(path);
-  const held = useOtherChannels(path);
+  const held = useHeldChannels();
   const handleChange = (next: channel.Key | null): void => {
     if (next == null || next === value) return;
     if (onPick != null) {

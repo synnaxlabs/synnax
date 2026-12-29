@@ -10,15 +10,19 @@
 import type { channel, task } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { Form } from "@synnaxlabs/lyra/form";
-import { useDebouncedCallback } from "@synnaxlabs/lyra/hooks";
+import {
+  useDebouncedCallback,
+  useSyncExternalStoreWithSelector,
+} from "@synnaxlabs/lyra/hooks";
 import { Synnax } from "@synnaxlabs/pluto";
-import { deep, TimeSpan } from "@synnaxlabs/x";
+import { deep, observe, primitive, TimeSpan } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 import { formPath } from "@/platform/task/types";
@@ -31,10 +35,60 @@ const NONE: Slots = new Map();
 // Edits and new channels come in groups, and each answer replaces the last one.
 const SETTLE = TimeSpan.milliseconds(300);
 
-const [Context, useContext] = context.create<Slots>({
+/** The last answer of the Core. A field reads only its own slot from it. */
+class Answer extends observe.Observer<Slots> {
+  slots = NONE;
+
+  set(slots: Slots): void {
+    this.slots = slots;
+    this.notify(slots);
+  }
+}
+
+const [AnswerContext, useAnswer] = context.create<Answer>({
   displayName: "Task.ChannelSlotsContext",
-  defaultValue: NONE,
+  defaultValue: new Answer(),
 });
+
+const [HeldContext, useHeldContext] = context.create<ReadonlySet<channel.Key>>({
+  displayName: "Task.HeldChannelsContext",
+  defaultValue: new Set(),
+});
+
+/** @returns the channels that the slots hold in the config. */
+const heldIn = (config: unknown, slots: Slots): ReadonlySet<channel.Key> => {
+  // A lookup by key searches the whole list, so each list is indexed once.
+  const lists = new Map<unknown, Map<string, unknown>>();
+  const child = (value: unknown, name: string): unknown => {
+    if (!Array.isArray(value)) return deep.get(value, name);
+    let entries = lists.get(value);
+    if (entries == null) {
+      entries = new Map(value.map((entry: { key: string }) => [entry.key, entry]));
+      lists.set(value, entries);
+    }
+    return entries.get(name);
+  };
+  const held = new Set<channel.Key>();
+  slots.forEach(({ path }) => {
+    const key = path.reduce<unknown>(child, { config });
+    if (typeof key === "number" && key !== 0) held.add(key);
+  });
+  return held;
+};
+
+const useHeld = (answer: Answer): ReadonlySet<channel.Key> => {
+  const { bind, get } = Form.useContext();
+  const slots = useSyncExternalStore(
+    (handler) => answer.onChange(handler),
+    () => answer.slots,
+  );
+  return useSyncExternalStoreWithSelector(
+    bind,
+    () => get(formPath.config).value,
+    (config) => heldIn(config, slots),
+    deep.equal,
+  );
+};
 
 export interface ChannelSlotsProviderProps extends PropsWithChildren {
   taskKey: task.Key;
@@ -50,7 +104,8 @@ export const ChannelSlotsProvider = ({
   children,
 }: ChannelSlotsProviderProps): ReactElement => {
   const client = Synnax.use();
-  const [slots, setSlots] = useState(NONE);
+  const [answer] = useState(() => new Answer());
+  const held = useHeld(answer);
   const configHash = Form.useFieldValue(formPath.configHash);
   const folder = Form.useFieldValue(formPath.channelGroup, { optional: true });
   const newest = useRef(0);
@@ -62,13 +117,15 @@ export const ChannelSlotsProvider = ({
         .then((next) => {
           // Answers can come out of order, and an older one holds older names.
           if (signal.aborted || read !== newest.current || next.length === 0) return;
-          setSlots(new Map(next.map((s) => [s.path.join(deep.SEPARATOR), s])));
+          answer.set(new Map(next.map((s) => [s.path.join(deep.SEPARATOR), s])));
         })
         // The slots only name what a deploy makes, and a deploy reports each failure.
-        .catch((e: unknown) => console.error("failed to read the channel slots", e));
+        .catch((e: unknown) => {
+          if (!signal.aborted) console.error("failed to read the channel slots", e);
+        });
     },
     SETTLE,
-    [client, taskKey],
+    [client, taskKey, answer],
   );
   useEffect(() => {
     if (client == null) return;
@@ -83,7 +140,22 @@ export const ChannelSlotsProvider = ({
       unsubscribe();
     };
   }, [client, refresh, configHash, folder]);
-  return <Context value={slots}>{children}</Context>;
+  return (
+    <AnswerContext value={answer}>
+      <HeldContext value={held}>{children}</HeldContext>
+    </AnswerContext>
+  );
+};
+
+/** Reads a part of the slots. Renders the caller again only when that part changes. */
+const useSlots = <T,>(select: (slots: Slots) => T): T => {
+  const answer = useAnswer();
+  return useSyncExternalStoreWithSelector(
+    (handler) => answer.onChange(handler),
+    () => answer.slots,
+    select,
+    deep.equal,
+  );
 };
 
 /**
@@ -92,37 +164,40 @@ export const ChannelSlotsProvider = ({
  */
 export const useChannelSlot = (
   path: deep.Target<channel.Key>,
-): task.ChannelSlot | undefined => useContext().get(String(path));
+): task.ChannelSlot | undefined => useSlots((slots) => slots.get(String(path)));
 
-/** @returns the channels that the other slots of the task of the form hold. */
-export const useOtherChannels = (
-  path: deep.Target<channel.Key>,
-): ReadonlySet<channel.Key> => {
-  const slots = useContext();
-  const values = Form.useFieldValue(formPath.config);
-  const own = String(path);
-  const held = new Set<channel.Key>();
-  slots.forEach((_, slot) => {
-    if (slot === own) return;
-    const key: unknown = deep.get({ config: values }, slot);
-    if (typeof key === "number" && key !== 0) held.add(key);
-  });
-  return held;
-};
+/**
+ * @returns how many channels the next deploy of the task creates, or undefined before
+ * the Core first reads the config.
+ */
+export const useNewChannelCount = (): number | undefined =>
+  useSlots((slots) =>
+    slots.size === 0
+      ? undefined
+      : [...slots.values()].filter(({ name }) => primitive.isNonZero(name)).length,
+  );
+
+/** @returns the channels that the slots of the task of the form hold. */
+export const useHeldChannels = (): ReadonlySet<channel.Key> => useHeldContext();
 
 const NUMBER = /^_\d+$/;
 
 /**
  * @returns the name that the next deploy gives the new channel at the path, which adds
  * a number to a name that is taken, or the name itself while the Core has not answered.
+ * An undefined name, such as one that waits for the device, stays undefined.
  */
-export const usePlannedChannelName = (
+export const usePlannedChannelName = <N extends string | undefined>(
   path: deep.Target<channel.Key>,
-  name: string,
-): string => {
-  const planned = useChannelSlot(path)?.name ?? "";
-  // An answer for an earlier name says nothing about this one.
-  return planned.startsWith(name) && NUMBER.test(planned.slice(name.length))
-    ? planned
-    : name;
-};
+  name: N,
+): N | string =>
+  // Selects the name, not the slot, so an answer that keeps the name renders nothing.
+  useSlots((slots) => {
+    const planned = slots.get(String(path))?.name ?? "";
+    // An answer for an earlier name says nothing about this one.
+    return name != null &&
+      planned.startsWith(name) &&
+      NUMBER.test(planned.slice(name.length))
+      ? planned
+      : name;
+  });

@@ -8,11 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, ranger, Synnax as Client } from "@synnaxlabs/client";
-import { Ranger, Synnax } from "@synnaxlabs/pluto";
+import { Synnax } from "@synnaxlabs/pluto";
 import { compare, Size, type TimeRange } from "@synnaxlabs/x";
-import { useState } from "react";
 
-import { type Fate, inside, type LabeledRange } from "@/platform/retention/rule";
+import { type Fate, inside } from "@/platform/retention/rule";
 import { SavedData } from "@/platform/saved-data";
 
 /** The saved data of the channels. */
@@ -20,14 +19,14 @@ export interface Source {
   /** The time from the first sample to the last. Absent with no data. */
   stored?: TimeRange;
   /** The ranges that hold data. */
-  ranges: LabeledRange[];
+  ranges: SavedData.LabeledRange[];
 }
 
 export interface SourceResult {
   /** Absent until it loads. */
   source?: Source;
   error?: Error;
-  /** Absent when what failed tries again by itself. */
+  /** Absent when only a reconnect reads again what failed. */
   retry?: () => void;
 }
 
@@ -45,47 +44,35 @@ export const useSource = (channels?: channel.Key[]): SourceResult => {
     async () => await client!.diskUsage(channels),
   );
   const stored = usage.value == null ? undefined : SavedData.storedIn(usage.value);
-  const near = Ranger.useResultList(
-    stored == null ? null : { where: { overlaps: stored } },
-  );
-  // Other channels hold data over another time, which is another query. The last answer
-  // stays until the next one loads, so that the timeline does too.
-  const [last, setLast] = useState(near.data);
-  if (near.data != null && near.data !== last) setLast(near.data);
-  const all = near.data ?? last;
-  const times = all?.map(({ key, timeRange }) => ({ key, timeRange })) ?? [];
+  const { ranges: all, error } = SavedData.useRangesIn(stored);
   const held = SavedData.useLoaded(
     selection == null || stored == null || all == null
       ? null
-      : `${selection} ${times.map((r) => `${r.key} ${r.timeRange.toString()}`).join()}`,
+      : `${selection} ${SavedData.hashRanges(all)}`,
     async () => {
-      if (times.length === 0) return new Set<ranger.Key>();
+      if (all!.length === 0) return new Set<ranger.Key>();
       const { timeRanges } = await client!.diskUsage(
         channels,
-        times.map(({ timeRange }) => timeRange),
+        all!.map(({ timeRange }) => timeRange),
       );
-      return new Set(
-        times.flatMap(({ key }, i) => (timeRanges[i].isZero ? [] : [key])),
-      );
+      return new Set(all!.flatMap(({ key }, i) => (timeRanges[i].isZero ? [] : [key])));
     },
   );
   if (channels?.length === 0) return { source: NO_CHANNELS, retry: usage.retry };
   if (usage.error != null) return { error: usage.error, retry: usage.retry };
-  if (near.variant === "error") return { error: near.status.details.error };
+  if (error != null) return { error };
   if (held.error != null) return { error: held.error, retry: held.retry };
   const { retry } = usage;
   if (usage.value == null) return { retry };
   if (stored == null) return { source: NO_CHANNELS, retry };
   if (all == null || held.value == null) return { retry };
-  const ranges = all
-    .filter(({ key }) => held.value!.has(key))
-    .map(({ key, name, timeRange, labels = [] }) => ({ key, name, timeRange, labels }));
+  const ranges = all.filter(({ key }) => held.value!.has(key));
   return { source: { stored, ranges }, retry };
 };
 
 /** What a rule takes from a range. */
 export interface RangeLoss {
-  range: LabeledRange;
+  range: SavedData.LabeledRange;
   size: Size;
 }
 
@@ -105,7 +92,7 @@ export const loadEffect = async (
   client: Client,
   channels: channel.Key[],
   pieces: SavedData.Piece[],
-  ranges: LabeledRange[],
+  ranges: SavedData.LabeledRange[],
 ): Promise<Effect> => {
   const lost = ranges.flatMap((range) =>
     inside(pieces, SavedData.viewOf(range.timeRange))

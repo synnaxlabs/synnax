@@ -139,7 +139,7 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
               skipped={tag.disabled}
               id={Task.getChannelNameID(itemKey, "cmd")}
             />
-            <Task.Views.CellSelect
+            <Task.ChannelSelectButton
               path={commandPath}
               fieldPath={path.command}
               onPick={handleCommandPick}
