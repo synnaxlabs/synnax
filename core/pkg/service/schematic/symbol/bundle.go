@@ -130,7 +130,10 @@ func (s *Service) ImportGroup(
 	if err != nil {
 		return group.Group{}, err
 	}
-	g := group.Group{Name: manifest.Name, Scope: resource.TypeSchematicSymbol}
+	g := group.Group{
+		Name:  strings.TrimSpace(manifest.Name),
+		Scope: resource.TypeSchematicSymbol,
+	}
 	if err := s.cfg.Group.NewWriter(tx).
 		WithRenameIfTaken(true).
 		Create(ctx, &g); err != nil {

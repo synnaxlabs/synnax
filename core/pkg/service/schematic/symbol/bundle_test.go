@@ -285,6 +285,10 @@ var _ = Describe("ImportGroup", func() {
 		Expect(g.Scope).To(Equal(resource.TypeSchematicSymbol))
 		Expect(g.Parent).To(BeNil())
 	})
+	It("Should remove the whitespace at the ends of the name", func(ctx SpecContext) {
+		g := importGroup(ctx, zip.Files{"manifest.json": manifest(" Valves ")})
+		Expect(g.Name).To(Equal("Valves"))
+	})
 	It("Should import every member into the created group", func(ctx SpecContext) {
 		g := importGroup(ctx, zip.Files{
 			"manifest.json": manifest("Valves"),

@@ -189,9 +189,8 @@ func (s *Service) importerOf(envelope Envelope) (Importer, string, error) {
 // Decode routes envelope to its Importer, which decodes and migrates it with no
 // transaction, and returns the Write that persists it. It removes the whitespace at the
 // ends of the name. A nameless envelope takes the extension-stripped base of file as
-// its
-// name. It returns a validation error scoped to "type" when nothing is registered, and
-// to "name" when the envelope is still nameless after the fallback.
+// its name. It returns a validation error scoped to "type" when nothing is registered,
+// and to "name" when the envelope is still nameless after the fallback.
 func (s *Service) Decode(
 	ctx context.Context,
 	envelope Envelope,

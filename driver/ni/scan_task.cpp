@@ -111,7 +111,7 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
     if (dev.model.starts_with(MODEL_PREFIX))
         dev.model = dev.model.substr(MODEL_PREFIX.size());
     dev.name = MAKE + " " + dev.model;
-    dev.name = std::string(x::strings::trim(dev.name));
+    dev.name = std::string(x::strings::trim_unicode(dev.name));
 
     if (const auto err = this->syscfg->GetResourceIndexedProperty(
             resource,

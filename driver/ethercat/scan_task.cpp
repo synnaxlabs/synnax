@@ -258,7 +258,7 @@ std::pair<SlaveResource, std::string> to_slave(
     auto [s, err] = from_properties(p);
     s.rack = rack;
     s.master = master;
-    s.name = std::string(x::strings::trim(s.name));
+    s.name = std::string(x::strings::trim_unicode(s.name));
     if (s.name.empty()) s.name = "EtherCAT module " + std::to_string(p.position);
     auto settings_error = found.status.settings_error;
     if (err && settings_error.empty())
@@ -506,7 +506,7 @@ x::errors::Error Scanner::scan(const common::ScannerContext &scan_ctx) {
     std::vector<MasterResource> found_masters;
     found_masters.reserve(buses.size());
     for (const auto &bus: buses) {
-        const auto name = x::strings::trim(bus.name);
+        const auto name = x::strings::trim_unicode(bus.name);
         found_masters.push_back({
             .rack = rack,
             .name = name.empty() ? bus.interface : std::string(name),

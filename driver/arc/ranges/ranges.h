@@ -141,7 +141,7 @@ inline std::string queue_create(
     const std::string &color_hex,
     const x::telem::Timestamp start
 ) {
-    const std::string name(x::strings::trim(raw_name));
+    const std::string name(x::strings::trim_unicode(raw_name));
     if (name.empty()) {
         refuse(outbox, calls, CREATE_FAILURE_MSG, "The range name is empty.");
         return "";

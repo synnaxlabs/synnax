@@ -113,9 +113,10 @@ func Members(
 		if env.Type == "" {
 			env.Type = l.Type
 		}
-		if env.Name == "" {
-			env.Name = l.Name
-		}
+		env.Name = lo.CoalesceOrEmpty(
+			strings.TrimSpace(env.Name),
+			strings.TrimSpace(l.Name),
+		)
 		members = append(members, Member{Path: path, Env: env, LayoutKey: key})
 	}
 	return members, nil

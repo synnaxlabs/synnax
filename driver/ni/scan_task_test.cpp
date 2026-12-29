@@ -550,6 +550,20 @@ TEST(ScannerTest, testSkipsDeviceWithUnreadableSimulatedProperty) {
     EXPECT_EQ(devices[0].serial, serial);
 }
 
+/// @brief the scanner should name a device with no whitespace at the end.
+TEST(ScannerTest, testTrimsDeviceName) {
+    CoreScanner s(
+        std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+            {unique_serial(), "NI 9485 "},
+        })
+    );
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    const auto devices = s.devices();
+    ASSERT_EQ(devices.size(), 1);
+    EXPECT_TRUE(devices[0].name.starts_with("NI 9485"));
+    EXPECT_FALSE(devices[0].name.ends_with(' '));
+}
+
 /// @brief the scanner should skip cRIO and unknown devices whether or not their product
 /// name starts with the make.
 TEST(ScannerTest, testSkipsIgnoredModels) {
