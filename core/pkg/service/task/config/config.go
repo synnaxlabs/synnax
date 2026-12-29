@@ -90,16 +90,7 @@ type Store interface {
 	// under key, read through snap, or nil when the store sets none. It returns an
 	// error wrapping query.ErrNotFound when no record exists.
 	Check(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) error
-	// Detach runs ServiceConfig.DetachReferences on the record stored under key, read
-	// through tx, and stores the result when it changed. It reports whether it did. It
-	// returns an error wrapping query.ErrNotFound when no record exists.
-	Detach(ctx context.Context, tx gorp.Tx, key uuid.UUID) (bool, error)
-	// DisableAutoStart makes the task whose record is stored under key wait for a
-	// person to start it, and reports whether it did not wait before. It does not
-	// validate the record, so a record that a newer rule refuses changes too. It
-	// returns an error wrapping query.ErrNotFound when no record exists, and false for
-	// a type that has no setting for the start.
-	DisableAutoStart(ctx context.Context, tx gorp.Tx, key uuid.UUID) (bool, error)
+	rewriter
 	// Delete removes the records stored under keys. Delete is idempotent.
 	Delete(ctx context.Context, tx gorp.Tx, keys ...uuid.UUID) error
 	// Decode converts a config blob at the given version, decoded with opts, to the
@@ -122,6 +113,19 @@ type Store interface {
 	Version() imex.Version
 	// SetHooks sets the hooks of the store. Call it before the store serves writes.
 	SetHooks(hooks Hooks)
+}
+
+// rewriter changes the record of a task in place. Each method reports whether it did,
+// and returns an error wrapping query.ErrNotFound when no record exists.
+type rewriter interface {
+	// Detach runs ServiceConfig.DetachReferences on the record stored under key, read
+	// through tx, and stores the result when it changed.
+	Detach(ctx context.Context, tx gorp.Tx, key uuid.UUID) (bool, error)
+	// DisableAutoStart makes the task whose record is stored under key wait for a
+	// person to start it. It does not validate the record, so a record that a newer
+	// rule refuses changes too. It returns false for a type that has no setting for
+	// the start.
+	DisableAutoStart(ctx context.Context, tx gorp.Tx, key uuid.UUID) (bool, error)
 }
 
 // Hooks holds the functions that a Store runs in the transactions that affect its
