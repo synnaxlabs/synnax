@@ -24,7 +24,6 @@ def new_device(rack: sy.Rack, name: str | None = None) -> labjack.device.Device:
         serial=random.randint(1, 2**32 - 1),
         connection=labjack.device.CONNECTION_USB,
         model=labjack.device.MODEL_T7,
-        ports=labjack.device.T7Ports(),
     )
 
 

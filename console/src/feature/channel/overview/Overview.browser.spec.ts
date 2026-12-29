@@ -63,7 +63,6 @@ const createLabJack = async (rackKey: rack.Key) =>
     serial: Math.floor(Math.random() * 0xfffffffe) + 1,
     connection: "LJM_ctUSB",
     model: "t7",
-    ports: { model: "t7" },
   });
 
 /** Makes the device keep the channel at a port, as a deploy of a task does. */
