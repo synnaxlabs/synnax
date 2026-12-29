@@ -86,11 +86,11 @@ func resolveStatus(t *Task, provided *Status) *Status {
 // error wrapping validate.ErrValidation when a task with the key exists, when another
 // task holds the name in its project or in Global, when its channel folder belongs to
 // another project, or when those devices sit on more than one rack. Internal tasks and
-// the tasks of Arcs can share a name. A provided
-// status is persisted as given. Without one, the task gets a "not deployed"
-// placeholder. A config that cannot start replaces either with an error status. Create
-// clears the tares of t, because only Tare stores them. After the transaction commits,
-// Create broadcasts a create action that carries the stored task.
+// the tasks of Arcs can share a name. A provided status is persisted as given. Without
+// one, the task gets a "not deployed" placeholder. A config that cannot start replaces
+// either with an error status. Create clears the tares of t, because only Tare stores
+// them. After the transaction commits, Create broadcasts a create action that carries
+// the stored task.
 func (w Writer) Create(ctx context.Context, t *Task) error {
 	if t.Key == uuid.Nil() {
 		t.Key = uuid.New()

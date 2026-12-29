@@ -347,6 +347,10 @@ var _ = Describe("Core", func() {
 				Should(And(
 					HaveField("Phase", installation.PhaseRunning),
 					HaveField("DiskFull", BeTrue()),
+					HaveField("Disk", HaveValue(And(
+						HaveField("Total", BeNumerically(">", 0)),
+						HaveField("Reserve", 100*telem.Terabyte),
+					))),
 				))
 			core.Stop()
 			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))

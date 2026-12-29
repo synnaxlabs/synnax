@@ -14,8 +14,8 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Text } from "@synnaxlabs/lyra/text";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
-import { location, state } from "@synnaxlabs/x";
-import { type ReactElement, useEffect, useRef, useState } from "react";
+import { location } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { List, type Selects } from "@/platform/used-by/List";
@@ -26,14 +26,8 @@ const POPOVER_LOCATION = {
   dialogCorner: location.TOP_RIGHT,
 };
 
-// How long the popover stays open after the pointer leaves, so the pointer can cross
-// the gap from the count to the popover.
-const HOVER_CLOSE_DELAY = 150;
-
 /** Returns the ID of the popover that lists the uses of the item with the key. */
 export const dialogID = (key: string): string => `used-by-${key}`;
-
-type PopoverMode = "hover" | "pinned" | null;
 
 const defaultLabel = (count: number): string => `Used by ${count}`;
 
@@ -57,6 +51,21 @@ export interface PopoverProps {
   icon?: ReactElement;
 }
 
+// The frame gives the focus back to its trigger when Escape closes the popover.
+const Count = (props: Button.ButtonProps): ReactElement => {
+  const { triggerRef } = Dialog.useContext();
+  return (
+    <Button.Button
+      ref={triggerRef}
+      variant="text"
+      size="small"
+      textColor={9}
+      onDoubleClick={stopPropagation}
+      {...props}
+    />
+  );
+};
+
 /**
  * The count of the resources that use an item. Hovering or clicking it opens a popover
  * that lists them, as does {@link dialogID} through `Dialog.open`.
@@ -70,65 +79,34 @@ export const Popover = ({
   label = defaultLabel,
   icon,
 }: PopoverProps): ReactElement => {
-  const [mode, setMode] = useState<PopoverMode>(null);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(closeTimer.current), []);
-  const cancelClose = () => clearTimeout(closeTimer.current);
-  const scheduleClose = () => {
-    cancelClose();
-    closeTimer.current = setTimeout(
-      () => setMode((m) => (m === "hover" ? null : m)),
-      HOVER_CLOSE_DELAY,
-    );
-  };
-  const handleEnter = () => {
-    cancelClose();
-    setMode((m) => m ?? "hover");
-  };
-  const handleVisibleChange = (arg: state.SetArg<boolean>) =>
-    setMode((m) => (state.resolve(arg, m != null) ? "pinned" : null));
+  const { close, frame, trigger, dialog } = Dialog.useHoverOpen();
   // A resource that both reads and writes the item counts once.
   const count = new Set(uses?.map(({ id }) => resource.idToString(id))).size;
   return (
     <Dialog.Frame
       id={dialogID(itemKey)}
       anchor={anchor}
-      visible={mode != null}
-      onVisibleChange={handleVisibleChange}
+      {...frame}
       location={POPOVER_LOCATION}
     >
       {count > 0 && (
-        <Button.Button
-          variant="text"
-          size="small"
-          textColor={9}
-          onDoubleClick={stopPropagation}
-          onPointerEnter={handleEnter}
-          onPointerLeave={scheduleClose}
-          onClick={() => setMode("pinned")}
-        >
+        <Count {...trigger}>
           {icon}
           {label(count)}
-        </Button.Button>
+        </Count>
       )}
       <Dialog.Dialog
         background={1}
         rounded="medium"
         className={CSS.BE("used-by", "popover")}
-        onPointerEnter={cancelClose}
-        onPointerLeave={mode === "hover" ? scheduleClose : undefined}
+        {...dialog}
         onClick={stopPropagation}
       >
         <Text.Text level="small" color={9} className={CSS.BE("used-by", "label")}>
           Used by
         </Text.Text>
         {uses != null && (
-          <List
-            kind={kind}
-            uses={uses}
-            selects={selects}
-            onSelect={() => setMode(null)}
-          />
+          <List kind={kind} uses={uses} selects={selects} onSelect={close} />
         )}
       </Dialog.Dialog>
     </Dialog.Frame>

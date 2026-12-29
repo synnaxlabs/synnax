@@ -71,23 +71,21 @@ gives the command channel `lj1_DIO4_cmd` and the state channel `lj1_DIO4_state`.
   </Fragment>
   <Fragment slot="python">
 
-When you configure the task, the Core creates each channel that an entry leaves out. To
-choose the name of a channel, create it first.
+When you configure the task, the Core creates each command and state channel that an
+entry leaves out. To choose their names, set `cmd_channel_name` and `state_channel_name`
+on the entry.
 
 ```python
-import synnax as sy
 from synnax import labjack
 
 dev = client.labjack.devices.retrieve(name="T7-8422")
-state = client.channels.create(name="lj1_DIO4_state", data_type=sy.DataType.UINT8)
-cmd = client.channels.create(name="lj1_DIO4_cmd", data_type=sy.DataType.UINT8)
 
 task = labjack.WriteTask(
     name="Valves",
     device=dev.key,
     channels=[
         labjack.DigitalWriteChannel(
-            port="DIO4", cmd_channel=cmd.key, state_channel=state.key
+            port="DIO4", cmd_channel_name="vent_cmd", state_channel_name="vent_state"
         )
     ],
 )
@@ -98,14 +96,15 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-When you configure the task, the Core creates each channel that an entry leaves out. To
-choose the name of a channel, create it first, as in the Python example.
+When you configure the task, the Core creates each command and state channel that an
+entry leaves out. To choose their names, set `cmdChannelName` and `stateChannelName` on
+the entry.
 
 ```typescript
 import { labjack } from "@synnaxlabs/client";
 
 const dev = await client.labjack.devices.retrieve({ name: "T7-8422" });
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Valves",
   rack: dev.rack,
   type: "labjack_write",
@@ -115,8 +114,8 @@ const task = await client.tasks.create({
       {
         type: "digital",
         port: "DIO4",
-        cmdChannel: cmd.key,
-        stateChannel: state.key,
+        cmdChannelName: "vent_cmd",
+        stateChannelName: "vent_state",
       },
     ],
   }),
@@ -142,7 +141,8 @@ await task.start();
 
 ## Channel reference
 
-Each channel has a `cmd_channel` and a `state_channel`. Both are required.
+Each channel has a `cmd_channel`, which takes its commands, and a `state_channel`, which
+records its state. The Core creates each one that you leave out.
 
 <Channel.Types>
 
@@ -192,7 +192,7 @@ A channel in code has no command channel or no state channel.
 </Problem.Cause>
 <Problem.Fix>
 
-Create both and set them on the channel.
+Save the task with `client.tasks.configure`, which creates both.
 
 </Problem.Fix>
 </Problem.Item>

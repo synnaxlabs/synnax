@@ -12,7 +12,6 @@ package recovery
 import (
 	"encoding/binary"
 	jsonv2 "encoding/json/v2"
-	"io"
 	"os"
 	"path"
 
@@ -80,7 +79,7 @@ func readChannel(
 		return channel.Channel{}, false, err
 	}
 	for range 2 {
-		b, err := readFile(fs, name)
+		b, err := xfs.ReadFile(fs, name)
 		if err != nil {
 			return channel.Channel{}, false, err
 		}
@@ -99,23 +98,6 @@ func readChannel(
 		return ch, true, nil
 	}
 	return channel.Channel{}, false, nil
-}
-
-func readFile(fs xfs.FS, name string) (b []byte, err error) {
-	f, err := fs.Open(name, os.O_RDONLY)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, f.Close()) }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	b = make([]byte, info.Size())
-	if _, err = f.ReadAt(b, 0); err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
-	}
-	return b, nil
 }
 
 // channelPasses reports whether b is a whole channel file of key that passes its check.
