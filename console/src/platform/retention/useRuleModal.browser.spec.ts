@@ -463,6 +463,47 @@ describe("useRuleModal", () => {
       await findCreate(name);
     });
 
+    describe("when the search fails", () => {
+      /** Types a name and pushes Enter before its search fails. */
+      const enterFailing = async (name: string) => {
+        await openRanges();
+        let fails = true;
+        failRequests(
+          client,
+          (t) => fails && t === "/label/retrieve",
+          new Error("down"),
+        );
+        await typeLabel(name);
+        await pushEnter(SEARCH);
+        expect(await screen.findByText("Failed to retrieve labels")).toBeTruthy();
+        return { recover: () => (fails = false) };
+      };
+
+      it("should pick only what the arrow keys light", async () => {
+        const name = createUnmatchedName();
+        const { recover } = await enterFailing(name);
+        await pushEnter(SEARCH);
+        expectKept("Any range");
+        fireEvent.keyDown(screen.getByPlaceholderText(SEARCH), { key: "ArrowDown" });
+        fireEvent.keyUp(screen.getByPlaceholderText(SEARCH), { key: "ArrowDown" });
+        await findLit(`Create label "${name}"`);
+        await pushEnter(SEARCH);
+        recover();
+        await findCreate(name);
+      });
+
+      it("should forget an earlier Enter when a later answer arrives", async () => {
+        const name = uniqueName("static");
+        await createLabels(name);
+        const { recover } = await enterFailing(name);
+        recover();
+        // Another reader of the same search shares its answer with the list.
+        await client.labels.watch({ searchTerm: name, limit: 50 }).retrieve();
+        await findLit(name);
+        expectKept("Any range");
+      });
+    });
+
     describe("before the labels of the text arrive", () => {
       /** Pushes Enter for the text while the list still shows the label shown. */
       const enterEarly = async (shown: string, text: string, user = client) => {
