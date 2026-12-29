@@ -54,6 +54,7 @@ A table gives the reason, the count, and the list of a schematic. "Why data is l
   a cell, because the dashes already say that there is no data.
 - The clock is 12 px, as everywhere else, in a 14 px box. A box of 18 px touches the
   minus sign of "-183.0 °C" in a column of 110 px.
+- The count covers the whole table, so a cell out of view streams its channel too.
 - The count always shows where it covers no cell. Where it covers one, it shows and
   hides with the toolbar, and it stays while its list is open. Rejected: a count that
   always covers a cell, because a person could never read that value.

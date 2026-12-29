@@ -74,9 +74,9 @@ export const Cell = ({
   );
 };
 
+// One property, so a cell that fades starts one transition and not two.
 const FADED: CSSProperties = {
-  opacity: fade.STRENGTH,
-  filter: `saturate(${fade.SATURATION})`,
+  filter: `saturate(${fade.SATURATION}) opacity(${fade.STRENGTH})`,
 };
 
 export interface ContentProps extends PropsWithChildren {

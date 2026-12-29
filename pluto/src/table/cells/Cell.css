@@ -9,9 +9,8 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The canvas eases the values that it draws over the same time. */
-.pluto-table__cell--content {
-    transition:
-        opacity 160ms ease-out,
-        filter 160ms ease-out;
+/* The canvas eases the values that it draws over the same time. It can draw all that a
+   cell shows, and a transition of an empty element costs as much as any other. */
+.pluto-table__cell--content:not(:empty) {
+    transition: filter 160ms ease-out;
 }

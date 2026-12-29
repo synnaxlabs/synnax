@@ -22,11 +22,11 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { computed, renderThemed, withMotion } from "@synnaxlabs/lyra/styletest";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { color, id, TimeSpan } from "@synnaxlabs/x";
+import { color, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act } from "@testing-library/react";
 import { type ReactElement, Suspense } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import type { z } from "zod";
 
@@ -35,11 +35,13 @@ import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { Cell } from "@/table/cells";
+import { telem } from "@/telem/aether";
 import { createControl, type Held, TestProvider } from "@/telem/control/parts/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
+import { fade } from "@/vis/fade/aether";
 import { Problem } from "@/vis/problem";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
@@ -91,7 +93,21 @@ interface Options {
   viewer?: typeof client;
   /** Whether the table gives the reasons for its problems. */
   explains?: boolean;
+  /** Whether the channels stream from the Core, in place of values. */
+  streams?: boolean;
 }
+
+/** Creates sources that stream from the Core, as the ones of the Console do. */
+const createStreams = (): telem.Factory => {
+  const feed = client.openFeed();
+  onTestFinished(async () => await feed.close());
+  return new telem.RemoteFactory({
+    feed,
+    channels: client.channels,
+    timesWithData: async () => await Promise.resolve([]),
+    now: () => TimeStamp.now(),
+  });
+};
 
 /** Renders a table with one row, that holds a cell for each config. */
 const setup = async (
@@ -104,6 +120,7 @@ const setup = async (
     size = 200,
     viewer = client,
     explains = true,
+    streams = false,
   }: Options = {},
 ) => {
   const project = await client.projects.create({ name: id.create() });
@@ -143,6 +160,7 @@ const setup = async (
       fadedValues.set(this.key, this.state.faded);
     }
   }
+  const recorder = canvasTest.record();
   const Wrapper = await createAsyncSynnaxWrapper({
     client: viewer,
     connectionStatus: CONNECTED,
@@ -156,8 +174,8 @@ const setup = async (
       ...button.REGISTRY,
       ...control.registry,
     },
-    telemFactories: [counting],
-    renderContext: canvasTest.record(),
+    telemFactories: [streams ? createStreams() : counting],
+    renderContext: recorder,
   });
   let causes: Problem.Cause[] = [];
   const Causes = (): null => {
@@ -223,6 +241,8 @@ const setup = async (
     },
     fadedValues,
     read,
+    /** Lays out and draws the cells in view, as a frame of the render loop does. */
+    draw: () => recorder.renderLast(aetherTable.Table.TYPE),
   };
 };
 
@@ -403,34 +423,25 @@ describe("problems of a table", () => {
       );
     };
     const KEYS = ["a", "b", "valve", "label"];
+    const FADED = `saturate(${fade.SATURATION}) opacity(${fade.STRENGTH})`;
 
     it("should fade the readings and the controls outside it, and no label", async () => {
       const s = await createCells();
       await expect.poll(() => s.fadedValues.size).toBe(2);
-      const opacities = () =>
-        KEYS.map((key) => Number(computed(s.content(key), "opacity")));
+      const looks = () => KEYS.map((key) => computed(s.content(key), "filter"));
       const fill = computed(s.cell("b"), "background-color");
-      expect(opacities()).toEqual([1, 1, 1, 1]);
+      expect(looks()).toEqual(["none", "none", "none", "none"]);
       await s.focus("a");
-      await expect.poll(opacities).toEqual([1, 0.25, 0.25, 1]);
+      // The canvas draws with the same opacity and saturation.
+      await expect.poll(looks).toEqual(["none", FADED, FADED, "none"]);
       await expect
         .poll(() => [...s.fadedValues.values()].sort())
         .toEqual([false, true]);
       expect(computed(s.cell("b"), "opacity")).toBe("1");
       expect(computed(s.cell("b"), "background-color")).toBe(fill);
       await s.focus();
-      await expect.poll(opacities).toEqual([1, 1, 1, 1]);
+      await expect.poll(looks).toEqual(["none", "none", "none", "none"]);
       await expect.poll(() => [...s.fadedValues.values()]).toEqual([false, false]);
-    });
-
-    it("should take the color out of a control as the canvas does", async () => {
-      const s = await createCells();
-      expect(computed(s.content("valve"), "filter")).toBe("none");
-      await s.focus("a");
-      await expect
-        .poll(() => computed(s.content("valve"), "filter"))
-        .toBe("saturate(0.45)");
-      expect(computed(s.content("a"), "filter")).toBe("none");
     });
 
     it("should ease both ways", async () => {
@@ -438,9 +449,11 @@ describe("problems of a table", () => {
       const motionOf = (key: string): string =>
         withMotion(() => computed(s.content(key), "transition"));
       const live = motionOf("b");
-      expect(live).toMatch(/opacity 0.16s.*filter 0.16s/);
+      expect(live).toMatch(/^filter 0.16s/);
       await s.focus("a");
       expect(motionOf("b")).toBe(live);
+      // The canvas draws all of this cell.
+      expect(motionOf("a")).not.toContain("filter");
     });
 
     it("should draw only the cells that change", async () => {
@@ -496,6 +509,33 @@ describe("problems of a table", () => {
     const before = await read(false);
     expect(before.length).toBeGreaterThan(5);
     expect(await read(true)).toEqual(before);
+  });
+
+  it("should say nothing about a cell out of view whose data arrives", async () => {
+    const [{ key: channel }, silent] = [await createChannel(), await createChannel()];
+    const writer = await client.openWriter({
+      start: TimeStamp.now(),
+      channels: [channel],
+    });
+    const interval = setInterval(() => void writer.write({ [channel]: 1 }), 100);
+    onTestFinished(async () => {
+      clearInterval(interval);
+      await writer.close();
+    });
+    // The table is 900 px wide, so the last cell starts past its edge.
+    const s = await setup(
+      {
+        shown: { variant: "readout", channel },
+        silent: { variant: "readout", channel: silent.key },
+        past: { variant: "readout", channel },
+      },
+      { streams: true, size: 450 },
+    );
+    const lost = () => {
+      s.draw();
+      return s.causes().flatMap(({ parts }) => parts.map(({ key }) => key));
+    };
+    await expect.poll(lost, TIMEOUT).toEqual(["silent"]);
   });
 
   it(
