@@ -20,6 +20,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
@@ -233,10 +234,7 @@ func sortedWindowKeys(mosaics map[string]mosaic) []string {
 }
 
 func panelName(layouts map[string]layout, windowKey string) string {
-	if l, ok := layouts[windowKey]; ok && l.Name != "" {
-		return l.Name
-	}
-	return windowKey
+	return lo.CoalesceOrEmpty(strings.TrimSpace(layouts[windowKey].Name), windowKey)
 }
 
 // convertNode converts a mosaic node into a panel tree node, resolving each tab through
