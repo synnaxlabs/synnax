@@ -26,7 +26,8 @@ import {
  */
 export const storedIn = ({ channels }: framer.DiskUsage): TimeRange | undefined => {
   const stored = channels.flatMap(({ stored }) => stored ?? []);
-  return stored.length === 0 ? undefined : TimeRange.merge(...stored);
+  if (stored.length === 0) return undefined;
+  return stored.reduce((all, r) => TimeRange.merge(all, r));
 };
 
 /** Names a size that comes from a sum or a rate, so it can hold a part of a byte. */
