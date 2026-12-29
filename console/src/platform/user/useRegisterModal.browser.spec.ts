@@ -82,6 +82,17 @@ describe("User.useRegisterModal", () => {
     expect(screen.queryByText("Password is required")).toBeNull();
   });
 
+  it("should show the password rule, then the limit that a password breaks", async () => {
+    const client = createTestClient();
+    await openModal(User.useRegisterModal, { client });
+    await screen.findByText("Use 15 to 256 characters");
+    fireEvent.change(await screen.findByLabelText(/^Password/), {
+      target: { value: "short" },
+    });
+    fireEvent.click(findButton("Register"));
+    await screen.findByText("Password must be at least 15 characters long");
+  });
+
   it("should show a bad username on its field and never show the password", async () => {
     const client = createTestClient();
     const [role] = await client.access.roles.retrieve({ limit: 1 });
