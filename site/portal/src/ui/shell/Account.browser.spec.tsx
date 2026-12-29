@@ -11,10 +11,9 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Shell } from "@/ui/shell";
-import { createClerkStores } from "@/ui/testutil";
 
-vi.mock("@clerk/astro/client", () =>
-  createClerkStores(
+vi.mock("@clerk/astro/client", async () =>
+  (await import("@/ui/testutil")).createClerkStores(
     () => false,
     () => null,
   ),

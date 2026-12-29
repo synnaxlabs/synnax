@@ -31,33 +31,33 @@ const backgroundOf = (el: Element | null): string => {
   return backgroundColor === CLEAR ? backgroundOf(el.parentElement) : backgroundColor;
 };
 
-const TEXT: [string, ReactElement][] = [
-  ["filled button", <Button.Button variant="filled">Sample</Button.Button>],
-  [
-    "filled error button",
-    <Button.Button variant="filled" status="error">
+const TEXT: Record<string, () => ReactElement> = {
+  "filled button": () => <Button.Button variant="filled">Sample</Button.Button>,
+  "confirm button": () => (
+    <Button.Button variant="filled" status="error" className="portal-confirm">
       Sample
-    </Button.Button>,
-  ],
-  [
-    "outlined error button",
+    </Button.Button>
+  ),
+  "outlined error button": () => (
     <Button.Button variant="outlined" status="error">
       Sample
-    </Button.Button>,
-  ],
-  [
-    "text error button",
+    </Button.Button>
+  ),
+  "text error button": () => (
     <Button.Button variant="text" status="error">
       Sample
-    </Button.Button>,
-  ],
-  ["error text", <Text.Text status="error">Sample</Text.Text>],
-  ["warning text", <Text.Text status="warning">Sample</Text.Text>],
-  [
-    "placeholder",
-    <Input.Text value="" onChange={() => {}} placeholder={<>Sample</>} />,
-  ],
-];
+    </Button.Button>
+  ),
+  "error text": () => <Text.Text status="error">Sample</Text.Text>,
+  "warning text": () => (
+    <Text.Text status="warning" className="portal-seats-taken">
+      Sample
+    </Text.Text>
+  ),
+  placeholder: () => (
+    <Input.Text value="" onChange={() => {}} placeholder={<>Sample</>} />
+  ),
+};
 
 const contrastOf = (text: HTMLElement): number =>
   color.contrast(getComputedStyle(text).color, backgroundOf(text));
@@ -65,10 +65,13 @@ const contrastOf = (text: HTMLElement): number =>
 describe("portal.css", () => {
   afterEach(cleanup);
 
-  it.each(TEXT)("should give a %s on a panel a contrast of 4.5:1", (_, sample) => {
-    render(<Panel>{sample}</Panel>);
-    expect(contrastOf(screen.getByText("Sample"))).toBeGreaterThanOrEqual(AA);
-  });
+  it.each(Object.entries(TEXT))(
+    "should give a %s on a panel a contrast of 4.5:1",
+    (_, sample) => {
+      render(<Panel>{sample()}</Panel>);
+      expect(contrastOf(screen.getByText("Sample"))).toBeGreaterThanOrEqual(AA);
+    },
+  );
 
   it("should give a link on the page a contrast of 4.5:1", () => {
     render(

@@ -41,30 +41,28 @@
     --pluto-height-medium: 4.5rem;
     --pluto-height-small: 4rem;
 
-    /* Labels on filled buttons and hints in inputs reach a contrast of 4.5:1. */
+    /* Labels on filled buttons, hints in inputs, links, and errors reach a contrast of
+       4.5:1. The text steps differ from Lyra's only in the light theme. */
     --pluto-text-on-primary: #fff;
     --pluto-text-placeholder: var(--pluto-gray-l9);
+    --pluto-primary-p1: var(--pluto-primary-text);
+    --pluto-error-p1: var(--pluto-error-text);
 }
 
-/* The text steps of the theme colors reach 4.5:1 on the page, where the base steps do
-   not. */
-.lyra-text--link:not(.lyra-btn),
-.lyra-input__item:focus-within .lyra-input-label {
-    color: var(--pluto-primary-text);
+@media (prefers-color-scheme: light) {
+    :root {
+        --pluto-error-z: var(--pluto-error-text);
+    }
 }
 
-.lyra-text.lyra--status-warning:not(.lyra-btn) {
-    color: var(--pluto-warning-text);
-}
-
-.lyra-text.lyra--status-error:not(.lyra-btn--filled, .lyra--disabled),
-.lyra-input-label .lyra-required-indicator {
-    color: var(--pluto-error-text);
-}
-
-.lyra-btn.lyra-btn--filled.lyra--status-error:not(.lyra--disabled) {
+/* White text reads on this step of red in both themes. */
+.lyra-btn.portal-confirm {
     --pluto-bg: var(--pluto-error-m1);
     --pluto-border-color: var(--pluto-error-m1);
+}
+
+.portal-seats-taken {
+    color: var(--pluto-warning-text);
 }
 
 .portal-bar {
