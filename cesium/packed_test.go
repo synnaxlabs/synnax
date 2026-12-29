@@ -222,8 +222,7 @@ var _ = Describe("Packed segments", func() {
 		Expect(db.Close(ctx)).To(Succeed())
 	}
 	// write writes the samples of values at stamps, each 10,000 of them with a writer
-	// of
-	// their own, so that no two of their commits share a log entry.
+	// of their own, so that no two of their commits share a log entry.
 	write := func(ctx context.Context, stamps []telem.TimeStamp, values telem.Series) {
 		GinkgoHelper()
 		keys := []cesium.ChannelKey{idx, data}
@@ -489,8 +488,7 @@ var _ = Describe("Packed segments", func() {
 				}
 				Expect(aside).To(ConsistOf(slices.Collect(maps.Values(copies))))
 				// No later commit shows that the lost bytes of data are the samples of
-				// those
-				// stamps, so the repair lists them.
+				// those stamps, so the repair lists them.
 				Expect(rep.Unplaced).To(HaveExactElements(SatisfyAll(
 					HaveField("Key", data), HaveField("Samples", int64(10_000)),
 				)))
@@ -502,6 +500,35 @@ var _ = Describe("Packed segments", func() {
 				))).To(BeTrue())
 			},
 		)
+
+		It("Should set aside a clock of progressions, and open, when its raw file is still "+
+			"there and a lost commit leaves it other samples", func(ctx SpecContext) {
+			values := slow()
+			stamps := benchStamps(n, telem.SecondTS, telem.MillisecondTS)
+			opts = []cesium.Option{atRate(heldRate)}
+			open(ctx)
+			write(ctx, stamps, values)
+			closeDB(ctx)
+			raw, _ := fileOf(idx)
+			kept := MustSucceed(xfs.ReadFile(fs, raw))
+			opts = []cesium.Option{atRate(fastRate)}
+			open(ctx)
+			write(ctx, []telem.TimeStamp{stamps[n-1] + sealGap}, telem.Series{
+				DataType: values.DataType, Data: values.Data[:4],
+			})
+			Eventually(func() bool { return MustSucceed(fs.Exists(raw)) }).Should(BeFalse())
+			closeDB(ctx)
+			Expect(xfs.WriteFile(fs, raw, kept)).To(Succeed())
+			breakFrameWith(fs, func(r log.Record) bool {
+				c, ok := r.(*log.Commit)
+				return ok && c.First == int64(stamps[50_000])
+			})
+			Expect(repair(ctx).BadFrames).To(HaveLen(1))
+			opts = nil
+			open(ctx)
+			clock, _ := read(ctx, stamps[0].Range(stamps[n-1]+1))
+			Expect(slices.Equal(clock, telem.NewSeries(stamps).Data)).To(BeTrue())
+		})
 
 		DescribeTable("Should set aside a packed file whose records are lost",
 			func(ctx SpecContext, raw bool) {
