@@ -28,40 +28,55 @@ ReadChannel union on type extends v2.ReadChannel {
             @validate finite
             @validate gt     0
         }
-        neg_chan uint16?    {
+        neg_chan uint16?            {
             @doc value    """
                 is the AIN port of the negative input for a differential reading on T7
                 devices. When absent, the channel reads against ground.
             """
             @validate max 127
         }
-        scale    scale.Key? {
+        scale    scale.Key?         {
             @doc value """
                 is the key of the scale that turns the reading into the value of the
                 channel, if any.
             """
         }
+        raw      scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
+        }
     }
     thermocouple {
-        neg_chan uint16?    {
+        neg_chan uint16?            {
             @doc value    """
                 is the AIN port of the thermocouple's negative lead on T7 devices. When
                 absent, the channel reads against ground.
             """
             @validate max 127
         }
-        scale    scale.Key? {
+        scale    scale.Key?         {
             @doc value """
                 is the key of the scale that turns the reading into the value of the
                 channel, if any.
             """
+        }
+        raw      scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
         }
     }
 }
 
 BaseWriteChannel = v2.BaseWriteChannel
 
-WriteChannel = v2.WriteChannel
+WriteChannel union on type extends v2.WriteChannel {
+    analog {
+        scale scale.Key? {
+            @doc value """
+                is the key of the scale that turns the volts of the port into the unit
+                of the command, if any. The task uses it backwards.
+            """
+        }
+    }
+}
 
 ReadConfig struct extends v3.ReadConfig {
     device labjack_device.Key? {

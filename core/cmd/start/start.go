@@ -92,6 +92,9 @@ type CoreConfig struct {
 	noDriver             *bool
 	updateBackupDisabled *bool
 	readsChecked         *bool
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	dataPath string
 	// serviceConfigPath is the config file of the Core service, or is empty for none.
@@ -650,6 +653,9 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 		DiskReserve:          b.cfg.diskReserve,
 		ErrorHandler:         b.faults.Handle,
 		ClearHandler:         b.faults.Clear,
+		SpaceHandler: func(space storage.Space) {
+			b.cfg.Reporter.Disk(installation.Disk(space))
+		},
 		ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
 			keys, err := b.clockLease.Take(ctx, n)
 			return keys.Uint32(), err

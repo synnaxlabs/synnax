@@ -203,6 +203,43 @@ describe("arc/Toolbar", () => {
       });
     });
 
+    it("moves Arcs in different directories into a new directory", async () => {
+      const arcsID = await retrieveRootDirectoryID(client);
+      const dir = await createDirectory(arcsID);
+      const loose = await createArc();
+      const nested = await createArc();
+      await client.arcs.directories.move(
+        clientArc.directory.resourceID(dir.key),
+        clientArc.resourceID(nested.key),
+      );
+      await renderToolbar([
+        clientArc.directory.resourceID(dir.key),
+        clientArc.resourceID(loose.key),
+        clientArc.resourceID(nested.key),
+      ]);
+      await findTreeRow(dir.name);
+      expandTreeRow(dir.name);
+      const nestedRow = await findTreeRow(nested.name);
+      fireEvent.click(await findTreeRow(loose.name));
+      fireEvent.click(nestedRow, { ctrlKey: true });
+      await openTreeRowContextMenu(nested.name);
+      const item = await screen.findByText("New directory");
+      await act(async () => {
+        fireEvent.click(item);
+      });
+      const name = uniqueName("dir");
+      commitTextEdit(await awaitTextEditingElement(), name);
+      await waitFor(async () => {
+        const children = await client.arcs.directories.retrieve({
+          parents: [arcsID.key],
+        });
+        const created = children.find((d) => d.name === name);
+        expect(created).toBeDefined();
+        expect((await client.arcs.retrieve(loose.key)).directory).toBe(created?.key);
+        expect((await client.arcs.retrieve(nested.key)).directory).toBe(created?.key);
+      });
+    });
+
     it("creates a directory from the menu on empty space", async () => {
       const arc = await createArc();
       const arcsID = await retrieveRootDirectoryID(client);

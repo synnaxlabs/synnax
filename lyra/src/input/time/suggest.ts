@@ -23,7 +23,7 @@ import {
   parseTimeStamp,
   type Reading,
 } from "@/input/time/grammar";
-import { Text as TelemText } from "@/telem/text";
+import { Text } from "@/telem/text";
 
 const createLanguage = async () => {
   const [nlp, dates] = await Promise.all([
@@ -530,7 +530,7 @@ export const suggestTimeRange = (
   language: Language,
   crudeNow: CrudeTimeStamp,
 ): TimeRange | null => {
-  const now = TelemText.toLocal(crudeNow);
+  const now = Text.toLocal(crudeNow);
   const trimmed = text.trim();
   for (const read of RANGE_FORMS) {
     const range = read(trimmed, language, now);

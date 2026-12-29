@@ -609,18 +609,21 @@ ICD struct extends v0.ICD {
 }
 
 ReadBinding struct extends v0.ReadBinding {
-    data_type telem.DataType? {
+    data_type telem.DataType?    {
         @doc value """
             is the data type of the channel that a client creates for the field. Absent
             takes the default of the field's kind. The Core ignores it once the channel
             exists.
         """
     }
-    scale     scale.Key?      {
+    scale     scale.Key?         {
         @doc value """
             is the key of the scale that turns the reading into the value of the
             channel, if any.
         """
+    }
+    raw       scale.RawReadings? {
+        @doc value "says where the task saves the readings, if it does."
     }
 }
 

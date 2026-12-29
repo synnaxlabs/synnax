@@ -12,7 +12,7 @@ import "@/feature/opcua/device/Certificate.css";
 import {
   type certificate,
   DisconnectedError,
-  type rack,
+  rack,
   status,
   type Synnax as Client,
   TimeSpan,
@@ -24,11 +24,12 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Certificate, Rack, Synnax } from "@synnaxlabs/pluto";
+import { Access, Certificate, Rack, Synnax } from "@synnaxlabs/pluto";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -260,6 +261,7 @@ const DriverCertificateModal = ({
   rackKey,
 }: Modals.ContentProps<DriverCertificateModalParams, void>): ReactElement => {
   const client = Synnax.use();
+  const canRegenerate = Access.useUpdateGranted(rack.resourceID(rackKey));
   const confirm = Modals.useConfirm();
   const handleError = Status.useErrorHandler();
   const [regenerating, setRegenerating] = useState(false);
@@ -329,15 +331,17 @@ const DriverCertificateModal = ({
       <Modal.Body gap="large">{body}</Modal.Body>
       <Modal.Footer>
         <Nav.Bar.End gap="small">
-          <Button.Button
-            variant="outlined"
-            disabled={current == null}
-            status={regenerating ? "loading" : undefined}
-            onClick={handleRegenerate}
-          >
-            <Icon.Refresh />
-            Regenerate
-          </Button.Button>
+          {canRegenerate && (
+            <Button.Button
+              variant="outlined"
+              disabled={current == null}
+              status={regenerating ? "loading" : undefined}
+              onClick={handleRegenerate}
+            >
+              <Icon.Refresh />
+              Regenerate
+            </Button.Button>
+          )}
         </Nav.Bar.End>
       </Modal.Footer>
     </Modal.Frame>
@@ -409,25 +413,43 @@ export const DriverCertificate = ({ rack }: DriverCertificateProps): ReactElemen
 export interface PinnedThumbprintProps {
   /** The key of the server certificate that the device trusts. */
   certificate: certificate.Key;
+  /** Whether to ask the user to confirm a certificate that the Driver trusted. */
+  unconfirmed: boolean;
+  /** Confirms the certificate and saves the server. */
+  onTrust: () => void;
 }
 
 /**
  * Shows the thumbprint of the server certificate that the device trusts, to compare
- * with the one on the server. Shows nothing until the certificate loads.
+ * with the one on the server. Warns about a certificate that the Driver trusted
+ * automatically, with a button to confirm it. Shows nothing until the certificate
+ * loads.
  */
 export const PinnedThumbprint = ({
   certificate: key,
+  unconfirmed,
+  onTrust,
 }: PinnedThumbprintProps): ReactElement | null => {
   const result = Certificate.useResult(key === "" ? null : { key });
   const thumbprint = result.data?.details?.sha1.toUpperCase();
   if (thumbprint == null) return null;
   return (
-    <Form.Aligned>
+    <Form.Aligned gap={2}>
       <InlineCard actions={<CopyButton thumbprint={thumbprint} iconOnly />}>
         <Description.List level="small">
           <ThumbprintDetail value={thumbprint} />
         </Description.List>
       </InlineCard>
+      {unconfirmed && (
+        <Flex.Box x align="center" justify="between" gap="medium">
+          <Input.HelpText variant="warning">
+            Trusted automatically. Compare this thumbprint with the server's.
+          </Input.HelpText>
+          <Button.Button size="small" variant="filled" onClick={onTrust}>
+            Trust and connect
+          </Button.Button>
+        </Flex.Box>
+      )}
     </Form.Aligned>
   );
 };

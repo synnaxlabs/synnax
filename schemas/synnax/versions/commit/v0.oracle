@@ -35,8 +35,7 @@ Commit struct {
     }
     path    string          {
         @doc value """
-            is the folder of the unit in the repository at that commit. Empty for the
-            root.
+            is the folder of the unit in the tree at that commit. Empty for the root.
         """
     }
     user    user.Key?       {

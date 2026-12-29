@@ -37,6 +37,16 @@ var _ = Describe("Access to the state folder", Serial, func() {
 		}
 		Expect(mode(dir)).To(Equal(os.FileMode(0o755)))
 		Expect(mode(filepath.Join(dir, "hold.json"))).To(Equal(os.FileMode(0o644)))
+		config := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+		Expect(os.WriteFile(config, []byte("insecure: true\n"), 0o600)).To(Succeed())
+		copies := DeferClose(&installation.Copies{})
+		Expect(copies.Open(installation.CopiesConfig{
+			Dir: dir, ConfigPath: config, CrashLogPath: config,
+		})).To(Succeed())
+		paths := MustSucceed(installation.FindCopies(dir))
+		Expect(mode(paths.Log)).To(Equal(os.FileMode(0o644)))
+		Expect(mode(paths.Config)).To(Equal(os.FileMode(0o644)))
+		Expect(mode(paths.CrashLog)).To(Equal(os.FileMode(0o644)))
 	})
 })
 

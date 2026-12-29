@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { mqtt } from "@/mqtt";
@@ -73,6 +74,25 @@ describe("task.reduceAll", () => {
         task.set({ path: ["name"], value: "Renamed" }),
       ]);
       expect(next.name).toBe("Renamed");
+    });
+
+    it("should set the tares that the Core stored", () => {
+      const { next } = task.reduceAll(createTask(), [
+        task.set({
+          path: ["tares"],
+          value: [
+            { channel: 7, offset: 0.4, input: "in", time: "1766926800000000000" },
+          ],
+        }),
+      ]);
+      expect(next.tares).toEqual([
+        {
+          channel: 7,
+          offset: 0.4,
+          input: "in",
+          time: new TimeStamp(1766926800000000000n),
+        },
+      ]);
     });
 
     it("should move the task into a project and back", () => {

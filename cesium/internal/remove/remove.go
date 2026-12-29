@@ -196,7 +196,7 @@ func RemoveDeleted(ctx context.Context, e *store.Engine) {
 		return
 	}
 	pending := set.New(snapshot.Intents...).Difference(failed)
-	users := store.ClockUsers(snapshot)
+	users := store.SnapshotClockUsers(snapshot)
 	kills := lo.GroupBy(
 		snapshot.Kills,
 		func(k state.Kill) channel.Key { return k.Key },

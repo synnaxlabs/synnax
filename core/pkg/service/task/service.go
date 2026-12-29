@@ -91,7 +91,7 @@ type ServiceConfig struct {
 	) ([]resource.ID, error)
 	// Holders names the tables whose records stand for a task.
 	//
-	// [OPTIONAL] - A retrieve that filters by ICD fails without it.
+	// [OPTIONAL] - A retrieve that filters by ICD or by device fails without it.
 	Holders *config.Holders
 	// RackOf returns the rack that a record a config uses sits on, and false when it
 	// sits on none. A task whose config uses records on a rack goes on that rack.
@@ -383,6 +383,7 @@ func (s *Service) NewRetrieve() Retrieve {
 		configs:   s.cfg.Configs,
 		matchArcs: s.cfg.MatchArcs,
 		icdUses:   s.cfg.ICDUses,
+		uses:      s.cfg.DB.Uses,
 		holders:   s.cfg.Holders,
 	}
 }

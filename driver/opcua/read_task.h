@@ -15,7 +15,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -39,6 +38,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/common/claims.h"
 #include "driver/common/input.h"
 #include "driver/common/last_stored.h"
 #include "driver/common/read_task.h"
@@ -173,18 +173,28 @@ private:
         nan_fill_enabled(parser.field<bool>("nan_fill_enabled", false)),
         // Array sampling never uses samples_per_chan and its stream rate may be zero.
         samples_per_chan(this->array() ? 0 : this->chan_samples_per_read()) {
-        std::set<synnax::channel::Key> claimed;
+        common::ChannelClaims claims;
         parser.iter("channels", [&](x::json::Parser &cp) {
             const auto parsed = ::synnax::opcua::ReadChannel::parse(cp);
             if (parsed.disabled) return;
-            if (parsed.channel != 0 && !claimed.insert(parsed.channel).second) {
-                cp.field_err("channel", "another channel in the task reads into it");
+            auto name = types::display_name(parsed);
+            if (!parsed.field.empty()) name += " field " + parsed.field;
+            if (parsed.channel != 0 &&
+                !claims.claim(client->channels, cp, "channel", parsed.channel, name))
                 return;
-            }
             if (this->array() && !parsed.field.empty())
                 cp.field_err("field", "array sampling cannot read structure fields");
             channels.push_back(std::make_unique<InputChan>(parsed, cp));
-            this->inputs.push_back({.scale = parsed.scale});
+            auto entry = cp.get_json();
+            entry.erase("node_name");
+            this->inputs.push_back({
+                .scale = parsed.scale,
+                .raw = parsed.raw,
+                .settings = common::reading_settings(
+                    std::move(entry),
+                    this->device_key
+                ),
+            });
         });
         if (const auto t = parser.field<std::optional<::synnax::opcua::TimeNode>>(
                 "time"
@@ -220,7 +230,11 @@ private:
         }
         for (std::size_t i = 0; i < sy_channels.size(); i++)
             this->inputs[i].ch = std::move(sy_channels[i]);
-        if (const auto scale_err = common::bind_curves(client->scales, this->inputs))
+        if (const auto scale_err = common::bind_inputs(
+                client->channels,
+                client->scales,
+                this->inputs
+            ))
             parser.field_err("channels", scale_err.data());
     }
 

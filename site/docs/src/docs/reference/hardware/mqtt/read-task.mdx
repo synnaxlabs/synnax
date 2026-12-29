@@ -629,7 +629,8 @@ A topic has these settings:
 The `qos` values are `"at_most_once"`, `"at_least_once"`, and `"exactly_once"`. Each of
 its `messages` has the key of the `message`, its `time`, and its `bindings`. A binding
 gives the key of a `field` and the `channel` that records it. A binding of a number
-field can also give the key of a [scale](/reference/hardware/scales).
+field can also give the key of a [scale](/reference/hardware/scales), and
+[save its raw readings](/reference/hardware/scales#save-raw-readings).
 
 In Python, these are `PlainReadEntry`, `sy.icd.ReadMessage`, and `sy.icd.ReadBinding`.
 In TypeScript, they are plain objects, and only the topic has a `type`, which is
@@ -779,16 +780,14 @@ Select each message of the topic and change its **Match**. See
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["Topic ... appears more than once", "Channel ... is also written by ..."]}>
+<Problem.Item message={["Topic ... appears more than once", "... and ... both use channel ...", "Two entries for ... use channel ..."]}>
 <Problem.Cause>
 
-Two parts of the task read one topic or write to one channel. For a channel, the path at
-the start of the error names the second part:
+Two parts of the task read one topic or write to one channel:
 
 - **Two entries read the same topic** -> the error names the topic.
-- **Two fields or tags write to the same channel** -> the path names a binding, such as
-  `entries.0.messages.0.bindings.1.channel`, or a tag entry, such as
-  `entries.1.channel`.
+- **Two fields or tags write to the same channel** -> the error names the channel and
+  both fields or tags.
 
 </Problem.Cause>
 <Problem.Fix>

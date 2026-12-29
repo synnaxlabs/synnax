@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
@@ -35,8 +36,8 @@ const (
 	system = "macOS"
 )
 
-// otherComputersNote says what the setting other-computers does on Windows only.
-const otherComputersNote = ""
+// networksNote says what the setting networks does on Windows only.
+const networksNote = ""
 
 // firewallSetter returns nil. The firewall of macOS is off by default, and it lets in
 // signed programs by default.
@@ -109,11 +110,13 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				StartHeld: func() error { return startAndWait(c.Context(), io.Discard) },
 				Stop:      hold,
 				Restart:   func() error { return restart(c.Context(), io.Discard) },
-				Set: func(setting, value string) error {
-					return changeSetting(c.Context(), io.Discard, setting, value)
+				Set: func(settings []string) error {
+					changes, err := setting.Parse(settings)
+					if err != nil {
+						return err
+					}
+					return changeSettings(c.Context(), io.Discard, changes)
 				},
-				Log:         recentLog,
-				SupportFile: supportFile,
 			}), conn.Close())
 		},
 	})
@@ -186,6 +189,10 @@ func start() error {
 	return core().Start()
 }
 
+// requestRestart makes the control job restart the Core, and waits until it serves
+// again.
+func requestRestart(context.Context, io.Writer) error { return core().RequestRestart() }
+
 // RequestResume makes the control job install the update that waits, unless something
 // records. It needs root, and it does not wait for the update, which goes on when this
 // process ends.
@@ -216,7 +223,7 @@ func status() (StatusInfo, error) {
 	info := StatusInfo{
 		Installed:  installed,
 		State:      "Stopped",
-		configInfo: readConfigInfo(),
+		configInfo: readConfigInfo(ConfigPath()),
 	}
 	// launchd has no supported way to ask for the process of a job, so the process that
 	// the Core wrote down counts while it runs.
@@ -231,6 +238,9 @@ func status() (StatusInfo, error) {
 	case live:
 		info.ProcessID = state.Process
 		info.State = phaseText(state.Phase)
+	}
+	if info.Copies, err = installation.FindCopies(StateDir()); err != nil {
+		return StatusInfo{}, err
 	}
 	if err = info.readState(core().StateDir()); err != nil {
 		return StatusInfo{}, err

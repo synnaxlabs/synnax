@@ -10,7 +10,7 @@
 import { channel, DataType, type framer } from "@synnaxlabs/client";
 import { createTestClient, failRequests } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { sleep, TimeRange, type TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
@@ -27,6 +27,10 @@ import {
   type RenderModalOpenerOptions,
 } from "@/platform/modals/testutil";
 import { createTestRange } from "@/platform/range/testutil";
+import {
+  createTestSavedData,
+  type TestSavedData,
+} from "@/platform/saved-data/testutil";
 import { CaptureStatuses, createTestClientWithGrants, resizePage } from "@/testutil";
 
 const client = createTestClient();
@@ -47,34 +51,8 @@ const open = async (
   return handle;
 };
 
-/**
- * @returns the second of the minute, in a minute that no other spec uses. A dialog
- * reads the ranges of every spec on the Core, so each spec needs its own time.
- */
-const createClock = (): ((second: number) => TimeStamp) => {
-  const start = TimeStamp.seconds(Math.floor(Math.random() * 1e7) * 60);
-  return (second) => start.add(TimeSpan.seconds(second));
-};
-
-interface Written {
-  ch: channel.Channel;
-  at: (second: number) => TimeStamp;
-  /** @returns the time from one second to another. */
-  between: (start: number, end: number) => TimeRange;
-}
-
-/** Creates a channel that holds 1 to 10, one sample each second. */
-const createWritten = async (init: Partial<channel.New> = {}): Promise<Written> => {
-  const ch = await client.channels.create({
-    name: uniqueName("data"),
-    dataType: DataType.FLOAT64,
-    ...init,
-  });
-  const at = createClock();
-  const seconds = Array.from({ length: 10 }, (_, i) => i + 1);
-  await client.write(at(1), { time: seconds.map(at), [ch.key]: seconds });
-  return { ch, at, between: (start, end) => new TimeRange(at(start), at(end)) };
-};
+const createWritten = async (init?: Partial<channel.New>): Promise<TestSavedData> =>
+  await createTestSavedData(client, init);
 
 const samplesOf = async ({ key }: channel.Channel): Promise<number[]> =>
   Array.from(await client.read(TimeRange.MAX, key)).map(Number);
@@ -256,6 +234,23 @@ describe("useDeleteDataModal", () => {
     await expectSamples(ch, [3, 4]);
   });
 
+  it("should follow a range that someone creates and then resizes", async () => {
+    const { ch, between } = await createWritten();
+    const first = await createTestRange(client, { timeRange: between(1, 2) });
+    await open({ channels: [ch.key] });
+    await choose("All time");
+    await waitFor(() => expect(screen.getAllByText(first.name)).toHaveLength(2));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Keep ranges" }));
+    await screen.findByText("Kept");
+    const range = await createTestRange(client, { timeRange: between(3, 5) });
+    await waitFor(() => expect(screen.getAllByText(range.name)).toHaveLength(2));
+    await waitFor(() => findButton("Delete 112 B"));
+    await client.ranges.setTimeRange(range.key, between(3, 7));
+    await waitFor(() => findButton("Delete 80 B"));
+    await pressDelete();
+    await expectSamples(ch, [1, 3, 4, 5, 6]);
+  });
+
   it("should have nothing to delete when ranges keep all the data", async () => {
     const { ch, between } = await createWritten();
     await createTestRange(client, { timeRange: between(0, 11) });
@@ -289,14 +284,15 @@ describe("useDeleteDataModal", () => {
       timeRange: between(3, 5),
     });
     await open({ range: range.key });
-    const all = screen.getByRole<HTMLInputElement>("checkbox", {
-      name: "Select All channels",
-    });
-    expect(all.checked).toBe(true);
-    // The specs share the Core, so this one leaves only its own channel chosen.
-    fireEvent.click(all);
     await searchChooser(ch.name);
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select 1 match" }));
+    const match = await screen.findByRole<HTMLInputElement>("checkbox", {
+      name: "Select 1 match",
+    });
+    expect(match.checked).toBe(true);
+    // The specs share the Core, so this one leaves only its own channel chosen.
+    fireEvent.click(findButton(/^[\d,]+ selected$/));
+    await waitFor(() => expect(match.checked).toBe(false));
+    fireEvent.click(match);
     await waitFor(() => expect(screen.getByText("1 selected")).toBeTruthy());
     expect((await findSizedDelete()).textContent).toContain("Delete 32 B");
     await pressDelete();
@@ -319,6 +315,26 @@ describe("useDeleteDataModal", () => {
     ]);
     await open({ folders: [outer.key] });
     expect(await screen.findByText("2 selected")).toBeTruthy();
+  });
+
+  it("should leave out a channel that joins the folder later", async () => {
+    const folder = await client.groups.create({
+      name: uniqueName("folder"),
+      scope: "channel",
+    });
+    const { ch } = await createWritten({ group: folder.key });
+    await open({ folders: [folder.key] });
+    expect(await screen.findByText("1 selected")).toBeTruthy();
+    const { ch: late } = await createWritten({ group: folder.key });
+    await searchChooser(late.name);
+    const match = await screen.findByRole<HTMLInputElement>("checkbox", {
+      name: "Select 1 match",
+    });
+    expect(match.checked).toBe(false);
+    await choose("All time");
+    await pressDelete();
+    await expectSamples(ch, []);
+    expect(await samplesOf(late)).toHaveLength(10);
   });
 
   it("should say that the channels hold no data", async () => {

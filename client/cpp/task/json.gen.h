@@ -11,16 +11,19 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
 
+#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/rate.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::task {
@@ -48,6 +51,27 @@ inline x::json::json StatusDetails::to_json() const {
     return j;
 }
 
+inline Tare Tare::parse(x::json::Parser parser) {
+    Tare result{
+        .channel = parser.field<::synnax::channel::Key>("channel"),
+        .offset = parser.field<double>("offset"),
+        .input = parser.field<std::string>("input"),
+        .time = parser.field<::x::telem::Timestamp>("time"),
+    };
+    if (!parser.field_has_err("offset") && !std::isfinite(result.offset))
+        parser.field_err("offset", "must be finite");
+    return result;
+}
+
+inline x::json::json Tare::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["channel"] = this->channel;
+    j["offset"] = this->offset;
+    j["input"] = this->input;
+    j["time"] = this->time.nanoseconds();
+    return j;
+}
+
 inline Task Task::parse(x::json::Parser parser) {
     Task result{
         .key = parser.field<Key>("key", x::uuid::create()),
@@ -56,6 +80,7 @@ inline Task Task::parse(x::json::Parser parser) {
         .type = parser.field<std::string>("type"),
         .config = parser.field<x::json::json::object_t>("config"),
         .config_hash = parser.field<std::string>("config_hash", ""),
+        .tares = parser.field<std::vector<Tare>>("tares", std::vector<Tare>{}),
         .internal = parser.field<bool>("internal", false),
         .status = parser.field<std::optional<Status>>("status"),
     };
@@ -72,6 +97,7 @@ inline x::json::json Task::to_json() const {
     j["type"] = this->type;
     j["config"] = this->config;
     j["config_hash"] = this->config_hash;
+    j["tares"] = x::json::to_array(this->tares);
     j["internal"] = this->internal;
     if (this->status.has_value()) j["status"] = this->status->to_json();
     return j;

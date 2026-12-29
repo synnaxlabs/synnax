@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type opcua, status, type Synnax as Client } from "@synnaxlabs/client";
+import { type opcua, status, type Synnax } from "@synnaxlabs/client";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { unique } from "@synnaxlabs/x";
 import { useState } from "react";
@@ -67,7 +67,7 @@ export const Browser = ({ target }: BrowserProps) => {
   const [lookup, setLookup] = useState<string | null>(null);
   const [detailsCollapsed, setDetailsCollapsed] = useState(false);
   const browse = async (
-    client: Client,
+    client: Synnax,
     parent?: ScannedNode,
   ): Promise<Device.BrowseResult<ScannedNode>> => {
     const res = await sendScanCommand(client, target.rack, {

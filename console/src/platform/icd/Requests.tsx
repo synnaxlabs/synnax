@@ -12,11 +12,11 @@ import "@/platform/icd/Requests.css";
 import { bus, icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import { deep, type payload } from "@synnaxlabs/x";
 import type { ReactElement, RefObject } from "react";
 
@@ -106,9 +106,9 @@ const RequestRow = ({
   made,
   rate,
 }: RequestRowProps): ReactElement => {
-  const ctx = PForm.useContext();
+  const ctx = Form.useContext();
   const isPreview = Task.useIsPreview();
-  const messages = PForm.useFieldValue(PICD.formPath.messages, { ctx: form });
+  const messages = Form.useFieldValue(ICD.formPath.messages, { ctx: form });
   const identifier = useRequiredIdentifier();
   const message = messages.find(({ key }) => key === value?.message);
   const typed = message == null ? null : formatTyped(message.payload, identifier);
@@ -134,7 +134,7 @@ const RequestRow = ({
       uses(ctx.get(ENTRIES).value, icdKey, message.key) === 1
     ) {
       form.set(
-        PICD.formPath.messages[message.key].payload,
+        ICD.formPath.messages[message.key].payload,
         mergeTyped(message.payload, bytes),
       );
       return;
@@ -156,7 +156,7 @@ const RequestRow = ({
         (kind !== "start" && reads.length === 1 ? [reads[0].message] : []),
       replyTime: message?.replyTime,
     });
-    form.insert(PICD.formPath.messages, created, messages.at(-1)?.key);
+    form.insert(ICD.formPath.messages, created, messages.at(-1)?.key);
     made.current.add(created.key);
     set(request(created));
   };
@@ -243,18 +243,18 @@ export const Requests = ({
   format,
   made,
 }: RequestsProps): ReactElement | null => {
-  const ctx = PForm.useContext();
+  const ctx = Form.useContext();
   const isPreview = Task.useIsPreview();
   const path = ENTRIES[entry];
-  const icdKey = PForm.useFieldValue(path.icd);
-  const start = PForm.useFieldValue(path.startRequest, { optional: true });
-  const requests = PForm.useFieldValue(path.requests);
+  const icdKey = Form.useFieldValue(path.icd);
+  const start = Form.useFieldValue(path.startRequest, { optional: true });
+  const requests = Form.useFieldValue(path.requests);
   const form = useFormats().get(icdKey);
   if (form == null) return null;
   const shared = { entry, icdKey, form, format, made };
-  const list = PForm.fieldListUtils(ctx, path.requests);
+  const list = Form.fieldListUtils(ctx, path.requests);
   return (
-    <PForm.Section title="Requests">
+    <Form.Section title="Requests">
       <RequestRow
         {...shared}
         label="Start request"
@@ -279,7 +279,7 @@ export const Requests = ({
             }}
             rate={
               <div className={CSS.BE("request", "rate")}>
-                <PForm.NumericField
+                <Form.NumericField
                   path={path.requests[key].rate}
                   label="Rate"
                   showLabel={false}
@@ -305,6 +305,6 @@ export const Requests = ({
           }}
         />
       )}
-    </PForm.Section>
+    </Form.Section>
   );
 };

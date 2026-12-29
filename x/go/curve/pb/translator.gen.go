@@ -22,8 +22,8 @@ import (
 // BreakpointToPB converts Breakpoint to Breakpoint.
 func BreakpointToPB(r curve.Breakpoint) (*Breakpoint, error) {
 	pb := &Breakpoint{
-		PreScaled: r.PreScaled,
-		Scaled:    r.Scaled,
+		Raw:    r.Raw,
+		Scaled: r.Scaled,
 	}
 	return pb, nil
 }
@@ -34,7 +34,7 @@ func BreakpointFromPB(pb *Breakpoint) (curve.Breakpoint, error) {
 	if pb == nil {
 		return r, nil
 	}
-	r.PreScaled = pb.PreScaled
+	r.Raw = pb.Raw
 	r.Scaled = pb.Scaled
 	return r, nil
 }
@@ -118,7 +118,7 @@ func LinearCurvesFromPB(pbs []*CurveLinearPayload) ([]curve.LinearCurve, error) 
 
 // MapCurveToPB converts MapCurve to CurveMapPayload.
 func MapCurveToPB(r curve.MapCurve) (*CurveMapPayload, error) {
-	preScaledVal, err := spatialpb.ClosedBoundsToPB(r.PreScaled)
+	rawVal, err := spatialpb.ClosedBoundsToPB(r.Raw)
 	if err != nil {
 		return nil, err
 	}
@@ -127,8 +127,8 @@ func MapCurveToPB(r curve.MapCurve) (*CurveMapPayload, error) {
 		return nil, err
 	}
 	pb := &CurveMapPayload{
-		PreScaled: preScaledVal,
-		Scaled:    scaledVal,
+		Raw:    rawVal,
+		Scaled: scaledVal,
 	}
 	return pb, nil
 }
@@ -144,8 +144,8 @@ func MapCurveFromPB(pb *CurveMapPayload) (curve.MapCurve, error) {
 	}
 	defaults.Prefill(&r)
 	var err error
-	if pb.PreScaled != nil {
-		r.PreScaled, err = spatialpb.ClosedBoundsFromPB(pb.PreScaled)
+	if pb.Raw != nil {
+		r.Raw, err = spatialpb.ClosedBoundsFromPB(pb.Raw)
 		if err != nil {
 			return curve.MapCurve{}, err
 		}

@@ -21,6 +21,7 @@ import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
+import { Indicator } from "@/schematic/node/common/indicator";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Shell } from "@/schematic/node/common/shell";
 import { Toggle } from "@/schematic/node/common/toggle";
@@ -391,8 +392,14 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   }
   const entries = Custom.useEntries(bound.spec, readings);
   const found = Array.from(entries.values()).filter((f) => f.enumeration != null);
-  const staleIndicated = Bind.stale(readings);
-  const unknown = Bind.missing(readings) || found.some(({ entry }) => entry === null);
+  const stale = Bind.channelsWhere(states, (key) => readings.get(key)?.stale === true);
+  const missing = Bind.channelsWhere(states, (key) =>
+    Number.isNaN(readings.get(key)?.value),
+  );
+  const unmatched = Bind.channelsWhere(states, (key) => {
+    const { enumeration, entry } = entries.get(key) ?? {};
+    return enumeration != null && entry === null;
+  });
   Lens.useReport(nodeKey, {
     active:
       bound.spec != null &&
@@ -401,7 +408,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     control: commandChannels.length > 0 && !config.disabled,
     reading: bound.spec != null && isReading(bound.spec, states),
     offNominal: found.some(({ entry }) => entry?.abnormal === true),
-    lost: taken || deleted || staleIndicated || unknown,
+    lost: taken || deleted || Indicator.isShown({ stale, missing, unmatched }),
   });
   const names = useNames(readout, entries);
   const fitted = Coil.useFitted().has(nodeKey);
@@ -424,8 +431,9 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         ...(scalable(config, fitted) ? scaleResize : {}),
       }}
       labelLocation={inside ? "center" : "top"}
-      stale={staleIndicated}
-      unknown={unknown}
+      stale={stale}
+      missing={missing}
+      unmatched={unmatched}
       deleted={deleted}
     >
       {readout != null && (

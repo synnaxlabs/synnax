@@ -9,7 +9,7 @@
 
 import type { icd } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { ICD as PICD } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
@@ -47,7 +47,7 @@ export const RecordLabel = ({
   message,
 }: RecordLabelProps): ReactElement => {
   const formats = ICD.useFormats();
-  const format = PForm.useFieldValue(
+  const format = Form.useFieldValue(
     PICD.formPath.messages[message ?? ""].payload.format,
     { optional: true, ctx: formats.get(icdKey) },
   );

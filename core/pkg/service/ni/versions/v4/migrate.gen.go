@@ -39,7 +39,7 @@ func autoMigrateAnalogWriteConfig(ctx context.Context, old v3.AnalogWriteConfig)
 		return AnalogWriteConfig{}, err
 	}
 	channels, err := lo.MapErr(old.Channels, func(v v3.AOChannel, _ int) (AOChannel, error) {
-		return autoMigrateAOChannel(ctx, v)
+		return MigrateAOChannel(ctx, v)
 	})
 	if err != nil {
 		return AnalogWriteConfig{}, err
@@ -516,11 +516,14 @@ func autoMigrateAOChannel(ctx context.Context, old v3.AOChannel) (AOChannel, err
 		if err != nil {
 			return AOChannel{}, err
 		}
+		commandedAOChannel, err := MigrateCommandedAOChannel(ctx, variant.CommandedAOChannel)
+		if err != nil {
+			return AOChannel{}, err
+		}
 		return AOChannel{Variant: AOCurrentChannel{
 			BaseAOChannel:      baseAOChannel,
 			MinMaxVal:          minMaxVal,
-			CustomScale:        variant.CustomScale,
-			CommandedAOChannel: variant.CommandedAOChannel,
+			CommandedAOChannel: commandedAOChannel,
 		}}, nil
 	case v3.AOFuncGenChannel:
 		baseAOChannel, err := MigrateBaseAOChannel(ctx, variant.BaseAOChannel)
@@ -543,11 +546,14 @@ func autoMigrateAOChannel(ctx context.Context, old v3.AOChannel) (AOChannel, err
 		if err != nil {
 			return AOChannel{}, err
 		}
+		commandedAOChannel, err := MigrateCommandedAOChannel(ctx, variant.CommandedAOChannel)
+		if err != nil {
+			return AOChannel{}, err
+		}
 		return AOChannel{Variant: AOVoltageChannel{
 			BaseAOChannel:      baseAOChannel,
 			MinMaxVal:          minMaxVal,
-			CustomScale:        variant.CustomScale,
-			CommandedAOChannel: variant.CommandedAOChannel,
+			CommandedAOChannel: commandedAOChannel,
 		}}, nil
 	default:
 		return AOChannel{}, errors.Newf("unknown AOChannel variant %T", variant)
@@ -803,6 +809,15 @@ func autoMigrateBaseAOChannel(_ context.Context, old v3.BaseAOChannel) (BaseAOCh
 	return BaseAOChannel{
 		Key:      old.Key,
 		Disabled: old.Disabled,
+	}, nil
+}
+
+func autoMigrateCommandedAOChannel(_ context.Context, old v3.CommandedAOChannel) (CommandedAOChannel, error) {
+	return CommandedAOChannel{
+		CmdChannel:       old.CmdChannel,
+		StateChannel:     old.StateChannel,
+		CmdChannelName:   old.CmdChannelName,
+		StateChannelName: old.StateChannelName,
 	}, nil
 }
 

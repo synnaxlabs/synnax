@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"slices"
 	"strconv"
 	"sync"
@@ -54,6 +55,20 @@ type Listener struct {
 	// address of the peer decides, never what the client sends. Every other connection
 	// needs TLS. It changes nothing in insecure mode.
 	PlainLoopback bool
+	// Networks limits the Listener to the clients on some networks. The Server closes a
+	// connection before it reads from it, unless it comes from this computer, or both
+	// its ends are on a network interface with an address in one of Networks. For a
+	// client behind a router, only the end on this computer counts. When empty, every
+	// client can connect.
+	Networks []netip.Prefix
+}
+
+// limit returns bound, or a listener that accepts only the clients on Networks.
+func (l Listener) limit(ins alamos.Instrumentation, bound net.Listener) net.Listener {
+	if len(l.Networks) == 0 {
+		return bound
+	}
+	return &networkListener{Listener: bound, ins: ins, networks: l.Networks}
 }
 
 const (
@@ -86,16 +101,27 @@ func (l Listener) bindAddress() string {
 
 // Config is the configuration for a Server.
 type Config struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Security is the security configuration.
+	//
+	// [OPTIONAL] - Defaults to a secure server.
 	Security SecurityConfig
 	// Debug is a flag to enable debugging endpoints and utilities.
+	//
+	// [OPTIONAL] - Defaults to false.
 	Debug *bool
 	// Listeners is the set of addresses the server binds to. Every Listener serves the
 	// full set of Branches.
+	//
+	// [REQUIRED]
 	Listeners []Listener
 	// Branches is a list of branches to serve. Each multiplexer tries the matchers of
 	// the Branches in this order.
+	//
+	// [OPTIONAL]
 	Branches []Branch
 	// FaultGuard checks each panic that a branch recovers from a request handler.
 	//
@@ -327,7 +353,7 @@ func (s *Server) Run(ctx context.Context) error {
 
 func (s *Server) serve(sCtx signal.Context, l Listener, lis net.Listener) {
 	sCtx.Go(func(context.Context) error {
-		mux := newMux(lis)
+		mux := newMux(l.limit(s.Instrumentation, lis))
 		if *s.Security.Insecure {
 			return s.serveInsecure(sCtx, l, mux)
 		}

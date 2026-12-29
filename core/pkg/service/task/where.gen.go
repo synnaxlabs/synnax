@@ -145,6 +145,9 @@ func MatchWhere(w Where) (Filter, error) {
 	if l := w.ICDs; l != nil {
 		fs = append(fs, MatchICDs(l...))
 	}
+	if l := w.Devices; l != nil {
+		fs = append(fs, MatchDevices(l...))
+	}
 	if l := w.Projects; l != nil {
 		fs = append(fs, MatchProjects(l...))
 	}

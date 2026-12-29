@@ -24,6 +24,7 @@ import {
 } from "@/platform/device/testutil";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand, type CommandAnswer } from "@/platform/task/testutil";
+import { createStatusConsoleWrapper, UNREACHABLE_STATUS } from "@/testutil";
 
 const client = createTestClient();
 
@@ -91,6 +92,21 @@ describe("Device.useFindModal", () => {
     });
     expect(await screen.findByText("Failed to scan for devices")).toBeTruthy();
     expect(screen.getByText("Cannot open en1 for raw Ethernet access.")).toBeTruthy();
+  });
+
+  it("should not repeat the last scanner state while the Core is out of reach", async () => {
+    const hardware = { ...createHardware(), scanType: "ethercat_scan" };
+    const scanner = await createWarningScanner(client, hardware);
+    await renderModalOpener(Device.useFindModal, [{ hardware, rack: scanner.rack }], {
+      client,
+      createWrapper: async (args) =>
+        await createStatusConsoleWrapper({ ...args, status: UNREACHABLE_STATUS }),
+    });
+    expect(await screen.findByText("Status unknown")).toBeTruthy();
+    expect(
+      screen.getByText(/^The Console cannot reach the Core\. The last status was /),
+    ).toBeTruthy();
+    expect(screen.queryByText("Failed to scan for devices")).toBeNull();
   });
 
   it("should show the scan action beside a scanner warning", async () => {

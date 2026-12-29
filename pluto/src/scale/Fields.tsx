@@ -16,7 +16,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type curve, deep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 
 import { CSS } from "@/css";
 import { convert } from "@/scale/curve";
@@ -27,33 +27,34 @@ const CLASS = "scale-fields";
 interface CurveProps {
   /** Gives each number its own line, for the stacked sections of another form. */
   stacked?: boolean;
+  /** Shown over the points of a table, such as a button that loads them. */
+  tableActions?: ReactNode;
 }
 
 interface Point {
-  reading: number;
-  value: number;
+  raw: number;
+  scaled: number;
 }
 
-const pointsOf = ({ preScaled, scaled }: curve.MapCurve): Point[] => [
-  { reading: preScaled.lower, value: scaled.lower },
-  { reading: preScaled.upper, value: scaled.upper },
+const pointsOf = ({ raw, scaled }: curve.MapCurve): Point[] => [
+  { raw: raw.lower, scaled: scaled.lower },
+  { raw: raw.upper, scaled: scaled.upper },
 ];
 
 const same = (a: Point[], b: Point[]): boolean =>
-  a.every((p, i) => p.reading === b[i].reading && p.value === b[i].value);
+  a.every((p, i) => p.raw === b[i].raw && p.scaled === b[i].scaled);
 
-const sorted = (points: Point[]): Point[] =>
-  points.toSorted((a, b) => a.reading - b.reading);
+const sorted = (points: Point[]): Point[] => points.toSorted((a, b) => a.raw - b.raw);
 
 const TwoPoints = ({ stacked = false }: CurveProps): ReactElement => {
   const { set } = Form.useContext();
   const path = deep.variant(formPath.curve, "type", "map");
   const { value, status, preview } = Form.useField(path);
-  const inputUnit = Form.useFieldValue(formPath.inputUnit);
-  const outputUnit = Form.useFieldValue(formPath.outputUnit);
+  const rawUnit = Form.useFieldValue(formPath.rawUnit);
+  const scaledUnit = Form.useFieldValue(formPath.scaledUnit);
   const stored = pointsOf(value);
-  // The scale stores its points in order of reading. The lines keep the order that the
-  // user typed them in, so a line never moves under the cursor.
+  // The scale stores its points in order of raw reading. The lines keep the order that
+  // the user typed them in, so a line never moves under the cursor.
   const [typed, setTyped] = useState(stored);
   const points = same(sorted(typed), stored) ? typed : stored;
   const change = (index: number, next: Partial<Point>): void => {
@@ -62,17 +63,17 @@ const TwoPoints = ({ stacked = false }: CurveProps): ReactElement => {
     const [a, b] = sorted(changed);
     set(path, {
       type: "map",
-      preScaled: { lower: a.reading, upper: b.reading },
-      scaled: { lower: a.value, upper: b.value },
+      raw: { lower: a.raw, upper: b.raw },
+      scaled: { lower: a.scaled, upper: b.scaled },
     });
   };
-  const failed = points[0].reading === points[1].reading;
+  const failed = points[0].raw === points[1].raw;
   return (
     <Input.Item
       label="Points"
       padHelpText={false}
       status={failed || status.variant === "error" ? "error" : undefined}
-      helpText={failed ? "The two points must have different readings" : undefined}
+      helpText={failed ? "The two points must have different raw readings" : undefined}
     >
       <Flex.Box
         y
@@ -82,10 +83,10 @@ const TwoPoints = ({ stacked = false }: CurveProps): ReactElement => {
         {points.map((point, i) => (
           <Flex.Box key={i} x align="center" gap="small" wrap={stacked}>
             <Input.Numeric
-              aria-label={`Reading at point ${i + 1}`}
-              value={point.reading}
-              onChange={(next) => change(i, { reading: next })}
-              endContent={inputUnit}
+              aria-label={`Raw at point ${i + 1}`}
+              value={point.raw}
+              onChange={(next) => change(i, { raw: next })}
+              endContent={rawUnit}
               showDragHandle={false}
               preview={preview}
               className={CSS.BE(CLASS, "number")}
@@ -94,10 +95,10 @@ const TwoPoints = ({ stacked = false }: CurveProps): ReactElement => {
               =
             </Text.Text>
             <Input.Numeric
-              aria-label={`Value at point ${i + 1}`}
-              value={point.value}
-              onChange={(next) => change(i, { value: next })}
-              endContent={outputUnit}
+              aria-label={`Scaled at point ${i + 1}`}
+              value={point.scaled}
+              onChange={(next) => change(i, { scaled: next })}
+              endContent={scaledUnit}
               showDragHandle={false}
               preview={preview}
               className={CSS.BE(CLASS, "number")}
@@ -111,12 +112,10 @@ const TwoPoints = ({ stacked = false }: CurveProps): ReactElement => {
 
 const Linear = ({ stacked = false }: CurveProps): ReactElement => {
   const path = deep.variant(formPath.curve, "type", "linear");
-  const inputUnit = Form.useFieldValue(formPath.inputUnit);
-  const outputUnit = Form.useFieldValue(formPath.outputUnit);
+  const rawUnit = Form.useFieldValue(formPath.rawUnit);
+  const scaledUnit = Form.useFieldValue(formPath.scaledUnit);
   const perUnit =
-    inputUnit === "" || outputUnit === ""
-      ? undefined
-      : `${outputUnit} per ${inputUnit}`;
+    rawUnit === "" || scaledUnit === "" ? undefined : `${scaledUnit} per ${rawUnit}`;
   const fields = (
     <>
       <Form.NumericField
@@ -134,7 +133,7 @@ const Linear = ({ stacked = false }: CurveProps): ReactElement => {
         label="Offset"
         padHelpText={false}
         inputProps={{
-          endContent: outputUnit,
+          endContent: scaledUnit,
           showDragHandle: false,
           className: CSS.BE(CLASS, stacked ? "wide" : "number"),
         }}
@@ -157,18 +156,16 @@ const nextPoint = (rows: Input.TableCell[][]): Input.TableCell[] => {
 const heading = (name: string, unit: string): string =>
   unit === "" ? name : `${name} (${unit})`;
 
-const Table = (): ReactElement => {
+const Table = ({ tableActions }: CurveProps): ReactElement => {
   const path = deep.variant(formPath.curve, "type", "table");
   const { value, onChange, preview } = Form.useField(path.breakpoints);
-  const inputUnit = Form.useFieldValue(formPath.inputUnit);
-  const outputUnit = Form.useFieldValue(formPath.outputUnit);
-  const outOfOrder = value.findIndex(
-    ({ preScaled }, i) => i > 0 && preScaled <= value[i - 1].preScaled,
-  );
+  const rawUnit = Form.useFieldValue(formPath.rawUnit);
+  const scaledUnit = Form.useFieldValue(formPath.scaledUnit);
+  const outOfOrder = value.findIndex(({ raw }, i) => i > 0 && raw <= value[i - 1].raw);
   let reason: string | undefined;
   if (value.length < 2) reason = "A table needs at least two points";
   else if (outOfOrder !== -1)
-    reason = "Each reading must be higher than the one before it";
+    reason = "Each raw reading must be higher than the one before it";
   return (
     <Input.Item
       label="Points"
@@ -177,28 +174,29 @@ const Table = (): ReactElement => {
       status={reason == null ? undefined : "error"}
       className={CSS.BE(CLASS, "table")}
     >
-      <div className={CSS.BE(CLASS, "grid")}>
-        <Input.Table
-          value={value.map(({ preScaled, scaled }) => [preScaled, scaled])}
-          onChange={(rows) =>
-            onChange(
-              rows.map(([r, v]) => ({ preScaled: Number(r), scaled: Number(v) })),
-            )
-          }
-          createRow={nextPoint}
-          rowLabel={(i) => (i + 1).toString()}
-          cellStatus={({ x, y }) =>
-            x === 0 && y === outOfOrder && reason != null
-              ? { variant: "error", message: reason }
-              : undefined
-          }
-          resourceName="point"
-          preview={preview}
-        >
-          <Input.TableColumn name={heading("Reading", inputUnit)} />
-          <Input.TableColumn name={heading("Value", outputUnit)} />
-        </Input.Table>
-      </div>
+      <Flex.Box y gap="small">
+        {preview !== true && tableActions}
+        <div className={CSS.BE(CLASS, "grid")}>
+          <Input.Table
+            value={value.map(({ raw, scaled }) => [raw, scaled])}
+            onChange={(rows) =>
+              onChange(rows.map(([r, v]) => ({ raw: Number(r), scaled: Number(v) })))
+            }
+            createRow={nextPoint}
+            rowLabel={(i) => (i + 1).toString()}
+            cellStatus={({ x, y }) =>
+              x === 0 && y === outOfOrder && reason != null
+                ? { variant: "error", message: reason }
+                : undefined
+            }
+            resourceName="point"
+            preview={preview}
+          >
+            <Input.TableColumn name={heading("Raw", rawUnit)} />
+            <Input.TableColumn name={heading("Scaled", scaledUnit)} />
+          </Input.Table>
+        </div>
+      </Flex.Box>
     </Input.Item>
   );
 };
@@ -292,13 +290,17 @@ const SelectKind = (): ReactElement => {
   );
 };
 
-export interface InlineFieldsProps {
+export interface FieldsProps extends Pick<CurveProps, "tableActions"> {}
+
+export interface InlineFieldsProps extends FieldsProps {
   /** Focuses the unit first, for a scale that the user just created. */
   autoFocus?: boolean;
 }
 
 /** The kind of curve and the unit it gives, on one line: "Two points to psi". */
-const KindAndUnit = ({ autoFocus }: InlineFieldsProps): ReactElement => {
+const KindAndUnit = ({
+  autoFocus,
+}: Pick<InlineFieldsProps, "autoFocus">): ReactElement => {
   const { kind, preview, onChange } = useKind();
   return (
     <Input.Item label="Scale by" padHelpText={false}>
@@ -318,12 +320,12 @@ const KindAndUnit = ({ autoFocus }: InlineFieldsProps): ReactElement => {
           to
         </Text.Text>
         <Form.TextField
-          path={formPath.outputUnit}
+          path={formPath.scaledUnit}
           showLabel={false}
           showHelpText={false}
           grow={false}
           inputProps={{
-            "aria-label": "Unit of the value",
+            "aria-label": "Scaled unit",
             placeholder: "None",
             autoFocus,
             className: CSS.BE(CLASS, "unit"),
@@ -367,7 +369,7 @@ const DateField = ({ path, label }: DateFieldProps): ReactElement => {
  * The fields of a scale, over the form around them: its units, its curve, and the facts
  * from the calibration sheet of the sensor.
  */
-export const Fields = (): ReactElement => {
+export const Fields = ({ tableActions }: FieldsProps): ReactElement => {
   const { type } = Form.useFieldValue(formPath.curve);
   const Params = CURVES[type];
   return (
@@ -375,12 +377,12 @@ export const Fields = (): ReactElement => {
       <Input.Item label="Units" padHelpText={false}>
         <Flex.Box x align="center" gap="small">
           <Form.TextField
-            path={formPath.inputUnit}
+            path={formPath.rawUnit}
             showLabel={false}
             showHelpText={false}
             grow={false}
             inputProps={{
-              "aria-label": "Unit of the reading",
+              "aria-label": "Raw unit",
               placeholder: "None",
               className: CSS.BE(CLASS, "number"),
             }}
@@ -389,12 +391,12 @@ export const Fields = (): ReactElement => {
             to
           </Text.Text>
           <Form.TextField
-            path={formPath.outputUnit}
+            path={formPath.scaledUnit}
             showLabel={false}
             showHelpText={false}
             grow={false}
             inputProps={{
-              "aria-label": "Unit of the value",
+              "aria-label": "Scaled unit",
               placeholder: "None",
               className: CSS.BE(CLASS, "number"),
             }}
@@ -402,7 +404,7 @@ export const Fields = (): ReactElement => {
         </Flex.Box>
       </Input.Item>
       <SelectKind />
-      <Params />
+      <Params tableActions={tableActions} />
       <Flex.Box x gap="large" wrap>
         <Form.TextField
           path={formPath.serialNumber}
@@ -418,18 +420,20 @@ export const Fields = (): ReactElement => {
 };
 
 /**
- * The fields that turn a reading into a value, one on each line of the stacked sections
- * around them: the unit of the value and the curve. The input gives the other unit.
+ * The fields that turn a raw reading into a scaled value, one on each line of the
+ * stacked sections around them: the scaled unit and the curve. The input gives the raw
+ * unit.
  */
 export const InlineFields = ({
   autoFocus = false,
+  tableActions,
 }: InlineFieldsProps): ReactElement => {
   const { type } = Form.useFieldValue(formPath.curve);
   const Params = CURVES[type];
   return (
     <>
       <KindAndUnit autoFocus={autoFocus} />
-      <Params stacked />
+      <Params stacked tableActions={tableActions} />
     </>
   );
 };

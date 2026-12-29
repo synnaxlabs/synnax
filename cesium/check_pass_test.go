@@ -281,11 +281,14 @@ var _ = Describe("Check pass reads on the pointer log", func() {
 			disk = MustSucceed(fault.New(fault.Config{}))
 		})
 		// start opens disk at rate with the pass at its first read.
-		start := func(ctx context.Context, rate telem.Size) {
+		start := func(ctx context.Context, rate telem.Size, opts ...cesium.Option) {
 			GinkgoHelper()
 			disk.Writeback()
 			on = fstestutil.Intercept(disk)
-			p = holdPass(ctx, on, cesium.WithGCConfig(rewrite.GCConfig{Rate: rate}))
+			p = holdPass(ctx, on, append(
+				opts,
+				cesium.WithGCConfig(rewrite.GCConfig{Rate: rate}),
+			)...)
 		}
 		// elapsed advances the clock while background work waits for it, until done
 		// returns true, and returns the time that this took on the clock.
@@ -303,6 +306,11 @@ var _ = Describe("Check pass reads on the pointer log", func() {
 				return false
 			}).WithTimeout(time.Minute).WithPolling(time.Millisecond).Should(BeTrue())
 			return took
+		}
+		// checked returns the number of check files that the pass made.
+		checked := func() int {
+			GinkgoHelper()
+			return lo.Sum(lo.Values(MustSucceed(checkFiles(disk, passKeys...))))
 		}
 		// expectTime expects the round to take want of the clock.
 		expectTime := func(want time.Duration) {
@@ -350,10 +358,6 @@ var _ = Describe("Check pass reads on the pointer log", func() {
 			writePassRoot(disk)
 			start(ctx, 4<<20)
 			p.release()
-			checked := func() int {
-				GinkgoHelper()
-				return lo.Sum(lo.Values(MustSucceed(checkFiles(disk, passKeys...))))
-			}
 			elapsed(func() bool { return checked() == 2 })
 			// The pass waits for the clock before the next check file.
 			Eventually(p.fake.Pending).Should(Equal(p.base + 1))
@@ -367,6 +371,24 @@ var _ = Describe("Check pass reads on the pointer log", func() {
 				checkFiles(disk, passKeys...),
 			).To(Equal(segmentCounts(disk, passKeys...)))
 		})
+
+		DescribeTable(
+			"Should report nothing at a stop while the pass waits for the clock",
+			func(ctx SpecContext, rate telem.Size, files int) {
+				writePassRoot(disk)
+				var errs errorLog
+				start(ctx, rate, errs.handler())
+				p.release()
+				elapsed(func() bool { return checked() == files })
+				Eventually(p.fake.Pending).Should(Equal(p.base + 1))
+				Expect(checked()).To(Equal(files))
+				p.close()
+				p.expectQuiet(&errs)
+				Expect(counted(p.logs, roundDone)()).To(BeZero())
+			},
+			Entry("in the middle of a segment", 16*telem.Byte, 0),
+			Entry("before the check of the next segment", 4<<20*telem.Byte, 1),
+		)
 
 		It("Should give back the space of a delete with no wait for the check files",
 			func(ctx SpecContext) {

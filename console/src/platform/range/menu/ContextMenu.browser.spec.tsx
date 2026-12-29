@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type label, ranger, type Synnax as Client } from "@synnaxlabs/client";
+import { type label, ranger, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
@@ -51,7 +51,7 @@ const client = createTestClient();
 /** Renders the menu of the ranges and waits for their items to load. */
 const renderMenu = async (
   ranges: ranger.Range[],
-  { as = client, analytics }: { as?: Client; analytics?: Analytics.Sink } = {},
+  { as = client, analytics }: { as?: Synnax; analytics?: Analytics.Sink } = {},
 ): Promise<TestStore> => {
   const { wrapper: base, store } = await createConsoleWrapper({ client: as });
   const wrapper = analytics == null ? base : wrapWithSink(base, analytics);

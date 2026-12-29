@@ -198,6 +198,7 @@ class SparkplugReadEntry(BaseReadEntry):
     name: str = ""
     data_type: telem.DataType = telem.DataType("float64")
     scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 # Is a single source of an MQTT read task. The type field selects a plain topic

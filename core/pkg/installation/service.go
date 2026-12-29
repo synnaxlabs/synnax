@@ -54,10 +54,10 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to nil, which leaves that state out of a support file.
 	Describe func() (string, error)
-	// Updater changes the version of the Core.
+	// Updater changes the version of the Core. When it is nil, clients cannot update
+	// the Core.
 	//
-	// [OPTIONAL] - Defaults to nil, for a Core that is not a service of Windows or
-	// macOS. Clients then cannot update the Core.
+	// [OPTIONAL] - Defaults to nil, for a Core that is not a Windows or macOS service.
 	Updater *Updater
 	// UpdateTimeout is how long an updater can take to begin. A client gives up on a
 	// request after 60 seconds, so it must be shorter than that.

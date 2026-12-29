@@ -182,13 +182,16 @@ ReadEntry union on type extends BaseReadEntry {
             @doc value "is the data type of the channel."
             @ts type   "string"
         }
-        scale     scale.Key?     {
+        scale     scale.Key?         {
             @doc value     """
                 is the key of the scale that turns the reading into the value of the
                 channel, if any.
             """
             @ref kind      use
             @ref on_delete restrict
+        }
+        raw       scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
         }
 
         @doc value "reads one Sparkplug B tag."

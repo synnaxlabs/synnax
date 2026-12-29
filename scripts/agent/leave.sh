@@ -25,7 +25,7 @@ token=$(curl -fsS -X PUT "$imds/api/token" \
 meta() {
     curl -fsS -H "X-aws-ec2-metadata-token: $token" "$imds/meta-data/$1"
 }
-uvx --from awscli==1.46.2 aws ec2 create-tags \
+uvx --from awscli==1.46.3 aws ec2 create-tags \
     --region "$(meta placement/region)" --resources "$(meta instance-id)" \
     --tags "Key=$key,Value=$value"
 # Each runner of the seat can leave at once. install fails when another one creates the

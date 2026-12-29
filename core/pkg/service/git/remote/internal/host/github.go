@@ -44,6 +44,16 @@ type App struct {
 	PrivateKey []byte
 }
 
+// Access is what a token lets its holder do with the contents of a repository.
+type Access string
+
+const (
+	// Read is the right to fetch.
+	Read Access = "read"
+	// Write is the right to fetch and to push.
+	Write Access = "write"
+)
+
 // Token is a password with an end.
 type Token struct {
 	Password
@@ -51,14 +61,15 @@ type Token struct {
 	Expires time.Time
 }
 
-// Token asks GitHub for a token of the App that reads the contents of repository and
-// nothing else. GitHub ends it after one hour. now is the time of the Core. It returns
-// ErrCredential when GitHub refuses the App, and ErrRepository when the App is not
-// installed on the repository.
+// Token asks GitHub for a token of the App with access to the contents of repository
+// and to nothing else. GitHub ends it after one hour. now is the time of the Core. It
+// returns ErrCredential when GitHub refuses the App or the App lacks that access, and
+// ErrRepository when the App is not installed on the repository.
 func (a App) Token(
 	ctx context.Context,
 	client *http.Client,
 	repository *url.URL,
+	access Access,
 	now time.Time,
 ) (Token, error) {
 	owner, name, err := ParseGitHubPath(repository.Path)
@@ -98,7 +109,7 @@ func (a App) Token(
 		root+"/app/installations/"+id+"/access_tokens", header,
 		map[string]any{
 			"repositories": []string{name},
-			"permissions":  map[string]string{"contents": "read"},
+			"permissions":  map[string]Access{"contents": access},
 		},
 	)
 	if err != nil {
@@ -161,8 +172,13 @@ func ParseGitHubPath(path string) (owner, name string, err error) {
 // itself, GitHub with data residency, or GitHub Enterprise Server.
 func githubAPI(repository *url.URL) string {
 	host := strings.ToLower(repository.Host)
-	if host == "github.com" || strings.HasSuffix(host, ".ghe.com") {
+	if isGitHubCloud(host) {
 		return "https://api." + host
 	}
 	return "https://" + host + "/api/v3"
+}
+
+// isGitHubCloud reports whether GitHub itself runs the host with name, in lower case.
+func isGitHubCloud(name string) bool {
+	return name == "github.com" || strings.HasSuffix(name, ".ghe.com")
 }
