@@ -138,7 +138,7 @@ func resolveChannelSource(
 	}
 	scope, err := ctx.Scope.ResolveName(ctx, n)
 	if err != nil {
-		return nil, nil
+		return nil, err
 	}
 	// The declared name hides a channel of the same name, which only its key finds.
 	if scope.AST == ctx.AST && variable.SourceID != nil {

@@ -1943,6 +1943,9 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 	if !isAlias && ctx.RejectTopLevel(varScope, name) {
 		return
 	}
+	if ctx.RejectStruct(varScope, name) {
+		return
+	}
 
 	if compoundOp := ctx.AST.CompoundOp(); compoundOp != nil {
 		analyzeCompoundAssignment(ctx, varScope, compoundOp)

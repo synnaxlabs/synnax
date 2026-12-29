@@ -1741,6 +1741,26 @@ var _ = Describe("Statement Compiler", func() {
 				},
 			)
 
+			It("Should copy the key of a channel that has the name of its alias", func(
+				bCtx SpecContext,
+			) {
+				bytecode := compileWithChannels(bCtx, `
+					first := 1
+					sensor := sensor
+				`, []symbol.Symbol{{
+					Name: "sensor",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   100,
+				}})
+				Expect(bytecode).To(MatchOpcodes(
+					OpI64Const, int64(1),
+					OpLocalSet, 0,
+					OpI32Const, int32(100),
+					OpLocalSet, 1,
+				))
+			})
+
 			It(
 				"Should compile channel read/write read assigned to stateful f64 scalar",
 				func(bCtx SpecContext) {

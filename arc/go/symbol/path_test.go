@@ -819,6 +819,23 @@ var _ = Describe("Struct fields", func() {
 		Expect(next.ID).To(Equal(1))
 	})
 
+	It("Should give a variable that holds a struct no slot", func(ctx SpecContext) {
+		fn := MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: "f", Kind: symbol.KindFunction,
+		}))
+		field := MustSucceed(fn.Add(ctx, symbol.Symbol{
+			Name: "t.pt", Kind: symbol.KindVariable, Type: types.Chan(types.F32()),
+		}))
+		MustSucceed(fn.Add(ctx, symbol.Symbol{
+			Name: "t", Kind: symbol.KindVariable, Struct: decl,
+		}))
+		next := MustSucceed(fn.Add(ctx, symbol.Symbol{
+			Name: "x", Kind: symbol.KindVariable, Type: types.F32(),
+		}))
+		Expect(field.ID).To(Equal(0))
+		Expect(next.ID).To(Equal(1))
+	})
+
 	Describe("FlatParams", func() {
 		It(
 			"Should replace a struct parameter with one parameter for each field",

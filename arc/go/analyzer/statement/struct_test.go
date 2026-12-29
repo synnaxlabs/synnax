@@ -182,6 +182,36 @@ tank_a.pt > tank_a.limit -> out`)
 		),
 	)
 
+	DescribeTable("Should give one error for a new value of a struct variable",
+		func(ctx SpecContext, source string) {
+			diags := analyze(ctx, source).Diagnostics
+			Expect(diags.Errors()).To(HaveLen(1), diags.String())
+			Expect(diags.String()).To(ContainSubstring(
+				"'x' holds a struct, use one of its fields",
+			))
+		},
+		Entry(
+			"in a function",
+			"func f() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"    x = 1\n}",
+		),
+		Entry(
+			"with an operator in a function",
+			"func f() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"    x += 1\n}",
+		),
+		Entry(
+			"in a stage",
+			"stage s() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"    x = 1\n}",
+		),
+		Entry(
+			"in a sequence",
+			"sequence s() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"    x = 1\n}",
+		),
+	)
+
 	DescribeTable("Should give one error for a new value of a field in",
 		func(ctx SpecContext, source string) {
 			diags := analyze(ctx, source).Diagnostics

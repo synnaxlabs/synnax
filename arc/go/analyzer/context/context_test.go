@@ -158,6 +158,68 @@ var _ = Describe("Context", func() {
 		})
 	})
 
+	Describe("RejectValueField", func() {
+		// declare adds a struct variable with a channel field and a value field to
+		// scope, and returns the two fields.
+		declare := func(
+			specCtx SpecContext,
+			scope *symbol.Symbol,
+		) (pt, limit *symbol.Symbol) {
+			GinkgoHelper()
+			MustSucceed(scope.Add(specCtx, symbol.Symbol{
+				Name: "t", Kind: symbol.KindVariable, Struct: &symbol.Symbol{},
+			}))
+			pt = MustSucceed(scope.Add(specCtx, symbol.Symbol{
+				Name: "t.pt",
+				Kind: symbol.KindVariable,
+				Type: types.Chan(types.F32()),
+			}))
+			limit = MustSucceed(scope.Add(specCtx, symbol.Symbol{
+				Name: "t.limit", Kind: symbol.KindVariable, Type: types.F32(),
+			}))
+			return pt, limit
+		}
+
+		It("Should reject a value field of a struct in a scope", func(
+			specCtx SpecContext,
+		) {
+			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
+			seq := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+				Name: "s", Kind: symbol.KindSequence,
+			}))
+			_, limit := declare(specCtx, seq)
+			Expect(ctx.RejectValueField(limit, "t.limit")).To(BeTrue())
+			Expect(*ctx.Diagnostics).To(HaveLen(1))
+			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(
+				"cannot assign to 't.limit': a value field can only be read",
+			))
+		})
+
+		It("Should reject a value field at the top level as a top-level variable", func(
+			specCtx SpecContext,
+		) {
+			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
+			_, limit := declare(specCtx, ctx.Scope)
+			Expect(ctx.RejectValueField(limit, "t.limit")).To(BeTrue())
+			Expect(*ctx.Diagnostics).To(HaveLen(1))
+			Expect((*ctx.Diagnostics)[0].Message).
+				To(ContainSubstring("cannot reassign top-level variable 't.limit'"))
+		})
+
+		It("Should accept a channel field and a plain variable", func(
+			specCtx SpecContext,
+		) {
+			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
+			pt, _ := declare(specCtx, ctx.Scope)
+			x := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+				Name: "x", Kind: symbol.KindVariable, Type: types.I64(),
+			}))
+			Expect(ctx.RejectValueField(pt, "t.pt")).To(BeFalse())
+			Expect(ctx.RejectValueField(x, "x")).To(BeFalse())
+			Expect(*ctx.Diagnostics).To(BeEmpty())
+		})
+	})
+
 	Describe("FloatConstant", func() {
 		newContext := func(
 			specCtx SpecContext,

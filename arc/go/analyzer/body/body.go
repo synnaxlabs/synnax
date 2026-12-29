@@ -147,6 +147,8 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 			"cannot assign to '%s', a variable of a %s",
 			sym.Name, flow.BodyNoun(sym.Target),
 		).WithNote("declare a new variable with ':=' to name a different copy"))
+	case sym.HoldsStruct():
+		statement.AnalyzeAssignment(ctx.Child(assign))
 	case sym.IsChannelReadWrite() && sym.IsField() && sym.Parent != sym.Root():
 		RejectReactiveAssignment(ctx.Child(assign), sym)
 	case sym.IsChannelReadWrite():
