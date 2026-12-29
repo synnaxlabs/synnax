@@ -1015,6 +1015,18 @@ TEST_F(EtherCATScanStatusTest, KeepsTheSlavesOfAClearedSerialAtTheirPositions) {
     ASSERT_EQ(order.size(), 2);
     EXPECT_EQ(order.at(0), first.key);
     EXPECT_EQ(order.at(1), second.key);
+    EXPECT_EQ(this->slave_at(2).serial, 0U);
+    this->master->replace_slave(1, identity(1, 0x2, 777));
+    this->master->replace_slave(2, identity(2, 0x2, 0));
+    this->master->set_starting(1, false);
+    this->master->deactivate();
+    ASSERT_NIL(this->scanner->scan({.count = 2}));
+    const auto read = this->master_on().slaves;
+    ASSERT_EQ(read.size(), 2);
+    EXPECT_EQ(read.at(0), first.key);
+    EXPECT_EQ(read.at(1), second.key);
+    EXPECT_EQ(this->slave_at(1).serial, 777U);
+    EXPECT_EQ(this->slave_at(2).serial, 0U);
 }
 
 /// @brief it should keep the stored fields of a slave below PRE-OP, show that it is

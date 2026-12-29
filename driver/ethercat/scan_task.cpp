@@ -670,7 +670,7 @@ Scanner::Found Scanner::found_slaves(
         };
         // The master gives serial number 0 to a slave whose serial number repeats on
         // its bus, so a reader at a stored slave of its model with serial number 0 has
-        // a fixed serial number and matches by position.
+        // a fixed serial number. It keeps serial number 0 and matches by position.
         const auto matches_by_position = [&](const std::size_t i) {
             if (bus.slaves[i].serial_unread() || !same_unit(found[i])) return false;
             const auto at = stored_at(i);
@@ -678,10 +678,17 @@ Scanner::Found Scanner::found_slaves(
                    at->vendor_id == st->vendor_id &&
                    at->product_code == st->product_code;
         };
-        const auto indices = std::views::iota(std::size_t{0}, found.size());
-        if (st->serial == 0 || std::ranges::count_if(rack, same_unit) != 1 ||
-            std::ranges::count_if(on_master, same_unit) > 1 ||
-            std::ranges::any_of(indices, matches_by_position))
+        std::vector<std::size_t> cleared;
+        std::ranges::copy_if(
+            std::views::iota(std::size_t{0}, found.size()),
+            std::back_inserter(cleared),
+            matches_by_position
+        );
+        for (const auto i: cleared)
+            found[i].serial = 0;
+        if (st->serial == 0 || !cleared.empty() ||
+            std::ranges::count_if(rack, same_unit) != 1 ||
+            std::ranges::count_if(on_master, same_unit) > 1)
             s.serial = st->serial;
     }
     assign_bus_keys(found, stored, on_master, rack);
