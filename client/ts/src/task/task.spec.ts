@@ -386,6 +386,16 @@ describe("Task", async () => {
         await client.tasks.configure(held);
         expect(await storedFolder(held.key)).toBe(second.key);
       });
+      it("should create a task that was deleted after the read in its folder", async () => {
+        const folder = await createFolder();
+        const held = await client.tasks.configure({
+          ...base(),
+          channelGroup: folder.key,
+        });
+        await client.tasks.delete(held.key);
+        await client.tasks.configure(held);
+        expect(await storedFolder(held.key)).toBe(folder.key);
+      });
       it("should save a task whose folder was deleted after the read", async () => {
         const folder = await createFolder();
         const held = await client.tasks.configure({

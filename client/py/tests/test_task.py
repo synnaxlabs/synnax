@@ -1337,6 +1337,23 @@ class TestTaskClient:
         assert tsk.channel_group == folder.key
         assert client.tasks.retrieve(key=tsk.key).channel_group == folder.key
 
+    def test_configure_restores_a_deleted_task_in_its_folder(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
+    ) -> None:
+        """Should create a task that was deleted since the read, with the folder that
+        the script holds."""
+        folder = client.groups.create(f"Folder {uuid4()}", scope="channel")
+        tsk = sy.Task(
+            name=f"test {uuid4()}",
+            type="pagerduty_alert",
+            channel_group=folder.key,
+            config={"routing_key": str(create_routing_key())},
+        )
+        client.tasks.configure(tsk)
+        client.tasks.delete(tsk.key)
+        client.tasks.configure(tsk)
+        assert client.tasks.retrieve(key=tsk.key).channel_group == folder.key
+
     @pytest.mark.labjack
     def test_configure_makes_missing_channels(
         self, client: sy.Synnax, rack: sy.Rack
