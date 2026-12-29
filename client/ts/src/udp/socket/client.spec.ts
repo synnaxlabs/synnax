@@ -50,45 +50,6 @@ describe("UDP socket", async () => {
       expect(await client.udp.sockets.retrieve({ key: s.key })).toEqual(s);
     });
 
-    it("should keep the channels that deploys made", async () => {
-      const [lat, cmd] = await client.channels.create([
-        { name: `udp_lat_${id.create()}`, dataType: "float64", virtual: true },
-        { name: `udp_cmd_${id.create()}`, dataType: "float64", virtual: true },
-      ]);
-      const s = await client.udp.sockets.create({
-        ...createNew(),
-        reads: { "entry#message": { channels: { "/lat": lat.key } } },
-        writes: { "target#cmd": { channel: cmd.key } },
-      });
-      const retrieved = await client.udp.sockets.retrieve({ key: s.key });
-      expect(retrieved.reads).toEqual({
-        "entry#message": { channels: { "/lat": lat.key } },
-      });
-      expect(retrieved.writes).toEqual({ "target#cmd": { channel: cmd.key } });
-    });
-
-    it("should set the reads and writes of a socket", async () => {
-      const [lat, cmd] = await client.channels.create([
-        { name: `udp_lat_${id.create()}`, dataType: "float64", virtual: true },
-        { name: `udp_cmd_${id.create()}`, dataType: "float64", virtual: true },
-      ]);
-      const s = await create();
-      const reads = {
-        "entry_1#message": { channels: { "/lat_deg": lat.key } },
-      };
-      const writes = { "target_1#cmd_value": { channel: cmd.key } };
-      await client.udp.sockets.dispatch(s.key, [
-        udp.socket.set({ path: ["reads"], value: reads }),
-        udp.socket.set({ path: ["writes"], value: writes }),
-      ]);
-      const cached = await client.udp.sockets.retrieve({ key: s.key });
-      expect(cached.reads).toEqual(reads);
-      expect(cached.writes).toEqual(writes);
-      const stored = await createTestClient().udp.sockets.retrieve({ key: s.key });
-      expect(stored.reads).toEqual(reads);
-      expect(stored.writes).toEqual(writes);
-    });
-
     it("should create several sockets", async () => {
       const [a, b] = [uniqueName("A"), uniqueName("B")];
       const sockets = await client.udp.sockets.create([createNew(a), createNew(b)]);

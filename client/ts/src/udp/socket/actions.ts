@@ -27,8 +27,6 @@ const documentZ = z.object({
   local: net.bindAddressZ,
   remote: zod.nullToUndefined(net.endpointZ),
   group: zod.nullToUndefined(z.string()),
-  reads: socketZ.shape.reads,
-  writes: socketZ.shape.writes,
   project: zod.nullToUndefined(z.string()),
 });
 

@@ -10,12 +10,11 @@
 from uuid import uuid4
 
 import pytest
-from pydantic import JsonValue
 
 import synnax as sy
 from synnax import websocket
 from synnax.http import auth
-from tests.bus import create_channels, new_websocket_server
+from tests.bus import new_websocket_server
 from x import http, net
 
 
@@ -62,29 +61,6 @@ class TestServerClient:
             )
         stored = client.websocket.servers.retrieve(created.key)
         assert stored.max_message_size == 16777216
-
-    def test_dispatch_reads_and_writes(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        """Should store the channels that deploys made, with their keys as they are."""
-        y, cmd = create_channels(client)
-        created = client.websocket.servers.create(new_websocket_server(rack))
-        reads: dict[str, JsonValue] = {"a#m": {"channels": {"/y": y.key}}}
-        writes: dict[str, JsonValue] = {"t#f": {"channel": cmd.key}}
-        client.websocket.servers.dispatch(
-            created.key,
-            [
-                websocket.server.set(
-                    websocket.server.SetPayload(path=["reads"], value=reads)
-                ),
-                websocket.server.set(
-                    websocket.server.SetPayload(path=["writes"], value=writes)
-                ),
-            ],
-        )
-        stored = client.websocket.servers.retrieve(created.key)
-        assert stored.reads == {
-            "a#m": websocket.server.ReadChannels(channels={"/y": y.key})
-        }
-        assert stored.writes == {"t#f": websocket.server.WriteChannel(channel=cmd.key)}
 
     def test_create_connection(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should store the transport, path, query, login, and headers of a server."""

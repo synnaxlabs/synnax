@@ -26,8 +26,6 @@ const documentZ = z.object({
   name: z.string(),
   path: z.string(),
   line: lineZ,
-  reads: portZ.shape.reads,
-  writes: portZ.shape.writes,
   group: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(z.string()),
 });

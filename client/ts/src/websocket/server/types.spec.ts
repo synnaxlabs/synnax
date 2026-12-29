@@ -30,8 +30,6 @@ describe("serverZ", () => {
       auth: { type: "none" },
       headers: [],
       maxMessageSize: 16 * 1024 * 1024,
-      reads: {},
-      writes: {},
     });
   });
 
@@ -48,15 +46,6 @@ describe("serverZ", () => {
     expect(websocket.server.serverZ.parse({ ...SERVER, ...fields })).toMatchObject(
       fields,
     );
-  });
-
-  it("should keep the keys of the reads and writes as they are", () => {
-    const reads = { "a#m": { channels: { "/y": 4 } } };
-    const writes = { "t#f": { channel: 9 } };
-    expect(websocket.server.serverZ.parse({ ...SERVER, reads, writes })).toMatchObject({
-      reads,
-      writes,
-    });
   });
 
   const INVALID: [string, Record<string, unknown>][] = [

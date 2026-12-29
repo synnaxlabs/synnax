@@ -25,8 +25,6 @@ const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   address: net.endpointZ,
-  reads: serverZ.shape.reads,
-  writes: serverZ.shape.writes,
   group: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(z.string()),
 });

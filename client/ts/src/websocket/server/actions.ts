@@ -33,8 +33,6 @@ const documentZ = z.object({
   auth: httpAuth.authZ,
   headers: http.headerZ.array(),
   maxMessageSize: z.number(),
-  reads: serverZ.shape.reads,
-  writes: serverZ.shape.writes,
   group: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(z.string()),
 });
