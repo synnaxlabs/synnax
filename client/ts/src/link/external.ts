@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/link/actions.gen";
+export * from "@/link/backup";
 export * from "@/link/client";
 export * from "@/link/types.gen";
 export type { WhereInput } from "@/link/where.gen";

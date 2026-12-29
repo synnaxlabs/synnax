@@ -120,6 +120,8 @@ func describe(cause error, l Link) string {
 	case isPlaintext:
 		return "The port of " + name + " does not use TLS. Check the port, or set " +
 			"this link to plain TCP."
+	case errors.Is(cause, freighter.ErrRequiresTLS):
+		return name + " uses TLS. Set this link to TLS."
 	case errors.Is(cause, context.DeadlineExceeded), isNet && failed.Op == "dial":
 		if route, ok := l.Route.Variant.(DialRoute); ok && !wasOpen(cause) {
 			return "This Core cannot reach " + name + " at " +

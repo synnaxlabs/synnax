@@ -25,6 +25,9 @@ var ErrStreamClosed = errors.New("[freighter] - stream closed")
 // taken effect, so it is not safe to resend it.
 var ErrInterrupted = errors.New("[freighter] - server stopped during the request")
 
+// ErrRequiresTLS is returned when a client without TLS calls a server that uses TLS.
+var ErrRequiresTLS = errors.New("[freighter] - server uses TLS")
+
 const (
 	freighterErrorType    = "freighter."
 	eofErrorType          = freighterErrorType + "eof"

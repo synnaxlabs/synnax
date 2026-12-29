@@ -502,7 +502,11 @@ class Synnax(framer.Client):
     @_Lazy
     def links(self) -> "link.Client[Synnax]":
         """The client of the links from the Core to other Cores."""
-        return link.Client(client=self._transport.unary, connect=self._connect_link)
+        return link.Client(
+            client=self._transport.unary,
+            file_transport=self._transport.file_transport,
+            connect=self._connect_link,
+        )
 
     def _connect_link(self, key: link.Key) -> "Synnax":
         return Synnax(
