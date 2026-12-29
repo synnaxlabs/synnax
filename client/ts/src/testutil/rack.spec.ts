@@ -7,12 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
-import { startRackHeartbeat } from "@/platform/device/testutil";
+import { createTestClient, startRackHeartbeat } from "@/testutil";
 
 describe("startRackHeartbeat", () => {
   it("should reject stop with the error of a report that failed", async () => {
