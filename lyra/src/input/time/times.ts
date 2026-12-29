@@ -29,7 +29,7 @@ const NAMED_TIMES: Record<string, TimeOfDay> = {
   midnight: { time: 0, meridiem: "am" },
 };
 
-const MERIDIEMS: Record<string, Meridiem> = { am: "am", pm: "pm" };
+const HALVES: Record<string, Meridiem> = { am: "am", pm: "pm" };
 
 const inHalf = (time: number, meridiem: Meridiem): number =>
   (time % HALF_DAY_MS) + (meridiem === "pm" ? HALF_DAY_MS : 0);
@@ -44,7 +44,7 @@ const readTimeOrNumber = (cursor: Cursor): TimeOfDay | null => {
   const time = clock?.value ?? (hour == null ? null : hour * HOUR_MS);
   if (time == null) return null;
   const isHalf = time >= HOUR_MS && time < 13 * HOUR_MS;
-  const meridiem = cursor.lookup(MERIDIEMS) ?? undefined;
+  const meridiem = cursor.lookup(HALVES) ?? undefined;
   if (meridiem != null)
     return isHalf ? { time: inHalf(time, meridiem), meridiem } : null;
   // A time such as `09:30` is on the 24-hour clock.
