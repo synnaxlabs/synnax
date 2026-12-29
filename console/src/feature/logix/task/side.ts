@@ -18,6 +18,8 @@ export interface Side<C extends Channel> {
   path: (entry: deep.Path<C>) => deep.Target<channel.Key>;
   /** @returns the Synnax channel of an entry, or 0 for none. */
   get: (entry: C) => channel.Key;
+  /** Whether the channel of an entry commands its tag. */
+  commands: boolean;
   /** Ends the name of each new channel. */
   suffix: string;
 }
@@ -25,12 +27,14 @@ export interface Side<C extends Channel> {
 export const READS: Side<ReadChannel> = {
   path: ({ channel }) => channel,
   get: ({ channel }) => channel,
+  commands: false,
   suffix: "",
 };
 
 export const WRITES: Side<WriteChannel> = {
   path: ({ cmdChannel }) => cmdChannel,
   get: ({ cmdChannel }) => cmdChannel,
+  commands: true,
   suffix: "_cmd",
 };
 

@@ -51,6 +51,11 @@ interface ItemChannel extends Channel {
 export interface ListChannelItemProps extends List.ItemProps<string> {
   /** The channel's form path. */
   path: deep.Target<ItemChannel>;
+  /**
+   * The form path of the command channel, for an item of a write task with no state
+   * channels.
+   */
+  cmdPath?: deep.Target<channel.Key>;
   /** The bound channel, or 0 when none exists yet. A write task's command channel. */
   channel: channel.Key;
   /** The name deploying the task gives a new channel. */
@@ -103,6 +108,7 @@ const NameCell = ({ children }: PropsWithChildren) => (
  */
 export const ListChannelItem = ({
   path,
+  cmdPath,
   channel,
   defaultName,
   stateChannel,
@@ -135,10 +141,10 @@ export const ListChannelItem = ({
           />
           {selectable && (
             <ChannelSelectButton
-              path={deep.present(item.channel)}
+              path={cmdPath ?? deep.present(item.channel)}
               namePath={item.name}
               rawPath={item.raw}
-              aria-label="Channel"
+              aria-label={cmdPath == null ? "Channel" : "Command channel"}
             />
           )}
         </NameCell>

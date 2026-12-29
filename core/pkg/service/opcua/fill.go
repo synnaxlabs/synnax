@@ -13,7 +13,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -118,42 +117,6 @@ func (f nodeFiller) readNodes(ctx context.Context, tx gorp.Tx) error {
 	return nil
 }
 
-func isUpper(c byte) bool { return c >= 'A' && c <= 'Z' }
-
-// snake returns the key under which the Console of v0.62.1 stored s in a map.
-func snake(s string) string {
-	var b strings.Builder
-	for i := range len(s) {
-		if i > 0 && isUpper(s[i]) &&
-			(s[i-1] >= 'a' && s[i-1] <= 'z' || s[i-1] >= '0' && s[i-1] <= '9') {
-			b.WriteByte('_')
-			b.WriteByte(s[i] - 'A' + 'a')
-			continue
-		}
-		b.WriteByte(s[i])
-	}
-	return b.String()
-}
-
-// mapped returns the channel that channels holds for node. The Python client stored the
-// node ID as it is, and the Console its snake case. That form stands for node only when
-// no task names it as a node ID of its own. nodes holds the node IDs that the tasks
-// name.
-func mapped(
-	channels map[string]channel.Key,
-	nodes set.Set[string],
-	node string,
-) channel.Key {
-	if key, ok := channels[node]; ok {
-		return key
-	}
-	changed := snake(node)
-	if nodes.Contains(changed) {
-		return 0
-	}
-	return channels[changed]
-}
-
 func (f nodeFiller) fillRead(c *v2.ReadConfig) bool {
 	read := f.devices[c.Device].Read
 	used := make(set.Set[channel.Key])
@@ -167,7 +130,7 @@ func (f nodeFiller) fillRead(c *v2.ReadConfig) bool {
 		ch := &c.Channels[i]
 		var key channel.Key
 		if ch.Field == "" {
-			key = mapped(read.Channels, f.reads[c.Device], ch.NodeID)
+			key = config.Mapped(read.Channels, f.reads[c.Device], ch.NodeID)
 		} else {
 			for _, field := range read.Fields {
 				if field.NodeID == ch.NodeID && field.Field == ch.Field {
@@ -195,7 +158,7 @@ func (f nodeFiller) fillWrite(c *v2.WriteConfig) bool {
 		ch := &c.Channels[i]
 		if f.Take(
 			&ch.CmdChannel,
-			mapped(channels, f.writes[c.Device], ch.NodeID),
+			config.Mapped(channels, f.writes[c.Device], ch.NodeID),
 			nodeTypes(ch.DataType, false),
 			ch.Disabled,
 			used,

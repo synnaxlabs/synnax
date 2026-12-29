@@ -120,7 +120,9 @@ export const ChannelSlotsProvider = ({
           answer.set(new Map(next.map((s) => [s.path.join(deep.SEPARATOR), s])));
         })
         // The slots only name what a deploy makes, and a deploy reports each failure.
-        .catch((e: unknown) => console.error("failed to read the channel slots", e));
+        .catch((e: unknown) => {
+          if (!signal.aborted) console.error("failed to read the channel slots", e);
+        });
     },
     SETTLE,
     [client, taskKey, answer],

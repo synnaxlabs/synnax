@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -92,6 +93,24 @@ func (f Filler) TakeOutput(
 	}
 	f.Take(heldState, state, accepts, disabled, used)
 	return true
+}
+
+// Mapped returns the value that stored, a map of a stored device, holds for address, or
+// the zero value. The Python client stored an address as it is, and the Console its
+// snake case. own holds the addresses that the tasks of the device name. When two of
+// them have the same snake case, the value under it belongs to neither.
+func Mapped[V any](stored map[string]V, own set.Set[string], address string) V {
+	changed := legacy.CamelToSnake(address)
+	if v, ok := stored[address]; ok && address != changed {
+		return v
+	}
+	for other := range own {
+		if other != address && legacy.CamelToSnake(other) == changed {
+			var none V
+			return none
+		}
+	}
+	return stored[changed]
 }
 
 // FieldsOf returns a copy of the struct in variant whose fields can be set.

@@ -150,6 +150,7 @@ export const createForm = <C extends Channel>({
         {...rest}
         itemKey={itemKey}
         path={entry}
+        cmdPath={side.commands ? side.path(entry) : undefined}
         channel={key}
         defaultName={defaultName}
         skipped={channel.disabled}
