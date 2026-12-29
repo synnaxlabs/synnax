@@ -90,14 +90,17 @@ describe("Input", () => {
     const VALUE = { value: "12", endContent: "Hz" };
 
     it.each([
-      ["a text input", <Input.Text value="12" onChange={() => {}} />],
-      ["a textarea", <Input.Text area value="12" onChange={() => {}} />],
-      ["a numeric input", <Input.Numeric value={12} onChange={() => {}} />],
+      ["a text input", <Input.Text key="text" value="12" onChange={() => {}} />],
+      ["a textarea", <Input.Text key="area" area value="12" onChange={() => {}} />],
+      [
+        "a numeric input",
+        <Input.Numeric key="numeric" value={12} onChange={() => {}} />,
+      ],
     ])("should show on the border of %s, not on its value", async (_, control) => {
       const { getByRole } = await renderThemed(
         <>
           {control}
-          {cloneElement(control, { status })}
+          {cloneElement(control, { key: "marked", status })}
         </>,
       );
       const [plain, marked] = getByRole("textbox").elements();
