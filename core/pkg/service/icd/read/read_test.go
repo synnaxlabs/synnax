@@ -340,6 +340,27 @@ var _ = Describe("Read", func() {
 			)
 		})
 
+		DescribeTable("Should name a field that is gone when it shares a channel",
+			func(ctx SpecContext, gone icd.ReadMessage, name string) {
+				Expect(resolver.Check(ctx, db, []read.Read{
+					readAt(0, plant.Key, gone),
+					readAt(1, plant.Key, readOf(status, bind(temp, valueKey))),
+				}, icds, nil, testutil.KeepAt("reads.0."))).To(MatchError(
+					"reads.1.messages.0.bindings.0.channel: " + name +
+						" and field temp of message Status both use channel value. " +
+						"Give each its own channel",
+				))
+			},
+			Entry("from its message", icd.ReadMessage{
+				Message:  status.Key,
+				Bindings: []icd.ReadBinding{{Field: uuid.New(), Channel: valueKey}},
+			}, "a field that message Status does not have"),
+			Entry("with its message", icd.ReadMessage{
+				Message:  uuid.New(),
+				Bindings: []icd.ReadBinding{{Field: uuid.New(), Channel: valueKey}},
+			}, "a field of a message that the ICD Plant does not have"),
+		)
+
 		Describe("Framed reads that share one stream", func() {
 			// cobs is plant under another key, framed with COBS.
 			cobs := plant

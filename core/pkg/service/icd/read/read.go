@@ -765,8 +765,8 @@ func checkTime(key icd.FieldKey, fields map[icd.FieldKey]field, message string) 
 }
 
 // checkBinding checks b, at path, against f, the field it binds, and its channels, and
-// claims the channels. It returns the first validation error that keep, when not nil,
-// does not go on past.
+// claims the channels for writer, the name of the field in an error. It returns the
+// first validation error that keep, when not nil, does not go on past.
 func (c Checker) checkBinding(
 	b icd.ReadBinding,
 	f field,
