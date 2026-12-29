@@ -17,10 +17,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -30,16 +29,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/synnax/pkg/storage"
 	transport "github.com/synnaxlabs/synnax/pkg/transport/http/framer"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // Core is a Core in memory.
@@ -48,7 +45,7 @@ type Core struct {
 	DB *gorp.DB
 	// Client writes frames on the Core as its root user.
 	Client *http.Client
-	// Errors decodes the errors of the Core.
+	// Errors encodes the errors of the Core.
 	Errors *errors.Codec
 	// ClusterKey is the cluster key of the Core.
 	ClusterKey uuid.UUID
@@ -70,13 +67,7 @@ func open(ctx context.Context, node testutil.Node) Core {
 		Layer: MustOpenContext(layer.Open(ctx, node, service.LayerConfig{
 			RootCredentials: auth.Credentials{Username: "root", Password: "p"},
 		})),
-		Errors: errors.NewCodec(
-			freighter.ErrorProvider(),
-			cesium.ErrorProvider(),
-			storage.ErrorProvider(),
-			control.ErrorProvider(),
-			validate.ErrorProvider(),
-		),
+		Errors: api.NewErrorCodec(),
 	}
 	StartRun(c.Framer.Run)
 	var root user.User
@@ -131,7 +122,9 @@ func (c *Core) serve(root user.User) {
 	server := httptest.NewServer(router)
 	DeferCleanup(server.Close)
 	c.Client = MustSucceed(http.NewClient(http.ClientConfig{
-		URL: server.URL, Transport: server.Client().Transport, Errors: c.Errors,
+		URL: server.URL, Transport: server.Client().Transport,
+		// A client that knows more errors than a link would hide what a link loses.
+		Errors: link.NewErrorCodec(),
 	}))
 }
 

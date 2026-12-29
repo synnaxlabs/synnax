@@ -180,7 +180,7 @@ class Source(BaseModel):
             channel applies to it: its own, then that of its folder, of each folder
             above, of its project, and of the Core. One of a project, a folder, or the
             Core leaves out virtual and built-in channels, the copies of other Cores,
-            and the metrics of this Core, which a source of their folder copies.
+            and the metrics of this Core, which no source can name.
         every: Copies one of this many samples of the clock of each channel.
         excluded: Is true for channels that the task does not copy.
     """

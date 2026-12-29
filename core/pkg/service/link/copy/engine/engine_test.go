@@ -49,6 +49,8 @@ type remote struct {
 	lives int
 	// onLate is called before each writer of late spans opens.
 	onLate func()
+	// onLiveClose is called after each live writer ended its requests.
+	onLiveClose func()
 	// asked counts the questions for the times that to holds.
 	asked int
 	// onAnswer is called once to has an answer, before the Engine gets it.
@@ -100,6 +102,8 @@ func (r *remote) set(fn func()) {
 type stream struct {
 	freighter.ClientStream[writer.Request, writer.Response]
 	remote *remote
+	// live is set once the stream opens a live writer.
+	live bool
 }
 
 var errCut = errors.New("the line was cut")
@@ -110,6 +114,7 @@ func (s *stream) Send(req writer.Request) error {
 	opens := req.Command == svcframer.WriterCommandOpen
 	live := req.Config.Mode == svcframer.WriterModePersistStream
 	if opens && live {
+		s.live = true
 		s.remote.lives++
 	}
 	s.remote.mu.Unlock()
@@ -120,6 +125,17 @@ func (s *stream) Send(req writer.Request) error {
 		time.Sleep(delay)
 	}
 	return s.ClientStream.Send(req)
+}
+
+func (s *stream) CloseSend() error {
+	err := s.ClientStream.CloseSend()
+	s.remote.mu.Lock()
+	onLiveClose := s.remote.onLiveClose
+	s.remote.mu.Unlock()
+	if s.live && onLiveClose != nil {
+		onLiveClose()
+	}
+	return err
 }
 
 func (s *stream) Receive() (writer.Response, error) {
@@ -692,6 +708,45 @@ var _ = Describe("Engine", func() {
 		Eventually(deletes.All).Should(BeEmpty())
 		store(ctx, svcframer.WriterModePersistStream, 21)
 		arrive(ctx, 10, 21)
+	})
+
+	It("Should make a delete while a late part waits for live frames", func(
+		ctx SpecContext,
+	) {
+		// No scan opens the live writer again, so only the delete closes it.
+		cfg.ScanInterval = telem.Minute
+		var (
+			inPart, closed, goOn = make(chan struct{}), make(chan struct{}),
+				make(chan struct{})
+			release = sync.OnceFunc(func() { close(goOn) })
+		)
+		line.onLate = sync.OnceFunc(func() {
+			defer GinkgoRecover()
+			close(inPart)
+			Eventually(goOn).WithTimeout(time.Minute).Should(BeClosed())
+		})
+		line.onLiveClose = sync.OnceFunc(func() { close(closed) })
+		store(ctx, svcframer.WriterModePersistStream, 10, 11)
+		w := open(ctx, svcframer.WriterModePersistStream)
+		e, _ := start(ctx)
+		DeferCleanup(release)
+		Eventually(inPart).WithTimeout(10 * time.Second).Should(BeClosed())
+		Expect(from.Framer.DeleteTimeRange(
+			ctx, keys, (10 * telem.SecondTS).Range(11*telem.SecondTS),
+		)).To(Succeed())
+		Eventually(closed).WithTimeout(10 * time.Second).Should(BeClosed())
+		// The delete took the frames from before the close, and takes no later one. The
+		// queue drops a frame only while it keeps a newer one, so it holds frames now.
+		values := []int64{11}
+		Eventually(func() telem.TimeStamp {
+			values = append(values, 20+int64(len(values)))
+			write(w, values[len(values)-1])
+			return e.State().Dropped
+		}).WithTimeout(10 * time.Second).WithPolling(50 * time.Millisecond).
+			ShouldNot(BeZero())
+		release()
+		arrive(ctx, values...)
+		Expect(deletes.All()).To(BeEmpty())
 	})
 
 	It("Should make a delete from before the start", func(ctx SpecContext) {

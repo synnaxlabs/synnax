@@ -48,13 +48,21 @@ var (
 		"start it again.")
 )
 
-// refuse returns the validation error of a task that cannot copy as it is set up. The
-// status of the task shows only description, so that one says all.
+// refusalError is the validation error of a task that cannot copy as it is set up. It
+// unwraps to validate.ErrValidation, since a codec does not see a mark.
+type refusalError struct{ driver.Failure }
+
+// Unwrap returns the failure that a status shows, and validate.ErrValidation.
+func (e refusalError) Unwrap() []error {
+	return []error{e.Failure, validate.ErrValidation}
+}
+
+// refuse returns a refusalError. The status of the task shows only description, so that
+// one says all.
 func refuse(description string) error {
-	return errors.Mark(
-		driver.Failure{Message: "Cannot copy", Description: description},
-		validate.ErrValidation,
-	)
+	return refusalError{driver.Failure{
+		Message: "Cannot copy", Description: description,
+	}}
 }
 
 // takenError refuses a second task that copies to the Core with the name there.

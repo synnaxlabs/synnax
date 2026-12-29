@@ -137,14 +137,17 @@ func (q *queue) len() int {
 	return len(q.frames)
 }
 
-// wait returns once no frame waits.
-func (q *queue) wait(ctx context.Context) error {
+// wait returns once no frame waits. It returns errDeleting once deleting closes: the
+// delete then keeps the live sender from taking frames, so the queue stays full.
+func (q *queue) wait(ctx context.Context, deleting <-chan struct{}) error {
 	q.mu.Lock()
 	empty := q.empty
 	q.mu.Unlock()
 	select {
 	case <-empty:
 		return nil
+	case <-deleting:
+		return errDeleting
 	case <-ctx.Done():
 		return ctx.Err()
 	}

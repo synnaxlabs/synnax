@@ -181,7 +181,7 @@ func (s *sender) newTask(
 		Key:    uuid.New(),
 		Rack:   new(s.Rack.EmbeddedKey),
 		Name:   name,
-		Type:   linkcopy.TaskType,
+		Type:   "link_copy",
 		Config: encode(cfg),
 	}
 	s.setTask(ctx, t)
@@ -401,7 +401,7 @@ var _ = Describe("Copy", func() {
 					HaveField("Variant", status.VariantWarning),
 					HaveField("Message", "1 channel was deleted on Core B"),
 					HaveField("Description", ContainSubstring(
-						`delete its status "Copied to Core B"`,
+						`delete its status "Progress of the copy to Core B"`,
 					)),
 				))
 		})

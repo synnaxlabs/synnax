@@ -157,7 +157,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		cfg:     cfg,
 		indexes: newIndexes(cfg.Rack),
 		state:   actions.NewState[Key, Action](cfg.DB),
-		errs:    newErrorCodec(),
+		errs:    NewErrorCodec(),
 
 		listener: conn.NewListener(cfg.Instrumentation),
 	}

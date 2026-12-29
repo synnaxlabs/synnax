@@ -370,10 +370,10 @@ func (p *progress) taskLocked(
 		Where(task.MatchKeys(p.status.Details.Task)).
 		Entry(&t).
 		Exec(ctx, snap); err != nil {
-		return t, cfg, false, errors.Skip(err, query.ErrNotFound)
+		return task.Task{}, Config{}, false, errors.Skip(err, query.ErrNotFound)
 	}
 	if err = t.Config.Unmarshal(&cfg); err != nil {
-		return t, cfg, false, errors.Wrapf(
+		return task.Task{}, Config{}, false, errors.Wrapf(
 			err, "failed to read the config of %s", t.Name,
 		)
 	}
@@ -685,7 +685,7 @@ func toSpans(fills []late.Fill) []Span {
 
 // progressMessage returns the message by which a person finds the status that holds the
 // progress of the copy to the Core with the given name.
-func progressMessage(there string) string { return "Copied to " + there }
+func progressMessage(there string) string { return "Progress of the copy to " + there }
 
 // count returns n with noun, such as "1 channel" or "2 channels".
 func count(n int, noun string) string {
