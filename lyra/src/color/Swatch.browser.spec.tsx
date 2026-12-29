@@ -42,6 +42,18 @@ describe("Swatch", () => {
     expect(document.activeElement).toBe(swatch);
   });
 
+  it("should name its picker", async () => {
+    await renderThemed(
+      <Shortcut.Provider>
+        <Color.Swatch value="#ff0000" onChange={() => {}} aria-label="Fill" />
+      </Shortcut.Provider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Fill" }));
+    await expect
+      .element(page.getByRole("dialog", { name: "Color picker" }))
+      .toBeVisible();
+  });
+
   it("should close its picker on a second click", async () => {
     await renderThemed(
       <Shortcut.Provider>

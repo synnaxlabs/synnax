@@ -315,6 +315,7 @@ export const Editor = <V,>({
         </Dialog.Trigger>
       )}
       <Dialog.Dialog
+        aria-label="Edit time"
         className={CSS.cls(DIALOG_CLASS, inline && CSS.M("inline"))}
         bordered={false}
       >

@@ -115,6 +115,9 @@ describe("Problems", () => {
     expect(queryDialog()).toBeNull();
     await userEvent.hover(count);
     const failed = await findLine(writer.name);
+    expect(screen.getByRole("dialog", { name: "Data problems" })).toContainElement(
+      failed,
+    );
     expect(failed.textContent).toContain("Lost connection");
     expect(within(failed).getByText("1")).toBeTruthy();
     expect((await findLine("No data yet")).textContent).toContain("PT-2");

@@ -157,6 +157,7 @@ export const Sheet = (): ReactElement => {
       bordered={false}
     >
       <Dialog.Dialog
+        aria-label="Keyboard shortcuts"
         className={CSS.BE("shortcut-sheet", "dialog")}
         pack
         rounded="small"

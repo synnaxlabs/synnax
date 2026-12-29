@@ -78,7 +78,12 @@ export const Palette = (): ReactElement => {
       >
         <Icon.Search />
       </Button.Button>
-      <Dialog.Dialog className={CSS.BE("palette", "content")} pack rounded="small">
+      <Dialog.Dialog
+        aria-label="Command palette"
+        className={CSS.BE("palette", "content")}
+        pack
+        rounded="small"
+      >
         <List value={value} inputPlaceholder={inputPlaceholder} onChange={setValue} />
       </Dialog.Dialog>
     </Dialog.Frame>
