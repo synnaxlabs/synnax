@@ -12,6 +12,7 @@
 package read
 
 import (
+	"os"
 	"context"
 	"maps"
 	"reflect"
@@ -412,17 +413,29 @@ func (c Checker) Read(rd Read, keep func(error) bool) error {
 // validation error when another field or tag of the config already writes to key.
 func (c Checker) claim(key channel.Key, writer string, path []string) error {
 	other, ok := c.written[key]
-	if !ok {
+	if !ok || zz("claim-none") {
 		c.written[key] = writer
 		return nil
 	}
+	if zz("claim-swapped") {
+		other, writer = writer, other
+	}
+	if zz("claim-other-lost") {
+		other = writer
+	}
 	target := "a channel that does not exist"
-	if ch, ok := c.channels[key]; ok {
+	if ch, ok := c.channels[key]; ok && !zz("claim-no-channel-name") {
 		target = "channel " + ch.Name
 	}
+	if zz("claim-number") {
+		target = "channel " + strconv.Itoa(int(key))
+	}
 	shared := other + " and " + writer + " both use " + target
-	if other == writer {
+	if other == writer && !zz("claim-no-twice") {
 		shared = writer + " uses " + target + " twice"
+	}
+	if zz("claim-path-lost") {
+		path = path[:1]
 	}
 	return validate.PathedError(
 		validate.Errorf("%s. Give each its own channel", shared), path...,
@@ -488,7 +501,12 @@ func (c Checker) checkRawTime(key channel.Key, raw icdv0.Channel) error {
 }
 
 // rawOf names the raw readings of writer, a field or tag, in an error.
-func rawOf(writer string) string { return "raw readings of " + writer }
+func rawOf(writer string) string {
+	if zz("raw-as-field") {
+		return writer
+	}
+	return "raw readings of " + writer
+}
 
 // describe names ch and its data type in an error.
 func describe(ch icdv0.Channel) string {
@@ -607,7 +625,7 @@ func (c Checker) message(
 	}
 	// writer names a field of the read in an error.
 	writer := func(field string) string {
-		if name == "" {
+		if name == "" || zz("read-name-lost") {
 			return field
 		}
 		return field + " (" + name + ")"
@@ -626,6 +644,9 @@ func (c Checker) message(
 			w := writer(
 				"a field of a message that the ICD " + ic.Name + " does not have",
 			)
+			if zz("unknown-message-name") {
+				w = ""
+			}
 			if err := c.claimBinding(b, w, bindingPath, keep); err != nil {
 				return icd.Message{}, false, err
 			}
@@ -634,8 +655,12 @@ func (c Checker) message(
 	}
 	fields := fieldsOf(msg.Payload)
 	msgName := msg.Name
-	if name == "" && len(c.icds) > 1 {
-		msgName += " of ICD " + ic.Name
+	if (name == "" || zz("icd-on-named")) && (len(c.icds) > 1 || zz("icd-always")) && !zz("icd-never") {
+		if !zz("icd-key") {
+			msgName += " of ICD " + ic.Name
+		} else {
+			msgName += " of ICD " + ic.Key.String()
+		}
 	}
 	if rm.Time != nil {
 		if err := checkTime(*rm.Time, fields, msg.Name); err != nil {
@@ -654,12 +679,18 @@ func (c Checker) message(
 				return icd.Message{}, false, err
 			}
 			w := writer("a field that message " + msgName + " does not have")
+			if zz("unknown-field-name") {
+				w = ""
+			}
 			if err := c.claimBinding(b, w, bindingPath, keep); err != nil {
 				return icd.Message{}, false, err
 			}
 			continue
 		}
 		w := writer("field " + f.name + " of message " + msgName)
+		if zz("field-name-lost") {
+			w = writer("a field of message " + msg.Name)
+		}
 		if err := c.checkBinding(b, f, w, bindingPath, keep); err != nil {
 			return icd.Message{}, false, err
 		}
@@ -970,3 +1001,5 @@ func fieldsOf(p icd.Payload) map[icd.FieldKey]field {
 	}
 	return fields
 }
+
+func zz(id string) bool { return os.Getenv("BREAK") == id }
