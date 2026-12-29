@@ -203,13 +203,17 @@ func newSink(cfg node.Config, ps *ProgramState) (node.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &sink{
+	s := &sink{
 		State:      cfg.State,
 		state:      ps,
 		key:        key,
 		inputIdx:   inputIdx,
 		channelIdx: channelIdx,
-	}, nil
+	}
+	if in := cfg.Node.Inputs[inputIdx].Type; in.Kind == types.KindSeries {
+		s.element, _ = in.Unwrap().ToTelem()
+	}
+	return s, nil
 }
 
 // An unbound source or sink requires its channel key as an input value.
@@ -517,6 +521,23 @@ type sink struct {
 	inputIdx int
 	// channelIdx is the channel ref input's index; -1 when not alias-bound.
 	channelIdx int
+	// element is the data type of the elements when the input carries series, else
+	// empty.
+	element telem.DataType
+}
+
+// write buffers data for the channel of key. The elements of a series have no time of
+// their own, so they get stamps as the writes of a function body do.
+func (s *sink) write(key uint32, data, time telem.Series) error {
+	if s.element == "" {
+		return s.state.writeChannel(key, data, time)
+	}
+	for sample := range data.Samples() {
+		if len(sample) > 0 {
+			s.state.writeValue(key, telem.Series{DataType: s.element, Data: sample})
+		}
+	}
+	return s.state.TakeWriteError()
 }
 
 func (s *sink) Next(ctx node.Context) {
@@ -540,7 +561,7 @@ func (s *sink) Next(ctx node.Context) {
 		))
 		return
 	}
-	if err := s.state.writeChannel(key, data, time); err != nil {
+	if err := s.write(key, data, time); err != nil {
 		ctx.ReportError(err)
 		return
 	}
