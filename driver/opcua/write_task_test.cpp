@@ -1134,7 +1134,8 @@ TEST_F(TestWriteTask, testRequiresDevice) {
     EXPECT_TRUE(empty.field_has_err("device"));
 }
 
-/// @brief it should reject two channels that take commands from one channel.
+/// @brief it should reject two nodes that take commands from one channel, and name a
+/// node by its browse name and id, or by its id when it has no name.
 TEST_F(TestWriteTask, testDuplicateCommandChannel) {
     x::json::json task_cfg{
         {"device", this->opc_server.key.to_string()},
@@ -1142,6 +1143,7 @@ TEST_F(TestWriteTask, testDuplicateCommandChannel) {
          x::json::json::array(
              {{{"key", "NS=2;I=1"},
                {"node_id", "NS=1;S=TestBoolean"},
+               {"node_name", "Pump"},
                {"cmd_channel", this->bool_cmd_channel.key},
                {"disabled", false}},
               {{"key", "NS=2;I=2"},
@@ -1153,6 +1155,15 @@ TEST_F(TestWriteTask, testDuplicateCommandChannel) {
     auto p = x::json::Parser(task_cfg);
     const auto parsed = std::make_unique<WriteTaskConfig>(ctx->client, p);
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errs = p.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1) << errs.dump();
+    EXPECT_EQ(errs[0]["path"], "channels.1.cmd_channel");
+    EXPECT_EQ(
+        errs[0]["message"],
+        "Pump (NS=1;S=TestBoolean) and NS=1;S=TestUInt16 both use channel " +
+            this->bool_cmd_channel.name +
+            ". Give each its own channel, then deploy the task."
+    );
 }
 
 }

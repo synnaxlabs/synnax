@@ -74,7 +74,8 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         const std::string &task_type
     ):
         ::synnax::ni::WriteConfig(::synnax::ni::WriteConfig::parse(cfg)) {
-        std::set<synnax::channel::Key> states;
+        // The location of the output that writes to each state channel.
+        std::unordered_map<synnax::channel::Key, std::string> states;
         cfg.iter("channels", [&](x::json::Parser &ch_cfg) {
             auto ch = channel::parse_output(ch_cfg, task_type);
             if (ch == nullptr || !ch->enabled) return;
@@ -82,10 +83,17 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
                 this->generators.push_back(std::move(ch));
                 return;
             }
-            if (!states.insert(ch->state_ch_key).second) {
+            const auto location = ch->location();
+            const auto [state, unused] = states.try_emplace(ch->state_ch_key, location);
+            if (!unused) {
                 ch_cfg.field_err(
                     "state_channel",
-                    "another channel in the task writes its state to it"
+                    common::shared_channel_message(
+                        client->channels,
+                        state->first,
+                        state->second,
+                        location
+                    )
                 );
                 return;
             }
@@ -93,7 +101,12 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             if (!this->channels.try_emplace(key, std::move(ch)).second)
                 ch_cfg.field_err(
                     "cmd_channel",
-                    "another channel in the task takes commands from it"
+                    common::shared_channel_message(
+                        client->channels,
+                        key,
+                        this->channels.at(key)->location(),
+                        location
+                    )
                 );
         });
         if (channels.empty() && generators.empty()) {

@@ -27,6 +27,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/frame.h"
 
+#include "driver/common/output.h"
 #include "driver/common/status.h"
 #include "driver/common/write_task.h"
 #include "driver/errors/errors.h"
@@ -63,7 +64,8 @@ struct WriteTaskConfig : synnax::task::PersistConfig {
             "device"
         );
         if (!device.has_value()) parser.field_err("device", "this field is required");
-        std::set<synnax::channel::Key> claimed;
+        // The tag that takes commands from each channel.
+        std::unordered_map<synnax::channel::Key, std::string> claimed;
         std::set<std::tuple<
             std::string,
             std::optional<std::uint32_t>,
@@ -81,10 +83,21 @@ struct WriteTaskConfig : synnax::task::PersistConfig {
                 cp.field_err("tag", "another channel in the task writes to it");
             if (channel.cmd_channel == 0)
                 cp.field_err("cmd_channel", "channel must be specified");
-            else if (!claimed.insert(channel.cmd_channel).second)
+            else if (
+                const auto [it, added] = claimed.try_emplace(
+                    channel.cmd_channel,
+                    channel.tag
+                );
+                !added
+            )
                 cp.field_err(
                     "cmd_channel",
-                    "another channel in the task takes commands from it"
+                    common::shared_channel_message(
+                        client->channels,
+                        it->first,
+                        it->second,
+                        channel.tag
+                    )
                 );
             bindings.emplace_back(cp, channel.cmd_channel);
             this->channels.push_back({channel.tag, std::move(address), {}});

@@ -16,6 +16,7 @@
 
 #include "client/cpp/scale/scale.h"
 #include "client/cpp/scale/testutil/testutil.h"
+#include "client/cpp/testutil/testutil.h"
 #include "x/cpp/curve/types.gen.h"
 #include "x/cpp/spatial/types.gen.h"
 #include "x/cpp/testutil/testutil.h"
@@ -123,6 +124,26 @@ TEST(TestInvertScales, testRefusesATableOutsideTheRange) {
         err.data(),
         "Channel PV-1 cannot use its scale over the range of its output, 0 to 5: no "
         "part of the table is in the range. Pick another scale for it."
+    );
+}
+
+/// @brief it should name the channel that two outputs use.
+TEST(TestSharedChannelMessage, testNamesTheChannel) {
+    const auto client = new_test_client();
+    const auto ch = create_virtual_channel(client);
+    EXPECT_EQ(
+        shared_channel_message(client.channels, ch.key, "DAC0", "DAC1"),
+        "DAC0 and DAC1 both use channel " + ch.name +
+            ". Give each its own channel, then deploy the task."
+    );
+}
+
+/// @brief it should name both outputs when the channel does not exist.
+TEST(TestSharedChannelMessage, testNamesTheOutputsOfADeletedChannel) {
+    EXPECT_EQ(
+        shared_channel_message(new_test_client().channels, 1, "DAC0", "DAC1"),
+        "DAC0 and DAC1 both use one channel. Give each its own channel, then deploy "
+        "the task."
     );
 }
 }

@@ -35,6 +35,7 @@ cc_library(
         "//client/cpp/task",
         "//driver/common",
         "//driver/common:input",
+        "//driver/common:output",
         "//driver/errors",
         "//driver/logix/address",
         "//driver/logix/browse",

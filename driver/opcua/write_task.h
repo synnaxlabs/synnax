@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <format>
 #include <functional>
 #include <memory>
 #include <string>
@@ -29,6 +30,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/strings/strings.h"
 
+#include "driver/common/output.h"
 #include "driver/common/write_task.h"
 #include "driver/errors/errors.h"
 #include "driver/opcua/connection/connection.h"
@@ -40,13 +42,21 @@ namespace driver::opcua {
 struct OutputChan {
     /// @brief the OPC UA node id.
     types::NodeId node;
+    /// @brief the browse name of the node, with its id.
+    const std::string name;
     /// @brief the channel whose commands the task writes to the node.
     const synnax::channel::Key cmd_channel;
     /// @brief the channel of cmd_channel, which the task retrieves from the Core.
     synnax::channel::Channel ch;
 
     OutputChan(const ::synnax::opcua::WriteChannel &parsed, x::json::Parser &parser):
-        node(types::NodeId::parse("node_id", parser)), cmd_channel(parsed.cmd_channel) {
+        node(types::NodeId::parse("node_id", parser)),
+        name(
+            parsed.node_name.empty()
+                ? parsed.node_id
+                : std::format("{} ({})", parsed.node_name, parsed.node_id)
+        ),
+        cmd_channel(parsed.cmd_channel) {
         if (this->cmd_channel == 0)
             parser.field_err("cmd_channel", "channel must be specified");
     }
@@ -71,10 +81,20 @@ struct WriteTaskConfig : ::synnax::task::PersistConfig {
             if (parsed.disabled) return;
             auto chan = std::make_unique<OutputChan>(parsed, cp);
             if (parsed.cmd_channel == 0) return;
-            if (!channels.try_emplace(parsed.cmd_channel, std::move(chan)).second)
+            const auto name = chan->name;
+            const auto [it, added] = channels.try_emplace(
+                parsed.cmd_channel,
+                std::move(chan)
+            );
+            if (!added)
                 cp.field_err(
                     "cmd_channel",
-                    "another channel in the task takes commands from it"
+                    common::shared_channel_message(
+                        client->channels,
+                        it->first,
+                        it->second->name,
+                        name
+                    )
                 );
         });
         if (this->channels.empty()) {

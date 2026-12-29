@@ -299,54 +299,53 @@ TEST(WriteTaskConfigTest, testRefusesConfigWithoutDevice) {
     ASSERT_NE(p.error().message().find("device"), std::string::npos);
 }
 
-/// @brief expects a config of two analog outputs, DAC0 and DAC1, with the given command
-/// and state channels to fail validation at path.
-void expect_outputs_refused(
-    const std::pair<int, int> &cmd,
-    const std::pair<int, int> &state,
-    const std::string &path
-) {
+/// @brief expects a task to refuse the analog outputs DAC0 and DAC1 when they share the
+/// channel of field, "cmd_channel" or "state_channel".
+void expect_refuses_shared_channel(const std::string &field) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
     const auto dev = create_task_device(*client, rack.key);
-    const auto output = [](const std::string &port, const int cmd, const int state) {
-        return x::json::json{
+    const auto shared = create_virtual_channel(*client);
+    const auto output = [&](const std::string &port) {
+        x::json::json out{
             {"type", "analog"},
             {"key", port},
             {"port", port},
             {"disabled", false},
-            {"cmd_channel", cmd},
-            {"state_channel", state}
+            {"cmd_channel", create_virtual_channel(*client).key},
+            {"state_channel", create_virtual_channel(*client).key}
         };
+        out[field] = shared.key;
+        return out;
     };
     auto p = x::json::Parser(
         x::json::json{
             {"device", dev.key.to_string()},
             {"state_rate", 10},
-            {"channels",
-             x::json::json::array(
-                 {output("DAC0", cmd.first, state.first),
-                  output("DAC1", cmd.second, state.second)}
-             )}
+            {"channels", x::json::json::array({output("DAC0"), output("DAC1")})}
         }
     );
-    WriteTaskConfig cfg(client, p);
+    const WriteTaskConfig cfg(client, p);
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
     const auto errs = p.error_json()["errors"];
-    EXPECT_TRUE(std::ranges::any_of(errs, [&path](const auto &e) {
-        return e["path"] == path;
-    })) << errs.dump();
+    ASSERT_EQ(errs.size(), 1) << errs.dump();
+    EXPECT_EQ(errs[0]["path"], "channels.1." + field);
+    EXPECT_EQ(
+        errs[0]["message"],
+        "DAC0 and DAC1 both use channel " + shared.name +
+            ". Give each its own channel, then deploy the task."
+    );
 }
 
 /// @brief it should refuse two outputs that take commands from one channel, instead of
 /// dropping one of them.
 TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneCommandChannel) {
-    expect_outputs_refused({1, 1}, {2, 3}, "channels.1.cmd_channel");
+    expect_refuses_shared_channel("cmd_channel");
 }
 
 /// @brief it should refuse two enabled outputs that share one state channel.
 TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneStateChannel) {
-    expect_outputs_refused({2, 3}, {1, 1}, "channels.1.state_channel");
+    expect_refuses_shared_channel("state_channel");
 }
 
 /// @brief it should refuse an output whose scale does not exist, and name its channel.

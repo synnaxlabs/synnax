@@ -566,9 +566,13 @@ void expect_refuses_shared_channel(const std::string &shared) {
     auto p = x::json::Parser(j);
     const WriteTaskConfig cfg(client, p, "ni_analog_write");
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
-    EXPECT_NE(
-        p.error().message().find("channels.1." + shared + "_channel"),
-        std::string::npos
+    const auto errs = p.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1) << errs.dump();
+    EXPECT_EQ(errs[0]["path"], "channels.1." + shared + "_channel");
+    EXPECT_EQ(
+        errs[0]["message"],
+        "ao0 and ao1 both use channel " + shared_ch.name +
+            ". Give each its own channel, then deploy the task."
     );
 }
 
@@ -582,6 +586,41 @@ TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneCommandChannel) {
 /// of leaving one of them with no state channel.
 TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneStateChannel) {
     expect_refuses_shared_channel("state");
+}
+
+/// @brief it should name a digital output by its port and its line.
+TEST(WriteTaskConfigTest, testNamesTheLinesOfDigitalOutputsOnOneChannel) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    const auto dev = create_device(client, rack.key, "NI 9472");
+    const auto cmd = create_virtual_channel(*client, x::telem::UINT8_T);
+    const auto output = [&](const int line) {
+        return x::json::json{
+            {"type", "digital_output"},
+            {"device", dev.key.to_string()},
+            {"key", "line" + std::to_string(line)},
+            {"port", 0},
+            {"line", line},
+            {"disabled", false},
+            {"state_channel", create_virtual_channel(*client, x::telem::UINT8_T).key},
+            {"cmd_channel", cmd.key}
+        };
+    };
+    auto p = x::json::Parser(
+        x::json::json{
+            {"state_rate", 25},
+            {"channels", x::json::json::array({output(3), output(4)})}
+        }
+    );
+    const WriteTaskConfig cfg(client, p, "ni_digital_write");
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errs = p.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1) << errs.dump();
+    EXPECT_EQ(
+        errs[0]["message"],
+        "port0/line3 and port0/line4 both use channel " + cmd.name +
+            ". Give each its own channel, then deploy the task."
+    );
 }
 
 /// @brief it should give a function generator beside a commanded output no command or

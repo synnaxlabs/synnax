@@ -105,17 +105,28 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
             }
             const auto cmd = ch->cfg.cmd_channel;
             const auto state = ch->cfg.state_channel;
-            if (state_to_cmd.contains(state)) {
+            const auto port = ch->cfg.port;
+            if (const auto it = state_to_cmd.find(state); it != state_to_cmd.end()) {
                 parser.field_err(
                     "channels." + std::to_string(i) + ".state_channel",
-                    "another channel in the task writes its state to it"
+                    common::shared_channel_message(
+                        client->channels,
+                        state,
+                        this->outputs.at(it->second)->cfg.port,
+                        port
+                    )
                 );
                 continue;
             }
             if (!this->outputs.try_emplace(cmd, std::move(ch)).second) {
                 parser.field_err(
                     "channels." + std::to_string(i) + ".cmd_channel",
-                    "another channel in the task takes commands from it"
+                    common::shared_channel_message(
+                        client->channels,
+                        cmd,
+                        this->outputs.at(cmd)->cfg.port,
+                        port
+                    )
                 );
                 continue;
             }

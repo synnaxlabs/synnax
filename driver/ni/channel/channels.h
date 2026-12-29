@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <format>
 #include <initializer_list>
 #include <map>
 #include <memory>
@@ -1442,6 +1443,19 @@ struct Output {
                     return cfg.range;
                 else
                     return {};
+            },
+            this->channel
+        );
+    }
+
+    /// @returns the place of the output on its device, such as "ao0" or "port0/line1".
+    [[nodiscard]] std::string location() const {
+        return visit_leaf(
+            [](const auto &cfg) {
+                if constexpr (requires { cfg.line; })
+                    return std::format("port{}/line{}", cfg.port, cfg.line);
+                else
+                    return std::format("ao{}", cfg.port);
             },
             this->channel
         );

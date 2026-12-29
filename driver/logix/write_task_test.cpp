@@ -201,7 +201,8 @@ TEST_F(LogixWriteTest, ConfigErrors) {
     this->config["channels"][1]["cmd_channel"] = rate.key;
     EXPECT_EQ(
         this->config_error("channels.1.cmd_channel"),
-        "another channel in the task takes commands from it"
+        "Counts[3] and Counts[4] both use channel " + rate.name +
+            ". Give each its own channel, then deploy the task."
     );
     this->config["channels"][1]["cmd_channel"] = 0;
     EXPECT_EQ(
