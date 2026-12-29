@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { channel, DataType, type framer } from "@synnaxlabs/client";
-import { createTestClient, failRequests } from "@synnaxlabs/client/testutil";
+import {
+  createRequestHold,
+  createTestClient,
+  failRequests,
+} from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { disableActEnvironment } from "@synnaxlabs/lyra/testutil";
 import { sleep, TimeRange, type TimeStamp } from "@synnaxlabs/x";
@@ -385,6 +389,8 @@ describe("useDeleteDataModal", () => {
     const findSurface = async (): Promise<Surface> => {
       await screen.findByText(/^Saved data per/);
       const surface = screen.getByRole("group", { name: "Saved data over time" });
+      // A zoom moves the times under the pointer until it ends.
+      await waitFor(() => expect(surface.getAttribute("aria-busy")).toBe("false"));
       const { left, top, width, height } = surface.getBoundingClientRect();
       return {
         surface,
@@ -589,13 +595,55 @@ describe("useDeleteDataModal", () => {
         await expectHeld(drag);
       });
 
-      it("should stop a zoom when a drag starts", async () => {
+      it("should stop a zoom on the press that starts a drag", async () => {
         const drag = await openInRange();
         const { surface, at } = drag;
         getIconButton(document, "expand").click();
         send(surface, "pointerdown", at(0.2));
+        // Frames enough to move a view that did not stop.
+        for (let i = 0; i < 5; i++)
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        expect(surface.getAttribute("aria-busy")).toBe("false");
         send(surface, "pointermove", at(0.3));
         await expectHeld(drag);
+      });
+
+      /** Opens the dialog on a range that loads when release is called. */
+      const openBeforeRange = async () => {
+        const { ch, at, between } = await createWritten();
+        await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
+        const range = await createTestRange(client, { timeRange: between(4, 6) });
+        const hold = createRequestHold((t) => t.endsWith("/range/retrieve"));
+        hold.engage();
+        const slow = createTestClient({ middleware: [hold.middleware] });
+        await open({ channels: [ch.key], range: range.key }, { client: slow });
+        const surface = await findSurface();
+        expect(findButton("Delete").getAttribute("aria-disabled")).toBe("true");
+        const release = async (): Promise<void> => {
+          hold.release();
+          // The size shows once the dialog has the time of the range.
+          await findSizedDelete();
+        };
+        return { ch, release, ...surface };
+      };
+
+      it("should hold the view still when the range loads after the press", async () => {
+        const { ch, surface, at, release } = await openBeforeRange();
+        fireEvent.pointerDown(surface, at(0.99));
+        await release();
+        // All the samples but the last are in the seconds before this drag.
+        fireEvent.pointerMove(surface, at(0.15));
+        fireEvent.pointerUp(surface, at(0.15));
+        await pressDelete();
+        await expectSamples(ch, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      });
+
+      it("should go to a range that loads in a press that chooses no time", async () => {
+        const { surface, at, release } = await openBeforeRange();
+        fireEvent.pointerDown(surface, at(0.5));
+        await release();
+        fireEvent.pointerUp(surface, at(0.5));
+        expect(await screen.findByText("Saved data per second")).toBeTruthy();
       });
     });
   });

@@ -156,6 +156,7 @@ export const Timeline = ({
   const handlePointerDown: SavedData.PointerHandler = (point, e) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    timeline.grab();
     const { x } = point;
     if (setsEnd && point.y >= layout.top) {
       drag.current = { x, anchor: TimeStamp.MIN, edge: "end", moved: true };
@@ -183,6 +184,7 @@ export const Timeline = ({
   const endDrag = (): void => {
     drag.current = null;
     setDragging(false);
+    timeline.release();
   };
   const handlePointerUp: SavedData.PointerHandler = (point) => {
     const { current } = drag;

@@ -74,7 +74,15 @@ export interface TimelineState {
   zoomTo: (view: View) => void;
   /** Shows all the time, or goes home when it shows that already. */
   toggleZoom: () => void;
-  /** Stops a zoom, and keeps the view in place when home goes back to all the time. */
+  /** Whether the view is on its way to another one. */
+  zooming: boolean;
+  /**
+   * Keeps the view as it is on screen until release, for a press on the timeline. A
+   * change of home in between zooms on the release.
+   */
+  grab: () => void;
+  release: () => void;
+  /** Keeps the view in place when home goes back to all the time. */
   hold: () => void;
   rangeAt: (point: Point) => PlacedRange | undefined;
   /** @returns the bar whose time is at the point, however high the bar is. */
@@ -96,6 +104,8 @@ export const useTimeline = ({
   const [view, setView] = useState(home);
   const [size, setSize] = useState<dimensions.Dimensions>(dimensions.ZERO);
   const [pointer, setPointer] = useState<Point>();
+  const [zooming, setZooming] = useState(false);
+  const [grabbed, setGrabbed] = useState(false);
   const motion = useRef(0);
   // A dialog scales in, so its box on screen starts out smaller than its layout.
   const resizeRef = useResize<HTMLDivElement>((_, el) =>
@@ -116,14 +126,20 @@ export const useTimeline = ({
     ({ start, end }) => end > view.start && start < view.end,
   );
 
+  const stop = (): void => {
+    cancelAnimationFrame(motion.current);
+    setZooming(false);
+  };
   const zoomTo = (to: View): void => {
     cancelAnimationFrame(motion.current);
+    setZooming(true);
     const from = view;
     const began = performance.now();
     const advance = (at: number): void => {
       const t = Math.min(1, (at - began) / ZOOM_MS);
       setView(between(from, to, 1 - (1 - t) ** 3));
       if (t < 1) motion.current = requestAnimationFrame(advance);
+      else setZooming(false);
     };
     motion.current = requestAnimationFrame(advance);
   };
@@ -134,18 +150,21 @@ export const useTimeline = ({
   // that comes with it. A layout effect leaves no time for a hold before it runs.
   const [lastHome, setLastHome] = useState(homeKey);
   useLayoutEffect(() => {
-    if (lastHome === homeKey) return;
+    if (grabbed || lastHome === homeKey) return;
     setLastHome(homeKey);
     zoomTo(home);
   });
-  const hold = (): void => {
-    cancelAnimationFrame(motion.current);
-    setLastHome(keyOf(all));
+  const hold = (): void => setLastHome(keyOf(all));
+  const grab = (): void => {
+    stop();
+    // The last step of a zoom can still wait for its render.
+    setView(view);
+    setGrabbed(true);
   };
 
   const wheelRef = useSyncedRef((e: WheelEvent, el: HTMLDivElement) => {
     e.preventDefault();
-    cancelAnimationFrame(motion.current);
+    stop();
     const x = e.clientX - el.getBoundingClientRect().left;
     setView((prev) => {
       const at = { ...layout, view: prev };
@@ -187,6 +206,9 @@ export const useTimeline = ({
     zoomed,
     zoomTo,
     toggleZoom: () => zoomTo(zoomed ? all : home),
+    zooming,
+    grab,
+    release: () => setGrabbed(false),
     hold,
     rangeAt: (point) => rangeAt(drawn, point),
     barAt,
