@@ -153,10 +153,10 @@ FunctionEnd
     ${ElseIf} $0 == 0
         DetailPrint "$1"
     ${Else}
+        DetailPrint "$1"
         ; The Core and its uninstaller stay, so a person can uninstall again.
         ${If} ${FileExists} "${TOOL}"
         ${OrIf} ${FileExists} "$INSTDIR\Manager.new\*.*"
-            DetailPrint "$1"
             MessageBox MB_ICONSTOP "Synnax is still on this computer.$\r$\n$\r$\n$1" /SD IDOK
             SetErrorLevel 2
             Abort
