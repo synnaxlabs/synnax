@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Prove that the spec that stays catches the fault that the dropped spec caught.
+
+  heavy python3 -I prove.py <module dir> <suite package> <cases.json> [--race]
+
+cases.json is a list of breaks. One test binary holds them all, and BREAK=<id> turns one on, so
+the package compiles and links once for the whole list:
+  {"id": "late-start",
+   "file": "writer_log.go",                    path from the module dir
+   "old": "if start.Before(last) {",           text that occurs once in the file
+   "new": "if !broken(\"late-start\") && start.Before(last) {",
+   "drop": ["title of the spec that goes"],    each one must go red
+   "keep": ["title of the spec that stays"]}   each one must go red
+broken(id) comes from a file that the overlay adds to the package of "file". Nothing in the tree
+changes. Titles are plain text, not patterns. A title that matches no spec, or a spec that is red
+without the break, fails the proof. A panic, a hang, or a build error is not a red spec.
+"""
+import json, os, re, subprocess, sys, tempfile, concurrent.futures as cf
+
+args = [a for a in sys.argv[1:] if a != "--race"]
+race = ["-race"] if "--race" in sys.argv else []
+mod, pkg, path = os.path.realpath(args[0]), args[1], args[2]
+cases = json.load(open(path))
+tmp = tempfile.mkdtemp(prefix="prove-", dir=os.path.dirname(os.path.realpath(path)))
+replace, text = {}, {}
+for c in cases:
+    f = os.path.join(mod, c["file"])
+    s = text.get(f) or open(f).read()
+    if s.count(c["old"]) != 1:
+        sys.exit(f'{c["id"]}: "old" occurs {s.count(c["old"])} times in {c["file"]}')
+    text[f] = s.replace(c["old"], c["new"])
+for i, (f, s) in enumerate(text.items()):
+    out = os.path.join(tmp, f"{i}.go")
+    open(out, "w").write(s)
+    replace[f] = out
+    d = os.path.dirname(f)
+    name = re.search(r"^package (\w+)", s, re.M).group(1)
+    helper = os.path.join(tmp, f"h{i}.go")
+    open(helper, "w").write(f'package {name}\n\nimport "os"\n\n'
+                            'func broken(id string) bool { return os.Getenv("BREAK") == id }\n')
+    replace[os.path.join(d, "zz_broken.go")] = helper
+overlay = os.path.join(tmp, "overlay.json")
+json.dump({"Replace": replace}, open(overlay, "w"))
+binary = os.path.join(tmp, "prove.test")
+subprocess.run(["go", "test", "-c", "-tags", "invariants", "-p=4", *race, "-overlay", overlay, "-o", binary, pkg], cwd=mod, check=True)
+
+
+def spec(title, brk):
+    env = dict(os.environ, BREAK=brk)
+    p = subprocess.run([binary, "--ginkgo.focus", re.escape(title).replace("\\ ", " "), "--ginkgo.no-color",
+                        "--ginkgo.timeout=5m"], cwd=os.path.join(mod, pkg), env=env,
+                       capture_output=True, text=True, errors="replace")
+    o = p.stdout + p.stderr
+    m = re.search(r"Ran (\d+) of \d+ Specs in ([\d.]+)", o)
+    n = int(m.group(1)) if m else 0
+    if "test timed out" in o or "[TIMEDOUT]" in o: word = "HANG"
+    elif "[PANICKED]" in o or "panic:" in o: word = "PANIC"
+    elif n == 0: word = "NO SPEC"
+    else: word = "green" if p.returncode == 0 else "red"
+    # A spec whose body passed and whose clean-up failed did not catch the break by its own check.
+    if word == "red" and not re.search(r"[Ii]n \[(It|BeforeEach)\]", o): word = "CLEANUP"
+    whys = [w for w in re.findall(r"\[FAILED\] (.*)", o) if not w.endswith("seconds]")]
+    at = re.search(r"In \[It\] at: \S*/(\S+:\d+)", o)
+    why = " ".join(whys[:1])[:90] + (f" at {at.group(1)}" if at else "")
+    return word, n, (why if word != "green" else "")
+
+
+jobs = {}
+with cf.ThreadPoolExecutor(4) as pool:
+    for c in cases:
+        for kind in ("drop", "keep"):
+            for t in c[kind]:
+                jobs[c["id"], kind, t] = pool.submit(spec, t, c["id"])
+                if ("", "", t) not in jobs: jobs["", "", t] = pool.submit(spec, t, "")
+bad = 0
+for c in cases:
+    print(f'== {c["id"]} ({c["file"]})')
+    for kind in ("drop", "keep"):
+        for t in c[kind]:
+            w0, n0, _ = jobs["", "", t].result()
+            w1, n1, why = jobs[c["id"], kind, t].result()
+            ok = w0 == "green" and w1 == "red"
+            bad += not ok
+            print(f'  {"ok " if ok else "BAD"} {kind}: whole {w0} ({n0}), broken {w1} ({n1}) | {t}\n      {why}')
+print("PROVED" if not bad else f"NOT PROVED: {bad}")
+sys.exit(1 if bad else 0)

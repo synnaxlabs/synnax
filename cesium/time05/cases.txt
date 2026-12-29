@@ -1,0 +1,194 @@
+[
+ {
+  "id": "empty",
+  "file": "internal/unary/iterator.go",
+  "old": "\ttr.Start = min(tr.Start, tr.End)\n",
+  "new": "\ttr.Start = min(tr.Start, tr.End)\n\tif broken(\"empty\") && tr.Start == tr.End && tr.Start > 0 {\n\t\ttr.End += telem.SecondTS\n\t}\n",
+  "drop": [],
+  "keep": [
+   "equal bounds inside a segment and a fixed span, linked",
+   "equal bounds inside a segment and an automatic span, separate"
+  ]
+ },
+ {
+  "id": "view-start",
+  "file": "internal/unary/iterator.go",
+  "old": "\ti.seekReset(min(max(ts, tr.Start), tr.End))\n}",
+  "new": "\tswitch at := min(max(ts, tr.Start), tr.End); {\n\tcase broken(\"view-start\"):\n\t\ti.seekReset(tr.Start)\n\tdefault:\n\t\ti.seekReset(at)\n\t}\n}",
+  "drop": [
+   "SeekLE inside a segment, then Next",
+   "SeekGE inside a segment, then Prev",
+   "SeekGE after every segment, then Next"
+  ],
+  "keep": [
+   "SeekLE between two samples, then Next",
+   "SeekGE between two samples, then Prev",
+   "SeekGE after all the data, then Next",
+   "SeekGE after all the data, then Prev, fresh, 1 writes",
+   "SeekGE after all the data, then Prev, after a read, 1 writes",
+   "SeekLE, where one starts after it",
+   "SeekGE, and over the gap of one"
+  ]
+ },
+ {
+  "id": "view-ts",
+  "file": "internal/unary/iterator.go",
+  "old": "\tdefault:\n\t\ti.seekReset(at)\n",
+  "new": "\tcase broken(\"view-ts\"):\n\t\ti.seekReset(ts)\n\tdefault:\n\t\ti.seekReset(at)\n",
+  "drop": [
+   "SeekGE before the bounds, in a segment, then Next",
+   "SeekLE after the bounds, in a segment, then Prev",
+   "SeekGE in the gap between segments, then Next",
+   "SeekLE in the gap between segments, then Prev"
+  ],
+  "keep": [
+   "SeekGE before the bounds, then Next",
+   "SeekLE after the bounds, then Prev",
+   "SeekGE in the gap, then Next",
+   "SeekLE in the gap, then Prev"
+  ]
+ },
+ {
+  "id": "cut-edge",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\t\t\t(edge == at.End && nRemaining > 0) {\n",
+  "new": "\t\t\t\t(edge == at.End && (nRemaining > 0 || broken(\"cut-edge\"))) {\n",
+  "drop": [
+   "Should end a full backward chunk at a domain"
+  ],
+  "keep": [
+   "Should end a full backward chunk at a segment"
+  ]
+ },
+ {
+  "id": "own-len",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\t\tLen:       end - start,\n",
+  "new": "\t\t\tLen:       ownLen(end - start),\n",
+  "drop": [
+   "SeekGE before the bounds, in a segment, then Next",
+   "SeekGE in the gap between segments, then Next"
+  ],
+  "keep": [
+   "SeekGE before the bounds, then Next",
+   "SeekGE in the gap, then Next"
+  ]
+ },
+ {
+  "id": "own-len-2",
+  "file": "internal/unary/iterator.go",
+  "old": "func (i *Iterator) clock() uint32 {\n",
+  "new": "func ownLen(n int64) int64 {\n\tif broken(\"own-len\") {\n\t\treturn n - 1\n\t}\n\treturn n\n}\n\nfunc (i *Iterator) clock() uint32 {\n",
+  "drop": [],
+  "keep": []
+ },
+ {
+  "id": "stride",
+  "file": "internal/unary/iterator.go",
+  "old": "\tfor read := int64(0); read < kept; {\n",
+  "new": "\tif broken(\"stride\") {\n\t\tskip++\n\t}\n\tfor read := int64(0); read < kept; {\n",
+  "drop": [
+   "Should keep every n-th sample of each channel",
+   "Should split a strided fixed span into chunks"
+  ],
+  "keep": [
+   "Should send a fixed span in chunks in time order, with Next of 100 samples, every second one",
+   "Should send a fixed span in chunks in time order, with Prev of 100 samples, every second one",
+   "Should send a fixed span in chunks in time order, with Next of 100 samples, every third one",
+   "Should send a fixed span in chunks in time order, with Prev of 100 samples, every third one"
+  ]
+ },
+ {
+  "id": "view-lost",
+  "file": "internal/unary/iterator.go",
+  "old": "\ti.view.Start = start\n\treturn ok\n",
+  "new": "\tif !broken(\"view-lost\") {\n\t\ti.view.Start = start\n\t}\n\treturn ok\n",
+  "drop": [
+   "Should keep the view start of a chunked Next"
+  ],
+  "keep": [
+   "Should keep the start of the view through a chunked Next"
+  ]
+ },
+ {
+  "id": "move-place",
+  "file": "internal/unary/iterator.go",
+  "old": "\ti.reset(ts.SpanRange(0))\n\ti.place(ctx, ts)\n",
+  "new": "\ti.reset(ts.SpanRange(0))\n\tif !broken(\"move-place\") {\n\t\ti.place(ctx, ts)\n\t}\n",
+  "drop": [
+   "Should continue from a chunked Prev across domains"
+  ],
+  "keep": [
+   "Should go on from a chunked Prev across segments"
+  ]
+ },
+ {
+  "id": "groups",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\t\tpickSampleOffset(approx),\n",
+  "new": "\t\t\tpickSampleOffset(approx)*map[bool]int64{true: 2, false: 1}[broken(\"groups\")],\n",
+  "drop": [
+   "Should reduce the channels of each index over that index's groups"
+  ],
+  "keep": [
+   "Should reduce the channels of each index over the groups of that index"
+  ]
+ },
+ {
+  "id": "share",
+  "file": "iterator.go",
+  "old": "\treturn max(1, i.chunkSize/int64(max(1, i.view.CountClocks())))\n",
+  "new": "\tif broken(\"share\") {\n\t\treturn i.chunkSize\n\t}\n\treturn max(1, i.chunkSize/int64(max(1, i.view.CountClocks())))\n",
+  "drop": [
+   "Should send a fixed span as one response per chunk",
+   "Should split a strided fixed span into chunks"
+  ],
+  "keep": [
+   "Should send a fixed span in chunks in time order, with Next of 8 samples",
+   "Should send a fixed span in chunks in time order, with Prev of 8 samples",
+   "Should send a fixed span in chunks in time order, with Next of 4 samples",
+   "Should send a fixed span in chunks in time order, with Prev of 4 samples"
+  ]
+ },
+ {
+  "id": "none-held",
+  "file": "iterator.go",
+  "old": "\t\t\t\tif u.Error() != nil {\n\t\t\t\t\ti.report(u)\n\t\t\t\t\tends[j] = 0\n\t\t\t\t}\n",
+  "new": "\t\t\t\tif u.Error() != nil || broken(\"none-held\") {\n\t\t\t\t\ti.report(u)\n\t\t\t\t\tends[j] = 0\n\t\t\t\t}\n",
+  "drop": [
+   "Should keep reading a channel after a chunk that holds none"
+  ],
+  "keep": [
+   "Should read on after a chunk that holds no sample of a channel, with Next",
+   "Should read on after a chunk that holds no sample of a channel, with Prev"
+  ]
+ },
+ {
+  "id": "emit-auto",
+  "file": "iterator.go",
+  "old": "\tif err := emitFrame(emit, fr, false); err != nil {\n",
+  "new": "\tif err := emitFrame(emit, fr, false); err != nil && !broken(\"emit-auto\") {\n",
+  "drop": [
+   "emit nothing after it Next of AutoSpan",
+   "emit nothing after it Prev of AutoSpan"
+  ],
+  "keep": [
+   "Should emit nothing after an error of emit, with Next in an automatic span",
+   "Should emit nothing after an error of emit, with Prev in an automatic span"
+  ]
+ },
+ {
+  "id": "emit-fixed",
+  "file": "iterator.go",
+  "old": "\t\tif err = emitFrame(emit, chunk, end < last); err != nil {\n",
+  "new": "\t\tif err = emitFrame(emit, chunk, end < last); err != nil && !broken(\"emit-fixed\") {\n",
+  "drop": [
+   "emit nothing after it Next of a fixed span",
+   "emit nothing after it Prev of a fixed span"
+  ],
+  "keep": [
+   "Should emit nothing after an error of emit, with Next in a fixed span",
+   "Should emit nothing after an error of emit, with Prev in a fixed span"
+  ]
+ }
+]
