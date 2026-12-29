@@ -27,7 +27,7 @@
         max-width: calc(100% - 6rem);
     }
 
-    & > * + * {
+    & > :where(:not(:first-child)) {
         margin-top: 3rem;
     }
 }
