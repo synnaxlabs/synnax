@@ -12,6 +12,7 @@
 .console-change-port__lines {
     max-height: 60rem;
     overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .console-change-port__port {

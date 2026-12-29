@@ -923,29 +923,8 @@ func (m *mover) result(ctx context.Context, entries []*entry) (Result, error) {
 		res.Moved = append(res.Moved, Moved{
 			Channels: e.channels, From: e.from, To: e.to,
 		})
-		l, err := m.load(ctx, e.task)
-		if err != nil {
+		if err := m.needs(ctx, &res, e); err != nil {
 			return Result{}, err
-		}
-		if e.from.Device != e.to.Device {
-			for _, address := range l.at(e.key)[0].Needs {
-				res.need(e.channels, address)
-			}
-		}
-		if e.from.Device.IsZero() {
-			continue
-		}
-		users, err := m.users(ctx, e.from.Device)
-		if err != nil {
-			return Result{}, err
-		}
-		for _, l := range users {
-			for _, p := range l.points {
-				if p.Device == e.from.Device &&
-					slices.Contains(p.Needs, e.from.Address) {
-					res.need(channel.Keys{p.Channel}, e.from.Address)
-				}
-			}
 		}
 	}
 	for _, key := range m.left {
@@ -966,6 +945,35 @@ func (m *mover) result(ctx context.Context, entries []*entry) (Result, error) {
 	return res, nil
 }
 
+// needs adds to res the channels to check after the move of e: its own when it is on
+// another device, and each one that needs the port that it left.
+func (m *mover) needs(ctx context.Context, res *Result, e *entry) error {
+	if e.from.Device != e.to.Device {
+		l, err := m.load(ctx, e.task)
+		if err != nil {
+			return err
+		}
+		for _, address := range l.at(e.key)[0].Needs {
+			res.need(e.channels, address)
+		}
+	}
+	if e.from.Device.IsZero() {
+		return nil
+	}
+	users, err := m.users(ctx, e.from.Device)
+	if err != nil {
+		return err
+	}
+	for _, l := range users {
+		for _, p := range l.points {
+			if p.Device == e.from.Device && slices.Contains(p.Needs, e.from.Address) {
+				res.need(channel.Keys{p.Channel}, e.from.Address)
+			}
+		}
+	}
+	return nil
+}
+
 // nameDevices sets the names of the devices that entries moved between.
 func (m *mover) nameDevices(ctx context.Context, moved []Moved) error {
 	names := make(map[resource.ID]string)
@@ -976,11 +984,10 @@ func (m *mover) nameDevices(ctx context.Context, moved []Moved) error {
 			}
 			name, ok := names[p.Device]
 			if !ok {
-				found, err := m.svc.cfg.Names(ctx, m.tx, []resource.ID{p.Device})
-				if err != nil {
+				var err error
+				if name, err = m.name(ctx, p.Device, ""); err != nil {
 					return err
 				}
-				name = found[0]
 				names[p.Device] = name
 			}
 			p.DeviceName = name

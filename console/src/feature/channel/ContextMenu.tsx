@@ -64,7 +64,6 @@ export const ContextMenu = ({
   const { data = [] } = PChannel.useResultMultiple({
     where: { key: { in: keys } },
     includePath: true,
-    includeUses: true,
   });
   // The Core answers in its own order, and a copy or a plot follows that of the keys.
   const places = new Map(keys.map((key, i) => [key, i]));
@@ -136,7 +135,7 @@ export const ContextMenu = ({
             <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
           )}
           {movable.length > 0 && <Channel.MoveToFolder channels={movable} />}
-          <Device.ChangePortMenuItem channels={channels} />
+          <Device.ChangePortMenuItem keys={keys} />
           {editMenuItems}
         </>
       )}

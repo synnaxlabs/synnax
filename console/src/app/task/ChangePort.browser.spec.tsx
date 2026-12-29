@@ -18,11 +18,19 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Task } from "@/app/task";
 import { createModbusServer } from "@/feature/modbus/testutil";
+import { createNIDevice } from "@/feature/ni/task/testutil";
 import { Device } from "@/platform/device";
 import { renderMenuItem } from "@/platform/device/testutil";
 import { CaptureStatuses, pickOption } from "@/testutil";
@@ -141,10 +149,6 @@ const setRunning = async ({ key, name }: task.Task): Promise<void> => {
 type Notices = Parameters<Parameters<typeof CaptureStatuses>[0]["onStatuses"]>[0];
 
 const renderItem = async (channels: channel.Channel[], as: Synnax = client) => {
-  const items = await client.channels.retrieve({
-    where: { key: { in: channels.map(({ key }) => key) } },
-    includeUses: true,
-  });
   let notices: Notices = [];
   await renderMenuItem(
     <Task.Context>
@@ -153,7 +157,7 @@ const renderItem = async (channels: channel.Channel[], as: Synnax = client) => {
           notices = next;
         }}
       />
-      <Device.ChangePortMenuItem channels={items} />
+      <Device.ChangePortMenuItem keys={channels.map(({ key }) => key)} />
       <span>rendered</span>
     </Task.Context>,
     { client: as },
@@ -180,7 +184,7 @@ const openDialog = async (...channels: channel.Channel[]) => {
       await pickOption(to, "Search LabJack devices...");
     },
     portOf: (name: string) => within(dialog).getByLabelText(`Port of ${name}`),
-    button: (name: string) => within(dialog).getByRole("button", { name }),
+    button: (name: RegExp) => within(dialog).getByRole("button", { name }),
     /** Presses a button of the dialog once it takes a press. */
     press: async (name: RegExp): Promise<void> => {
       const button = await waitFor(() => {
@@ -191,6 +195,12 @@ const openDialog = async (...channels: channel.Channel[]) => {
       await act(async () => fireEvent.click(button));
     },
   };
+};
+
+const typeAddress = (input: HTMLElement, text: string): void => {
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: text } });
+  fireEvent.blur(input);
 };
 
 const SAVE = /^Change port/;
@@ -320,7 +330,7 @@ describe("ChangePort", () => {
     await pickPort(name, /^DAC1/);
     expect(
       await within(dialog).findByText(
-        `${cmdB.name}, ${stateB.name} goes to DAC0 on ${left.name}.`,
+        `${cmdB.name}, ${stateB.name} go to DAC0 on ${left.name}.`,
       ),
     ).toBeVisible();
   });
@@ -349,19 +359,63 @@ describe("ChangePort", () => {
     const { key: server } = await createModbusServer(client, { rack: on.key });
     const { key } = await createModbusRead(on, server, { 4: ch });
     const { dialog, portOf, press } = await openDialog(ch);
-    const type = (text: string): void => {
-      const input = portOf(ch.name);
-      fireEvent.focus(input);
-      fireEvent.change(input, { target: { value: text } });
-      fireEvent.blur(input);
-    };
     await waitFor(() => expect(portOf(ch.name)).toHaveValue("Holding register 4"));
-    type("nothing");
+    typeAddress(portOf(ch.name), "nothing");
     await within(dialog).findByText(/nothing/);
-    type("Holding register 9");
+    typeAddress(portOf(ch.name), "Holding register 9");
     await press(SAVE);
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     const { config } = await client.tasks.retrieve({ key });
     expect(config).toMatchObject({ channels: [{ address: 9, channel: ch.key }] });
+  });
+
+  it("should take a typed address for a device whose ports no scan has found", async () => {
+    const device = await createNIDevice(client);
+    const [ch] = await createChannels(1);
+    const { key } = await client.tasks.create({
+      name: uniqueName("read"),
+      type: "ni_analog_read",
+      rack: device.rack,
+      config: {
+        channels: [
+          {
+            key: "a",
+            type: "ai_voltage",
+            device: device.key,
+            port: 0,
+            terminalConfig: "RSE",
+            channel: ch.key,
+          },
+        ],
+      },
+    });
+    const { dialog, portOf, press } = await openDialog(ch);
+    await waitFor(() => expect(portOf(ch.name)).toHaveValue("ai0"));
+    typeAddress(portOf(ch.name), "ai3");
+    await press(SAVE);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    const { config } = await client.tasks.retrieve({ key });
+    expect(config).toMatchObject({ channels: [{ port: 3, channel: ch.key }] });
+  });
+
+  // Regression: Flux keeps an answer that no cache serves, so the dialog showed the
+  // ports and the plan of its first opening until the Console closed.
+  it("should read the ports and the plan again each time it opens", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const [cmdA, stateA, cmdB, stateB] = await createChannels(4);
+    const name = `${cmdA.name}, ${stateA.name}`;
+    await createWrite(on, device, { DAC0: [cmdA, stateA] });
+    const first = await openDialog(cmdA, stateA);
+    await first.pickPort(name, /^DAC1$/);
+    await waitFor(() =>
+      expect(first.button(SAVE)).not.toHaveAttribute("aria-disabled", "true"),
+    );
+    cleanup();
+    await createWrite(on, device, { DAC1: [cmdB, stateB] });
+    const { dialog, pickPort } = await openDialog(cmdA, stateA);
+    const other = `${cmdB.name}, ${stateB.name}`;
+    await pickPort(name, new RegExp(`^DAC1 ?${other}$`));
+    expect(await within(dialog).findByText(`${other} go to DAC0.`)).toBeVisible();
   });
 });

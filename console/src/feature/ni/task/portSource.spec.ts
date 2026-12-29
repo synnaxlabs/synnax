@@ -54,9 +54,9 @@ describe("PORT_SOURCE", () => {
     expect(listed.get("output port1/line7")?.free).toBe(true);
   });
 
-  it("should list nothing before a scan", async () => {
+  it("should not know the ports before a scan", async () => {
     const { key } = await createNIDevice(client);
-    expect(await retrieve(key, [])).toEqual(new Map());
+    expect(await ports?.retrieve(client, key, [])).toBeUndefined();
   });
 
   it.each([

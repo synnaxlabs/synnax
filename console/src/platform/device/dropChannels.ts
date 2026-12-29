@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { resource } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 
 import { useChangePort } from "@/platform/device/ChangePort";
@@ -32,8 +33,14 @@ export const useDropChannels = (): Tree.Drop => {
       where: { key: { in: items.map((item) => Number(item.id.key)) } },
       includeUses: true,
     });
+    // A channel can use ports of several devices, and only the one it left changes.
+    const left = new Set(
+      items.map((item) => `${item.id.key}/${resource.idToString(item.ancestors[0])}`),
+    );
     const lines = portLinesOf(channels).filter(
-      ({ device }) => device.type === id.type && device.key !== id.key,
+      ({ channels, device }) =>
+        device.key !== id.key &&
+        channels.some(({ key }) => left.has(`${key}/${resource.idToString(device)}`)),
     );
     if (lines.length > 0) {
       changePort({ lines, device: id.key });

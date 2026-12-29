@@ -97,8 +97,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	return &Service{cfg: cfg}, nil
 }
 
-// NewWriter returns a Writer that works in tx. An error names only the records that
-// visible allows, or every record when visible is nil.
+// NewWriter returns a Writer that works in tx. Its errors and results name only the
+// records that visible allows, or every record when visible is nil.
 func (s *Service) NewWriter(tx gorp.Tx, visible func(resource.ID) bool) Writer {
 	return Writer{svc: s, tx: tx, visible: visible}
 }
@@ -147,7 +147,8 @@ func (c Change) leaves(spot Spot) bool {
 // Place is where a task uses a channel.
 type Place struct {
 	Spot
-	// DeviceName is the name of the device. Empty when the entry had no device.
+	// DeviceName is the name of the device. Empty when the entry had no device, or when
+	// the Writer may not name it.
 	DeviceName string `json:"device_name"`
 	// Task is the task.
 	Task task.Key `json:"task"`
@@ -187,8 +188,7 @@ type Result struct {
 	Needs []Need `json:"needs"`
 	// Stop holds the running tasks that lost their last entry, and those that give an
 	// entry or a port to a task before them in Deploy. The change takes effect once
-	// each
-	// one stops, and then each task of Deploy starts.
+	// each one stops, and then each task of Deploy starts.
 	Stop []task.Key `json:"stop"`
 	// Deploy holds the changed tasks that run, and those that took an entry from one
 	// that runs.

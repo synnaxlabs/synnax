@@ -203,6 +203,26 @@ describe("portLines", () => {
       ]);
     });
 
+    it("should speak of a command and its state as two channels", () => {
+      const swap = { channels: [2, 3], from: at("a", "DIO5"), to: at("a", "DIO4") };
+      expect(describeChanges({ moved: [picked, swap] })).toEqual([
+        "The channels on FIO5 go to FIO4.",
+      ]);
+    });
+
+    it("should leave out a device that the user cannot see", () => {
+      const to = at("b", "AIN1", T4);
+      const back = {
+        channels: [2],
+        from: to,
+        to: { ...at("a", "AIN0"), deviceName: "" },
+      };
+      expect(describeChanges({ moved: [{ ...picked, to }, back] })).toEqual([
+        "tc goes to AIN0.",
+        "Adds to the task Task b.",
+      ]);
+    });
+
     it("should count the channels of many swaps", () => {
       const swaps = [2, 3, 4, 5].map((c) => ({
         channels: [c],

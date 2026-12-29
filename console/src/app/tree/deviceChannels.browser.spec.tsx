@@ -47,7 +47,7 @@ import { createServer as createWebSocketServer } from "@/feature/websocket/testu
 import { Channel } from "@/platform/channel";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
-import { findTreeRow } from "@/platform/tree/testutil";
+import { findTreeRow, openTreeRowContextMenu } from "@/platform/tree/testutil";
 import {
   awaitGranted,
   awaitTextEditingElement,
@@ -372,6 +372,19 @@ describe("channels of a device", () => {
     );
   });
 
+  it("should offer Change port in the menu of a channel", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const ch = await newStoredChannel(client);
+    await createReadTask(on, device, [{ port: "AIN0", channel: ch }]);
+    await renderRecords(toResource(device));
+    await open(device.name);
+    await openTreeRowContextMenu(ch.name);
+    fireEvent.click(await screen.findByText("Change port"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(`Change port of ${ch.name}`)).toBeVisible();
+  });
+
   it("should change the ports of the selected channels dropped on a device", async () => {
     const on = await createRack();
     const [device, other] = [await createLabJack(on), await createLabJack(on)];
@@ -393,6 +406,27 @@ describe("channels of a device", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Change ports of 2 channels")).toBeVisible();
     expect(await within(dialog).findByText(other.name)).toBeVisible();
+  });
+
+  it("should change only the port on the device that the drag left", async () => {
+    const on = await createRack();
+    const [left, right] = [await createLabJack(on), await createLabJack(on)];
+    const other = await createLabJack(on);
+    const ch = await newStoredChannel(client);
+    await createReadTask(on, left, [{ port: "AIN0", channel: ch }]);
+    await createReadTask(on, right, [{ port: "AIN7", channel: ch }]);
+    await renderRecords(toResource(left), toResource(right), toResource(other));
+    await open(left.name);
+    fireEvent.dragStart(await findTreeRow(ch.name), {
+      dataTransfer: new DataTransfer(),
+    });
+    const row = await findTreeRow(other.name);
+    fireEvent.dragOver(row, { dataTransfer: new DataTransfer() });
+    fireEvent.drop(row, { dataTransfer: new DataTransfer() });
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(`Change port of ${ch.name}`)).toBeVisible();
+    const port = within(dialog).getByLabelText(`Port of ${ch.name}`);
+    await waitFor(() => expect(port).toHaveTextContent("AIN0"));
   });
 
   it("should show the ports of a channel that uses several as a count", async () => {

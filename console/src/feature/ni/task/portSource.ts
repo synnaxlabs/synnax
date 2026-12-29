@@ -34,7 +34,7 @@ export const PORT_SOURCE: PlatformDevice.PortSource = {
     retrieve: async (client, key, tasks) => {
       const device = await client.ni.devices.retrieve(key);
       const { hardware } = device;
-      if (hardware == null) return [];
+      if (hardware == null) return undefined;
       const used = devicePorts(device, tasks)?.used;
       const portOf = (address: string, kind: string): PlatformDevice.DevicePort => ({
         address,

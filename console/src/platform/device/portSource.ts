@@ -40,12 +40,15 @@ export interface PortSource {
   List: ComponentType<SelectListProps>;
   /** The ports of a device. Absent when a person types the address, as for Modbus. */
   ports?: {
-    /** Lists the ports of a device, given the tasks that use it. */
+    /**
+     * Lists the ports of a device, given the tasks that use it. Returns undefined when
+     * no scan has found them, so a person types the address.
+     */
     retrieve: (
       client: Synnax,
       device: string,
       tasks: task.Task[],
-    ) => Promise<DevicePort[]>;
+    ) => Promise<DevicePort[] | undefined>;
     /** Returns the kind of a port in use. */
     kindOf: (args: PortKindArgs) => string;
   };

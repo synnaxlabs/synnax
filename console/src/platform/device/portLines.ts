@@ -126,11 +126,13 @@ export const describePortChanges = ({
   const sentences =
     swaps.length > MOST_SWAPS
       ? [`${swaps.length} other channels take the ports that these leave.`]
-      : swaps.map(({ from, to }) => {
-          const name = nameAt(from) ?? `The channel on ${labelAt(from)}`;
+      : swaps.map(({ channels, from, to }) => {
+          const [noun, verb] =
+            channels.length > 1 ? ["channels", "go"] : ["channel", "goes"];
+          const name = nameAt(from) ?? `The ${noun} on ${labelAt(from)}`;
           const same = resource.idsEqual(from.device, to.device);
-          const device = same ? "" : ` on ${to.deviceName}`;
-          return `${name} goes to ${labelAt(to)}${device}.`;
+          const device = same || to.deviceName === "" ? "" : ` on ${to.deviceName}`;
+          return `${name} ${verb} to ${labelAt(to)}${device}.`;
         });
   const tasks = new Map(
     moved.flatMap(({ from, to }) => [
@@ -148,7 +150,10 @@ export const describePortChanges = ({
   );
   if (created.length > 0) sentences.push(`Creates the task ${namesOf(created)}.`);
   if (joined.size > 0) sentences.push(`Adds to the task ${namesOf([...joined])}.`);
-  if (emptied.length > 0) sentences.push(`${namesOf(emptied)} has no channels left.`);
+  if (emptied.length > 0)
+    sentences.push(
+      `${namesOf(emptied)} ${emptied.length > 1 ? "have" : "has"} no channels left.`,
+    );
   needs.forEach(({ channel, address }) =>
     sentences.push(
       `Check the cold junction of ${picked.get(channel) ?? "a thermocouple"}, which stays on ${address}.`,

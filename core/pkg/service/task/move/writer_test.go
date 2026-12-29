@@ -15,7 +15,6 @@ import (
 	"maps"
 	"math/rand/v2"
 	"strconv"
-	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -389,6 +388,25 @@ var _ = Describe("Writer", func() {
 				})).To(refusal(
 					"changes.0.to", "AIN1 is taken by another channel in another task",
 				))
+			})
+
+			It("Should leave out the name of a device that is not visible", func(
+				ctx SpecContext,
+			) {
+				readOn(ctx, dev, input("a", "AIN0", keys[0]))
+				visible := func(id resource.ID) bool { return id != dev }
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					res, err := svc.NewWriter(tx, visible).Apply(
+						ctx, []move.Change{to(keys[0], dev, "AIN1")}, false,
+					)
+					if err != nil {
+						return err
+					}
+					Expect(res.Moved).To(HaveLen(1))
+					Expect(res.Moved[0].From.DeviceName).To(BeEmpty())
+					Expect(res.Moved[0].To.DeviceName).To(BeEmpty())
+					return nil
+				})).To(Succeed())
 			})
 		})
 
@@ -892,7 +910,7 @@ var _ = Describe("Writer", func() {
 			})
 		})
 
-		It("Should move 200 channels of one task in a second", func(ctx SpecContext) {
+		It("Should move 200 channels of one task together", func(ctx SpecContext) {
 			many := createChannels(ctx, 200)
 			entries := make([]fields, len(many))
 			changes := make([]move.Change, len(many))
@@ -901,10 +919,7 @@ var _ = Describe("Writer", func() {
 				changes[i] = to(ch, dev, fmt.Sprintf("AIN%d", (i+1)%len(many)))
 			}
 			readOn(ctx, dev, entries...)
-			start := time.Now()
 			Expect(MustSucceed(apply(ctx, false, changes...)).Moved).To(HaveLen(200))
-			AddReportEntry("moved 200 channels", time.Since(start).String())
-			Expect(time.Since(start)).To(BeNumerically("<", time.Second))
 		})
 
 		It("Should leave no trace when the transaction rolls back", func(

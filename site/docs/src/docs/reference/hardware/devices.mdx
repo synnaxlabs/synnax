@@ -166,11 +166,13 @@ the name of the project.
   </Fragment>
 </Client.Tabs>
 
-- If another channel uses the port, the two channels swap their ports. In code, set
-  `swap` to allow this. Without it, a port in use is an error.
+- If another channel of the task uses the port, the two channels swap their ports. An
+  output also swaps with an output of another task. In code, set `swap` to allow this.
+  Without it, a port in use is an error.
 - An output changes its port together with its state channel.
-- On another device, the channel joins the task that uses the device. If no task does,
-  it gets a new task with the same settings. If several do, select one.
+- On another device, the channel joins the task that uses the device. If several do,
+  select one. If none does, the task changes its device when all its channels move.
+  Otherwise, the channel gets a new task with the same settings.
 - A thermocouple keeps the port of its cold junction. Check it after the change.
 
 <Divider.Divider x />
