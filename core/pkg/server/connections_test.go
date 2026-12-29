@@ -10,7 +10,6 @@
 package server_test
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -347,18 +346,18 @@ var _ = Describe("Connections", func() {
 
 	It("Should serve a connection that was silent at first", func(ctx SpecContext) {
 		conn := MustSucceed(given(false).dial(ctx))
-		DeferCleanup(conn.Close)
+		client := &http.Client{Transport: &http.Transport{
+			DialContext: func(context.Context, string, string) (net.Conn, error) {
+				return conn, nil
+			},
+		}}
+		DeferCleanup(client.CloseIdleConnections)
 		By("Keeping it for longer than a request may take to send its header")
 		Expect(conn.SetReadDeadline(time.Now().Add(6 * time.Second))).To(Succeed())
 		Expect(conn.Read(make([]byte, 1))).Error().
 			To(MatchError(os.ErrDeadlineExceeded))
-		Expect(conn.SetReadDeadline(time.Now().Add(5 * time.Second))).To(Succeed())
-		MustSucceed(io.WriteString(conn, "POST /api/basic HTTP/1.1\r\nHost: core\r\n"+
-			"Authorization: Bearer key\r\nContent-Type: application/json\r\n"+
-			"Content-Length: 1\r\n\r\n1"))
-		res := MustSucceed(http.ReadResponse(bufio.NewReader(conn), nil))
-		DeferClose(res.Body)
-		Expect(res.StatusCode).To(Equal(http.StatusOK))
+		Expect(conn.SetReadDeadline(time.Time{})).To(Succeed())
+		Expect(call(ctx, client, "Bearer key").StatusCode).To(Equal(http.StatusOK))
 	}, SpecTimeout(20*time.Second))
 
 	It("Should end every connection when the Server closes", func(ctx SpecContext) {

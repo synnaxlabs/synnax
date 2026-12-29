@@ -743,9 +743,8 @@ func (c identityCaller) stream(ctx context.Context, token string) error {
 func (c identityCaller) send(req *http.Request, token string) (verdict error) {
 	GinkgoHelper()
 	req.Header.Set("Authorization", "Bearer "+token)
-	res := MustSucceed(c.t.RoundTrip(req))
+	Expect(copyAnswer(c.t, req, io.Discard)).To(Succeed())
 	Eventually(c.verdicts).Should(Receive(&verdict))
-	Expect(res.Body.Close()).To(Succeed())
 	return verdict
 }
 
