@@ -24,7 +24,7 @@ export interface Span {
   end: Wall;
 }
 
-export type CalendarUnit = "day" | "week" | "month" | "year";
+export type CalendarUnit = "day" | "week" | "month" | "quarter" | "year";
 
 export const MINUTE_MS = 60_000;
 export const HOUR_MS = 60 * MINUTE_MS;
@@ -108,13 +108,17 @@ export const yearOf = (wall: Wall): number => new Date(wall).getUTCFullYear();
 /** The day of the week, from 0 for Monday to 6 for Sunday. */
 export const weekdayOf = (wall: Wall): number => (new Date(wall).getUTCDay() + 6) % 7;
 
+const MONTHS_IN = { month: 1, quarter: 3, year: 12 };
+
 /** The start of the calendar unit that holds `wall`. Weeks start on Monday. */
 export const startOf = (wall: Wall, unit: CalendarUnit): Wall => {
   const day = Math.floor(wall / DAY_MS) * DAY_MS;
   if (unit === "day") return day;
   if (unit === "week") return day - weekdayOf(day) * DAY_MS;
   const date = new Date(day);
-  return Date.UTC(date.getUTCFullYear(), unit === "month" ? date.getUTCMonth() : 0);
+  const month = date.getUTCMonth();
+  const months = MONTHS_IN[unit];
+  return Date.UTC(date.getUTCFullYear(), month - (month % months));
 };
 
 /** Moves `wall` by whole months, onto the last day of a month that is too short. */
@@ -131,7 +135,7 @@ const addMonths = (wall: Wall, months: number): Wall => {
 export const add = (wall: Wall, unit: CalendarUnit, count: number): Wall => {
   if (unit === "day") return wall + count * DAY_MS;
   if (unit === "week") return wall + count * 7 * DAY_MS;
-  return addMonths(wall, unit === "month" ? count : count * 12);
+  return addMonths(wall, count * MONTHS_IN[unit]);
 };
 
 /** The calendar unit `count` units after the one that holds `wall`. */
