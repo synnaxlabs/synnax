@@ -150,7 +150,8 @@ Replace can name it. The limit is about 100,000 pointers, and a segment seals at
 - **One at a time**: Today the job asks the state for every candidate at once, and
   commits wait for that answer. Now it asks for the segment that waits longest, and the
   state keeps the ones that wait by their number of pointers. With 240,000 of them, the
-  next one takes 2.5 µs, and the 1,024 with the most pointers 0.3 ms.
+  next one takes 2.5 µs, and the 1,024 with the most pointers 0.1 ms. No choice depends
+  on the order of a map (RFC 0121 §7).
 - **What the bound costs**: A recording without a break has one pointer a segment, which
   is 68 bytes of records, so 16 MiB hold about 240,000 segments. Only two stores meet
   the bound: one that takes in more than 64 MiB/s for good, and one whose disk stays too
@@ -263,7 +264,12 @@ against raw at the median, for a steady clock and one with jitter:
 
 A 2017 Intel Xeon unpacks slower. Inside Cesium, a read of 1 M samples and their times
 took 38 % longer there with 1 reader and 7 % with 8, about 1 ms. Not measured yet is a
-read at a client on Intel. Phase 2 does not merge while one passes its limit.
+read at a client on Intel. Phase 2 does not merge before it is, or while a read passes
+its limit.
+
+Inside Cesium, with 1 reader and with 8, a packed read takes at most 5 % more bytes of
+memory than a raw one, and no more allocations. A time lookup takes less than 100 bytes
+in both.
 
 ## 5 What this RFC does not cover
 
@@ -272,7 +278,7 @@ read at a client on Intel. Phase 2 does not merge while one passes its limit.
 
 ## 6 Implementation phases
 
-| Phase | Scope                                  | Touches                                                                                                                                                                        | Depends on |
-| ----- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
-| 1     | Read and repair packed segments        | `cesium/internal/pack`, `cesium/internal/segment`, `cesium/internal/read`, `cesium/internal/state`, `cesium/internal/log`, `cesium/internal/recovery`, `cesium/internal/files` | -          |
-| 2     | Pack sealed segments in the background | `cesium/internal/rewrite`, `cesium/internal/state`, `cesium/internal/recovery`, `cesium/internal/store`, `cesium`, `core/pkg/storage`, `site/docs`                             | 1          |
+| Phase | Scope                                  | Touches                                                                                                                                                                                                                         | Depends on |
+| ----- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Read and repair packed segments        | `cesium/internal/pack`, `cesium/internal/segment`, `cesium/internal/read`, `cesium/internal/state`, `cesium/internal/log`, `cesium/internal/recovery`, `cesium/internal/files`                                                  | -          |
+| 2     | Pack sealed segments in the background | `cesium/internal/rewrite`, `cesium/internal/state`, `cesium/internal/segment`, `cesium/internal/read`, `cesium/internal/remove`, `cesium/internal/recovery`, `cesium/internal/store`, `cesium`, `core/pkg/storage`, `site/docs` | 1          |
