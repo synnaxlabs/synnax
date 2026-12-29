@@ -333,6 +333,22 @@ var _ = Describe("Provision", func() {
 		Expect(named(ctx, dev.Identifier+"_AIN2")).To(BeZero())
 	})
 
+	It("Should return no unchanged task to a subject that cannot read it", func(
+		ctx SpecContext,
+	) {
+		t := newTask()
+		t.Config["channels"] = []any{}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Task.NewWriter(tx).Create(ctx, t)
+		})).To(Succeed())
+		deploy := apitask.ProvisionRequest{Key: t.Key}
+		Expect(provision(AuthedCtx(ctx, u), deploy)).
+			Error().To(denied(u, access.ActionRetrieve, t.ResourceID()))
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), t.ResourceID())
+		res := MustSucceed(provision(AuthedCtx(ctx, u), deploy))
+		Expect(res.Task.Key).To(Equal(t.Key))
+	})
+
 	It("Should store nothing for a subject that cannot create channels", func(
 		ctx SpecContext,
 	) {
