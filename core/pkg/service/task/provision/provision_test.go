@@ -698,6 +698,14 @@ var _ = Describe("Service", func() {
 				To(Equal(id + "_tank_raw"))
 		})
 
+		It("Should make a virtual raw channel for a virtual channel", func(
+			ctx SpecContext,
+		) {
+			t := deploy(ctx, createChannel(ctx, channel.Channel{Virtual: true}))
+			Expect(retrieveChannel(ctx, keyAt(t, "a", "raw", "channel")).Virtual).
+				To(BeTrue())
+		})
+
 		It("Should save the readings of an integer channel with their fraction", func(
 			ctx SpecContext,
 		) {
