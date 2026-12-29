@@ -79,6 +79,8 @@ describe("Shell", () => {
   it.each([
     ["Stale", { stale: [1] }],
     ["Unknown", { missing: [1] }],
+    ["Unknown", { unmatched: [1] }],
+    ["Unknown", { unreadable: [1] }],
   ])("should show the %s badge only while it applies", (name, props) => {
     const { queryByRole, rerender } = render(<Shelled />);
     expect(queryByRole("img", { name })).toBeNull();

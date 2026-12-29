@@ -33,6 +33,7 @@ const report = (props: Partial<Node.Indicator.Report> = {}): Node.Indicator.Repo
   stale: [],
   missing: [],
   unmatched: [],
+  unreadable: [],
   deleted: false,
   ...props,
 });
@@ -170,6 +171,20 @@ describe("Problem.resolve", () => {
       "Unknown value",
       "No data yet",
     ]);
+  });
+
+  it("should not blame the task of a channel that the client could not load", () => {
+    const causes = resolve(
+      { a: report({ unreadable: [1] }) },
+      { channels: [fromTask(1)], tasks: [newTask()] },
+    );
+    expect(causes).toHaveLength(1);
+    expect(causes[0]).toMatchObject({
+      kind: "failed",
+      message: "Failed to load channel",
+    });
+    expect(causes[0].source).toBeUndefined();
+    expect(causes[0].opens).toBeUndefined();
   });
 
   describe("tasks", () => {

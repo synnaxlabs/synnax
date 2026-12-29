@@ -17,6 +17,7 @@ const report = (props: Partial<Reports.Report> = {}): Reports.Report => ({
   stale: [],
   missing: [],
   unmatched: [],
+  unreadable: [],
   deleted: false,
   ...props,
 });
@@ -83,18 +84,20 @@ describe("Reports", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("should wake its readers when the wait for the first samples ends or starts", async () => {
+  it("should wait until the last wait ends, and wake its readers once then", async () => {
     const store = Reports.createStore();
     const onChange = vi.fn();
     store.subscribe(onChange);
-    expect(store.isSettled()).toBe(false);
-    store.setSettled(true);
-    expect(store.isSettled()).toBe(true);
+    expect(store.isWaiting()).toBe(false);
+    const [first, second] = [store.wait(), store.wait()];
+    first();
+    first();
+    expect(store.isWaiting()).toBe(true);
+    await scheduler.nextFrame();
+    expect(onChange).not.toHaveBeenCalled();
+    second();
+    expect(store.isWaiting()).toBe(false);
     await scheduler.nextFrame();
     expect(onChange).toHaveBeenCalledTimes(1);
-    store.setSettled(false);
-    expect(store.isSettled()).toBe(false);
-    await scheduler.nextFrame();
-    expect(onChange).toHaveBeenCalledTimes(2);
   });
 });

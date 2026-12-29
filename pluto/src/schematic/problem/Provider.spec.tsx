@@ -98,6 +98,7 @@ const Symbol = ({ nodeKey, ...rest }: SymbolProps): null => {
     stale: [],
     missing: [],
     unmatched: [],
+    unreadable: [],
     deleted: false,
     ...rest,
   });

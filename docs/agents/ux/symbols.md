@@ -265,8 +265,8 @@
 - A line of the list names one cause and the number of symbols it touches. One failed
   task is one line, and so is one lost Driver. A click on a line opens what to fix.
 - Pointing at a line fades every symbol that its cause does not touch.
-- A channel that has sent nothing counts as lost one second after the schematic opens,
-  so a first sample on its way shows no badge.
+- A channel that has sent nothing counts as lost one second after a symbol starts to
+  read it, so a first sample on its way shows no badge.
 - Rejected: a fixed box at the top of the schematic, which hides what is under it, the
   count inside the toolbar, a list that is always open, and the icon with no count.
 

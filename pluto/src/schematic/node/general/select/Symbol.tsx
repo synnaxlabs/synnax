@@ -38,7 +38,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
     },
   } = props;
   const resolve = Color.useResolve();
-  const { states: options } = Options.use(enumeration);
+  const { states: options, loading } = Options.use(enumeration);
   const sink = control.setChannelValue({ channel: commandChannel });
   const source = telem.streamChannelValue({ channel: commandChannel });
   const { set, value } = Setpoint.use({ aetherKey: nodeKey, sink, source });
@@ -57,6 +57,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
   const { guard, disabled, ...field } = Control.useField(props, {
     stale,
     received,
+    unmatched: !loading && received && readback == null,
     offNominal: readback?.abnormal,
   });
   return (

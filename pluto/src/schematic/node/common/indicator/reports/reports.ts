@@ -21,6 +21,8 @@ export interface Problems {
    * channel 0.
    */
   unmatched: channel.Key[];
+  /** The channels that the client could not load. */
+  unreadable: channel.Key[];
 }
 
 /** Report is what is wrong with one symbol. */
@@ -41,10 +43,10 @@ export interface Store {
   all: () => ReadonlyMap<string, Report>;
   /** report holds what is wrong with a symbol until a call of the returned function. */
   report: (key: string, report: Report) => () => void;
-  /** isSettled returns whether the first samples have had time to arrive. */
-  isSettled: () => boolean;
-  /** setSettled starts the wait for the first samples again, or ends it. */
-  setSettled: (settled: boolean) => void;
+  /** wait marks the reports as not complete until a call of the returned function. */
+  wait: () => () => void;
+  /** isWaiting returns whether the reports are not complete yet. */
+  isWaiting: () => boolean;
 }
 
 /** createStore creates an empty store. */
@@ -55,8 +57,9 @@ export const createStore = (): Store => {
     stale: new Map(),
     missing: new Map(),
     unmatched: new Map(),
+    unreadable: new Map(),
   };
-  let settled = false;
+  const waits = new Set<symbol>();
   const listeners = new observe.Observer<void>();
   const notify = scheduler.throttleToFrame(() => listeners.notify());
   const change = (problem: keyof Problems, channels: channel.Key[], by: number) => {
@@ -72,6 +75,7 @@ export const createStore = (): Store => {
       change("stale", report.stale, by);
       change("missing", report.missing, by);
       change("unmatched", report.unmatched, by);
+      change("unreadable", report.unreadable, by);
     }
     notify();
   };
@@ -87,11 +91,13 @@ export const createStore = (): Store => {
         changeAll(report, -1);
       };
     },
-    isSettled: () => settled,
-    setSettled: (next) => {
-      if (settled === next) return;
-      settled = next;
-      notify();
+    wait: () => {
+      const key = Symbol("wait");
+      waits.add(key);
+      return () => {
+        if (waits.delete(key) && waits.size === 0) notify();
+      };
     },
+    isWaiting: () => waits.size > 0,
   };
 };

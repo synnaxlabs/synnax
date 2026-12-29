@@ -50,6 +50,8 @@ export interface FrameProps
   missing: boolean;
   /** Whether the value of the channel names no entry. */
   unmatched?: boolean;
+  /** Whether the client could not load the channel. */
+  unreadable?: boolean;
   children?: ReactNode;
 }
 
@@ -67,6 +69,7 @@ export const Frame = ({
   stale,
   missing,
   unmatched = false,
+  unreadable = false,
   ...rest
 }: FrameProps): ReactElement => {
   const {
@@ -92,6 +95,7 @@ export const Frame = ({
       // A deleted channel has its own badge.
       missing={missing && !deleted ? [channel] : []}
       unmatched={unmatched && !deleted ? [channel] : []}
+      unreadable={unreadable && !deleted ? [channel] : []}
     >
       <Primitive.Readout
         level={level}

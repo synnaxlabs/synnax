@@ -59,6 +59,7 @@ export const Shell = ({
   stale = NONE,
   missing = NONE,
   unmatched = NONE,
+  unreadable = NONE,
   deleted = false,
   labelLocation = "top",
   leading,
@@ -71,6 +72,7 @@ export const Shell = ({
     stale,
     missing: Indicator.useMissing(missing),
     unmatched,
+    unreadable,
     deleted,
   });
   const indicated = Indicator.isShown(report);

@@ -83,6 +83,13 @@ const UNMATCHED: Found = {
   description: "The live value names no state of the symbol.",
 };
 
+const UNREADABLE: Found = {
+  key: "unreadable",
+  kind: "failed",
+  message: "Failed to load channel",
+  description: "Check the connection to the Core and your access to the channel.",
+};
+
 const NO_SAMPLE: Record<"stale" | "missing", Pick<Found, "kind" | "message">> = {
   stale: { kind: "stale", message: "No new data" },
   missing: { kind: "missing", message: "No data yet" },
@@ -267,12 +274,13 @@ export const resolve = (
       );
     });
 
-  for (const [key, { name, stale, missing, unmatched, deleted }] of reports) {
+  for (const [key, report] of reports) {
+    const { name, stale, missing, unmatched, unreadable, deleted } = report;
     const symbolOf = (ch: channel.Key): Symbol => ({
       key,
       name: name || (channels.get(ch)?.name ?? ""),
     });
-    const lost = [...stale, ...missing, ...unmatched];
+    const lost = [...stale, ...missing, ...unmatched, ...unreadable];
     if (lost.length === 0 && !deleted) continue;
     if (!isConnected(connection)) {
       add(symbolOf(lost[0] ?? 0), {
@@ -286,6 +294,7 @@ export const resolve = (
     }
     if (deleted) add(symbolOf(0), DELETED);
     unmatched.forEach((ch) => add(symbolOf(ch), UNMATCHED));
+    unreadable.forEach((ch) => add(symbolOf(ch), UNREADABLE));
     // The records leave out a deleted channel, and its cause is known.
     const explains = (ch: channel.Key): boolean => !deleted || channels.has(ch);
     for (const ch of stale) if (explains(ch)) add(symbolOf(ch), causeOf(ch, "stale"));
