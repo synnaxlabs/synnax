@@ -315,6 +315,120 @@ var _ = Describe("Router", func() {
 			),
 		)
 
+		Describe("LargeRequests", func() {
+			var (
+				router  *fhttp.Router
+				started chan int
+				release chan struct{}
+			)
+			// post sends a body of size bytes to path and returns the status.
+			post := func(ctx context.Context, path string, size int) int {
+				const msg = `{"id":1}`
+				body := msg + strings.Repeat(" ", size-len(msg))
+				req := httptest.NewRequestWithContext(
+					ctx,
+					http.MethodPost,
+					path,
+					strings.NewReader(body),
+				)
+				req.Header.Set("Content-Type", "application/json")
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				return rec.Code
+			}
+			// start posts in the background and returns where the status arrives.
+			start := func(ctx context.Context, path string, size int) <-chan int {
+				status := make(chan int, 1)
+				go func() { status <- post(ctx, path, size) }()
+				return status
+			}
+			BeforeEach(func() {
+				router = MustSucceed(fhttp.NewRouter(
+					fhttp.RouterConfig{Errors: errorCodec(), RequestSizeLimit: 64},
+				))
+				large := fhttp.NewLargeRequests(128)
+				Expect(large.SizeLimit()).To(Equal(int64(128)))
+				started = make(chan int, 4)
+				release = make(chan struct{})
+				hold := func(
+					_ context.Context,
+					req testutil.Request,
+				) (testutil.Response, error) {
+					started <- req.ID
+					<-release
+					return testutil.Response(req), nil
+				}
+				echo := func(
+					_ context.Context,
+					req testutil.Request,
+				) (testutil.Response, error) {
+					return testutil.Response(req), nil
+				}
+				opt := fhttp.WithLargeRequests(large)
+				router.NewUnaryServer[testutil.Request, testutil.Response](
+					"/hold", opt,
+				).BindHandler(hold)
+				router.NewUnaryServer[testutil.Request, testutil.Response](
+					"/large", opt,
+				).BindHandler(echo)
+				router.NewUnaryServer[testutil.Request, testutil.Response]("/small").
+					BindHandler(echo)
+			})
+
+			DescribeTable("should limit the body of each server",
+				func(ctx SpecContext, path string, size, status int) {
+					Expect(post(ctx, path, size)).To(Equal(status))
+				},
+				Entry("at the large limit", "/large", 128, http.StatusOK),
+				Entry(
+					"past the large limit",
+					"/large", 129, http.StatusRequestEntityTooLarge,
+				),
+				Entry("at the limit of the router", "/small", 64, http.StatusOK),
+				Entry(
+					"past the limit of the router",
+					"/small", 65, http.StatusRequestEntityTooLarge,
+				),
+			)
+
+			It("should handle one large request at a time", func(ctx SpecContext) {
+				first := start(ctx, "/hold", 128)
+				Eventually(started).Should(Receive())
+				second := start(ctx, "/hold", 128)
+				Consistently(started, "50ms").ShouldNot(Receive())
+				release <- struct{}{}
+				Eventually(first).Should(Receive(Equal(http.StatusOK)))
+				Eventually(started).Should(Receive())
+				release <- struct{}{}
+				Eventually(second).Should(Receive(Equal(http.StatusOK)))
+			})
+
+			It("should not hold a small request behind a large one", func(
+				ctx SpecContext,
+			) {
+				first := start(ctx, "/hold", 128)
+				Eventually(started).Should(Receive())
+				Expect(post(ctx, "/large", 64)).To(Equal(http.StatusOK))
+				close(release)
+				Eventually(first).Should(Receive(Equal(http.StatusOK)))
+			})
+
+			It("should drop a large request whose client leaves", func(
+				ctx SpecContext,
+			) {
+				first := start(ctx, "/hold", 128)
+				Eventually(started).Should(Receive())
+				gone, leave := context.WithCancel(ctx)
+				second := start(gone, "/hold", 128)
+				leave()
+				Eventually(second).Should(Receive(Not(Equal(http.StatusOK))))
+				close(release)
+				Eventually(first).Should(Receive(Equal(http.StatusOK)))
+				Expect(post(ctx, "/large", 128)).To(Equal(http.StatusOK))
+				Expect(started).ToNot(Receive())
+			})
+		})
+
 		Describe("refusing a request before its body is read", func() {
 			// send writes a raw request, so the spec sees a connection that the server
 			// closes while the client still sends.

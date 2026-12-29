@@ -180,11 +180,12 @@ const HTTP_STATUS_BAD_REQUEST = 400;
 const HTTP_STATUS_CONTENT_TOO_LARGE = 413;
 
 /**
- * The largest request body in bytes that an {@link HTTPClient} sends. It is the default
- * `RequestSizeLimit` of Freighter's Go router (freighter/go/http/router.go:95), which
- * the spec "should read a body of at most 4 MiB by default" in
- * freighter/go/http/router_test.go pins. The router answers a larger body with HTTP
- * 413. A stream body goes out, since its size is unknown until it is sent.
+ * The largest request body in bytes that an {@link HTTPClient} sends to a target with
+ * no limit of its own. It is the default `RequestSizeLimit` of Freighter's Go router
+ * (freighter/go/http/router.go:95), which the spec "should read a body of at most 4 MiB
+ * by default" in freighter/go/http/router_test.go pins. The router answers a larger
+ * body with HTTP 413. A stream body goes out, since its size is unknown until it is
+ * sent.
  */
 export const REQUEST_SIZE_LIMIT = 4 * 1024 * 1024;
 
@@ -196,35 +197,32 @@ const sizeOf = (body: FetchInit["body"]): number | null => {
   return body.byteLength;
 };
 
-const refuseOversize = (size: number | null, url: url.URL): void => {
-  if (size == null || size <= REQUEST_SIZE_LIMIT) return;
+const refuseOversize = (size: number | null, url: url.URL, limit: number): void => {
+  if (size == null || size <= limit) return;
   throw new RequestTooLarge(
     `[freighter] the request to ${url.toString()} has ${size} bytes, and the ` +
-      `client sends at most ${REQUEST_SIZE_LIMIT}`,
-    { size, limit: REQUEST_SIZE_LIMIT },
+      `client sends at most ${limit}`,
+    { size, limit },
   );
 };
 
-// A character can take three bytes, and estimateSize counts one.
-const ESTIMATE_LIMIT = REQUEST_SIZE_LIMIT / 4;
-
 // estimateSize adds up about the characters of value as JSON, without encoding it. It
-// stops soon after the sum passes ESTIMATE_LIMIT.
-const estimateSize = (value: unknown): number => {
+// stops soon after the sum passes max.
+const estimateSize = (value: unknown, max: number): number => {
   if (typeof value === "string") return value.length + 2;
   if (typeof value !== "object" || value === null) return 4;
   if (ArrayBuffer.isView(value)) return value.byteLength;
   let size = 2;
   if (Array.isArray(value))
     for (const item of value) {
-      size += estimateSize(item) + 1;
-      if (size > ESTIMATE_LIMIT) break;
+      size += estimateSize(item, max) + 1;
+      if (size > max) break;
     }
   else
     for (const [key, item] of Object.entries(value)) {
       if (item === undefined) continue;
-      size += key.length + estimateSize(item) + 4;
-      if (size > ESTIMATE_LIMIT) break;
+      size += key.length + estimateSize(item, max) + 4;
+      if (size > max) break;
     }
   return size;
 };
@@ -344,6 +342,11 @@ export interface HTTPClientConfig {
   timeout?: CrudeTimeSpan;
   /** Sends the requests. Defaults to {@link defaultConnector}. */
   connector?: Connector;
+  /**
+   * Returns the largest request body in bytes that send and checkSize allow for a
+   * target. Defaults to {@link REQUEST_SIZE_LIMIT} for each one.
+   */
+  sizeLimit?: (target: string) => number;
 }
 
 /** HTTPClient provides a POST implementation of the Unary protocol. */
@@ -355,6 +358,7 @@ export class HTTPClient
   encoder: binary.Codec;
   private readonly timeout: TimeSpan | null;
   private readonly connector: Connector;
+  private readonly sizeLimit: (target: string) => number;
 
   constructor({
     endpoint,
@@ -362,6 +366,7 @@ export class HTTPClient
     secure = false,
     timeout = DEFAULT_TIMEOUT,
     connector = defaultConnector(),
+    sizeLimit = () => REQUEST_SIZE_LIMIT,
   }: HTTPClientConfig) {
     super();
     registerErrors();
@@ -369,6 +374,7 @@ export class HTTPClient
     this.encoder = codec;
     this.timeout = limitOf(timeout);
     this.connector = connector;
+    this.sizeLimit = sizeLimit;
 
     return new Proxy(this, {
       get: (target, prop, receiver) => {
@@ -396,7 +402,7 @@ export class HTTPClient
    * cause is an UntrustedCertificate when the runtime does not trust the certificate.
    * @throws {KeyExchangeRefused} in Node with OpenSSL before 3.5, if a Core in cnsa2
    * mode refuses the handshake.
-   * @throws {RequestTooLarge} if the body is larger than {@link REQUEST_SIZE_LIMIT},
+   * @throws {RequestTooLarge} if the body is larger than the limit of the target,
    * before it sends the request, or if the target answers HTTP 413.
    */
   async send<RQ extends z.ZodType, RS extends z.ZodType = RQ>(
@@ -421,12 +427,17 @@ export class HTTPClient
         let httpRes: FetchResponse;
         let data: ArrayBuffer;
         try {
-          httpRes = await this.fetch(url, ctx.target, {
-            method: "POST",
-            body: this.encoder.encode(req, reqSchema),
-            headers: { ...this.defaultHeaders, ...ctx.params },
-            signal,
-          });
+          httpRes = await this.fetch(
+            url,
+            ctx.target,
+            {
+              method: "POST",
+              body: this.encoder.encode(req, reqSchema),
+              headers: { ...this.defaultHeaders, ...ctx.params },
+              signal,
+            },
+            this.sizeLimit(target),
+          );
           data = await httpRes.arrayBuffer();
         } catch (e) {
           if (timeout == null || signal?.aborted !== true) throw errors.fromUnknown(e);
@@ -453,9 +464,12 @@ export class HTTPClient
     req: z.input<RQ> | z.infer<RQ>,
     reqSchema: RQ,
   ): void {
-    if (estimateSize(req) <= ESTIMATE_LIMIT) return;
+    const limit = this.sizeLimit(target);
+    // A character can take three bytes, and estimateSize counts one.
+    const max = limit / 4;
+    if (estimateSize(req, max) <= max) return;
     const { byteLength } = this.encoder.encode(req, reqSchema);
-    refuseOversize(byteLength, this.endpoint.child(target));
+    refuseOversize(byteLength, this.endpoint.child(target), limit);
   }
 
   async upload<RS extends z.ZodType, P extends z.ZodType = z.ZodType>(
@@ -551,6 +565,7 @@ export class HTTPClient
     url: url.URL,
     target: string,
     request: FetchInit,
+    limit: number = REQUEST_SIZE_LIMIT,
   ): Promise<FetchResponse> {
     const cast = async (e: unknown, answered: boolean): Promise<Error> => {
       const err = errors.fromUnknown(e);
@@ -579,7 +594,7 @@ export class HTTPClient
         throw await cast(e, false);
       }
     };
-    refuseOversize(sizeOf(request.body), url);
+    refuseOversize(sizeOf(request.body), url, limit);
     const res = await send(!isStream(request.body));
     // The connection can fail after the headers arrive, while the body is read.
     return {
