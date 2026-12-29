@@ -1063,7 +1063,7 @@ var _ = Describe("Connections", func() {
 						a.line.cut()
 						return got.Write(p)
 					},
-				))).To(MatchError(io.ErrUnexpectedEOF))
+				))).To(MatchError(freighter.ErrInterrupted))
 				Expect(got.String()).To(Equal("done"))
 			},
 			Entry("with a length", "Content-Length: 8", "done"),

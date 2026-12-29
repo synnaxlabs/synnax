@@ -529,21 +529,28 @@ func (p *progress) describeLocked() string {
 		)
 		owed    = make(map[channel.Key]telem.TimeSpan)
 		longest telem.TimeSpan
+		// ever is set by a span from before every sample, whose length means nothing.
+		ever bool
 	)
 	for _, span := range p.status.Details.Fills {
 		for _, key := range span.Channels {
 			if p.copiesLocked(key) {
 				owed[key] += span.TimeRange.Span()
 				longest = max(longest, owed[key])
+				ever = ever || span.TimeRange.Start == 0
 			}
 		}
 	}
 	if len(owed) > 0 {
 		text += fmt.Sprintf(
-			" Older samples of %s still wait, up to %s for one channel.",
-			count(len(owed), "channel"),
-			longest.Truncate(telem.Second),
+			" Older samples of %s still wait", count(len(owed), "channel"),
 		)
+		if !ever {
+			text += fmt.Sprintf(
+				", up to %s for one channel", longest.Truncate(telem.Second),
+			)
+		}
+		text += "."
 	}
 	if n := len(p.deleted); n > 0 {
 		text += fmt.Sprintf(
