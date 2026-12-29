@@ -158,19 +158,19 @@ export class HardenedStreamer implements Streamer {
    * @throws the open failure when a retry cannot fix it or the breaker is exhausted.
    */
   async start(): Promise<void> {
-    await this.runStreamer(false);
+    await this.runStreamer("start");
   }
 
-  private async runStreamer(
-    notifyReopen: boolean = true,
-    refused: boolean = false,
-  ): Promise<void> {
+  private async runStreamer(cause: "start" | "drop" | "refusal"): Promise<void> {
     // A long-lived stream that dropped is a fresh incident, and one that ended on a
     // refused update had a good connection: reconnect immediately. Another short-lived
     // one is a failing cycle (e.g. a server that accepts streams and instantly ends
     // them): keep backing off, or the loop dials hot.
-    if (notifyReopen)
-      if (refused || TimeStamp.since(this.openedAt).greaterThan(this.stableAfter))
+    if (cause !== "start")
+      if (
+        cause === "refusal" ||
+        TimeStamp.since(this.openedAt).greaterThan(this.stableAfter)
+      )
         this.breaker.reset();
       else if (!(await this.breaker.wait())) throw new EOF();
     while (!this.closed)
@@ -186,7 +186,7 @@ export class HardenedStreamer implements Streamer {
         this.openedAt = TimeStamp.now();
         this.unanswered = false;
         this.refusal = null;
-        if (notifyReopen) this.onReopen?.();
+        if (cause !== "start") this.onReopen?.();
         return;
       } catch (e) {
         this.current = null;
@@ -228,8 +228,8 @@ export class HardenedStreamer implements Streamer {
       this.onDrop?.(error);
       this.current?.close();
       this.current = null;
-      const refused = this.unanswered && isDefinitive(error);
-      this.reconnecting = this.runStreamer(true, refused).finally(() => {
+      const cause = this.unanswered && isDefinitive(error) ? "refusal" : "drop";
+      this.reconnecting = this.runStreamer(cause).finally(() => {
         this.reconnecting = null;
       });
     }

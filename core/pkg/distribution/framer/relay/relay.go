@@ -7,26 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package relay implements the central distributing layer mechanism for streaming
-// telemetry throughout a Synnax deployment. The documentation in this header will
-// focus on implementation
+// Package relay streams the frames that the writers of a Core write to the streamers
+// that demand their channels.
 package relay
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/x/address"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lifetime"
-	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // Config is the configuration for opening the telemetry relay. See its fields for more
@@ -47,19 +48,8 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 100.
 	StreamerBufferSize int
-	// ResponseBufferSize sets the channel buffer size for the main response streaming
-	// pipe. All written frames will be moved through this pipe, so the value should be
-	// relatively large.
-	//
-	// [OPTIONAL] - Defaults to 1000 (equivalent 72 kB of data).
-	ResponseBufferSize int
-	// DemandBufferSize sets the channel buffer size for channel demands to the relay.
-	// This value should be relatively small.
-	//
-	// [OPTIONAL] - Defaults to 50.
-	DemandBufferSize int
-	// RestartInterval is how long the relay waits before it restarts a goroutine that
-	// panicked.
+	// RestartInterval is how long the relay waits before it goes on after a panic. The
+	// panic drops every streamer.
 	//
 	// [OPTIONAL] - Defaults to 1 second.
 	RestartInterval telem.TimeSpan
@@ -72,9 +62,6 @@ var (
 	// fields. See Config for more information.
 	DefaultConfig = Config{
 		StreamerBufferSize: 100,
-		// 72 B * 1000 = 72 kB
-		ResponseBufferSize: 1000,
-		DemandBufferSize:   50,
 		RestartInterval:    telem.Second,
 	}
 )
@@ -87,11 +74,6 @@ func (c Config) Override(other Config) Config {
 		c.StreamerBufferSize,
 		other.StreamerBufferSize,
 	)
-	c.ResponseBufferSize = override.Numeric(
-		c.ResponseBufferSize,
-		other.ResponseBufferSize,
-	)
-	c.DemandBufferSize = override.Numeric(c.DemandBufferSize, other.DemandBufferSize)
 	c.RestartInterval = override.Numeric(c.RestartInterval, other.RestartInterval)
 	return c
 }
@@ -101,25 +83,33 @@ func (c Config) Validate() error {
 	v := validate.New()
 	v.NotNil("writes", c.Writes)
 	v.Positive("streamer_buffer_size", c.StreamerBufferSize)
-	v.Positive("response_buffer_size", c.ResponseBufferSize)
-	v.Positive("demand_buffer_size", c.DemandBufferSize)
 	v.Positive("restart_interval", c.RestartInterval)
 	return v.Error()
 }
 
 // Relay is the central mechanism for streaming real-time telemetry within the
 // distribution layer. It moves frames from writers to the streamers that demand them
-// while Run runs.
+// while Run runs. One goroutine moves the frames, and it never waits for a streamer.
 type Relay struct {
-	ins     alamos.Instrumentation
-	demands confluence.Inlet[demand]
-	tapper  confluence.Segment[demand, Response]
-	delta   *delta
+	cfg   Config
+	guard lifetime.Guard
+	// running closes when Run starts.
+	running chan struct{}
 	// stopped closes when Run returns, or on a Close without a Run.
 	stopped chan struct{}
 	stop    func()
-	guard   lifetime.Guard
-	cfg     Config
+	// mu guards the fields below, and the fields of each streamer that name it. The
+	// relay holds it for one frame at a time, so a change of the streamers or of their
+	// keys lies between two frames. Nothing may block while it holds mu.
+	mu        sync.Mutex
+	streamers []*streamer
+	// demanded holds the channels of every streamer. It is nil after a change, until
+	// the next frame needs it.
+	demanded set.Set[channel.Key]
+	// settled and ends are scratch space for each frame. settled holds the owed clocks
+	// that the frame brings to any streamer.
+	settled channel.Keys
+	ends    []stampEnd
 }
 
 // Open opens a Relay. It starts no goroutines: streamers wait for Run to start.
@@ -130,49 +120,38 @@ func Open(configs ...Config) (*Relay, error) {
 	}
 	r := &Relay{
 		cfg:     cfg,
-		ins:     cfg.Instrumentation,
-		tapper:  newTapper(cfg),
-		delta:   newDelta(cfg.Instrumentation),
+		running: make(chan struct{}),
 		stopped: make(chan struct{}),
 	}
-	r.stop = sync.OnceFunc(func() { close(r.stopped) })
-	demands := confluence.NewStream[demand](cfg.DemandBufferSize)
-	demands.SetOutletAddress("demands")
-	r.tapper.InFrom(demands)
-	r.demands = demands
-	writes := confluence.NewStream[Response](cfg.ResponseBufferSize)
-	writes.SetInletAddress("delta")
-	writes.SetOutletAddress("taps")
-	r.delta.InFrom(writes)
-	r.tapper.OutTo(writes)
+	r.stop = sync.OnceFunc(func() {
+		// This order lets no streamer connect after the drop, where it would never end.
+		close(r.stopped)
+		r.dropStreamers()
+	})
 	return r, nil
 }
 
-// Run moves frames to streamers until ctx ends. It then stops the tap of writes, drops
-// every streamer, and returns. A streamer that runs after Run returns fails. A second
-// Run, or a Run after Close, returns an error.
+// Run moves frames to streamers until ctx ends. It then drops every streamer and
+// returns. A streamer that runs after Run returns fails. A second Run, or a Run after
+// Close, returns an error.
 func (r *Relay) Run(ctx context.Context) error {
 	if err := r.guard.Begin(); err != nil {
 		return err
 	}
 	defer r.guard.End()
 	defer r.stop()
-	sCtx, cancel := signal.WithCancel(ctx, signal.WithInstrumentation(r.ins))
-	defer cancel()
-	r.delta.Flow(
-		sCtx,
-		confluence.WithAddress("delta"),
-		confluence.RecoverWithErrOnPanic(),
-		confluence.WithRetryOnPanic(),
-		confluence.WithBaseRetryInterval(r.cfg.RestartInterval.Duration()),
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(r.cfg.Instrumentation),
 	)
-	r.tapper.Flow(
-		sCtx,
-		confluence.WithAddress("tapper"),
-		confluence.CloseOutputInletsOnExit(),
-		confluence.RecoverWithErrOnPanic(),
-		confluence.WithRetryOnPanic(),
-		confluence.WithBaseRetryInterval(r.cfg.RestartInterval.Duration()),
+	defer cancel()
+	close(r.running)
+	sCtx.Go(
+		r.relayWrites,
+		signal.WithKey("relay"),
+		signal.RecoverWithErrOnPanic(),
+		signal.WithRetryOnPanic(),
+		signal.WithBaseRetryInterval(r.cfg.RestartInterval.Duration()),
 	)
 	return errors.Skip(sCtx.Wait(), context.Canceled)
 }
@@ -200,70 +179,138 @@ var (
 	errDropped = errors.New("relay dropped the streamer")
 )
 
-// sendDemand sends d to the tapper. It fails when ctx ends or the relay stops first.
-func (r *Relay) sendDemand(ctx context.Context, d demand) error {
+func (r *Relay) relayWrites(ctx context.Context) error {
+	// A panic can leave a frame with some of the streamers only.
+	defer r.dropStreamers()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case res := <-r.cfg.Writes.Outlet():
+			r.send(res)
+		}
+	}
+}
+
+// send puts res in the buffer of each streamer that wants it, with the series that any
+// streamer wants. A full buffer drops res for its streamer alone, so a slow streamer
+// delays neither the relay nor the other streamers.
+func (r *Relay) send(res Response) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.streamers) == 0 {
+		return
+	}
+	if r.demanded == nil {
+		r.demanded = make(set.Set[channel.Key])
+		for _, s := range r.streamers {
+			for key := range s.keys.keys {
+				r.demanded.Add(key)
+			}
+		}
+	}
+	// Each streamer settles its owed clocks before the filter, which keeps them.
+	r.settled = r.settled[:0]
+	for _, s := range r.streamers {
+		if !s.excludes(res) {
+			s.settled = s.owed.settle(res.Frame, nil)
+			r.settled = append(r.settled, s.settled...)
+		}
+	}
+	res.Frame = res.Frame.KeepTimed(r.demanded, nil, r.settled)
+	if res.Frame.Empty() {
+		return
+	}
+	var ahead []past
+	ahead, r.ends = findPast(res.Frame, r.ends)
+	for _, s := range r.streamers {
+		if s.excludes(res) {
+			continue
+		}
+		s.owed.owe(ahead, s.keys.keys, s.keys.untimed)
+		if len(s.settled) == 0 && !s.demands(res.Frame) {
+			continue
+		}
+		res.owed, res.accepted = s.settled, s.keys
+		if s.push(res, s.missedRequested) {
+			r.cfg.L.Warn(
+				"relay: dropping frames for slow streamer",
+				zap.Int("channels", len(s.keys.keys)),
+			)
+		}
+	}
+}
+
+// connect waits for Run to start, and then gives s an empty buffer that gets the frames
+// from the next one on. It fails when ctx ends or the relay stops first. The first
+// connect of s replaces the streamers of s.replaces. The responses of a streamer that
+// was itself replaced close at once.
+func (r *Relay) connect(ctx context.Context, s *streamer) error {
 	select {
-	case r.demands.Inlet() <- d:
-		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-r.stopped:
 		return errStopped
+	case <-r.running:
 	}
-}
-
-// removeDemand tells the tapper that the entity at addr, whose demands share state,
-// demands no channels. It returns at once when the tapper has applied none of the
-// entity's demands. Otherwise it returns once the tapper takes the removal, or once
-// the relay stops.
-func (r *Relay) removeDemand(addr address.Address, state *demandState) {
-	if state.withdraw() {
-		return
-	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	select {
-	case r.demands.Inlet() <- demand{addr: addr, removed: true}:
 	case <-r.stopped:
+		return errStopped
+	default:
 	}
-}
-
-// connectToDelta connects s to the delta in the place of replaces, and returns its
-// subscriber. The responses of the subscriber close when the delta drops it, or when
-// another streamer replaces s. It fails when ctx ends or the relay stops first. Call
-// the returned disconnect once, before or after the responses close.
-func (r *Relay) connectToDelta(
-	ctx context.Context,
-	s *streamer,
-	replaces []*streamer,
-) (*subscriber, observe.Disconnect, error) {
-	sub := &subscriber{
-		responses:       make(chan Response, r.cfg.StreamerBufferSize),
-		missed:          make(chan struct{}, 1),
-		accepts:         s.accepts,
-		missedRequested: s.missedRequested,
-		addr: address.Newf(
-			"%s_%s",
-			r.ins.Meta.Path,
-			address.Rand().String(),
-		),
+	s.buffer = newBuffer(r.cfg.StreamerBufferSize)
+	if s.replaced {
+		s.close(nil)
+		return nil
 	}
-	select {
-	case r.delta.connections <- connection{sub: sub, streamer: s, replaces: replaces}:
-	case <-ctx.Done():
-		return nil, nil, ctx.Err()
-	case <-r.stopped:
-		return nil, nil, errStopped
-	}
-	return sub, func() {
-		// Drain the frames in a separate goroutine, or the relay deadlocks.
-		var wg sync.WaitGroup
-		wg.Go(func() {
-			for range sub.responses {
-			}
-		})
-		select {
-		case r.delta.disconnections <- sub:
-		case <-r.stopped:
+	for _, old := range s.replaces {
+		old.replaced = true
+		if r.remove(old) {
+			old.close(nil)
 		}
-		wg.Wait()
-	}, nil
+		s.takeOwed(old)
+	}
+	s.replaces = nil
+	r.streamers = append(r.streamers, s)
+	r.demanded = nil
+	return nil
+}
+
+// disconnect stops the frames to s.
+func (r *Relay) disconnect(s *streamer) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.remove(s)
+}
+
+// remove takes s out of the streamers, and returns false if it is not one of them. The
+// caller holds mu.
+func (r *Relay) remove(s *streamer) bool {
+	i := slices.Index(r.streamers, s)
+	if i < 0 {
+		return false
+	}
+	r.streamers = slices.Delete(r.streamers, i, i+1)
+	r.demanded = nil
+	return true
+}
+
+// setKeys changes the channels of s from the next frame on.
+func (r *Relay) setKeys(s *streamer, keys *keySets) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s.keys = keys
+	s.owed.retain(keys.keys, keys.untimed)
+	r.demanded = nil
+}
+
+func (r *Relay) dropStreamers() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, s := range r.streamers {
+		s.close(errDropped)
+	}
+	r.streamers, r.demanded = nil, nil
 }

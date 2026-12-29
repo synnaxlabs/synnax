@@ -62,6 +62,9 @@ type UploadDetails struct {
 	Positions []Position `json:"positions" msgpack:"positions"`
 	// Samples is the number of values Sift has confirmed.
 	Samples uint64 `json:"samples" msgpack:"samples"`
+	// Ended is true once the upload has ended. A warning on an upload that has not
+	// ended means that it retries.
+	Ended bool `json:"ended" msgpack:"ended"`
 }
 
 // StreamDetails is the progress of a stream to Sift, held in the details of its status.

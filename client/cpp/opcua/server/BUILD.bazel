@@ -25,6 +25,7 @@ cc_library(
     deps = [
         "//client/cpp/certificate",
         "//client/cpp/channel",
+        "//client/cpp/common",
         "//client/cpp/errors",
         "//client/cpp/rack:key",
         "//client/cpp/resource",

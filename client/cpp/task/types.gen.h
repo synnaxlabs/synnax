@@ -287,8 +287,8 @@ struct Task {
     /// detect drift.
     std::string config_hash = "";
     /// @brief tares are the tares of the channels that the task writes, at most one for
-    /// each. The Core changes them only through the tare commands of the task, and
-    /// ignores them on every other write.
+    /// each. Only the tare commands of the task change them: a create stores none, and
+    /// the Core refuses an action that sets them.
     std::vector<Tare> tares = {};
     /// @brief internal is true if this is an internal system task.
     bool internal = false;

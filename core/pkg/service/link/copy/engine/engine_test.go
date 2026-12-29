@@ -491,8 +491,9 @@ var _ = Describe("Engine", func() {
 
 	It("Should go on when samples land there after an answer", func(ctx SpecContext) {
 		store(ctx, svcframer.WriterModePersistStream, 10, 11)
-		storeThere(ctx, 10)
-		land := sync.OnceFunc(func() { storeThere(ctx, 11) })
+		// The newest sample goes first, so the first question is for 11.
+		storeThere(ctx, 11)
+		land := sync.OnceFunc(func() { storeThere(ctx, 10) })
 		line.onAnswer = func(held []telem.TimeRange) []telem.TimeRange {
 			defer GinkgoRecover()
 			land()

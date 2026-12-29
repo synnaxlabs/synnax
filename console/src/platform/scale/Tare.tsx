@@ -35,16 +35,26 @@ export interface TareProps {
   tare?: task.Tare;
   /** The unit of the value, or empty when it is not sure. */
   unit: string;
+  /** The task skips the channel, so it has no value to tare. */
+  skipped: boolean;
 }
 
 /** Zeroes a channel at its present value, and shows the offset until it is cleared. */
-export const Tare = ({ channel, tare, unit }: TareProps): ReactElement | null => {
+export const Tare = ({
+  channel,
+  tare,
+  unit,
+  skipped,
+}: TareProps): ReactElement | null => {
   const isPreview = Task.useIsPreview();
   const isRunning = Task.useIsRunning();
   const takeTare = Task.useTare();
   const clearTare = Task.useClearTare();
   const now = useNow(Telem.Text.nextMidnight);
   if (isPreview && tare == null) return null;
+  let blocked: string | undefined;
+  if (skipped) blocked = "Enable the channel to tare";
+  else if (!isRunning) blocked = "Start the task to tare";
   return (
     <Input.Item label="Tare" padHelpText={false}>
       {!isPreview && (
@@ -57,9 +67,9 @@ export const Tare = ({ channel, tare, unit }: TareProps): ReactElement | null =>
           <Button.Button
             variant="outlined"
             size="small"
-            disabled={!isRunning}
+            disabled={blocked != null}
             onClick={() => takeTare([channel])}
-            tooltip={isRunning ? undefined : "Start the task to tare"}
+            tooltip={blocked}
           >
             <Icon.Tare />
             Tare

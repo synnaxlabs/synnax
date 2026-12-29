@@ -177,8 +177,8 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_SCALE, nil
 	case resource.TypeGitRemote:
 		return Type_TYPE_GIT_REMOTE, nil
-	case resource.TypeCleanupRule:
-		return Type_TYPE_CLEANUP_RULE, nil
+	case resource.TypeRetentionRule:
+		return Type_TYPE_RETENTION_RULE, nil
 	case resource.TypeCoreLink:
 		return Type_TYPE_CORE_LINK, nil
 	default:
@@ -293,8 +293,8 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeScale, nil
 	case Type_TYPE_GIT_REMOTE:
 		return resource.TypeGitRemote, nil
-	case Type_TYPE_CLEANUP_RULE:
-		return resource.TypeCleanupRule, nil
+	case Type_TYPE_RETENTION_RULE:
+		return resource.TypeRetentionRule, nil
 	case Type_TYPE_CORE_LINK:
 		return resource.TypeCoreLink, nil
 	default:
