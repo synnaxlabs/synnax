@@ -192,12 +192,16 @@
 /* A shadow cell's packed neighbors (drag handle, alias sync, copy) hide until the
    group is hovered or focused. The cell itself is excluded: its value always reads. */
 .lyra-input__container:has(> .lyra-btn--shadow) {
+    --pluto-input-neighbor-opacity: 0;
+
     & > *:not(.lyra-btn--shadow) {
-        opacity: 0;
+        opacity: var(--pluto-input-neighbor-opacity);
     }
 
-    &:is(:hover, :focus-within) > *:not(.lyra-btn--shadow) {
-        opacity: 1;
+    /* The variable goes on the container, because a browser restyles every element under
+       the pointer for a hover rule that ends in any element. */
+    &:is(:hover, :focus-within) {
+        --pluto-input-neighbor-opacity: 1;
     }
 
     &:hover > .lyra-btn--shadow:not(:focus-within) {

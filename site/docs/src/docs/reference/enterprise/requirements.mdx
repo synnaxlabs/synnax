@@ -130,8 +130,18 @@ With the example above, `float32` sensors, and `uint8` states:
 | 20 actuator state channels, 50 Hz | 1,000             | 400             |
 
 The total is about 1.24 MB/s, or 107 GB for each day of recording. A 1 TB disk holds
-about 9 days. Real use can be lower, because the Core stores the times of a steady
-sample rate in less space.
+about 9 days.
+
+Real use is often much lower, because the Core compresses telemetry in the background.
+Each sample still reads back exactly as you wrote it:
+
+- **Compresses well** -> times, states that seldom change, and sensors whose values
+  repeat, such as those behind an analog to digital converter.
+- **Keeps its size** -> values that are all different, text, UUIDs, JSON, and video.
+
+The Core compresses the samples of a channel after about a week, or as soon as they fill
+a file of 1 GB. So plan the disk for one week at the full size. With less than about 3
+GB free, compression can wait until there is more space.
 
 To measure instead, record for a day, then
 [find what uses the disk](/reference/client/delete-data#find-what-uses-the-disk). To

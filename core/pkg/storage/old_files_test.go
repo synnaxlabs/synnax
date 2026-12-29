@@ -40,8 +40,8 @@ var _ = Describe("Old time-series files", func() {
 		// unnamed is the message of the engine about an old file that no record names.
 		// It logs one only while it may replace old files.
 		unnamed = "an old data file that no record names stays on the disk"
-		unread  = "cannot read the free space of the disk, so old time-series files " +
-			"wait for their copy"
+		unread  = "cannot read the free space of the disk, so stored telemetry waits " +
+			"for its compression"
 		// limit ends a spec that hangs before CI ends the job with no report. A slow
 		// disk stays far below it.
 		limit = SpecTimeout(5 * time.Minute)
