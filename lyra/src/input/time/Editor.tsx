@@ -246,7 +246,9 @@ export const Editor = <V,>({
   });
 
   const action = actions?.find((a) => a.key === draft?.hoveredAction);
-  const candidate = action != null ? action.value() : chosen?.value;
+  const actionValue = action?.value();
+  const candidate =
+    actionValue != null && check?.(actionValue) == null ? actionValue : chosen?.value;
 
   return (
     <Dialog.Frame

@@ -675,6 +675,29 @@ describe("Input.DateTime", () => {
       expect(onChange).toHaveBeenCalledWith(parent.end);
     });
 
+    it("should not give the effect the value of an action that fails", () => {
+      const { container } = render(
+        <Input.DateTime
+          value={VALUE}
+          onChange={vi.fn()}
+          anchors={{ parent }}
+          check={check}
+          effect={({ candidate }) => <span data-testid="effect">{candidate}</span>}
+        />,
+      );
+      open(container);
+      const effect = (): string | null | undefined =>
+        screen.queryByTestId("effect")?.textContent;
+      const initial = effect();
+      const start = screen.getByRole("menuitem", { name: /^Parent start/ });
+      fireEvent.mouseEnter(start);
+      expect(effect()).toBe(initial);
+      fireEvent.focus(start);
+      expect(effect()).toBe(initial);
+      fireEvent.mouseEnter(screen.getByRole("menuitem", { name: /^Parent end/ }));
+      expect(effect()).toBe(parent.end);
+    });
+
     it("should check an action again when it is clicked", () => {
       const onChange = vi.fn();
       let refusal: string | null = null;
