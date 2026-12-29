@@ -12,6 +12,7 @@ import {
   type CalendarUnit,
   DAY_MS,
   dayAt,
+  HOUR_MS,
   type Span,
   spanAt,
   startOf,
@@ -82,6 +83,7 @@ const CALENDAR_UNITS: Record<string, CalendarUnit> = {
   day: "day",
   week: "week",
   month: "month",
+  quarter: "quarter",
   year: "year",
 };
 
@@ -170,6 +172,110 @@ const readMonthDate: DateReader = (cursor, today) => {
   return year == null ? upcoming(at, today) : dateSide(at(year));
 };
 
+const PARTS_OF_UNIT: Record<string, "day" | "week"> = { day: "day", week: "week" };
+
+const PLACES: Record<string, number> = { first: 0, second: 1, third: 2, fourth: 3 };
+
+/** Reads `second` or `2nd`, from 0, or -1 for `last`. A fifth one can be missing. */
+const readPlace = (cursor: Cursor): number | null => {
+  if (cursor.word("last") != null) return -1;
+  const place = cursor.ordinal(1, 4);
+  return place == null ? cursor.lookup(PLACES) : place - 1;
+};
+
+/** The day, weekday, or seven days at `place` in a unit, or null when it has none. */
+const partOfUnit = (
+  unit: Span,
+  place: number,
+  part: "day" | "week" | Repeat,
+): Span | null => {
+  let start: Wall;
+  if (typeof part !== "string") {
+    const first = place < 0 ? part.last(unit.end - DAY_MS) : part.next(unit.start);
+    if (first == null) return null;
+    start = first.start + Math.max(place, 0) * 7 * DAY_MS;
+  } else {
+    const size = part === "day" ? DAY_MS : 7 * DAY_MS;
+    start = place < 0 ? unit.end - size : unit.start + place * size;
+  }
+  const end = start + (part === "week" ? 7 * DAY_MS : DAY_MS);
+  return start < unit.start || end > unit.end ? null : { start, end };
+};
+
+/**
+ * Reads `the second tuesday of march`, `last day of last month`, or `first week of
+ * june`. The first week is days 1 to 7, and the last week is the last seven days.
+ */
+const readPartOfUnit: DateReader = (cursor, today) => {
+  cursor.word("the");
+  const place = readPlace(cursor);
+  if (place == null) return null;
+  const day = cursor.lookup(WEEKDAYS);
+  const part = day == null ? cursor.lookup(PARTS_OF_UNIT) : weekday(day);
+  if (part == null || cursor.word("of") == null) return null;
+  const month = cursor.lookup(MONTHS);
+  if (month == null) {
+    const unit =
+      cursor.attempt((c) => readRelative(c, today)) ?? readThisUnit(cursor, today);
+    return unit == null ? null : dateSide(partOfUnit(unit.span, place, part));
+  }
+  const at = (year: number): Span | null =>
+    partOfUnit(spanAt(Date.UTC(year, month), "month"), place, part);
+  const year = readDateYear(cursor, today);
+  return year == null ? upcoming(at, today) : dateSide(at(year));
+};
+
+/** Reads `q1`, which is in this year, `q1 2026`, or `q1 last year`. */
+const readQuarter: DateReader = (cursor, today) => {
+  if (cursor.word("q") == null) return null;
+  const quarter = cursor.integer(1, 4);
+  if (quarter == null) return null;
+  const at = (year: number): Span =>
+    spanAt(Date.UTC(year, (quarter - 1) * 3), "quarter");
+  const year = readDateYear(cursor, today);
+  if (year != null) return dateSide(at(year));
+  return dateSide(at(yearOf(today)), yearly(at));
+};
+
+/** Reads `last weekend` as the Saturday and Sunday of last week. */
+const readWeekend: DateReader = (cursor, today) => {
+  const relation = readRelation(cursor);
+  if (relation == null || cursor.word("weekend") == null) return null;
+  const { end } = spanAt(today, "week", relation);
+  return dateSide({ start: end - 2 * DAY_MS, end });
+};
+
+/** Reads `the week of aug 17`, the week that holds the day. */
+const readWeekOf: DateReader = (cursor, today) => {
+  cursor.word("the");
+  if (!cursor.words("week of")) return null;
+  const date = readMonthDate(cursor, today) ?? readDigits(cursor, today);
+  return date == null || !isDay(date.span)
+    ? null
+    : dateSide(spanAt(date.span.start, "week"));
+};
+
+// Holidays with one date everywhere. Easter, Thanksgiving, and the like move by region.
+const HOLIDAYS: [phrase: string, month: number, day: number][] = [
+  ["christmas eve", 11, 24],
+  ["christmas day", 11, 25],
+  ["christmas", 11, 25],
+  ["halloween", 9, 31],
+  ["new year's day", 0, 1],
+  ["new years day", 0, 1],
+  ["new year's eve", 11, 31],
+  ["new years eve", 11, 31],
+];
+
+const readHoliday: DateReader = (cursor, today) => {
+  const holiday = HOLIDAYS.find(([phrase]) => cursor.words(phrase));
+  if (holiday == null) return null;
+  const [, month, day] = holiday;
+  const at = (year: number): Span | null => dayAt(year, month, day);
+  const year = readDateYear(cursor, today);
+  return year == null ? upcoming(at, today) : dateSide(at(year));
+};
+
 const readNamedDay: DateReader = (cursor, today) => {
   const named = cursor.lookup({ today: 0, yesterday: -1, tomorrow: 1 });
   if (named != null) return dateSide(spanAt(today, "day", named));
@@ -244,6 +350,13 @@ const readRelative: DateReader = (cursor, today) => {
   return dateSide(dayAt(start.getUTCFullYear(), start.getUTCMonth(), day));
 };
 
+/** Reads `the month` or `month`, the one that holds today. */
+export const readThisUnit: DateReader = (cursor, today) => {
+  cursor.word("the");
+  const unit = cursor.lookup(CALENDAR_UNITS);
+  return unit == null ? null : dateSide(spanAt(today, unit));
+};
+
 const readDigits: DateReader = (cursor) => {
   const date = cursor.token("date");
   return date == null ? null : dateSide(dayAt(date.year, date.month, date.day));
@@ -266,6 +379,12 @@ const readOffsetDay: DateReader = (cursor, today) => {
 };
 
 const DATE_READERS: DateReader[] = [
+  // Before the readers that would stop at the `last week` of `last week of june`.
+  readPartOfUnit,
+  readQuarter,
+  readWeekend,
+  readWeekOf,
+  readHoliday,
   readNamedDay,
   readWeekday,
   readMonthDate,
@@ -275,12 +394,56 @@ const DATE_READERS: DateReader[] = [
   readWide,
 ];
 
+// Hours from the start of the day. A night holds the evening and the hours after it.
+const PARTS_OF_DAY: Record<string, [from: number, to: number]> = {
+  morning: [6, 12],
+  afternoon: [12, 18],
+  evening: [18, 24],
+  night: [18, 30],
+};
+
+const partOfDay = (day: Span, [from, to]: [number, number]): Span => ({
+  start: day.start + from * HOUR_MS,
+  end: day.start + to * HOUR_MS,
+});
+
+/** Reads `tonight`, `last night`, or `this morning`. */
+const readPartOfToday: DateReader = (cursor, today) => {
+  const { night, ...parts } = PARTS_OF_DAY;
+  const day = spanAt(today, "day");
+  if (cursor.word("tonight") != null) return dateSide(partOfDay(day, night));
+  if (cursor.words("last night"))
+    return dateSide(partOfDay(spanAt(today, "day", -1), night));
+  if (cursor.word("this") == null) return null;
+  const part = cursor.lookup(parts);
+  return part == null ? null : dateSide(partOfDay(day, part));
+};
+
+/** Reads the part of the day after a date, as in `yesterday morning`. */
+const withPart = (cursor: Cursor, date: DateSide): DateSide => {
+  const part = isDay(date.span) ? cursor.lookup(PARTS_OF_DAY) : null;
+  if (part == null) return date;
+  const { repeat } = date;
+  const cut = (day: Span | null): Span | null =>
+    day == null ? null : partOfDay(day, part);
+  return {
+    ...date,
+    span: partOfDay(date.span, part),
+    repeat: repeat && {
+      next: (wall) => cut(repeat.next(wall)),
+      last: (wall) => cut(repeat.last(wall)),
+    },
+  };
+};
+
 /** Reads a date on the calendar, counted from `today` when it is relative. */
 export const readDate: DateReader = (cursor, today) => {
+  const part = cursor.attempt((c) => readPartOfToday(c, today));
+  if (part != null) return part;
   cursor.word("on");
   for (const read of DATE_READERS) {
     const date = cursor.attempt((c) => read(c, today));
-    if (date != null) return date;
+    if (date != null) return withPart(cursor, date);
   }
   return null;
 };

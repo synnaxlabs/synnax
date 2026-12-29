@@ -34,6 +34,7 @@ import {
   readDate,
   readMonthDays,
   readRelation,
+  readThisUnit,
 } from "@/input/time/dates";
 import { parseTimeStamp } from "@/input/time/grammar";
 import { readTime, readTimes, SEPARATORS } from "@/input/time/times";
@@ -132,6 +133,21 @@ const readDateTime: Reader<Side> = (cursor, ctx) => {
   return { ...date, time: time ?? undefined, zone: zone ?? undefined };
 };
 
+/** Reads `this time yesterday` or `the same time last week`. */
+const readSameTime: Reader<Side> = (cursor, { nowWall, today }) => {
+  cursor.word("the");
+  if (!cursor.words("this time") && !cursor.words("same time")) return null;
+  const time = nowWall - today;
+  const week = cursor.attempt((c) => {
+    const relation = readRelation(c);
+    return c.word("week") == null ? null : relation;
+  });
+  if (week != null) return { kind: "date", span: spanAt(today, "day", week * 7), time };
+  cursor.word("on");
+  const date = readDate(cursor, today);
+  return date == null || !isDay(date.span) ? null : { ...date, time };
+};
+
 /** Reads `now`, `2 hours ago`, or `1 day 3 hours ago`. */
 const readElapsed: Reader<FixedSide> = (cursor, { now, nowWall }) => {
   if (cursor.word("now") != null) return fixed(now);
@@ -168,11 +184,14 @@ const readWindow: Reader<Side> = (cursor, { now, today }) => {
   );
 };
 
-/** Reads `start of last week` or `end of this hour`. */
+/** Reads `start of last week`, `end of the month`, or `end of this hour`. */
 const readEdge: Reader<Side> = (cursor, ctx) => {
   const edge = cursor.word("start", "beginning", "end");
   if (edge == null || cursor.word("of") == null) return null;
-  const side = readSide(cursor.take(), ctx);
+  const rest = cursor.take();
+  // `end of the month` is the end of this one.
+  const side =
+    readAll(rest, [(c) => readThisUnit(c, ctx.today)]) ?? readSide(rest, ctx);
   if (side == null || side.kind === "time") return null;
   const closing = edge === "end";
   if (side.kind === "fixed") {
@@ -214,6 +233,7 @@ const readExact: Reader<FixedSide> = (cursor, { text, now }) => {
 
 const SIDE_READERS: Reader<Side>[] = [
   readDateTime,
+  readSameTime,
   readElapsed,
   readWindow,
   readEdge,
