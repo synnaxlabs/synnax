@@ -21,7 +21,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Task as App } from "@/app/task";
+import { Task } from "@/app/task";
 import { createModbusServer } from "@/feature/modbus/testutil";
 import { Device } from "@/platform/device";
 import { renderMenuItem } from "@/platform/device/testutil";
@@ -147,7 +147,7 @@ const renderItem = async (channels: channel.Channel[], as: Synnax = client) => {
   });
   let notices: Notices = [];
   await renderMenuItem(
-    <App.Context>
+    <Task.Context>
       <CaptureStatuses
         onStatuses={(next) => {
           notices = next;
@@ -155,7 +155,7 @@ const renderItem = async (channels: channel.Channel[], as: Synnax = client) => {
       />
       <Device.ChangePortMenuItem channels={items} />
       <span>rendered</span>
-    </App.Context>,
+    </Task.Context>,
     { client: as },
   );
   await screen.findByText("rendered");

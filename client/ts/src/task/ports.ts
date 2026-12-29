@@ -53,8 +53,7 @@ export interface ChangePortOptions {
   deploy?: boolean;
 }
 
-/** Zod schema for {@link Port}. */
-export const portZ = z.object({
+const portZ = z.object({
   device: resource.idZ,
   address: z.string(),
   deviceName: z.string(),
@@ -64,8 +63,7 @@ export const portZ = z.object({
 /** A port of a device, and the task that uses it. */
 export interface Port extends z.infer<typeof portZ> {}
 
-/** Zod schema for {@link PortMove}. */
-export const portMoveZ = z.object({
+const portMoveZ = z.object({
   channels: channel.keyZ.array(),
   from: portZ,
   to: portZ,
@@ -76,8 +74,7 @@ export const portMoveZ = z.object({
  */
 export interface PortMove extends z.infer<typeof portMoveZ> {}
 
-/** Zod schema for {@link PortNeed}. */
-export const portNeedZ = z.object({ channel: channel.keyZ, address: z.string() });
+const portNeedZ = z.object({ channel: channel.keyZ, address: z.string() });
 /**
  * A thermocouple whose cold junction is no longer beside it. Its entry still names the
  * port at address.

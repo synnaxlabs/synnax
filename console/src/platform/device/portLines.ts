@@ -21,32 +21,40 @@ export interface PortLine {
   address: string;
 }
 
-/** Returns the ports that tasks use the channels at, in the order of the ports. */
+/**
+ * Returns the ports that tasks use the channels at, in the order of the ports. On one
+ * port, the command that a task reads comes before the state that it writes.
+ */
 export const portLinesOf = (
   channels: readonly Pick<channel.Channel, "key" | "name" | "uses">[],
 ): PortLine[] => {
   const lines = new Map<string, PortLine>();
-  channels.forEach(({ key, name, uses = [] }) =>
-    uses.forEach(({ id, points }) => {
-      if (id.type !== "task") return;
-      points.forEach(({ device, address }) => {
-        if (device == null || address === "") return;
-        const lineKey = `${id.key}/${device.key}/${address}`;
-        const line = lines.get(lineKey);
-        if (line == null)
-          lines.set(lineKey, {
-            key: lineKey,
-            channels: [{ key, name }],
-            task: id.key,
-            device,
-            address,
-          });
-        // A task that reads and writes a channel is two of its uses.
-        else if (line.channels.every((c) => c.key !== key))
-          line.channels.push({ key, name });
-      });
-    }),
-  );
+  const uses = channels
+    .flatMap(({ key, name, uses = [] }) => uses.map((use) => ({ key, name, ...use })))
+    .toSorted(
+      (a, b) =>
+        Number(a.direction === "write") - Number(b.direction === "write") ||
+        compare.natural(a.name, b.name),
+    );
+  uses.forEach(({ key, name, id, points }) => {
+    if (id.type !== "task") return;
+    points.forEach(({ device, address }) => {
+      if (device == null || address === "") return;
+      const lineKey = `${id.key}/${device.key}/${address}`;
+      const line = lines.get(lineKey);
+      if (line == null)
+        lines.set(lineKey, {
+          key: lineKey,
+          channels: [{ key, name }],
+          task: id.key,
+          device,
+          address,
+        });
+      // A task that reads and writes a channel is two of its uses.
+      else if (line.channels.every((c) => c.key !== key))
+        line.channels.push({ key, name });
+    });
+  });
   return [...lines.values()].toSorted(
     (a, b) =>
       compare.natural(a.device.key, b.device.key) ||

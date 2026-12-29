@@ -30,6 +30,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import type { ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { Task } from "@/app/task";
 import { Tree as App } from "@/app/tree";
 import { createBus, createBusRack } from "@/feature/can/testutil";
 import { createMaster, createSlave } from "@/feature/ethercat/testutil";
@@ -40,10 +41,11 @@ import { createBroker } from "@/feature/mqtt/testutil";
 import { createTypedNIDevice } from "@/feature/ni/task/testutil";
 import { createCamera, createRack as createCameraRack } from "@/feature/rtsp/testutil";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
-import { createServer as createTCPServer } from "@/feature/tcp/testutil";
+import { createServer } from "@/feature/tcp/testutil";
 import { createSocket } from "@/feature/udp/testutil";
 import { createServer as createWebSocketServer } from "@/feature/websocket/testutil";
 import { Channel } from "@/platform/channel";
+import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 import { findTreeRow } from "@/platform/tree/testutil";
 import {
@@ -88,14 +90,17 @@ const renderRecordsFor = async (client: Client, ...records: Tree.Resource[]) => 
   render(
     <Synnax.TestProvider client={client} status={CONNECTED}>
       <Haul.Provider>
-        <App.Context>
-          <Channel.Values visible>
-            <div data-testid="toolbar" style={{ width: 300, height: 600 }}>
-              <Tree.Tree root={rack.TYPE_RESOURCE_ID} listRoot={() => [source]} />
-            </div>
-          </Channel.Values>
-          <Target onDrop={onDrop} />
-        </App.Context>
+        <Task.Context>
+          <App.Context>
+            <Channel.Values visible>
+              <div data-testid="toolbar" style={{ width: 300, height: 600 }}>
+                <Tree.Tree root={rack.TYPE_RESOURCE_ID} listRoot={() => [source]} />
+              </div>
+            </Channel.Values>
+            <Target onDrop={onDrop} />
+          </App.Context>
+        </Task.Context>
+        <Modals.Stack />
       </Haul.Provider>
     </Synnax.TestProvider>,
     { wrapper },
@@ -218,7 +223,7 @@ const WITH_CHANNELS: [resource.Type, Create][] = [
     "serial_port",
     async () => await createPort(client, (await createPortRack(client)).key),
   ],
-  ["tcp_server", async () => await createTCPServer(client, (await createRack()).key)],
+  ["tcp_server", async () => await createServer(client, (await createRack()).key)],
   ["udp_socket", async () => await createSocket(client)],
   [
     "websocket_server",
@@ -346,12 +351,15 @@ describe("channels of a device", () => {
     await waitFor(() => expect(screen.queryByText("Rename")).toBeNull());
   });
 
-  it("should drag a channel out of its device, and not into another device", async () => {
+  it("should drag a channel out of its device, and not into another kind", async () => {
     const on = await createRack();
-    const [device, other] = [await createLabJack(on), await createLabJack(on)];
+    const [device, other] = [await createLabJack(on), await createOPCUAServer(on)];
     const ch = await newStoredChannel(client);
     await createReadTask(on, device, [{ port: "AIN0", channel: ch }]);
-    const { onDrop } = await renderRecords(toResource(device), toResource(other));
+    const { onDrop } = await renderRecords(
+      toResource(device),
+      Tree.toResource("opcua_server")(other),
+    );
     await open(device.name);
     const dragged = await findTreeRow(ch.name);
     fireEvent.dragStart(dragged, { dataTransfer: new DataTransfer() });
@@ -362,6 +370,29 @@ describe("channels of a device", () => {
     expect(onDrop).toHaveBeenCalledWith(
       expect.arrayContaining([PChannel.createHaulItem(ch.key)]),
     );
+  });
+
+  it("should change the ports of the selected channels dropped on a device", async () => {
+    const on = await createRack();
+    const [device, other] = [await createLabJack(on), await createLabJack(on)];
+    const [a, b] = [await newStoredChannel(client), await newStoredChannel(client)];
+    await createReadTask(on, device, [
+      { port: "AIN0", channel: a },
+      { port: "AIN1", channel: b },
+    ]);
+    await renderRecords(toResource(device), toResource(other));
+    await open(device.name);
+    fireEvent.click(await findTreeRow(a.name));
+    fireEvent.click(await findTreeRow(b.name), { ctrlKey: true });
+    const dragged = await findTreeRow(a.name);
+    fireEvent.dragStart(dragged, { dataTransfer: new DataTransfer() });
+    const row = await findTreeRow(other.name);
+    fireEvent.dragOver(row, { dataTransfer: new DataTransfer() });
+    expect(row).toHaveAttribute("data-drag-over");
+    fireEvent.drop(row, { dataTransfer: new DataTransfer() });
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Change ports of 2 channels")).toBeVisible();
+    expect(await within(dialog).findByText(other.name)).toBeVisible();
   });
 
   it("should show the ports of a channel that uses several as a count", async () => {

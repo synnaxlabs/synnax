@@ -960,7 +960,10 @@ func (m *mover) result(ctx context.Context, entries []*entry) (Result, error) {
 	if err := m.redeploy(ctx, &res); err != nil {
 		return Result{}, err
 	}
-	return res, m.nameDevices(ctx, res.Moved)
+	if err := m.nameDevices(ctx, res.Moved); err != nil {
+		return Result{}, err
+	}
+	return res, nil
 }
 
 // nameDevices sets the names of the devices that entries moved between.

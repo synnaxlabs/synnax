@@ -59,6 +59,14 @@ describe("portLines", () => {
       expect(Device.nameOfLine(lines[0])).toBe("valve_cmd, valve_state");
     });
 
+    it("should put the command first, in any order of the channels", () => {
+      const [first] = Device.portLinesOf([
+        ch(2, "ox_open", usedBy("w", "DIO4")),
+        ch(1, "ox_valve", usedBy("w", "DIO4", { direction: "read" })),
+      ]);
+      expect(Device.nameOfLine(first)).toBe("ox_valve, ox_open");
+    });
+
     it("should name a channel once that a task reads and writes", () => {
       const [first] = Device.portLinesOf([
         ch(1, "valve", usedBy("w", "DIO4"), usedBy("w", "DIO4", { direction: "read" })),

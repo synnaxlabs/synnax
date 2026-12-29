@@ -190,7 +190,7 @@ const [Context, useContext] = context.create<ChangePortValue>({
  * Returns the ports of the channels that the dialog can change, or none when their
  * devices are of several types.
  */
-export const useChangeablePorts = (
+const useChangeablePorts = (
   channels: readonly Pick<channel.Channel, "key" | "name" | "uses">[],
 ): PortLine[] => {
   const { types } = useContext();
