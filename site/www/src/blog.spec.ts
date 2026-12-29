@@ -89,6 +89,6 @@ describe("blog", () => {
   it.each(SLUGS)("should link %s to no docs page by a relative path", (slug) => {
     const source = fs.readFileSync(path.join(DIR, slug, "index.mdx"), "utf8");
     const links = all(source, /(?:\]\(|href=")(\/[^)"\s]*)/g);
-    for (const link of links) expect(link).toMatch(/^\/(blog\/|#)/);
+    for (const link of links) expect(link).toMatch(/^\/(blog\/|contact#|#)/);
   });
 });
