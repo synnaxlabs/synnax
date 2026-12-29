@@ -190,5 +190,32 @@
    "Should emit nothing after an error of emit, with Next in a fixed span",
    "Should emit nothing after an error of emit, with Prev in a fixed span"
   ]
+ },
+ {
+  "id": "text-start",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\tstart,\n\t)\n\tif err != nil {\n\t\treturn segmentRead{}, err\n\t}\n\tendOffset",
+  "new": "\t\tstart+textSkip(i),\n\t)\n\tif err != nil {\n\t\treturn segmentRead{}, err\n\t}\n\tendOffset",
+  "drop": [
+   "Variable Channels Should iterate forward through all data",
+   "Variable Channels Should iterate backward through all data",
+   "Should read a sub-range of data",
+   "Should SeekGE to a specific timestamp",
+   "Should iterate alongside fixed channels"
+  ],
+  "keep": [
+   "Should read the texts of a span beside the numbers forward, all",
+   "Should read the texts of a span beside the numbers backward, all",
+   "Should read the texts of a span beside the numbers in bounds inside a stretch",
+   "Should read the texts of a span beside the numbers from a seek"
+  ]
+ },
+ {
+  "id": "text-start-2",
+  "file": "internal/unary/iterator.go",
+  "old": "func (i *Iterator) clock() uint32 {\n",
+  "new": "func textSkip(i *Iterator) int64 {\n\tif broken(\"text-start\") && i.dataType().IsVariable() {\n\t\treturn 1\n\t}\n\treturn 0\n}\n\nfunc (i *Iterator) clock() uint32 {\n",
+  "drop": [],
+  "keep": []
  }
 ]
