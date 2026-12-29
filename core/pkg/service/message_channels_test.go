@@ -413,6 +413,85 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		Expect(retrieve(ctx, held.Key())).To(Equal(held))
 	})
 
+	DescribeTable("Should give two fields that share a virtual channel one type that "+
+		"both can take, whichever comes first",
+		func(ctx SpecContext, scaled bool, first, second icd.JSONFieldVariant) {
+			shared := createVirtual(ctx, telem.Uint8T)
+			keys := []icd.FieldKey{uuid.New(), uuid.New()}
+			// payload returns a payload of two fields of the variants.
+			payload := func(variants ...icd.JSONFieldVariant) icd.Payload {
+				fields := lo.Map(variants, func(
+					v icd.JSONFieldVariant, i int,
+				) icd.JSONField {
+					f, name := icd.JSONField{Variant: v}, []string{"a", "b"}[i]
+					f.SetBase(icd.JSONBaseField{
+						Key: keys[i], Name: name, Scale: 1, Pointer: "/" + name,
+					})
+					return f
+				})
+				return icd.Payload{Variant: icd.JSONPayload{Fields: fields}}
+			}
+			rig := icd.ICD{
+				Key:  uuid.New(),
+				Name: uuid.New().String(),
+				Messages: []icd.Message{{
+					Key:     uuid.New(),
+					Name:    "Rig",
+					Payload: payload(icd.BooleanJSONField{}, icd.BooleanJSONField{}),
+				}},
+			}
+			bindings := lo.Map(keys, func(key icd.FieldKey, _ int) icd.ReadBinding {
+				return icd.ReadBinding{Field: key, Channel: shared.Key()}
+			})
+			if scaled {
+				bindings[0].Scale = new(MustSucceed(
+					scaletestutil.Create(ctx, db, layer.Scale, ""),
+				))
+			}
+			cfg := readOf("rig")
+			cfg.Topics[0].Records[0].ICD = rig.Key
+			cfg.Topics[0].Records[0].Messages = []icd.ReadMessage{{
+				Message: rig.Messages[0].Key, Bindings: bindings,
+			}}
+			t := task.Task{
+				Name:   uuid.New().String(),
+				Rack:   new(plant.Rack),
+				Type:   kafka.ReadTaskType,
+				Config: MustSucceed(msgpack.NewEncodedJSON(cfg)),
+			}
+			path := []string{"messages", rig.Messages[0].Key.String(), "payload"}
+			var deployed task.Task
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				icds := layer.ICD.NewWriter(tx)
+				if err := icds.Create(ctx, &rig); err != nil {
+					return err
+				}
+				if err := layer.Task.NewWriter(tx).Create(ctx, &t); err != nil {
+					return err
+				}
+				if err := icds.Apply(ctx, rig.Key, icd.NewSetAction(
+					icd.SetPayload{Path: path, Value: payload(first, second)},
+				)); err != nil {
+					return err
+				}
+				var err error
+				deployed, err = layer.TaskProvision.NewWriter(tx).Apply(ctx, t.Key)
+				return err
+			})).To(Succeed())
+			Expect(deployed.Config).To(Equal(t.Config))
+			shared.DataType = telem.Float64T
+			Expect(retrieve(ctx, shared.Key())).To(Equal(shared))
+		},
+		Entry("a boolean, then a decimal", false,
+			icd.BooleanJSONField{}, icd.FloatJSONField{}),
+		Entry("a decimal, then an integer", false,
+			icd.FloatJSONField{}, icd.IntegerJSONField{}),
+		Entry("an integer, then a decimal", false,
+			icd.IntegerJSONField{}, icd.FloatJSONField{}),
+		Entry("a decimal through a scale, then an integer", true,
+			icd.FloatJSONField{}, icd.IntegerJSONField{}),
+	)
+
 	It("Should refuse a message that binds no field before the task starts", func(
 		ctx SpecContext,
 	) {
