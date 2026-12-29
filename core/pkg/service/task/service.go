@@ -177,9 +177,8 @@ func OpenService(
 			Status:  cfg.Status,
 			Configs: cfg.Configs,
 		}),
-		// The delete of a folder or a channel rewrites a task outside any task write,
-		// so
-		// the service sends the fields that it can change.
+		// The delete of a folder or a channel rewrites a task outside any task
+		// write, so the service sends the fields that it can change.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, t *Task) error {
 			folder := NewRemoveAction(RemovePayload{Key: "channel_group"})
 			if t.ChannelGroup != nil {

@@ -675,6 +675,19 @@ var _ = Describe("Service", func() {
 				))
 			})
 
+			It("Should deploy a disabled entry with no channel", func(ctx SpecContext) {
+				held := createChannel(ctx, channel.Channel{}).Key()
+				t := readTask(
+					dev,
+					analog("a", "AIN0", entry{"channel": held}),
+					analog("a", "AIN2", entry{"channel": 0, "disabled": true}),
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return tasks.NewWriter(tx).Create(ctx, &t)
+				})).To(Succeed())
+				Expect(MustSucceed(apply(ctx, t.Key)).Config).To(Equal(t.Config))
+			})
+
 			It("Should deploy a task that has all its channels", func(ctx SpecContext) {
 				first := createChannel(ctx, channel.Channel{}).Key()
 				second := createChannel(ctx, channel.Channel{}).Key()
