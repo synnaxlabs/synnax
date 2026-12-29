@@ -351,7 +351,7 @@ func (s *Service) openSession(
 // u. Accept returns a validation error while another connection of u lives that calls
 // the same way: with one key on two Cores, each would end the connection of the other.
 // It also returns one for calls to this Core over a connection without TLS, unless
-// ServiceConfig.PlaintextServed is true: the server would close each of them.
+// ServiceConfig.PlaintextServed is true: this Core would close each of them.
 func (s *Service) Accept(
 	w nethttp.ResponseWriter,
 	r *nethttp.Request,

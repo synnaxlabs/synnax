@@ -818,6 +818,7 @@ var _ = Describe("Connections", func() {
 				key := b.create(ctx, "Core C", b.overTLS(ctx, s, s.Certificate()))
 				b.keep()
 				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+				Expect(b.get(ctx, key, "/name")).To(Equal("Core C"))
 			})
 		})
 
