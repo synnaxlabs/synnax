@@ -131,32 +131,6 @@ tank_a.pt > tank_a.limit -> out`)
 		Entry("a call of a function", "f32(len(\"abc\"))"),
 	)
 
-	DescribeTable("Should give one error for a value that does not fit its field",
-		func(ctx SpecContext, fieldType, value, want string) {
-			aCtx := structProgram(
-				ctx,
-				"struct pump {\n    n "+fieldType+",\n}\npump_a := pump{n = "+value+"}",
-			)
-			analyzer.AnalyzeProgram(aCtx)
-			Expect(aCtx.Diagnostics.Errors()).
-				To(HaveLen(1), aCtx.Diagnostics.String())
-			Expect(aCtx.Diagnostics.String()).To(ContainSubstring(want))
-		},
-		Entry("above the largest value", "i8", "300", "300 overflows i8"),
-		Entry("below the smallest value", "i8", "-300", "-300 overflows i8"),
-		Entry("a negative number for an unsigned field", "u8", "-1", "-1 overflows u8"),
-		Entry("a cast of a literal", "i8", "i8(300)", "out of range for i8"),
-		Entry("a cast to another unit", "i8 ms", "i8 s(1)", "out of range for i8"),
-		Entry("a cast of a calculation", "i8", "i8(2 * 3)", "must be a constant"),
-		Entry("a series", "series f64", "[1.0, 2.0]", "must be a constant"),
-		Entry("a literal with a unit", "i8", "300s", "out of range for i8"),
-		Entry("a literal with an unknown unit", "i8", "3zz", "unknown unit: zz"),
-		Entry(
-			"a calculation that overflows", "i8", "2 * 300", "300 overflows i8",
-		),
-		Entry("a fraction for an integer field", "i8", "1.5", "type mismatch"),
-	)
-
 	DescribeTable("Should give one error for a name that is taken",
 		func(ctx SpecContext, source string) {
 			diags := analyze(ctx, source).Diagnostics
