@@ -117,9 +117,8 @@ func (p *printer) markStructValues(tokens []antlr.Token) {
 }
 
 // markLeadingMinuses records each '-' of content that starts a statement or an item.
-// The
-// token before it cannot show this, because a newline does not end an expression. It
-// records none when content does not parse.
+// The token before it cannot show this, because a newline does not end an expression.
+// It records none when content does not parse.
 func (p *printer) markLeadingMinuses(
 	content string,
 	tokens []antlr.Token,
@@ -142,11 +141,14 @@ func (p *printer) markLeadingMinuses(
 		return
 	}
 	walk(program, func(node antlr.Tree) {
-		switch n := node.(type) {
-		case parser.IStatementContext, parser.IBodyItemContext,
-			parser.ITopLevelItemContext:
-			start := n.(antlr.ParserRuleContext).GetStart()
-			if start.GetTokenType() == parser.ArcLexerMINUS {
+		item, ok := node.(antlr.ParserRuleContext)
+		if !ok {
+			return
+		}
+		switch item.GetRuleIndex() {
+		case parser.ArcParserRULE_statement, parser.ArcParserRULE_bodyItem,
+			parser.ArcParserRULE_topLevelItem:
+			if start := item.GetStart(); start.GetTokenType() == parser.ArcLexerMINUS {
 				p.leadingMinuses.Add(start.GetStart())
 			}
 		}
