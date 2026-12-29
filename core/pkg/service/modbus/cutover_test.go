@@ -31,6 +31,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
@@ -119,6 +120,7 @@ var _ = Describe("Cutover", func() {
 			Status:  statuses,
 			Legacy:  devices,
 			Channel: channels,
+			Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: cdb})),
 		}))
 	}
 
@@ -422,7 +424,7 @@ var _ = Describe("Cutover", func() {
 				for _, c := range cfgs {
 					var err error
 					switch c := c.(type) {
-					case modbus.ReadConfig:
+					case v3.ReadConfig:
 						var old v3.ReadConfig
 						old.Key, old.Device = uuid.New(), dev.Key
 						old.Channels = c.Channels
@@ -459,16 +461,16 @@ var _ = Describe("Cutover", func() {
 			return retrieve(ctx, open(ctx), dev)
 		}
 
-		readCfg := func(chs ...modbus.ReadChannelVariant) modbus.ReadConfig {
-			c := modbus.ReadConfig{}
+		readCfg := func(chs ...v3.ReadChannelVariant) v3.ReadConfig {
+			c := v3.ReadConfig{}
 			for _, ch := range chs {
-				c.Channels = append(c.Channels, modbus.ReadChannel{Variant: ch})
+				c.Channels = append(c.Channels, v3.ReadChannel{Variant: ch})
 			}
 			return c
 		}
 
-		base := func(address uint16) modbus.BaseReadChannel {
-			return modbus.BaseReadChannel{Key: uuid.New().String(), Address: address}
+		base := func(address uint16) v3.BaseReadChannel {
+			return v3.BaseReadChannel{Key: uuid.New().String(), Address: address}
 		}
 
 		It("Should move each kind of read and write", func(ctx SpecContext) {
@@ -586,7 +588,7 @@ var _ = Describe("Cutover", func() {
 				s := bind(ctx,
 					map[string]any{"register-input-4": temp.Key()},
 					nil,
-					readCfg(modbus.InputRegisterReadChannel{
+					readCfg(v3.InputRegisterReadChannel{
 						BaseReadChannel: base(4),
 						DataType:        telem.Uint16T,
 					}),
@@ -886,6 +888,7 @@ var _ = Describe("Cutover", func() {
 				DB:     cdb,
 				Status: statuses,
 				Legacy: devices,
+				Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: cdb})),
 			})).Error().To(MatchError(ContainSubstring("channel")))
 		})
 
@@ -893,7 +896,7 @@ var _ = Describe("Cutover", func() {
 			s := bind(ctx,
 				map[string]any{"register-input-4-float32": temp.Key()},
 				nil,
-				readCfg(modbus.InputRegisterReadChannel{
+				readCfg(v3.InputRegisterReadChannel{
 					BaseReadChannel: base(4),
 					DataType:        telem.Float32T,
 					WordsSwapped:    new(true),
@@ -932,7 +935,7 @@ var _ = Describe("Cutover", func() {
 			ctx SpecContext,
 			disabled bool,
 		) {
-			ch := modbus.HoldingRegisterStringReadChannel{
+			ch := v3.HoldingRegisterStringReadChannel{
 				BaseReadChannel: base(6),
 				Length:          8,
 			}
@@ -988,8 +991,8 @@ var _ = Describe("Cutover", func() {
 		)
 
 		It("Should drop a value whose task channels disagree", func(ctx SpecContext) {
-			value := func(swapped bool) modbus.HoldingRegisterReadChannel {
-				return modbus.HoldingRegisterReadChannel{
+			value := func(swapped bool) v3.HoldingRegisterReadChannel {
+				return v3.HoldingRegisterReadChannel{
 					BaseReadChannel: base(4),
 					DataType:        telem.Float32T,
 					BytesSwapped:    new(swapped),
@@ -1007,7 +1010,7 @@ var _ = Describe("Cutover", func() {
 		It("Should prefer an enabled task channel over a disabled one", func(
 			ctx SpecContext,
 		) {
-			stale := modbus.HoldingRegisterReadChannel{
+			stale := v3.HoldingRegisterReadChannel{
 				BaseReadChannel: base(4),
 				DataType:        telem.Float32T,
 				BytesSwapped:    new(false),
@@ -1028,7 +1031,7 @@ var _ = Describe("Cutover", func() {
 		})
 
 		It("Should take the swaps of a disabled task channel", func(ctx SpecContext) {
-			ch := modbus.InputRegisterReadChannel{
+			ch := v3.InputRegisterReadChannel{
 				BaseReadChannel: base(4),
 				DataType:        telem.Float32T,
 				WordsSwapped:    new(true),

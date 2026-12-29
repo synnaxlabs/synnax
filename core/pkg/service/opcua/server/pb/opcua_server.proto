@@ -182,6 +182,9 @@ message TrustFirstUsePayload {}
 message TrustPinnedPayload {
   // certificate is the only server certificate that the Driver trusts.
   string certificate = 1;
+  // unconfirmed is true when the Driver pinned the certificate itself and no person has
+  // confirmed it yet.
+  bool unconfirmed = 2;
 }
 message TrustValidationDisabledPayload {}
 message SecurityNonePayload {}

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -106,6 +107,74 @@ var _ = Describe("Size of the telemetry", func() {
 		clock.Advance(1)
 		expectNext()
 		Expect(MustBeOK(l.TSSize())).To(Equal(telem.Size(1_500)))
+	})
+
+	Describe("How the disk is used", func() {
+		var (
+			space  *spaceFS
+			spaces chan storage.Space
+		)
+		BeforeEach(func() {
+			space = &spaceFS{
+				FS:    vfs.NewMem(),
+				free:  5 * telem.Gigabyte,
+				total: 40 * telem.Gigabyte,
+			}
+			spaces = make(chan storage.Space, 10)
+			cfg.KVFS = space
+			cfg.SpaceHandler = func(s storage.Space) { spaces <- s }
+		})
+
+		DescribeTable("Should tell it after each measure",
+			func(ctx SpecContext, set, want *telem.Size) {
+				cfg.DiskReserve = set
+				l := MustOpenContext(storage.OpenLayer(ctx, cfg))
+				addFile("first", 1_000)
+				StartRun(l.Run)
+				expectNext()
+				Eventually(spaces).Should(Receive(Equal(storage.Space{
+					Telemetry: 1_000,
+					Free:      5 * telem.Gigabyte,
+					Total:     40 * telem.Gigabyte,
+					Reserve:   *want,
+				})))
+				addFile("second", 500)
+				space.set(4*telem.Gigabyte, nil)
+				clock.Advance(time.Minute)
+				Eventually(spaces).Should(Receive(Equal(storage.Space{
+					Telemetry: 1_500,
+					Free:      4 * telem.Gigabyte,
+					Total:     40 * telem.Gigabyte,
+					Reserve:   *want,
+				})))
+			},
+			Entry("with the default reserve", nil, new(telem.Gigabyte)),
+			Entry("with a reserve", new(2*telem.Gigabyte), new(2*telem.Gigabyte)),
+			Entry("with no reserve", new(telem.Size), new(telem.Size)),
+		)
+
+		It("Should keep the size when it cannot read the disk", func(ctx SpecContext) {
+			l := MustOpenContext(storage.OpenLayer(ctx, cfg))
+			addFile("first", 1_000)
+			space.set(0, errors.New("the disk is gone"))
+			StartRun(l.Run)
+			expectNext()
+			Expect(MustBeOK(l.TSSize())).To(Equal(telem.Size(1_000)))
+			Expect(spaces).ToNot(Receive())
+			Expect(logs.FilterMessage("failed to measure the size of the telemetry").
+				Len()).To(Equal(1))
+		})
+
+		It("Should tell nothing for a Layer in memory", func(ctx SpecContext) {
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+				InMemory:     new(true),
+				Clock:        clock,
+				SpaceHandler: cfg.SpaceHandler,
+			}))
+			StartRun(l.Run)
+			expectNext()
+			Expect(spaces).ToNot(Receive())
+		})
 	})
 
 	It("Should wait 100 times as long as a slow measure took", func(ctx SpecContext) {

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Form as Base } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import type { border, deep, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -25,7 +25,7 @@ export interface RadiusFieldsProps {
  * renderer clips against them; no symbol has ever varied the radius by corner.
  */
 export const RadiusFields = ({ path }: RadiusFieldsProps): ReactElement => {
-  const field = Base.useField(path);
+  const field = Form.useField(path);
   const corner = (field.value ?? Border.DEFAULT_RADIUS).topLeft;
   const set = (next: xy.XY): void =>
     field.onChange({

@@ -326,6 +326,21 @@ class TestReviewScripts:
             assert f".github/scripts/{script}" not in prompt
 
 
+class TestClosedPullRequest:
+    """Tests for a job whose pull request closed while it waited for a runner."""
+
+    def test_should_check_out_with_the_kept_script(self) -> None:
+        step = steps()["Check out the pull request"]
+        assert step["id"] == "pull"
+        assert step["run"] == '"$RUNNER_TEMP/scripts/checkout_pull.sh" "$PR"'
+
+    @pytest.mark.parametrize(
+        "name", ["Set up the task", "Read the Claude login", "Run the agent"]
+    )
+    def test_should_run_no_agent(self, name: str) -> None:
+        assert "steps.pull.outputs.closed != 'true'" in steps()[name]["if"]
+
+
 class TestShepherdMergeAuto:
     """Tests for the Agent - Shepherd run that starts Merge - Auto after it answers a
     review body."""

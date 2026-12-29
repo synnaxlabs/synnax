@@ -187,7 +187,7 @@ describe("testutil", () => {
             TimeSpan.milliseconds(100),
             TimeSpan.milliseconds(20),
           ),
-        ).rejects.toThrow();
+        ).rejects.toThrow("to be less than 3");
         await vi.advanceTimersByTimeAsync(100);
         await rejects;
       } finally {

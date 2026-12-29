@@ -187,4 +187,32 @@ var _ = Describe("Handler", func() {
 			ContainSubstring(`"path":["key"]`),
 		)))
 	})
+
+	It("Should reject a delete with an invalid device key", func(ctx SpecContext) {
+		transport.LabJackDeviceDelete.BindHandler(func(
+			context.Context,
+			device.DeleteRequest,
+		) (struct{}, error) {
+			return struct{}{}, nil
+		})
+		Expect(grpcdevice.NewLabJackDeviceDeleteServiceClient(conn).Exec(
+			ctx,
+			&grpcdevice.DeleteRequest{Keys: []string{"not-a-uuid"}},
+		)).Error().To(MatchError(ContainSubstring(`"path":["keys"]`)))
+	})
+
+	It("Should reject a created device with an invalid key", func(ctx SpecContext) {
+		transport.LabJackDeviceCreate.BindHandler(func(
+			context.Context,
+			device.CreateRequest,
+		) (device.CreateResponse, error) {
+			return device.CreateResponse{}, nil
+		})
+		Expect(grpcdevice.NewLabJackDeviceCreateServiceClient(conn).Exec(
+			ctx,
+			&grpcdevice.CreateRequest{
+				Devices: []*devicepb.Device{{Key: "not-a-uuid"}},
+			},
+		)).Error().To(MatchError(ContainSubstring(`"path":["devices"`)))
+	})
 })

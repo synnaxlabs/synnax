@@ -725,13 +725,13 @@ describe("scopedZ", () => {
   it("Should reject negative seq", () => {
     expect(() =>
       schema.parse({ key: "abc", dispatchKey: "dk", seq: -1, actions: [] }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 
   it("Should reject non-integer seq", () => {
     expect(() =>
       schema.parse({ key: "abc", dispatchKey: "dk", seq: 1.5, actions: [] }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 
   it("Should reject envelopes whose actions fail the inner schema", () => {
@@ -741,7 +741,7 @@ describe("scopedZ", () => {
         dispatchKey: "dk",
         actions: [{ kind: 7 }],
       }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 });
 
@@ -759,7 +759,7 @@ describe("dispatchReqZ", () => {
   });
 
   it("Should reject a body missing dispatchKey", () => {
-    expect(() => schema.parse({ key: "abc", actions: [] })).toThrow();
+    expect(() => schema.parse({ key: "abc", actions: [] })).toThrow(z.ZodError);
   });
 });
 

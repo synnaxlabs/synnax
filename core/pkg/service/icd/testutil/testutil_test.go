@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -145,6 +146,7 @@ var _ = Describe("Create", func() {
 			DB:          db,
 			ImEx:        imex.NewService(),
 			Enumeration: enumerations,
+			Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 	})
 	create := func(ctx SpecContext, ic *icd.ICD) error {

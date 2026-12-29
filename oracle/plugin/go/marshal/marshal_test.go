@@ -1962,6 +1962,16 @@ var _ = Describe("Receiver Names", func() {
 			"type OrderedReadChain struct{ Children []OrderedReadChain }",
 		),
 		Entry(
+			"a Go keyword",
+			"GraphOverlay struct { name string }",
+			"type GraphOverlay struct{ Name string }",
+		),
+		Entry(
+			"a Go builtin",
+			"LabelEntryName struct { labels string[] }",
+			"type LabelEntryName struct{ Labels []string }",
+		),
+		Entry(
 			"the json package",
 			"JustSomeOtherNode struct { data any }",
 			"type JustSomeOtherNode struct{ Data any }",

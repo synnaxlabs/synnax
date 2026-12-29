@@ -10,7 +10,6 @@
 package state
 
 import (
-	"cmp"
 	"iter"
 	"maps"
 	"math"
@@ -154,24 +153,13 @@ func checkOffsets(id uint64, ptrs Pointers, length uint32) error {
 
 // checkApart checks that the pointers of ch lie apart in time, across its segments.
 func checkApart(ch *Channel) error {
-	var all []Pointer
-	for seg := range ch.All() {
-		for _, p := range seg.Pointers.All() {
-			all = append(all, p)
+	last := telem.TimeStampMin
+	for i, r := range ch.order {
+		if i > 0 && r.first <= last {
+			return refuse("key %d has pointers that overlap at %d", ch.Key, r.first)
 		}
-	}
-	slices.SortFunc(
-		all,
-		func(a, b Pointer) int { return cmp.Compare(a.First, b.First) },
-	)
-	for i := 1; i < len(all); i++ {
-		if all[i].First <= all[i-1].Last {
-			return refuse(
-				"key %d has pointers that overlap at %d",
-				ch.Key,
-				all[i].First,
-			)
-		}
+		_, p := ch.pointer(i)
+		last = p.Last
 	}
 	return nil
 }

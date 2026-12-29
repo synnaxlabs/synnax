@@ -20,7 +20,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { ICD as PICD, Synnax } from "@synnaxlabs/pluto";
 import { deep, payload, unique, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
@@ -58,7 +58,7 @@ import {
   type StartOffset,
 } from "@/feature/kafka/task/types";
 import { CSS } from "@/platform/css";
-import type { Device as PlatformDevice } from "@/platform/device";
+import type { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
@@ -307,8 +307,8 @@ const LastPayload = ({ name, recordKey, claimed, ...rest }: LastPayloadProps) =>
   />
 );
 
-interface FieldDetailsProps extends MessagePanelProps {
-  field: ICD.TreeField;
+interface FieldDetailsProps
+  extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {
   /** The listen of the record, when it listens. */
   lastPayload?: ICD.LastPayloadState;
 }
@@ -522,7 +522,7 @@ const Records: FC<RecordsProps> = ({
   onExpand,
   made,
 }) => {
-  const client = PSynnax.use();
+  const client = Synnax.use();
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
   const formats = ICD.useFormats();
@@ -891,6 +891,7 @@ const Records: FC<RecordsProps> = ({
         format={format}
         device={device}
         lastPayload={lastPayload}
+        scales={ICD.scalesOf(records)}
       />
     );
   } else if (rec != null && format != null && current?.kind === "message") {
@@ -1045,9 +1046,7 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
   return <ICD.Plans plans={reads}>{children}</ICD.Plans>;
 };
 
-const Content = ({
-  device,
-}: PlatformDevice.TaskFormContentProps<kafka.cluster.Cluster>) => {
+const Content = ({ device }: Device.TaskFormContentProps<kafka.cluster.Cluster>) => {
   const topics = PForm.useFieldValue(root.config.topics);
   const records = topics.flatMap((t) => t.records);
   const [selected, setSelected] = useState<string[]>(() =>
@@ -1133,7 +1132,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
 
 const useRedeployTooltip = () => {
   const topics = PForm.useFieldValue(root.config.topics);
-  return ICD.useRedeployTooltip(topics.flatMap((t) => t.records).map(({ icd }) => icd));
+  const records = topics.flatMap((t) => t.records);
+  return ICD.useRedeployTooltip(
+    records.map(({ icd }) => icd),
+    { scales: ICD.scalesOf(records) },
+  );
 };
 
 export const Read = Task.wrapForm({
@@ -1143,5 +1146,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: READ_TYPE,
   onConfigure,
+  inputs: ({ topics }) => ICD.readInputs(topics.flatMap(({ records }) => records)),
   useRedeployTooltip,
 });

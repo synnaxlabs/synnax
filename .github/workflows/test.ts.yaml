@@ -782,6 +782,14 @@ jobs:
             { timeout 30 sudo -n dmesg 2> /dev/null ||
               timeout 30 sudo -n journalctl -k --no-pager; } \
               | grep -iE 'oom|killed process|segfault|traps' | tail -50 || true
+            # The message ID matches every dump; without a match, info shows only the
+            # last one. A dump lists the stack of the thread that crashed first.
+            timeout 60 sudo -n coredumpctl info --no-pager \
+              MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1 \
+              &> "$RUNNER_TEMP/diagnostics/core-dumps.txt" || true
+            echo "Core dumps:"
+            awk '/^ +Module / { next } /^ +PID: / { n = 0 } n++ < 60' \
+              "$RUNNER_TEMP/diagnostics/core-dumps.txt"
           fi
           if [ -f "$RUNNER_TEMP/diagnostics/webkit-memory.log" ]; then
             tail -n 40 "$RUNNER_TEMP/diagnostics/webkit-memory.log"

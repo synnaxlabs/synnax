@@ -19,9 +19,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Projects", Ordered, func() {
@@ -38,6 +40,7 @@ var _ = Describe("Projects", Ordered, func() {
 		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: env.Status,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		svc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 			DB:      db,
@@ -105,6 +108,52 @@ var _ = Describe("Projects", Ordered, func() {
 		Expect(stored(ctx, t.Key).Project).To(Equal(stand3))
 		apply(task.NewRemoveAction(task.RemovePayload{Key: "project"}))
 		Expect(stored(ctx, t.Key).Project).To(BeNil())
+	})
+
+	Describe("An edit of the project and the config in one apply", func() {
+		// moveAndEdit moves the task key to the project p and edits its sample rate.
+		moveAndEdit := func(ctx SpecContext, key task.Key, p project.Key) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(
+					ctx,
+					key,
+					task.NewSetAction(
+						task.SetPayload{Path: []string{"project"}, Value: p},
+					),
+					task.NewSetAction(task.SetPayload{
+						Path:  []string{"config", "sample_rate"},
+						Value: 25,
+					}),
+				)
+				return err
+			})
+		}
+
+		It("Should store both", func(ctx SpecContext) {
+			stand3 := createProject(ctx)
+			t := newDraft("read_levels", nil)
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(moveAndEdit(ctx, t.Key, *stand3)).To(Succeed())
+			moved := stored(ctx, t.Key)
+			Expect(moved.Project).To(Equal(stand3))
+			Expect(moved.Config).
+				To(HaveKeyWithValue("sample_rate", BeNumerically("==", 25)))
+		})
+
+		It("Should change neither when a task of the project has the name", func(
+			ctx SpecContext,
+		) {
+			from, to := createProject(ctx), createProject(ctx)
+			t, taken := newDraft("read_valves", from), newDraft("read_valves", to)
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(create(ctx, &taken)).To(Succeed())
+			before := stored(ctx, t.Key)
+			Expect(moveAndEdit(ctx, t.Key, *to)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(t.Name)),
+			))
+			Expect(stored(ctx, t.Key)).To(Equal(before))
+		})
 	})
 
 	Describe("MatchProjects", func() {

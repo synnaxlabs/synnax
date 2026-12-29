@@ -57,7 +57,7 @@ export const Button = ({
         CSS.B("symbol-primitive"),
         CSS.B("symbol-primitive-toggle"),
         delayed && CSS.BM("symbol-primitive-toggle", "delayed"),
-        orientation != null && CSS.loc(orientation),
+        CSS.loc(orientation),
         hold.pressed && CSS.M("pressed"),
         className,
       )}

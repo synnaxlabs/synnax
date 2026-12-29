@@ -22,6 +22,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
@@ -34,8 +35,8 @@ import (
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
-// openFS counts the open files of its tree, and refuses to remove a file or directory
-// that holds an open file, as Windows does.
+// openFS counts the open files of its tree, and refuses to remove or rename a file or
+// directory that holds an open file, as Windows does.
 type openFS struct {
 	xfs.FS
 	dir   string
@@ -82,6 +83,22 @@ func (f *openFS) Remove(name string) error {
 		return errors.Newf("remove of %s, which holds the open file %s", name, n)
 	}
 	return f.FS.Remove(name)
+}
+
+func (f *openFS) Rename(name, to string) error {
+	if n := f.openUnder(path.Join(f.dir, name)); n != "" {
+		return errors.Newf("rename of %s, which holds the open file %s", name, n)
+	}
+	return f.FS.Rename(name, to)
+}
+
+// openAll returns each open file.
+func (f *openFS) openAll() []string {
+	f.count.mu.Lock()
+	defer f.count.mu.Unlock()
+	return lo.Keys(lo.PickBy(f.count.files, func(_ string, open int) bool {
+		return open != 0
+	}))
 }
 
 // openUnder returns an open file at or under name, or "" when none is open.

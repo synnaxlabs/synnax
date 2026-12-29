@@ -492,6 +492,36 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ethercat/slave/delete",
 			),
 			Entry(
+				"unary Git remote create",
+				http.MethodPost,
+				"/api/v1/git/remote/create",
+			),
+			Entry(
+				"unary Git remote retrieve",
+				http.MethodPost,
+				"/api/v1/git/remote/retrieve",
+			),
+			Entry(
+				"unary Git remote dispatch",
+				http.MethodPost,
+				"/api/v1/git/remote/dispatch",
+			),
+			Entry(
+				"unary Git remote delete",
+				http.MethodPost,
+				"/api/v1/git/remote/delete",
+			),
+			Entry(
+				"unary Git unit retrieve",
+				http.MethodPost,
+				"/api/v1/git/unit/retrieve",
+			),
+			Entry(
+				"unary Git push",
+				http.MethodPost,
+				"/api/v1/git/push",
+			),
+			Entry(
 				"unary Sift environment create",
 				http.MethodPost,
 				"/api/v1/sift/environment/create",
@@ -573,6 +603,21 @@ var _ = Describe("HTTP", func() {
 				"unary certificate create",
 				http.MethodPost,
 				"/api/v1/certificate/create",
+			),
+			Entry(
+				"unary retention rule create",
+				http.MethodPost,
+				"/api/v1/retention/rule/create",
+			),
+			Entry(
+				"unary retention rule preview",
+				http.MethodPost,
+				"/api/v1/retention/rule/preview",
+			),
+			Entry(
+				"unary retention rule applied",
+				http.MethodPost,
+				"/api/v1/retention/rule/applied",
 			),
 		)
 

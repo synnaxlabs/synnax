@@ -268,16 +268,12 @@ func (p *pacer) prevAuto(
 			break
 		}
 		if !found {
-			low = p.bounds.Start
 			break
 		}
 		if chunks == 1 {
 			cursor = tr.End
 		}
 		low, p.onSample = tr.Start, true
-	}
-	if low <= *p.floor {
-		low = p.bounds.Start
 	}
 	p.cursor, p.prevStart = cursor, max(low, l.start)
 	if err := p.emit(l.out, &sent, send); err != nil || sent {

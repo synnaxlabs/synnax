@@ -9,7 +9,7 @@
 // included in the file licenses/APL.txt.
 
 import Code from "astro/components/Code.astro";
-import { grammar as arcGrammar } from "@synnaxlabs/arc";
+import { grammar } from "@synnaxlabs/arc";
 import { theme } from "@synnaxlabs/site-common/shiki";
 
 import { BANDS, kinds } from "@/components/arc/diagnostic";
@@ -43,7 +43,7 @@ import { InlineCode } from "@/components/text/InlineCode";
                             {example === "" ? (
                                 <p class="arc-kind__none">No example</p>
                             ) : (
-                                <Code code={example} lang={arcGrammar} theme={theme} />
+                                <Code code={example} lang={grammar} theme={theme} />
                             )}
                         </div>
                     </details>

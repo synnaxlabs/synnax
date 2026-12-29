@@ -204,8 +204,8 @@ func (rd *Reader) Stamps(r io.ReaderAt, s Committed, dst []byte, pos int64) erro
 	if err := rd.loadTable(r, s); err != nil {
 		return err
 	}
-	n := int64(len(dst)) / stampSize
-	if len(dst)%stampSize != 0 || pos < 0 || pos+n > int64(rd.tab.samples) {
+	n := int64(len(dst)) / StampSize
+	if len(dst)%StampSize != 0 || pos < 0 || pos+n > int64(rd.tab.samples) {
 		return errors.Newf("read of %d bytes at position %d of version 2 segment %d "+
 			"of %d samples", len(dst), pos, s.ID, rd.tab.samples)
 	}
@@ -227,17 +227,17 @@ func (rd *Reader) Stamps(r io.ReaderAt, s Committed, dst []byte, pos int64) erro
 		m := min(int64(end)-pos, n)
 		if e.word&rawEntry != 0 {
 			idx := int64(e.word&^rawEntry) + pos - int64(e.pos)
-			if err = rd.Read(r, s, dst[:m*stampSize], idx*stampSize); err != nil {
+			if err = rd.Read(r, s, dst[:m*StampSize], idx*StampSize); err != nil {
 				break
 			}
 		} else {
 			x := e.stamp + (pos-int64(e.pos))*int64(e.word)
 			for j := range m {
-				binary.LittleEndian.PutUint64(dst[j*stampSize:], uint64(x))
+				binary.LittleEndian.PutUint64(dst[j*StampSize:], uint64(x))
 				x += int64(e.word)
 			}
 		}
-		dst, pos, n = dst[m*stampSize:], pos+m, n-m
+		dst, pos, n = dst[m*StampSize:], pos+m, n-m
 		if n == 0 {
 			return nil
 		}
@@ -321,12 +321,12 @@ func (rd *Reader) searchRaw(
 	end uint32,
 	ts int64,
 ) (int64, bool, error) {
-	idx, b := int64(e.word&^rawEntry), rd.word[:stampSize]
+	idx, b := int64(e.word&^rawEntry), rd.word[:StampSize]
 	lo, hi := int64(0), int64(end-e.pos)
 	exact := false
 	for lo < hi {
 		mid := lo + (hi-lo)/2
-		if err := rd.Read(r, s, b, (idx+mid)*stampSize); err != nil {
+		if err := rd.Read(r, s, b, (idx+mid)*StampSize); err != nil {
 			return 0, false, err
 		}
 		if x := int64(binary.LittleEndian.Uint64(b)); x < ts {

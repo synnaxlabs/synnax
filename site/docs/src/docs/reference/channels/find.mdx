@@ -63,14 +63,33 @@ In the channel explorer, you can:
 - Click a channel to open its page.
 - Hold **Shift** or **Ctrl** (**Cmd** on macOS) and click to select more than one
   channel. Press **Ctrl+A** (**Cmd+A** on macOS) to select all of them.
-- Right-click a channel to plot, rename, copy, download, or delete it. The menu acts on
-  every selected channel.
+- Right-click a channel to plot, rename, copy, or delete it, or to download or delete
+  its data. The menu acts on every selected channel.
 
 To move channels to a folder, select them, right-click one of them, and select **Move to
 folder**. Pick a folder, or type a new name to create one.
 
 The explorer keeps its filters and its grouping in
 [views](/reference/ranges/find#views), as the range explorer does.
+
+<Divider.Divider x />
+
+## Select many channels
+
+The dialogs that [download](/reference/ranges/export) and
+[delete](/reference/client/delete-data) data show the channels in their folders, with a
+checkbox on each line.
+
+- **A folder** -> select its checkbox to take every channel in it. A folder with only
+  some channels selected shows a line in its checkbox and a count, such as "2 of 16".
+- **A search** -> type part of a name, then press **Enter** to add every match to the
+  selection. `*` stands for any text, so `valve_*_state` finds `valve_12_state`.
+- **A list of names** -> copy the names from a spreadsheet or a script, one on each
+  line, and paste them into the search. The dialog names each one that it does not find.
+- **Lines next to each other** -> select the first, then hold **Shift** and select the
+  last.
+
+To check the selection, click **Show selected** below the list.
 
 <Divider.Divider x />
 

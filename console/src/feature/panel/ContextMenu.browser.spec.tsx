@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  group,
-  panel,
-  project,
-  schematic,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { group, panel, project, schematic, type Synnax } from "@synnaxlabs/client";
 import {
   type BuiltinRole,
   createTestClient,
@@ -423,7 +417,7 @@ describe("Panel.TabMenuItems", () => {
 
 describe("Panel.TabMenuItems permissions", () => {
   const setupAs = async (
-    as: Client,
+    as: Synnax,
     tab: panel.Tab,
   ): Promise<FC<PropsWithChildren>> => {
     const existing = await createServerPanel(

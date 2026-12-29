@@ -18,6 +18,11 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
 )
 
+// MigrateReadEntry lifts a v2 read entry to v3, with no scale.
+func MigrateReadEntry(ctx context.Context, old v2.ReadEntry) (ReadEntry, error) {
+	return autoMigrateReadEntry(ctx, old)
+}
+
 // MigrateReadConfig lifts a v2 read config to v3. It keeps the inline entries, for
 // ResolveReadConfig to add back with an ICD.
 func MigrateReadConfig(ctx context.Context, old v2.ReadConfig) (ReadConfig, error) {

@@ -565,6 +565,18 @@ describe("Input.DateTime", () => {
       expect(nudge(text, 6, "ArrowUp")).toBe("2026-09-23 14:05:00.000 137");
       expect(nudge(text, 0, "ArrowDown")).toBe("2025-08-23 14:05:00.000 137");
     });
+
+    it("should hold a month step to the last day of a shorter month", () => {
+      expect(nudge("2026-01-31 14:05:00", 6, "ArrowUp")).toBe("2026-02-28 14:05:00");
+      expect(nudge("2026-03-31 14:05:00", 6, "ArrowDown")).toBe("2026-02-28 14:05:00");
+      expect(nudge("2026-10-31 14:05:00", 6, "ArrowUp", true)).toBe(
+        "2027-08-31 14:05:00",
+      );
+    });
+
+    it("should hold a year step from February 29 to February 28", () => {
+      expect(nudge("2028-02-29 14:05:00", 0, "ArrowUp")).toBe("2029-02-28 14:05:00");
+    });
   });
 
   it("should stay open on Enter when the text is not a time", () => {

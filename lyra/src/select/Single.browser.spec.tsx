@@ -22,7 +22,6 @@ import {
 } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-import { Component } from "@/component";
 import { Dialog } from "@/dialog";
 import { Haul } from "@/haul";
 import { Icon } from "@/icon";
@@ -30,10 +29,10 @@ import { Input } from "@/input";
 import { List } from "@/list";
 import { Menu } from "@/menu";
 import { Select } from "@/select";
+import { renderTestItem, TEST_DATA, type TestEntry } from "@/select/testutil";
 import { Shortcut } from "@/shortcut";
 import { dropHighlight, renderThemed } from "@/styletest";
 import { mockGeometry } from "@/testutil";
-import { Text } from "@/text";
 
 // Shortcut closes the dialog and menu on Escape.
 const Providers = ({ children }: PropsWithChildren): ReactElement => (
@@ -42,27 +41,6 @@ const Providers = ({ children }: PropsWithChildren): ReactElement => (
 
 describe("Select.Single", () => {
   beforeAll(() => mockGeometry(100, 100));
-
-  interface TestEntry {
-    key: string;
-    name: string;
-  }
-
-  const testData: TestEntry[] = [
-    { key: "1", name: "First Item" },
-    { key: "2", name: "Second Item" },
-    { key: "3", name: "Third Item" },
-  ];
-
-  const listItemRenderProp = Component.renderProp((props: List.ItemProps<string>) => {
-    const { itemKey } = props;
-    const item = testData.find((i) => i.key === itemKey);
-    return (
-      <Select.Item {...props}>
-        <Text.Text>{item?.name} Option</Text.Text>
-      </Select.Item>
-    );
-  });
 
   const createSelectSingle = (
     initialValue?: string,
@@ -77,7 +55,7 @@ describe("Select.Single", () => {
       >,
     ) => {
       const { data, getItem, search } = List.useStaticData<string, TestEntry>({
-        data: testData,
+        data: TEST_DATA,
       });
       const [value, setValue] = useState<string | undefined>(initialValue);
       const handleChange = (key: string | undefined) => {
@@ -94,7 +72,7 @@ describe("Select.Single", () => {
           onSearch={search}
           {...props}
         >
-          {listItemRenderProp}
+          {renderTestItem}
         </Select.Single>
       );
     };
@@ -237,7 +215,7 @@ describe("Select.Single", () => {
     const onChange = vi.fn();
     const SelectSingle = () => {
       const { data, getItem, search } = List.useStaticData<string, TestEntry>({
-        data: testData,
+        data: TEST_DATA,
       });
       return (
         <Select.Single<string, TestEntry>
@@ -248,7 +226,7 @@ describe("Select.Single", () => {
           resourceName="Test Item"
           onSearch={search}
         >
-          {listItemRenderProp}
+          {renderTestItem}
         </Select.Single>
       );
     };
@@ -562,7 +540,7 @@ describe("Select.Single", () => {
     // Holds a fixed value, which may have no entry in the data.
     const Stored = ({ value, onChange = vi.fn() }: StoredProps) => {
       const { data, getItem } = List.useStaticData<string, TestEntry>({
-        data: testData,
+        data: TEST_DATA,
       });
       return (
         <Select.Single<string, TestEntry>
@@ -574,7 +552,7 @@ describe("Select.Single", () => {
           allowNone
           icon={<Icon.Add />}
         >
-          {listItemRenderProp}
+          {renderTestItem}
         </Select.Single>
       );
     };
@@ -665,7 +643,7 @@ describe("Select.Single", () => {
       const onMultipleChange = vi.fn();
       const Pair = () => {
         const { data, getItem } = List.useStaticData<string, TestEntry>({
-          data: testData,
+          data: TEST_DATA,
         });
         return (
           <Haul.Provider>
@@ -678,7 +656,7 @@ describe("Select.Single", () => {
               haulType={HAUL_TYPE}
               {...singleProps}
             >
-              {listItemRenderProp}
+              {renderTestItem}
             </Select.Single>
             <Select.Multiple<string, TestEntry>
               getItem={getItem}
@@ -689,7 +667,7 @@ describe("Select.Single", () => {
               haulType={HAUL_TYPE}
               {...multipleProps}
             >
-              {listItemRenderProp}
+              {renderTestItem}
             </Select.Multiple>
             <MixedSource />
           </Haul.Provider>
@@ -740,7 +718,7 @@ describe("Select.Single", () => {
       const onChange = vi.fn();
       const Pair = () => {
         const { data, getItem } = List.useStaticData<string, TestEntry>({
-          data: testData,
+          data: TEST_DATA,
         });
         return (
           <Haul.Provider>
@@ -752,7 +730,7 @@ describe("Select.Single", () => {
               resourceName="Source"
               haulType={HAUL_TYPE}
             >
-              {listItemRenderProp}
+              {renderTestItem}
             </Select.Single>
             <Source />
           </Haul.Provider>
