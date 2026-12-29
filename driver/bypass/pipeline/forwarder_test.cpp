@@ -2803,6 +2803,8 @@ protected:
         const size_t writes = 100000,
         const std::optional<size_t> long_frame = std::nullopt
     ) const {
+        // The forwarder filters frame 0 only when no writer is open at its write.
+        server->hold_opens = true;
         std::promise<void> filled;
         auto calls = std::make_shared<std::atomic<int>>(0);
         auto forwarder = std::make_unique<Forwarder>(
@@ -2831,6 +2833,7 @@ protected:
             }
         );
         EXPECT_NIL(forwarder->write(trio_frame(0)));
+        server->release_opens();
         server->await_started(1);
         for (size_t i = 1; i < SPILL_FRAMES; i++)
             EXPECT_NIL(forwarder->write(

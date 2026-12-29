@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -183,8 +184,7 @@ var _ = Describe("Control job", func() {
 			Entry("an uninstall with a path", "uninstall /tmp/evil\n"),
 			Entry("an argument", "start /tmp/evil\n"),
 			Entry("an argument of an administrator", "stop /tmp/evil\n"),
-			Entry("a path for the log", "log /tmp/evil\n"),
-			Entry("a path for the support file", "support-file /tmp/evil\n"),
+			Entry("the log", "log\n"),
 			Entry("a setting with no value", "set port\n"),
 			Entry("a setting with two values", "set port 9091 9092\n"),
 			Entry("an update with no version", "update\n"),
@@ -288,6 +288,39 @@ var _ = Describe("Control job", func() {
 			Expect(host.Uninstall(ctx, GinkgoWriter, newTool(root, host))).To(Succeed())
 			Expect(host.RequestStart()).
 				To(MatchError(ContainSubstring("is not installed")))
+		})
+	})
+
+	Describe("RequestRestart", func() {
+		// answer answers one connection to the socket with the error of a restart.
+		answer := func(restart error) {
+			GinkgoHelper()
+			listener := MustSucceed(net.Listen("unix", socket))
+			done := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(done)
+				conn := MustSucceed(listener.Accept())
+				Expect(host.Answer(conn, macos.Actions{
+					Restart: func() error { return restart },
+				})).To(Succeed())
+				Expect(conn.Close()).To(Succeed())
+			}()
+			DeferCleanup(func() {
+				Eventually(done).Should(BeClosed())
+				Expect(listener.Close()).To(Succeed())
+			})
+		}
+
+		It("Should restart the Core", func() {
+			answer(nil)
+			Expect(host.RequestRestart()).To(Succeed())
+		})
+
+		It("Should return why the Core did not restart", func() {
+			answer(errors.New("the Core did not start: a problem"))
+			Expect(host.RequestRestart()).
+				To(MatchError("the Core did not start: a problem"))
 		})
 	})
 
