@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status } from "@synnaxlabs/client";
+import { rack, status } from "@synnaxlabs/client";
 import type { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -106,10 +106,11 @@ export const Controls = ({
   const type = Form.useFieldValue(formPath.type);
   const rackKey = Form.useFieldValue(formPath.rack, { optional: true }) ?? null;
   const integration = useRegistry().getIntegration(type);
+  const onRack = rack.integrationZ.safeParse(integration?.prefix);
   const args =
-    integration == null
+    integration == null || !onRack.success
       ? null
-      : { integration: integration.prefix, name: integration.name };
+      : { integration: onRack.data, name: integration.name };
   // A deploy moves the task to the rack of its device, so only a block on every rack
   // disables Start.
   const blocked = Rack.useBlockedReason(args && { ...args, rack: null });

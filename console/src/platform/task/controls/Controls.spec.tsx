@@ -82,9 +82,10 @@ describe("Controls.Controls", () => {
     createTaskRack: (integration: rack.Integration) => Promise<rack.Rack>,
     taskStatus: task.Status,
   ) => {
-    const beta: Task.Integration = { ...ACME, prefix: "mqtt", name: "Beta" };
-    await createRunningRack(client, beta.prefix);
-    const taskRack = await createTaskRack(beta.prefix);
+    const prefix: rack.Integration = "mqtt";
+    const beta: Task.Integration = { ...ACME, prefix, name: "Beta" };
+    await createRunningRack(client, prefix);
+    const taskRack = await createTaskRack(prefix);
     const rendered = await renderControls({
       values: {
         key: "1",

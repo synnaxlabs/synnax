@@ -15,6 +15,7 @@ import { errors, unique } from "@synnaxlabs/x";
 import { cloneElement } from "react";
 
 import { CAN } from "@/feature/can";
+import { CoreLink } from "@/feature/core-link";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -36,6 +37,7 @@ import { Panel } from "@/platform/panel";
 import type { Task } from "@/platform/task";
 
 const FORMS: Task.Forms = {
+  ...CoreLink.Task.FORMS,
   ...EtherCAT.Task.FORMS,
   ...HTTP.Task.FORMS,
   ...Kafka.Task.FORMS,
