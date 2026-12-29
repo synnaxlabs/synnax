@@ -565,6 +565,22 @@ var _ = Describe("Read", func() {
 				))
 			})
 
+			It("Should name the ICD of each read when there are several", func(
+				ctx SpecContext,
+			) {
+				other := plant
+				other.Key, other.Name = uuid.New(), "Pump"
+				both := map[icd.Key]icd.ICD{plant.Key: plant, other.Key: other}
+				Expect(resolver.Check(ctx, db, []read.Read{
+					readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
+					readAt(1, other.Key, readOf(status, bind(temp, valueKey))),
+				}, both, nil, nil)).To(MatchError(
+					"reads.1.messages.0.bindings.0.channel: field temp of message " +
+						"Status of ICD Plant and field temp of message Status of ICD " +
+						"Pump both use channel value. Give each its own channel",
+				))
+			})
+
 			It("Should accept a read of binary messages and a read of text messages",
 				func(ctx SpecContext) {
 					Expect(check(ctx,

@@ -633,6 +633,10 @@ func (c Checker) message(
 		return icd.Message{}, false, nil
 	}
 	fields := fieldsOf(msg.Payload)
+	msgName := msg.Name
+	if name == "" && len(c.icds) > 1 {
+		msgName += " of ICD " + ic.Name
+	}
 	if rm.Time != nil {
 		if err := checkTime(*rm.Time, fields, msg.Name); err != nil {
 			if err = at(err, "time"); err != nil {
@@ -649,13 +653,13 @@ func (c Checker) message(
 			), "bindings", strconv.Itoa(j), "field"); err != nil {
 				return icd.Message{}, false, err
 			}
-			w := writer("a field that message " + msg.Name + " does not have")
+			w := writer("a field that message " + msgName + " does not have")
 			if err := c.claimBinding(b, w, bindingPath, keep); err != nil {
 				return icd.Message{}, false, err
 			}
 			continue
 		}
-		w := writer("field " + f.name + " of message " + msg.Name)
+		w := writer("field " + f.name + " of message " + msgName)
 		if err := c.checkBinding(b, f, w, bindingPath, keep); err != nil {
 			return icd.Message{}, false, err
 		}
