@@ -190,12 +190,14 @@ const NUMBER = /^_\d+$/;
 export const usePlannedChannelName = <N extends string | undefined>(
   path: deep.Target<channel.Key>,
   name: N,
-): N | string => {
-  const planned = useChannelSlot(path)?.name ?? "";
-  // An answer for an earlier name says nothing about this one.
-  return name != null &&
-    planned.startsWith(name) &&
-    NUMBER.test(planned.slice(name.length))
-    ? planned
-    : name;
-};
+): N | string =>
+  // Selects the name, not the slot, so an answer that keeps the name renders nothing.
+  useSlots((slots) => {
+    const planned = slots.get(String(path))?.name ?? "";
+    // An answer for an earlier name says nothing about this one.
+    return name != null &&
+      planned.startsWith(name) &&
+      NUMBER.test(planned.slice(name.length))
+      ? planned
+      : name;
+  });
