@@ -109,7 +109,8 @@ A segment stores a `uint16` unit beside its data type. Cesium never reads its me
 `x/go/unit` (NEW) holds one table: symbol, name, kind, factor, offset, and the other
 ways people type it. `go generate` writes the same table for TypeScript, which converts
 what a screen shows, and for C++ (§3.3). CI generates them again and fails when one is
-stale (`scripts/check_go_generate.sh`). Python holds text only.
+stale: the check compares the whole repo (`scripts/check_go_generate.sh`), and a change
+to a written table starts it too. Python holds text only.
 
 - **Conversion**: `to = factor * from + offset`, between two units of one kind. Every
   factor is above zero, so a minimum stays a minimum.
@@ -194,10 +195,16 @@ client.channels.create(name="pt_1", data_type="float32", unit="psi")
   highest entry with that text, or adds one. Old stretches keep their entry.
 - **A wrong label** (`label_unit`): The text was wrong, and the numbers were right. It
   names an entry by its key and changes its text, so every stretch that points at it is
-  right at once. No segment changes, and no number of an automation or a calculation,
-  which hold the key (§3.5). A symbol, cell, or axis holds text, so a fix of the current
-  unit gives it the new one where it named the old one. It also labels key 0, for data
-  from before units.
+  right at once. No segment changes, and no bare number of an automation or a
+  calculation, which hold the key (§3.5). A symbol, cell, or axis holds text, so a fix
+  of the current unit gives it the new one where it named the old one. It also labels
+  key 0, for data from before units.
+- **A label fix and a number with a unit**: `ox_tank_pressure > 50psi` compares in the
+  unit of the channel, so a fix from psi to bar moves that limit from 50 to 3.45. That
+  is the limit that the person wrote, but they must not learn of it at a restart. So a
+  label fix makes the plan of §3.5 too. It lists each such comparison, and each
+  automation or calculation that will not compile, as after a fix from psi to psig, and
+  the person continues or cancels.
 
 The output of a calculation takes only a label, since its numbers come from its
 expression.
@@ -221,9 +228,10 @@ their links to the channel, and edits them in the same transaction, as a rename 
 - **`units` of an Arc and a calculation** is a list of a channel and a `UnitKey`. It is
   not a map, because a map key cannot carry the link to its channel (RFC 0143 §3.6). It
   is on the Arc, not in its task config, because the numbers are in the Arc: a copy, a
-  file, and an Arc with no task need it too. The hash of a program holds the key of each
-  channel, so a change that keeps psi does not mark an automation as out of date. An Arc
-  and a module that name two units for one channel do not compile together.
+  file, and an Arc with no task need it too. The hash of a program holds the text of
+  each unit, so a change that keeps psi does not mark an automation as out of date, and
+  a label fix does. An Arc and a module that name two units for one channel do not
+  compile together.
 - **Outputs**: An output task reads its command channel, so bar in place of psi moves
   hardware. It names the unit that it states (§3.6) on each open. The Core refuses the
   change while the config of an output task names the channel and states no unit,
@@ -307,8 +315,9 @@ both. The shape of Arc's unit does not change here (§4).
 An automation that compiled before must not change its meaning. The Core compiles it
 again when its Driver restarts, so a rule that waits for a deploy is not enough. The
 compiler uses the unit of a channel only when `units` of the Arc names one. A deploy and
-a change of unit write it, and first list each comparison that changes. Phase 6 compiles
-each Arc in the docs, specs, and examples both ways, and lists each difference.
+a change of unit write it, and first list each comparison that changes, as a label fix
+does. Phase 6 compiles each Arc in the docs, specs, and examples both ways, and lists
+each difference.
 
 ## 4 Not in this design
 
@@ -320,7 +329,8 @@ in the scale.
 
 Each phase lands alone, and `main` works after each one. Until phase 7, the Core refuses
 a change from one unit to another, so no reader sees a change that nothing guards. A
-first unit and a label fix work from phase 2.
+first unit and a label fix work from phase 2. No automation reads a unit before phase 6,
+which adds the list that a label fix shows.
 
 - **Upgrade**: A channel, calculation, Arc, and plot from v0.62 get empty units.
   Migration specs start from v0.62.2 data. An older client gets converted numbers, and
@@ -348,6 +358,6 @@ first unit and a label fix work from phase 2.
 | 3     | Read and stream a channel in one unit              | `core/pkg/distribution`, `core/pkg/service/framer`, `core/pkg/transport`, `client`, `pluto/src/telem`, `site/docs`                                                                 | 2          |
 | 4     | Keep units on the local bus of a Driver            | `x/cpp`, `client/cpp`, `driver`                                                                                                                                                    | 3          |
 | 5     | Show and pick the unit of a readout, cell, or axis | `schemas/synnax`, `core/pkg/service`, `client`, `pluto/src`, `console/src/feature`, `docs/agents/ux`, `site/docs`                                                                  | 3          |
-| 6     | Check units in Arc automations                     | `schemas/synnax`, `arc`, `core/pkg/service/arc`, `core/pkg/service/channel/resolver`, `driver/arc`, `client`, `site/docs`                                                          | 4          |
+| 6     | Check units in Arc automations                     | `schemas/synnax`, `arc`, `core/pkg/service/arc`, `core/pkg/service/channel/resolver`, `core/pkg/api/impact`, `driver/arc`, `client`, `console/src`, `site/docs`                    | 4          |
 | 7     | Change a unit and keep what people wrote           | `schemas/synnax`, `core/pkg/service`, `core/pkg/api/impact`, `driver`, `client`, `console/src`, `docs/agents`, `site/docs`                                                         | 5, 6       |
 | 8     | Set the unit of a channel at a deploy              | `core/pkg/service`, `driver`, `console/src/platform/task`, `site/docs`                                                                                                             | 7          |
