@@ -172,11 +172,11 @@ func OpenEngine(
 			return nil, nil, err
 		}
 		snapshot = &state.Snapshot{}
-	}
-	if created && old {
-		snapshot, e.Opened.Unread, err = convert(r.DB, bounds.Pointers)
-		if err != nil {
-			return nil, nil, err
+		if old {
+			snapshot, e.Opened.Unread, err = convert(r.DB, bounds.Pointers)
+			if err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 	e.Opened.DB, e.Opened.Converted = r.DB, created && old
@@ -717,6 +717,9 @@ func (e *Engine) replay(sequence uint64, records []log.Record) error {
 		e.links.replay(r)
 	}
 	err := e.State.Replay(sequence, records)
+	if errors.Is(err, state.ErrRefused) {
+		return errors.Mark(err, recovery.ErrRecordRefused)
+	}
 	if !errors.Is(err, checkpoint.ErrPartReadFailed) {
 		return err
 	}
@@ -1202,9 +1205,8 @@ func (e *Engine) CutAt(
 		if *buf == nil {
 			*buf = make([]byte, segment.BlockSize)
 		}
-		edge := &state.Edge{Segment: seg, Pointer: p}
 		var err error
-		if offset, err = e.variableOffset(rd, *buf, key, edge, int(k)); err != nil {
+		if offset, err = e.variableOffset(rd, *buf, key, seg, p, int(k)); err != nil {
 			return nil, err
 		}
 	} else {
@@ -1218,7 +1220,7 @@ func (e *Engine) CutAt(
 	}, nil
 }
 
-// variableOffset returns the stream offset of sample k of the pointer of edge, whose
+// variableOffset returns the stream offset of sample k of pointer p of seg, whose
 // samples each hold a uint32 length and then that many bytes, through rd, with buf as
 // scratch space. It reads the trailers of a few blocks, and in a version 0 segment,
 // which has none, the pointer from its start to the sample.
@@ -1226,15 +1228,15 @@ func (e *Engine) variableOffset(
 	rd *segment.Reader,
 	buf []byte,
 	key channel.Key,
-	edge *state.Edge,
+	seg state.Segment,
+	p state.Pointer,
 	k int,
 ) (uint32, error) {
-	p := edge.Pointer
-	com, err := e.Files.ReadCommitted(key, edge.Segment)
+	com, err := e.Files.ReadCommitted(key, seg)
 	if err != nil {
 		return 0, err
 	}
-	h := e.Files.Open(key, edge.Segment)
+	h := e.Files.Open(key, seg)
 	at, err := com.SeekFrom(rd, h, buf, int64(p.Offset), uint32(k))
 	if err = errors.Join(err, h.Close()); err != nil {
 		return 0, err

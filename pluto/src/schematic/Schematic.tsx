@@ -32,6 +32,7 @@ import { LinesProvider, type LinesProviderProps } from "@/schematic/LinesProvide
 import { useLock } from "@/schematic/lock";
 import { Menu } from "@/schematic/menu";
 import { Node } from "@/schematic/node";
+import { PipeIndicators } from "@/schematic/PipeIndicators";
 import { Placement } from "@/schematic/placement";
 import { port } from "@/schematic/port";
 import { Problem } from "@/schematic/problem";
@@ -286,6 +287,7 @@ const Canvas = ({
           {editable && <Convert />}
           {filter}
           {!editable && lens !== "all" && <LineHover />}
+          <PipeIndicators explained={!editable && !tooltipsDisabled} />
           {!editable && !tooltipsDisabled && <HoverTooltip />}
           {nodes.length === 0 && emptyContent != null && (
             <Flex.Box center className={CSS.BE("schematic", "empty")}>
@@ -323,13 +325,13 @@ const Provider = ({
       >
         <HighlightProvider>
           <DragScope>
-            <LinesProvider snap={snap}>
-              <Node.Indicator.Provider visible={visible}>
-                <Problem.Provider visible={visible} editable={editable}>
+            <Node.Indicator.Provider visible={visible}>
+              <Problem.Provider visible={visible} editable={editable}>
+                <LinesProvider snap={snap}>
                   <Tooltip.Provider>{children}</Tooltip.Provider>
-                </Problem.Provider>
-              </Node.Indicator.Provider>
-            </LinesProvider>
+                </LinesProvider>
+              </Problem.Provider>
+            </Node.Indicator.Provider>
           </DragScope>
         </HighlightProvider>
       </Node.GroupBox.Locked.Context>

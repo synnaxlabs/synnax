@@ -463,11 +463,7 @@ var _ = Describe("Siblings in a stored DB", func() {
 		}
 		createV062(ctx, fresh.DB, stored)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
-		var upgraded channel.Channel
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchKeys(stored.Key())).
-			Entry(&upgraded).
-			Exec(ctx, fresh.DB)).To(Succeed())
+		upgraded := retrieveChannel(ctx, svc, fresh.DB, stored.Key())
 		Expect(upgraded.Name).To(Equal("Stand \u00C5 brk2"))
 		ch := channel.Channel{
 			Name:     "Stand \u00C5 brk2",

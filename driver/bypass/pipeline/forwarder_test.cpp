@@ -2087,31 +2087,73 @@ TEST(ForwarderTest, PacesWritesAgainOnceTheBacklogOfAnOutageDrains) {
 /// @brief it should stop a write that waits behind frames that queued while the Core
 /// stalled after about the stall bound, even while the Core takes frames again.
 TEST(ForwarderTest, BoundsTheWaitOfAWriteBehindAStall) {
-    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(0));
-    Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
-    ASSERT_NIL(forwarder.opened());
-    const Deadline deadline("200 written frames");
-    while (server->written < 200) {
-        ASSERT_TRUE(deadline.check());
-        ASSERT_NIL(forwarder.write(frame(0)));
-    }
-    server->delay = std::chrono::milliseconds(30);
-    for (int i = 0; i < 500; i++)
-        ASSERT_NIL(forwarder.write(frame(0)));
-    server->delay = std::chrono::microseconds(1500);
-    ASSERT_TRUE(
-        awaited([&] { return server->written > 205; }, "server->written > 205")
+    const auto server = std::make_shared<GatedFactory>();
+    const auto clock = std::make_shared<TestClock>();
+    std::atomic<size_t> clock_reads = 0;
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN,
+         .commit_interval = x::telem::HOUR,
+         .stall_floor = 2 * x::telem::MILLISECOND,
+         .clock = [clock, &clock_reads] {
+             ++clock_reads;
+             return clock->now();
+         }}
     );
-    size_t most_taken = 0;
-    for (int i = 0; i < 20; i++) {
-        const size_t before = server->written;
+    // Without this, a failed assertion leaves the forwarder thread at the gate.
+    x::defer::defer unblock([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.opened());
+    // Frames that cost far less than the stall floor keep the bound at the floor.
+    for (size_t i = 1; i <= 3; i++) {
         ASSERT_NIL(forwarder.write(frame(0)));
-        most_taken = std::max(most_taken, server->written - before);
+        ASSERT_AWAITED_SAME(server->started.load(), i);
+        clock->advance(std::chrono::microseconds(100));
+        server->allow(1);
     }
-    // The stall bound is a few frames of the Core's cost, however long the sleep of a
-    // frame takes. Without it, a write would wait for the hundreds of frames ahead.
-    EXPECT_LT(most_taken, 50);
-    server->delay = std::chrono::milliseconds(0);
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_AWAITED_SAME(server->started.load(), 4);
+    clock->advance(std::chrono::milliseconds(30));
+    for (int i = 0; i < 100; i++)
+        ASSERT_NIL(forwarder.write(frame(0)));
+
+    // The Core takes the frame in flight and starts the next one, span later.
+    size_t started = 4;
+    const auto take_frame = [&](const std::chrono::nanoseconds span) {
+        clock->advance(span);
+        server->allow(1);
+        started++;
+        ASSERT_AWAITED_SAME(server->started.load(), started);
+    };
+    ASSERT_NO_FATAL_FAILURE(take_frame(std::chrono::milliseconds(0)));
+
+    constexpr size_t writes = 3;
+    std::atomic<size_t> returned = 0;
+    auto task = std::async(std::launch::async, [&] {
+        for (size_t i = 0; i < writes; i++) {
+            if (auto err = forwarder.write(frame(0))) return err;
+            ++returned;
+        }
+        return x::errors::NIL;
+    });
+    x::defer::defer release([&server] { server->allow(1000); });
+    // The gate holds the forwarder thread, so only a write that waits reads the clock,
+    // each time it wakes.
+    const auto write_waits = [&] {
+        const size_t before = clock_reads;
+        ASSERT_AWAITED_AT_LEAST(clock_reads.load(), before + 10);
+    };
+    for (size_t i = 0; i < writes; i++) {
+        ASSERT_NO_FATAL_FAILURE(write_waits());
+        ASSERT_NO_FATAL_FAILURE(take_frame(std::chrono::milliseconds(1)));
+        ASSERT_NO_FATAL_FAILURE(write_waits());
+        ASSERT_EQ(returned.load(), i);
+        // The write reaches the stall bound with most of the queue still ahead of it.
+        ASSERT_NO_FATAL_FAILURE(take_frame(std::chrono::milliseconds(1)));
+        ASSERT_AWAITED_SAME(returned.load(), i + 1);
+    }
+    ASSERT_NIL(task.get());
+    server->allow(1000);
     ASSERT_NIL(forwarder.close());
 }
 

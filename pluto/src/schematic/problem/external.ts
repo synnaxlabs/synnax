@@ -11,6 +11,7 @@ export { Provider, type ProviderProps, useCauses } from "@/schematic/problem/Pro
 export { ICONS, Reason, type ReasonProps } from "@/schematic/problem/Reason";
 export {
   type Cause,
+  countSymbols,
   type Kind,
   type Records,
   resolve,

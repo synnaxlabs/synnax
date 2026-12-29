@@ -126,12 +126,14 @@ describe("ContactForm", () => {
       setup(() => new Promise(() => {}));
       fill();
       await send();
-      let submitted: Event | undefined;
-      document.querySelector("form")!.addEventListener("submit", (e) => {
-        submitted = e;
+      const onSubmit = vi.fn();
+      document.querySelector("form")!.addEventListener("submit", onSubmit);
+      let clicked = true;
+      await act(async () => {
+        clicked = fireEvent.click(submit());
       });
-      await send();
-      expect(submitted?.defaultPrevented).toBe(true);
+      expect(clicked).toBe(false);
+      expect(onSubmit).not.toHaveBeenCalled();
     });
 
     it("should thank the visitor after a success", async () => {

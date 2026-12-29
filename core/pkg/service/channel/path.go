@@ -367,15 +367,7 @@ func PathRename(
 			folded = append(folded, c)
 		}
 	}
-	paths, err := Paths(ctx, snap, folded)
-	if err != nil {
-		return nil, err
-	}
-	byKey := make(map[Key]string, len(folded))
-	for i, path := range PathTexts(paths) {
-		byKey[folded[i].Key()] = path
-	}
-	return channelv1.PathRename(texts, byKey), nil
+	return pathRename(ctx, snap, texts, folded)
 }
 
 // ImportRename returns how text in a file from a Core that read a bare name as a
@@ -406,6 +398,17 @@ func ImportRename(
 			folded = append(folded, c)
 		}
 	}
+	return pathRename(ctx, snap, texts, folded)
+}
+
+// pathRename returns the renames of texts in which each channel of folded reads its
+// path.
+func pathRename(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	texts map[Key]channelv1.TextChannel,
+	folded []Channel,
+) (*channelv1.Renames, error) {
 	paths, err := Paths(ctx, snap, folded)
 	if err != nil {
 		return nil, err

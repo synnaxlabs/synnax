@@ -28,11 +28,11 @@ export const ICONS: Record<Kind, Icon.FC> = {
 
 export interface ReasonProps {
   cause: Cause;
-  /** The symbol to give the reason for. */
+  /** The key of the symbol, or of the line, to give the reason for. */
   nodeKey: string;
 }
 
-/** Tells why a symbol has no good data, and what to do. */
+/** Tells why a symbol or a line has no good data, and what to do. */
 export const Reason = ({
   cause: { kind, source, message, description, symbols },
   nodeKey,
