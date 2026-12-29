@@ -16,7 +16,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
@@ -150,6 +152,10 @@ func (s *Service) readRestore(
 	rights rbac.Rights,
 	req RestorePlanRequest,
 ) (unit.Restorable, error) {
+	// The read fetches a commit that the Core lacks, and the Core keeps it.
+	if err := checkFetch(ctx, rights, req); err != nil {
+		return unit.Restorable{}, err
+	}
 	found, err := s.cfg.GitUnit.ReadRestore(ctx, unit.Restore{
 		Project: req.Project,
 		Folder:  req.Folder,
@@ -170,4 +176,27 @@ func (s *Service) readRestore(
 		), "project")
 	}
 	return found, nil
+}
+
+// checkFetch returns a denial when rights allow no write of the commit record of the
+// unit that req names.
+func checkFetch(
+	ctx context.Context,
+	rights rbac.Rights,
+	req RestorePlanRequest,
+) error {
+	ids := []resource.ID{commit.UnitResourceID(req.Project)}
+	if req.Project == nil && req.Folder != nil {
+		// Only the files tell whether the folder is the one of a new project.
+		ids = append(ids, commit.UnitResourceID(&project.Key{}))
+	}
+	for _, id := range ids {
+		if rights.Allows(access.ActionCreate, id) ||
+			rights.Allows(access.ActionUpdate, id) {
+			return nil
+		}
+	}
+	return access.Denied(
+		auth.GetSubject(ctx), access.ActionCreate, ids[len(ids)-1],
+	)
 }

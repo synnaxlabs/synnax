@@ -533,6 +533,26 @@ var _ = Describe("Restore", func() {
 			Expect(plan(ctx, req)).Error().To(Denied(u, access.ActionUpdate, id))
 		})
 
+		It("Should fetch no commit for a user who cannot write one", func(
+			ctx SpecContext,
+		) {
+			allow(ctx, resource.TypeProject, resource.TypeLog)
+			req.Commit = repository.Commit(map[string]string{"notes.md": "Morning"})
+			lacks := func() {
+				GinkgoHelper()
+				Expect(layer.Git.NewReader(db).Retrieve(ctx, req.Commit)).Error().
+					To(MatchError(query.ErrNotFound))
+			}
+			lacks()
+			Expect(plan(ctx, req)).Error().To(Denied(
+				u, access.ActionCreate, commit.UnitResourceID(&stand.Key),
+			))
+			lacks()
+			allow(ctx, resource.TypeCommit)
+			MustSucceed(plan(ctx, req))
+			MustSucceed(layer.Git.NewReader(db).Retrieve(ctx, req.Commit))
+		})
+
 		It("Should need the create of every commit for a new project", func(
 			ctx SpecContext,
 		) {
