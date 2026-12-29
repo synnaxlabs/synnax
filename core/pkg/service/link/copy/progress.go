@@ -685,7 +685,7 @@ func toSpans(fills []late.Fill) []Span {
 
 // progressMessage returns the message by which a person finds the status that holds the
 // progress of the copy to the Core with the given name.
-func progressMessage(there string) string { return "Copied to " + there }
+func progressMessage(there string) string { return "Progress of the copy to " + there }
 
 // count returns n with noun, such as "1 channel" or "2 channels".
 func count(n int, noun string) string {

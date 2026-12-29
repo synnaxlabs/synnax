@@ -401,7 +401,7 @@ var _ = Describe("Copy", func() {
 					HaveField("Variant", status.VariantWarning),
 					HaveField("Message", "1 channel was deleted on Core B"),
 					HaveField("Description", ContainSubstring(
-						`delete its status "Copied to Core B"`,
+						`delete its status "Progress of the copy to Core B"`,
 					)),
 				))
 		})
