@@ -507,7 +507,7 @@ func (w *Writer) startAfter(key uint32) telem.TimeStamp {
 	return max(w.cfg.Start, w.s.core.channel(key).last()+1)
 }
 
-// date returns the text of t in an error, with every digit that it needs.
+// date returns t as a date for an error. TimeStamp.String cuts it at a millisecond.
 func date(t telem.TimeStamp) string { return t.Time().UTC().Format(time.RFC3339Nano) }
 
 // checkStored returns an error that wraps validate.ErrValidation when start lies inside
@@ -1978,7 +1978,7 @@ type TakenError struct {
 
 func (e TakenError) Error() string {
 	return fmt.Sprintf(
-		"%s: its time is taken from %s to %s", errConflict, date(e.First), date(e.Last),
+		"its time is taken from %s to %s: %s", date(e.First), date(e.Last), errConflict,
 	)
 }
 
