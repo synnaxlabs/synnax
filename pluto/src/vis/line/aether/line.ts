@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Instrumentation } from "@synnaxlabs/alamos";
-import { UnexpectedError } from "@synnaxlabs/client";
+import { lineplot, UnexpectedError } from "@synnaxlabs/client";
 import {
   type Aggregation,
   bounds,
@@ -65,7 +65,7 @@ export const stateZ = z.object({
    */
   group: z.string().optional(),
   color: color.colorZ,
-  strokeWidth: z.number().default(1),
+  strokeWidth: lineplot.lineZ.shape.strokeWidth,
   visible: z.boolean().default(true),
   /** The number of aggregation groups the line draws per pixel column. */
   groupsPerColumn: z
