@@ -16,9 +16,9 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// ErrPullFirst is returned for a commit of a file that both the Core and Git changed
+// errPullFirst is returned for a commit of a file that both the Core and Git changed
 // after the last commit of its unit. A pull shows both changes.
-var ErrPullFirst = errors.Wrap(validate.ErrValidation, pullFirst)
+var errPullFirst = errors.Wrap(validate.ErrValidation, pullFirst)
 
 const (
 	pullFirst     = "pull first"
@@ -26,7 +26,7 @@ const (
 )
 
 func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
-	if !errors.CheapIs(err, ErrPullFirst) {
+	if !errors.CheapIs(err, errPullFirst) {
 		return errors.Payload{}, false
 	}
 	return errors.Payload{
@@ -39,12 +39,12 @@ func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
 	if p.Type != pullFirstType {
 		return nil, false
 	}
-	return errors.Wrap(ErrPullFirst, strings.TrimSuffix(p.Data, ": "+pullFirst)), true
+	return errors.Wrap(errPullFirst, strings.TrimSuffix(p.Data, ": "+pullFirst)), true
 }
 
-// ErrorProvider encodes and decodes ErrPullFirst as sy.validation.pull_first. It must
-// come before the validation provider, which would encode it as a plain validation
-// error.
+// ErrorProvider encodes and decodes the error of a commit that needs a pull first as
+// sy.validation.pull_first. It must come before the validation provider, which would
+// encode it as a plain validation error.
 func ErrorProvider() errors.Provider {
 	return errors.Provider{Encode: encode, Decode: decode}
 }

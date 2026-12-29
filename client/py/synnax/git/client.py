@@ -62,8 +62,9 @@ class Client:
         :param project: The key of the project to commit. With none, the Core commits
             the Global tier.
         :param paths: The files to commit, as ``changes.retrieve`` gives them. When
-            ``None``, the Core commits each added and changed file, and an empty list
-            commits nothing. A removed file stays in Git unless its path is here.
+            ``None``, the Core commits each added and changed file, and refuses when the
+            caller cannot see one of them. An empty list commits nothing. A removed file
+            stays in Git unless its path is here.
         :returns: The hash of the commit, or of the last one when there is no change.
         :raises PullFirst: If Git has another change of a file since the last commit of
             the project. The Core then commits nothing.

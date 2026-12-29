@@ -48,12 +48,14 @@ type Commit struct {
 // to commit, it returns the head of the branch. followed is what
 // remote.Service.Followed returned before tx opened.
 //
-// Commit returns ErrPullFirst when a file of c is a conflict. It returns a
-// resource.DeniedError for a file with a record or a folder that allowed refuses, and
-// an error wrapping access.ErrDenied for a file with a link to one. It returns a
-// validation error for a path with no change, an error wrapping query.ErrNotFound when
-// the project or the user does not exist, and one wrapping git.ErrMoved when the remote
-// changed after Followed.
+// Commit returns a validation error with the text "pull first" when a file of c is a
+// conflict. It returns a resource.DeniedError for a file with a record or a folder that
+// allowed refuses, and an error wrapping access.ErrDenied for a file with a link to
+// one, also when Paths is nil: a commit never leaves out a file without a word. It
+// returns a validation error for a path with no change, and for no file in an empty
+// repository. It returns an error wrapping query.ErrNotFound when the project or the
+// user does not exist, and one wrapping git.ErrMoved when the remote changed after
+// Followed.
 func (s *Service) Commit(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -163,7 +165,7 @@ func (c Commit) pick(lines []line) ([]line, error) {
 	return picked, nil
 }
 
-// checkConflicts returns ErrPullFirst when one of lines is a conflict.
+// checkConflicts returns errPullFirst when one of lines is a conflict.
 func checkConflicts(lines []line) error {
 	conflicts := lo.FilterMap(lines, func(l line, _ int) (string, bool) {
 		return l.Path, l.change.Conflict
@@ -172,7 +174,7 @@ func checkConflicts(lines []line) error {
 		return nil
 	}
 	return errors.Wrapf(
-		ErrPullFirst, "Git has another change of %s", strings.Join(conflicts, ", "),
+		errPullFirst, "Git has another change of %s", strings.Join(conflicts, ", "),
 	)
 }
 
