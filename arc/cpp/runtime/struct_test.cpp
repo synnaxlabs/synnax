@@ -165,6 +165,40 @@ func f() {
             305
         },
         StructProgram{
+            "NewChannelInASequence",
+            R"(
+sequence main() {
+    t := tank{pt = %b_pt%, out = %b_out%, limit = 300}
+    stage first {
+        t.pt = %a_pt%
+        t.out = %a_out%
+        %b_pt% > 1 => next
+    }
+    stage second {
+        i64(t.pt + t.limit) -> t.out
+    }
+}
+%trig% => main())",
+            305
+        },
+        StructProgram{
+            "NewChannelPassedToAFunction",
+            R"(
+sequence main() {
+    t := tank{pt = %b_pt%, out = %b_out%, limit = 300}
+    stage first {
+        t.pt = %a_pt%
+        t.out = %a_out%
+        %b_pt% > 1 => next
+    }
+    stage second {
+        report(t)
+    }
+}
+%trig% => main())",
+            305
+        },
+        StructProgram{
             "NewValueInAParameter",
             R"(
 func raise(t tank) f32 {

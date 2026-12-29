@@ -524,6 +524,135 @@ trig > 0 => main()
 `), aOut)).To(Equal(int64(19)))
 	})
 
+	Describe("A new channel for a field", func() {
+		// written returns what source writes to a_out and b_out when a_pt gets each
+		// pressure in turn. The pressure of b_pt is 7.
+		written := func(
+			ctx SpecContext,
+			source string,
+			pressures ...float32,
+		) (toA, toB []int64) {
+			GinkgoHelper()
+			h := newRuntimeHarness(ctx, program+source, resolver, digests...)
+			defer h.Close(ctx)
+			h.Ingest(trig, telem.NewSeriesV[uint8](1))
+			for i, pressure := range pressures {
+				h.Ingest(aPt, telem.NewSeriesV(pressure))
+				h.Ingest(bPt, telem.NewSeriesV[float32](7))
+				h.Tick(ctx, telem.TimeSpan(i+1)*telem.Millisecond)
+				h.channelState.ClearReads()
+			}
+			out, _ := h.Flush()
+			return readAll[int64](out, aOut), readAll[int64](out, bOut)
+		}
+
+		It("Should write the new channel in a stage", func(ctx SpecContext) {
+			toA, toB := written(ctx, `
+stage hold() {
+    t := tank{pt = a_pt, out = a_out, limit = 1}
+    t.out = b_out
+    i64(t.pt + t.limit) -> t.out
+}
+
+trig > 0 => hold()
+`, 5, 5, 5)
+			Expect(toA).To(BeEmpty())
+			Expect(toB).To(ContainElement(int64(6)))
+		})
+
+		It("Should read the new channel in a stage", func(ctx SpecContext) {
+			toA, _ := written(ctx, `
+stage hold() {
+    t := tank{pt = a_pt, out = a_out, limit = 1}
+    t.pt = b_pt
+    i64(t.pt + t.limit) -> t.out
+}
+
+trig > 0 => hold()
+`, 5, 5, 5)
+			Expect(toA).NotTo(BeEmpty())
+			Expect(toA[len(toA)-1]).To(Equal(int64(8)))
+		})
+
+		It("Should pass the new channel to a function", func(ctx SpecContext) {
+			toA, toB := written(ctx, `
+sequence main() {
+    t := tank{pt = a_pt, out = a_out, limit = 1}
+    stage first {
+        t.out = b_out
+        t.pt = b_pt
+        a_pt > 1 => next
+    }
+    stage second {
+        report(t)
+    }
+}
+
+trig > 0 => main()
+`, 5, 5, 5, 5)
+			Expect(toA).To(BeEmpty())
+			Expect(toB).To(ContainElement(int64(8)))
+		})
+
+		It("Should let a different struct go to a sequence", func(ctx SpecContext) {
+			toA, _ := written(ctx, `
+sequence main() {
+    t := tank{pt = a_pt, out = a_out, limit = 1}
+    u := tank{pt = b_pt, out = b_out, limit = 2}
+    stage first {
+        u.pt = a_pt
+        fill(t)
+    }
+}
+
+trig > 0 => main()
+`, 5, 5, 5)
+			Expect(toA).To(ContainElement(int64(6)))
+		})
+
+		It("Should start with the first channel at each entry as an alias does", func(
+			ctx SpecContext,
+		) {
+			// The stage run enters inner two times. Each entry starts with stage one.
+			enter := func(declare, out string) (toA, toB []int64) {
+				GinkgoHelper()
+				return written(ctx, `
+sequence inner() {
+    `+declare+`
+    stage one {
+        1 -> `+out+`
+        a_pt > 5 => next
+    }
+    stage two {
+        `+out+` = b_out
+        2 -> `+out+`
+    }
+}
+
+sequence main() {
+    stage first {
+        inner()
+        a_pt > 20 => next
+    }
+    stage second {
+        a_pt < 5 => first
+    }
+}
+
+trig > 0 => main()
+`, 1, 9, 9, 25, 1, 1, 1)
+			}
+			structA, structB := enter(
+				"t := tank{pt = a_pt, out = a_out, limit = 1}", "t.out",
+			)
+			plainA, plainB := enter("out := a_out", "out")
+			Expect(structA).To(Equal(plainA))
+			Expect(structB).To(Equal(plainB))
+			Expect(len(structA)).To(BeNumerically(">", 1))
+			Expect(structB).To(ContainElement(int64(2)))
+		})
+	})
+
 	Describe("A new value for a field of a parameter", func() {
 		const raise = `
 func raise(t tank) f32 {
@@ -767,10 +896,13 @@ trig -> f()
 			"argument for parameter 't.limit' of sequence 'fill' cannot read a channel",
 		),
 		Entry(
-			"a new channel for a field in a stage",
-			"stage hold() {\n    t := tank{pt = a_pt, out = a_out, limit = 1}\n"+
-				"    t.out = b_out\n}",
-			"use '<value> -> t.out' to write to 't.out'",
+			"a struct that gets a new channel as the argument of a sequence",
+			"sequence main() {\n    t := tank{pt = a_pt, out = a_out, limit = 1}\n"+
+				"    stage first {\n        fill(t)\n        a_pt > 1 => next\n    }\n"+
+				"    stage second {\n        t.out = b_out\n    }\n}\n"+
+				"trig => main()",
+			"argument for parameter 't.out' of sequence 'fill' is not fixed at "+
+				"compile time",
 		),
 	)
 })

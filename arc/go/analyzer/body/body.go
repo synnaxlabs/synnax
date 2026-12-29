@@ -149,8 +149,6 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 		).WithNote("declare a new variable with ':=' to name a different copy"))
 	case sym.HoldsStruct():
 		statement.AnalyzeAssignment(ctx.Child(assign))
-	case sym.IsChannelReadWrite() && sym.IsField() && sym.Parent != sym.Root():
-		RejectReactiveAssignment(ctx.Child(assign), sym)
 	case sym.IsChannelReadWrite():
 		target, ok := channelRebindTarget(ctx, assign.Expression())
 		if !ok {

@@ -1123,6 +1123,17 @@ func bindStruct[T antlr.ParserRuleContext](
 				rejectChannelRead(ctx.Child(expr), body, name, field.Name)
 				return false
 			}
+			if f.Type.Kind == types.KindChan && named.Reassigned {
+				ctx.Diagnostics.Add(codes.NotConstant.Atf(
+					expr,
+					"argument for parameter '%s' of %s '%s' is not fixed at compile time",
+					field.Name,
+					flow.BodyNoun(body),
+					name,
+				).WithNote("'" + named.Name + "' gets another channel with '='. Declare " +
+					"a second struct variable for the other channel"))
+				return false
+			}
 			arg, ok = bindNamed(ctx, expr, named, sym, field, kg, shell)
 		}
 		if !ok {
