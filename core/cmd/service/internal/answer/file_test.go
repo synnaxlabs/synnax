@@ -102,7 +102,7 @@ var _ = Describe("NewStream", func() {
 	It("Should read bytes that come after a wait", func(ctx SpecContext) {
 		tool, command := connect()
 		stream := answer.NewStream(ctx, command, time.Minute)
-		content := make([]byte, 7)
+		content := make([]byte, 8)
 		done := make(chan error, 1)
 		go func() {
 			_, err := io.ReadFull(stream, content)
@@ -110,10 +110,10 @@ var _ = Describe("NewStream", func() {
 		}()
 		// The wait is longer than the step between two looks at the context.
 		Consistently(done, 1200*time.Millisecond).ShouldNot(Receive())
-		Expect(tool.Write([]byte("sam"))).To(Equal(3))
-		Expect(tool.Write([]byte("ples"))).To(Equal(4))
+		Expect(tool.Write([]byte("data"))).To(Equal(4))
+		Expect(tool.Write([]byte("base"))).To(Equal(4))
 		Eventually(done).Should(Receive(BeNil()))
-		Expect(content).To(BeEquivalentTo("samples"))
+		Expect(content).To(BeEquivalentTo("database"))
 	})
 
 	It("Should fail when the first bytes take too long", func(ctx SpecContext) {
