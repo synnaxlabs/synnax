@@ -517,6 +517,14 @@ var _ = Describe("OIDC invites", func() {
 				To(MatchError(ContainSubstring("must be at least 15 characters")))
 			MustSucceed(redeemWithPassword(ctx, token, username))
 		})
+		It("Should do nothing on a connection of another user", func(ctx SpecContext) {
+			token, username := inviteDave(ctx), "dave-"+uuid.New().String()
+			onLink := auth.WithSubject(ctx, bob.ResourceID())
+			Expect(redeemWithPassword(onLink, token, username)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			By("Keeping the invite, which still sets the first password")
+			MustSucceed(redeemWithPassword(ctx, token, username))
+		})
 		It("Should refuse a taken username and keep the invite", func(ctx SpecContext) {
 			token := inviteDave(ctx)
 			Expect(redeemWithPassword(ctx, token, bob.Name)).Error().

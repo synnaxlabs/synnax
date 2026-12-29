@@ -47,7 +47,7 @@ func (s *Server) servePlainLoopback(sCtx signal.Context, l Listener, root cmux.C
 		fromLoopback(cmux.HTTP1Fast()),
 		fromLoopback(cmux.HTTP2()),
 	))
-	s.startBranches(sCtx, l, mux, connKindNoHandshake)
+	s.startBranches(sCtx, s.Branches, l, mux, connKindNoHandshake)
 	sCtx.Go(func(context.Context) error {
 		return filterCloserError(mux.Serve())
 	},

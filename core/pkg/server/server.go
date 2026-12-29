@@ -136,7 +136,8 @@ type Config struct {
 	// way than through a Listener. The Server trusts one no more than a connection that
 	// it accepted itself. When the Server uses TLS, it closes one that TLSConn of
 	// freighter/http finds no TLS under. Each connection must take a small write while
-	// its other end does not read, as TCP does.
+	// its other end does not read, as TCP does. Only a Branch with ServesConnections
+	// gets them.
 	//
 	// Close of the Server first lets the calls in flight finish, as on a Listener. Then
 	// it closes Connections, whose Close must end each connection that it gave and make
@@ -454,8 +455,8 @@ func (s *Server) serveSecure(sCtx signal.Context, l Listener, root cmux.CMux) er
 		secure   = newMux(tls.NewListener(root.Match(cmux.Any()), l.TLS))
 	)
 
-	s.startBranches(sCtx, l, secure, connKindTLS)
-	s.startBranches(sCtx, l, insecure, connKindPlain)
+	s.startBranches(sCtx, s.Branches, l, secure, connKindTLS)
+	s.startBranches(sCtx, s.Branches, l, insecure, connKindPlain)
 
 	sCtx.Go(func(ctx context.Context) error {
 		return filterCloserError(secure.Serve())
@@ -477,7 +478,7 @@ func (s *Server) serveSecure(sCtx signal.Context, l Listener, root cmux.CMux) er
 }
 
 func (s *Server) serveInsecure(sCtx signal.Context, l Listener, root cmux.CMux) error {
-	s.startBranches(sCtx, l, root, connKindPlain)
+	s.startBranches(sCtx, s.Branches, l, root, connKindPlain)
 	return filterCloserError(root.Serve())
 }
 
@@ -490,11 +491,12 @@ func (s *Server) initBranches() {
 
 func (s *Server) startBranches(
 	sCtx signal.Context,
+	branches []Branch,
 	l Listener,
 	mux cmux.CMux,
 	kind connKind,
 ) {
-	branches := lo.Filter(s.Branches, func(b Branch, _ int) bool {
+	branches = lo.Filter(branches, func(b Branch, _ int) bool {
 		return b.Routing().Policy.serves(*s.Security.Insecure, kind)
 	})
 	if len(branches) == 0 {
