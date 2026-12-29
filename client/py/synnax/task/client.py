@@ -847,6 +847,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
@@ -870,6 +871,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
@@ -893,6 +895,31 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        type: filter.StringInput = ...,
+        rack: filter.SetInput[rack_.Key] = ...,
+        on_rack: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
+        internal: filter.BoolInput = ...,
+        arcs: UUID | list[UUID] = ...,
+        icds: UUID | list[UUID] = ...,
+        devices: ID | list[ID] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        one: bool = ...,
+    ) -> Task: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
@@ -919,6 +946,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
@@ -963,9 +991,10 @@ class Client:
 
         Each filter field takes a value, a list of values, or an operator, and a task
         must match every field. A plain ``key``, by position or by keyword, or a plain
-        ``name`` returns one task.
+        ``handle`` or ``name`` returns one task.
 
         :param key: Keeps tasks with this key.
+        :param handle: Keeps tasks with this handle.
         :param name: Keeps tasks with this name.
         :param type: Keeps tasks of this type.
         :param rack: Keeps tasks on this rack.
@@ -992,8 +1021,9 @@ class Client:
         :param include_status: Whether to populate each task's status. Tasks come
             back with a null status when false.
         :param one: Returns one task for any filter.
-        :returns: One task for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of tasks. The list leaves out keys that do not exist.
+        :returns: One task for a plain ``key``, ``handle``, or ``name`` or when ``one``
+            is set, otherwise a list of tasks. The list leaves out keys that do not
+            exist.
         :raises NotFoundError: If one task is wanted and none matches.
         :raises MultipleFoundError: If one task is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one task is wanted

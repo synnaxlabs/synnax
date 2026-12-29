@@ -127,6 +127,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -144,6 +145,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -161,6 +163,25 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        groups: group_.Key | list[group_.Key] = ...,
+        grouped: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        one: bool = ...,
+    ) -> Named: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -180,6 +201,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -214,10 +236,11 @@ class Client:
         named color.
 
         Each filter field takes a value, a list of values, or an operator, and a named
-        color must match every field. A plain ``key`` or ``name`` returns one named
-        color.
+        color must match every field. A plain ``key``, ``handle``, or ``name`` returns
+        one named color.
 
         :param key: Keeps named colors with this key.
+        :param handle: Keeps named colors with this handle.
         :param name: Keeps named colors with this name.
         :param groups: Keeps named colors in any of these palettes.
         :param grouped: Keeps only named colors in a palette when True, and only named
@@ -236,8 +259,9 @@ class Client:
             key of the last named color of the page before, and its value of the order
             field.
         :param one: Returns one named color for any filter.
-        :returns: One named color for a plain ``key`` or ``name`` or when ``one`` is
-            set, otherwise a list of them. The list leaves out keys that do not exist.
+        :returns: One named color for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of them. The list leaves out keys that do
+            not exist.
         :raises NotFoundError: If one named color is wanted and none matches.
         :raises MultipleFoundError: If one named color is wanted and more than one
             matches.

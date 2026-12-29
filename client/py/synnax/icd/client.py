@@ -250,6 +250,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -265,6 +266,23 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        projects: project_.Key | list[project_.Key] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_uses: bool = ...,
+        one: bool = ...,
+    ) -> ICD: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -281,6 +299,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -311,9 +330,10 @@ class Client:
         """Retrieves ICDs. With no arguments, retrieves every ICD.
 
         Each filter field takes a value, a list of values, or an operator, and an ICD
-        must match every field. A plain ``key`` returns one ICD.
+        must match every field. A plain ``key`` or ``handle`` returns one ICD.
 
         :param key: Keeps ICDs with this key.
+        :param handle: Keeps ICDs with this handle.
         :param projects: Keeps the ICDs of any of these projects.
         :param and_: Keeps ICDs that match every filter in the list.
         :param or_: Keeps ICDs that match any filter in the list.
@@ -330,8 +350,8 @@ class Client:
             the tasks that use it and that the caller can read. ICDs come back with no
             uses when false.
         :param one: Returns one ICD for any filter.
-        :returns: One ICD for a plain ``key`` or when ``one`` is set, otherwise a list
-            of ICDs. The list leaves out keys that do not exist.
+        :returns: One ICD for a plain ``key`` or ``handle`` or when ``one`` is set,
+            otherwise a list of ICDs. The list leaves out keys that do not exist.
         :raises NotFoundError: If one ICD is wanted and none matches.
         :raises MultipleFoundError: If one ICD is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one ICD is wanted

@@ -116,6 +116,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         groups: group.Key | list[group.Key] = ...,
         grouped: bool = ...,
         projects: project.Key | list[project.Key] = ...,
@@ -133,6 +134,25 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        groups: group.Key | list[group.Key] = ...,
+        grouped: bool = ...,
+        projects: project.Key | list[project.Key] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_uses: bool = ...,
+        one: bool = ...,
+    ) -> Symbol: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         groups: group.Key | list[group.Key] = ...,
         grouped: bool = ...,
         projects: project.Key | list[project.Key] = ...,
@@ -151,6 +171,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         groups: group.Key | list[group.Key] = ...,
         grouped: bool = ...,
         projects: project.Key | list[project.Key] = ...,
@@ -177,9 +198,10 @@ class Client:
         """Retrieves symbols. With no arguments, retrieves every symbol.
 
         Each filter field takes a value, a list of values, or an operator, and a symbol
-        must match every field. A plain ``key`` returns one symbol.
+        must match every field. A plain ``key`` or ``handle`` returns one symbol.
 
         :param key: Keeps symbols with this key.
+        :param handle: Keeps symbols with this handle.
         :param groups: Keeps symbols in any of these groups.
         :param grouped: Keeps only symbols in a group when True, and only symbols in no
             group when False.
@@ -194,8 +216,8 @@ class Client:
             the schematics that use it and that the caller can read. Symbols come back
             with no uses when false.
         :param one: Returns one symbol for any filter.
-        :returns: One symbol for a plain ``key`` or when ``one`` is set, otherwise a
-            list of symbols. The list leaves out keys that do not exist.
+        :returns: One symbol for a plain ``key`` or ``handle`` or when ``one`` is set,
+            otherwise a list of symbols. The list leaves out keys that do not exist.
         :raises NotFoundError: If one symbol is wanted and none matches.
         :raises MultipleFoundError: If one symbol is wanted and more than one matches.
         :raises ValidationError: If a filter field is None.

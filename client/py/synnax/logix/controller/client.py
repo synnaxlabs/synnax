@@ -121,6 +121,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -137,6 +138,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -153,6 +155,24 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        rack: filter.SetInput[RackKey] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        one: bool = ...,
+    ) -> Controller: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -170,6 +190,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -202,9 +223,10 @@ class Client:
 
         Each filter field takes a value, a list of values, or an operator, and a
         controller must match every field. A plain ``key``, by position or by keyword,
-        or a plain ``name`` returns one controller.
+        or a plain ``handle`` or ``name`` returns one controller.
 
         :param key: Keeps controllers with this key.
+        :param handle: Keeps controllers with this handle.
         :param name: Keeps controllers with this name.
         :param rack: Keeps controllers on this rack.
         :param where: A filter tree that the controllers must also match.
@@ -218,8 +240,8 @@ class Client:
             name.
         :param include_status: Whether to fill the status of each controller.
         :param one: Returns one controller for any filter.
-        :returns: One controller for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of controllers.
+        :returns: One controller for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of controllers.
         :raises NotFoundError: If one controller is wanted and none matches.
         :raises MultipleFoundError: If one controller is wanted and more than one
             matches.
