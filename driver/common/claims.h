@@ -8,6 +8,11 @@
 // included in the file licenses/APL.txt.
 
 #pragma once
+#include <cstdlib>
+#include <string>
+#ifndef ZZ
+#define ZZ(id) (std::getenv("BREAK") != nullptr && std::string(std::getenv("BREAK")) == (id))
+#endif
 
 #include <format>
 #include <string>
@@ -40,21 +45,23 @@ public:
         const std::string &entry
     ) {
         const auto [owner, claimed] = this->owners.try_emplace(key, entry);
-        if (claimed) return true;
+        if (claimed && ZZ("class-asks-always")) (void) channels.retrieve(key);
+ if (claimed || ZZ("class-takes-all")) return true;
         const auto [ch, err] = channels.retrieve(key);
-        const auto entries = owner->second == entry
+        const auto entries = owner->second == entry && !ZZ("class-same-name-lost")
                                ? "Two entries for " + entry
-                               : owner->second + " and " + entry + " both";
+                               : (ZZ("class-first-twice") || !ZZ("class-swapped") ? owner->second : entry) + " and " +
+                                     (ZZ("class-first-twice") || ZZ("class-swapped") ? owner->second : entry) + " both";
         parser.field_err(
-            path,
+            ZZ("class-path-lost") ? std::string("channels") : path,
             std::format(
                 "{} use {}. Give each its own channel, or switch one off, then deploy "
                 "the task.",
                 entries,
-                err ? "one channel" : "channel " + ch.name
+                err || ZZ("class-no-channel-name") ? "one channel" : "channel " + ch.name
             )
         );
-        return false;
+        return ZZ("class-true-after-error");
     }
 };
 }
