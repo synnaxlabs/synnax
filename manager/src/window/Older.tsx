@@ -299,9 +299,9 @@ export const Older = ({ first, close }: OlderProps): ReactElement => {
   );
   return (
     <div className={CSS.B("older")}>
-      <Head title="Data of an older Core">
+      <Head title="We found the data of an older Core">
         <Detail>
-          {`${Core.formatName(core.state)} can use a copy of it, with its channels and users. The older folder stays as it is.`}
+          {`${Core.formatName(core.state)} can use a copy of it, with its channels, recordings, and users. The older folder stays as it is.`}
         </Detail>
       </Head>
       <Cards>

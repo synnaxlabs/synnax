@@ -65,11 +65,11 @@ too. This file holds what is only here.
 
 ## Data of an older Core
 
-- An older Core is one that a person started by hand, up to version 0.62. The page "Data
-  of an older Core" offers a copy of its data. It comes before the first password, also
-  while the older Core holds the port and the new one cannot start. When the search
-  finds nothing, the setup goes on, and no page says so. Later, More has "Use data from
-  an older Core…".
+- An older Core is one that a person started by hand, up to version 0.62. The page "We
+  found the data of an older Core" offers a copy of its data. It comes before the first
+  password, also while the older Core holds the port and the new one cannot start. When
+  the search finds nothing, the setup goes on, and no page says so. Later, More has "Use
+  data from an older Core…".
 - Each folder has its whole path, on more than one line when it needs them, its size,
   its last use, and "Running now". On macOS, `~` stands for the home folder. The first
   one is selected. The list scrolls in its card, so "Choose another folder…" stays.

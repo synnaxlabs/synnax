@@ -70,7 +70,7 @@ describe("Older", () => {
   describe("during the first setup", () => {
     it("should show what it finds, with the first one selected", async () => {
       await renderOlder(NEW, [pretendOlder(), STOPPED]);
-      expect(screen.getByText("Data of an older Core")).toBeTruthy();
+      expect(screen.getByText("We found the data of an older Core")).toBeTruthy();
       const [first, second] = options();
       expect(within(first).getByText("~/Desktop/synnax-data")).toBeTruthy();
       expect(within(first).getByText("48 GB, last used today")).toBeTruthy();
@@ -158,7 +158,7 @@ describe("Older", () => {
     it("should leave the page when somebody else ends the setup", async () => {
       const { setCore } = await renderOlder(NEW, [pretendOlder()]);
       setCore(pretendSnapshot("running", { state: PRETEND_ENCRYPTED }));
-      expect(screen.queryByText("Data of an older Core")).toBeNull();
+      expect(screen.queryByText("We found the data of an older Core")).toBeNull();
       expect(button(/^Restart/)).toBeTruthy();
     });
 
