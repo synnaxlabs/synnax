@@ -17,6 +17,7 @@ import (
 	nethttp "net/http"
 
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
@@ -89,7 +90,9 @@ func NewClient(cfgs ...ClientConfig) (*Client, error) {
 }
 
 // Send calls the route at path with req and returns its response, or the error that the
-// server returns. An empty token sends no login. Send never sends a request again.
+// server returns. An empty token sends no login. Send never sends a request again, so
+// it follows no redirect. It returns freighter.ErrRequiresTLS when the server redirects
+// a request without TLS to HTTPS.
 func (c *Client) Send[RQ, RS any](
 	ctx context.Context,
 	path, token string,
@@ -143,6 +146,9 @@ func (c *Client) open(answer *nethttp.Response) (io.ReadCloser, error) {
 
 // readRefusal returns the error that answer holds.
 func (c *Client) readRefusal(answer *nethttp.Response) error {
+	if redirectsToTLS(answer) {
+		return errors.Wrap(freighter.ErrRequiresTLS, c.cfg.URL)
+	}
 	if answer.StatusCode != nethttp.StatusBadRequest {
 		return errors.Newf("the server answered %s", answer.Status)
 	}
@@ -151,4 +157,13 @@ func (c *Client) readRefusal(answer *nethttp.Response) error {
 		return errors.Wrapf(err, "the server answered %s", answer.Status)
 	}
 	return c.cfg.Errors.Decode(refusal)
+}
+
+// redirectsToTLS reports whether answer sends a request without TLS to HTTPS.
+func redirectsToTLS(answer *nethttp.Response) bool {
+	if answer.TLS != nil || answer.StatusCode/100 != 3 {
+		return false
+	}
+	target, err := answer.Location()
+	return err == nil && target.Scheme == "https"
 }
