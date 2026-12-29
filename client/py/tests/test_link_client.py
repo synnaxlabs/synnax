@@ -54,6 +54,7 @@ class TestLinkClient:
         # The Core tries the link at once, so its first try can end before the retrieve.
         assert got.status.message in ("Connecting", "Not connected")
         details = got.status.details
+        assert details is not None
         assert details.state in ("connecting", "disconnected")
         assert details == link.StatusDetails(link=created.key, state=details.state)
 
