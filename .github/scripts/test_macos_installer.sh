@@ -200,10 +200,12 @@ wait_move() {
 eject() {
     local deadline=$((SECONDS + 60)) output users
     until output=$(hdiutil detach "$1" 2>&1); do
-        users=$(sudo lsof -n +f -- "$1" | awk 'NR > 1 { print $1 }' | sort -u | xargs)
+        # lsof fails when no program uses the disk any more.
+        users=$(sudo lsof -n +f -- "$1" | awk 'NR > 1 { print $1 }' | sort -u | xargs) \
+            || true
         echo "$output In use by: $users"
-        [[ " $users" != *" synnax"* ]] || fail "Synnax still uses $1"
-        [ $SECONDS -lt $deadline ] || fail "after 60 s, $1 is still in use"
+        [[ " $users" != *" synnax"* ]] || fail "Synnax still uses $1: $users"
+        [ $SECONDS -lt $deadline ] || fail "after 60 s, $1 is still in use by '$users'"
         sleep 1
     done
 }
