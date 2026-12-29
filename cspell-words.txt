@@ -370,6 +370,7 @@ githttp
 githubcli
 gitremote
 gitremoteversions
+gittestutil
 gleak
 globex
 glog
