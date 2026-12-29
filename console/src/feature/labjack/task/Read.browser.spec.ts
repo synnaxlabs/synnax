@@ -38,6 +38,7 @@ import {
   deployAndAwaitTask,
   expectRedeployTooltip,
   findChannelListItem,
+  findDetailsPane,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
@@ -487,6 +488,26 @@ describe("Read ports", () => {
     await waitFor(async () =>
       expect(await savedPorts(draft.key)).toEqual([["analog", "AIN2"]]),
     );
+  });
+
+  it("should keep the channel when its port changes", async () => {
+    const { key } = await client.channels.create({
+      name: uniqueName("lj_kept"),
+      dataType: "float32",
+    });
+    const { draft } = await renderWith([
+      createAnalogReadChannel("AIN0", { channel: key }),
+    ]);
+    fireEvent.click(await findChannelListItem("AIN0"));
+    await screen.findByRole("group", { name: "AIN0 to AIN3" });
+    fireEvent.click(cell("AIN2", "AIN0 to AIN3"));
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: LabJack.Task.READ_SCHEMAS,
+      });
+      expect(config.channels).toMatchObject([{ port: "AIN2", channel: key }]);
+    });
   });
 
   it("should add a channel on the lowest free port", async () => {
@@ -1002,8 +1023,8 @@ describe("Read channel field", () => {
   const readConfig = async (key: task.Key) =>
     (await client.tasks.retrieve({ key, schemas: LabJack.Task.READ_SCHEMAS })).config;
 
-  const createFloat = async (dataType = "float32"): Promise<channel.Channel> =>
-    await client.channels.create({ name: uniqueName("lj_pick"), dataType });
+  const createFloat = async (): Promise<channel.Channel> =>
+    await client.channels.create({ name: uniqueName("lj_pick"), dataType: "float32" });
 
   const openField = async (channels: LabJack.Task.ReadChannel[]) => {
     const dev = await createLabJackDevice(client);
@@ -1034,10 +1055,14 @@ describe("Read channel field", () => {
   });
 
   it("should offer no channel of another data type, task, or input", async () => {
-    const fits = await createFloat();
-    const text = await createFloat("string");
-    const held = await createFloat();
-    const sibling = await createFloat();
+    // A search for the tag finds all four.
+    const tag = uniqueName("lj_offer");
+    const create = async (suffix: string, dataType = "float32") =>
+      await client.channels.create({ name: `${tag}_${suffix}`, dataType });
+    const fits = await create("fits");
+    await create("text", "string");
+    const held = await create("held");
+    const sibling = await create("sibling");
     const other = await createLabJackDevice(client);
     await createDraft(
       client,
@@ -1049,15 +1074,14 @@ describe("Read channel field", () => {
     ]);
     fireEvent.click(await findDialogTriggerByText("New channel"));
     const search = await screen.findByPlaceholderText("Search channels...");
-    const optionsFor = async (term: string): Promise<string[]> => {
-      fireEvent.change(search, { target: { value: term } });
-      await waitFor(() => expect(screen.queryByText(fits.name)).toBeNull());
-      return screen.getAllByRole("option").map((o) => o.textContent ?? "");
-    };
-    fireEvent.change(search, { target: { value: fits.name } });
-    expect(await screen.findByText(fits.name)).toBeTruthy();
-    for (const { name } of [text, held, sibling])
-      expect(await optionsFor(name)).toEqual(["New channel"]);
+    fireEvent.change(search, { target: { value: tag } });
+    const list = within(screen.getByRole("dialog"));
+    await waitFor(() =>
+      expect(list.getAllByRole("option").map((o) => o.textContent)).toEqual([
+        fits.name,
+        "New channel",
+      ]),
+    );
   });
 
   it("should give the raw readings a new channel with another channel", async () => {
@@ -1089,20 +1113,6 @@ describe("Read channel field", () => {
       const [input] = (await readConfig(draft.key)).channels;
       expect(input.channel).toBe(picked.key);
       expect(input).not.toHaveProperty("raw");
-    });
-  });
-
-  it("should keep the channel when its port changes", async () => {
-    const picked = await createFloat();
-    const { draft } = await openField([
-      createAnalogReadChannel("AIN0"),
-      createAnalogReadChannel("AIN1", { channel: picked.key }),
-    ]);
-    fireEvent.click(await findChannelListItem("AIN1"));
-    await selectFromDropdown("AIN1", "AIN3");
-    await waitFor(async () => {
-      const [, input] = (await readConfig(draft.key)).channels;
-      expect(input).toMatchObject({ port: "AIN3", channel: picked.key });
     });
   });
 
@@ -1140,7 +1150,9 @@ describe("Read channel field", () => {
     ]);
     await clickFailedDeploy(container);
     fireEvent.click(await findChannelListItem("AIN1"));
-    expect(await screen.findByText(/must hold a visible character/)).toBeTruthy();
+    expect(
+      await within(await findDetailsPane()).findByText(/must hold a visible character/),
+    ).toBeTruthy();
     expect((await readConfig(draft.key)).channels.map((c) => c.channel)).toEqual([
       0, 0,
     ]);

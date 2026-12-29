@@ -43,7 +43,8 @@ const openFolders = async (values: Record<string, unknown>) => {
   const search = await screen.findByPlaceholderText("Search folders...");
   const find = async ({ name }: group.Group): Promise<HTMLElement> => {
     fireEvent.change(search, { target: { value: name } });
-    return await screen.findByRole("option", { name: new RegExp(name) });
+    // The option that creates a folder with the searched name comes before the answer.
+    return await screen.findByRole("option", { name: new RegExp(`^${name}`) });
   };
   return { ...rendered, find };
 };
