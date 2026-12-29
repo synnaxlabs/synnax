@@ -48,7 +48,7 @@ func ClientConfig(
 			return nil, errors.Wrap(
 				validate.ErrValidation,
 				"server_trust.certificate: is damaged or of a type that the Core cannot "+
-					"use. Copy the whole certificate again, or use a different one",
+					"use. Copy the whole certificate again, or use a different one.",
 			)
 		}
 	default:

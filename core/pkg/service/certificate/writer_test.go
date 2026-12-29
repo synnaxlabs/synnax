@@ -190,7 +190,7 @@ var _ = Describe("Writer", func() {
 				})).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"pem: is damaged or incomplete. Copy the whole certificate again",
+						"pem: is damaged or incomplete. Copy the whole certificate again.",
 					)),
 				))
 			},
@@ -228,7 +228,7 @@ var _ = Describe("Writer", func() {
 			Expect(e.write(ctx, func(w certificate.Writer) error {
 				return w.Create(ctx, &c, nil)
 			})).To(MatchError(ContainSubstring(
-				"pem: contains a private key. Remove it, and keep only certificates",
+				"pem: contains a private key. Remove it, and keep only certificates.",
 			)))
 		})
 		DescribeTable("Should accept a whole chain with other text",
@@ -261,7 +261,7 @@ var _ = Describe("Writer", func() {
 					return w.Create(ctx, &c, []byte(text(string(encodeKey(key)))))
 				})).To(MatchError(ContainSubstring(
 					"private_key_pem: is damaged or incomplete. " +
-						"Copy the whole private key again",
+						"Copy the whole private key again.",
 				)))
 			},
 			Entry("a cut private key before it", func(key string) string {

@@ -151,7 +151,7 @@ var _ = Describe("ClientConfig", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
 				"server_trust.certificate: is damaged or of a type that the Core cannot "+
-					"use. Copy the whole certificate again, or use a different one",
+					"use. Copy the whole certificate again, or use a different one.",
 			)),
 		))
 	})
