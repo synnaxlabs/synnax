@@ -425,14 +425,15 @@ const withPart = (cursor: Cursor, date: DateSide): DateSide => {
   const part = isDay(date.span) ? cursor.lookup(PARTS_OF_DAY) : null;
   if (part == null) return date;
   const { repeat } = date;
+  const offset = part[0] * HOUR_MS;
   const cut = (day: Span | null): Span | null =>
     day == null ? null : partOfDay(day, part);
   return {
     ...date,
     span: partOfDay(date.span, part),
     repeat: repeat && {
-      next: (wall) => cut(repeat.next(wall)),
-      last: (wall) => cut(repeat.last(wall)),
+      next: (wall) => cut(repeat.next(wall - offset)),
+      last: (wall) => cut(repeat.last(wall - offset)),
     },
   };
 };
