@@ -1,0 +1,262 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { Input } from "@/input";
+
+const at = (text: string): TimeStamp => new TimeStamp(text, "local");
+
+// `2026-08-10 .. 2026-08-17`, as local time.
+const range = (text: string): TimeRange => {
+  const [start, end] = text.split(" .. ");
+  return new TimeRange(at(start), at(end));
+};
+
+const utc = (iso: string): TimeStamp => new TimeStamp(new Date(iso));
+
+const ZONES = [
+  "America/New_York",
+  "Europe/Berlin",
+  "America/Santiago",
+  "Asia/Kolkata",
+  "UTC",
+];
+
+describe("phrases", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  describe.each(ZONES)("in %s", (zone) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", zone);
+    });
+
+    // A Wednesday.
+    const NOW = "2026-08-19 14:05";
+
+    it.each([
+      // Days
+      ["today", "2026-08-19 .. 2026-08-20"],
+      ["the day before yesterday", "2026-08-17 .. 2026-08-18"],
+      ["the day after tomorrow", "2026-08-21 .. 2026-08-22"],
+      ["wednesday", "2026-08-19 .. 2026-08-20"],
+      ["monday", "2026-08-24 .. 2026-08-25"],
+      ["this friday", "2026-08-21 .. 2026-08-22"],
+      ["last friday", "2026-08-14 .. 2026-08-15"],
+      ["last monday", "2026-08-10 .. 2026-08-11"],
+      ["this past monday", "2026-08-17 .. 2026-08-18"],
+      ["next friday", "2026-08-28 .. 2026-08-29"],
+      ["friday of last week", "2026-08-14 .. 2026-08-15"],
+      ["next week on tuesday", "2026-08-25 .. 2026-08-26"],
+      // Weeks, months, and years
+      ["last week", "2026-08-10 .. 2026-08-17"],
+      ["the next week", "2026-08-24 .. 2026-08-31"],
+      ["this month", "2026-08-01 .. 2026-09-01"],
+      ["last month", "2026-07-01 .. 2026-08-01"],
+      ["next month", "2026-09-01 .. 2026-10-01"],
+      ["last year", "2025-01-01 .. 2026-01-01"],
+      ["2025", "2025-01-01 .. 2026-01-01"],
+      ["june 2025", "2025-06-01 .. 2025-07-01"],
+      ["last june", "2026-06-01 .. 2026-07-01"],
+      ["last december", "2025-12-01 .. 2026-01-01"],
+      // Written dates
+      ["aug 17", "2026-08-17 .. 2026-08-18"],
+      ["Monday, Aug 17th", "2026-08-17 .. 2026-08-18"],
+      ["the 17th of august 2025", "2025-08-17 .. 2025-08-18"],
+      ["jul 4", "2027-07-04 .. 2027-07-05"],
+      ["feb 29", "2028-02-29 .. 2028-03-01"],
+      ["march 5 last year", "2025-03-05 .. 2025-03-06"],
+      ["the 5th of last month", "2026-07-05 .. 2026-07-06"],
+      ["2026/08/17", "2026-08-17 .. 2026-08-18"],
+      ["8/17/2026", "2026-08-17 .. 2026-08-18"],
+      ["17/8/2026", "2026-08-17 .. 2026-08-18"],
+      // Amounts
+      ["2 hours ago", "2026-08-19 12:05 .. 2026-08-19 13:05"],
+      ["2h 30m ago", "2026-08-19 11:35 .. 2026-08-19 12:35"],
+      ["half an hour ago", "2026-08-19 13:35 .. 2026-08-19 14:05"],
+      ["3 days ago", "2026-08-16 .. 2026-08-17"],
+      ["a couple of weeks ago", "2026-08-05 .. 2026-08-06"],
+      ["in 2 weeks", "2026-09-02 .. 2026-09-03"],
+      ["2 days ago at 3pm", "2026-08-17 15:00 .. 2026-08-17 16:00"],
+      ["last 3 days", "2026-08-16 .. 2026-08-19"],
+      ["next 3 days", "2026-08-20 .. 2026-08-23"],
+      ["the last 24 hours", "2026-08-18 14:05 .. 2026-08-19 14:05"],
+      ["2 hours before noon", "2026-08-19 10:00 .. 2026-08-19 11:00"],
+      ["3 days before yesterday", "2026-08-15 .. 2026-08-16"],
+      // Times
+      ["march 5 2025 2pm", "2025-03-05 14:00 .. 2025-03-05 15:00"],
+      ["2pm on march 5 2025", "2025-03-05 14:00 .. 2025-03-05 15:00"],
+      ["noon yesterday", "2026-08-18 12:00 .. 2026-08-18 13:00"],
+      ["yesterday at midnight", "2026-08-18 .. 2026-08-18 01:00"],
+      ["yesterday 12:30 a.m.", "2026-08-18 00:30 .. 2026-08-18 01:30"],
+      ["3pm", "2026-08-18 15:00 .. 2026-08-18 16:00"],
+      // Times of one day
+      ["1-2pm yesterday", "2026-08-18 13:00 .. 2026-08-18 14:00"],
+      ["yesterday 11-1pm", "2026-08-18 11:00 .. 2026-08-18 13:00"],
+      ["yesterday 1pm to 2:30", "2026-08-18 13:00 .. 2026-08-18 14:30"],
+      ["yesterday 09:30-1pm", "2026-08-18 09:30 .. 2026-08-18 13:00"],
+      ["between 1pm and 3pm yesterday", "2026-08-18 13:00 .. 2026-08-18 15:00"],
+      ["yesterday from 10pm to 2am", "2026-08-18 22:00 .. 2026-08-19 02:00"],
+      ["10pm to midnight", "2026-08-18 22:00 .. 2026-08-19"],
+      // Two dates
+      ["aug 17-19", "2026-08-17 .. 2026-08-20"],
+      ["17 to 19 august 2025", "2025-08-17 .. 2025-08-20"],
+      ["aug 17 to aug 19 2025", "2025-08-17 .. 2025-08-20"],
+      ["dec 30 to jan 2", "2026-12-30 .. 2027-01-03"],
+      ["june to august 2025", "2025-06-01 .. 2025-09-01"],
+      ["monday to friday", "2026-08-24 .. 2026-08-29"],
+      ["last monday to friday", "2026-08-10 .. 2026-08-15"],
+      ["monday to yesterday", "2026-08-17 .. 2026-08-19"],
+      ["monday 3pm to tuesday 4pm", "2026-08-24 15:00 .. 2026-08-25 16:00"],
+      ["2026-08-17 to 2026-08-18", "2026-08-17 .. 2026-08-19"],
+      ["8am to 1h ago", "2026-08-19 08:00 .. 2026-08-19 13:05"],
+      ["3h ago to 1pm", "2026-08-19 11:05 .. 2026-08-19 13:00"],
+      ["start of last week to end of last week", "2026-08-10 .. 2026-08-17"],
+      // A start until now
+      ["since monday", "2026-08-17 .. 2026-08-19 14:05"],
+      ["since aug 25", "2025-08-25 .. 2026-08-19 14:05"],
+      ["monday to now", "2026-08-17 .. 2026-08-19 14:05"],
+      // A start and a length
+      ["aug 10 for 3 days", "2026-08-10 .. 2026-08-13"],
+      ["yesterday 1pm for 1:30:00", "2026-08-18 13:00 .. 2026-08-18 14:30"],
+      ["2 days ago for 1 day", "2026-08-17 .. 2026-08-18"],
+    ])("should read %s", (text, expected) => {
+      expect(Input.suggestTimeRange(text, at(NOW))).toEqual(range(expected));
+    });
+
+    it.each([
+      // Dates that do not exist, or do not fit their weekday
+      "feb 30",
+      "feb 29 2025",
+      "friday aug 17",
+      "aug 19-17",
+      // Times that no timestamp holds
+      "99999999 years ago",
+      "now - 99999999 days",
+      // More than one meaning
+      "3/5/2026",
+      "yesterday at 5",
+      "yesterday 1 to 2",
+      "next june",
+      "within 2 hours",
+      "a few days ago",
+      "monday to 5pm",
+      // Words that the parser does not know
+      "monday test",
+      "test 1",
+      "yesterday-ish",
+      "yesterday yesterday",
+      "1pm 2pm",
+      "yesterday 25:00",
+      "yesterday 13pm",
+      "last",
+      "2 hours",
+      "5",
+      // A zone that is not known, or not on a clock time
+      "yesterday 1pm america/nowhere",
+      "yesterday 1pm atlantis time",
+      "yesterday 1pm cat",
+      "yesterday jst",
+      "2 hours ago jst",
+    ])("should read nothing in %s", (text) => {
+      expect(Input.suggestTimeRange(text, at(NOW))).toBeNull();
+    });
+
+    it.each([
+      // Monday
+      ["2026-08-17 09:00", "monday", "2026-08-17 .. 2026-08-18"],
+      ["2026-08-17 09:00", "last monday", "2026-08-10 .. 2026-08-11"],
+      ["2026-08-17 09:00", "next monday", "2026-08-24 .. 2026-08-25"],
+      ["2026-08-17 09:00", "this week", "2026-08-17 .. 2026-08-24"],
+      ["2026-08-17 09:00", "last sunday", "2026-08-16 .. 2026-08-17"],
+      ["2026-08-17 09:00", "since monday 3pm", "2026-08-10 15:00 .. 2026-08-17 09:00"],
+      // Sunday
+      ["2026-08-23 14:05", "this week", "2026-08-17 .. 2026-08-24"],
+      ["2026-08-23 14:05", "next monday", "2026-08-24 .. 2026-08-25"],
+      ["2026-08-23 14:05", "last sunday", "2026-08-16 .. 2026-08-17"],
+      // The ends of a month and a year
+      ["2026-05-31 10:00", "3 months ago", "2026-02-28 .. 2026-03-01"],
+      ["2026-05-31 10:00", "next month", "2026-06-01 .. 2026-07-01"],
+      ["2026-12-31 23:30", "tomorrow", "2027-01-01 .. 2027-01-02"],
+      ["2027-01-01 00:30", "last month", "2026-12-01 .. 2027-01-01"],
+      ["2027-01-01 00:30", "last week", "2026-12-21 .. 2026-12-28"],
+      ["2027-01-01 00:30", "dec 30 to jan 2", "2027-12-30 .. 2028-01-03"],
+      // A leap day
+      ["2028-02-29 12:00", "a year ago", "2027-02-28 .. 2027-03-01"],
+      ["2028-02-29 12:00", "tomorrow", "2028-03-01 .. 2028-03-02"],
+    ])("should read, on %s, %s", (now, text, expected) => {
+      expect(Input.suggestTimeRange(text, at(now))).toEqual(range(expected));
+    });
+  });
+
+  describe("across a clock change", () => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", "America/New_York");
+    });
+
+    it("should count days on the calendar", () => {
+      const now = at("2026-11-03 09:00");
+      const read = (text: string) => Input.suggestTimeRange(text, now);
+      expect(read("last 3 days")).toEqual(range("2026-10-31 .. 2026-11-03"));
+      expect(read("oct 31 2026 1pm for 2 days")).toEqual(
+        range("2026-10-31 13:00 .. 2026-11-02 13:00"),
+      );
+    });
+
+    it("should count hours as elapsed time", () => {
+      const read = (text: string) =>
+        Input.suggestTimeRange(text, at("2026-11-03 09:00"));
+      const start = at("2026-10-31 13:00");
+      expect(read("oct 31 2026 1pm for 48 hours")).toEqual(
+        new TimeRange(start, start.add(TimeSpan.hours(48))),
+      );
+      expect(read("24 hours before yesterday noon")?.start).toEqual(
+        at("2026-11-02 12:00").sub(TimeSpan.hours(24)),
+      );
+    });
+  });
+
+  describe("with a zone", () => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", "America/New_York");
+    });
+    const now = utc("2026-08-19T18:05:00Z");
+    const read = (text: string) => Input.suggestTimeRange(text, now)?.start;
+
+    it.each([
+      ["yesterday 1pm jst", "2026-08-18T04:00:00Z"],
+      ["1pm jst yesterday", "2026-08-18T04:00:00Z"],
+      ["yesterday 1pm in central european time", "2026-08-18T11:00:00Z"],
+      ["yesterday 1pm europe/berlin", "2026-08-18T11:00:00Z"],
+      ["yesterday 1pm Asia/Ho_Chi_Minh", "2026-08-18T06:00:00Z"],
+      ["yesterday 1pm pacific", "2026-08-18T20:00:00Z"],
+      ["yesterday 1pm utc+5:30", "2026-08-18T07:30:00Z"],
+      ["yesterday 1pm gmt-3", "2026-08-18T16:00:00Z"],
+      ["yesterday utc", "2026-08-18T00:00:00Z"],
+    ])("should read %s", (text, expected) => {
+      expect(read(text)).toEqual(utc(expected));
+    });
+
+    it("should give the zone to both ends", () => {
+      const expected = new TimeRange(
+        utc("2026-08-18T17:00:00Z"),
+        utc("2026-08-18T18:00:00Z"),
+      );
+      for (const text of [
+        "yesterday from 1pm to 2pm eastern time",
+        "yesterday 1pm eastern time to yesterday 2pm",
+        "yesterday 1pm to yesterday 2pm eastern time",
+      ])
+        expect(Input.suggestTimeRange(text, now), text).toEqual(expected);
+    });
+  });
+});

@@ -7,173 +7,297 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { readOffset, shift } from "@/input/time/amounts";
+import {
+  type CalendarUnit,
+  DAY_MS,
+  dayAt,
+  type Span,
+  spanAt,
+  startOf,
+  type Wall,
+  weekdayOf,
+  yearOf,
+  type Zone,
+} from "@/input/time/calendar";
+import { readPair } from "@/input/time/times";
+import type { Cursor } from "@/input/time/tokens";
 
-import type { Language } from "@/input/time/suggest";
-
-const MINUTE_MS = 60_000;
-
-// compromise-dates keeps the clock changes of one year only and applies them to every
-// year, so its offsets are an hour off for up to a week around each change. In a zone
-// with no clock change its wall clock is right, and this module finds the offsets. The
-// parser gives a typed `utc` or `gmt` another name, so this name means no typed zone.
-const PARSER_ZONE = "Etc/GMT";
-
-/** The wall clock of an ISO string, as the milliseconds it would be in UTC. */
-const wallOf = (iso: string): number => Date.parse(`${iso.slice(0, 23)}Z`);
-
-// Date reads a repeated time as the first one and moves a skipped time forward.
-const localInstant = (wall: number): TimeStamp => {
-  const w = new Date(wall);
-  return new TimeStamp(
-    new Date(
-      w.getUTCFullYear(),
-      w.getUTCMonth(),
-      w.getUTCDate(),
-      w.getUTCHours(),
-      w.getUTCMinutes(),
-      w.getUTCSeconds(),
-      w.getUTCMilliseconds(),
-    ),
-  );
-};
-
-/** The offset of `zone` from UTC at `ms`, in milliseconds. */
-const offsetIn = (zone: string, ms: number): number => {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-    second: "numeric",
-  }).formatToParts(ms);
-  const get = (type: Intl.DateTimeFormatPartTypes): number =>
-    Number(parts.find((p) => p.type === type)?.value);
-  const wall = Date.UTC(
-    get("year"),
-    get("month") - 1,
-    get("day"),
-    get("hour"),
-    get("minute"),
-    get("second"),
-  );
-  return wall - Math.floor(ms / 1000) * 1000;
-};
-
-const DAY_MS = 24 * 60 * MINUTE_MS;
-
-// Treats a repeated time and a skipped time as localInstant does.
-const instantIn = (zone: string, wall: number): TimeStamp => {
-  const before = offsetIn(zone, wall - DAY_MS);
-  const after = offsetIn(zone, wall + DAY_MS);
-  const isAfterChange =
-    offsetIn(zone, wall - before) !== before && offsetIn(zone, wall - after) === after;
-  return new TimeStamp(new Date(wall - (isAfterChange ? after : before)));
-};
-
-const instantOf = (iso: string, wall: number, zone: string | null): TimeStamp => {
-  if (zone == null || zone === PARSER_ZONE) return localInstant(wall);
-  try {
-    return instantIn(zone, wall);
-  } catch {
-    // Intl refuses some names that the parser knows, such as `America/Indiana`.
-    return new TimeStamp(new Date(Date.parse(iso) + wall - wallOf(iso)));
-  }
-};
-
-/** A date the parser found in a phrase. */
-export interface PhraseDate {
-  /** Null for a date that repeats, such as `every tuesday`. */
-  start: TimeStamp | null;
-  /** The first instant after the date, or null when the phrase names one instant. */
-  end: TimeStamp | null;
-  /** The phrase names a calendar unit, such as a day or a week, not a time of day. */
-  calendar: boolean;
+/** A date that comes again: a day of the week, or a date with no year. */
+interface Repeat {
+  /** The first one that starts at `wall` or later. */
+  next: (wall: Wall) => Span | null;
+  /** The last one that starts at `wall` or earlier. */
+  last: (wall: Wall) => Span | null;
 }
 
-const ELAPSED_RE = /\b(?:hour|minute|second)s?\b/;
+/** All of `span`, or one `time` on its first day. */
+export interface DateSide {
+  kind: "date";
+  span: Span;
+  time?: number;
+  repeat?: Repeat;
+  closing?: boolean;
+  zone?: Zone;
+}
 
-/** Reads the dates in a parsed phrase, in local time unless the phrase names a zone. */
-export const readDates = (doc: ReturnType<Language>, now: TimeStamp): PhraseDate[] => {
-  const nowDate = now.date();
-  const nowWall = nowDate.getTime() - nowDate.getTimezoneOffset() * MINUTE_MS;
-  const parse = (wall: number) =>
-    doc.dates({ today: new Date(wall), timezone: PARSER_ZONE }).get();
-  // `2 hours ago` counts elapsed time, which differs from the wall clock across a clock
-  // change. Such a time moves with now, and a time of day such as `1pm` does not.
-  const moved = ELAPSED_RE.test(doc.text()) ? parse(nowWall + MINUTE_MS) : null;
-  return parse(nowWall).map(({ start, end, unit, timezone }, i) => {
-    const resolve = (iso: string, movedIso?: string | null): TimeStamp => {
-      const wall = wallOf(iso);
-      if (movedIso != null && wallOf(movedIso) - wall === MINUTE_MS)
-        return new TimeStamp(new Date(nowDate.getTime() + wall - nowWall));
-      return instantOf(iso, wall, timezone);
-    };
-    const calendar = unit != null && unit !== "time";
-    const out: PhraseDate = { start: null, end: null, calendar };
-    if (start != null) out.start = resolve(start, moved?.[i]?.start);
-    if (end == null) return out;
-    const endWall = wallOf(end);
-    if (new Date(endWall).getUTCMilliseconds() !== 999)
-      out.end = resolve(end, moved?.[i]?.end);
-    // A day, week, or month ends on its last millisecond. A time of day gets the last
-    // millisecond of its day too, which is not a real end.
-    else if (calendar) out.end = instantOf(end, endWall + 1, timezone);
-    return out;
+type DateReader = (cursor: Cursor, today: Wall) => DateSide | null;
+
+export const dateSide = (span: Span | null, repeat?: Repeat): DateSide | null =>
+  span == null ? null : { kind: "date", span, repeat };
+
+/** @returns whether the span is one day. */
+export const isDay = ({ start, end }: Span): boolean => end - start === DAY_MS;
+
+const MONTHS: Record<string, number> = Object.fromEntries(
+  [
+    "jan january",
+    "feb february",
+    "mar march",
+    "apr april",
+    "may",
+    "jun june",
+    "jul july",
+    "aug august",
+    "sep sept september",
+    "oct october",
+    "nov november",
+    "dec december",
+  ].flatMap((names, month) => names.split(" ").map((name) => [name, month])),
+);
+
+const WEEKDAYS: Record<string, number> = Object.fromEntries(
+  [
+    "mon monday",
+    "tue tues tuesday",
+    "wed weds wednesday",
+    "thu thur thurs thursday",
+    "fri friday",
+    "sat saturday",
+    "sun sunday",
+  ].flatMap((names, day) => names.split(" ").map((name) => [name, day])),
+);
+
+const CALENDAR_UNITS: Record<string, CalendarUnit> = {
+  day: "day",
+  week: "week",
+  month: "month",
+  year: "year",
+};
+
+/** Where a unit sits from now: -1 for the last one, 0 for this one, 1 for the next. */
+const RELATIONS: Record<string, number> = {
+  last: -1,
+  past: -1,
+  previous: -1,
+  this: 0,
+  current: 0,
+  next: 1,
+};
+
+export const readRelation = (cursor: Cursor): number | null => {
+  cursor.word("the");
+  if (cursor.words("this past")) return -1;
+  return cursor.lookup(RELATIONS);
+};
+
+const weekday = (day: number): Repeat => {
+  const next = (wall: Wall): Span => {
+    const from = startOf(wall + DAY_MS - 1, "day");
+    return spanAt(from + ((day - weekdayOf(from) + 7) % 7) * DAY_MS, "day");
+  };
+  return { next, last: (wall) => next(wall - 7 * DAY_MS + 1) };
+};
+
+// February 29 comes again within eight years.
+const LONGEST_REPEAT_YEARS = 8;
+
+const yearly = (at: (year: number) => Span | null): Repeat => ({
+  next: (wall) => {
+    const year = yearOf(wall);
+    for (let i = 0; i <= LONGEST_REPEAT_YEARS; i++) {
+      const span = at(year + i);
+      if (span != null && span.start >= wall) return span;
+    }
+    return null;
+  },
+  last: (wall) => {
+    const year = yearOf(wall);
+    for (let i = 0; i <= LONGEST_REPEAT_YEARS; i++) {
+      const span = at(year - i);
+      if (span != null && span.start <= wall) return span;
+    }
+    return null;
+  },
+});
+
+// A date with no year is in this month or a later one, so `aug 17` on August 19 is two
+// days ago.
+const upcoming = (at: (year: number) => Span | null, today: Wall) => {
+  const repeat = yearly(at);
+  return dateSide(repeat.next(startOf(today, "month")), repeat);
+};
+
+const readDayNumber = (cursor: Cursor): number | null =>
+  cursor.integer(1, 31) ?? cursor.ordinal(1, 31);
+
+const readYear = (cursor: Cursor): number | null => cursor.integer(1900, 2199);
+
+/** Reads `2025` or `last year` after a date. */
+const readDateYear: (cursor: Cursor, today: Wall) => number | null = (cursor, today) =>
+  readYear(cursor) ??
+  cursor.attempt((c) => {
+    c.word("of");
+    const relation = readRelation(c);
+    if (relation == null || c.word("year") == null) return null;
+    return yearOf(today) + relation;
   });
+
+/** Reads `aug`, `aug 17`, `the 17th of august`, or `aug 2025`. */
+const readMonthDate: DateReader = (cursor, today) => {
+  cursor.word("the");
+  let day = readDayNumber(cursor);
+  if (day != null) cursor.word("of");
+  const month = cursor.lookup(MONTHS);
+  if (month == null) return null;
+  day ??= cursor.attempt((c) => {
+    c.word("the");
+    return readDayNumber(c);
+  });
+  const at = (year: number): Span | null =>
+    day == null ? spanAt(Date.UTC(year, month), "month") : dayAt(year, month, day);
+  const year = readDateYear(cursor, today);
+  return year == null ? upcoming(at, today) : dateSide(at(year));
 };
 
-const SHORT_UNITS: Record<string, TimeSpan> = {
-  hour: TimeSpan.HOUR,
-  hr: TimeSpan.HOUR,
-  minute: TimeSpan.MINUTE,
-  min: TimeSpan.MINUTE,
-  second: TimeSpan.SECOND,
-  sec: TimeSpan.SECOND,
+const readNamedDay: DateReader = (cursor, today) => {
+  const named = cursor.lookup({ today: 0, yesterday: -1, tomorrow: 1 });
+  if (named != null) return dateSide(spanAt(today, "day", named));
+  cursor.word("the");
+  if (cursor.words("day before yesterday")) return dateSide(spanAt(today, "day", -2));
+  if (cursor.words("day after tomorrow")) return dateSide(spanAt(today, "day", 2));
+  return null;
 };
 
-const SHORT_UNIT_RE =
-  /^(?:(?:since|in|within)\s+)?(?:the\s+)?(?:(start|beginning|end)\s+of\s+)?(?:the\s+)?(last|past|this past|previous|next|this|current)\s+(hour|hr|minute|min|second|sec)$/i;
-
-// The start of the local clock unit that holds `now`. The fields of a Date cannot tell
-// the two passes of a repeated hour apart, so this rounds the instant itself.
-const startOfUnit = (now: TimeStamp, unit: TimeSpan): TimeStamp => {
-  const date = now.date();
-  const ms = date.getTime();
-  const wall = ms - date.getTimezoneOffset() * MINUTE_MS;
-  const size = Number(unit.milliseconds);
-  return new TimeStamp(new Date(ms - (((wall % size) + size) % size)));
+const readWeek: (cursor: Cursor, today: Wall) => Span | null = (cursor, today) => {
+  const relation = readRelation(cursor);
+  if (relation == null || cursor.word("week") == null) return null;
+  return spanAt(today, "week", relation);
 };
 
-/** A phrase date with both ends. */
-export interface ShortUnitDate extends PhraseDate {
-  start: TimeStamp;
-  end: TimeStamp;
-}
+/** Reads `monday`, `last friday`, `monday aug 17`, or `friday of last week`. */
+const readWeekday: DateReader = (cursor, today) => {
+  const week = cursor.attempt((c) => readWeek(c, today));
+  if (week != null) {
+    cursor.word("on");
+    const day = cursor.lookup(WEEKDAYS);
+    return day == null ? null : dateSide(weekday(day).next(week.start));
+  }
+  const day = cursor.lookup(WEEKDAYS);
+  if (day != null) {
+    const date = cursor.attempt((c) => readMonthDate(c, today));
+    if (date != null)
+      return isDay(date.span) && weekdayOf(date.span.start) === day ? date : null;
+    const of = cursor.attempt((c) => {
+      c.word("of");
+      return readWeek(c, today);
+    });
+    const repeat = weekday(day);
+    return of == null
+      ? dateSide(repeat.next(today), repeat)
+      : dateSide(repeat.next(of.start));
+  }
+  cursor.word("the");
+  const isPast = cursor.words("this past") || cursor.word("past") != null;
+  const relation = isPast ? 0 : readRelation(cursor);
+  const named = cursor.lookup(WEEKDAYS);
+  if (relation == null || named == null) return null;
+  const repeat = weekday(named);
+  if (isPast) return dateSide(repeat.last(today - DAY_MS));
+  // `last friday` is the Friday of last week and `next friday` the one of next week.
+  if (relation === 0) return dateSide(repeat.next(today));
+  return dateSide(repeat.next(spanAt(today, "week", relation).start));
+};
 
-/**
- * Reads one hour, minute, or second named from now, or its start or end. The parser
- * takes these from the clock of the machine in {@link PARSER_ZONE}, not from now.
- * `last hour` is the hour before now and `next hour` the hour after it, as
- * `last 2 hours` and `next 2 hours` count from now. `this hour` is the hour of the
- * clock.
- * @returns the date, or null for any other text.
- */
-export const readShortUnit = (text: string, now: TimeStamp): ShortUnitDate | null => {
-  const match = SHORT_UNIT_RE.exec(text.trim());
-  if (match == null) return null;
-  const edge = match[1]?.toLowerCase();
-  const which = match[2].toLowerCase();
-  const unit = SHORT_UNITS[match[3].toLowerCase()];
-  const calendar = which === "this" || which === "current";
-  let start = now;
-  if (calendar) start = startOfUnit(now, unit);
-  else if (which !== "next") start = now.sub(unit);
-  const end = start.add(unit);
-  if (edge == null) return { start, end, calendar };
-  const instant = edge === "end" ? end : start;
-  return { start: instant, end: instant, calendar: false };
+/** Reads `last week`, `this month`, `last june`, or `the 5th of next month`. */
+const readRelative: DateReader = (cursor, today) => {
+  const day = cursor.attempt((c) => {
+    c.word("the");
+    const found = readDayNumber(c);
+    return found != null && c.word("of") != null ? found : null;
+  });
+  const relation = readRelation(cursor);
+  if (relation == null) return null;
+  const month = day == null ? cursor.lookup(MONTHS) : null;
+  if (month != null) {
+    const { next, last } = yearly((year) => spanAt(Date.UTC(year, month), "month"));
+    if (relation === 0) return dateSide(next(startOf(today, "year")));
+    // `next june` can be the coming June or the one of next year.
+    return relation === 1 ? null : dateSide(last(startOf(today, "month") - 1));
+  }
+  const unit = cursor.lookup(CALENDAR_UNITS);
+  if (unit == null) return null;
+  const span = spanAt(today, unit, relation);
+  if (day == null) return dateSide(span);
+  if (unit !== "month") return null;
+  const start = new Date(span.start);
+  return dateSide(dayAt(start.getUTCFullYear(), start.getUTCMonth(), day));
+};
+
+const readDigits: DateReader = (cursor) => {
+  const date = cursor.token("date");
+  return date == null ? null : dateSide(dayAt(date.year, date.month, date.day));
+};
+
+/** Reads `2025`, `in 2025`, or `in june`. */
+const readWide: DateReader = (cursor, today) => {
+  const isIn = cursor.word("in") != null;
+  const year = readYear(cursor);
+  if (year != null) return dateSide(spanAt(Date.UTC(year, 0), "year"));
+  const month = isIn ? readMonthDate(cursor, today) : null;
+  return month == null || isDay(month.span) ? null : month;
+};
+
+/** Reads `3 days ago`, which names a day. */
+const readOffsetDay: DateReader = (cursor, today) => {
+  const offset = readOffset(cursor);
+  if (offset == null || !offset.amount.elapsed.isZero) return null;
+  return dateSide(spanAt(shift(today, offset.amount, offset.sign), "day"));
+};
+
+const DATE_READERS: DateReader[] = [
+  readNamedDay,
+  readWeekday,
+  readMonthDate,
+  readRelative,
+  readDigits,
+  readOffsetDay,
+  readWide,
+];
+
+/** Reads a date on the calendar, counted from `today` when it is relative. */
+export const readDate: DateReader = (cursor, today) => {
+  cursor.word("on");
+  for (const read of DATE_READERS) {
+    const date = cursor.attempt((c) => read(c, today));
+    if (date != null) return date;
+  }
+  return null;
+};
+
+/** Reads two days of one month: `aug 17-19`, `17 to 19 august 2025`. */
+export const readMonthDays: DateReader = (cursor, today) => {
+  let month = cursor.lookup(MONTHS);
+  const days = readPair(cursor, readDayNumber);
+  cursor.word("of");
+  month ??= cursor.lookup(MONTHS);
+  if (days == null || month == null) return null;
+  const [first, last] = days;
+  const year = readDateYear(cursor, today);
+  const at = (y: number): Span | null => {
+    const [from, to] = [dayAt(y, month, first), dayAt(y, month, last)];
+    if (from == null || to == null || to.start <= from.start) return null;
+    return { start: from.start, end: to.end };
+  };
+  return year == null ? upcoming(at, today) : dateSide(at(year));
 };

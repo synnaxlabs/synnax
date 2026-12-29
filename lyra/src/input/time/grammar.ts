@@ -134,7 +134,11 @@ export const parseTimeStamp = (text: string, anchors: Anchors): ParseResult => {
       if (span == null) return { ok: false, reason: "invalid" };
       offset = sign === "+" ? span.value : span.value.mult(-1);
     }
-    return { ok: true, value: base.add(offset), kind: "anchor", anchor, offset };
+    const value = base.add(offset);
+    // A timestamp is 64 bits, so it holds no time more than 292 years from the epoch.
+    if (new TimeSpan(value.valueOf()).abs().greaterThan(TimeSpan.MAX))
+      return { ok: false, reason: "invalid" };
+    return { ok: true, value, kind: "anchor", anchor, offset };
   }
   const absolute = parseAbsolute(trimmed, anchors.now);
   if (absolute == null) return { ok: false, reason: "invalid" };

@@ -14,7 +14,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
 import { renderThemed, treatment } from "@/styletest";
-import { preloadTimeLanguage } from "@/testutil";
 
 const at = (ts: TimeStamp): string => String(ts.valueOf());
 
@@ -38,8 +37,6 @@ const type = (field: HTMLInputElement, text: string): void => {
 };
 
 describe("Input.DateTime", () => {
-  preloadTimeLanguage();
-
   it("should open the editor on the value in a fixed local layout", () => {
     const { container } = render(<Input.DateTime value={VALUE} onChange={vi.fn()} />);
     expect(open(container).value).toBe("2026-08-23 14:05:00");
