@@ -12,7 +12,6 @@ package conn_test
 import (
 	"context"
 	"encoding/binary"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -284,7 +283,9 @@ var _ = Describe("Caller and Listener", func() {
 		type userKey struct{}
 		c := startCore(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer GinkgoRecover()
-			MustSucceed(fmt.Fprint(w, r.Context().Value(userKey{})))
+			if r.Context().Value(userKey{}) == "Core A" {
+				MustSucceed(io.WriteString(w, "Core A"))
+			}
 		}))
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
 		go func() { c.used <- c.caller.Use(dialed, func() error { return nil }) }()
