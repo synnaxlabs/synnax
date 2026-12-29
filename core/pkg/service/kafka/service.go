@@ -173,7 +173,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Read, err = config.OpenService(
-		ctx, readServiceConfig(cfg, s.resolver),
+		ctx, s.readServiceConfig(cfg),
 	); !ok(err, s.Read) {
 		return nil, err
 	}
@@ -235,15 +235,15 @@ func writeServiceConfig(
 }
 
 // readServiceConfig returns the config of the read task config service, which resolves
-// records with resolver.
-func readServiceConfig(
+// records with the resolver of s.
+func (s *Service) readServiceConfig(
 	cfg ServiceConfig,
-	resolver readResolver,
 ) config.ServiceConfig[ReadConfig, *ReadConfig] {
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:               cfg.DB,
 		References:       readConfigReferences(),
 		Points:           readPoints,
+		Slots:            s.readSlots,
 		Instrumentation:  cfg.Instrumentation,
 		Type:             ReadTaskType,
 		Ladder:           versions.ReadConfigLadder,
@@ -251,11 +251,11 @@ func readServiceConfig(
 		SetEntryKey:      (*ReadConfig).SetKey,
 		PatchEntry:       (*ReadConfig).Patch,
 		HashEntry:        (*ReadConfig).HashContent,
-		HashReferences:   resolver.hash,
-		CheckReferences:  resolver.checkReferences,
-		DetachReferences: resolver.detachReferences,
+		HashReferences:   s.resolver.hash,
+		CheckReferences:  s.resolver.checkReferences,
+		DetachReferences: s.resolver.detachReferences,
 		HashedTables:     hashedTables(),
-		ResolveEntry:     resolver.resolve,
+		ResolveEntry:     s.resolver.resolve,
 		ValidateEntry:    (*ReadConfig).Validate,
 	}
 }

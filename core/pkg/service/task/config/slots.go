@@ -50,6 +50,12 @@ type Slot struct {
 	// Exclusive is whether the Driver refuses a task in which another enabled slot
 	// that is Exclusive holds the same channel. The deploy then refuses it too.
 	Exclusive bool
+	// Set returns the set action that puts the key of a new channel in the config: its
+	// path, and the whole value there. A slot has it when no path can name the key,
+	// since an entry on the way has no key of its own. The deploy calls Set in slot
+	// order and sets only the last value of a path, so each value must also hold the
+	// keys that earlier calls put there. It is nil for a slot that Path names.
+	Set func(channel.Key) (path []string, value any)
 	// RawOf is whether the slot saves the readings of the slot before it in the list,
 	// before the scale and the tare. The deploy then takes Name, DataType, Accepts, and
 	// Virtual from the channel of that slot, and leaves out the slot when that channel

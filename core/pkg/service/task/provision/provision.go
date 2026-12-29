@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -190,14 +191,25 @@ func (w Writer) makeChannels(
 	if err := writer.CreateMany(ctx, &created); err != nil {
 		return nil, createError(err, slots)
 	}
-	sets := make([]task.Action, len(created))
+	sets := make([]task.SetPayload, 0, len(created))
 	for i, ch := range created {
-		sets[i] = task.NewSetAction(task.SetPayload{
-			Path:  slices.Concat([]string{"config"}, slots[i].Path),
-			Value: ch.Key(),
-		})
+		path, value := slots[i].Path, any(ch.Key())
+		if slots[i].Set != nil {
+			path, value = slots[i].Set(ch.Key())
+		}
+		set := task.SetPayload{
+			Path:  slices.Concat([]string{"config"}, path),
+			Value: value,
+		}
+		if last := len(sets) - 1; last >= 0 && slices.Equal(sets[last].Path, set.Path) {
+			sets[last] = set
+			continue
+		}
+		sets = append(sets, set)
 	}
-	return sets, nil
+	return lo.Map(sets, func(set task.SetPayload, _ int) task.Action {
+		return task.NewSetAction(set)
+	}), nil
 }
 
 // createError puts the path of a slot on err, the error of a create of one channel for
