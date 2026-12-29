@@ -837,6 +837,11 @@ func (c *collector) structFuncFromForms(
 		) {
 			continue
 		}
+		if oldField.Optional == newField.Optional &&
+			c.aliasesPrimitive(oldField.Type, newField.Type) {
+			fn.Fields = append(fn.Fields, field{Name: name, Value: recv + "." + name})
+			continue
+		}
 		if !oldField.Optional && !newField.Optional &&
 			c.addKnownField(&fn, oldField.Type, newField.Type, recv+"."+name, name) {
 			continue
@@ -993,17 +998,22 @@ func (c *collector) unionMismatch(oldRef, newRef resolution.TypeRef) bool {
 	return false
 }
 
+// aliasesPrimitive reports whether one of a field's old and new types is a primitive
+// and
+// the other is an alias of it, so the two are the same type in Go.
+func (c *collector) aliasesPrimitive(oldRef, newRef resolution.TypeRef) bool {
+	if resolution.IsPrimitive(oldRef.Name) == resolution.IsPrimitive(newRef.Name) {
+		return false
+	}
+	oldType, _, oldOk := resolution.Dealias(oldRef, c.oldTable)
+	newType, _, newOk := resolution.Dealias(newRef, c.newTable)
+	return oldOk && newOk && oldType.Name == newType.Name
+}
+
 // declarationMismatch reports whether a field's old and new types name different
 // declarations at any position: a raw record becoming a named struct, a rename, or a
-// type moving to another resource. A primitive that becomes an alias of itself is the
-// same type in Go, so it is no mismatch.
+// type moving to another resource.
 func (c *collector) declarationMismatch(oldRef, newRef resolution.TypeRef) bool {
-	if resolution.IsPrimitive(oldRef.Name) {
-		target, _, ok := resolution.Dealias(newRef, c.newTable)
-		if ok && target.Name == oldRef.Name {
-			return false
-		}
-	}
 	oldResolved, oldOk := oldRef.Resolve(c.oldTable)
 	newResolved, newOk := newRef.Resolve(c.newTable)
 	if !oldOk || !newOk {
