@@ -82,12 +82,16 @@ var _ = Describe("Task", func() {
 		}))
 		return MustSucceed(factory.ConfigureTask(ctx, stored, driver.NoCommand))
 	}
+	awaitLink := func(ctx context.Context, connected bool) {
+		GinkgoHelper()
+		Eventually(b.linkStatus).WithArguments(ctx, key).
+			Should(HaveField("Details.Connected", connected))
+	}
 	// begin starts the task once the link is as connected says, and returns what stops
 	// the task.
 	begin := func(ctx context.Context, connected bool) (stop func()) {
 		GinkgoHelper()
-		Eventually(b.linkStatus).WithArguments(ctx, key).
-			Should(HaveField("Details.Connected", connected))
+		awaitLink(ctx, connected)
 		t := newTask(ctx)
 		stopRun := StartRun(t.Run)
 		Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
@@ -177,6 +181,8 @@ var _ = Describe("Task", func() {
 
 	It("Should show no warning for a link that is down for a moment",
 		func(ctx SpecContext) {
+			// The link logs in too, so Core A refuses only once the link is up.
+			awaitLink(ctx, true)
 			a.refused.Store(true)
 			begin(ctx, true)
 			settle()
