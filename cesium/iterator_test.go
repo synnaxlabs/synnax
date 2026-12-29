@@ -2063,12 +2063,44 @@ var _ = Describe("Iterator Behavior", func() {
 					Expect(i.Next(ctx, 10*telem.Second)).To(BeFalse())
 					Expect(emitted).To(Equal(1))
 					Expect(i.Error()).To(MatchError(ErrFault))
-					Expect(i.Close()).To(MatchError(ErrFault))
+					// The full text shows that Close gives the error once.
+					Expect(i.Close()).To(MatchError(err.Error()))
 					Expect(i.NextChunks(ctx, 10*telem.Second, emit)).Error().
 						To(MatchError(cesium.ErrIteratorClosed))
 				},
 					Entry("an index and its data channel", []int{0, 1}),
 					Entry("a data channel alone", []int{1}),
+				)
+
+				DescribeTable("Should clear the error of a failed chunked read", func(
+					ctx SpecContext, move func(context.Context, *cesium.Iterator),
+				) {
+					faulty, faultyDB, keys := openFaulty(ctx, cesium.WithChunkSize(4))
+					i := MustSucceed(faultyDB.OpenIterator(cesium.IteratorConfig{
+						Bounds:   telem.TimeRangeMax,
+						Channels: keys,
+					}))
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					Expect(i.NextChunks(
+						ctx,
+						10*telem.Second,
+						func(cesium.Frame) error {
+							faulty.SetOptions(WithFailReadAt())
+							return nil
+						},
+					)).Error().To(MatchError(ErrFault))
+					faulty.SetOptions()
+					Expect(i.Error()).To(MatchError(ErrFault))
+					move(ctx, i)
+					Expect(i.Error()).To(Succeed())
+					Expect(i.Close()).To(Succeed())
+				},
+					Entry("on a seek", func(ctx context.Context, i *cesium.Iterator) {
+						Expect(i.SeekFirst(ctx)).To(BeTrue())
+					}),
+					Entry("on SetBounds", func(_ context.Context, i *cesium.Iterator) {
+						i.SetBounds(telem.TimeRangeMax)
+					}),
 				)
 
 				It("Should read a channel whose read failed no more until a seek", func(
