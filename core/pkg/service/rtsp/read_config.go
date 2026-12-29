@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -60,8 +59,7 @@ func (s *Service) readSlots(
 		)
 	}
 	// A deploy does not refuse a virtual channel, which cannot store the video.
-	if err := s.checkReferences(ctx, snap, c); err != nil &&
-		!errors.Is(err, query.ErrNotFound) {
+	if err := s.checkReferences(ctx, snap, c); err != nil {
 		return nil, err
 	}
 	return []config.Slot{{
