@@ -120,8 +120,9 @@ export type UseListReturn<K extends record.Key, E extends record.Keyed<K>> = Omi
   searchTerm: string;
   /**
    * The search term of the last read that ended: in an answer when answered is set, and
-   * else in a failure. A list still searches while this differs from the term given to
-   * search. Undefined until a read ends.
+   * else in a failure. With no Core or no query, no read starts, so each search ends at
+   * once. A list still searches while this differs from the term given to search.
+   * Undefined until a read ends.
    */
   settledTerm: string | undefined;
 };
