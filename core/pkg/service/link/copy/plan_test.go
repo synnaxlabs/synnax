@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -76,6 +77,13 @@ func newChannel(
 		return c.Channel.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
 	return ch.Key()
+}
+
+// invalid matches a validation error whose message holds why.
+func invalid(why string) types.GomegaMatcher {
+	return SatisfyAll(
+		MatchError(validate.ErrValidation), MatchError(ContainSubstring(why)),
+	)
 }
 
 var _ = Describe("Plan", func() {
@@ -188,7 +196,7 @@ var _ = Describe("Plan", func() {
 		cfg.Projects = []linkcopy.ProjectPair{{There: project.Key{7}}}
 		Expect(here.factory.Plan(ctx, cfg)).To(HaveField("Taken", ConsistOf(SatisfyAll(
 			HaveField("Path", "Global"),
-			HaveField("Channels", Equal(channel.Keys(keys))),
+			HaveField("Channels", HaveExactElements(keys[0])),
 			HaveField("Reason", ContainSubstring("Pick another project")),
 		))))
 	})
@@ -531,26 +539,40 @@ var _ = Describe("Plan", func() {
 	DescribeTable("Should refuse", func(
 		ctx SpecContext,
 		cfg func(ctx context.Context) linkcopy.Config,
-		err error,
+		refusal types.GomegaMatcher,
 	) {
-		Expect(here.factory.Plan(ctx, cfg(ctx))).Error().To(MatchError(err))
+		Expect(here.factory.Plan(ctx, cfg(ctx))).Error().To(refusal)
 	},
 		Entry("a link that does not exist", func(context.Context) linkcopy.Config {
 			return wholeCore(link.Key{9})
-		}, query.ErrNotFound),
+		}, MatchError(query.ErrNotFound)),
 		Entry("a link that is down", func(ctx context.Context) linkcopy.Config {
 			return wholeCore(here.LinkDown(ctx, "Core C"))
-		}, link.ErrDown),
+		}, MatchError(link.ErrDown)),
 		Entry("a link back to this Core", func(ctx context.Context) linkcopy.Config {
 			return wholeCore(here.LinkTo(ctx, here.Core, "Core A"))
-		}, validate.ErrValidation),
+		}, invalid("The link leads back to this Core")),
 		Entry("a config with no sources", func(context.Context) linkcopy.Config {
 			return linkcopy.Config{Link: line}
-		}, validate.ErrValidation),
+		}, invalid("The task names no channels")),
 		Entry("a config that is not valid", func(context.Context) linkcopy.Config {
 			return linkcopy.Config{Link: line, Sources: []linkcopy.Source{{}}}
-		}, validate.ErrValidation),
+		}, invalid("every")),
 	)
+
+	It("Should give a client the reason of a refusal as a validation error", func(
+		ctx SpecContext,
+	) {
+		self := here.LinkTo(ctx, here.Core, "Core A")
+		session := MustSucceed(here.Link.Session(ctx, self))
+		DeferCleanup(session.Close)
+		type request struct {
+			Config linkcopy.Config `json:"config"`
+		}
+		Expect(session.Send[request, linkcopy.Plan](
+			ctx, "/api/v1/link/copy/plan", request{Config: wholeCore(self)},
+		)).Error().To(invalid("The link leads back to this Core"))
+	})
 })
 
 func deleteChannel(ctx context.Context, c testutil.Core, key channel.Key) {
