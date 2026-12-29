@@ -51,9 +51,11 @@ class TestLinkClient:
         assert got.route.transport.type == "tls"
         assert not got.route.two_way
         assert got.status is not None
-        assert got.status.message == "Not connected"
-        assert got.status.details == link.StatusDetails(link=created.key)
-        assert got.status.details.state == "disconnected"
+        # The Core tries the link at once, so its first try can end before the retrieve.
+        assert got.status.message in ("Connecting", "Not connected")
+        details = got.status.details
+        assert details.state in ("connecting", "disconnected")
+        assert details == link.StatusDetails(link=created.key, state=details.state)
 
     def test_create_list(self, client: sy.Synnax, api_key: secret.Secret) -> None:
         """Should create a list of links and return them as a list."""

@@ -12,6 +12,7 @@ package link
 import (
 	"context"
 	"strings"
+	"uuid"
 
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
@@ -43,24 +44,26 @@ func newErrorCodec() *errors.Codec {
 }
 
 type checkResponse struct {
-	NodeVersion string `json:"node_version"`
+	NodeVersion string    `json:"node_version"`
+	ClusterKey  uuid.UUID `json:"cluster_key"`
 }
 
-// checkRelease returns the version of the Core that client calls, which people here
-// call name. It returns a releaseError too when that is another minor release than ours.
+// checkRelease returns what the Core that client calls, which people here call name,
+// says about itself. It returns a releaseError too when that Core runs another minor
+// release than ours.
 func checkRelease(
 	ctx context.Context,
 	client *http.Client,
 	name, ours string,
-) (theirs string, err error) {
+) (checkResponse, error) {
 	res, err := client.Send[struct{}, checkResponse](ctx, checkPath, "", struct{}{})
 	if err != nil {
-		return "", err
+		return checkResponse{}, err
 	}
 	if minor(res.NodeVersion) != minor(ours) {
 		err = newReleaseError(name, res.NodeVersion, ours)
 	}
-	return res.NodeVersion, err
+	return res, err
 }
 
 // minor returns the major and the minor of a semantic version, such as "0.63".

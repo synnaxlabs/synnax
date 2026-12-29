@@ -196,13 +196,16 @@ const (
 	// StateShutDown is a link whose other Core said that it shuts down, and has not
 	// come back.
 	StateShutDown State = "shut_down"
+	// StateConnecting is a link that this Core opens and has not tried yet since it
+	// started, or since the route or the secret of the link is new.
+	StateConnecting State = "connecting"
 )
 
 // IsValid reports whether s is one of the defined State
 // values.
 func (s State) IsValid() bool {
 	switch s {
-	case StateDisconnected, StateConnected, StateShutDown:
+	case StateDisconnected, StateConnected, StateShutDown, StateConnecting:
 		return true
 	default:
 		return false
@@ -218,6 +221,9 @@ type StatusDetails struct {
 	// Version is the version that the other Core ran at the last contact. Absent until
 	// the first one.
 	Version *string `json:"version,omitzero" msgpack:"version,omitempty"`
+	// Cluster is the key of the cluster of the other Core at the last contact. Absent
+	// until the first one.
+	Cluster *uuid.UUID `json:"cluster,omitzero" msgpack:"cluster,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

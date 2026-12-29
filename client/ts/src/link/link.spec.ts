@@ -435,7 +435,7 @@ describe("Link", () => {
   });
 
   describe("create", () => {
-    it("should store a link with its defaults, not connected", async () => {
+    it("should store a link with its defaults and a status", async () => {
       const created = await create();
       expect(created.route).toEqual({
         type: "dial",
@@ -448,10 +448,11 @@ describe("Link", () => {
         includeStatus: true,
       });
       expect(stored).toEqual(created);
-      expect(status?.message).toEqual("Not connected");
+      // The Core tries the link at once, so its first try can end before the retrieve.
+      expect(["Connecting", "Not connected"]).toContain(status?.message);
       expect(status?.details).toEqual({
         link: created.key,
-        state: "disconnected",
+        state: expect.stringMatching(/^(connecting|disconnected)$/),
       });
     });
 

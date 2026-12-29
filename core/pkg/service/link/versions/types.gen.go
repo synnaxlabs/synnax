@@ -60,4 +60,7 @@ const (
 	// StateShutDown is a link whose other Core said that it shuts down, and has not
 	// come back.
 	StateShutDown State = v0.StateShutDown
+	// StateConnecting is a link that this Core opens and has not tried yet since it
+	// started, or since the route or the secret of the link is new.
+	StateConnecting State = v0.StateConnecting
 )

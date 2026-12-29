@@ -132,6 +132,8 @@ type runningCore struct {
 	user user.Key
 	// version is the release that the connectivity check gives.
 	version atomic.Pointer[string]
+	// cluster is the cluster key that the connectivity check gives.
+	cluster uuid.UUID
 	// apiKey is the key that the Core accepts.
 	apiKey string
 	// logins counts the logins, and token is the one that the last login got, or "none"
@@ -195,6 +197,7 @@ func openCore(
 		held:     make(chan struct{}, 1),
 	}
 	c.version.Store(new(version.Get()))
+	c.cluster = uuid.New()
 	c.token.Store(new("none"))
 	Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
 		createUser(ctx, tx, c.user)
@@ -271,7 +274,9 @@ func (c *runningCore) refuse(w http.ResponseWriter, err error) {
 }
 
 func (c *runningCore) check(w http.ResponseWriter, _ *http.Request) {
-	c.respond(w, http.StatusOK, map[string]string{"node_version": *c.version.Load()})
+	c.respond(w, http.StatusOK, map[string]string{
+		"node_version": *c.version.Load(), "cluster_key": c.cluster.String(),
+	})
 }
 
 func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
@@ -453,6 +458,14 @@ func (c *runningCore) remove(ctx context.Context, key link.Key) {
 	})).To(Succeed())
 }
 
+// store stores st as c would have before a restart.
+func (c *runningCore) store(ctx context.Context, st link.Status) {
+	GinkgoHelper()
+	Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
+		return c.status.NewWriter(tx).Set(ctx, &st)
+	})).To(Succeed())
+}
+
 func (c *runningCore) statusOf(ctx context.Context, key link.Key) (link.Status, error) {
 	var s link.Status
 	err := c.status.NewRetrieve[link.StatusDetails]().
@@ -526,6 +539,21 @@ func beDown(reason string) OmegaMatcher {
 	)
 }
 
+// beConnecting matches the status of a link that its Core has not tried yet.
+func beConnecting() OmegaMatcher {
+	return SatisfyAll(
+		HaveField("Variant", status.VariantLoading),
+		HaveField("Message", "Connecting"),
+		HaveField("Details.State", link.StateConnecting),
+		HaveField("Description", BeEmpty()),
+	)
+}
+
+// haveCluster matches the status of a link that was last in contact with c.
+func haveCluster(c *runningCore) OmegaMatcher {
+	return HaveField("Details.Cluster", HaveValue(Equal(c.cluster)))
+}
+
 // closeSilently ends the link service of c and its connections, as a Core that fails
 // does.
 func closeSilently(c *runningCore) {
@@ -585,8 +613,10 @@ var _ = Describe("Connections", func() {
 				Expect(a.statusOf(ctx, toB)).To(beDown("has not connected yet"))
 				toA := b.dial(ctx, a, "Core A", true)
 				b.keep()
-				Eventually(b.statusOf).WithArguments(ctx, toA).Should(beConnected())
-				Eventually(a.statusOf).WithArguments(ctx, toB).Should(beConnected())
+				Eventually(b.statusOf).WithArguments(ctx, toA).
+					Should(SatisfyAll(beConnected(), haveCluster(a)))
+				Eventually(a.statusOf).WithArguments(ctx, toB).
+					Should(SatisfyAll(beConnected(), haveCluster(b)))
 				Expect(a.get(ctx, toB, "/name")).To(Equal("Core B"))
 				Expect(b.get(ctx, toA, "/name")).To(Equal("Core A"))
 			})
@@ -748,10 +778,80 @@ var _ = Describe("Connections", func() {
 					Path:  []string{"route", "address"},
 					Value: MustSucceed(xnet.Parse(silent.Addr().String())),
 				}))
-				Eventually(b.statusOf).WithArguments(ctx, key).
-					Should(beDown("this Core has not connected yet"))
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnecting())
 			},
 		)
+
+		It("Should be connecting only until its first try ends", func(
+			ctx SpecContext,
+		) {
+			a.server.Close()
+			key := b.dial(ctx, a, "Core A", false)
+			Expect(b.statusOf(ctx, key)).To(beConnecting())
+			b.keep()
+			for range 3 {
+				wait := waitOf()
+				Expect(b.statusOf(ctx, key)).To(beDown("cannot reach"))
+				b.clock.Advance(wait)
+			}
+			waitOf()
+			Expect(b.statusOf(ctx, key)).To(SatisfyAll(
+				beDown("cannot reach"), HaveField("Details.Cluster", BeNil()),
+			))
+		})
+
+		It("Should be connecting again after a start, with the last contact", func(
+			ctx SpecContext,
+		) {
+			silent := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
+			key := b.create(ctx, "Core A", link.Route{Variant: link.DialRoute{
+				Address:   MustSucceed(xnet.Parse(silent.Addr().String())),
+				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+			}})
+			b.store(ctx, link.Status{
+				Owner:   new(link.ResourceID(key)),
+				Name:    "Core A",
+				Time:    telem.Now(),
+				Variant: status.VariantSuccess,
+				Message: "Connected",
+				Details: link.StatusDetails{
+					Link: key, State: link.StateConnected, Version: new("0.63.0"),
+					Cluster: &a.cluster,
+				},
+			})
+			b.keep()
+			lastContact := SatisfyAll(
+				haveCluster(a),
+				HaveField("Details.Version", HaveValue(Equal("0.63.0"))),
+			)
+			Eventually(b.statusOf).WithArguments(ctx, key).
+				Should(SatisfyAll(beConnecting(), lastContact))
+			Expect(silent.Close()).To(Succeed())
+			Eventually(b.statusOf).WithArguments(ctx, key).
+				Should(SatisfyAll(beDown(""), lastContact))
+		})
+
+		It("Should not be connecting when the other Core opens the link", func(
+			ctx SpecContext,
+		) {
+			key := a.answer(ctx)
+			Expect(a.statusOf(ctx, key)).To(beDown(""))
+			a.keep()
+			Eventually(a.statusOf).WithArguments(ctx, key).
+				Should(beDown("the other Core has not connected yet"))
+		})
+
+		It("Should say at which address this Core cannot reach the other one", func(
+			ctx SpecContext,
+		) {
+			a.server.Close()
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			address := a.server.Listener.Addr().String()
+			Eventually(b.statusOf).WithArguments(ctx, key).
+				Should(HaveField("Description", "This Core cannot reach Core A at "+
+					address+". Check the address, and that Core A is on."))
+		})
 
 		DescribeTable("Should say what to do about a link that is down",
 			func(ctx SpecContext, prepare, fail func(), description string) {
@@ -766,12 +866,12 @@ var _ = Describe("Connections", func() {
 				Eventually(b.statusOf).WithArguments(ctx, key).
 					Should(HaveField("Description", description))
 			},
-			Entry("when the other Core refuses the key",
-				func() { a.apiKey = "another key" }, nil,
-				"Core A refused the API key of this link. Give the link a new secret."),
-			Entry("when the other Core is off",
-				func() { a.server.Close() }, nil,
-				"Core A does not answer. Check its address, and that it is on."),
+			Entry(
+				"when the other Core refuses the key",
+				func() { a.apiKey = "another key" },
+				nil,
+				"Core A refused the API key of this link. Give the link a new API key.",
+			),
 			Entry("when the connection ends",
 				func() {}, func() { a.line.cut() },
 				"The connection to Core A ended. It opens again on its own."),
@@ -879,7 +979,7 @@ var _ = Describe("Connections", func() {
 				b.keep()
 				Expect(waitOf()).To(Equal(time.Second))
 				first := MustSucceed(b.statusOf(ctx, key))
-				Expect(first).To(beDown("does not answer"))
+				Expect(first).To(beDown("cannot reach"))
 				for range 3 {
 					b.clock.Advance(waitOf())
 				}
@@ -898,7 +998,8 @@ var _ = Describe("Connections", func() {
 				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
 				b.clock.Advance(lived)
 				a.line.cut()
-				Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(""))
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(SatisfyAll(beDown(""), haveCluster(a)))
 				Expect(waitOf()).To(Equal(wait))
 				// Core A can need a moment to see the cut, and refuses a try until
 				// then.
@@ -1047,21 +1148,30 @@ var _ = Describe("Connections", func() {
 				true, closeSilently, endConnection),
 		)
 
-		It("Should warn when a Core that shut down comes back and refuses",
-			func(ctx SpecContext) {
+		DescribeTable("Should warn when a Core that shut down comes back and refuses",
+			func(ctx SpecContext, change func(), reason, release string) {
 				key := b.dial(ctx, a, "Core A", false)
 				b.keep()
 				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
 				a.link.Leave()
 				Eventually(b.statusOf).WithArguments(ctx, key).
 					Should(beShutDown("Core A"))
-				a.version.Store(new("9.41.0"))
-				b.clock.Advance(waitOf())
-				Eventually(b.statusOf).WithArguments(ctx, key).Should(SatisfyAll(
-					beDown("Core A runs 9.41.0"),
-					HaveField("Details.Version", HaveValue(Equal("9.41.0"))),
+				change()
+				Eventually(func() (link.Status, error) {
+					b.clock.Advance(maxWait)
+					return b.statusOf(ctx, key)
+				}).Should(SatisfyAll(
+					beDown(reason),
+					HaveField("Details.Version", HaveValue(Equal(release))),
 				))
-			})
+			},
+			Entry("another release", func() { a.version.Store(new("9.41.0")) },
+				"Core A runs 9.41.0", "9.41.0"),
+			Entry("the API key", func() {
+				a.apiKey = "another key"
+				a.token.Store(new("none"))
+			}, "Core A refused the API key", version.Get()),
+		)
 
 		It("Should keep the status while the Core is off", func(ctx SpecContext) {
 			key := b.dial(ctx, a, "Core A", false)
@@ -1112,9 +1222,7 @@ var _ = Describe("Connections", func() {
 					Link: key, State: link.StateShutDown, Version: new("0.63.0"),
 				},
 			}
-			Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
-				return c.status.NewWriter(tx).Set(ctx, &st)
-			})).To(Succeed())
+			c.store(ctx, st)
 			return st
 		}
 
@@ -1157,8 +1265,9 @@ var _ = Describe("Connections", func() {
 				Value: MustSucceed(xnet.Parse(silent.Addr().String())),
 			}))
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(SatisfyAll(
-				beDown("this Core has not connected yet"),
+				beConnecting(),
 				HaveField("Details.Version", BeNil()),
+				HaveField("Details.Cluster", BeNil()),
 			))
 		})
 	})

@@ -18,7 +18,7 @@ import { status } from "@/status";
 import { tls } from "@/tls";
 import { user } from "@/user";
 
-export const STATES = ["disconnected", "connected", "shut_down"] as const;
+export const STATES = ["disconnected", "connected", "shut_down", "connecting"] as const;
 const stateZSchema = z.enum(STATES);
 type StateZSchema = typeof stateZSchema;
 export interface StateZ extends StateZSchema {}
@@ -109,6 +109,11 @@ const statusDetailsZSchema = z.object({
    * the first one.
    */
   version: z.string().optional(),
+  /**
+   * cluster is the key of the cluster of the other Core at the last contact. Absent
+   * until the first one.
+   */
+  cluster: z.uuid().optional(),
 });
 type StatusDetailsZSchema = typeof statusDetailsZSchema;
 export interface StatusDetailsZ extends StatusDetailsZSchema {}

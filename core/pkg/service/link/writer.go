@@ -57,7 +57,11 @@ func (w Writer) Create(ctx context.Context, l *Link) error {
 	if err := w.named.Create(ctx, w.tx, l); err != nil {
 		return err
 	}
-	st := newStatus(*l, telem.Now(), StateDisconnected)
+	state := StateDisconnected
+	if _, ok := l.Route.Variant.(DialRoute); ok {
+		state = StateConnecting
+	}
+	st := newStatus(*l, telem.Now(), state)
 	if err := w.status.Set(ctx, &st); err != nil {
 		return err
 	}

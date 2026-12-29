@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
@@ -71,9 +72,10 @@ type peer struct {
 	// reported is the last status that is stored for the link. Reports of a peer never
 	// overlap.
 	reported Status
-	// version is the version of the other Core at the last contact, or nil. Only the
-	// goroutine that reports uses it.
+	// version and cluster are the version and the cluster key of the other Core at the
+	// last contact, or nil. Only the goroutine that reports uses them.
 	version *string
+	cluster *uuid.UUID
 	// done closes when the peer dials no more. It is nil when the other Core dials.
 	done chan struct{}
 	// guests are the sessions of the people here on the other Core.
@@ -157,6 +159,7 @@ func (s *Service) keep(ctx context.Context, dialing *sync.WaitGroup, links []Lin
 		if !isReplacement {
 			p.reported = s.storedStatus(ctx, l)
 			p.version = p.reported.Details.Version
+			p.cluster = p.reported.Details.Cluster
 		}
 		route, isDialing := l.Route.Variant.(DialRoute)
 		// The stored status can still say that the link is connected. Nothing else can
@@ -340,8 +343,11 @@ func (s *Service) reach(
 		return nil, err
 	}
 	theirs, err := checkRelease(ctx, client, p.link.Load().Name, version.Get())
-	if theirs != "" {
-		p.version = &theirs
+	if theirs.NodeVersion != "" {
+		p.version = &theirs.NodeVersion
+	}
+	if theirs.ClusterKey != uuid.Nil() {
+		p.cluster = &theirs.ClusterKey
 	}
 	return client, err
 }
@@ -550,9 +556,9 @@ func (s *Service) report(p *peer, cause error) {
 	st := newStatus(
 		*p.link.Load(), telem.NewTimeStamp(s.cfg.Clock.Now()), stateAfter(cause),
 	)
-	st.Details.Version = p.version
-	if cause != nil {
-		st.Description = describe(cause, st.Name)
+	st.Details.Version, st.Details.Cluster = p.version, p.cluster
+	if cause != nil && st.Details.State != StateConnecting {
+		st.Description = describe(cause, *p.link.Load())
 	}
 	if st.Variant == p.reported.Variant && st.Message == p.reported.Message &&
 		st.Description == p.reported.Description {
@@ -593,6 +599,8 @@ func stateAfter(cause error) State {
 		return StateConnected
 	case errors.Is(cause, conn.ErrShutDown):
 		return StateShutDown
+	case errors.Is(cause, errConnecting):
+		return StateConnecting
 	default:
 		return StateDisconnected
 	}
@@ -611,6 +619,8 @@ func newStatus(l Link, at telem.TimeStamp, state State) Status {
 		st.Variant, st.Message = status.VariantSuccess, "Connected"
 	case StateShutDown:
 		st.Variant, st.Message = status.VariantDisabled, "Shut down"
+	case StateConnecting:
+		st.Variant, st.Message = status.VariantLoading, "Connecting"
 	default:
 		st.Variant, st.Message = status.VariantWarning, "Not connected"
 	}

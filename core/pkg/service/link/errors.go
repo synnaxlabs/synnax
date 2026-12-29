@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
 	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
 )
 
 // ErrDown is returned for a call that never left this Core: its link was down, or this
@@ -27,7 +28,7 @@ import (
 var ErrDown = errors.New("the link is down, so the call was not sent")
 
 var (
-	// errConnecting is the cause of a link that this Core has not opened yet.
+	// errConnecting is the cause of a link that this Core has not tried to open yet.
 	errConnecting = errors.New("this Core has not connected yet")
 	// errWaiting is the cause of a link that the other Core opens and has not opened.
 	errWaiting = errors.New("the other Core has not connected yet")
@@ -75,10 +76,11 @@ func isUnanswered(cause error) bool {
 	)
 }
 
-// describe returns why a link to the Core with the given name is not connected, and
-// what to do now. The text of one cause is the same at each try.
-func describe(cause error, name string) string {
+// describe returns why l is not connected, and what to do now. The text of one cause is
+// the same at each try.
+func describe(cause error, l Link) string {
 	var (
+		name                  = l.Name
 		failed, isNet         = errors.AsType[*net.OpError](cause)
 		invalid, isInvalid    = errors.AsType[x509.CertificateInvalidError](cause)
 		_, isUntrusted        = errors.AsType[x509.UnknownAuthorityError](cause)
@@ -87,10 +89,11 @@ func describe(cause error, name string) string {
 	)
 	switch {
 	case errors.Is(cause, conn.ErrShutDown):
-		return name + " said that it shut down. This link opens again on its own when " +
-			name + " is on."
+		return name + " said that it shut down. This link opens again on its own " +
+			"when " + name + " is on."
 	case errors.Is(cause, auth.ErrInvalidCredentials):
-		return name + " refused the API key of this link. Give the link a new secret."
+		return name + " refused the API key of this link. Give the link a new " +
+			"API key."
 	case isUntrusted:
 		return "This Core does not trust the certificate of " + name +
 			". Add the CA certificate of " + name + " to this link."
@@ -105,6 +108,11 @@ func describe(cause error, name string) string {
 		return "The port of " + name + " does not use TLS. Check the port, or set " +
 			"this link to plain TCP."
 	case errors.Is(cause, context.DeadlineExceeded), isNet && failed.Op == "dial":
+		if route, ok := l.Route.Variant.(DialRoute); ok {
+			return "This Core cannot reach " + name + " at " +
+				xnet.HostPort(route.Address, defaultPort) + ". Check the address, " +
+				"and that " + name + " is on."
+		}
 		return name + " does not answer. Check its address, and that it is on."
 	case isNet && failed.Op != "remote error",
 		errors.IsAny(cause, io.EOF, net.ErrClosed, conn.ErrStale):

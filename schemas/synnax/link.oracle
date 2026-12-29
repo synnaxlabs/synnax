@@ -77,6 +77,12 @@ StatusDetails struct {
             first one.
         """
     }
+    cluster uuid?   {
+        @doc value """
+            is the key of the cluster of the other Core at the last contact. Absent
+            until the first one.
+        """
+    }
 
     @doc value "identifies the link that a status pertains to."
 }
@@ -170,6 +176,12 @@ State enum {
     shut_down    = "shut_down" {
         @doc value """
             is a link whose other Core said that it shuts down, and has not come back.
+        """
+    }
+    connecting   = "connecting" {
+        @doc value """
+            is a link that this Core opens and has not tried yet since it started, or
+            since the route or the secret of the link is new.
         """
     }
 
