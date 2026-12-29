@@ -39,6 +39,7 @@ import (
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -72,17 +73,14 @@ var _ = Describe("Service", func() {
 			{
 				Name:  "T4",
 				Model: device.ModelT4,
-				Ports: device.Ports{Variant: device.T4Ports{}},
 			},
 			{
 				Name:  "T7",
 				Model: device.ModelT7,
-				Ports: device.Ports{Variant: device.T7Ports{}},
 			},
 			{
 				Name:  "T8",
 				Model: device.ModelT8,
-				Ports: device.Ports{Variant: device.T8Ports{}},
 			},
 		}
 		legacyKeys = map[string]string{}
@@ -117,7 +115,6 @@ var _ = Describe("Service", func() {
 			Serial:     470010001,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,
-			Ports:      device.Ports{Variant: device.T7Ports{}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Devices.NewWriter(tx).Create(ctx, &dev)
@@ -268,6 +265,174 @@ var _ = Describe("Service", func() {
 				"labjack_read",
 				"labjack_write",
 				"labjack_scan",
+			))
+		})
+	})
+
+	Describe("Slots", func() {
+		var stand device.Device
+		BeforeEach(func(ctx SpecContext) {
+			stand = dev
+			stand.Key = uuid.Nil()
+			stand.Name = "T7 " + uuid.New().String()
+			stand.Serial = rand.Uint32()
+			stand.Identifier = "stand"
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Devices.NewWriter(tx).Create(ctx, &stand)
+			})).To(Succeed())
+		})
+		slots := func(
+			ctx SpecContext,
+			store config.Store,
+			d device.Device,
+			channels ...any,
+		) ([]config.Slot, error) {
+			GinkgoHelper()
+			key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{
+				"device":   d.Key.String(),
+				"channels": channels,
+			}))
+			return store.Slots(ctx, db, key)
+		}
+
+		It("Should return the channel of each input, then its raw readings", func(
+			ctx SpecContext,
+		) {
+			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
+			found := MustSucceed(slots(
+				ctx, svc.Read, stand,
+				map[string]any{
+					"type": "analog", "key": "a", "port": "AIN0",
+					"raw": map[string]any{"channel": 0},
+				},
+				map[string]any{
+					"type": "digital", "key": "b", "port": "DIO4",
+					"name": "valve", "channel": ch, "disabled": true,
+				},
+			))
+			Expect(found).To(HaveLen(3))
+			Expect(found[0].Accepts).To(SatisfyAll(
+				ContainElements(telem.Float32T, telem.Int16T),
+				Not(ContainElement(telem.Uint8T)),
+			))
+			Expect(found[2].Accepts).
+				To(ContainElements(telem.Uint8T, telem.Float32T, telem.Int16T))
+			found[0].Accepts, found[2].Accepts = nil, nil
+			Expect(found).To(Equal([]config.Slot{
+				{
+					Name:      "stand_AIN0",
+					Entry:     "AIN0",
+					DataType:  telem.Float32T,
+					Converts:  true,
+					Path:      []string{"channels", "a", "channel"},
+					Position:  []string{"channels", "0", "channel"},
+					Exclusive: true,
+				},
+				{
+					Entry:     "the raw reading of AIN0",
+					Path:      []string{"channels", "a", "raw", "channel"},
+					Position:  []string{"channels", "0", "raw", "channel"},
+					Exclusive: true,
+					RawOf:     true,
+				},
+				{
+					Name:      "valve",
+					Entry:     "DIO4",
+					DataType:  telem.Uint8T,
+					Converts:  true,
+					Path:      []string{"channels", "b", "channel"},
+					Position:  []string{"channels", "1", "channel"},
+					Channel:   ch,
+					Disabled:  true,
+					Exclusive: true,
+				},
+			}))
+		})
+
+		It("Should switch off the raw readings of a disabled input", func(
+			ctx SpecContext,
+		) {
+			input := func(kind, key, port string) map[string]any {
+				return map[string]any{
+					"type": kind, "key": key, "port": port, "disabled": true,
+					"raw": map[string]any{"channel": 0},
+				}
+			}
+			found := MustSucceed(slots(
+				ctx, svc.Read, stand,
+				input("analog", "a", "AIN0"), input("thermocouple", "b", "AIN2"),
+			))
+			Expect(found).To(HaveLen(4))
+			Expect(found).To(HaveEach(HaveField("Disabled", BeTrue())))
+			Expect(found[1].RawOf).To(BeTrue())
+			Expect(found[3].RawOf).To(BeTrue())
+		})
+
+		It("Should return the command and the state of each output", func(
+			ctx SpecContext,
+		) {
+			found := MustSucceed(slots(
+				ctx, svc.Write, stand,
+				map[string]any{"type": "digital", "key": "a", "port": "DIO4"},
+				map[string]any{
+					"type": "analog", "key": "b", "port": "DAC0",
+					"cmd_channel_name": "heat", "state_channel_name": "heat_now",
+				},
+			))
+			names := make([]string, len(found))
+			for i, s := range found {
+				names[i] = s.Name
+			}
+			Expect(names).
+				To(Equal([]string{"stand_DIO4_cmd", "stand_DIO4_state", "heat", "heat_now"}))
+			Expect(found[0].Path).To(Equal([]string{"channels", "a", "cmd_channel"}))
+			Expect(found[1].Path).To(Equal([]string{"channels", "a", "state_channel"}))
+			Expect(found[1].Entry).To(Equal("DIO4"))
+			Expect(found[0].Exclusive).To(BeFalse())
+			Expect(found[1].Exclusive).To(BeTrue())
+			Expect(found[0].DataType).To(Equal(telem.Uint8T))
+			Expect(found[2].DataType).To(Equal(telem.Float32T))
+		})
+
+		It(
+			"Should give a name on a device with no identifier only when one is typed",
+			func(
+				ctx SpecContext,
+			) {
+				found := MustSucceed(slots(
+					ctx, svc.Read, dev,
+					map[string]any{"type": "analog", "key": "a", "port": "AIN0"},
+					map[string]any{
+						"type": "analog", "key": "b", "port": "AIN2", "name": "tank",
+					},
+				))
+				found = append(found, MustSucceed(slots(
+					ctx, svc.Write, dev,
+					map[string]any{
+						"type": "analog", "key": "a", "port": "DAC0",
+						"cmd_channel_name": "heat",
+					},
+				))...)
+				Expect(found).To(HaveLen(4))
+				for i, name := range []string{"", "tank", "heat", ""} {
+					Expect(found[i].Name).To(Equal(name))
+					if name != "" {
+						Expect(found[i].Unnamed).ToNot(HaveOccurred())
+						continue
+					}
+					Expect(found[i].Unnamed).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("device: configure device")),
+					))
+				}
+			},
+		)
+
+		It("Should refuse a config with no device", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{}))
+			Expect(svc.Read.Slots(ctx, db, key)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("device: choose a device")),
 			))
 		})
 	})
@@ -660,17 +825,12 @@ var _ = Describe("Service", func() {
 					Serial:     470010001,
 					Connection: device.ConnectionUSB,
 					Model:      device.ModelT7,
-					Ports:      device.Ports{Variant: device.T7Ports{}},
 				}
 				t8, t4 := t7, t7
 				t8.Key, t8.Name, t8.Serial = legacy.TypedKey(t8Legacy), "T8", 470010003
-				t8.Model, t8.Ports = device.ModelT8, device.Ports{
-					Variant: device.T8Ports{},
-				}
+				t8.Model = device.ModelT8
 				t4.Key, t4.Name, t4.Serial = legacy.TypedKey(t4Legacy), "T4", 470010004
-				t4.Model, t4.Ports = device.ModelT4, device.Ports{
-					Variant: device.T4Ports{},
-				}
+				t4.Model = device.ModelT4
 				Expect(fresh.WithTx(ctx, func(tx gorp.Tx) error {
 					w := freshDevices.NewWriter(tx)
 					for _, d := range []*device.Device{&t7, &t8, &t4} {

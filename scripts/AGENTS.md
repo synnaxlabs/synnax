@@ -109,6 +109,10 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
   index as it is. Verifies that generated output is checked in and current; not a
   fix-up.
 
+- `python3 scripts/common_passwords.py` writes the list of common passwords that the
+  Core refuses, `core/pkg/service/auth/password/common.txt`. It downloads about 150 MB
+  from pinned commits.
+
 ## Agents
 
 - `dispatch_agent_task.sh [--dry-run] [--agent claude|codex] SY-####` — sends an

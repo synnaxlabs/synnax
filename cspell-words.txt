@@ -387,6 +387,7 @@ ginkgosuite
 gitdir
 githttp
 githubcli
+gitlinks
 gitremote
 gitremoteversions
 gleak
@@ -585,6 +586,7 @@ lvproj
 macroend
 maintidx
 manaus
+manchesterunited
 mapbox
 markable
 marshalers
@@ -709,6 +711,7 @@ operationlimits
 opfs
 oracleparser
 orientable
+ossl
 overlayable
 overrange
 owrite
@@ -720,6 +723,7 @@ panelv
 panelversions
 parsererror
 partitioner
+passwordpassword
 passwordversions
 pastable
 pathconv
@@ -770,6 +774,7 @@ prüfstand
 psapi
 psig
 psnet
+pwdb
 pymodbus
 pypa
 pytestmark
@@ -837,6 +842,7 @@ rigetti
 rngs
 rnode
 rockwellautomation
+rockyou
 rodata
 roleversions
 rotameter
@@ -920,6 +926,8 @@ spsc
 srcs
 stageless
 starassign
+startf
+startupinfoexw
 statedeclare
 statefuls
 statused
@@ -995,6 +1003,7 @@ taskconfig
 taskkill
 tasklegacy
 taskpb
+taskprovision
 taskreporter
 taskset
 tasktestutil
@@ -1002,6 +1011,7 @@ taskv
 taskversions
 tcpserverversions
 tcrc
+tdac
 tdms
 teardowns
 tedsai
@@ -1135,6 +1145,7 @@ uuidt
 valtype
 valuerank
 vcan
+vcruntime
 vdisk
 versionless
 versiontest
@@ -1150,6 +1161,7 @@ vxcan
 wago
 warningf
 wazero
+wcsnicmp
 wdac
 webglcontextlost
 webglcontextrestored
@@ -1158,6 +1170,7 @@ websocketserverversions
 welcomefinishpage
 werror
 wita
+wordlists
 wordmark
 wrapf
 wrapverb

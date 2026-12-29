@@ -94,6 +94,19 @@ var _ = Describe("Members", func() {
 		Expect(members[0].Env.Name).To(Equal("Valves"))
 	})
 
+	It("Should name a file with a blank name from its layout record", func() {
+		layouts := map[string]map[string]any{
+			"t1": {"key": "t1", "type": "labjack_write", "name": " Valves "},
+		}
+		members := MustSucceed(legacy.Members(layoutFile(layouts, nil), zip.Files{
+			"t1.json": MustSucceed(json.Marshal(map[string]any{
+				"name": " ", "device": "dev", "channels": []any{},
+			})),
+		}))
+		Expect(members).To(HaveLen(1))
+		Expect(members[0].Env.Name).To(Equal("Valves"))
+	})
+
 	It("Should skip layouts whose type is not a frozen legacy type", func() {
 		layouts := map[string]map[string]any{
 			"m1": {"key": "m1", "type": "mosaic", "name": "Main"},
@@ -145,7 +158,7 @@ var _ = Describe("CreatePanels", func() {
 		ctx SpecContext,
 	) {
 		layouts := map[string]map[string]any{
-			"main": {"key": "main", "type": "main", "name": "Main"},
+			"main": {"key": "main", "type": "main", "name": " Main "},
 		}
 		data := layoutFile(layouts, map[string]any{
 			"main": map[string]any{"root": leaf("k1")},
