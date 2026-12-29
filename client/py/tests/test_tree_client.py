@@ -16,7 +16,9 @@ from pathlib import Path
 import pytest
 
 import synnax as sy
-from synnax.exceptions import TooLargeError
+from alamos import NOOP
+from synnax.exceptions import TooLargeError, create_registry
+from synnax.transport import Transport
 from tests.git import commit, git, init, write
 from tests.http_core import HTTPCore
 
@@ -37,7 +39,7 @@ class Core(HTTPCore):
     def tree(self) -> sy.tree.Client:
         return sy.tree.Client(
             client=self.http,
-            file_transport=self.http,
+            files=self.http,
             projects=sy.project.Client(client=self.http, file_transport=self.http),
         )
 
@@ -78,6 +80,38 @@ def root(tmp_path: Path) -> Path:
     write(root, FILES)
     commit(root)
     return root
+
+
+@pytest.mark.tree
+def test_slow_core(core: Core, root: Path) -> None:
+    """Should wait longer than the read timeout for an export, a plan, and an apply, and
+    send each one once.
+    """
+    transport = Transport(
+        url=core.url,
+        instrumentation=NOOP,
+        registry=create_registry(),
+        read_timeout=0.1,
+        replayable=lambda _target, _params: True,
+    )
+    tree = sy.tree.Client(
+        client=core.http,
+        files=transport.no_read_timeout,
+        projects=sy.project.Client(client=core.http, file_transport=core.http),
+    )
+    core.delay = 0.3
+    core.reply_export(FILES)
+    assert tree.export(root).not_written == []
+    core.reply_find()
+    core.reply_plan()
+    core.reply_plan()
+    tree.apply(tree.plan(root / UNIT))
+    assert [path.removeprefix("/api/v1") for path, _ in core.sent] == [
+        "/impact/tree/export",
+        "/impact/unit/find",
+        "/impact/unit/plan",
+        "/impact/unit/apply",
+    ]
 
 
 def files_of(root: Path) -> set[str]:
