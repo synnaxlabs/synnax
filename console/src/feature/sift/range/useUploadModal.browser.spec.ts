@@ -250,7 +250,7 @@ describe("Sift.Range.useUploadModal", () => {
     });
   });
 
-  it("should keep the asset when a new asset name is only spaces", async () => {
+  it("should not save a new asset name of only spaces", async () => {
     const { rack, scan } = await createScanTask(client);
     const dev = await createSiftEnvironment(client, { rack: rack.key });
     const rng = await createRange();
@@ -261,7 +261,10 @@ describe("Sift.Range.useUploadModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Asset name"), {
       target: { value: "   " },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+    const save = screen.getByRole("button", { name: /Save/ });
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    // The prompt opens over the dialog, so its close button comes last.
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
     await waitFor(() => expect(screen.queryByPlaceholderText("Asset name")).toBeNull());
     expect(await findDialogTriggerByText("stand")).toBeTruthy();
   });

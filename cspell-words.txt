@@ -1,5 +1,7 @@
 absl
+acdt
 acontext
+acst
 actiongraph
 actool
 addf
@@ -7,9 +9,13 @@ addopts
 advapi
 advfirewall
 adyen
+aedt
+aest
 aexpression
 affordances
 airtd
+akdt
+akst
 alamostestutil
 algoliasearch
 alives
@@ -44,6 +50,7 @@ apilabel
 apilicense
 apilineplot
 apilog
+apimetadata
 apioidc
 apipanel
 apipassword
@@ -99,6 +106,7 @@ autoclean
 automations
 autosequence
 aveva
+awst
 azerty
 backplane
 backslashreplace
@@ -172,6 +180,7 @@ chassispb
 checkpointer
 ches
 choco
+chst
 cigps
 CISA
 ckpt
@@ -297,6 +306,7 @@ DWMWINDOWATTRIBUTE
 ecat
 ecrt
 eeprom
+eest
 einride
 elistt
 embbadcrc
@@ -379,6 +389,7 @@ ginkgosuite
 gitdir
 githttp
 githubcli
+gitlinks
 gitremote
 gitremoteversions
 gleak
@@ -453,6 +464,7 @@ hotfire
 hotfires
 hotspot
 hotspots
+hotwire
 hresult
 hstring
 htmls
@@ -486,6 +498,9 @@ interner
 invalidf
 ioav
 iovs
+irdt
+irkt
+irst
 issubdtype
 itemless
 jdoe
@@ -513,7 +528,9 @@ kfake
 kilosecond
 kiloseconds
 kolkata
+krat
 kratos
+kuala
 kvaser
 kvfs
 labelversions
@@ -564,12 +581,14 @@ lookback
 lreal
 lsan
 luks
+lumpur
 lvclass
 lvdt
 lvlib
 lvproj
 macroend
 maintidx
+manaus
 mapbox
 markable
 marshalers
@@ -584,11 +603,13 @@ megaseconds
 memkv
 memprofilerate
 memtable
+metadataversions
 microfortnight
 microfortnights
 milliday
 millidays
 millihertz
+minh
 minimumsamplinginterval
 minisign
 minusassign
@@ -666,6 +687,8 @@ nptype
 nrse
 nsis
 ntdll
+nzdt
+nzst
 objcopy
 oici
 oidctestutil
@@ -690,6 +713,7 @@ operationlimits
 opfs
 oracleparser
 orientable
+ossl
 overlayable
 overrange
 owrite
@@ -850,6 +874,8 @@ schematicversions
 scpi
 scrollport
 sddl
+sdset
+sdshow
 secrettestutil
 secretversions
 sectestutil
@@ -898,6 +924,8 @@ spsc
 srcs
 stageless
 starassign
+startf
+startupinfoexw
 statedeclare
 statefuls
 statused
@@ -1115,12 +1143,14 @@ uuidt
 valtype
 valuerank
 vcan
+vcruntime
 vdisk
 versionless
 versiontest
 vhdx
 videoversions
 viewversions
+vlat
 vmihailenco
 vmsgpack
 volname
@@ -1129,6 +1159,7 @@ vxcan
 wago
 warningf
 wazero
+wcsnicmp
 wdac
 webglcontextlost
 webglcontextrestored
@@ -1136,6 +1167,7 @@ websocketserver
 websocketserverversions
 welcomefinishpage
 werror
+wita
 wordmark
 wrapf
 wrapverb
@@ -1167,6 +1199,7 @@ xtls
 xtypes
 xunsafe
 xyflow
+yakt
 zaptest
 zeroable
 zidx

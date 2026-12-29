@@ -20,6 +20,22 @@ import { Diagram } from "@/vis/diagram";
 
 const CONTROL_ICON_SELECTOR = `.${Control.ICON_CLASS}`;
 
+type ConfigTooltipProps = Pick<Tooltip.PanelProps, "anchor" | "config" | "header">;
+
+const ConfigTooltip = ({
+  anchor,
+  config,
+  header,
+}: ConfigTooltipProps): ReactElement => (
+  <Tooltip.Panel
+    anchor={anchor}
+    config={config}
+    header={header}
+    stateChannels={Node.channelsOf(config)}
+    commandChannels={Node.useCommandChannels(config)}
+  />
+);
+
 interface SymbolTooltipProps {
   anchor: HTMLElement;
   nodeKey: string;
@@ -38,7 +54,7 @@ const SymbolTooltip = ({
     <Problem.Reason key={cause.key} cause={cause} nodeKey={nodeKey} />
   ));
   return (
-    <Tooltip.Panel
+    <ConfigTooltip
       anchor={anchor}
       config={config}
       header={reasons.length > 0 ? <Flex.Box y>{reasons}</Flex.Box> : null}

@@ -331,8 +331,7 @@ func isForeignLink(path string, sids []string) (bool, error) {
 
 // foreignLinkError returns validate.ErrValidation for a link that another account owns.
 func foreignLinkError(link string) error {
-	return errors.Wrapf(
-		validate.ErrValidation,
+	return validate.Errorf(
 		"another account owns the link %s: check where it leads, then run "+
 			"`icacls \"%s\" /setowner *%s /L` as an administrator",
 		link, link, adminsSID,
@@ -421,8 +420,7 @@ func checkLocalDir(path string) error {
 		filepath.Dir(path) != path {
 		return nil
 	}
-	return errors.Wrapf(
-		validate.ErrValidation,
+	return validate.Errorf(
 		"%s must be an absolute path to a folder on a local drive, not to its root",
 		path,
 	)

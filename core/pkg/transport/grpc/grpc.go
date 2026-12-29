@@ -50,7 +50,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/panel"
 	"github.com/synnaxlabs/synnax/pkg/api/project"
 	apiranger "github.com/synnaxlabs/synnax/pkg/api/ranger"
-	apikv "github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
+	apimetadata "github.com/synnaxlabs/synnax/pkg/api/ranger/metadata"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
 	"github.com/synnaxlabs/synnax/pkg/api/retention"
 	apirtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
@@ -402,10 +402,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apiranger.AttachConfigurationRequest,
 		apiranger.AttachConfigurationResponse,
 	]{}
-	t.KVCreate = noop.UnaryServer[apikv.CreateRequest, apikv.CreateResponse]{}
-	t.KVRetrieve = noop.UnaryServer[apikv.RetrieveRequest, apikv.RetrieveResponse]{}
-	t.KVDelete = noop.UnaryServer[apikv.DeleteRequest, struct{}]{}
-	t.KVDispatch = noop.UnaryServer[apikv.DispatchRequest, apikv.DispatchResponse]{}
+	t.RangeMetadataCreate = noop.UnaryServer[apimetadata.CreateRequest, apimetadata.CreateResponse]{}
+	t.RangeMetadataRetrieve = noop.UnaryServer[apimetadata.RetrieveRequest, apimetadata.RetrieveResponse]{}
+	t.RangeMetadataDelete = noop.UnaryServer[apimetadata.DeleteRequest, struct{}]{}
+	t.RangeMetadataDispatch = noop.UnaryServer[apimetadata.DispatchRequest, apimetadata.DispatchResponse]{}
 
 	// SCHEMATIC
 	t.SchematicCreate = noop.UnaryServer[schematic.CreateRequest, schematic.CreateResponse]{}

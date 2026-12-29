@@ -96,6 +96,12 @@ func compileWithModules(
 	channelSyms []symbol.Symbol,
 ) arc.Program {
 	GinkgoHelper()
+	root := moduleRoot(modules, channelSyms)
+	return MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
+}
+
+// moduleRoot returns a root with the STL, channelSyms, and the user modules in modules.
+func moduleRoot(modules map[string]string, channelSyms []symbol.Symbol) *symbol.Symbol {
 	ambient := func() []*symbol.Symbol {
 		stlSyms := stl.NewSymbols()
 		syms := make([]*symbol.Symbol, 0, len(stlSyms)+len(channelSyms))
@@ -116,8 +122,7 @@ func compileWithModules(
 		},
 		Ambient: ambient,
 	})
-	root := symbol.NewRoot(nil, ambient(), symbol.WithModules(loader))
-	return MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
+	return symbol.NewRoot(nil, ambient(), symbol.WithModules(loader))
 }
 
 func createNodes(
