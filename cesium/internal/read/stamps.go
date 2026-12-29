@@ -143,7 +143,7 @@ func (r *StampReader) read(dst []byte) error {
 		if err != nil {
 			return err
 		}
-		to := dst[sp.lo*store.StampSize : sp.hi*store.StampSize]
+		to := dst[sp.lo*segment.StampSize : sp.hi*segment.StampSize]
 		i := int(r.from + uint32(sp.lo) - sp.start)
 		if err = r.com.Stamps(rd, r.h, to, sp.off, i); err != nil {
 			return err
@@ -212,7 +212,7 @@ func StampSeries(
 	if edge.Pointer.Samples == 0 {
 		return s, nil
 	}
-	s.Data = make([]byte, int(edge.Pointer.Samples)*store.StampSize)
+	s.Data = make([]byte, int(edge.Pointer.Samples)*segment.StampSize)
 	rd := e.Files.Reader()
 	defer e.Files.GiveReader(rd)
 	sr := OpenStamps(e, rd, clock, edge)
@@ -221,7 +221,7 @@ func StampSeries(
 	}
 	first := telem.TimeStamp(binary.LittleEndian.Uint64(s.Data))
 	last := telem.TimeStamp(
-		binary.LittleEndian.Uint64(s.Data[len(s.Data)-store.StampSize:]),
+		binary.LittleEndian.Uint64(s.Data[len(s.Data)-segment.StampSize:]),
 	)
 	s.TimeRange = telem.TimeRange{Start: first, End: last + 1}
 	return s, nil

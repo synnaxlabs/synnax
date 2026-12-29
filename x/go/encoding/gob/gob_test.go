@@ -11,6 +11,7 @@ package gob_test
 
 import (
 	"bytes"
+	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -34,22 +35,34 @@ var _ = Describe("Codec", func() {
 		Expect(d2).To(Equal(toEncode{1}))
 	})
 	It("Should add error info on encoding failure", func() {
-		Expect(gob.Codec.Encode(make(chan int))).Error().To(MatchError(
-			SatisfyAll(
-				ContainSubstring("failed to encode value"),
-				ContainSubstring("kind=chan, type=chan int"),
-			),
-		),
-		)
+		Expect(gob.Codec.Encode(make(chan int))).Error().
+			To(MatchError(ContainSubstring("failed to encode chan int")))
 	})
 	It("Should return an error when encoding a nil value", func() {
 		Expect(gob.Codec.Encode(nil)).Error().
-			To(MatchError(ContainSubstring("kind=invalid, type=<nil>")))
+			To(MatchError(ContainSubstring("failed to encode <nil>")))
 	})
 
+	It("Should keep the value out of encoding errors", func() {
+		type credentials struct {
+			Password string
+			Any      any
+		}
+		value := credentials{Password: "fake-secret", Any: struct{ X int }{1}}
+		noSecret := SatisfyAll(
+			MatchError(ContainSubstring("failed to encode gob_test.credentials")),
+			WithTransform(
+				func(err error) string { return fmt.Sprintf("%+v", err) },
+				Not(ContainSubstring("fake-secret")),
+			),
+		)
+		Expect(gob.Codec.Encode(value)).Error().To(noSecret)
+		Expect(gob.Codec.Encode(&value)).Error().To(noSecret)
+		Expect(gob.Codec.EncodeStream(&bytes.Buffer{}, value)).To(noSecret)
+	})
 	It("Should include a stack trace on encoding errors", func() {
 		_, err := gob.Codec.Encode(make(chan int))
-		Expect(err).To(MatchError(ContainSubstring("failed to encode value")))
+		Expect(err).To(MatchError(ContainSubstring("failed to encode chan int")))
 		stack := errors.GetStackTrace(err)
 		Expect(stack.String()).ToNot(BeEmpty())
 		Expect(stack.String()).To(ContainSubstring(".go"))

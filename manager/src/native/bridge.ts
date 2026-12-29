@@ -35,10 +35,25 @@ export interface Bridge {
   checkRelease: () => void;
   /** Lets the person choose a file, then asks in the window whether to install it. */
   chooseFile: () => void;
+  /** Lets the person choose a folder, then asks in the window whether to use it. */
+  chooseFolder: () => void;
   /** Hides the error of the last update, also after the tool starts again. */
   dismissUpdate: () => void;
+  /** Hides the result of the last move, also after the tool starts again. */
+  dismissMove: () => void;
   /** Lets the person save a copy of the certificate that other computers must trust. */
   saveCertificate: () => void;
+  /** @returns the networks that this computer is on now. */
+  readNetworks: () => Promise<Core.Network[]>;
+  /** Shows the folder with the data of the Core in the file manager of the system. */
+  showData: () => void;
+  /** Shows the folder that held the data before the last move, like showData. */
+  showOldData: () => void;
+  /**
+   * Shows the settings file of the Core in Finder. On Windows, opens it in Notepad once
+   * an administrator approves, because its folder is closed.
+   */
+  showSettings: () => void;
   /** Opens the Console of this Core in the browser. */
   openConsole: () => void;
   /** Opens the window, or brings it to the front, and asks the question in it. */

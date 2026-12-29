@@ -94,6 +94,7 @@ const bodyOf = (
     fitting: Node.isJunction(config) ? Node.teeLookOf(config, ends) : undefined,
     arms: armsOf(node, config, params),
     wall: wallOf(config, nodeBox, traces.get(node.id)),
+    inline: Node.isInline(config),
   };
 };
 

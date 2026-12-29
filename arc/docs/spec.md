@@ -207,6 +207,16 @@ speed := distance / time // f64 with no unit
 area := distance ^ 2 // f64 with no unit (literal exponent required)
 ```
 
+A number written alone takes the unit of the variable that it is written to. In a sum, a
+number with no unit takes the unit of the other operand. As a factor, it has no unit.
+The write converts the result one time:
+
+```arc
+timeout i64 ms := 5 // holds 5
+timeout = 1s * 2 // holds 2000
+timeout = 1s + 5 // holds 6000
+```
+
 ## Variables
 
 A variable names a value. `:=` declares a variable; `$=` declares a stateful variable.
