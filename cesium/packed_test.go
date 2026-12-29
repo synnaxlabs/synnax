@@ -396,6 +396,27 @@ var _ = Describe("Packed segments", func() {
 				To(BeNumerically("~", telem.Size(size/4), 1))
 		})
 
+	It("Should preview a delete of a packed segment from the size of its file",
+		func(ctx SpecContext) {
+			stamps, _ := writePacked(ctx, slow())
+			open(ctx)
+			_, size := fileOf(data)
+			preview := func(end telem.TimeStamp) cesium.DeletePreview {
+				GinkgoHelper()
+				return MustSucceed(db.PreviewDelete(
+					ctx, []cesium.ChannelKey{data}, nil,
+					[]telem.TimeRange{stamps[0].Range(end)}, nil,
+				))
+			}
+			quarter, whole := preview(stamps[n/4]), preview(stamps[n-1]+1)
+			// The preview takes the stamps for evenly spaced, and their steps differ.
+			Expect(quarter.Size).
+				To(BeNumerically("~", telem.Size(size/4), telem.Size(size/200)))
+			Expect(quarter.Freed).To(BeZero())
+			Expect(whole.Size).To(Equal(telem.Size(size)))
+			Expect(whole.Freed).To(Equal(telem.Size(size)))
+		})
+
 	DescribeTable("Should return an error, and no wrong sample, for a damaged file",
 		func(ctx SpecContext, checked bool, off int64) {
 			if checked {
